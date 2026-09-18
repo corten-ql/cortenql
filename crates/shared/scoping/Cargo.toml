@@ -1,0 +1,11 @@
+[package]
+name = "vd_shared_scoping"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+vd_shared_errors.workspace = true
+vd_shared_utils.workspace = true

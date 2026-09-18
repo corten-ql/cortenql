@@ -1,0 +1,7 @@
+/.port/
+/target/
+**/__pycache__/
+*.pyc
+.env
+.env.*
+/.idea/

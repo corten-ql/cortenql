@@ -1,0 +1,14 @@
+schema {
+  query: Query
+}
+
+type AType {
+  _aPrivateField: String
+  foo: String
+  someDataField: String
+  someOtherField: String
+}
+
+type Query {
+  aType: AType
+}

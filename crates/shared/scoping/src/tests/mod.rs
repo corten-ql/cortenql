@@ -1,0 +1,4 @@
+mod schema_scope_definitions_test;
+mod schema_scoping_test;
+mod schema_scoping_manifest_test;
+mod schema_scoping_validator_test;

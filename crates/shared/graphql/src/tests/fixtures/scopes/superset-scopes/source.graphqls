@@ -1,0 +1,12 @@
+extend type Query @scope(to: ["*"]) {
+  aType: AType
+}
+
+type AType @scope(to: ["some-other-scope"]) {
+  foo: String
+  someOtherTypeField: SomeOtherType
+}
+
+type SomeOtherType @scope(to: ["test-scope:public", "some-other-scope"]) {
+  bar: String
+}

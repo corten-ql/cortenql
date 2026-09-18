@@ -1,0 +1,8 @@
+[package]
+name = "vd_shared_invariants"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vd_shared_errors.workspace = true

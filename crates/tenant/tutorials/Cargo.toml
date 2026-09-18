@@ -1,0 +1,13 @@
+[package]
+name = "vd_tenant_tutorials"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vd_engine_api.workspace = true
+vd_service_api.workspace = true
+vd_service_wiring.workspace = true
+vd_shared_apiannotations.workspace = true
+vd_tenant_api.workspace = true
+vd_tenant_runtime.workspace = true

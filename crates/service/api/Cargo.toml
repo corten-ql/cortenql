@@ -1,0 +1,9 @@
+[package]
+name = "vd_service_api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vd_shared_apiannotations.workspace = true
+vd_shared_graphql.workspace = true

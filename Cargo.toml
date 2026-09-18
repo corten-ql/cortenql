@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = ["crates/*/*"]
+# The crates that are ported and tested. Plain `cargo build` and `cargo test` cover only these.
+# Add a crate here once it compiles without placeholders. Use --workspace to see the rest.
+default-members = [
+    "crates/shared/apiannotations",
+    "crates/shared/bootstrap",
+    "crates/shared/dataloader",
+    "crates/shared/deferred",
+    "crates/shared/errors",
+    "crates/shared/graphql",
+    "crates/shared/invariants",
+    "crates/shared/scoping",
+    "crates/shared/utils",
+    "crates/tenant/validation",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+apollo-compiler = "1.34.0"
+vd_engine_api = { path = "crates/engine/api" }
+vd_engine_runtime = { path = "crates/engine/runtime" }
+vd_engine_wiring = { path = "crates/engine/wiring" }
+vd_service_api = { path = "crates/service/api" }
+vd_service_runtime = { path = "crates/service/runtime" }
+vd_service_wiring = { path = "crates/service/wiring" }
+vd_shared_apiannotations = { path = "crates/shared/apiannotations" }
+vd_shared_arbitrary = { path = "crates/shared/arbitrary" }
+vd_shared_bootstrap = { path = "crates/shared/bootstrap" }
+vd_shared_codegen = { path = "crates/shared/codegen" }
+vd_shared_dataloader = { path = "crates/shared/dataloader" }
+vd_shared_deferred = { path = "crates/shared/deferred" }
+vd_shared_errors = { path = "crates/shared/errors" }
+vd_shared_graphql = { path = "crates/shared/graphql" }
+vd_shared_invariants = { path = "crates/shared/invariants" }
+vd_shared_mapping = { path = "crates/shared/mapping" }
+vd_shared_scoping = { path = "crates/shared/scoping" }
+vd_shared_utils = { path = "crates/shared/utils" }
+vd_shared_viaductschema = { path = "crates/shared/viaductschema" }
+vd_tenant_api = { path = "crates/tenant/api" }
+vd_tenant_runtime = { path = "crates/tenant/runtime" }
+vd_tenant_shared = { path = "crates/tenant/shared" }
+vd_tenant_validation = { path = "crates/tenant/validation" }

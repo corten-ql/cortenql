@@ -1,0 +1,11 @@
+[package]
+name = "vd_shared_viaductschema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vd_shared_apiannotations.workspace = true
+vd_shared_graphql.workspace = true
+vd_shared_invariants.workspace = true
+vd_shared_utils.workspace = true

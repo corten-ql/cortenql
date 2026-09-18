@@ -1,0 +1,17 @@
+mod caching_preparsed_document_provider_test;
+mod engine_registry_test;
+mod standard_viaduct_test;
+mod viaduct_execution_result_impl_test;
+mod default_global_id_codec_test;
+mod coroutine_context_propagation_test;
+mod execute_async_executor_test;
+mod schema_configuration_declared_scopes_test;
+mod scope_filtering_introspection_test;
+mod standard_viaduct_cancellation_test;
+mod test_engine_fixtures;
+mod viaduct_node_resolvers_test;
+mod viaduct_oss_end_to_end_test;
+mod viaduct_scoped_schema_integration_test;
+mod namespace_type_built_in_factories_test;
+mod query_node_built_in_factories_test;
+mod global_id_codec_default_test;

@@ -1,0 +1,91 @@
+// Draft only. Source core/shared/arbitrary-cli/src/main/kotlin/viaduct/arbitrary/cli/GenerateSchema.kt
+use std::collections::{HashMap, HashSet};
+use vd_shared_arbitrary::config::CompoundingWeight;
+use vd_shared_arbitrary::config::Config;
+use vd_shared_arbitrary::configs::AppliedDirectiveWeight;
+use vd_shared_arbitrary::configs::BanFieldNames;
+use vd_shared_arbitrary::configs::ConnectionCount;
+use vd_shared_arbitrary::configs::DedupeCaseInsensitiveNames;
+use vd_shared_arbitrary::configs::DefaultValueWeight;
+use vd_shared_arbitrary::configs::DescriptionLength;
+use vd_shared_arbitrary::configs::DirectiveHasArgs;
+use vd_shared_arbitrary::configs::EnumTypeSize;
+use vd_shared_arbitrary::configs::FieldArgumentWeight;
+use vd_shared_arbitrary::configs::GenInterfaceStubsIfNeeded;
+use vd_shared_arbitrary::configs::IdOfFieldWeight;
+use vd_shared_arbitrary::configs::IncludeBuiltinDirectives;
+use vd_shared_arbitrary::configs::IncludeTypes;
+use vd_shared_arbitrary::configs::InputObjectTypeSize;
+use vd_shared_arbitrary::configs::InterfaceImplementsInterface;
+use vd_shared_arbitrary::configs::InterfaceTypeSize;
+use vd_shared_arbitrary::configs::MaxInterfaceNestingDepth;
+use vd_shared_arbitrary::configs::ObjectImplementsInterface;
+use vd_shared_arbitrary::configs::ObjectTypeSize;
+use vd_shared_arbitrary::configs::OneOfTypeWeight;
+use vd_shared_arbitrary::configs::SchemaSize;
+use vd_shared_arbitrary::type_type::TypeType;
+use vd_shared_arbitrary::configs::TypeTypeWeights;
+use vd_shared_arbitrary::configs::UnionTypeSize;
+use vd_shared_arbitrary::util_63014771::as_document;
+use vd_shared_arbitrary::util_63014771::builtin_directive_names;
+use vd_shared_arbitrary::util_63014771::viaduct_default_names;
+use vd_shared_arbitrary::viaduct_graph_ql_schemas::viaduct_node_types;
+
+// Kotlin line 55
+pub fn reserved_keywords() -> Inferred { set_of("as".to_owned(), "break".to_owned(), "class".to_owned(), "continue".to_owned(), "do".to_owned(), "else".to_owned(), "false".to_owned(), "for".to_owned(), "fun".to_owned(), "if".to_owned(), "in".to_owned(), "interface".to_owned(), "is".to_owned(), "null".to_owned(), "object".to_owned(), "package".to_owned(), "return".to_owned(), "super".to_owned(), "this".to_owned(), "throw".to_owned(), "true".to_owned(), "try".to_owned(), "typealias".to_owned(), "typeof".to_owned(), "val".to_owned(), "var".to_owned(), "when".to_owned(), "while".to_owned()) }
+
+// Kotlin line 87
+pub struct GenerateSchema {
+    output: File,
+    seed: Option<i64>,
+    seed_inputs: Vec<File>,
+    seed_variant: Option<i64>,
+    extensive_schema_fragment_config: Config,
+}
+
+impl GenerateSchema {
+    pub fn new() -> Self {
+        Self { output: todo!("derive property at Kotlin line 94"), seed: todo!("derive property at Kotlin line 98"), seed_inputs: todo!("derive property at Kotlin line 103"), seed_variant: todo!("derive property at Kotlin line 108"), extensive_schema_fragment_config: Config::default + (todo!("translate BinaryExpression at Kotlin line 142")) + (todo!("translate BinaryExpression at Kotlin line 143")) + (todo!("translate BinaryExpression at Kotlin line 144")) + (todo!("translate BinaryExpression at Kotlin line 147")) + (todo!("translate BinaryExpression at Kotlin line 153")) + (todo!("translate BinaryExpression at Kotlin line 154")) + (todo!("translate BinaryExpression at Kotlin line 155")) + (todo!("translate BinaryExpression at Kotlin line 156")) + (todo!("translate BinaryExpression at Kotlin line 157")) + (todo!("translate BinaryExpression at Kotlin line 158")) + (todo!("translate BinaryExpression at Kotlin line 159")) + (todo!("translate BinaryExpression at Kotlin line 160")) + (todo!("translate BinaryExpression at Kotlin line 161")) + (todo!("translate BinaryExpression at Kotlin line 162")) + (todo!("translate BinaryExpression at Kotlin line 163")) + (todo!("translate BinaryExpression at Kotlin line 164")) + (todo!("translate BinaryExpression at Kotlin line 165")) + (todo!("translate BinaryExpression at Kotlin line 166")) + (todo!("translate BinaryExpression at Kotlin line 167")) + (todo!("translate BinaryExpression at Kotlin line 168")) + (todo!("translate BinaryExpression at Kotlin line 169")) }
+    }
+
+    pub fn run(&self) {
+        let used_seed = resolve_seed();
+        echo(format!("[GenerateSchema] generating {} (seed={})", self.output, used_seed));
+        let rs = RandomSource::seeded(used_seed);
+        let cfg = self.extensive_schema_fragment_config + (todo!("translate BinaryExpression at Kotlin line 176"));
+        let schema = Arb::viaduct_directive_schema(cfg)::next(rs);
+        let document = SchemaPrinter::new()::print(schema)::as_document;
+        let fragment = document.todo!("translate CallExpression at Kotlin line 179");
+        let sdl = AstPrinter::print_ast(fragment);
+        SchemaParser::new()::parse(sdl);
+        todo!("translate SafeQualifiedExpression at Kotlin line 196");
+        self.output.write_text("# AUTO-GENERATED by viaduct.arbitrary.cli.GenerateSchema -- do not edit.\n".to_owned() + format!("# seed={}\n", used_seed) + format!("# Rerun with --seed={} to reproduce this exact schema.\n\n", used_seed) + sdl);
+        echo(format!("[GenerateSchema] wrote {} (seed={})", self.output, used_seed));
+    }
+
+    fn resolve_seed(&self) -> i64 {
+        let derived = self.seed_inputs.is_not_empty() || self.seed_variant != None;
+        todo!("translate CallExpression at Kotlin line 209");
+        return todo!("translate WhenExpression at Kotlin line 210");
+    }
+
+    fn derive_seed(&self) -> i64 {
+        let input_hashes = self.seed_inputs.todo!("translate CallExpression at Kotlin line 218").todo!("translate CallExpression at Kotlin line 229");
+        let digest = MessageDigest::get_instance("SHA-256".to_owned());
+        digest.update(ByteBuffer::allocate(Long::size_bytes)::put_long(self.seed_variant.unwrap_or_else(|| 0i64))::array());
+        input_hashes.todo!("translate CallExpression at Kotlin line 233");
+        return ByteBuffer::wrap(digest.digest())::long;
+    }
+}
+
+pub struct GenerateSchema_Main {
+
+}
+
+impl GenerateSchema_Main {
+    pub fn new() -> Self {
+        Self {  }
+    }
+
+    pub fn main(&self, args: Vec<String>) -> Inferred { GenerateSchema::new()::main(args) }
+}

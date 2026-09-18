@@ -1,0 +1,16 @@
+[package]
+name = "vd_service_runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+vd_engine_api.workspace = true
+vd_engine_runtime.workspace = true
+vd_engine_wiring.workspace = true
+vd_service_api.workspace = true
+vd_shared_apiannotations.workspace = true
+vd_shared_bootstrap.workspace = true
+vd_shared_graphql.workspace = true
+vd_shared_scoping.workspace = true
+vd_shared_utils.workspace = true

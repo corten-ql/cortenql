@@ -1,0 +1,11 @@
+schema {
+  query: Query
+}
+
+type AType {
+  foo: String
+}
+
+type Query {
+  aType: AType
+}

@@ -1,0 +1,16 @@
+schema {
+  query: Query
+}
+
+type AType {
+  foo: String
+  someOtherTypeField: SomeOtherType
+}
+
+type Query {
+  aType: AType
+}
+
+type SomeOtherType {
+  bar: String
+}

@@ -1,0 +1,173 @@
+// Ported from core/shared/utils/src/main/kotlin/viaduct/utils/collections/BitVector.kt
+use std::fmt;
+use std::ops::Range;
+
+/// A fixed-size bit set. Out-of-range indices panic, where upstream throws.
+///
+/// Unused bits of the last word are always zero, which equality and hashing rely on.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub struct BitVector {
+    size: usize,
+    words: Vec<u64>,
+}
+
+fn word_count(size: usize) -> usize {
+    size.div_ceil(64)
+}
+/// The lowest `count` bits. `count` may be 64.
+fn low_bits(count: usize) -> u64 {
+    if count >= 64 {
+        u64::MAX
+    } else {
+        (1 << count) - 1
+    }
+}
+
+impl BitVector {
+    /// The size is the absolute value of `v_size`. A negative value starts with every bit
+    /// set, otherwise every bit is clear.
+    pub fn new(v_size: i32) -> Self {
+        let size = v_size.unsigned_abs() as usize;
+        let fill = if v_size < 0 { u64::MAX } else { 0 };
+        let mut v = Self { size, words: vec![fill; word_count(size)] };
+        v.clear_unused();
+        v
+    }
+
+    pub fn size(&self) -> usize {
+        self.size
+    }
+
+    fn clear_unused(&mut self) {
+        let used = self.size % 64;
+        if used != 0 {
+            *self.words.last_mut().expect("a non-empty vector has words") &= low_bits(used);
+        }
+    }
+
+    #[track_caller]
+    fn check(&self, idx: usize) {
+        assert!(idx < self.size, "index out of bounds: {idx}");
+    }
+
+    #[track_caller]
+    pub fn get(&self, idx: usize) -> bool {
+        self.check(idx);
+        self.words[idx / 64] >> (idx % 64) & 1 == 1
+    }
+
+    /// Up to 64 bits starting at `idx`, in the low bits of the result.
+    #[track_caller]
+    pub fn get_bits(&self, idx: usize, count: usize) -> u64 {
+        assert!(idx + count <= self.size, "index out of bounds: {idx}+{count}");
+        assert!(count <= 64, "bad count: {count}");
+        if count == 0 {
+            return 0;
+        }
+        let (word, offset) = (idx / 64, idx % 64);
+        let mut result = self.words[word] >> offset;
+        if offset + count > 64 {
+            result |= self.words[word + 1] << (64 - offset);
+        }
+        result & low_bits(count)
+    }
+
+    #[track_caller]
+    pub fn set(&mut self, idx: usize) -> &mut Self {
+        self.check(idx);
+        self.words[idx / 64] |= 1 << (idx % 64);
+        self
+    }
+
+    #[track_caller]
+    pub fn clear(&mut self, idx: usize) -> &mut Self {
+        self.check(idx);
+        self.words[idx / 64] &= !(1 << (idx % 64));
+        self
+    }
+
+    pub fn invert(&mut self) -> &mut Self {
+        for word in &mut self.words {
+            *word = !*word;
+        }
+        if self.size > 0 {
+            self.clear_unused();
+        }
+        self
+    }
+
+    /// A copy without bit 0, shifted down by one.
+    pub fn lsr(&self) -> Self {
+        if self.size == 0 {
+            return self.clone();
+        }
+        let size = self.size - 1;
+        let words = (0..word_count(size))
+            .map(|i| self.words[i] >> 1 | self.words.get(i + 1).map_or(0, |next| next << 63))
+            .collect();
+        Self { size, words }
+    }
+
+    pub fn indices(&self) -> Range<usize> {
+        0..self.size
+    }
+
+    #[cfg(test)]
+    pub(crate) fn check_invariants(&self) {
+        assert_eq!(word_count(self.size), self.words.len());
+        let mut copy = self.clone();
+        if self.size > 0 {
+            copy.clear_unused();
+        }
+        assert!(copy == *self, "Non-zero unused portion, size={}", self.size);
+    }
+}
+
+/// Most significant bit first.
+impl fmt::Display for BitVector {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.indices().rev().try_for_each(|i| f.write_str(if self.get(i) { "1" } else { "0" }))
+    }
+}
+impl fmt::Debug for BitVector {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "BitVector({self})")
+    }
+}
+
+/// Appends bit groups. `build` consumes the builder, so reuse does not compile.
+#[derive(Default)]
+pub struct Builder {
+    size: usize,
+    words: Vec<u64>,
+}
+impl Builder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Appends the lowest `count` bits of `bits`.
+    #[track_caller]
+    pub fn add(mut self, bits: u64, count: usize) -> Self {
+        assert!(count <= 64, "Bad count arg ({count}).");
+        if count == 0 {
+            return self;
+        }
+        let bits = bits & low_bits(count);
+        let offset = self.size % 64;
+        if offset == 0 {
+            self.words.push(bits);
+        } else {
+            *self.words.last_mut().expect("a partial word exists") |= bits << offset;
+            if offset + count > 64 {
+                self.words.push(bits >> (64 - offset));
+            }
+        }
+        self.size += count;
+        self
+    }
+
+    pub fn build(self) -> BitVector {
+        BitVector { size: self.size, words: self.words }
+    }
+}
