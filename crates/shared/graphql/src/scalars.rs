@@ -118,6 +118,16 @@ pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonVa
     Ok(value.as_str().into())
 }
 
+/// graphql-java: `GraphQLEnumType.parseValue`. Not for null.
+pub fn parse_enum_value(definition: &EnumType, input: &JsonValue) -> Result<JsonValue, Throwable> {
+    let value = java_string(input);
+    if !definition.values.contains_key(value.as_str()) {
+        let message = format!("Invalid input for enum '{}'. No value found for name '{value}'", definition.name);
+        return fail(CoercionStage::ParseValue, message);
+    }
+    Ok(value.into())
+}
+
 impl ScalarType {
     /// Converts an internal value to the form it has in a response. Not for null.
     pub fn serialize(&self, input: &JsonValue) -> Result<JsonValue, Throwable> {
@@ -136,7 +146,8 @@ impl ScalarType {
     /// Converts the value of a variable to its internal form. Not for null.
     pub fn parse_value(&self, input: &JsonValue) -> Result<JsonValue, Throwable> {
         let stage = CoercionStage::ParseValue;
-        let expected = |what: &str| fail(stage, format!("Expected a {what} input, but it was a '{}'", type_name(input)));
+        let expected =
+            |what: &str| fail(stage, format!("Expected a {what} input, but it was a '{}'", type_name(input)));
         match self.kind {
             Kind::Int if !input.is_number() => self.mismatch(input, stage),
             Kind::Int => {
@@ -158,6 +169,31 @@ impl ScalarType {
             Kind::BackingData => self.unsupported("parseValue", stage),
             _ => self.convert(input, stage),
         }
+    }
+
+    /// Old versions of graphql-java accepted more than [`parse_value`](Self::parse_value) does, such as `"true"`
+    /// for a boolean. This converts such values to ones that are accepted, and leaves all others alone.
+    /// graphql-java: `LegacyCoercingInputInterceptor.migratesValues`.
+    pub fn migrate_legacy_value(&self, input: &JsonValue) -> JsonValue {
+        let migrated = match (self.kind, input) {
+            (Kind::Boolean, JsonValue::String(text)) => match text.to_lowercase().as_str() {
+                "true" => Some(true.into()),
+                "false" => Some(false.into()),
+                _ => None,
+            },
+            (Kind::Boolean, JsonValue::Number(number)) => Some(is_nonzero(&number.to_string()).into()),
+            (Kind::Float, JsonValue::String(text)) => {
+                let double = decimal(text).and_then(|text| text.parse().ok()).and_then(Number::from_f64);
+                double.map(JsonValue::Number)
+            }
+            (Kind::Int, JsonValue::String(text)) => {
+                let integer = exact_integer(text).and_then(|text| text.parse::<i32>().ok());
+                integer.map(JsonValue::from)
+            }
+            (Kind::String, _) => Some(java_string(input).into()),
+            _ => None,
+        };
+        migrated.unwrap_or_else(|| input.clone())
     }
 
     /// Converts a literal in a document to its internal form. Only `JSON` may contain variables.
@@ -476,7 +512,7 @@ fn invalid<T>(what: &str, text: &str, stage: CoercionStage) -> Result<T, Throwab
 // ---- Java names and strings ----
 
 /// The simple name of the Java class this value would have.
-fn type_name(input: &JsonValue) -> &'static str {
+pub(crate) fn type_name(input: &JsonValue) -> &'static str {
     match input {
         JsonValue::Null => "null",
         JsonValue::Bool(_) => "Boolean",
@@ -513,7 +549,7 @@ fn ast_type_name(input: &Value) -> &'static str {
 }
 
 /// Java: `input.toString()`.
-fn java_string(input: &JsonValue) -> String {
+pub fn java_string(input: &JsonValue) -> String {
     let join = |parts: Vec<String>| parts.join(", ");
     match input {
         JsonValue::String(text) => text.clone(),

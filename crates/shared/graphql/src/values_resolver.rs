@@ -1,14 +1,16 @@
-//! Coerces the arguments in a document to the types in the schema. This is the part of graphql-java's
-//! `ValuesResolver` that handles arguments.
+//! Coerces arguments and variables to the types in the schema. This is the part of graphql-java's
+//! `ValuesResolver` that Viaduct uses.
 use std::fmt;
 
-use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value};
+use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::schema::{ExtendedType, InputObjectType};
-use apollo_compiler::{Node, Schema};
+use apollo_compiler::{Name, Node, Schema};
 use serde_json::{Map, Value as JsonValue};
 use vd_shared_errors::throwable::{IllegalStateException, Throwable, ViaductException};
 
-use crate::scalars::{parse_enum_literal, scalar_type};
+use crate::scalars::{
+    parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage,
+};
 
 type JsonMap = Map<String, JsonValue>;
 
@@ -32,6 +34,31 @@ impl fmt::Display for OneOfException {
 }
 impl std::error::Error for OneOfException {}
 impl ViaductException for OneOfException {}
+
+/// The value of an input object has a field that its type does not define.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputMapDefinesTooManyFieldsException(pub String);
+impl fmt::Display for InputMapDefinesTooManyFieldsException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for InputMapDefinesTooManyFieldsException {}
+impl ViaductException for InputMapDefinesTooManyFieldsException {}
+
+/// The value of a variable does not fit its type, or it is missing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidVariableException {
+    pub variable: Name,
+    pub message: String,
+}
+impl fmt::Display for InvalidVariableException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Variable '{}' has an invalid value: {}", self.variable, self.message)
+    }
+}
+impl std::error::Error for InvalidVariableException {}
+impl ViaductException for InvalidVariableException {}
 
 /// The values of the defined arguments. An argument that has neither a value nor a default is left out.
 /// `variables` must be coerced already, and the document should be valid.
@@ -186,4 +213,117 @@ fn validate_one_of(
         validate_one_of(schema, &field.ty, value, literal)?;
     }
     Ok(())
+}
+
+// ---- Variables ----
+
+/// Can replace a value before it is coerced to the type. Not called for null.
+pub type InputInterceptor = fn(&Schema, &Type, &JsonValue) -> Result<JsonValue, Throwable>;
+
+/// The values of the defined variables. A variable that has neither a value nor a default is left out.
+pub fn coerce_variable_values<'a>(
+    schema: &Schema,
+    definitions: impl IntoIterator<Item = &'a VariableDefinition>,
+    raw: &JsonMap,
+    interceptor: Option<InputInterceptor>,
+) -> Result<JsonMap, Throwable> {
+    let mut coerced = JsonMap::new();
+    for VariableDefinition { name, ty, default_value, .. } in definitions {
+        let value = match (raw.get(name.as_str()), default_value) {
+            (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new()),
+            (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
+                let message = format!("Variable '{name}' has coerced Null value for NonNull type '{ty}'");
+                Err(NonNullableValueCoercedAsNullException(message).into())
+            }
+            (None, None) => continue,
+            (Some(value), _) => external_to_internal_value(schema, ty, value, interceptor),
+        };
+        let value = value.map_err(|failure| {
+            let is_parse_failure =
+                failure.downcast_ref::<CoercingException>().is_some_and(|e| e.stage == CoercionStage::ParseValue);
+            if !is_parse_failure && !failure.is::<NonNullableValueCoercedAsNullException>() {
+                return failure;
+            }
+            InvalidVariableException { variable: name.clone(), message: (*failure).to_string() }.into()
+        })?;
+        coerced.insert(name.to_string(), value);
+    }
+    Ok(coerced)
+}
+
+/// The internal value of a value from outside, such as that of a variable.
+pub fn external_to_internal_value(
+    schema: &Schema,
+    ty: &Type,
+    value: &JsonValue,
+    interceptor: Option<InputInterceptor>,
+) -> Result<JsonValue, Throwable> {
+    if value.is_null() {
+        if ty.is_non_null() {
+            // graphql-java: `NonNullableValueCoercedAsNullException(GraphQLType)`
+            let message = format!("Coerced Null value for NonNull type '{ty}'");
+            return Err(NonNullableValueCoercedAsNullException(message).into());
+        }
+        return Ok(JsonValue::Null);
+    }
+    let intercepted = interceptor.map(|intercept| intercept(schema, ty, value)).transpose()?;
+    let value = intercepted.as_ref().unwrap_or(value);
+    let name = match ty {
+        Type::List(item) | Type::NonNullList(item) => {
+            let coerce = |value| external_to_internal_value(schema, item, value, interceptor);
+            return match value {
+                JsonValue::Array(values) => values.iter().map(coerce).collect(),
+                single => Ok(vec![coerce(single)?].into()),
+            };
+        }
+        Type::Named(name) | Type::NonNullNamed(name) => name,
+    };
+    match schema.types.get(name) {
+        Some(ExtendedType::Scalar(_)) => scalar_type(name).parse_value(value),
+        Some(ExtendedType::Enum(definition)) => parse_enum_value(definition, value),
+        Some(ExtendedType::InputObject(definition)) => {
+            let JsonValue::Object(fields) = value else {
+                let message = format!(
+                    "Expected type 'Map' but was '{}'. Variables for input objects must be an instance of type 'Map'.",
+                    type_name(value)
+                );
+                return Err(CoercingException { stage: CoercionStage::ParseValue, message }.into());
+            };
+            let value = external_input_object(schema, definition, fields, interceptor)?.into();
+            validate_one_of(schema, ty, &value, None)?;
+            Ok(value)
+        }
+        _ => Err(IllegalStateException(format!("'{name}' is not an input type")).into()),
+    }
+}
+
+fn external_input_object(
+    schema: &Schema,
+    definition: &InputObjectType,
+    values: &JsonMap,
+    interceptor: Option<InputInterceptor>,
+) -> Result<JsonMap, Throwable> {
+    if let Some(unknown) = values.keys().find(|name| !definition.fields.contains_key(name.as_str())) {
+        // graphql-java has this space at the end.
+        let message = format!(
+            "The variables input contains a field name '{unknown}' that is not defined for input object type '{}' ",
+            definition.name
+        );
+        return Err(InputMapDefinesTooManyFieldsException(message).into());
+    }
+    let mut coerced = JsonMap::new();
+    for field in definition.fields.values() {
+        let (name, ty) = (&field.name, &*field.ty);
+        let value = match (values.get(name.as_str()), &field.default_value) {
+            (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new())?,
+            (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
+                let message = format!("Field '{name}' has coerced Null value for NonNull type '{ty}'");
+                return Err(NonNullableValueCoercedAsNullException(message).into());
+            }
+            (None, None) => continue,
+            (Some(value), _) => external_to_internal_value(schema, ty, value, interceptor)?,
+        };
+        coerced.insert(name.to_string(), value);
+    }
+    Ok(coerced)
 }

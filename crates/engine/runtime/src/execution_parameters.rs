@@ -1,403 +1,425 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/ExecutionParameters.kt
-use std::collections::{HashMap, HashSet};
+//! Everything that the engine knows at one place of an execution.
+use std::any::Any;
+use std::sync::Arc;
+
+use apollo_compiler::ast::OperationType;
+use apollo_compiler::Name;
 use vd_engine_api::caller::Caller;
-use vd_engine_api::engine_execution_context::EngineExecutionContext;
-use vd_engine_api::execution_attribution::ExecutionAttribution;
-use vd_engine_api::node_engine_object_data::NodeEngineObjectData;
+use vd_engine_api::engine_execution_context::{ExecutionHandle, FieldExecutionScope};
+use vd_engine_api::engine_object_data::GraphQLObjectType;
+use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::exceptions::SubqueryExecutionException;
+use vd_engine_api::execution_attribution::{AttributionType, ExecutionAttribution};
 use vd_engine_api::resolution_policy::ResolutionPolicy;
-use vd_engine_api::coordinate::gj;
-use vd_engine_api::viaduct_modern_gj_instrumentation::ViaductModernGJInstrumentation;
-use crate::engine_execution_context_impl::EngineExecutionContextImpl;
-use crate::object_engine_result_impl::ObjectEngineResultImpl;
+use vd_engine_api::resolver_metadata::ResolverMetadata;
+use vd_engine_api::result_path::ResultPath;
+use vd_engine_api::JsonMap;
+use vd_service_api::error_reporter::ErrorReporter;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+
+use crate::collect_fields::{CachedCollectFields, CollectedField};
 use crate::composite_local_context::CompositeLocalContext;
-use crate::composite_local_context::skip_query_plan_cache;
-use crate::execution_observability_context::ExecutionObservabilityContext;
-use crate::resolver_output_context::ResolverOutputContext;
-use vd_shared_utils::logger_property::logger;
+use crate::data_fetcher_exception_handler::DataFetcherExceptionHandler;
+use crate::engine_execution_context::{EngineExecutionContextImpl, RequestState};
+use crate::error_accumulator::ErrorAccumulator;
+use crate::execution_step_info::ExecutionStepInfo;
+use crate::instrumentation::Instrumentation;
+use crate::lazy_engine_object_data::as_node;
+use crate::object_engine_result::ObjectEngineResult;
+use crate::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
+use crate::request_scope::RequestScope;
 
-// Kotlin line 47
-pub trait ChildQueryPlanTarget {
-
+/// Where a child plan puts its results.
+#[derive(Clone)]
+pub enum ChildQueryPlanTarget {
+    CurrentObjectResult,
+    CurrentQueryResult,
+    ExplicitObjectResult(ObjectEngineResult),
+    /// New results, for an operation within the operation.
+    IsolatedRootResults { root_result: ObjectEngineResult, query_result: ObjectEngineResult },
+    /// The object that the current field resolved to, for the access check of its type.
+    ResolvedFieldObjectResult { object_result: ObjectEngineResult, source: EngineValue },
 }
 
-pub struct ChildQueryPlanTarget_CurrentObjectResult {
-
+/// How the execution came to these parameters. Always from others, except at the root.
+#[derive(Clone)]
+pub enum ExecutionOrigin {
+    Root,
+    /// From an object to one of its fields.
+    Field(Arc<ExecutionParameters>),
+    /// From a field to the object it resolved to.
+    ObjectTraversal(Arc<ExecutionParameters>),
+    ChildQueryPlan(Arc<ExecutionParameters>, ChildQueryPlanTarget),
 }
 
-impl ChildQueryPlanTarget_CurrentObjectResult {
-    pub fn new() -> Self {
-        Self {  }
+/// What stays the same during an operation. Cheap to clone.
+#[derive(Clone)]
+pub struct Constants {
+    pub operation: Arc<OperationContext>,
+    pub root_engine_result: ObjectEngineResult,
+    pub scope: RequestScope,
+    pub collect_fields: Arc<CachedCollectFields>,
+    pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
+    pub instrumentation: Arc<dyn Instrumentation>,
+}
+
+/// The operation of the client. Upstream: graphql-java's `ExecutionContext`.
+pub struct OperationContext {
+    pub operation_type: OperationType,
+    pub operation_name: Option<String>,
+    pub coerced_variables: Arc<JsonMap>,
+    /// Whether a null that is not allowed makes the object around it null.
+    pub propagates_nulls: bool,
+    pub local_context: CompositeLocalContext,
+    /// What the fields of the root type are read from.
+    pub root: EngineValue,
+}
+
+/// Added to the local context of an object that a resolver returned, so that fields missing from
+/// it can be reported.
+pub struct ResolverOutputContext {
+    pub error_reporter: Arc<dyn ErrorReporter>,
+    pub missing_field_errors_enabled: bool,
+}
+
+/// What a `@parent` field resolves to. The engine goes on with the parameters of that object.
+pub struct ParentFieldValue {
+    pub parameters: Arc<ExecutionParameters>,
+}
+impl ParentFieldValue {
+    pub fn of(value: &EngineValue) -> Option<&Self> {
+        match value {
+            EngineValue::Opaque(value) => value.downcast_ref(),
+            _ => None,
+        }
     }
 }
 
-pub struct ChildQueryPlanTarget_CurrentQueryResult {
-
-}
-
-impl ChildQueryPlanTarget_CurrentQueryResult {
-    pub fn new() -> Self {
-        Self {  }
-    }
-}
-
-pub struct ChildQueryPlanTarget_ExplicitObjectResult {
-    pub result: ObjectEngineResultImpl,
-}
-
-impl ChildQueryPlanTarget_ExplicitObjectResult {
-    pub fn new(result: ObjectEngineResultImpl) -> Self {
-        Self { result }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ChildQueryPlanTarget_IsolatedRootResults {
-    pub root_result: ObjectEngineResultImpl,
-    pub query_result: ObjectEngineResultImpl,
-}
-
-impl ChildQueryPlanTarget_IsolatedRootResults {
-    pub fn new(root_result: ObjectEngineResultImpl, query_result: ObjectEngineResultImpl) -> Self {
-        Self { root_result, query_result }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ChildQueryPlanTarget_ResolvedFieldObjectResult {
-    pub object_result: ObjectEngineResultImpl,
-    pub source: Option<KotlinAny>,
-}
-
-impl ChildQueryPlanTarget_ResolvedFieldObjectResult {
-    pub fn new(object_result: ObjectEngineResultImpl, source: Option<KotlinAny>) -> Self {
-        Self { object_result, source }
-    }
-}
-
-// Kotlin line 86
-pub trait ExecutionOrigin {
-
-}
-
-pub struct ExecutionOrigin_Root {
-
-}
-
-impl ExecutionOrigin_Root {
-    pub fn new() -> Self {
-        Self {  }
-    }
-}
-
-pub struct ExecutionOrigin_Field {
-    pub parameters: ExecutionParameters,
-}
-
-impl ExecutionOrigin_Field {
-    pub fn new(parameters: ExecutionParameters) -> Self {
-        Self { parameters }
-    }
-}
-
-pub struct ExecutionOrigin_ObjectTraversal {
-    pub parameters: ExecutionParameters,
-}
-
-impl ExecutionOrigin_ObjectTraversal {
-    pub fn new(parameters: ExecutionParameters) -> Self {
-        Self { parameters }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExecutionOrigin_ChildQueryPlan {
-    pub parameters: ExecutionParameters,
-    pub target: ChildQueryPlanTarget,
-}
-
-impl ExecutionOrigin_ChildQueryPlan {
-    pub fn new(parameters: ExecutionParameters, target: ChildQueryPlanTarget) -> Self {
-        Self { parameters, target }
-    }
-}
-
-// Kotlin line 116
-#[derive(Debug, Clone, PartialEq)]
+/// Immutable. Going to a field or an object makes new parameters that remember the old ones.
+#[derive(Clone)]
 pub struct ExecutionParameters {
-    engine_execution_context: EngineExecutionContext,
+    pub request: Arc<RequestState>,
     pub constants: Constants,
-    pub current_object_engine_result: ObjectEngineResultImpl,
-    pub query_engine_result: ObjectEngineResultImpl,
-    pub coerced_variables: CoercedVariables,
-    pub query_plan: QueryPlan,
+    /// The results of the object whose fields are executed.
+    pub current_object_engine_result: ObjectEngineResult,
+    /// The results of the query type, for required selections on it.
+    pub query_engine_result: ObjectEngineResult,
+    pub coerced_variables: Arc<JsonMap>,
+    pub query_plan: Arc<QueryPlan>,
     pub query_plan_index: QueryPlanIndex,
     pub local_context: CompositeLocalContext,
-    pub source: Option<KotlinAny>,
-    pub execution_step_info: ExecutionStepInfo,
-    pub selection_set: SelectionSet,
-    pub error_accumulator: ErrorAccumulator,
-    pub defer_usage_set: HashSet<DeferUsage>,
-    pub defer_map: DeferMap,
-    pub execution_origin: ExecutionOrigin,
-    pub field: Option<CollectedField>,
+    /// The value that the fields are read from.
+    pub source: EngineValue,
+    pub step_info: Arc<ExecutionStepInfo>,
+    pub selection_set: Arc<SelectionSet>,
+    pub error_accumulator: Arc<ErrorAccumulator>,
+    pub origin: ExecutionOrigin,
+    pub field: Option<Arc<CollectedField>>,
     pub bypass_checks_during_completion: bool,
     pub resolution_policy: ResolutionPolicy,
     pub attribution: Option<ExecutionAttribution>,
-    pub mat_batch_depth: i32,
-    pub is_shadow_field_execution: bool,
+    /// Keeps reruns of a resolver out of the batch that they may be needed for.
+    pub mat_batch_depth: usize,
     pub is_child_plan: bool,
-    caller: Option<Caller>,
-    pub path: ResultPath,
-    pub execution_context_with_local_context: ExecutionContext,
-    pub execution_context: ExecutionContext,
-    pub graph_ql_schema: GraphQLSchema,
-    pub instrumentation: ViaductModernGJInstrumentation,
-    pub root_engine_result: ObjectEngineResultImpl,
-    pub gj_parameters: ExecutionStrategyParameters,
-    pub engine_execution_context: EngineExecutionContext,
-    own_field_resolver_caller: Option<Caller>,
-    current_node_resolver_caller: Option<Caller>,
-    pub caller: Option<Caller>,
+    /// Replaces the caller that follows from the origin.
+    pub caller_override: Option<Caller>,
+}
+impl ExecutionHandle for ExecutionParameters {}
+
+struct ChildPlanResults {
+    is_query_plan: bool,
+    current: ObjectEngineResult,
+    query: ObjectEngineResult,
 }
 
 impl ExecutionParameters {
-    pub fn new(engine_execution_context: EngineExecutionContext, constants: Constants, current_object_engine_result: ObjectEngineResultImpl, query_engine_result: ObjectEngineResultImpl, coerced_variables: CoercedVariables, query_plan: QueryPlan, query_plan_index: QueryPlanIndex, local_context: CompositeLocalContext, source: Option<KotlinAny>, execution_step_info: ExecutionStepInfo, selection_set: SelectionSet, error_accumulator: ErrorAccumulator, defer_usage_set: HashSet<DeferUsage>, defer_map: DeferMap, execution_origin: ExecutionOrigin, field: Option<CollectedField>, bypass_checks_during_completion: bool, resolution_policy: ResolutionPolicy, attribution: Option<ExecutionAttribution>, mat_batch_depth: i32, is_shadow_field_execution: bool, is_child_plan: bool, caller: Option<Caller>) -> Self {
-        Self { engine_execution_context, constants, current_object_engine_result, query_engine_result, coerced_variables, query_plan, query_plan_index, local_context, source, execution_step_info, selection_set, error_accumulator, defer_usage_set, defer_map, execution_origin, field, bypass_checks_during_completion, resolution_policy, attribution, mat_batch_depth, is_shadow_field_execution, is_child_plan, caller, path: execution_step_info.path, execution_context_with_local_context: todo!("derive property at Kotlin line 202"), execution_context: constants.execution_context, graph_ql_schema: constants.execution_context.graph_ql_schema, instrumentation: constants.instrumentation, root_engine_result: constants.root_engine_result, gj_parameters: ExecutionStrategyParameters::new_parameters()::fields(empty_merged_selection_set)::source(source)::local_context(local_context)::non_null_field_validator(NonNullableFieldValidator::new(self.execution_context))::execution_step_info(execution_step_info)::path(self.path)::field(todo!("translate SafeQualifiedExpression at Kotlin line 231"))::build(), engine_execution_context: todo!("derive property at Kotlin line 234"), own_field_resolver_caller: todo!("derive property at Kotlin line 252"), current_node_resolver_caller: todo!("derive property at Kotlin line 274"), caller: todo!("derive property at Kotlin line 297") }
+    /// Fails if the handle comes from another engine.
+    pub fn from_handle(handle: &Arc<dyn ExecutionHandle>) -> Result<Arc<Self>, Throwable> {
+        let handle: Arc<dyn Any + Send + Sync> = handle.clone();
+        handle.downcast().map_err(|_| SubqueryExecutionException::invalid_execution_handle().into())
     }
 
-    pub fn with_caller(&self, caller: Option<Caller>) -> ExecutionParameters { if caller == None { self } else { copy(caller) } }
+    pub fn path(&self) -> &ResultPath {
+        &self.step_info.path
+    }
+    /// The schema that the operation is executed against.
+    pub fn schema(&self) -> &EngineSchema {
+        &self.request.active_schema
+    }
+    pub fn scope(&self) -> &RequestScope {
+        &self.constants.scope
+    }
+    pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
+        self.field.as_ref().ok_or_else(|| illegal_state("Expected parameters.field to be non-null.".into()))
+    }
+    /// The context for the tenant code that runs at this place.
+    pub fn engine_execution_context(self: &Arc<Self>) -> EngineExecutionContextImpl {
+        EngineExecutionContextImpl::for_execution(self.clone())
+    }
+    pub fn is_query_type(&self, type_name: &str) -> bool {
+        self.schema().schema().schema_definition.query.as_ref().is_some_and(|root| root.name == type_name)
+    }
 
-    pub fn with_new_defer_map(&self, defer_map: DeferMap) -> ExecutionParameters { if todo!("translate BinaryExpression at Kotlin line 250") { self } else { copy(defer_map) } }
+    pub fn field_scope(&self) -> FieldExecutionScope {
+        FieldExecutionScope {
+            // Fragments of required selections can have the same names as those of the client.
+            fragments: self.query_plan.fragments.source.clone(),
+            variables: self.coerced_variables.clone(),
+            resolution_policy: self.resolution_policy,
+            attribution: self.query_plan.attribution.clone().unwrap_or_default(),
+            caller: self.caller(),
+        }
+    }
 
-    fn resolver_caller(&self, parent: ExecutionParameters) -> Option<Caller> {
-        if todo!("translate SafeQualifiedExpression at Kotlin line 325") != ExecutionAttribution::type_::resolver {
-            return None;
+    /// The resolver that caused this execution.
+    pub fn caller(&self) -> Option<Caller> {
+        self.caller_override.clone().or_else(|| match &self.origin {
+            ExecutionOrigin::Root => None,
+            ExecutionOrigin::Field(parameters) => parameters.caller(),
+            ExecutionOrigin::ObjectTraversal(parameters) => {
+                let node_resolver = self.node_resolver_caller();
+                node_resolver.or_else(|| parameters.field_resolver_caller()).or_else(|| parameters.caller())
+            }
+            ExecutionOrigin::ChildQueryPlan(parameters, _) => parameters.caller().or_else(|| {
+                let attribution = self.query_plan.attribution.as_ref()?;
+                let is_for_resolver = attribution.attribution_type() == Some(AttributionType::Resolver);
+                parameters.field_resolver_caller().filter(|_| is_for_resolver)
+            }),
+        })
+    }
+    fn field_resolver_caller(&self) -> Option<Caller> {
+        let field_name = self.field.as_ref()?.field_name();
+        let type_name = &self.step_info.object_type().ok()?.name;
+        let resolver = self.request.dispatcher_registry.field_resolver(type_name, field_name)?;
+        Some(caller(resolver.resolver_metadata(), type_name, Some(field_name)))
+    }
+    fn node_resolver_caller(&self) -> Option<Caller> {
+        let type_name = &as_node(&self.source)?.object_type().name;
+        let resolver = self.request.dispatcher_registry.node_resolver(type_name)?;
+        Some(caller(resolver.resolver_metadata(), type_name, None))
+    }
+
+    /// The object that contains the current one, for `@parent` fields. `None` at the root.
+    pub fn nearest_object_ancestor(&self) -> Result<Option<Arc<Self>>, Throwable> {
+        let owner_of_field = |parameters: &Self, what: &str| match &parameters.origin {
+            ExecutionOrigin::Field(owner) => Ok(Some(owner.clone())),
+            _ => Err(illegal_state(format!("Expected {what} to start from field execution parameters"))),
         };
-        return parent.own_field_resolver_caller;
+        match &self.origin {
+            ExecutionOrigin::Root => Ok(None),
+            ExecutionOrigin::Field(parameters) => parameters.nearest_object_ancestor(),
+            ExecutionOrigin::ObjectTraversal(parameters) => owner_of_field(parameters, "object traversal"),
+            ExecutionOrigin::ChildQueryPlan(parameters, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
+                if !self.is_query_type(self.query_plan.parent_type()) =>
+            {
+                owner_of_field(parameters, "resolved field child plan")
+            }
+            ExecutionOrigin::ChildQueryPlan(parameters, _) => parameters.nearest_object_ancestor(),
+        }
     }
 
-    fn field_execution_scope_supplier(&self) -> Supplier<FieldExecutionScope> { todo!("translate CallExpression at Kotlin line 332") }
-
-    pub fn with_query_plan_index(&self, new_query_plan_index: QueryPlanIndex) -> ExecutionParameters { if todo!("translate BinaryExpression at Kotlin line 347") {
-        self;
-    } else {
-        copy(new_query_plan_index);
-    } }
-
-    pub fn launch_on_root_scope(&self, block: Inferred) -> Inferred { self.constants.launch_on_root_scope(block) }
-
-    pub fn async_on_root_scope<T>(&self, block: Inferred) -> Inferred { self.constants.async_on_root_scope(block) }
-
-    pub fn nearest_object_ancestor(&self) -> Option<ExecutionParameters> { todo!("translate WhenExpression at Kotlin line 377") }
-
-    pub fn for_field(&self, object_type: GraphQLObjectType, field: CollectedField) -> ExecutionParameters {
-        let coord = todo!("translate BinaryExpression at Kotlin line 415");
-        let field_def = self.execution_context.graph_ql_schema.get_field_definition(coord.gj);
-        let path = path.segment(field.response_key);
-        let merged_field = field.merged_field;
-        let execution_step_info = FieldExecutionHelpers::create_execution_step_info(self.graph_ql_schema.code_registry, self.execution_context, self.coerced_variables, merged_field, path, execution_step_info, field_def, object_type);
-        return copy(self.current_object_engine_result, self.coerced_variables, field, execution_step_info, ExecutionOrigin::Field::new(self), self.resolution_policy);
+    /// Goes to a field of the current object.
+    pub fn for_field(
+        self: &Arc<Self>,
+        object_type: &GraphQLObjectType,
+        field: &Arc<CollectedField>,
+    ) -> Result<Arc<Self>, Throwable> {
+        Ok(Arc::new(Self {
+            step_info: ExecutionStepInfo::for_field(self, object_type, field)?,
+            field: Some(field.clone()),
+            origin: ExecutionOrigin::Field(self.clone()),
+            ..Self::clone(self)
+        }))
     }
 
-    pub fn for_field_materialization(&self, field: CollectedField, materialization_plan: QueryPlan, selection_parameters: ExecutionParameters) -> ExecutionParameters {
-        todo!("translate CallExpression at Kotlin line 447");
-        let original_parent_step_info = check_not_null(self.execution_step_info.parent);
-        let parent_step_info = todo!("translate SafeQualifiedExpression at Kotlin line 452").unwrap_or_else(|| original_parent_step_info);
-        let materialization_step_info = ExecutionStepInfo::new_execution_step_info(self.execution_step_info)::field(field.merged_field)::parent_info(parent_step_info)::build();
-        return copy(selection_parameters.coerced_variables, field, materialization_plan, materialization_plan.selection_set, materialization_step_info, selection_parameters.mat_batch_depth + 1);
+    /// Goes to an item of the list that the current field resolved to.
+    pub fn for_list_item(&self, index: usize) -> Result<Arc<Self>, Throwable> {
+        Ok(Arc::new(Self { step_info: self.step_info.for_list_item(index)?, ..self.clone() }))
     }
 
-    pub fn for_shadow_field_execution(&self, coroutine_context: CoroutineContext) -> ExecutionParameters {
-        todo!("translate CallExpression at Kotlin line 491");
-        todo!("translate CallExpression at Kotlin line 494");
-        let shadow_root_result = ObjectEngineResultImpl::new_for_type(self.root_engine_result.type_);
-        let shadow_query_result = if todo!("translate BinaryExpression at Kotlin line 500") {
-            shadow_root_result;
+    /// Goes to the object that the current field resolved to.
+    pub fn for_object_traversal(
+        self: &Arc<Self>,
+        field: &CollectedField,
+        engine_result: &ObjectEngineResult,
+        local_context: &CompositeLocalContext,
+        source: &EngineValue,
+        resolution_policy: ResolutionPolicy,
+    ) -> Result<Arc<Self>, Throwable> {
+        if !matches!(self.origin, ExecutionOrigin::Field(_)) {
+            return Err(illegal_state("Expected object traversal to start from field execution parameters".into()));
+        }
+        let mat_source = engine_result.mat_source();
+        Ok(Arc::new(Self {
+            current_object_engine_result: engine_result.clone(),
+            step_info: self.step_info.with_object_type(&engine_result.object_type().name),
+            local_context: match self.resolver_output_context(field, source)? {
+                Some(output) => local_context.with::<ResolverOutputContext>(output),
+                None => local_context.clone(),
+            },
+            source: source.clone(),
+            selection_set: selection_set(field)?,
+            origin: ExecutionOrigin::ObjectTraversal(self.clone()),
+            resolution_policy: mat_source.map_or(resolution_policy, |source| source.field_resolution_policy()),
+            ..Self::clone(self)
+        }))
+    }
+    fn resolver_output_context(
+        &self,
+        field: &CollectedField,
+        source: &EngineValue,
+    ) -> Result<Option<ResolverOutputContext>, Throwable> {
+        let registry = &self.request.dispatcher_registry;
+        let is_resolver_output = match as_node(source) {
+            Some(node) => registry.node_resolver(&node.object_type().name).is_some(),
+            None => registry.field_resolver(&self.step_info.object_type()?.name, field.field_name()).is_some(),
+        };
+        Ok(is_resolver_output.then(|| ResolverOutputContext {
+            error_reporter: self.request.missing_field_reporter.clone(),
+            missing_field_errors_enabled: self.request.missing_field_errors_enabled,
+        }))
+    }
+
+    /// Goes from a `@parent` field to the object that contains the current one.
+    pub fn for_parent_field_traversal(
+        &self,
+        field: &CollectedField,
+        parent: &Self,
+        local_context: &CompositeLocalContext,
+        resolution_policy: ResolutionPolicy,
+    ) -> Result<Arc<Self>, Throwable> {
+        let engine_result = parent.current_object_engine_result.clone();
+        Ok(Arc::new(Self {
+            step_info: self.step_info.with_object_type(&engine_result.object_type().name),
+            current_object_engine_result: engine_result,
+            local_context: local_context.clone(),
+            source: parent.source.clone(),
+            selection_set: selection_set(field)?,
+            origin: parent.origin.clone(),
+            resolution_policy,
+            ..self.clone()
+        }))
+    }
+
+    /// The query result for plans on the query type, otherwise the current object.
+    pub fn target_for_child_plan(&self, plan: &QueryPlan) -> Result<ChildQueryPlanTarget, Throwable> {
+        let object_type = self.object_type_of(plan)?;
+        Ok(match self.is_query_type(object_type) {
+            true => ChildQueryPlanTarget::CurrentQueryResult,
+            false => ChildQueryPlanTarget::CurrentObjectResult,
+        })
+    }
+    fn object_type_of<'a>(&self, plan: &'a QueryPlan) -> Result<&'a Name, Throwable> {
+        let parent_type = plan.parent_type();
+        if self.schema().schema().get_object(parent_type).is_none() {
+            let message = "Child QueryPlan must have a parent type of GraphQLObjectType";
+            return Err(IllegalArgumentException(message.into()).into());
+        }
+        Ok(parent_type)
+    }
+
+    /// The current object and the query result that the variables of a child plan are read from.
+    pub fn child_plan_variable_results(
+        &self,
+        plan: &QueryPlan,
+        target: &ChildQueryPlanTarget,
+    ) -> Result<(ObjectEngineResult, ObjectEngineResult), Throwable> {
+        let results = self.child_plan_results(plan, target)?;
+        let current = match target {
+            ChildQueryPlanTarget::ResolvedFieldObjectResult { object_result, .. } => object_result.clone(),
+            ChildQueryPlanTarget::IsolatedRootResults { .. } => results.current,
+            _ => self.current_object_engine_result.clone(),
+        };
+        Ok((current, results.query))
+    }
+    fn child_plan_results(
+        &self,
+        plan: &QueryPlan,
+        target: &ChildQueryPlanTarget,
+    ) -> Result<ChildPlanResults, Throwable> {
+        use ChildQueryPlanTarget::*;
+        let is_query_plan = self.is_query_type(self.object_type_of(plan)?);
+        let query = match target {
+            IsolatedRootResults { query_result, .. } => query_result,
+            _ => &self.query_engine_result,
+        };
+        let current = match target {
+            CurrentObjectResult => &self.current_object_engine_result,
+            CurrentQueryResult => query,
+            ExplicitObjectResult(result) => result,
+            IsolatedRootResults { .. } | ResolvedFieldObjectResult { .. } if is_query_plan => query,
+            IsolatedRootResults { root_result, .. } => root_result,
+            ResolvedFieldObjectResult { object_result, .. } => object_result,
+        };
+        Ok(ChildPlanResults { is_query_plan, current: current.clone(), query: query.clone() })
+    }
+
+    /// Goes to the root of another plan, such as one for required selections. It has its own errors.
+    pub fn for_child_plan(
+        self: &Arc<Self>,
+        plan: &Arc<QueryPlan>,
+        variables: Arc<JsonMap>,
+        target: ChildQueryPlanTarget,
+    ) -> Result<Arc<Self>, Throwable> {
+        let ChildPlanResults { is_query_plan, current, query } = self.child_plan_results(plan, &target)?;
+        let object_type = plan.parent_type();
+        let operation = &self.constants.operation;
+        let step_info = if is_query_plan {
+            ExecutionStepInfo::root(object_type)
         } else {
-            ObjectEngineResultImpl::new_for_type(self.query_engine_result.type_);
+            let is_at_object = matches!(target, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
+                || matches!(self.origin, ExecutionOrigin::ObjectTraversal(_));
+            let parent = if is_at_object { Some(&self.step_info) } else { self.step_info.parent.as_ref() };
+            let parent = parent.ok_or_else(|| {
+                let message = "Expected parent ExecutionStepInfo to be non-null for object-type child QueryPlan not \
+                               on root query type";
+                illegal_state(message.into())
+            })?;
+            parent.with_nullable_object_type(object_type)
         };
-        let shadow_current_object_result = todo!("translate WhenExpression at Kotlin line 505");
-        let shadow_context = self.engine_execution_context.as_impl().fork_for_shadow_execution();
-        return copy(shadow_context, self.constants.copy(shadow_root_result, todo!("translate LambdaExpression at Kotlin line 516"), coroutine_context), shadow_current_object_result, shadow_query_result, self.local_context.add_or_update(shadow_context), ErrorAccumulator::new(), true, 0);
-    }
-
-    pub fn target_for_child_plan(&self, child_plan: QueryPlan) -> ChildQueryPlanTarget {
-        let object_type = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 530").unwrap_or_else(|| todo!("map exception to Result at Kotlin line 531"));
-        return if object_type == self.execution_context.graph_ql_schema.query_type {
-            ChildQueryPlanTarget::current_query_result;
-        } else {
-            ChildQueryPlanTarget::current_object_result;
-        };
-    }
-
-    pub fn child_plan_variable_resolution_target(&self, child_plan: QueryPlan, target: ChildQueryPlanTarget) -> ChildPlanExecutionTarget {
-        let execution_target = child_plan_execution_target(child_plan, target);
-        let variable_current_object_engine_result = todo!("translate WhenExpression at Kotlin line 550");
-        return execution_target.copy(variable_current_object_engine_result);
-    }
-
-    pub fn for_child_plan(&self, child_plan: QueryPlan, variables: CoercedVariables, target: ChildQueryPlanTarget) -> ExecutionParameters {
-        let execution_target = child_plan_execution_target(child_plan, target);
-        let object_type = execution_target.object_type;
-        let is_root_query_query_plan = execution_target.is_root_query_query_plan;
-        let new_constants = todo!("translate WhenExpression at Kotlin line 568");
-        let child_source = if is_root_query_query_plan {
-            self.execution_context.get_root();
-        } else {
-            todo!("translate WhenExpression at Kotlin line 579");
-        };
-        let parent_step_info = todo!("translate WhenExpression at Kotlin line 585");
-        return build_child_parameters(child_plan, variables, is_root_query_query_plan, object_type, execution_target.current_object_engine_result, execution_target.query_engine_result, child_source, parent_step_info, new_constants, target);
-    }
-
-    fn child_plan_execution_target(&self, child_plan: QueryPlan, target: ChildQueryPlanTarget) -> ChildPlanExecutionTarget {
-        let object_type = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 609").unwrap_or_else(|| todo!("map exception to Result at Kotlin line 610"));
-        let is_root_query_query_plan = object_type == self.execution_context.graph_ql_schema.query_type;
-        let child_query_engine_result = todo!("translate WhenExpression at Kotlin line 613");
-        let child_current_object_engine_result = todo!("translate WhenExpression at Kotlin line 618");
-        return ChildPlanExecutionTarget::new(object_type, is_root_query_query_plan, child_current_object_engine_result, child_query_engine_result);
-    }
-
-    fn build_child_parameters(&self, child_plan: QueryPlan, variables: CoercedVariables, is_root_query_query_plan: bool, object_type: GraphQLObjectType, new_current_object_engine_result: ObjectEngineResultImpl, new_query_engine_result: ObjectEngineResultImpl, source: Option<KotlinAny>, parent_field_step_info: Option<ExecutionStepInfo>, new_constants: Constants, target: ChildQueryPlanTarget) -> ExecutionParameters {
-        let child_execution_step_info = if is_root_query_query_plan {
-            ExecutionStepInfo::new_execution_step_info()::type_(object_type)::path(ResultPath::root_path())::parent_info(None)::build();
-        } else {
-            todo!("translate CallExpression at Kotlin line 655");
-            let esi_builder = ExecutionStepInfo::new_execution_step_info(parent_field_step_info)::type_(object_type);
-            if parent_field_step_info.field != None {
-                let parent_merged_field = parent_field_step_info.field;
-                let parent_field_type = todo!("translate SafeQualifiedExpression at Kotlin line 661");
-                let requires_inline_fragment = todo!("translate IsExpression at Kotlin line 662");
-                let updated_selection_set: GJSelectionSet = if requires_inline_fragment {
-                    GJSelectionSet::new_selection_set()::selection(GJInlineFragment::new_inline_fragment()::type_condition(GJTypeName::new(object_type.name))::selection_set(child_plan.selection_set.to_ast_selection_set())::build())::build();
-                } else {
-                    child_plan.selection_set.to_ast_selection_set();
-                };
-                let updated_fields = parent_merged_field.fields.todo!("translate CallExpression at Kotlin line 679");
-                let updated_merged_field = MergedField::new_merged_field(updated_fields)::add_deferred_executions(parent_merged_field.deferred_executions)::build();
-                esi_builder.field(updated_merged_field);
-            };
-            esi_builder.build();
-        };
-        let local_context = if is_root_query_query_plan {
-            let operation_local_context = self.execution_context.get_local_context();
-            if self.is_shadow_field_execution {
-                operation_local_context.add_or_update(todo!("translate CallExpression at Kotlin line 697"));
-            } else {
-                operation_local_context;
-            };
-        } else {
-            local_context;
-        };
-        let new_index = if todo!("translate BinaryExpression at Kotlin line 708") {
-            self.query_plan_index + child_plan.index;
-        } else {
-            self.query_plan_index;
-        };
-        return copy(new_constants, variables, child_plan, new_index, child_plan.selection_set, HashSet::new(), HashMap::new(), ErrorAccumulator::new(), child_execution_step_info, new_current_object_engine_result, new_query_engine_result, local_context, source, None, ExecutionOrigin::ChildQueryPlan::new(self, target), child_plan.attribution, true);
-    }
-
-    pub fn for_object_traversal(&self, field: CollectedField, engine_result: ObjectEngineResultImpl, local_context: CompositeLocalContext, source: Option<KotlinAny>, resolution_policy: ResolutionPolicy) -> ExecutionParameters {
-        todo!("translate CallExpression at Kotlin line 763");
-        return copy(engine_result, self.coerced_variables, self.execution_step_info.change_type_with_preserved_non_null(engine_result.type_), todo!("translate SafeQualifiedExpression at Kotlin line 773").unwrap_or_else(|| local_context), source, todo!("translate CallExpression at Kotlin line 776"), ExecutionOrigin::ObjectTraversal::new(self), todo!("translate SafeQualifiedExpression at Kotlin line 778").unwrap_or_else(|| resolution_policy));
-    }
-
-    fn resolver_output_context(&self, field: CollectedField, source: Option<KotlinAny>) -> Option<ResolverOutputContext> {
-        let dispatcher_registry = self.engine_execution_context.dispatcher_registry;
-        let is_resolver_output = if todo!("translate IsExpression at Kotlin line 788") {
-            dispatcher_registry.get_node_resolver_dispatcher(source.type_.name) != None;
-        } else {
-            dispatcher_registry.get_field_resolver_dispatcher(self.execution_step_info.object_type.name, field.field_name) != None;
-        };
-        return if is_resolver_output {
-            ResolverOutputContext::new(self.engine_execution_context.resolver_output_missing_field_reporter, self.engine_execution_context.resolver_output_missing_field_errors_enabled);
-        } else {
-            None;
-        };
-    }
-
-    pub fn for_parent_field_traversal(&self, field: CollectedField, parent_parameters: ExecutionParameters, local_context: CompositeLocalContext, resolution_policy: ResolutionPolicy) -> ExecutionParameters { copy(parent_parameters.current_object_engine_result, self.execution_step_info.change_type_with_preserved_non_null(parent_parameters.current_object_engine_result.type_), local_context, parent_parameters.source, todo!("translate CallExpression at Kotlin line 823"), parent_parameters.execution_origin, resolution_policy) }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExecutionParameters_ChildPlanExecutionTarget {
-    pub object_type: GraphQLObjectType,
-    pub is_root_query_query_plan: bool,
-    pub current_object_engine_result: ObjectEngineResultImpl,
-    pub query_engine_result: ObjectEngineResultImpl,
-}
-
-impl ExecutionParameters_ChildPlanExecutionTarget {
-    pub fn new(object_type: GraphQLObjectType, is_root_query_query_plan: bool, current_object_engine_result: ObjectEngineResultImpl, query_engine_result: ObjectEngineResultImpl) -> Self {
-        Self { object_type, is_root_query_query_plan, current_object_engine_result, query_engine_result }
+        let mut constants = self.constants.clone();
+        if let ChildQueryPlanTarget::IsolatedRootResults { root_result, .. } = &target {
+            constants.root_engine_result = root_result.clone();
+        }
+        Ok(Arc::new(Self {
+            constants,
+            coerced_variables: variables,
+            query_plan: plan.clone(),
+            query_plan_index: self.query_plan_index.merge(&plan.index()),
+            selection_set: plan.selection_set.clone(),
+            error_accumulator: Arc::default(),
+            step_info,
+            current_object_engine_result: current,
+            query_engine_result: query,
+            local_context: if is_query_plan { &operation.local_context } else { &self.local_context }.clone(),
+            source: match &target {
+                _ if is_query_plan => operation.root.clone(),
+                ChildQueryPlanTarget::ResolvedFieldObjectResult { source, .. } => source.clone(),
+                _ => self.source.clone(),
+            },
+            field: None,
+            origin: ExecutionOrigin::ChildQueryPlan(self.clone(), target),
+            attribution: plan.attribution.clone(),
+            is_child_plan: true,
+            ..Self::clone(self)
+        }))
     }
 }
 
-pub struct ExecutionParameters_Factory {
-    query_plan_factory: QueryPlanFactory,
-}
-
-impl ExecutionParameters_Factory {
-    pub fn new(query_plan_factory: QueryPlanFactory) -> Self {
-        Self { query_plan_factory }
-    }
-
-    pub async fn from_execution_strategy_context_and_parameters(&self, engine_execution_context: EngineExecutionContextImpl, execution_context: ExecutionContext, parameters: ExecutionStrategyParameters, root_engine_result: ObjectEngineResultImpl, query_engine_result: ObjectEngineResultImpl, supervisor_scope_factory: Box<dyn Fn(CoroutineContext) -> CoroutineScope>, field_completer: FieldCompleter) -> ExecutionParameters {
-        let plan_attribution = ExecutionAttribution::from_operation(execution_context.operation_definition.name);
-        todo!("translate DestructuringDeclaration at Kotlin line 867");
-        log.debug(format!("Built QueryPlan in {}", duration));
-        let current_coroutine_context = current_coroutine_context();
-        let constants = Constants::new(execution_context, root_engine_result, supervisor_scope_factory, current_coroutine_context, field_completer, engine_execution_context.incremental_execution_enabled && !query_plan.contains_defer_directive);
-        return ExecutionParameters::new(engine_execution_context, constants, root_engine_result, query_engine_result, execution_context.coerced_variables, query_plan, query_plan.index, execution_context.get_root(), execution_context.get_local_context(), parameters.execution_step_info, query_plan.selection_set, ErrorAccumulator::new(), plan_attribution);
+fn caller(resolver: &ResolverMetadata, type_name: &Name, field_name: Option<&Name>) -> Caller {
+    Caller {
+        tenant_name: resolver.tenant_metadata.as_ref().and_then(|tenant| tenant.name.clone()),
+        type_name: type_name.to_string(),
+        field_name: field_name.map(Name::to_string),
     }
 }
 
-pub struct ExecutionParameters_Factory_Companion {
-    log: Inferred,
+fn selection_set(field: &CollectedField) -> Result<Arc<SelectionSet>, Throwable> {
+    let selection_set = field.selection_set()?;
+    selection_set.cloned().ok_or_else(|| illegal_state("Expected selection set to be non-null.".into()))
 }
 
-impl ExecutionParameters_Factory_Companion {
-    pub fn new() -> Self {
-        Self { log: todo!("derive property at Kotlin line 842") }
-    }
-}
-
-pub struct ExecutionParameters_Companion {
-    empty_merged_selection_set: Inferred,
-}
-
-impl ExecutionParameters_Companion {
-    pub fn new() -> Self {
-        Self { empty_merged_selection_set: MergedSelectionSet::new_merged_selection_set()::build() }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExecutionParameters_Constants {
-    pub execution_context: ExecutionContext,
-    pub root_engine_result: ObjectEngineResultImpl,
-    pub supervisor_scope_factory: Box<dyn Fn(CoroutineContext) -> CoroutineScope>,
-    pub root_coroutine_context: CoroutineContext,
-    pub field_completer: FieldCompleter,
-    pub ensure_id: EnsureID,
-    pub wait_for_fields_without_defer: bool,
-    pub collect_fields: CollectFields,
-    pub default_collect_subfields: Inferred,
-    pub cached_collect_subfields: Inferred,
-    pub key_tree_builders: KeyTreeBuilders,
-    pub instrumentation: ViaductModernGJInstrumentation,
-}
-
-impl ExecutionParameters_Constants {
-    pub fn new(execution_context: ExecutionContext, root_engine_result: ObjectEngineResultImpl, supervisor_scope_factory: Box<dyn Fn(CoroutineContext) -> CoroutineScope>, root_coroutine_context: CoroutineContext, field_completer: FieldCompleter, ensure_id: EnsureID, wait_for_fields_without_defer: bool) -> Self {
-        Self { execution_context, root_engine_result, supervisor_scope_factory, root_coroutine_context, field_completer, ensure_id, wait_for_fields_without_defer, collect_fields: CollectFields::cached(), default_collect_subfields: CollectSubfields::default(self.collect_fields), cached_collect_subfields: CollectSubfields::cached(self.default_collect_subfields), key_tree_builders: KeyTreeBuilders::new(), instrumentation: if todo!("translate IsExpression at Kotlin line 969") {
-        ViaductModernGJInstrumentation::from_standard_instrumentation(execution_context.instrumentation);
-    } else {
-        todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 972");
-    } }
-    }
-
-    pub fn launch_on_root_scope(&self, block: Inferred) -> Inferred { supervisor_scope_factory(self.root_coroutine_context).todo!("translate CallExpression at Kotlin line 958") }
-
-    pub fn async_on_root_scope<T>(&self, block: Inferred) -> Inferred { supervisor_scope_factory(self.root_coroutine_context).async_(block) }
+fn illegal_state(message: String) -> Throwable {
+    IllegalStateException(message).into()
 }

@@ -1,19 +1,26 @@
 //! Not compiled yet: the drafts in this folder that are not listed here. They test the parts that
 //! are still drafts themselves.
 mod cell_test;
+mod collect_fields_test;
 mod constraints_test;
 mod covers_test;
+mod defer_usage_test;
 mod engine_selection_set_factory_impl_test;
 mod engine_selection_set_impl_extensions_oss_test;
 mod engine_selection_set_impl_test;
+mod execution_test;
+mod execution_test_helpers;
+mod field_completer_test;
 mod index_test;
 mod key_tree_test;
 mod ledger_reader_test;
+mod legacy_input_interceptor_test;
 mod mock_registry;
 mod object_engine_result_test;
 mod projected_engine_selection_set_test;
 mod query_plan_test;
 mod value_test;
+mod viaduct_execution_strategy_test;
 
 use std::fmt;
 

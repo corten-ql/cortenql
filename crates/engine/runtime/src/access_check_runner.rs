@@ -1,102 +1,188 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/AccessCheckRunner.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_dataloader::next_tick_dispatcher::undispatched_start_if_running;
-use vd_shared_deferred::thread_local_coroutine_context_manager::thread_local_coroutine_context;
-use vd_engine_api::checker_result::CheckerResult;
+//! Runs the access checks of fields and types.
+use std::sync::Arc;
+
+use apollo_compiler::ast::Type;
+use apollo_compiler::collections::IndexMap;
+use apollo_compiler::schema::ExtendedType;
+use futures_util::future::{BoxFuture, FutureExt};
+use vd_engine_api::checker_executor::CheckerType;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
-use vd_engine_api::engine_object_data::EngineObjectData;
-use vd_engine_api::checker_result::combine;
-use vd_engine_api::checker_executor::CheckerExecutor;
-use vd_engine_api::coroutine_interop::CoroutineInterop;
-use crate::checker_dispatcher::CheckerDispatcher;
-use crate::checker_sync_engine_object_data::CheckerSyncEngineObjectData;
-use crate::engine_object_data_factory::EngineObjectDataFactory;
-use crate::field_resolution_result::FieldResolutionResult;
-use crate::object_engine_result_impl::ObjectEngineResultImpl;
+use vd_engine_api::engine_object_data::SyncEngineObjectData;
+use vd_engine_api::required_selection_set::RequiredSelectionSet;
+use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use vd_engine_api::JsonMap;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::Throwable;
+
+use crate::data_fetcher::DataFetchingEnvironment;
+use crate::dispatcher::{CheckerDispatcher, EngineObjectDataFactory};
+use crate::execution_parameters::{ChildQueryPlanTarget, ExecutionParameters};
+use crate::field_execution_helpers::{illegal_state, VariableSource};
+use crate::field_resolution_result::{EngineResult, FieldResolutionResult};
+use crate::field_resolver::launch_query_plan;
+use crate::instrumentation::{AccessCheck, AccessCheckParameters};
+use crate::object_engine_result::{ObjectEngineResult, SlotValue};
+use crate::query_plan::flatten_index;
+use crate::sync_engine_object_data::Reader;
 use crate::value::Value;
-use vd_shared_utils::if_debug::if_debug;
-use vd_shared_utils::logger_property::logger;
 
-// Kotlin line 32
-pub struct AccessCheckRunner {
-    coroutine_interop: CoroutineInterop,
+/// The result of a check, or null if there is nothing to check.
+pub type CheckValue = Value<SlotValue>;
+
+fn is_unchecked(check: &CheckValue) -> bool {
+    matches!(check, Value::Sync(SlotValue::Null))
 }
 
-impl AccessCheckRunner {
-    pub fn new(coroutine_interop: CoroutineInterop) -> Self {
-        Self { coroutine_interop }
-    }
+/// Runs the check of the current field.
+pub fn field_check(
+    parameters: &Arc<ExecutionParameters>,
+    environment: &Arc<DataFetchingEnvironment>,
+) -> Outcome<CheckValue> {
+    let (type_name, field_name) = (&parameters.step_info.object_type()?.name, environment.field.field_name());
+    let Some(checker) = parameters.request.dispatcher_registry.field_checker(type_name, field_name) else {
+        return Ok(Value::Sync(SlotValue::Null));
+    };
+    let result = &parameters.current_object_engine_result;
+    let arguments = environment.shared_arguments().clone();
+    execute(parameters, environment, checker, result, arguments, CheckerType::Field)
+}
 
-    pub fn field_check(&self, parameters: ExecutionParameters, data_fetching_environment_supplier: Supplier<DataFetchingEnvironment>) -> Value<Option<CheckerResult>> {
-        let engine_execution_context = parameters.engine_execution_context;
-        let field = todo!("translate CallExpression at Kotlin line 60");
-        let field_name = field.field_name;
-        let parent_type_name = parameters.execution_step_info.object_type.name;
-        let checker_dispatcher = engine_execution_context.dispatcher_registry.get_field_checker_dispatcher(parent_type_name, field_name).unwrap_or_else(|| return Value::null_value);
-        return execute_checker(parameters, data_fetching_environment_supplier, checker_dispatcher, parameters.current_object_engine_result, parameters.execution_step_info.arguments, CheckerExecutor::checker_type::field);
+/// Runs the check of the type of an object that the current field, or an item of it, resolved to.
+pub fn type_check(
+    parameters: &Arc<ExecutionParameters>,
+    environment: &Arc<DataFetchingEnvironment>,
+    object: &ObjectEngineResult,
+    field_result: &FieldResolutionResult,
+) -> Outcome<CheckValue> {
+    let object_type = object.object_type();
+    let Some(checker) = parameters.request.dispatcher_registry.type_checker(&object_type.name) else {
+        return Ok(Value::Sync(SlotValue::Null));
+    };
+    let plans = environment.field.field().field_type_child_plans.plans_for(&object_type.name)?;
+    let mut parameters = parameters.clone();
+    if !plans.is_empty() {
+        let query_plan_index = parameters.query_plan_index.merge(&flatten_index(plans.iter()));
+        parameters = Arc::new(ExecutionParameters { query_plan_index, ..ExecutionParameters::clone(&parameters) });
     }
-
-    pub fn type_check(&self, parameters: ExecutionParameters, data_fetching_environment_supplier: Supplier<DataFetchingEnvironment>, object_engine_result: ObjectEngineResultImpl, field_resolution_result: FieldResolutionResult, field_resolver: FieldResolver) -> Value<Option<CheckerResult>> {
-        let field = todo!("translate CallExpression at Kotlin line 89");
-        let engine_execution_context = parameters.engine_execution_context;
-        let type_name = object_engine_result.type_.name;
-        let checker_dispatcher = engine_execution_context.dispatcher_registry.get_type_checker_dispatcher(type_name).unwrap_or_else(|| return Value::null_value);
-        let field_type_child_plans = field.field_type_child_plans.plans_for(object_engine_result.type_);
-        let type_check_parameters = if field_type_child_plans.is_empty() {
-            parameters;
-        } else {
-            parameters.with_query_plan_index(parameters.query_plan_index + field_type_child_plans.flatten_index());
+    for plan in plans.iter() {
+        let target = ChildQueryPlanTarget::ResolvedFieldObjectResult {
+            object_result: object.clone(),
+            source: field_result.original_source.clone(),
         };
-        if field_type_child_plans.is_not_empty() {
-            let env = data_fetching_environment_supplier.get();
-            field_type_child_plans.todo!("translate CallExpression at Kotlin line 110");
+        launch_query_plan(&parameters, plan, Some(&**environment), target, &[])?;
+    }
+    execute(&parameters, environment, checker, object, Arc::default(), CheckerType::Type)
+}
+
+/// Adds the check of the type that the field resolves to. Items of lists are checked on their own.
+pub fn combine_with_type_check(
+    parameters: &Arc<ExecutionParameters>,
+    environment: &Arc<DataFetchingEnvironment>,
+    field_check: CheckValue,
+    field_type: &Type,
+    field_result: Value<Arc<FieldResolutionResult>>,
+) -> Outcome<CheckValue> {
+    let Type::Named(type_name) = field_type else { return Ok(field_check) };
+    let can_have_check = match parameters.schema().schema().types.get(type_name) {
+        Some(ExtendedType::Object(_)) => parameters.request.dispatcher_registry.type_checker(type_name).is_some(),
+        Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => true,
+        _ => false,
+    };
+    if !can_have_check {
+        return Ok(field_check);
+    }
+    let (parameters, environment) = (parameters.clone(), environment.clone());
+    field_result.flat_map(move |result| {
+        let object = match &result.engine_result {
+            EngineResult::Object(object) => object,
+            EngineResult::Null => return Ok(field_check),
+            other => {
+                let message = format!("Expected engineResult to be instance of ObjectEngineResultImpl, got {other:?}");
+                return Err(illegal_state(message));
+            }
         };
-        return execute_checker(type_check_parameters, data_fetching_environment_supplier, checker_dispatcher, object_engine_result, HashMap::new(), CheckerExecutor::checker_type::type_);
-    }
-
-    pub fn combine_with_type_check(&self, parameters: ExecutionParameters, data_fetching_environment_supplier: Supplier<DataFetchingEnvironment>, field_checker_result_value: Value<Option<CheckerResult>>, field_type: GraphQLOutputType, field_resolution_result_value: Value<FieldResolutionResult>, field_resolver: FieldResolver) -> Value<Option<CheckerResult>> {
-        todo!("translate CallExpression at Kotlin line 150");
-        if todo!("translate IsExpression at Kotlin line 152") || (todo!("translate IsExpression at Kotlin line 153") && parameters.engine_execution_context.dispatcher_registry.get_type_checker_dispatcher(field_type.name) == None) {
-            return field_checker_result_value;
-        };
-        return field_resolution_result_value.todo!("translate CallExpression at Kotlin line 158");
-    }
-
-    fn execute_checker(&self, parameters: ExecutionParameters, data_fetching_environment_supplier: Supplier<DataFetchingEnvironment>, dispatcher: CheckerDispatcher, object_engine_result: ObjectEngineResultImpl, arguments: HashMap<String, Option<KotlinAny>>, checker_type: CheckerType) -> Value<Option<CheckerResult>> {
-        let data_fetching_environment = data_fetching_environment_supplier.get();
-        let base_execution_context = parameters.engine_execution_context.copy(data_fetching_environment);
-        let object_data_factories = checker_object_data_factories(parameters, dispatcher, object_engine_result, arguments, base_execution_context, data_fetching_environment);
-        let materializing_executor = MaterializingCheckerExecutor::new(dispatcher, object_data_factories);
-        let instrumented_executor = parameters.instrumentation.instrument_access_check(materializing_executor, data_fetching_environment, InstrumentationExecutionStrategyParameters::new(parameters.execution_context_with_local_context, parameters.gj_parameters), parameters.execution_context.instrumentation_state);
-        let deferred = self.coroutine_interop.todo!("translate CallExpression at Kotlin line 217");
-        return Value::from_deferred(deferred);
-    }
-
-    fn checker_object_data_factories(&self, parameters: ExecutionParameters, dispatcher: CheckerDispatcher, object_engine_result: ObjectEngineResultImpl, arguments: HashMap<String, Option<KotlinAny>>, base_execution_context: EngineExecutionContext, data_fetching_environment: DataFetchingEnvironment) -> HashMap<String, EngineObjectDataFactory> {
-        return dispatcher.required_selection_sets.todo!("translate CallExpression at Kotlin line 271");
-    }
+        let type_check = type_check(&parameters, &environment, object, &result)?;
+        if is_unchecked(&type_check) {
+            return Ok(field_check);
+        }
+        if is_unchecked(&field_check) {
+            return Ok(type_check);
+        }
+        field_check.flat_map(|field_result| {
+            type_check.map(move |type_result| match (type_result, field_result) {
+                (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {
+                    Ok(SlotValue::Checker(type_result.combine(&field_result)))
+                }
+                _ => Err(illegal_state("Expected non-null field and type checker results")),
+            })
+        })
+    })
 }
 
-pub struct AccessCheckRunner_Companion {
-    log: Inferred,
-    no_prematerialized_data: Inferred,
+fn execute(
+    parameters: &Arc<ExecutionParameters>,
+    environment: &Arc<DataFetchingEnvironment>,
+    checker: &Arc<dyn CheckerDispatcher>,
+    object: &ObjectEngineResult,
+    arguments: Arc<JsonMap>,
+    checker_type: CheckerType,
+) -> Outcome<CheckValue> {
+    let mut context = parameters.engine_execution_context();
+    context.field_path = Some(environment.parameters.path().clone());
+    let source = VariableSource {
+        context: context.clone(),
+        arguments: arguments.clone(),
+        current_result: object.clone(),
+        query_result: parameters.query_engine_result.clone(),
+        instrumentation: None,
+    };
+    let required = checker.required_selection_sets().iter().map(|(key, required)| {
+        let (source, required, environment) = (source.clone(), required.clone(), environment.clone());
+        let data: Arc<dyn EngineObjectDataFactory> = Arc::new(CheckerData { source, required, environment });
+        (key.clone(), data)
+    });
+    let object_data: IndexMap<_, _> = required.collect();
+
+    let dispatcher = checker.clone();
+    let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
+    let check: AccessCheck = Box::new(move || {
+        async move { dispatcher.execute(&arguments, &object_data, &context, checker_type).await }.boxed()
+    });
+    let metadata = checker.checker_metadata().cloned();
+    let check_parameters = AccessCheckParameters { environment: environment.clone(), checker_type, metadata };
+    let check = parameters.constants.instrumentation.instrument_access_check(check, &check_parameters)?;
+    let result = parameters.scope().start_deferred(async move { check().await.map(SlotValue::Checker) });
+    Ok(Value::from_deferred(result))
 }
 
-impl AccessCheckRunner_Companion {
-    pub fn new() -> Self {
-        Self { log: todo!("derive property at Kotlin line 39"), no_prematerialized_data: HashMap::new() }
+/// The selections that a check requires. Their own checks are skipped.
+struct CheckerData {
+    source: VariableSource,
+    required: Option<Arc<RequiredSelectionSet>>,
+    environment: Arc<DataFetchingEnvironment>,
+}
+impl EngineObjectDataFactory for CheckerData {
+    fn create<'a>(
+        &'a self,
+        instrumentation: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+        async move {
+            let source = VariableSource { instrumentation: instrumentation.cloned(), ..self.source.clone() };
+            let required = self.required.as_ref();
+            let selections = match required {
+                Some(required) if required.execution_condition().should_execute(Some(&*self.environment)) => {
+                    Some(source.selections(required).await?)
+                }
+                _ => None,
+            };
+            let result = match required {
+                Some(required) => source.result_for(&required.selections().type_name),
+                None => &source.current_result,
+            };
+            let reader =
+                Reader { error_message: "missing from checker RSS", skip_access_check: true, instrumentation };
+            Ok(Arc::new(reader.read(result, selections.as_ref(), None).await?) as Arc<dyn SyncEngineObjectData>)
+        }
+        .boxed()
     }
-}
-
-pub struct AccessCheckRunner_MaterializingCheckerExecutor {
-    dispatcher: CheckerDispatcher,
-    object_data_factories: HashMap<String, EngineObjectDataFactory>,
-}
-
-impl AccessCheckRunner_MaterializingCheckerExecutor {
-    pub fn new(dispatcher: CheckerDispatcher, object_data_factories: HashMap<String, EngineObjectDataFactory>) -> Self {
-        Self { dispatcher, object_data_factories }
-    }
-
-    pub async fn execute(&self, arguments: HashMap<String, Option<KotlinAny>>, object_data_map: HashMap<String, Sync>, context: EngineExecutionContext, checker_type: CheckerType) -> CheckerResult { self.dispatcher.execute(arguments, self.object_data_factories, context, checker_type) }
 }

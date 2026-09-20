@@ -1,26 +1,22 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/graphql_java/LegacyInputInterceptor.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_graphql::scalars::Scalars;
+use apollo_compiler::ast::Type;
+use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::Schema;
+use serde_json::Value;
+use vd_shared_errors::throwable::Throwable;
+use vd_shared_graphql::scalars::{java_string, scalar_type, DATE_TIME, LONG};
 
-// Kotlin line 11
-pub struct LegacyInputInterceptor {
-    gj_legacy_interceptor: Inferred,
-}
-
-impl LegacyInputInterceptor {
-    pub fn new() -> Self {
-        Self { gj_legacy_interceptor: LegacyCoercingInputInterceptor::migrates_values() }
+/// Accepts the looser values that clients and tenants rely on, such as `"true"` for a boolean.
+/// For use with [`coerce_variable_values`](vd_shared_graphql::values_resolver::coerce_variable_values).
+///
+/// Tenants also pass values that were coerced before. The types whose uncoerced form is a string
+/// are therefore turned back into strings.
+pub fn legacy_input_interceptor(schema: &Schema, ty: &Type, value: &Value) -> Result<Value, Throwable> {
+    let (Type::Named(name) | Type::NonNullNamed(name)) = ty else { return Ok(value.clone()) };
+    match schema.types.get(name) {
+        Some(ExtendedType::Enum(_)) => Ok(java_string(value).into()),
+        Some(ExtendedType::Scalar(_)) if name == LONG.name => Ok(java_string(value).into()),
+        Some(ExtendedType::Scalar(_)) if name == DATE_TIME.name => DATE_TIME.serialize(value),
+        Some(ExtendedType::Scalar(_)) => Ok(scalar_type(name).migrate_legacy_value(value)),
+        _ => Ok(value.clone()),
     }
-
-    pub fn intercept(&self, value: Option<KotlinAny>, graph_ql_type: GraphQLInputType, graphql_context: GraphQLContext, locale: Locale) -> Option<KotlinAny> { if value == None {
-        None;
-    } else { if Scalars::date_time_scalar::equals(graph_ql_type) {
-        Scalars::date_time_scalar::coercing::serialize(value, graphql_context, locale);
-    } else { if Scalars::graph_ql_long::equals(graph_ql_type) {
-        value.to_string();
-    } else { if todo!("translate IsExpression at Kotlin line 41") {
-        value.to_string();
-    } else {
-        self.gj_legacy_interceptor.intercept(value, graph_ql_type, graphql_context, locale);
-    } } } } }
 }

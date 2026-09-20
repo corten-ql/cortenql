@@ -1,192 +1,581 @@
-// Draft only. Source core/engine/runtime/src/testFixtures/kotlin/viaduct/engine/runtime/execution/ExecutionTestHelpers.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_arbitrary::config::Config;
-use vd_engine_api::checker_result::CheckerResult;
-use vd_engine_api::coordinate::Coordinate;
+//! Executes operations with data fetchers, resolvers and checkers made of closures.
+//! Kotlin: `ExecutionTestHelpers`.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use apollo_compiler::ast::Document;
+use apollo_compiler::collections::IndexMap;
+use futures_util::future::{BoxFuture, FutureExt};
+use serde_json::{json, Value as JsonValue};
+use vd_engine_api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
+use vd_engine_api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use vd_engine_api::engine::Engine;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
-use vd_engine_api::engine_object_data::EngineObjectData;
-use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use vd_engine_api::engine_schema::FullSchema;
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::execution_attribution::ExecutionAttribution;
+use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
+use vd_engine_api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
+use vd_engine_api::options::{
+    CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
+};
+use vd_engine_api::query_plan_execution_condition::QueryPlanExecutionCondition;
 use vd_engine_api::required_selection_set::RequiredSelectionSet;
-use vd_engine_api::resolve_selection_set_options::ResolveSelectionSetOptions;
-use vd_engine_api::chained_modern_gj_instrumentation::ChainedModernGJInstrumentation;
-use vd_engine_api::viaduct_modern_gj_instrumentation::ViaductModernGJInstrumentation;
-use vd_engine_api::checker_executor::CheckerExecutor;
-use vd_engine_api::coroutine_interop::CoroutineInterop;
-use crate::checker_dispatcher::CheckerDispatcher;
-use crate::dispatcher_registry::DispatcherRegistry;
-use crate::engine_object_data_factory::EngineObjectDataFactory;
-use crate::required_selection_set_registry::RequiredSelectionSetRegistry;
-use crate::composite_local_context::CompositeLocalContext;
-use crate::tests::context_mocks::ContextMocks;
+use vd_engine_api::resolver_metadata::ResolverMetadata;
+use vd_engine_api::selections_parser::parse_selections;
+use vd_engine_api::viaduct_resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};
+use vd_engine_api::JsonMap;
+use vd_service_api::error_reporter::{ErrorReporter, NoopErrorReporter};
+use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
+use vd_shared_deferred::deferred::{Deferred, Outcome};
+use vd_shared_errors::throwable::{IllegalStateException, Throwable};
+use vd_shared_graphql::parsed_selections::ParsedSelections;
 
-// Kotlin line 60
-pub struct ExecutionTestHelpers {
-    pub supported_scalars: Inferred,
+use super::mock_registry::MockRegistry;
+use super::{map, plain_schema};
+use crate::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::data_fetcher_exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
+use crate::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
+use crate::engine_execution_context::{RequestState, RuntimeEngine};
+use crate::execution::{execute, OperationRequest};
+use crate::execution_parameters::ExecutionParameters;
+use crate::field_resolution_result::FieldResolutionResult;
+use crate::instrumentation::{Instrumentation, NoInstrumentation, Observation};
+use crate::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
+use crate::object_engine_result::ObjectEngineResult;
+use crate::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
+use crate::query_plan::QueryPlan;
+use crate::resolver_data_fetcher::NoTenantNames;
+use crate::select::EngineSelectionSetFactoryImpl;
+use crate::value::Value;
+
+pub type Fetched = Outcome<Value<EngineValue>>;
+type Fetcher = Arc<dyn Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync>;
+
+pub fn value(value: JsonValue) -> Fetched {
+    Ok(Value::Sync(value.into()))
+}
+pub fn later(value: Deferred<EngineValue>) -> Fetched {
+    Ok(Value::from_deferred(value))
+}
+pub fn error(message: &str) -> Throwable {
+    IllegalStateException(message.into()).into()
 }
 
-impl ExecutionTestHelpers {
-    pub fn new() -> Self {
-        Self { supported_scalars: vec![ExtendedScalars::date, ExtendedScalars::time, ExtendedScalars::json, ExtendedScalars::graph_ql_short, ExtendedScalars::graph_ql_byte] }
+/// Everything that an execution needs. The fields can be changed directly.
+pub struct Setup {
+    sdl: String,
+    fetchers: HashMap<(String, String), Fetcher>,
+    pub registry: DispatcherRegistry,
+    /// Replaces the required selections of the registry.
+    pub required: Option<Arc<MockRegistry>>,
+    pub instrumentation: Arc<dyn Instrumentation>,
+    pub variables: JsonValue,
+    pub operation_name: Option<String>,
+    pub root: JsonValue,
+    pub is_introspection_disabled: bool,
+    pub bypass_policy_check_directive_enabled: bool,
+    pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
+    pub missing_field_reporter: Arc<dyn ErrorReporter>,
+    pub missing_field_errors_enabled: bool,
+    /// The state of the last request.
+    pub last_request: Mutex<Option<Arc<RequestState>>>,
+}
+
+impl Setup {
+    pub fn new(sdl: &str) -> Self {
+        Self {
+            sdl: sdl.into(),
+            fetchers: HashMap::new(),
+            registry: DispatcherRegistry::default(),
+            required: None,
+            instrumentation: Arc::new(NoInstrumentation),
+            variables: json!({}),
+            operation_name: None,
+            root: json!({}),
+            is_introspection_disabled: false,
+            bypass_policy_check_directive_enabled: false,
+            exception_handler: Arc::new(SimpleDataFetcherExceptionHandler),
+            missing_field_reporter: Arc::new(NoopErrorReporter),
+            missing_field_errors_enabled: false,
+            last_request: Mutex::default(),
+        }
+    }
+    /// The coordinate is like `Type.field`.
+    pub fn fetch(
+        mut self,
+        coordinate: &str,
+        fetcher: impl Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync + 'static,
+    ) -> Self {
+        self.fetchers.insert(split(coordinate), Arc::new(fetcher));
+        self
+    }
+    pub fn fetch_value(self, coordinate: &str, json: JsonValue) -> Self {
+        self.fetch(coordinate, move |_| value(json.clone()))
+    }
+    pub fn required(mut self, required: MockRegistry) -> Self {
+        self.required = Some(Arc::new(required));
+        self
+    }
+    pub fn field_checker(mut self, coordinate: &str, checker: TestChecker) -> Self {
+        let checker = Arc::new(CheckerDispatcherImpl::new(Arc::new(checker)));
+        self.registry.field_checkers.insert(split(coordinate), checker);
+        self
+    }
+    pub fn type_checker(mut self, type_name: &str, checker: TestChecker) -> Self {
+        let checker = Arc::new(CheckerDispatcherImpl::new(Arc::new(checker)));
+        self.registry.type_checkers.insert(type_name.into(), checker);
+        self
+    }
+    pub fn resolver(mut self, coordinate: &str, resolver: TestResolver) -> Self {
+        let metadata = ResolverMetadata::for_mock(coordinate);
+        let resolver = TestResolver { id: coordinate.into(), metadata, ..resolver };
+        let dispatcher = Arc::new(FieldResolverDispatcherImpl::new(Arc::new(resolver)).unwrap());
+        self.registry.field_resolvers.insert(split(coordinate), dispatcher);
+        self
+    }
+    pub fn node_resolver(mut self, resolver: TestNodeResolver) -> Self {
+        let name = resolver.type_name.clone();
+        self.registry.node_resolvers.insert(name, Arc::new(NodeResolverDispatcherImpl::new(Arc::new(resolver))));
+        self
     }
 
-    pub async fn execute_viaduct_modern_graph_ql(&self, sdl: String, resolvers: HashMap<String, HashMap<String, DataFetcher<KotlinAny>>>, query: String, variables: HashMap<String, Option<KotlinAny>>, type_resolvers: HashMap<String, TypeResolver>, field_checker_dispatchers: HashMap<Coordinate, CheckerDispatcher>, type_checker_dispatchers: HashMap<String, CheckerDispatcher>, instrumentations: Vec<Instrumentation>, query_plan_factory: QueryPlanFactory, dispatcher_registry: Option<DispatcherRegistry>, required_selection_set_registry: RequiredSelectionSetRegistry, airbnb_bypass_policy_check_during_completion: bool) -> ExecutionResult {
-        let schema = create_schema(sdl, resolvers, type_resolvers);
-        let base_dispatcher_registry = dispatcher_registry.unwrap_or_else(|| DispatcherRegistry::Impl::new(HashMap::new(), HashMap::new(), field_checker_dispatchers, type_checker_dispatchers));
-        let effective_dispatcher_registry = if required_selection_set_registry != RequiredSelectionSetRegistry::empty {
-            TestDispatcherRegistryWithRSS::new(base_dispatcher_registry, required_selection_set_registry);
-        } else {
-            base_dispatcher_registry;
+    /// Starts an execution. It must be done in time.
+    pub fn start(self, query: &str) -> tokio::task::JoinHandle<Outcome<ExecutionResult>> {
+        let query = query.to_owned();
+        tokio::spawn(async move { self.try_run(&query).await })
+    }
+    pub async fn run(&self, query: &str) -> ExecutionResult {
+        self.try_run(query).await.unwrap()
+    }
+    /// The data, if there are no errors.
+    pub async fn data(&self, query: &str) -> JsonValue {
+        let result = self.run(query).await;
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        data(&result)
+    }
+    pub async fn try_run(&self, query: &str) -> Outcome<ExecutionResult> {
+        let schema = plain_schema(&self.sdl);
+        let engine: Arc<dyn Engine> = Arc::new(NoEngine);
+        let request = Arc::new(RequestState {
+            full_schema: FullSchema::from(schema.clone()),
+            scoped_schema: schema.clone(),
+            active_schema: schema.clone(),
+            request_context: None,
+            selection_set_factory: Arc::new(EngineSelectionSetFactoryImpl::new(schema)),
+            dispatcher_registry: Arc::new(DispatcherRegistry {
+                field_resolvers: self.registry.field_resolvers.clone(),
+                node_resolvers: self.registry.node_resolvers.clone(),
+                field_checkers: self.registry.field_checkers.clone(),
+                type_checkers: self.registry.type_checkers.clone(),
+            }),
+            resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
+            tenant_name_resolver: Arc::new(NoTenantNames),
+            field_rss_origin_filtering_kill_switch_enabled: false,
+            bypass_policy_check_directive_enabled: self.bypass_policy_check_directive_enabled,
+            missing_field_reporter: self.missing_field_reporter.clone(),
+            missing_field_errors_enabled: self.missing_field_errors_enabled,
+            engine: Arc::new(TestEngine(engine)),
+            global_id_codec: Arc::new(GlobalIDCodecDefault),
+            caches: Default::default(),
+        });
+        *self.last_request.lock().unwrap() = Some(request.clone());
+        let operation = OperationRequest {
+            request,
+            query: query.into(),
+            document: Arc::new(Document::parse(query, "query.graphql").unwrap()),
+            operation_name: self.operation_name.clone(),
+            variables: map(self.variables.clone()),
+            root: self.root.clone().into(),
+            local_context: Default::default(),
+            is_introspection_disabled: self.is_introspection_disabled,
+            use_plan_cache: false,
+            plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
+            instrumentation: Arc::new(WithFetchers {
+                fetchers: self.fetchers.clone(),
+                inner: self.instrumentation.clone(),
+            }),
+            exception_handler: self.exception_handler.clone(),
         };
-        let modern_graph_ql = create_viaduct_graph_ql(schema, instrumentations, query_plan_factory, airbnb_bypass_policy_check_during_completion);
-        return execute_query(schema, modern_graph_ql, query, variables, effective_dispatcher_registry);
-    }
-
-    pub fn create_schema(&self, sdl: String, resolvers: HashMap<String, HashMap<String, DataFetcher<KotlinAny>>>, type_resolvers: HashMap<String, TypeResolver>) -> EngineSchema { create_schema(sdl, create_runtime_wiring(resolvers, type_resolvers)) }
-
-    pub fn create_schema(&self, sdl: String, runtime_wiring: RuntimeWiring) -> EngineSchema {
-        let type_definition_registry = SchemaParser::new()::parse(sdl);
-        return EngineSchema::new(SchemaGenerator::new()::make_executable_schema(type_definition_registry, runtime_wiring));
-    }
-
-    pub fn create_runtime_wiring(&self, resolvers: HashMap<String, HashMap<String, DataFetcher<KotlinAny>>>, type_resolvers: HashMap<String, TypeResolver>) -> RuntimeWiring {
-        return RuntimeWiring::new_runtime_wiring()::todo!("translate CallExpression at Kotlin line 161")::build();
-    }
-
-    pub fn create_viaduct_graph_ql(&self, schema: EngineSchema, preparsed_document_provider: PreparsedDocumentProvider, instrumentations: Vec<Instrumentation>, coroutine_interop: CoroutineInterop, query_plan_factory: QueryPlanFactory, airbnb_bypass_policy_check_during_completion: bool) -> GraphQL {
-        let exec_param_factory = ExecutionParameters::Factory::new(query_plan_factory);
-        let access_check_runner = AccessCheckRunner::new(coroutine_interop);
-        let execution_strategy_factory = ViaductExecutionStrategy::factory::Impl::new(ExceptionHandlerWithFuture::new(), exec_param_factory, access_check_runner, coroutine_interop, airbnb_bypass_policy_check_during_completion);
-        return GraphQL::new_graph_ql(schema.schema)::preparsed_document_provider(preparsed_document_provider)::query_execution_strategy(execution_strategy_factory.create(false))::mutation_execution_strategy(execution_strategy_factory.create(true))::subscription_execution_strategy(execution_strategy_factory.create(false))::instrumentation(mk_instrumentation(instrumentations))::build();
-    }
-
-    fn mk_instrumentation(&self, instrumentations: Vec<Instrumentation>) -> Instrumentation { if instrumentations.is_not_empty() {
-        ChainedModernGJInstrumentation::new(instrumentations.todo!("translate CallExpression at Kotlin line 218"));
-    } else {
-        SimplePerformantInstrumentation::instance;
-    } }
-
-    pub fn create_gj_graph_ql(&self, schema: EngineSchema, preparsed_document_provider: PreparsedDocumentProvider, instrumentations: Vec<Instrumentation>) -> GraphQL {
-        return GraphQL::new_graph_ql(schema.schema)::preparsed_document_provider(preparsed_document_provider)::instrumentation(ChainedInstrumentation::new(instrumentations))::query_execution_strategy(AsyncExecutionStrategy::new(ExceptionHandlerWithFuture::new()))::mutation_execution_strategy(AsyncSerialExecutionStrategy::new(ExceptionHandlerWithFuture::new()))::subscription_execution_strategy(AsyncSerialExecutionStrategy::new(ExceptionHandlerWithFuture::new()))::build();
-    }
-
-    pub async fn execute_query(&self, schema: EngineSchema, graph_ql: GraphQL, query: String, variables: HashMap<String, Option<KotlinAny>>, dispatcher_registry: DispatcherRegistry) -> ExecutionResult {
-        let execution_input = create_execution_input(schema, query, variables, dispatcher_registry);
-        return graph_ql.execute_async(execution_input).await_();
-    }
-
-// REVIEW excluded engine selector:     pub fn create_execution_input(&self, schema: EngineSchema, query: String, variables: HashMap<String, Option<KotlinAny>>, operation_name: Option<String>, context: GraphQLContext, dispatcher_registry: DispatcherRegistry, flag_manager: FlagManager, incremental_execution: bool) -> ExecutionInput { ExecutionInput::new_execution_input()::query(query)::todo!("translate CallExpression at Kotlin line 264")::variables(variables)::local_context(create_local_context(schema, dispatcher_registry, flag_manager, incremental_execution))::todo!("translate CallExpression at Kotlin line 267")::build() }
-
-// REVIEW excluded engine selector:     pub fn create_local_context(&self, schema: EngineSchema, dispatcher_registry: DispatcherRegistry, flag_manager: FlagManager, incremental_execution: bool) -> CompositeLocalContext { ContextMocks::new(schema, flag_manager, dispatcher_registry, incremental_execution)::local_context }
-
-    pub fn run_execution_test<T>(&self, block: Inferred) -> T { todo!("translate CallExpression at Kotlin line 293") }
-}
-
-pub struct ExecutionTestHelpers_TestDispatcherRegistryWithRSS {
-    delegate: DispatcherRegistry,
-    rss_delegate: RequiredSelectionSetRegistry,
-}
-
-impl ExecutionTestHelpers_TestDispatcherRegistryWithRSS {
-    pub fn new(delegate: DispatcherRegistry, rss_delegate: RequiredSelectionSetRegistry) -> Self {
-        Self { delegate, rss_delegate }
-    }
-
-    pub fn get_field_resolver_required_selection_sets(&self, type_name: String, field_name: String) -> Vec<RequiredSelectionSet> {
-        let delegate_result = self.rss_delegate.get_field_resolver_required_selection_sets(type_name, field_name);
-        return delegate_result.todo!("translate CallExpression at Kotlin line 112");
-    }
-
-    pub fn get_field_checker_required_selection_sets(&self, type_name: String, field_name: String) -> Vec<RequiredSelectionSet> {
-        let delegate_result = self.rss_delegate.get_field_checker_required_selection_sets(type_name, field_name);
-        return delegate_result.todo!("translate CallExpression at Kotlin line 121");
-    }
-
-    pub fn get_type_checker_required_selection_sets(&self, type_name: String) -> Vec<RequiredSelectionSet> {
-        let delegate_result = self.rss_delegate.get_type_checker_required_selection_sets(type_name);
-        return delegate_result.todo!("translate CallExpression at Kotlin line 129");
+        tokio::time::timeout(Duration::from_secs(10), execute(operation)).await.expect("the execution hangs")
     }
 }
 
-pub struct ExecutionTestHelpers_ExceptionHandlerWithFuture {
-
+fn split(coordinate: &str) -> (String, String) {
+    let (type_name, field_name) = coordinate.split_once('.').unwrap();
+    (type_name.into(), field_name.into())
 }
 
-impl ExecutionTestHelpers_ExceptionHandlerWithFuture {
-    pub fn new() -> Self {
-        Self {  }
+/// The data of the response, or null.
+pub fn data(result: &ExecutionResult) -> JsonValue {
+    result.data.clone().map_or(JsonValue::Null, JsonValue::Object)
+}
+/// The path and message of each error, like `/a/0/b: message`.
+pub fn errors(result: &ExecutionResult) -> Vec<String> {
+    let path = |path: &Option<vd_engine_api::result_path::ResultPath>| path.as_ref().map(ToString::to_string);
+    result.errors.iter().map(|e| format!("{}: {}", path(&e.path).unwrap_or_default(), e.message)).collect()
+}
+
+type Check = Arc<
+    dyn Fn(JsonMap, IndexMap<String, Arc<dyn SyncEngineObjectData>>) -> BoxFuture<'static, Outcome<CheckerResult>>
+        + Send
+        + Sync,
+>;
+pub struct TestChecker {
+    required: CheckerSelectionSets,
+    check: Check,
+}
+impl TestChecker {
+    pub fn new(
+        check: impl Fn(JsonMap, IndexMap<String, Arc<dyn SyncEngineObjectData>>) -> Outcome<CheckerResult>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        let check: Check = Arc::new(move |arguments, data| futures_util::future::ready(check(arguments, data)).boxed());
+        Self { required: Default::default(), check }
     }
-
-    pub fn handle_exception(&self, handler_parameters: Option<DataFetcherExceptionHandlerParameters>) -> CompletableFuture<Option<DataFetcherExceptionHandlerResult>> {
-        return todo!("translate CallExpression at Kotlin line 302");
+    pub fn denying(message: &str) -> Self {
+        let failure = error(message);
+        Self::new(move |_, _| Ok(denied(&failure)))
+    }
+    pub fn requiring(mut self, key: &str, type_name: &str, selections: &str) -> Self {
+        self.required.insert(key.into(), Some(required(type_name, selections, true)));
+        self
+    }
+    pub fn requiring_set(mut self, key: &str, required: RequiredSelectionSet) -> Self {
+        self.required.insert(key.into(), Some(Arc::new(required)));
+        self
     }
 }
-
-// Kotlin line 309
-pub struct TypeResolvers {
-    pub typename: TypeResolver,
-}
-
-impl TypeResolvers {
-    pub fn new() -> Self {
-        Self { typename: todo!("translate CallExpression at Kotlin line 315") }
+impl CheckerExecutor for TestChecker {
+    fn required_selection_sets(&self) -> &CheckerSelectionSets {
+        &self.required
     }
-
-    pub fn const_(&self, name: String) -> TypeResolver { todo!("translate CallExpression at Kotlin line 312") }
-}
-
-// Kotlin line 322
-pub struct DataFetchers {
-    pub empty_map: DataFetcher<Option<KotlinAny>>,
-}
-
-impl DataFetchers {
-    pub fn new() -> Self {
-        Self { empty_map: todo!("translate CallExpression at Kotlin line 324") }
-    }
-}
-
-// Kotlin line 327
-pub fn viaduct_execution_input(receiver: Companion, schema: EngineSchema, cfg: Config) -> Arb<ExecutionInput> { Arb::graph_ql_execution_input(schema, cfg)::as_viaduct_execution_input(schema) }
-
-// Kotlin line 333
-pub fn as_viaduct_execution_input(receiver: Arb<ExecutionInput>, schema: EngineSchema) -> Arb<ExecutionInput> { todo!("translate CallExpression at Kotlin line 334") }
-
-// Kotlin line 348
-pub fn dump(receiver: ExecutionInput) -> String { todo!("translate StringTemplateExpression at Kotlin line 349").trim_margin() }
-
-// Kotlin line 356
-pub struct DocumentCache {
-    cache: Inferred,
-}
-
-impl DocumentCache {
-    pub fn new() -> Self {
-        Self { cache: Caffeine::new_builder()::maximum_size(10)::build() }
-    }
-
-    pub fn get_document_async(&self, execution_input: ExecutionInput, parse_and_validate_function: Function<ExecutionInput, PreparsedDocumentEntry>) -> Option<CompletableFuture<Option<PreparsedDocumentEntry>>> { CompletableFuture::completed_future(self.cache.todo!("translate CallExpression at Kotlin line 368")) }
-}
-
-// Kotlin line 374
-pub struct CheckerDispatchers {
-
-}
-
-impl CheckerDispatchers {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn success(&self, required_selection_sets: HashMap<String, Option<RequiredSelectionSet>>) -> CheckerDispatcher {
-        let mut dispatcher = todo!("translate ObjectLiteralExpression at Kotlin line 376");
-        dispatcher.executor = todo!("translate ObjectLiteralExpression at Kotlin line 388");
-        return dispatcher;
+    fn execute<'a>(
+        &'a self,
+        arguments: &'a JsonMap,
+        object_data: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
+        _context: &'a Arc<dyn EngineExecutionContext>,
+        _checker_type: CheckerType,
+    ) -> BoxFuture<'a, Outcome<CheckerResult>> {
+        (self.check)(arguments.clone(), object_data.clone())
     }
 }
 
-// Kotlin line 403
-pub async fn query(receiver: EngineExecutionContext, selection_set: EngineSelectionSet) -> Sync { resolve_selection_set(selection_set, ResolveSelectionSetOptions::default) }
+struct Denied(Throwable);
+impl CheckerError for Denied {
+    fn error(&self) -> Throwable {
+        self.0.clone()
+    }
+    fn is_error_for_resolver(&self, _context: &CheckerResultContext) -> bool {
+        true
+    }
+    fn combine(self: Arc<Self>, _field_result: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
+        self
+    }
+}
+pub fn denied(failure: &Throwable) -> CheckerResult {
+    CheckerResult::Error(Arc::new(Denied(failure.clone())))
+}
 
-// Kotlin line 416
-pub async fn mutation(receiver: EngineExecutionContext, selection_set: EngineSelectionSet) -> Sync { resolve_selection_set(selection_set, ResolveSelectionSetOptions::mutation) }
+pub fn required(type_name: &str, selections: &str, for_checker: bool) -> Arc<RequiredSelectionSet> {
+    let selections = parse_selections(type_name, selections).unwrap();
+    Arc::new(RequiredSelectionSet::new(selections, vec![], for_checker).unwrap())
+}
+
+type Resolve = Arc<
+    dyn Fn(Vec<Arc<FieldSelector>>, Arc<dyn EngineExecutionContext>) -> BoxFuture<'static, Outcome<FieldResults>>
+        + Send
+        + Sync,
+>;
+pub struct TestResolver {
+    id: String,
+    metadata: ResolverMetadata,
+    pub object_selections: Option<Arc<RequiredSelectionSet>>,
+    pub query_selections: Option<Arc<RequiredSelectionSet>>,
+    pub is_batching: bool,
+    pub is_selective: bool,
+    resolve: Resolve,
+}
+impl TestResolver {
+    fn from_batch(is_batching: bool, resolve: Resolve) -> Self {
+        Self {
+            id: String::new(),
+            metadata: ResolverMetadata::for_mock(""),
+            object_selections: None,
+            query_selections: None,
+            is_batching,
+            is_selective: false,
+            resolve,
+        }
+    }
+    /// Resolves one field at a time.
+    pub fn new<F>(
+        resolve: impl Fn(Arc<FieldSelector>, Arc<dyn EngineExecutionContext>) -> F + Send + Sync + 'static,
+    ) -> Self
+    where
+        F: std::future::Future<Output = Outcome<EngineValue>> + Send + 'static,
+    {
+        let resolve = Arc::new(resolve);
+        Self::from_batch(
+            false,
+            Arc::new(move |selectors, context| {
+                let resolve = resolve.clone();
+                async move {
+                    let mut results = FieldResults::default();
+                    for selector in selectors {
+                        results.insert(selector.clone(), resolve(selector, context.clone()).await);
+                    }
+                    Ok(results)
+                }
+                .boxed()
+            }),
+        )
+    }
+    pub fn batching(
+        resolve: impl Fn(Vec<Arc<FieldSelector>>) -> Vec<Outcome<EngineValue>> + Send + Sync + 'static,
+    ) -> Self {
+        let resolve = move |selectors: Vec<Arc<FieldSelector>>, _| {
+            let values = resolve(selectors.clone());
+            futures_util::future::ready(Ok(selectors.into_iter().zip(values).collect())).boxed()
+        };
+        Self::from_batch(true, Arc::new(resolve))
+    }
+    pub fn on_object(mut self, type_name: &str, selections: &str) -> Self {
+        self.object_selections = Some(required(type_name, selections, false));
+        self
+    }
+    pub fn on_query(mut self, selections: &str) -> Self {
+        self.query_selections = Some(required("Query", selections, false));
+        self
+    }
+}
+impl FieldResolverExecutor for TestResolver {
+    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        self.object_selections.as_ref()
+    }
+    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        self.query_selections.as_ref()
+    }
+    fn is_selective(&self) -> bool {
+        self.is_selective
+    }
+    fn resolver_id(&self) -> &str {
+        &self.id
+    }
+    fn metadata(&self) -> &ResolverMetadata {
+        &self.metadata
+    }
+    fn is_batching(&self) -> bool {
+        self.is_batching
+    }
+    fn batch_resolve<'a>(
+        &'a self,
+        selectors: &'a [Arc<FieldSelector>],
+        context: &'a Arc<dyn EngineExecutionContext>,
+        _instrumentation_context: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Outcome<FieldResults>> {
+        (self.resolve)(selectors.to_vec(), context.clone())
+    }
+}
+
+type ResolveNodes = Arc<dyn Fn(&[NodeSelector]) -> Vec<Outcome<Arc<dyn EngineObjectData>>> + Send + Sync>;
+pub struct TestNodeResolver {
+    type_name: String,
+    metadata: ResolverMetadata,
+    resolve: ResolveNodes,
+}
+impl TestNodeResolver {
+    pub fn batching(
+        type_name: &str,
+        resolve: impl Fn(&[NodeSelector]) -> Vec<Outcome<Arc<dyn EngineObjectData>>> + Send + Sync + 'static,
+    ) -> Self {
+        let metadata = ResolverMetadata::for_mock(type_name);
+        Self { type_name: type_name.into(), metadata, resolve: Arc::new(resolve) }
+    }
+}
+impl NodeResolverExecutor for TestNodeResolver {
+    fn type_name(&self) -> &str {
+        &self.type_name
+    }
+    fn metadata(&self) -> &ResolverMetadata {
+        &self.metadata
+    }
+    fn is_batching(&self) -> bool {
+        true
+    }
+    fn is_selective(&self) -> bool {
+        false
+    }
+    fn resolve<'a>(
+        &'a self,
+        selectors: &'a [NodeSelector],
+        _context: &'a Arc<dyn EngineExecutionContext>,
+        _instrumentation_context: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Outcome<NodeResults>> {
+        let values = (self.resolve)(selectors);
+        futures_util::future::ready(Ok(selectors.iter().cloned().zip(values).collect())).boxed()
+    }
+}
+
+/// Upstream, the data fetchers of tests are part of the schema.
+struct WithFetchers {
+    fetchers: HashMap<(String, String), Fetcher>,
+    inner: Arc<dyn Instrumentation>,
+}
+struct TestFetcher(Fetcher);
+impl DataFetcher for TestFetcher {
+    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Fetched {
+        (self.0)(environment)
+    }
+}
+impl Instrumentation for WithFetchers {
+    fn begin_fetch_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<()>> {
+        self.inner.begin_fetch_object(parameters)
+    }
+    fn begin_complete_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
+        self.inner.begin_complete_object(parameters)
+    }
+    fn begin_field_execution(
+        &self,
+        parameters: &ExecutionParameters,
+    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
+        self.inner.begin_field_execution(parameters)
+    }
+    fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
+        self.inner.begin_field_fetching(environment)
+    }
+    fn begin_field_completion(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
+        self.inner.begin_field_completion(parameters)
+    }
+    fn instrument_data_fetcher(
+        &self,
+        fetcher: Arc<dyn DataFetcher>,
+        environment: &Arc<DataFetchingEnvironment>,
+    ) -> Outcome<Arc<dyn DataFetcher>> {
+        let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
+        let coordinate = (object_type, environment.field.field_name().to_string());
+        let own = self.fetchers.get(&coordinate).cloned();
+        let fetcher = own.map_or(fetcher, |own| Arc::new(TestFetcher(own)) as Arc<dyn DataFetcher>);
+        self.inner.instrument_data_fetcher(fetcher, environment)
+    }
+}
+
+/// Uses other required selections than the dispatchers have.
+struct TestPlanFactory(Option<Arc<MockRegistry>>);
+impl TestPlanFactory {
+    fn parameters(&self, parameters: &Parameters) -> Parameters {
+        let registry = match &self.0 {
+            Some(required) => required.clone(),
+            None => parameters.registry.clone(),
+        };
+        Parameters {
+            dispatcher_registry: parameters.dispatcher_registry.clone(),
+            execution_condition: parameters.execution_condition.clone(),
+            ..Parameters::new(&parameters.query, parameters.schema.clone(), registry)
+        }
+    }
+}
+impl QueryPlanFactory for TestPlanFactory {
+    fn build(
+        &self,
+        parameters: &Parameters,
+        document: &Document,
+        document_key: Option<DocumentKey>,
+        attribution: Option<ExecutionAttribution>,
+        use_cache: bool,
+    ) -> Outcome<Arc<QueryPlan>> {
+        let parameters = self.parameters(parameters);
+        DefaultQueryPlanFactory.build(&parameters, document, document_key, attribution, use_cache)
+    }
+    fn build_from_parsed_selections(
+        &self,
+        parameters: &Parameters,
+        selections: &ParsedSelections,
+        attribution: Option<ExecutionAttribution>,
+        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
+    ) -> Outcome<Arc<QueryPlan>> {
+        let parameters = self.parameters(parameters);
+        DefaultQueryPlanFactory.build_from_parsed_selections(&parameters, selections, attribution, execution_condition)
+    }
+    fn build_from_required_selection_set(
+        &self,
+        parameters: &Parameters,
+        required: &RequiredSelectionSet,
+    ) -> Outcome<Arc<QueryPlan>> {
+        DefaultQueryPlanFactory.build_from_required_selection_set(&self.parameters(parameters), required)
+    }
+}
+
+/// Operations within operations are not part of the runtime.
+struct NoEngine;
+impl Engine for NoEngine {
+    fn schema(&self) -> &vd_engine_api::engine_schema::EngineSchema {
+        unimplemented!()
+    }
+    fn execute(
+        &self,
+        _input: vd_engine_api::ExecutionInput,
+        _incremental_execution: bool,
+    ) -> BoxFuture<'_, Outcome<vd_engine_api::execution_result::EngineExecutionResult>> {
+        unimplemented!()
+    }
+    fn resolve_selection_set<'a>(
+        &'a self,
+        _handle: &'a Arc<dyn vd_engine_api::engine_execution_context::ExecutionHandle>,
+        _selection_set: &'a Arc<dyn EngineSelectionSet>,
+        _options: ResolveSelectionSetOptions,
+    ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
+        unimplemented!()
+    }
+    fn resolve_root_field_reference<'a>(
+        &'a self,
+        _handle: &'a Arc<dyn vd_engine_api::engine_execution_context::ExecutionHandle>,
+        _path: &'a [String],
+        _arguments: &'a JsonMap,
+        _selection_set: &'a Arc<dyn EngineSelectionSet>,
+        _options: ResolveRootFieldReferenceOptions,
+    ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
+        unimplemented!()
+    }
+}
+struct TestEngine(Arc<dyn Engine>);
+impl RuntimeEngine for TestEngine {
+    fn as_engine(&self) -> &Arc<dyn Engine> {
+        &self.0
+    }
+    fn resolve_selection_set<'a>(
+        &'a self,
+        _parameters: &'a Arc<ExecutionParameters>,
+        _selection_set: &'a Arc<dyn EngineSelectionSet>,
+        _options: ResolveSelectionSetOptions,
+        _instrumentation: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
+        unimplemented!()
+    }
+    fn resolve_root_field_reference<'a>(
+        &'a self,
+        _parameters: &'a Arc<ExecutionParameters>,
+        _path: &'a [String],
+        _arguments: &'a JsonMap,
+        _selection_set: &'a Arc<dyn EngineSelectionSet>,
+        _options: ResolveRootFieldReferenceOptions,
+    ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
+        futures_util::future::ready(Ok(None)).boxed()
+    }
+    fn complete_selection_set<'a>(
+        &'a self,
+        _parameters: &'a Arc<ExecutionParameters>,
+        _selection_set: &'a Arc<RequiredSelectionSet>,
+        _target: Option<ObjectEngineResult>,
+        _arguments: &'a JsonMap,
+        _options: CompleteSelectionSetOptions,
+    ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
+        unimplemented!()
+    }
+}

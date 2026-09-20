@@ -67,13 +67,12 @@ impl TenantResolverException {
     /// The call chain of resolvers. "User.fullName > User.firstName" means that
     /// User.fullName's resolver called User.firstName's resolver, which failed.
     pub fn resolvers_call_chain(&self) -> String {
-        let mut chain = vec![self.resolver.as_str()];
-        let mut current = self.cause.downcast_ref::<TenantResolverException>();
-        while let Some(next) = current {
-            chain.push(&next.resolver);
-            current = next.cause.downcast_ref::<TenantResolverException>();
-        }
-        chain.join(" > ")
+        self.resolvers().join(" > ")
+    }
+    /// The resolvers of the call chain, starting with the outermost.
+    pub fn resolvers(&self) -> Vec<String> {
+        let chain = std::iter::successors(Some(self), |exception| exception.cause.downcast_ref::<Self>());
+        chain.map(|exception| exception.resolver.clone()).collect()
     }
 }
 

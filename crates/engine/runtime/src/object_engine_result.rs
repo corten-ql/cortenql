@@ -12,7 +12,7 @@ use vd_shared_deferred::deferred::{CompletableDeferred, Outcome};
 use vd_shared_errors::throwable::{IllegalStateException, Throwable, ViaductException};
 
 use crate::cell::{Cell, SlotSetter};
-use crate::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
+use crate::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::mat::MatSource;
 use crate::value::Value;
 
@@ -164,6 +164,25 @@ impl ObjectEngineResult {
             return cell.clone();
         }
         cells.entry(key.clone()).or_insert_with(new_cell).clone()
+    }
+
+    /// Forgets the fields of this object and of all objects below it. Such an object can contain
+    /// itself, in which case nothing else frees it.
+    pub fn clear(&self) {
+        let mut objects = vec![self.clone()];
+        while let Some(object) = objects.pop() {
+            let cells = std::mem::take(&mut *object.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
+            let mut cells: Vec<_> = cells.into_values().collect();
+            while let Some(cell) = cells.pop() {
+                let raw = cell.get_value(RAW_VALUE_SLOT).and_then(|raw| raw.get_completed());
+                let Ok(SlotValue::Raw(result)) = raw else { continue };
+                match &result.engine_result {
+                    EngineResult::Object(nested) => objects.push(nested.clone()),
+                    EngineResult::List(items) => cells.extend(items.iter().cloned()),
+                    EngineResult::Null | EngineResult::Leaf(_) => {}
+                }
+            }
+        }
     }
 
     /// Waits until this object is resolved and gives its failure, if any.

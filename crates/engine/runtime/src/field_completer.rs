@@ -1,188 +1,302 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/FieldCompleter.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_deferred::deferred_extensions::as_deferred;
+//! Makes the response from the results that `field_resolver` stored (section 6.4.3 of the GraphQL
+//! specification). Errors go to the error accumulator of the parameters.
+use std::sync::Arc;
+
+use apollo_compiler::ast::{OperationType, Type};
+use apollo_compiler::schema::{EnumType, ExtendedType};
+use serde_json::Value as JsonValue;
 use vd_engine_api::checker_result::CheckerResult;
-use vd_engine_api::coordinate::gj;
-use crate::cell::Cell;
-use crate::field_resolution_result::FieldResolutionResult;
-use crate::object_engine_result_impl::ObjectEngineResultImpl;
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::graph_ql_error::GraphQLError;
+use vd_engine_api::JsonMap;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
+use vd_shared_graphql::scalars::{java_string, scalar_type, CoercingException, CoercionStage};
+
+use crate::collect_fields::CollectedField;
+use crate::data_fetcher::{field_location, DataFetchingEnvironment};
+use crate::data_fetcher_exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
+use crate::exceptions::{unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException};
+use crate::execution_parameters::{ExecutionParameters, ParentFieldValue};
+use crate::field_execution_helpers::{collect_fields, illegal_state, result_key};
+use crate::field_resolution_result::{EngineResult, FieldResolutionResult};
+use crate::field_resolver::raw_result;
+use crate::instrumentation::{completed, dispatched};
+use crate::object_engine_result::{
+    FieldCell, LazyResolutionResult, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+};
 use crate::value::Value;
-use crate::object_engine_result::ObjectEngineResult;
-use crate::incremental_directive_validation::subscription_defer_error;
-use vd_shared_utils::if_debug::if_debug;
-use vd_shared_utils::logger_property::logger;
 
-// Kotlin line 43
-pub struct FieldCompleter {
-    data_fetcher_exception_handler: DataFetcherExceptionHandler,
-    airbnb_bypass_policy_check_during_completion: bool,
+/// A part of the response. A failure means that the object or list around it becomes null.
+/// Upstream: `FieldCompletionResult`.
+pub type Completed = Value<JsonValue>;
+
+/// A directive for queries that is only there during a migration at Airbnb.
+const BYPASS_POLICY_CHECK_DIRECTIVE: &str = "bypassPolicyCheck";
+
+fn bypasses_checks(field: &CollectedField, parameters: &ExecutionParameters) -> bool {
+    parameters.bypass_checks_during_completion
+        || (parameters.request.bypass_policy_check_directive_enabled
+            && field.field().field.directives.has(BYPASS_POLICY_CHECK_DIRECTIVE))
 }
 
-impl FieldCompleter {
-    pub fn new(data_fetcher_exception_handler: DataFetcherExceptionHandler, airbnb_bypass_policy_check_during_completion: bool) -> Self {
-        Self { data_fetcher_exception_handler, airbnb_bypass_policy_check_during_completion }
+/// Completes the current object, as soon as all of its fields are there.
+pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Completed> {
+    let observation = parameters.constants.instrumentation.begin_complete_object(parameters)?;
+    let object = parameters.current_object_engine_result.clone();
+    let collected = collect_fields(object.object_type(), parameters)?;
+
+    let fields_resolved = object.field_resolution_state().deferred();
+    let ready = Value::from_deferred(object.lazy_resolution_state().deferred()).flat_map(move |state| {
+        Ok(match state {
+            LazyResolutionResult::Null => Value::Sync(state),
+            LazyResolutionResult::Value => Value::from_deferred(fields_resolved).map(move |()| Ok(state))?,
+        })
+    })?;
+    let parameters = parameters.clone();
+    ready.then_compose(move |state| {
+        dispatched(&observation)?;
+        match state {
+            Err(failure) => {
+                completed(&observation, Err(&failure))?;
+                let errors = handle_failure(&failure, &parameters)?;
+                parameters.error_accumulator.add_all(errors.clone());
+                return Ok(Value::Failed(FieldCompletionException { errors, cause: Some(failure) }.into()));
+            }
+            Ok(LazyResolutionResult::Null) => {
+                completed(&observation, Ok(&JsonValue::Null))?;
+                return Ok(Value::Sync(JsonValue::Null));
+            }
+            Ok(LazyResolutionResult::Value) => {}
+        }
+        let is_subscription = parameters.constants.operation.operation_type == OperationType::Subscription;
+        if let Some(defer) = collected.enabled_defer.as_ref().filter(|_| is_subscription) {
+            let location = parameters.query_plan.fragments.source.source_location(defer.location());
+            let message =
+                "The @defer directive is not supported on subscription operations. Disable it with if: false.";
+            let error = GraphQLError {
+                locations: Some(location.into_iter().collect()),
+                path: Some(parameters.path().clone()),
+                ..GraphQLError::new(message)
+            };
+            parameters.error_accumulator.add(error.clone());
+            let failure: Throwable = FieldCompletionException { errors: vec![error], cause: None }.into();
+            completed(&observation, Err(&failure))?;
+            return Ok(Value::Failed(failure));
+        }
+
+        let mut names = Vec::with_capacity(collected.fields.len());
+        let mut values = Vec::with_capacity(collected.fields.len());
+        for (name, field) in &collected.fields {
+            names.push(name.to_string());
+            values.push(complete_field(&parameters, field)?);
+        }
+        Value::wait_all(&values).map(move |()| {
+            let values = names.into_iter().zip(&values).map(|(name, value)| Ok((name, value.get_completed()?)));
+            let object = JsonValue::Object(values.collect::<Outcome<JsonMap>>()?);
+            completed(&observation, Ok(&object))?;
+            Ok(object)
+        })
+    })
+}
+
+/// Completes a field of the current object.
+fn complete_field(object_parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<Completed> {
+    let object = &object_parameters.current_object_engine_result;
+    let parameters = object_parameters.for_field(object.object_type(), field)?;
+    let key = result_key(&parameters, field)?;
+    let raw = object.get_value(&key, RAW_VALUE_SLOT)?;
+    let check = object.get_value(&key, ACCESS_CHECK_SLOT)?;
+    let result = checked_result(raw, check, bypasses_checks(field, object_parameters))?;
+
+    let observation = match parameters.constants.instrumentation.begin_field_completion(&parameters) {
+        Ok(observation) => observation,
+        Err(failure) => return Ok(Value::Failed(failure)),
+    };
+    let field = field.clone();
+    handle_failures(result, &parameters)?.flat_map(move |(result, fetch_failure)| {
+        dispatched(&observation)?;
+        let value = complete_value(&field, &parameters, &result)?;
+        if observation.is_none() {
+            return Ok(value);
+        }
+        value.then_compose(move |outcome| {
+            let observed = match &fetch_failure {
+                // The observer sees the actual failure, even if the field just becomes null.
+                Some(failure) => Err(failure),
+                None => outcome.as_ref(),
+            };
+            Ok(match completed(&observation, observed) {
+                Ok(()) => Value::from_outcome(outcome),
+                Err(failure) => Value::Failed(record_failure(failure, &parameters, &field)),
+            })
+        })
+    })
+}
+
+/// The result, or the failure of the access check. Errors of the result come first.
+fn checked_result(
+    raw: Value<SlotValue>,
+    check: Value<SlotValue>,
+    bypasses_check: bool,
+) -> Outcome<Value<Arc<FieldResolutionResult>>> {
+    let result = raw.map(raw_result)?;
+    if bypasses_check || matches!(check, Value::Sync(SlotValue::Null)) {
+        return Ok(result);
     }
+    result.flat_map(move |result| {
+        if !result.errors.is_empty() {
+            return Ok(Value::Sync(result));
+        }
+        check.flat_map(move |check| {
+            let SlotValue::Checker(CheckerResult::Error(error)) = check else { return Ok(Value::Sync(result)) };
+            let failure = error.error();
+            let EngineResult::Object(object) = result.engine_result.clone() else {
+                return Ok(Value::Failed(failure));
+            };
+            // A check can fail because the object turned out to be null. That does not matter then.
+            Value::from_deferred(object.lazy_resolution_state().deferred()).then_compose(move |_| {
+                Ok(match object.is_resolved_to_null()? {
+                    true => Value::Sync(result),
+                    false => Value::Failed(failure),
+                })
+            })
+        })
+    })
+}
 
-    fn should_bypass_checker(&self, field: CollectedField, parameters: ExecutionParameters) -> bool { parameters.bypass_checks_during_completion || (self.airbnb_bypass_policy_check_during_completion && field.merged_field.single_field.has_directive(AIRBNB_BYPASS_POLICY_CHECK_DIRECTIVE)) }
+type Handled = (Arc<FieldResolutionResult>, Option<Throwable>);
 
-    pub fn complete_object(&self, parameters: ExecutionParameters) -> Value<FieldCompletionResult> {
-        let instrumentation_params = InstrumentationExecutionStrategyParameters::new(parameters.execution_context_with_local_context, parameters.gj_parameters);
-        let ctx_complete_object = non_null_ctx(parameters.instrumentation.begin_complete_object(instrumentation_params, parameters.execution_context.instrumentation_state));
-        let current_oer = parameters.current_object_engine_result;
-        let collected = collect_fields(current_oer.type_, parameters);
-        let wait_for_all_object_fields = should_wait_for_all_object_fields(parameters, collected);
-        let barrier = Value::from_deferred(current_oer.lazy_resolution_state)::todo!("translate CallExpression at Kotlin line 129");
-        return barrier.todo!("translate CallExpression at Kotlin line 137");
+/// Turns a failure into a result with errors, and also gives the failure itself.
+fn handle_failures(
+    result: Value<Arc<FieldResolutionResult>>,
+    parameters: &Arc<ExecutionParameters>,
+) -> Outcome<Value<Handled>> {
+    let parameters = parameters.clone();
+    result.then_apply(move |outcome| match outcome {
+        Ok(result) => Ok((result, None)),
+        Err(failure) => {
+            let errors = handle_failure(&failure, &parameters)?;
+            let failure = unwrap_exception_for_error(&failure).clone();
+            Ok((Arc::new(FieldResolutionResult::from_errors(errors)), Some(failure)))
+        }
+    })
+}
+
+fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
+    let environment = DataFetchingEnvironment::new(parameters)?;
+    let handled = parameters.constants.exception_handler.handle(failure, &environment);
+    handled.or_else(|failure| SimpleDataFetcherExceptionHandler.handle(&failure, &environment))
+}
+
+/// Adds the failure to the errors of the response.
+fn record_failure(failure: Throwable, parameters: &ExecutionParameters, field: &CollectedField) -> Throwable {
+    let failure = FieldCompletionException::at(failure, parameters.path(), field_location(parameters, field));
+    parameters.error_accumulator.add_all(failure.errors.clone());
+    failure.into()
+}
+
+/// Completes the value of a field, or an item of it.
+fn complete_value(
+    field: &Arc<CollectedField>,
+    parameters: &Arc<ExecutionParameters>,
+    result: &FieldResolutionResult,
+) -> Outcome<Completed> {
+    parameters.error_accumulator.add_all(result.errors.iter().cloned());
+    let completed = match &result.engine_result {
+        EngineResult::Null => Value::Sync(JsonValue::Null),
+        EngineResult::Leaf(value) => match complete_leaf(parameters, value) {
+            Ok(value) => Value::Sync(value),
+            Err(failure) => Value::Failed(record_failure(failure, parameters, field)),
+        },
+        EngineResult::List(cells) => complete_list(field, parameters, cells)?,
+        EngineResult::Object(object) => complete_nested_object(field, parameters, object, result)?,
+    };
+    validate_non_null(parameters, completed)
+}
+
+/// A failure, or a null that is not allowed, goes on to the next value that can be null.
+fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
+    if !parameters.step_info.ty.is_non_null() {
+        return completed.recover(|_| Ok(Value::Sync(JsonValue::Null)));
     }
+    let parameters = parameters.clone();
+    completed.flat_map(move |value| {
+        if !value.is_null() {
+            return Ok(Value::Sync(value));
+        }
+        let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
+        parameters.error_accumulator.add(failure.to_graph_ql_error());
+        Ok(match parameters.constants.operation.propagates_nulls {
+            true => Value::Failed(failure.into()),
+            false => Value::Sync(value),
+        })
+    })
+}
 
-    fn should_wait_for_all_object_fields(&self, parameters: ExecutionParameters, collected: Result) -> bool {
-        if !parameters.engine_execution_context.incremental_execution_enabled { return true };
-        if todo!("translate IsExpression at Kotlin line 191") { return false };
-        if parameters.defer_usage_set.is_not_empty() || collected.new_defer_usages.is_not_empty() { return false };
-        if parameters.constants.wait_for_fields_without_defer && !parameters.is_child_plan { return true };
-        let object_type_name = parameters.current_object_engine_result.type_.name;
-        return collected.collected_fields_map.values.todo!("translate CallExpression at Kotlin line 200");
+fn complete_list(
+    field: &Arc<CollectedField>,
+    parameters: &Arc<ExecutionParameters>,
+    cells: &[FieldCell],
+) -> Outcome<Completed> {
+    let bypasses_checks = bypasses_checks(field, parameters);
+    let observation = parameters.constants.instrumentation.begin_field_list_completion(parameters)?;
+    dispatched(&observation)?;
+    let mut items = Vec::with_capacity(cells.len());
+    for (index, cell) in cells.iter().enumerate() {
+        let item_parameters = parameters.for_list_item(index)?;
+        let (raw, check) = (cell.get_value(RAW_VALUE_SLOT)?, cell.get_value(ACCESS_CHECK_SLOT)?);
+        let item = handle_failures(checked_result(raw, check, bypasses_checks)?, &item_parameters)?;
+        let field = field.clone();
+        items.push(item.flat_map(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
     }
+    Value::wait_all(&items).then_compose(move |outcome| {
+        let list = outcome.and_then(|()| items.iter().map(Value::get_completed).collect::<Outcome<JsonValue>>());
+        completed(&observation, list.as_ref())?;
+        Ok(Value::from_outcome(list))
+    })
+}
 
-    pub fn execute_execution_plan(&self, ctx: ExecutionParameters, execution_plan: ExecutionPlan) -> Value<ExecutionPlanResult> {
-        let completion = ctx.constants.field_completer.complete_execution_group_fields(ctx, execution_plan.collected_fields_map);
-        if execution_plan.new_collected_fields_maps.is_empty() { return completion };
-        return completion.todo!("translate CallExpression at Kotlin line 221");
-    }
+fn complete_nested_object(
+    field: &CollectedField,
+    parameters: &Arc<ExecutionParameters>,
+    object: &ObjectEngineResult,
+    result: &FieldResolutionResult,
+) -> Outcome<Completed> {
+    let (context, policy) = (&result.local_context, result.resolution_policy);
+    let object_parameters = match ParentFieldValue::of(&result.original_source) {
+        Some(parent) => parameters.for_parent_field_traversal(field, &parent.parameters, context, policy)?,
+        None => parameters.for_object_traversal(field, object, context, &result.original_source, policy)?,
+    };
+    complete_object(&object_parameters)
+}
 
-    pub fn complete_execution_group_fields(&self, ctx: ExecutionParameters, collected_fields_map: CollectedFieldsMap) -> Value<ExecutionPlanResult> {
-        if !can_wait_for_group_fetches(ctx, collected_fields_map) { return complete_collected_fields(ctx, collected_fields_map) };
-        let prepared_fields = prepare_group_fields(ctx, collected_fields_map);
-        let early_completions = prepared_fields.todo!("translate CallExpression at Kotlin line 239");
-        return Value::wait_all(early_completions)::todo!("translate CallExpression at Kotlin line 240");
-    }
-
-    fn can_wait_for_group_fetches(&self, ctx: ExecutionParameters, collected_fields_map: CollectedFieldsMap) -> bool {
-        if collected_fields_map.len() < 2 { return false };
-        let object_type_name = ctx.current_object_engine_result.type_.name;
-        todo!("translate ForExpression at Kotlin line 260");
-        return true;
-    }
-
-    fn prepare_group_fields(&self, ctx: ExecutionParameters, collected_fields_map: CollectedFieldsMap) -> Vec<PreparedGroupField> {
-        let current_oer = ctx.current_object_engine_result;
-        let object_type = current_oer.type_;
-        return collected_fields_map.values.todo!("translate CallExpression at Kotlin line 280");
-    }
-
-    fn complete_prepared_group_fields(&self, ctx: ExecutionParameters, prepared_fields: Vec<PreparedGroupField>) -> Value<ExecutionPlanResult> {
-        let field_values = prepared_fields.todo!("translate CallExpression at Kotlin line 298");
-        return assemble_field_results(field_values);
-    }
-
-    pub fn complete_collected_fields(&self, ctx: ExecutionParameters, collected_fields_map: CollectedFieldsMap) -> Value<ExecutionPlanResult> {
-        let field_values = collected_fields_map.todo!("translate CallExpression at Kotlin line 320");
-        return assemble_field_results(field_values);
-    }
-
-    fn assemble_field_results(&self, field_values: Vec<(String, Value<FieldCompletionResult>)>) -> Value<ExecutionPlanResult> { Value::wait_all(field_values.todo!("translate CallExpression at Kotlin line 328"))::todo!("translate CallExpression at Kotlin line 328") }
-
-    pub fn complete_field(&self, ctx: ExecutionParameters, field: CollectedField) -> Value<FieldCompletionResult> {
-        let current_oer = ctx.current_object_engine_result;
-        let field_parameters = ctx.for_field(current_oer.type_, field);
-        let field_key = build_oer_key_for_field(field_parameters, field);
-        return complete_field(ctx, field, field_parameters, field_key, current_oer.get_value(field_key, RAW_VALUE_SLOT));
-    }
-
-    fn complete_field(&self, ctx: ExecutionParameters, field: CollectedField, field_parameters: ExecutionParameters, field_key: Key, raw_slot_value: Value<KotlinAny>) -> Value<FieldCompletionResult> {
-        let unhandled_field_value = combine_values(raw_slot_value, ctx.current_object_engine_result.get_value(field_key, ACCESS_CHECK_SLOT), should_bypass_checker(field, ctx), field.field_name, field_parameters.path);
-        return complete_field(field, field_parameters, unhandled_field_value);
-    }
-
-    fn combine_values(&self, raw_slot_value: Value<KotlinAny>, checker_slot_value: Value<KotlinAny>, bypass_checker: bool, field_name: String, path: ResultPath) -> Value<FieldResolutionResult> {
-        let field_resolution_result_value = todo!("translate CallExpression at Kotlin line 375");
-        if bypass_checker {
-            log.todo!("translate CallExpression at Kotlin line 380");
-        };
-        if bypass_checker || checker_slot_value == Value::null_value {
-            return field_resolution_result_value;
-        };
-        let checker_result_value = todo!("translate CallExpression at Kotlin line 389");
-        return field_resolution_result_value.todo!("translate CallExpression at Kotlin line 392");
-    }
-
-    fn handle_exception_with_capture(&self, params: ExecutionParameters, field: CollectedField) -> Value<(FieldResolutionResult, Option<KotlinError>)> {
-        return self.todo!("translate CallExpression at Kotlin line 427");
-    }
-
-    fn handle_exception(&self, params: ExecutionParameters, field: CollectedField) -> Value<FieldResolutionResult> { handle_exception_with_capture(params, field).todo!("translate CallExpression at Kotlin line 444") }
-
-    fn handle_fetching_exception(&self, data_fetching_environment_provider: Box<dyn Fn() -> DataFetchingEnvironment>, exception: KotlinError) -> Value<DataFetcherExceptionHandlerResult> {
-        let dfe = data_fetching_environment_provider();
-        let data_fetcher_exception_handler_parameters = DataFetcherExceptionHandlerParameters::new_exception_parameters()::data_fetching_environment(dfe)::exception(exception)::build();
-        return todo!("translate TryExpression at Kotlin line 463");
-    }
-
-    pub fn complete_field(&self, field: CollectedField, parameters: ExecutionParameters, field_resolution_result: Value<FieldResolutionResult>) -> Value<FieldCompletionResult> {
-        let execution_step_info = parameters.execution_step_info;
-        let inst_params = InstrumentationFieldCompleteParameters::new(parameters.execution_context_with_local_context, parameters.gj_parameters, todo!("translate LambdaExpression at Kotlin line 495"), field_resolution_result);
-        let field_complete_inst_ctx = todo!("translate TryExpression at Kotlin line 499");
-        let handled_field_value = field_resolution_result.handle_exception_with_capture(parameters, field);
-        return handled_field_value.todo!("translate CallExpression at Kotlin line 508");
-    }
-
-    fn complete_value(&self, field: CollectedField, parameters: ExecutionParameters, field_result_value: Value<FieldResolutionResult>, field_complete_inst_ctx: Option<InstrumentationContext<KotlinAny>>) -> Value<FieldCompletionResult> { field_result_value.todo!("translate CallExpression at Kotlin line 548") }
-
-    fn complete_value_for_null(&self, parameters: ExecutionParameters) -> Value<FieldCompletionResult> { Value::from_value(FieldCompletionResult::null_value(parameters)) }
-
-    fn get_field_completion_result_for_exception(&self, throwable: KotlinError) -> Value<FieldCompletionResult> { Value::from_throwable(throwable) }
-
-    fn with_non_null_validation(&self, parameters: ExecutionParameters, result: Value<FieldCompletionResult>) -> Value<FieldCompletionResult> { result.todo!("translate CallExpression at Kotlin line 602") }
-
-    fn complete_value_for_list(&self, field: CollectedField, parameters: ExecutionParameters, result: KotlinAny) -> Value<FieldCompletionResult> {
-        let cells = todo!("translate CallExpression at Kotlin line 636");
-        let bypass_check = should_bypass_checker(field, parameters);
-        let list_values = cells.todo!("translate CallExpression at Kotlin line 640");
-        let instrumentation_params = InstrumentationFieldCompleteParameters::new(parameters.execution_context_with_local_context, parameters.gj_parameters, todo!("translate LambdaExpression at Kotlin line 646"), list_values);
-        let complete_list_ctx = non_null_ctx(parameters.instrumentation.begin_field_list_completion(instrumentation_params, parameters.execution_context.instrumentation_state));
-        complete_list_ctx.on_dispatched();
-        let completed_values = list_values.todo!("translate CallExpression at Kotlin line 657");
-        return Value::wait_all(completed_values)::todo!("translate CallExpression at Kotlin line 668");
-    }
-
-    fn complete_value_for_scalar(&self, parameters: ExecutionParameters, scalar_type: GraphQLScalarType, result: KotlinAny) -> Value<FieldCompletionResult> {
-        let serialized = todo!("translate TryExpression at Kotlin line 700");
-        return Value::from_value(FieldCompletionResult::scalar(serialized, parameters));
-    }
-
-    fn complete_value_for_enum(&self, parameters: ExecutionParameters, enum_type: GraphQLEnumType, result: Option<KotlinAny>) -> Value<FieldCompletionResult> {
-        let serialized = todo!("translate WhenExpression at Kotlin line 733");
-        return Value::from_value(FieldCompletionResult::enum_(serialized, parameters));
-    }
-
-    fn complete_value_for_object(&self, field: CollectedField, parameters: ExecutionParameters, result: FieldResolutionResult) -> Value<FieldCompletionResult> {
-        let traversal_parameters = todo!("translate WhenExpression at Kotlin line 802");
-        return complete_object(traversal_parameters);
+fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outcome<JsonValue> {
+    let (Type::Named(name) | Type::NonNullNamed(name)) = &parameters.step_info.ty else {
+        return Err(illegal_state("Expected a leaf type"));
+    };
+    let Some(json) = value.to_json() else {
+        let message = format!("Can't serialize value of type '{name}'");
+        return Err(CoercingException { stage: CoercionStage::Serialize, message }.into());
+    };
+    match parameters.schema().schema().types.get(name) {
+        Some(ExtendedType::Enum(definition)) => complete_enum(definition, json),
+        _ => scalar_type(name).serialize(&json),
     }
 }
 
-pub struct FieldCompleter_Companion {
-    log: Inferred,
-    airbnb_bypass_policy_check_directive: String,
-}
-
-impl FieldCompleter_Companion {
-    pub fn new() -> Self {
-        Self { log: todo!("derive property at Kotlin line 90"), airbnb_bypass_policy_check_directive: "bypassPolicyCheck".to_owned() }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldCompleter_PreparedGroupField {
-    pub field: CollectedField,
-    pub parameters: ExecutionParameters,
-    pub key: Key,
-    pub fetch_result: Value<KotlinAny>,
-    pub early_completion: Option<Value<FieldCompletionResult>>,
-}
-
-impl FieldCompleter_PreparedGroupField {
-    pub fn new(field: CollectedField, parameters: ExecutionParameters, key: Key, fetch_result: Value<KotlinAny>, early_completion: Option<Value<FieldCompletionResult>>) -> Self {
-        Self { field, parameters, key, fetch_result, early_completion }
+/// Only names in the schema that the request is executed against are valid. Tenant code can know others.
+fn complete_enum(definition: &EnumType, value: JsonValue) -> Outcome<JsonValue> {
+    match &value {
+        JsonValue::String(name) if definition.values.contains_key(name.as_str()) => Ok(value),
+        JsonValue::String(name) => {
+            let message = format!("Invalid enum value '{name}' for type '{}'", definition.name);
+            Err(IllegalArgumentException(message).into())
+        }
+        other => {
+            let (name, value) = (&definition.name, java_string(other));
+            let message = format!("Invalid input for enum '{name}'. Unknown value '{value}'");
+            Err(CoercingException { stage: CoercionStage::Serialize, message }.into())
+        }
     }
 }

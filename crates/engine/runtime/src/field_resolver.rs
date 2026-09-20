@@ -1,434 +1,685 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/FieldResolver.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_deferred::deferred_extensions::FatalCompletionCancellationException;
-use vd_shared_deferred::thread_local_coroutine_context_manager::RequestParentJobContextElement;
-use vd_shared_deferred::thread_local_coroutine_context_manager::current_request_parent_job_or_null;
-use vd_shared_deferred::thread_local_coroutine_context_manager::thread_local_owning_job_or_null;
+//! Fetches the fields of objects and stores the results. `field_completer` makes the response of them.
+use std::collections::VecDeque;
+use std::sync::Arc;
+
+use apollo_compiler::ast::Type;
+use apollo_compiler::schema::ExtendedType;
 use vd_engine_api::checker_result::CheckerResult;
-use vd_engine_api::engine_object_data::EngineObjectData;
-use vd_engine_api::node_engine_object_data::NodeEngineObjectData;
-use vd_engine_api::parent_supplied_value::ParentSuppliedValue;
-use vd_engine_api::required_selection_set::RequiredSelectionSet;
+use vd_engine_api::engine_object_data::{EngineObjectData, GraphQLObjectType};
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::required_selection_set::RequiredSelectionSetId;
 use vd_engine_api::resolution_policy::ResolutionPolicy;
-use vd_engine_api::instrument_node_fetching_parameters::InstrumentNodeFetchingParameters;
-use vd_engine_api::coroutine_interop::CoroutineInterop;
-use vd_engine_api::shadow_field_execution::ShadowFieldExecutionComparison;
-use vd_engine_api::shadow_field_execution::ShadowFieldExecutionResults;
-use crate::cell::Cell;
-use crate::engine_execution_context_impl::EngineExecutionContextImpl;
-use crate::fetched_value_with_extensions::FetchedValueWithExtensions;
-use crate::field_resolution_result::FieldResolutionResult;
-use crate::has_resolver::HasResolver;
-use crate::lazy_engine_object_data::LazyEngineObjectData;
-use crate::mat_source::MatSource;
-use crate::object_engine_result_impl::ObjectEngineResultImpl;
-use crate::value::Value;
-use crate::field_fetching_exception::FieldFetchingException;
-use crate::object_engine_result_impl::fetch_field_result_for_resolver;
-use crate::key_tree::KeyTree;
-use crate::ledger_reader::LedgerReader;
-use crate::resolver_output_context::ResolverOutputContext;
-use crate::object_engine_result::ObjectEngineResult;
+use vd_engine_api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::graph_ql_oss_extensions::is_parent_field;
-use vd_shared_utils::if_debug::if_debug;
-use vd_shared_utils::logger_property::logger;
 
-// Kotlin line 75
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParentFieldValue {
-    pub parameters: ExecutionParameters,
+use crate::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
+use crate::collect_fields::CollectedField;
+use crate::data_fetcher::{data_fetcher_for, field_location, DataFetcherResult, DataFetchingEnvironment};
+use crate::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
+use crate::execution_parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
+use crate::field_execution_helpers::{
+    collect_fields, engine_selection_set, find_required_plan, illegal_state, result_key, to_fetched_value,
+    unwrap_resolution_value, VariableSource,
+};
+use crate::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
+use crate::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
+use crate::lazy_engine_object_data::{as_object_data, LazyEngineObjectData};
+use crate::object_engine_result::{
+    new_cell_with, FieldCell, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+};
+use crate::query_plan::QueryPlan;
+use crate::value::Value;
+
+/// Whether the fields of an object wait for each other. Mutations do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecutionMode {
+    Normal,
+    Serial,
 }
 
-impl ParentFieldValue {
-    pub fn new(parameters: ExecutionParameters) -> Self {
-        Self { parameters }
+type FieldResult = Value<Arc<FieldResolutionResult>>;
+
+/// What fetching something gives, at different points in time.
+#[derive(Clone)]
+struct Dispatch<T> {
+    /// The thing itself.
+    shallow: Value<T>,
+    /// Also everything below it.
+    deep: Value<()>,
+}
+impl Dispatch<()> {
+    fn done() -> Self {
+        Self { shallow: Value::Sync(()), deep: Value::Sync(()) }
+    }
+    fn flatten(dispatch: Value<Self>) -> Outcome<Self> {
+        Ok(Self {
+            shallow: dispatch.clone().flat_map(|dispatch| Ok(dispatch.shallow))?,
+            deep: dispatch.flat_map(|dispatch| Ok(dispatch.deep))?,
+        })
     }
 }
 
-// Kotlin line 80
-pub trait FieldResolver {
-    fn access_check_runner(&self) -> AccessCheckRunner;
-    fn coroutine_interop(&self) -> CoroutineInterop;
-    fn type_resolver(&self) -> Inferred { ResolveType::new() }
-    fn fetch_object(&self, object_type: GraphQLObjectType, parameters: ExecutionParameters, execution_mode: ExecutionMode) -> Value<()> { fetch_object_dispatch(object_type, parameters, execution_mode).deep }
-    fn fetch_object_dispatch(&self, object_type: GraphQLObjectType, parameters: ExecutionParameters, execution_mode: ExecutionMode) -> Dispatch<()> {
-        let ledger_reader = prepare_ledger_reader(parameters);
-        if parameters.current_object_engine_result.mat_source == None {
-            return flatten_dispatch(ledger_reader.todo!("translate CallExpression at Kotlin line 188"));
-        };
-        let dispatch_ready = CompletableDeferred::new();
-        let consume_fields: Inferred = todo!("translate LambdaExpression at Kotlin line 192");
-        let query_context = parameters.constants.root_coroutine_context;
-        let query_job = query_context[Job];
-        todo!("translate NamedFunction at Kotlin line 204");
-        let query_work = todo!("translate WhenExpression at Kotlin line 207");
-        query_work.todo!("translate CallExpression at Kotlin line 219");
-        return flatten_dispatch(Value::from_deferred(dispatch_ready)).copy(Value::from_deferred(query_work)::todo!("translate CallExpression at Kotlin line 223"));
+/// Fetches the selected fields of the current object, and everything below them.
+pub fn fetch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Value<()>> {
+    Ok(dispatch_object(parameters, mode)?.deep)
+}
+
+/// Objects that only group mutations are executed like the mutation type itself.
+fn mode_for(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -> ExecutionMode {
+    match parameters.request.full_schema.is_mutation_namespace_type(&object_type.name) {
+        true => ExecutionMode::Serial,
+        false => ExecutionMode::Normal,
     }
-    fn flatten_dispatch(&self, dispatch: Value<Dispatch<()>>) -> Dispatch<()> { Dispatch::new(dispatch.todo!("translate CallExpression at Kotlin line 229"), dispatch.todo!("translate CallExpression at Kotlin line 230"), dispatch.todo!("translate CallExpression at Kotlin line 231")) }
-    fn is_active_request_scope(&self, parameters: ExecutionParameters) -> bool {
-        let request_job = todo!("translate SafeQualifiedExpression at Kotlin line 235");
-        return request_job != None && todo!("translate BinaryExpression at Kotlin line 236") && todo!("translate SafeQualifiedExpression at Kotlin line 236") == true;
-    }
-    fn fetch_object(&self, parameters: ExecutionParameters) -> Value<()> {
-        let object_type = parameters.current_object_engine_result.type_;
-        let execution_mode = if is_mutation_namespace(parameters, object_type) { ExecutionMode::serial } else { ExecutionMode::normal };
-        return fetch_object(object_type, parameters, execution_mode);
-    }
-    fn fetch_object_internal(&self, object_type: GraphQLObjectType, parameters: ExecutionParameters, ledger_reader: Option<LedgerReader>, execution_mode: ExecutionMode) -> Dispatch<()> {
-        let instrumentation_parameters = InstrumentationExecutionStrategyParameters::new(parameters.execution_context_with_local_context, parameters.gj_parameters);
-        let resolve_object_ctx = non_null_ctx(parameters.instrumentation.begin_fetch_object(instrumentation_parameters, parameters.execution_context.instrumentation_state));
-        resolve_object_ctx.on_dispatched();
-        todo!("translate TryExpression at Kotlin line 262");
-    }
-    fn dispatch_fields_in_parallel(&self, object_type: GraphQLObjectType, parameters: ExecutionParameters, collected: Result, ledger_reader: Option<LedgerReader>) -> Dispatch<()> {
-        let fields = collected.collected_fields_map;
-        let results = fields.values.todo!("translate CallExpression at Kotlin line 300");
-        let non_deferred = if parameters.engine_execution_context.incremental_execution_enabled && collected.requires_execution_plan(parameters.defer_usage_set) {
-            let initial_fields = BuildExecutionPlan::new(fields, parameters.defer_usage_set)::collected_fields_map;
-            fields.keys.zip(results).todo!("translate CallExpression at Kotlin line 306").todo!("translate CallExpression at Kotlin line 306");
-        } else {
-            results.todo!("translate CallExpression at Kotlin line 308");
-        };
-        return Dispatch::new(Value::wait_all(results.todo!("translate CallExpression at Kotlin line 311")), Value::wait_all(results.todo!("translate CallExpression at Kotlin line 312")), Value::wait_all(non_deferred));
-    }
-    fn dispatch_fields_serially(&self, object_type: GraphQLObjectType, parameters: ExecutionParameters, fields: Vec<CollectedField>, ledger_reader: Option<LedgerReader>) -> Dispatch<()> {
-        let initial: Value<()> = Value::from_value(Unit);
-        let dispatches = vec![];
-        let serial = fields.todo!("translate CallExpression at Kotlin line 326");
-        return Dispatch::new(serial.todo!("translate CallExpression at Kotlin line 336"), serial.todo!("translate CallExpression at Kotlin line 337"), serial);
-    }
-    fn resolve_field(&self, parameters: ExecutionParameters, field: CollectedField, ledger_reader: Option<LedgerReader>, resolve_nested_selections: bool) -> Dispatch<FieldResolutionResult> {
-        if !parameters.engine_execution_context.field_rss_origin_filtering_kill_switch_enabled {
-            let runtime_object_type = todo!("translate CallExpression at Kotlin line 362");
-            field.child_plans.todo!("translate CallExpression at Kotlin line 365");
-        };
-        return execute_field(parameters, field, ledger_reader, resolve_nested_selections);
-    }
-    fn launch_field_child_plans(&self, parameters: ExecutionParameters, field: CollectedField) {
-        let field_resolver_dispatcher = parameters.engine_execution_context.dispatcher_registry.get_field_resolver_dispatcher(parameters.current_object_engine_result.type_.name, field.field_name);
-        let object_selection_set_id = todo!("translate SafeQualifiedExpression at Kotlin line 389");
-        let query_selection_set_id = todo!("translate SafeQualifiedExpression at Kotlin line 390");
-        let resolver_selection_set_ids = set_of_not_null(object_selection_set_id, query_selection_set_id);
-        let is_shadow_root_field = parameters.is_shadow_field_execution && todo!("translate SafeQualifiedExpression at Kotlin line 396") == false;
-        let field_coordinate = todo!("translate BinaryExpression at Kotlin line 400");
-        field.child_plans.todo!("translate CallExpression at Kotlin line 401");
-    }
-    fn launch_query_plan(&self, parameters: ExecutionParameters, plan: QueryPlan, execution_condition_env: Option<DataFetchingEnvironment>, target: ChildQueryPlanTarget, seen_rss_ids: HashSet<Id>, force_execution: bool) {
-        let required_selection_set_id = plan.required_selection_set_id;
-        if required_selection_set_id != None && todo!("translate BinaryExpression at Kotlin line 477") {
-            return;
-        };
-        if !force_execution && !plan.execution_condition.should_execute(execution_condition_env) {
-            log.todo!("translate CallExpression at Kotlin line 482");
-            return;
-        };
-        plan.child_plan_ids.todo!("translate CallExpression at Kotlin line 490");
-        parameters.todo!("translate CallExpression at Kotlin line 506");
-    }
-    fn execute_field(&self, parameters: ExecutionParameters, field: CollectedField, ledger_reader: Option<LedgerReader>, resolve_nested_selections: bool) -> Dispatch<FieldResolutionResult> {
-        let current_oer = parameters.current_object_engine_result;
-        let execution_step_info_for_field = parameters.execution_step_info;
-        let data_fetching_environment_provider = FpKit::todo!("translate CallExpression at Kotlin line 545");
-        let oer_key = build_oer_key_for_field(parameters, field);
-        let is_parent_field = execution_step_info_for_field.field_definition.is_parent_field();
-        let instrumentation_parameters = todo!("translate CallExpression at Kotlin line 549");
-        let field_instrumentation_ctx = if is_parent_field {
-            None;
-        } else {
-            non_null_ctx(parameters.instrumentation.begin_field_execution(instrumentation_parameters, parameters.execution_context.instrumentation_state));
-        };
-        todo!("translate SafeQualifiedExpression at Kotlin line 564");
-        let field_resolution_result_value: Value<FieldResolutionResult> = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 567");
-        let nested = field_resolution_result_value.todo!("translate CallExpression at Kotlin line 587");
-        let production_dispatch = Dispatch::new(field_resolution_result_value, nested.todo!("translate CallExpression at Kotlin line 606"), nested.todo!("translate CallExpression at Kotlin line 607"));
-        if parameters.is_shadow_field_execution {
-            return production_dispatch;
-        };
-        let shadow_comparison = request_shadow_field_execution(parameters, instrumentation_parameters);
-        if shadow_comparison == None {
-            return production_dispatch;
-        };
-        if is_mutation_or_subscription_field(parameters) {
-            log.warn("Ignoring shadow field execution request for unsupported field {}.{}".to_owned(), parameters.execution_step_info.object_type.name, field.field_name);
-            return production_dispatch;
-        };
-        launch_shadow_field_execution(parameters, field, production_dispatch, shadow_comparison);
-        return production_dispatch;
-    }
-    fn request_shadow_field_execution(&self, parameters: ExecutionParameters, instrumentation_parameters: InstrumentationFieldParameters) -> Option<ShadowFieldExecutionComparison> { todo!("translate TryExpression at Kotlin line 641") }
-    fn launch_shadow_field_execution(&self, parameters: ExecutionParameters, field: CollectedField, production_dispatch: Dispatch<FieldResolutionResult>, comparison: ShadowFieldExecutionComparison) {
-        parameters.todo!("translate CallExpression at Kotlin line 664");
-    }
-    async fn execute_shadow_field(&self, parameters: ExecutionParameters, field: CollectedField) -> Outcome { todo!("translate CallExpression at Kotlin line 698") }
-    fn validate_registered_field_resolver(&self, parameters: ExecutionParameters, field: CollectedField) {
-        let object_type = check_not_null(parameters.execution_step_info.object_type);
-        todo!("translate CallExpression at Kotlin line 721");
-    }
-    async fn capture_outcome(&self) -> Outcome {
-        let field_resolution_result = todo!("translate CallExpression at Kotlin line 730");
-        return ShadowFieldExecutionResults::Outcome::new(field_resolution_result.todo!("translate CallExpression at Kotlin line 732"), todo!("translate SafeQualifiedExpression at Kotlin line 733").or_empty().to_list());
-    }
-    async fn capture_field_execution_result<T>(&self, block: Box<dyn Fn() -> T>) -> Result<T> { todo!("translate TryExpression at Kotlin line 739") }
-    fn failed_field_execution_outcome(&self, throwable: KotlinError) -> Outcome { ShadowFieldExecutionResults::Outcome::new(Result::failure(throwable), vec![]) }
-    fn compare_shadow_field_execution_results(&self, parameters: ExecutionParameters, comparison: ShadowFieldExecutionComparison, results: ShadowFieldExecutionResults) {
-        todo!("translate TryExpression at Kotlin line 760");
-    }
-    async fn resolve_shallow_field_result(&self, parameters: ExecutionParameters, field: CollectedField) -> FieldResolutionResult {
-        let dispatch = resolve_field(parameters, field, None, false);
-        dispatch.deep.await_();
-        let oer_key = build_oer_key_for_field(parameters, field);
-        let field_directives = FieldExecutionHelpers::engine_selection_set(parameters, parameters.current_object_engine_result.type_, parameters.selection_set, parameters.query_plan.fragments)::field_directives_of_selection(parameters.current_object_engine_result.type_.name, field.response_key);
-        return parameters.current_object_engine_result.fetch_field_result_for_resolver(oer_key, field_directives);
-    }
-    fn fetch_parent_field(&self, field: CollectedField, parameters: ExecutionParameters, data_fetching_environment_provider: Supplier<DataFetchingEnvironment>) -> FieldFetchResult {
-        if parameters.is_shadow_field_execution {
-            let failure = IllegalStateException::new("@parent fields are not supported during shadow field execution".to_owned());
-            return FieldFetchResult::new(Value::from_throwable(failure), Value::from_throwable(failure));
-        };
-        let field_checker_result = self.access_check_runner.field_check(parameters, data_fetching_environment_provider);
-        let result = field_resolution_result_from_data_fetcher_result(field, parameters, parameters.execution_step_info.unwrapped_non_null_type, parent_field_value(parameters), data_fetching_environment_provider);
-        return FieldFetchResult::new(result, field_checker_result);
-    }
-    fn build_field_resolution_result(&self, parameters: ExecutionParameters, field_type: GraphQLOutputType, fetched_value: FetchedValue, resolution_policy: ResolutionPolicy, data_fetching_environment_provider: Supplier<DataFetchingEnvironment>, member_indices: Vec<i32>) -> Value<FieldResolutionResult> {
-        let field = todo!("translate CallExpression at Kotlin line 864");
-        let data = fetched_value.fetched_value.unwrap_or_else(|| return sync_field_resolution_result(None, fetched_value, resolution_policy));
-        todo!("translate DestructuringDeclaration at Kotlin line 868");
-        if effective_data == None {
-            return sync_field_resolution_result(None, fetched_value, effective_resolution_policy);
-        };
-        if GraphQLTypeUtil::is_non_null(field_type) {
-            return build_field_resolution_result(parameters, GraphQLTypeUtil::unwrap_non_null_as(field_type), fetched_value, effective_resolution_policy, data_fetching_environment_provider, member_indices);
-        };
-        if todo!("translate IsExpression at Kotlin line 880") {
-            return sync_field_resolution_result(effective_data.parameters.current_object_engine_result, fetched_value, effective_resolution_policy, effective_data);
-        };
-        if GraphQLTypeUtil::is_list(field_type) {
-            let new_field_type = GraphQLTypeUtil::unwrap_one_as(field_type);
-            let result_iterable = todo!("translate CallExpression at Kotlin line 892");
-            return sync_field_resolution_result(result_iterable.todo!("translate CallExpression at Kotlin line 896"), fetched_value, effective_resolution_policy, effective_data);
-        };
-        if GraphQLTypeUtil::is_leaf(field_type) {
-            return sync_field_resolution_result(effective_data, fetched_value, effective_resolution_policy, effective_data);
-        };
-        if GraphQLTypeUtil::is_interface_or_union(field_type) {
-            let resolved_type = self.type_resolver.resolve_type(parameters.execution_context, field.merged_field, effective_data, parameters.execution_step_info, field_type, fetched_value.local_context);
-            return build_field_resolution_result(parameters, resolved_type, fetched_value, effective_resolution_policy, data_fetching_environment_provider, member_indices);
-        };
-        if todo!("translate IsExpression at Kotlin line 946") {
-            return mk_oer(parameters, field, field_type, effective_data, fetched_value, effective_resolution_policy, member_indices).todo!("translate CallExpression at Kotlin line 955");
-        };
-        todo!("map exception to Result at Kotlin line 964");
-    }
-    fn prepare_ledger_reader(&self, parameters: ExecutionParameters) -> Value<Option<LedgerReader>> {
-        let oer = parameters.current_object_engine_result;
-        if oer.mat_source == None {
-            return Value::from_value(None);
-        };
-        let prepared = todo!("translate TryExpression at Kotlin line 983");
-        if prepared != None && prepared.ledger.covers(prepared.requested_shape) {
-            return Value::from_value(ledger_reader(prepared, parameters));
-        };
-        let deferred = CompletableDeferred::new();
-        parameters.todo!("translate CallExpression at Kotlin line 995");
-        return Value::from_deferred(deferred);
-    }
-    fn ledger_reader(&self, mat_parameters: MatParameters, parameters: ExecutionParameters) -> LedgerReader { LedgerReader::new(mat_parameters.ledger, mat_parameters.path, mat_parameters.requested_shape, parameters.engine_execution_context.materialized_field_value_reader, mat_parameters.root_node_id) }
-    fn mk_field_mat_ledger_source(&self, parameters: ExecutionParameters, effective_data: EngineObjectData, resolution_policy: ResolutionPolicy, member_indices: Vec<i32>, supplied_fields: Box<dyn Fn(Inferred) -> Option<Inferred>>) -> MatSource {
-        let oss_filter = FieldOutputSelectionSetFilter::new(if resolution_policy == ResolutionPolicy::parent_managed {
-            HasResolver::never;
-        } else {
-            let from_registry = HasResolver::from_registry(parameters.engine_execution_context.dispatcher_registry);
-            if supplied_fields == None { from_registry } else { todo!("translate CallExpression at Kotlin line 1044") };
+}
+
+fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
+    let observation = parameters.constants.instrumentation.begin_fetch_object(parameters)?;
+    dispatched(&observation)?;
+    let dispatch = dispatch_fields(parameters, mode).and_then(|dispatch| {
+        let object = parameters.current_object_engine_result.clone();
+        dispatch.shallow.clone().on_completion(move |_| {
+            object.field_resolution_state().complete(());
         });
-        let mat = FieldMatImpl::new(parameters, oss_filter, resolution_policy, todo!("translate LambdaExpression at Kotlin line 1051"));
-        let ledger = MatLedgerImpl::new(mat, parameters.engine_execution_context.materialized_field_value_reader);
-        ledger.initialize(mat.result_from_initial_fetch(effective_data));
-        return MatSource::Ledger::new(ledger, oss_filter, resolution_policy, supplied_fields);
+        Ok(dispatch)
+    });
+    let dispatch = match dispatch {
+        Ok(dispatch) => dispatch,
+        Err(failure) => {
+            completed(&observation, Err(&failure))?;
+            return Err(failure);
+        }
+    };
+    if observation.is_none() {
+        return Ok(dispatch);
     }
-    fn mk_oer(&self, parameters: ExecutionParameters, field: CollectedField, field_type: GraphQLObjectType, effective_data: KotlinAny, fetched_value: FetchedValue, resolution_policy: ResolutionPolicy, member_indices: Vec<i32>) -> Value<ObjectEngineResultImpl> {
-        let node_reference = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 1076");
-        return todo!("translate WhenExpression at Kotlin line 1077");
+    let deep = dispatch.deep.then_compose(move |outcome| {
+        completed(&observation, outcome.as_ref())?;
+        Ok(Value::from_outcome(outcome))
+    })?;
+    Ok(Dispatch { deep, ..dispatch })
+}
+
+fn dispatch_fields(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
+    let object_type = parameters.current_object_engine_result.object_type().clone();
+    let collected = collect_fields(&object_type, parameters)?;
+    if mode == ExecutionMode::Serial {
+        let fields = collected.fields.values().cloned().collect();
+        return dispatch_serially(parameters.clone(), object_type, fields, Vec::new());
     }
-    fn mk_field_mat_oer(&self, parameters: ExecutionParameters, field_type: GraphQLObjectType, effective_data: EngineObjectData, resolution_policy: ResolutionPolicy, member_indices: Vec<i32>, supplied_fields: Box<dyn Fn(Inferred) -> Option<Inferred>>) -> Value<ObjectEngineResultImpl> { todo!("translate TryExpression at Kotlin line 1132") }
-    fn mk_node_mat_oer(&self, parameters: ExecutionParameters, field: CollectedField, field_type: GraphQLObjectType, reference: NodeEngineObjectData, lazy_reference: LazyEngineObjectData, fetched_value: FetchedValue, resolution_policy: ResolutionPolicy) -> Value<ObjectEngineResultImpl> {
-        let output_selection_set_filter = NodeOutputSelectionSetFilter::new(HasResolver::from_registry(parameters.engine_execution_context.dispatcher_registry));
-        let mat = NodeMatImpl::new(reference, output_selection_set_filter, todo!("translate LambdaExpression at Kotlin line 1169"), todo!("translate LambdaExpression at Kotlin line 1181"));
-        let ledger = MatLedgerImpl::new(mat, parameters.engine_execution_context.materialized_field_value_reader);
-        let mat_source = MatSource::Ledger::new(ledger, output_selection_set_filter, reference.id);
-        let engine_result = ObjectEngineResultImpl::new_pending_for_type(field_type, mat_source);
-        let deferred = CompletableDeferred::new();
-        parameters.todo!("translate CallExpression at Kotlin line 1189");
-        return Value::from_deferred(deferred);
+    let mut dispatches = Vec::with_capacity(collected.fields.len());
+    for field in collected.fields.values() {
+        dispatches.push(resolve_field(&parameters.for_field(&object_type, field)?, field, true)?);
     }
-    async fn mat_field_object(&self, original_parameters: ExecutionParameters, original_field: CollectedField, key_tree: KeyTree, selection_parameters: ExecutionParameters, member_indices: Vec<i32>, expected_type: GraphQLObjectType) -> Materialized {
-        let mat_plan = materialization_plan(selection_parameters, key_tree);
-        let mat_field = FieldExecutionHelpers::with_materialization_selection_set(original_field, original_parameters, mat_plan.selection_set);
-        let mat_parameters = original_parameters.for_field_materialization(mat_field, mat_plan, selection_parameters);
-        let data_fetching_environment_provider = FpKit::todo!("translate CallExpression at Kotlin line 1249");
-        let raw_field_fetch = fetch_raw_field_value(mat_field, mat_parameters, FieldFetchSource::registered_data_fetcher, data_fetching_environment_provider, None);
-        complete_field_fetching(raw_field_fetch);
-        raw_field_fetch.data_fetcher_result.todo!("translate CallExpression at Kotlin line 1265").await_();
-        let fetched_value = raw_field_fetch.fetched_value.await_();
-        let mat_source = FieldExecutionHelpers::to_materialized_object_data(mat_parameters, fetched_value.fetched_value, member_indices);
-        if mat_source != None && mat_source.type_.name != expected_type.name {
-            todo!("map exception to Result at Kotlin line 1282");
+    Ok(wait_for_all(&dispatches))
+}
+
+fn wait_for_all<T: Clone + Send + Sync + 'static>(dispatches: &[Dispatch<T>]) -> Dispatch<()> {
+    let shallow: Vec<_> = dispatches.iter().map(|dispatch| dispatch.shallow.clone()).collect();
+    let deep: Vec<_> = dispatches.iter().map(|dispatch| dispatch.deep.clone()).collect();
+    Dispatch { shallow: Value::wait_all(&shallow), deep: Value::wait_all(&deep) }
+}
+
+/// Each field starts when the one before it is done, with everything below it. If one fails, the
+/// fields after it are not executed.
+fn dispatch_serially(
+    parameters: Arc<ExecutionParameters>,
+    object_type: GraphQLObjectType,
+    fields: VecDeque<Arc<CollectedField>>,
+    dispatches: Vec<Dispatch<SlotValue>>,
+) -> Outcome<Dispatch<()>> {
+    let all = serial_step(parameters, object_type, fields, dispatches)?;
+    Dispatch::flatten(all)
+}
+fn serial_step(
+    parameters: Arc<ExecutionParameters>,
+    object_type: GraphQLObjectType,
+    mut fields: VecDeque<Arc<CollectedField>>,
+    mut dispatches: Vec<Dispatch<SlotValue>>,
+) -> Outcome<Value<Dispatch<()>>> {
+    while let Some(field) = fields.pop_front() {
+        let dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, true)?;
+        let deep = dispatch.deep.clone();
+        dispatches.push(dispatch);
+        match deep {
+            Value::Sync(()) => {}
+            Value::Failed(failure) => return Ok(Value::Failed(failure)),
+            pending => return pending.flat_map(move |()| serial_step(parameters, object_type, fields, dispatches)),
+        }
+    }
+    Ok(Value::Sync(wait_for_all(&dispatches)))
+}
+
+/// Fetches a field, unless that was done before. The parameters are those of the field.
+fn resolve_field(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    resolve_nested: bool,
+) -> Outcome<Dispatch<SlotValue>> {
+    let object_type = &parameters.step_info.object_type()?.name;
+    if !parameters.request.field_rss_origin_filtering_kill_switch_enabled {
+        let field_name = field.field_name();
+        for plan in field.child_plans() {
+            let (origin_type, origin_field) = &plan.origin_coordinate;
+            if field_name != origin_field.as_str() || object_type != origin_type.as_str() {
+                let message = format!(
+                    "FieldChildPlan with originCoordinate=({origin_type}, {origin_field}) leaked into resolution of \
+                     {object_type}.{field_name}"
+                );
+                return Err(illegal_state(message));
+            }
+        }
+    }
+
+    let environment = DataFetchingEnvironment::new(parameters)?;
+    let key = result_key(parameters, field)?;
+    let is_parent = is_parent_field(parameters.step_info.field_definition()?);
+    let instrumentation = &parameters.constants.instrumentation;
+    let observation = if is_parent { None } else { instrumentation.begin_field_execution(parameters)? };
+    dispatched(&observation)?;
+
+    let result = parameters.current_object_engine_result.compute_if_absent(&key, |setter| {
+        launch_field_child_plans(parameters, field)?;
+        let (result, check) = match is_parent {
+            true => fetch_parent_field(parameters, field, &environment)?,
+            false => fetch_field(parameters, field, &environment),
         };
-        if mat_source == None { return FieldMatImpl::Materialized::new(None, todo!("translate LambdaExpression at Kotlin line 1287")) };
-        let plan_parameters = selection_parameters.copy(mat_parameters.mat_batch_depth);
-        return FieldMatImpl::Materialized::new(mat_source, prepare_mat_plan_launch(plan_parameters, mat_plan, key_tree));
+        setter.set(RAW_VALUE_SLOT, result.map(|result| Ok(SlotValue::Raw(result)))?)?;
+        setter.set(ACCESS_CHECK_SLOT, check)
+    })?;
+
+    let (parameters, field) = (parameters.clone(), field.clone());
+    let nested = result.clone().then_apply(move |outcome| {
+        let outcome = outcome.and_then(raw_result);
+        completed(&observation, outcome.as_ref())?;
+        match outcome {
+            Ok(result) if resolve_nested => {
+                fetch_nested_object(&result, &parameters.step_info.ty.clone(), &field, &parameters)
+            }
+            _ => Ok(Dispatch::done()),
+        }
+    })?;
+    Ok(Dispatch { shallow: result, deep: nested.flat_map(|nested| Ok(nested.deep))? })
+}
+
+pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>> {
+    match slot {
+        SlotValue::Raw(result) => Ok(result),
+        SlotValue::Null => Ok(Arc::default()),
+        SlotValue::Checker(_) => Err(illegal_state("Expected raw slot to contain a FieldResolutionResult")),
     }
-    fn prepare_mat_plan_launch(&self, selection_parameters: ExecutionParameters, mat_plan: QueryPlan, key_tree: KeyTree) -> Box<dyn Fn() -> ()> {
-        if key_tree.is_empty() { return todo!("translate LambdaExpression at Kotlin line 1300") };
-        check_not_null(todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 1302"));
-        if !mat_plan.execution_condition.should_execute(None) { return todo!("translate LambdaExpression at Kotlin line 1303") };
-        return todo!("translate LambdaExpression at Kotlin line 1305");
+}
+
+/// Resolves a field for a resolver that refers to it, but nothing below it.
+pub async fn resolve_shallow_field_result(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+) -> Outcome<Arc<FieldResolutionResult>> {
+    // This one first, because an instrumentation can fail it.
+    resolve_field(parameters, field, false)?.deep.wait().await?;
+    let object = &parameters.current_object_engine_result;
+    let type_name = object.object_type().name.as_str();
+    let selections = vd_shared_graphql::parsed_selections::ParsedSelections {
+        type_name: type_name.to_owned(),
+        selections: parameters.selection_set.to_ast(parameters.schema().schema()),
+        fragments: (*parameters.query_plan.fragments.source).clone(),
+    };
+    let variables = (*parameters.coerced_variables).clone();
+    let selections = parameters.request.selection_set_factory.from_parsed(selections, variables)?;
+    let directives = selections.field_directives_of_selection(type_name, field.response_key())?;
+    object.fetch_for_resolver(&result_key(parameters, field)?, directives).await
+}
+
+/// Starts to fetch what the resolver and the checker of a field require.
+fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &CollectedField) -> Outcome<()> {
+    if field.child_plans().is_empty() {
+        return Ok(());
     }
-    fn sync_field_resolution_result(&self, engine_result: Option<KotlinAny>, fetched_value: FetchedValue, resolution_policy: ResolutionPolicy, original_source: Option<KotlinAny>) -> Value<FieldResolutionResult> { Value::from_value(FieldResolutionResult::from_fetched_value(engine_result, fetched_value, resolution_policy, original_source)) }
-    fn lazy_object_engine_result(&self, parameters: ExecutionParameters, field_type: GraphQLObjectType, lazy_data: LazyEngineObjectData) -> Value<ObjectEngineResultImpl> {
-        let engine_result = ObjectEngineResultImpl::new_pending_for_type(field_type);
-        parameters.todo!("translate CallExpression at Kotlin line 1337");
-        return Value::from_value(engine_result);
-    }
-    async fn resolve_lazy_data(&self, parameters: ExecutionParameters, field_type: GraphQLObjectType, lazy_data: LazyEngineObjectData) -> Option<EngineObjectData> { todo!("translate CallExpression at Kotlin line 1359") }
-    async fn resolve_with_node_fetching_instrumentation<T>(&self, parameters: ExecutionParameters, field_type: GraphQLObjectType, resolve: Box<dyn Fn() -> T>) -> T {
-        let node_resolver_metadata = todo!("translate SafeQualifiedExpression at Kotlin line 1374");
-        let node_instr_ctx = parameters.instrumentation.begin_node_fetching(InstrumentNodeFetchingParameters::new(parameters.query_plan.attribution, node_resolver_metadata), parameters.execution_context.instrumentation_state);
-        todo!("translate SafeQualifiedExpression at Kotlin line 1383");
-        return todo!("translate TryExpression at Kotlin line 1384");
-    }
-    fn maybe_fetch_nested_object(&self, field_resolution_result: FieldResolutionResult, output_type: GraphQLOutputType, field: CollectedField, parameters: ExecutionParameters) -> Dispatch<()> {
-        if field_resolution_result.engine_result == None {
-            let done = Value::from_value(Unit);
-            return Dispatch::new(done, done);
+    let object_type = &parameters.current_object_engine_result.object_type().name;
+    let field_name = field.field_name();
+    let resolver = parameters.request.dispatcher_registry.field_resolver(object_type, field_name);
+    let object_selections = resolver.and_then(|resolver| resolver.object_selection_set()).map(|set| set.id());
+    let query_selections = resolver.and_then(|resolver| resolver.query_selection_set()).map(|set| set.id());
+    let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
+    for child in field.child_plans() {
+        // A field of an abstract type can have plans for other types. Their variables may need an
+        // object of that type.
+        let (origin_type, origin_field) = &child.origin_coordinate;
+        let is_own = object_type == origin_type.as_str() && field_name == origin_field.as_str();
+        let id = child.required_selection_set_id;
+        if !is_own || seen.contains(&id) {
+            continue;
+        }
+        let plan = find_required_plan(id, parameters)?;
+        let target = if Some(id) == object_selections {
+            ChildQueryPlanTarget::CurrentObjectResult
+        } else if Some(id) == query_selections {
+            ChildQueryPlanTarget::CurrentQueryResult
+        } else {
+            parameters.target_for_child_plan(&plan)?
         };
-        return todo!("translate WhenExpression at Kotlin line 1420");
+        launch_query_plan(parameters, &plan, None, target, &seen)?;
+        seen.push(id);
     }
-    fn update_list_item_parameters(&self, parameters: ExecutionParameters, item_index: i32) -> ExecutionParameters {
-        let indexed_path = parameters.path.segment(item_index);
-        let exec_step_info_for_item = execution_step_info_factory.new_execution_step_info_for_list_element(parameters.execution_step_info, indexed_path);
-        return parameters.copy(exec_step_info_for_item);
+    Ok(())
+}
+
+/// Executes a plan in the background, after the plans that it depends on.
+pub fn launch_query_plan(
+    parameters: &Arc<ExecutionParameters>,
+    plan: &Arc<QueryPlan>,
+    condition_environment: Option<&dyn ViaductDataFetchingEnvironment>,
+    target: ChildQueryPlanTarget,
+    seen: &[RequiredSelectionSetId],
+) -> Outcome<()> {
+    let own_id = plan.required_selection_set_id;
+    if own_id.is_some_and(|id| seen.contains(&id)) || !plan.execution_condition.should_execute(condition_environment) {
+        return Ok(());
     }
-    fn fetch_field(&self, field: CollectedField, parameters: ExecutionParameters, field_fetch_source: FieldFetchSource, data_fetching_environment_provider: Supplier<DataFetchingEnvironment>) -> FieldFetchResult { todo!("translate TryExpression at Kotlin line 1526") }
-    fn fetch_raw_field_value(&self, field: CollectedField, parameters: ExecutionParameters, field_fetch_source: FieldFetchSource, data_fetching_environment_provider: Supplier<DataFetchingEnvironment>, gating_checker_result: Option<Value<Option<CheckerResult>>>) -> RawFieldFetch {
-        let data_fetcher = field_fetch_source.as_data_fetcher(parameters, field);
-        let field_data_fetcher = FieldExecutionHelpers::prepare_field_data_fetcher(parameters, data_fetching_environment_provider, data_fetcher);
-        let field_fetching_inst_ctx = parameters.instrumentation.begin_field_fetching(field_data_fetcher.instrumentation_parameters, parameters.execution_context.instrumentation_state).unwrap_or_else(|| FieldFetchingInstrumentationContext::noop);
-        field_fetching_inst_ctx.on_dispatched();
-        let instrumented_data_fetcher = FieldExecutionHelpers::instrument_data_fetcher(parameters, field_data_fetcher);
-        let execute_data_fetcher = todo!("translate LambdaExpression at Kotlin line 1620");
-        let data_fetcher_result = todo!("translate SafeQualifiedExpression at Kotlin line 1629").unwrap_or_else(|| execute_data_fetcher());
-        let fetched_value = data_fetcher_result.todo!("translate CallExpression at Kotlin line 1637").todo!("translate CallExpression at Kotlin line 1644");
-        return RawFieldFetch::new(fetched_value, data_fetcher_result, field_fetching_inst_ctx);
-    }
-    fn complete_field_fetching(&self, raw_field_fetch: RawFieldFetch, checker_result: Option<Value<Option<CheckerResult>>>) {
-        raw_field_fetch.data_fetcher_result.todo!("translate CallExpression at Kotlin line 1668");
-    }
-    fn field_fetch_source(&self, ledger_reader: Option<LedgerReader>, key: Key) -> FieldFetchSource {
-        if ledger_reader == None || key.name.starts_with("__".to_owned()) {
-            return FieldFetchSource::registered_data_fetcher;
+    let mut seen_here: Vec<_> = seen.iter().copied().chain(own_id).collect();
+    for &child_id in &plan.child_plan_ids {
+        if seen_here.contains(&child_id) {
+            continue;
+        }
+        let child = find_required_plan(child_id, parameters)?;
+        let child_target = match &target {
+            ChildQueryPlanTarget::ResolvedFieldObjectResult { .. }
+            | ChildQueryPlanTarget::IsolatedRootResults { .. } => target.clone(),
+            _ => parameters.target_for_child_plan(&child)?,
         };
-        if !ledger_reader.can_fetch(key) { return FieldFetchSource::registered_data_fetcher };
-        return FieldFetchSource::Ledger::new(ledger_reader, key);
+        launch_query_plan(parameters, &child, condition_environment, child_target, seen)?;
+        seen_here.push(child_id);
     }
-    fn as_data_fetcher(&self, parameters: ExecutionParameters, field: CollectedField) -> DataFetcher<KotlinAny> { todo!("translate WhenExpression at Kotlin line 1701") }
-    fn ledger_field_value(&self, read: ReadResult, environment: DataFetchingEnvironment, parameters: ExecutionParameters, key: Key) -> Option<KotlinAny> { if !read.field_is_missing {
-        read.value;
-    } else {
-        report_missing_ledger_field(environment, parameters.execution_step_info.object_type.name, key.name).unwrap_or_else(|| read.value);
-    } }
-    fn report_missing_ledger_field(&self, environment: DataFetchingEnvironment, object_type: String, field_name: String) -> Option<DataFetcherResult<Option<KotlinAny>>> {
-        let output_context = environment.get_local_context_for_type().unwrap_or_else(|| return None);
-        return ResolverOutputMissingFieldHandler::report_missing_field(environment, object_type, field_name, output_context);
+
+    let (parameters, plan) = (parameters.clone(), plan.clone());
+    parameters.scope().clone().launch(async move {
+        let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target)?;
+        let source = VariableSource {
+            context: parameters.engine_execution_context(),
+            arguments: parameters.step_info.arguments()?,
+            current_result,
+            query_result,
+            instrumentation: None,
+        };
+        let variables = source.resolve(&plan).await?;
+        let child = parameters.for_child_plan(&plan, variables, target)?;
+        let mode = mode_for(&child, child.current_object_engine_result.object_type());
+        fetch_object(&child, mode)?;
+        Ok(())
+    });
+    Ok(())
+}
+
+/// Gives the result and the access check. A failure of the engine is in both.
+fn fetch_field(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    environment: &Arc<DataFetchingEnvironment>,
+) -> (FieldResult, CheckValue) {
+    try_fetch_field(parameters, field, environment).unwrap_or_else(|failure| {
+        let location = field_location(parameters, field);
+        let failure = InternalEngineException::wrap(failure, parameters.path().clone(), location);
+        (Value::Failed(failure.clone()), Value::Failed(failure))
+    })
+}
+
+fn try_fetch_field(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    environment: &Arc<DataFetchingEnvironment>,
+) -> Outcome<(FieldResult, CheckValue)> {
+    let field_check = field_check(parameters, environment)?;
+    // A mutation must not run without access. Other fields are fetched while the check runs.
+    let is_gated = is_mutation_or_subscription_field(parameters)?;
+    let gate = is_gated.then(|| field_check.clone());
+    let RawFetch { fetched, raw, observation } = fetch_raw_value(parameters, field, environment, gate)?;
+
+    let field_type = parameters.step_info.unwrapped_non_null_type();
+    let result = resolution_result(parameters, field, &field_type, fetched)?;
+    let check =
+        combine_with_type_check(parameters, environment, field_check.clone(), &field_type, result.clone())?;
+    if observation.is_some() {
+        observe_fetching(observation, raw, check.clone(), is_gated.then_some(field_check));
     }
-    fn field_resolution_result_from_data_fetcher_result(&self, field: CollectedField, parameters: ExecutionParameters, field_type: GraphQLOutputType, data_fetcher_result: Value<Option<KotlinAny>>, data_fetching_environment_provider: Supplier<DataFetchingEnvironment>) -> Value<FieldResolutionResult> {
-        let raw_value = data_fetcher_result.todo!("translate CallExpression at Kotlin line 1756");
-        return field_resolution_result_from_fetched_value(field, parameters, field_type, raw_value, data_fetching_environment_provider);
-    }
-    fn field_resolution_result_from_fetched_value(&self, field: CollectedField, parameters: ExecutionParameters, field_type: GraphQLOutputType, fetched_value: Value<FetchedValueWithExtensions>, data_fetching_environment_provider: Supplier<DataFetchingEnvironment>) -> Value<FieldResolutionResult> { fetched_value.todo!("translate CallExpression at Kotlin line 1776").todo!("translate CallExpression at Kotlin line 1778") }
-    fn parent_field_value(&self, parameters: ExecutionParameters) -> Value<Option<KotlinAny>> {
-        let ancestor = parameters.nearest_object_ancestor().unwrap_or_else(|| return Value::from_value(None));
-        return Value::from_value(DataFetcherResult::new_result()::data(ParentFieldValue::new(ancestor))::local_context(ancestor.local_context)::build());
-    }
-    fn is_mutation_or_subscription_field(&self, parameters: ExecutionParameters) -> bool {
-        let parent_type = parameters.execution_step_info.object_type;
-        return todo!("translate WhenExpression at Kotlin line 1804");
-    }
-    fn should_execute_checker_sequentially(&self, parameters: ExecutionParameters) -> bool { is_mutation_or_subscription_field(parameters) }
-    fn is_mutation_namespace(&self, parameters: ExecutionParameters, object_type: GraphQLObjectType) -> bool { parameters.engine_execution_context.full_schema.is_mutation_namespace_type(object_type.name) }
+    Ok((result, check))
 }
 
-pub struct FieldResolver_Companion {
-    log: Inferred,
+fn is_mutation_or_subscription_field(parameters: &ExecutionParameters) -> Outcome<bool> {
+    let object_type = parameters.step_info.object_type()?;
+    let roots = &parameters.schema().schema().schema_definition;
+    let is_root = [&roots.mutation, &roots.subscription]
+        .into_iter()
+        .any(|root| root.as_ref().is_some_and(|root| root.name == object_type.name));
+    Ok(is_root || mode_for(parameters, object_type) == ExecutionMode::Serial)
 }
 
-impl FieldResolver_Companion {
-    pub fn new() -> Self {
-        Self { log: todo!("derive property at Kotlin line 113") }
-    }
+struct RawFetch {
+    fetched: Value<FetchedValue>,
+    raw: Value<EngineValue>,
+    observation: Observation<EngineValue>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldResolver_FieldFetchResult {
-    pub result: Value<FieldResolutionResult>,
-    pub checker_result: Value<Option<CheckerResult>>,
+/// Runs the data fetcher. With a gate, only if that check succeeds, and otherwise gives null.
+fn fetch_raw_value(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    environment: &Arc<DataFetchingEnvironment>,
+    gate: Option<CheckValue>,
+) -> Outcome<RawFetch> {
+    let instrumentation = &parameters.constants.instrumentation;
+    let observation = instrumentation.begin_field_fetching(environment)?;
+    dispatched(&observation)?;
+    let fetcher = data_fetcher_for(parameters, field.field_name());
+    let fetcher = instrumentation.instrument_data_fetcher(fetcher, environment)?;
+    let fetch = {
+        let environment = environment.clone();
+        move || fetcher.get(&environment).unwrap_or_else(Value::Failed)
+    };
+    let raw = match gate {
+        None => fetch(),
+        Some(check) => check.then_compose(move |check| match check {
+            Ok(SlotValue::Checker(CheckerResult::Error(_))) | Err(_) => Ok(Value::Sync(EngineValue::Null)),
+            Ok(_) => Ok(fetch()),
+        })?,
+    };
+    let fetched = raw.clone().then_compose(to_fetched(parameters, field))?;
+    Ok(RawFetch { fetched, raw, observation })
 }
 
-impl FieldResolver_FieldFetchResult {
-    pub fn new(result: Value<FieldResolutionResult>, checker_result: Value<Option<CheckerResult>>) -> Self {
-        Self { result, checker_result }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldResolver_RawFieldFetch {
-    pub fetched_value: Value<FetchedValueWithExtensions>,
-    pub data_fetcher_result: Value<Option<KotlinAny>>,
-    pub instrumentation_context: FieldFetchingInstrumentationContext,
-}
-
-impl FieldResolver_RawFieldFetch {
-    pub fn new(fetched_value: Value<FetchedValueWithExtensions>, data_fetcher_result: Value<Option<KotlinAny>>, instrumentation_context: FieldFetchingInstrumentationContext) -> Self {
-        Self { fetched_value, data_fetcher_result, instrumentation_context }
-    }
-}
-
-pub trait FieldResolver_FieldFetchSource {
-
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldResolver_FieldFetchSource_RegisteredDataFetcher {
-
-}
-
-impl FieldResolver_FieldFetchSource_RegisteredDataFetcher {
-    pub fn new() -> Self {
-        Self {  }
+fn to_fetched(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+) -> impl FnOnce(Outcome<EngineValue>) -> Outcome<Value<FetchedValue>> + Send + 'static {
+    let (parameters, field) = (parameters.clone(), field.clone());
+    move |value| {
+        Ok(match value {
+            Ok(value) => Value::Sync(to_fetched_value(&parameters, value)),
+            Err(failure) => {
+                let location = field_location(&parameters, &field);
+                Value::Failed(FieldFetchingException::wrap(failure, parameters.path().clone(), location))
+            }
+        })
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldResolver_FieldFetchSource_Ledger {
-    pub reader: LedgerReader,
-    pub key: Key,
+/// Completes the observation once. A failure of the data fetcher comes before one of a check, but a
+/// field check that prevented the data fetcher comes first.
+fn observe_fetching(
+    observation: Observation<EngineValue>,
+    raw: Value<EngineValue>,
+    check: CheckValue,
+    gate: Option<CheckValue>,
+) {
+    let check_failure = |outcome: Outcome<SlotValue>| match outcome {
+        Ok(SlotValue::Checker(CheckerResult::Error(error))) => Some(error.error()),
+        Ok(_) => None,
+        Err(failure) => Some(failure),
+    };
+    let complete = |observation: &Observation<EngineValue>, result: Result<&EngineValue, &Throwable>| {
+        if let Err(failure) = completed(observation, result) {
+            log_observer_failure(&failure);
+        }
+    };
+    let observe_fetch = move |observation: Observation<EngineValue>| {
+        raw.on_completion(move |value| match value {
+            Err(failure) => complete(&observation, Err(&failure)),
+            Ok(value) => check.on_completion(move |check| match check_failure(check) {
+                Some(failure) => complete(&observation, Err(&failure)),
+                None => complete(&observation, Ok(&value)),
+            }),
+        });
+    };
+    match gate {
+        None => observe_fetch(observation),
+        Some(gate) => gate.on_completion(move |gate| match check_failure(gate) {
+            Some(failure) => complete(&observation, Err(&failure)),
+            None => observe_fetch(observation),
+        }),
+    }
+}
+fn log_observer_failure(failure: &Throwable) {
+    struct FieldResolver;
+    vd_shared_utils::logger_property::logger::<FieldResolver>()
+        .error(format!("An instrumentation failed after a field was fetched: {failure}"));
 }
 
-impl FieldResolver_FieldFetchSource_Ledger {
-    pub fn new(reader: LedgerReader, key: Key) -> Self {
-        Self { reader, key }
+/// A `@parent` field is the object that contains the current one.
+fn fetch_parent_field(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    environment: &Arc<DataFetchingEnvironment>,
+) -> Outcome<(FieldResult, CheckValue)> {
+    let check = field_check(parameters, environment)?;
+    let value = match parameters.nearest_object_ancestor()? {
+        None => EngineValue::Null,
+        Some(ancestor) => {
+            let local_context = Some(ancestor.local_context.clone());
+            let data = EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor }));
+            DataFetcherResult { data, local_context, ..DataFetcherResult::default() }.into()
+        }
+    };
+    let field_type = parameters.step_info.unwrapped_non_null_type();
+    let fetched = Value::Sync(to_fetched_value(parameters, value));
+    Ok((resolution_result(parameters, field, &field_type, fetched)?, check))
+}
+
+fn resolution_result(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    field_type: &Type,
+    fetched: Value<FetchedValue>,
+) -> Outcome<FieldResult> {
+    let locate = {
+        let (parameters, field) = (parameters.clone(), field.clone());
+        move |failure| {
+            let location = field_location(&parameters, &field);
+            InternalEngineException::wrap_unless_located(failure, parameters.path(), location)
+        }
+    };
+    let builder = ResultBuilder { parameters: parameters.clone() };
+    let field_type = field_type.clone();
+    let policy = parameters.resolution_policy;
+    fetched
+        .flat_map(move |fetched| Ok(Value::from_outcome(builder.build(&field_type, fetched, policy).map(Arc::new))))?
+        .recover(move |failure| Ok(Value::Failed(locate(failure))))
+}
+
+/// Makes an engine result of a fetched value.
+struct ResultBuilder {
+    parameters: Arc<ExecutionParameters>,
+}
+impl ResultBuilder {
+    fn build(&self, ty: &Type, fetched: FetchedValue, policy: ResolutionPolicy) -> Outcome<FieldResolutionResult> {
+        let (value, policy) = unwrap_resolution_value(&fetched.value, policy);
+        let value = value.clone();
+        let engine_result = self.engine_result(ty, &value, policy)?;
+        Ok(FieldResolutionResult::from_fetched_value(engine_result, FetchedValue { value, ..fetched }, policy))
+    }
+
+    fn engine_result(&self, ty: &Type, value: &EngineValue, policy: ResolutionPolicy) -> Outcome<EngineResult> {
+        if value.is_null() {
+            return Ok(EngineResult::Null);
+        }
+        if let Some(parent) = ParentFieldValue::of(value) {
+            return Ok(EngineResult::Object(parent.parameters.current_object_engine_result.clone()));
+        }
+        let name = match ty {
+            Type::Named(name) | Type::NonNullNamed(name) => name,
+            Type::List(item_type) | Type::NonNullList(item_type) => {
+                let EngineValue::List(items) = value else {
+                    return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
+                };
+                let cells = items.iter().enumerate().map(|(index, item)| self.item(item_type, index, item, policy));
+                return Ok(EngineResult::List(cells.collect::<Outcome<_>>()?));
+            }
+        };
+        let schema = self.parameters.schema().schema();
+        let object_type = match schema.types.get(name) {
+            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(EngineResult::Leaf(value.clone())),
+            Some(ExtendedType::Object(object_type)) => object_type.clone(),
+            Some(definition @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
+                let data = as_object_data(value).ok_or_else(|| {
+                    illegal_state(match definition.is_union() {
+                        true => format!(
+                            "Invariant: expected engine result to be an `EngineObjectData` for union  named `{name}`. "
+                        ),
+                        false => format!(
+                            "Invariant: expected engine result to be an `EngineObjectData` for interface named \
+                             `{name}`."
+                        ),
+                    })
+                })?;
+                let object_name = &data.object_type().name;
+                let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
+                object_type.cloned().ok_or_else(|| {
+                    let message = format!("Runtime Object type '{object_name}' is not a possible type for '{name}'.");
+                    UnresolvedTypeException(message)
+                })?
+            }
+            _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
+        };
+        let lazy = as_object_data(value).and_then(|data| LazyEngineObjectData::of(&data));
+        Ok(EngineResult::Object(match lazy {
+            Some(lazy) => resolve_lazy_object(&self.parameters, object_type, lazy),
+            None => ObjectEngineResult::new(object_type, None),
+        }))
+    }
+
+    /// The access check of an item's type only starts when the item is known.
+    fn item(
+        &self,
+        item_type: &Type,
+        index: usize,
+        item: &EngineValue,
+        policy: ResolutionPolicy,
+    ) -> Outcome<FieldCell> {
+        let fetched = to_fetched_value(&self.parameters, item.clone());
+        new_cell_with(|setter| {
+            let result = Arc::new(self.build(item_type, fetched, policy)?);
+            setter.set(RAW_VALUE_SLOT, Value::Sync(SlotValue::Raw(result.clone())))?;
+            let check = match &result.engine_result {
+                EngineResult::Object(object) => {
+                    let registry = &self.parameters.request.dispatcher_registry;
+                    if registry.type_checker(&object.object_type().name).is_some() {
+                        let parameters = self.parameters.for_list_item(index)?;
+                        let environment = DataFetchingEnvironment::new(&parameters)?;
+                        type_check(&parameters, &environment, object, &result)?
+                    } else {
+                        Value::Sync(SlotValue::Null)
+                    }
+                }
+                _ => Value::Sync(SlotValue::Null),
+            };
+            setter.set(ACCESS_CHECK_SLOT, check)
+        })
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldResolver_Dispatch<T> {
-    pub shallow: Value<T>,
-    pub deep: Value<()>,
-    pub non_deferred: Value<()>,
+fn kind_of(value: &EngineValue) -> &'static str {
+    match value {
+        EngineValue::Null => "null",
+        EngineValue::Scalar(_) => "a scalar",
+        EngineValue::List(_) => "a list",
+        EngineValue::Object(_) => "an object",
+        EngineValue::NodeReference(_) => "a node reference",
+        EngineValue::RootFieldReference(_) => "a root field reference",
+        EngineValue::ParentManaged(_) => "a ParentManagedValue",
+        EngineValue::StandardResolution(_) => "a StandardResolutionValue",
+        EngineValue::ParentSupplied(_) => "a ParentSuppliedValue",
+        EngineValue::Opaque(_) => "an opaque value",
+    }
 }
 
-impl<T> FieldResolver_Dispatch<T> {
-    pub fn new(shallow: Value<T>, deep: Value<()>, non_deferred: Value<()>) -> Self {
-        Self { shallow, deep, non_deferred }
+/// The result can be used at once. It is completed in the background.
+fn resolve_lazy_object(
+    parameters: &Arc<ExecutionParameters>,
+    object_type: GraphQLObjectType,
+    lazy: LazyEngineObjectData,
+) -> ObjectEngineResult {
+    let result = ObjectEngineResult::new_pending(object_type.clone(), None);
+    let (parameters, pending) = (parameters.clone(), result.clone());
+    parameters.scope().clone().launch(async move {
+        match resolve_lazy_data(&parameters, &object_type, &lazy).await {
+            Ok(Some(_)) => pending.resolve_to_value(),
+            Ok(None) => pending.resolve_to_null(),
+            Err(failure) => pending.resolve_exceptionally(failure),
+        }
+    });
+    result
+}
+
+async fn resolve_lazy_data(
+    parameters: &Arc<ExecutionParameters>,
+    object_type: &GraphQLObjectType,
+    lazy: &LazyEngineObjectData,
+) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
+    let resolver = parameters.request.dispatcher_registry.node_resolver(&object_type.name);
+    let observation = parameters.constants.instrumentation.begin_node_fetching(&NodeFetchingParameters {
+        required_by: parameters.query_plan.attribution.clone(),
+        resolver_metadata: resolver.map(|resolver| resolver.resolver_metadata().clone()),
+    })?;
+    dispatched(&observation)?;
+    let context = parameters.engine_execution_context();
+    let resolve = async {
+        let selections = engine_selection_set(parameters, &context)?;
+        let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
+        lazy.resolve_data(&selections, &context).await
+    };
+    let data = resolve.await;
+    completed(&observation, data.as_ref().map(|_| &()))?;
+    data
+}
+
+fn fetch_nested_object(
+    result: &FieldResolutionResult,
+    ty: &Type,
+    field: &Arc<CollectedField>,
+    parameters: &Arc<ExecutionParameters>,
+) -> Outcome<Dispatch<()>> {
+    match (&result.engine_result, ty) {
+        (EngineResult::List(cells), Type::List(item_type) | Type::NonNullList(item_type)) => {
+            let schema = parameters.schema().schema();
+            let definition = schema.types.get(item_type.inner_named_type());
+            if matches!(definition, Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))) {
+                // The items of a leaf list are complete already.
+                return Ok(Dispatch::done());
+            }
+            let (cells, item_type) = (cells.clone(), (**item_type).clone());
+            let (field, parameters) = (field.clone(), parameters.clone());
+            // On its own, so that the fields next to a long list do not have to wait for it.
+            let items = parameters.scope().clone().start_deferred(async move {
+                let mut dispatches = Vec::with_capacity(cells.len());
+                for (index, cell) in cells.iter().enumerate() {
+                    let item_parameters = parameters.for_list_item(index)?;
+                    let (item_type, field) = (item_type.clone(), field.clone());
+                    let item = cell.get_value(RAW_VALUE_SLOT)?.map(move |raw| {
+                        fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters)
+                    })?;
+                    // The failure of an item is reported when it is completed.
+                    let item = Dispatch::flatten(item.recover(|_| Ok(Value::Sync(Dispatch::done())))?)?;
+                    dispatches.push(Dispatch {
+                        shallow: item.shallow.recover(|_| Ok(Value::Sync(())))?,
+                        deep: item.deep.recover(|_| Ok(Value::Sync(())))?,
+                    });
+                }
+                Ok(wait_for_all(&dispatches))
+            });
+            Dispatch::flatten(Value::from_deferred(items))
+        }
+        (EngineResult::Object(object), _) => {
+            let (context, policy) = (&result.local_context, result.resolution_policy);
+            let source = &result.original_source;
+            let object_parameters = if is_parent_field(parameters.step_info.field_definition()?) {
+                let parent = ParentFieldValue::of(source)
+                    .ok_or_else(|| illegal_state(format!("Expected ParentFieldValue but got {}", kind_of(source))))?;
+                parameters.for_parent_field_traversal(field, &parent.parameters, context, policy)?
+            } else {
+                parameters.for_object_traversal(field, object, context, source, policy)?
+            };
+            dispatch_object(&object_parameters, mode_for(parameters, object.object_type()))
+        }
+        (EngineResult::List(_), _) => Err(illegal_state("Expected iterable engineResult only for a list type")),
+        (EngineResult::Null | EngineResult::Leaf(_), _) => Ok(Dispatch::done()),
     }
 }

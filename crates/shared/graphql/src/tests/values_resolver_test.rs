@@ -4,7 +4,10 @@ use serde_json::{json, Value};
 
 use super::schema;
 use crate::ast_node::parse_document;
-use crate::values_resolver::{argument_values, NonNullableValueCoercedAsNullException, OneOfException};
+use crate::values_resolver::{
+    argument_values, coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException,
+    NonNullableValueCoercedAsNullException, OneOfException,
+};
 
 const SDL: &str = r#"
     enum Color { RED GREEN }
@@ -12,7 +15,7 @@ const SDL: &str = r#"
     input Choice @oneOf { a: Int b: String }
     type Query {
       f(required: Int!, withDefault: Int! = 3, list: [Int!], color: Color, point: Point,
-        choice: Choice, choices: [Choice], long: Float): Int
+        choice: Choice, choices: [Choice], long: Float, id: ID): Int
     }
 "#;
 
@@ -89,5 +92,77 @@ fn one_of() {
         let error = coerce(&format!("required: 1, {argument}"), variables).unwrap_err();
         assert!(error.is::<OneOfException>());
         assert_eq!(expected, (*error).to_string());
+    }
+}
+
+fn coerce_variables(definitions: &str, raw: Value) -> Result<Value, vd_shared_errors::throwable::Throwable> {
+    let schema = schema(SDL);
+    let document = parse_document(&format!("query({definitions}) {{ __typename }}")).unwrap();
+    let operation = document.definitions[0].as_operation_definition().unwrap();
+    let definitions = operation.variables.iter().map(|definition| &**definition);
+    coerce_variable_values(&schema, definitions, raw.as_object().unwrap(), None).map(Value::Object)
+}
+
+#[test]
+fn variables() {
+    for (definitions, raw, expected) in [
+        ("$v: Int", json!({}), json!({})),
+        ("$v: Int", json!({ "v": null }), json!({ "v": null })),
+        ("$v: Int = 1", json!({}), json!({ "v": 1 })),
+        ("$v: Int = 1", json!({ "v": null }), json!({ "v": null })),
+        ("$v: Int! = 1", json!({}), json!({ "v": 1 })),
+        ("$v: Int = null", json!({}), json!({ "v": null })),
+        ("$v: Int", json!({ "v": 1, "other": 2 }), json!({ "v": 1 })),
+        ("$v: ID", json!({ "v": 1 }), json!({ "v": "1" })),
+        ("$v: [Int!]", json!({ "v": 1 }), json!({ "v": [1] })),
+        ("$v: [[Int]]", json!({ "v": [1, [2, null], null] }), json!({ "v": [[1], [2, null], null] })),
+        ("$v: Color", json!({ "v": "RED" }), json!({ "v": "RED" })),
+        ("$v: [Color] = RED", json!({}), json!({ "v": ["RED"] })),
+        ("$v: Point", json!({ "v": { "x": 1 } }), json!({ "v": { "x": 1, "y": 5 } })),
+        ("$v: Point", json!({ "v": { "y": null, "x": 1 } }), json!({ "v": { "x": 1, "y": null } })),
+        ("$v: Choice", json!({ "v": { "b": "x" } }), json!({ "v": { "b": "x" } })),
+    ] {
+        assert_eq!(coerce_variables(definitions, raw).unwrap(), expected, "{definitions}");
+    }
+}
+
+#[test]
+fn invalid_variables() {
+    let null = "Variable 'v' has coerced Null value for NonNull type 'Int!'";
+    for (definitions, raw, expected) in [
+        ("$v: Int!", json!({}), null),
+        ("$v: Int!", json!({ "v": null }), null),
+        ("$v: Int! = 1", json!({ "v": null }), null),
+        ("$v: [Int!]", json!({ "v": [null] }), "Coerced Null value for NonNull type 'Int!'"),
+        ("$v: Point", json!({ "v": {} }), "Field 'x' has coerced Null value for NonNull type 'Int!'"),
+        ("$v: Point", json!({ "v": { "x": null } }), "Field 'x' has coerced Null value for NonNull type 'Int!'"),
+        (
+            "$v: Point",
+            json!({ "v": "x" }),
+            "Expected type 'Map' but was 'String'. Variables for input objects must be an instance of type 'Map'.",
+        ),
+        ("$v: Color", json!({ "v": "BLUE" }), "Invalid input for enum 'Color'. No value found for name 'BLUE'"),
+        ("$v: String", json!({ "v": 1 }), "Expected a String input, but it was a 'Integer'"),
+    ] {
+        let error = coerce_variables(definitions, raw).unwrap_err();
+        assert!(error.is::<InvalidVariableException>(), "{definitions}");
+        assert_eq!(format!("Variable 'v' has an invalid value: {expected}"), (*error).to_string());
+    }
+    // These do not name the variable.
+    let error = coerce_variables("$v: Point", json!({ "v": { "x": 1, "z": 1 } })).unwrap_err();
+    assert!(error.is::<InputMapDefinesTooManyFieldsException>());
+    let expected =
+        "The variables input contains a field name 'z' that is not defined for input object type 'Point' ";
+    assert_eq!(expected, (*error).to_string());
+    for (value, expected) in [
+        (json!({}), "Exactly one key must be specified for OneOf type 'Choice'."),
+        (json!({ "a": 1, "b": "x" }), "Exactly one key must be specified for OneOf type 'Choice'."),
+        (json!({ "a": null }), "OneOf type field 'Choice.a' must be non-null."),
+    ] {
+        for (definitions, value) in [("$v: Choice!", value.clone()), ("$v: [Choice]", json!([value]))] {
+            let error = coerce_variables(definitions, json!({ "v": value })).unwrap_err();
+            assert!(error.is::<OneOfException>());
+            assert_eq!(expected, (*error).to_string());
+        }
     }
 }

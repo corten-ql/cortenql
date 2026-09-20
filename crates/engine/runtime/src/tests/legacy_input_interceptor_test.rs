@@ -1,47 +1,63 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/graphql_java/LegacyInputInterceptorTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_graphql::scalars::Scalars;
+// Upstream passes Java objects for dates and enums. Here they are text, and it stays as it is.
+use serde_json::{json, Value};
+use vd_shared_graphql::ast_node::parse_document;
+use vd_shared_graphql::values_resolver::coerce_variable_values;
 
-// Kotlin line 16
-pub struct LegacyInputInterceptorTest {
+use super::schema;
+use crate::legacy_input_interceptor::legacy_input_interceptor;
 
+const SDL: &str = "enum Enum { A B } input In { flag: Boolean } type Query { x(f: Float, s: String, b: Boolean): Int }";
+
+fn coerce(ty: &str, value: Value) -> Option<Value> {
+    let document = parse_document(&format!("query($v: {ty}) {{ x }}")).unwrap();
+    let operation = document.definitions[0].as_operation_definition().unwrap();
+    let definitions = operation.variables.iter().map(|definition| &**definition);
+    let raw = json!({ "v": value });
+    let schema = schema(SDL);
+    let result =
+        coerce_variable_values(schema.schema(), definitions, raw.as_object().unwrap(), Some(legacy_input_interceptor));
+    result.ok().map(|values| values["v"].clone())
 }
 
-impl LegacyInputInterceptorTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    fn assert_intercept(&self, expected: Option<KotlinAny>, original_value: Option<KotlinAny>, type_: GraphQLInputType) {
-        let intercepted = LegacyInputInterceptor::intercept(original_value, type_, GraphQLContext::get_default(), Locale::get_default());
-        assert_eq!(expected, intercepted);
-    }
-
-    pub fn date_time(&self) {
-        assert_intercept(None, None, Scalars::date_time_scalar);
-        assert_intercept("1970-01-01T00:00:00.000Z".to_owned(), Instant::epoch, Scalars::date_time_scalar);
-        assert_intercept("1970-01-01T00:00:00.000Z".to_owned(), OffsetDateTime::of(LocalDateTime::of_epoch_second(0i64, 0, ZoneOffset::utc), ZoneOffset::utc), Scalars::date_time_scalar);
-    }
-
-    pub fn long(&self) {
-        assert_intercept(None, None, Scalars::graph_ql_long);
-        assert_intercept("0".to_owned(), 0i64, Scalars::graph_ql_long);
-        assert_intercept("9223372036854775807".to_owned(), Long::max_value, Scalars::graph_ql_long);
-    }
-
-    pub fn enum_(&self) {
-        GraphQLEnumType::new_enum()::name("Enum".to_owned())::value("A".to_owned())::value("B".to_owned())::build()::todo!("translate CallExpression at Kotlin line 58");
-    }
-
-    pub fn builtins(&self) {
-        assert_intercept(0, "0".to_owned(), GJScalars::graph_ql_int);
-        assert_intercept(true, "true".to_owned(), GJScalars::graph_ql_boolean);
-        assert_intercept(1.2, "1.2".to_owned(), GJScalars::graph_ql_float);
+#[test]
+fn accepts_legacy_values() {
+    for (ty, value, expected) in [
+        ("DateTime", json!("1970-01-01T00:00:00Z"), json!("1970-01-01T00:00:00.000Z")),
+        ("DateTime", json!(null), json!(null)),
+        ("Long", json!(0), json!(0)),
+        ("Long", json!(i64::MAX), json!(i64::MAX)),
+        ("Long!", json!("9223372036854775807"), json!(i64::MAX)),
+        ("Enum", json!("A"), json!("A")),
+        ("Int", json!("0"), json!(0)),
+        ("Int", json!("1.0"), json!(1)),
+        ("Boolean", json!("True"), json!(true)),
+        ("Boolean", json!("false"), json!(false)),
+        ("Boolean", json!(0), json!(false)),
+        ("Boolean", json!(2.5), json!(true)),
+        ("Float", json!("1.2"), json!(1.2)),
+        ("String", json!(1), json!("1")),
+        ("String", json!([1, "a"]), json!("[1, a]")),
+        ("[Boolean!]!", json!("true"), json!([true])),
+        ("In", json!({ "flag": "true" }), json!({ "flag": true })),
+    ] {
+        assert_eq!(coerce(ty, value.clone()), Some(expected), "{ty} {value}");
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LegacyInputInterceptorTest_Enum {
-    A,
-    B
+#[test]
+fn leaves_other_values_alone() {
+    for (ty, value) in [
+        ("Boolean", json!("1")),
+        ("Boolean", json!([])),
+        ("Int", json!("1.5")),
+        ("Int", json!("2147483648")),
+        ("Int", json!(true)),
+        ("Float", json!("x")),
+        ("Float", json!(true)),
+        ("Long", json!("x")),
+        ("Enum", json!("C")),
+        ("DateTime", json!("x")),
+    ] {
+        assert_eq!(coerce(ty, value.clone()), None, "{ty} {value}");
+    }
 }

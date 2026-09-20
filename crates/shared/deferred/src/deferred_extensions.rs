@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
+use futures_util::future::BoxFuture;
+use tokio::task::AbortHandle;
 use vd_shared_errors::throwable::{Throwable, ViaductException};
 
 use crate::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
@@ -74,7 +76,8 @@ impl ViaductException for FatalCompletionCancellationException {
     }
 }
 
-fn fatal(payload: &(dyn Any + Send)) -> Throwable {
+/// The cancellation for a panic.
+pub fn fatal_cancellation(payload: &(dyn Any + Send)) -> Throwable {
     let text = payload
         .downcast_ref::<&'static str>()
         .map(|s| (*s).to_owned())
@@ -92,7 +95,7 @@ fn guarded<R, T: Value>(
     match catch_unwind(AssertUnwindSafe(block)) {
         Ok(result) => Some(result),
         Err(payload) => {
-            let cancellation = fatal(&*payload);
+            let cancellation = fatal_cancellation(&*payload);
             if let Some(job) = request_job {
                 job.cancel(cancellation.clone());
             }
@@ -304,17 +307,33 @@ where
     T: Value,
     F: Future<Output = Outcome<T>> + Send + 'static,
 {
+    as_deferred_with(future, true, |task| tokio::spawn(task).abort_handle())
+}
+
+/// Like [`as_deferred`], but `spawn` starts the task. The future is only polled right away if
+/// `start_here` is set.
+pub fn as_deferred_with<T, F>(
+    future: F,
+    start_here: bool,
+    spawn: impl FnOnce(BoxFuture<'static, ()>) -> AbortHandle,
+) -> Deferred<T>
+where
+    T: Value,
+    F: Future<Output = Outcome<T>> + Send + 'static,
+{
     let request_job = current_request_parent_job_or_null();
     let mut future: Pin<Box<F>> = Box::pin(future);
-    let mut cx = Context::from_waker(Waker::noop());
-    match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(&mut cx))) {
-        Ok(Poll::Ready(outcome)) => return settled(outcome),
-        Ok(Poll::Pending) => {}
-        Err(payload) => {
-            if let Some(job) = &request_job {
-                job.cancel(fatal(&*payload));
+    if start_here {
+        let mut cx = Context::from_waker(Waker::noop());
+        match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(&mut cx))) {
+            Ok(Poll::Ready(outcome)) => return settled(outcome),
+            Ok(Poll::Pending) => {}
+            Err(payload) => {
+                if let Some(job) = &request_job {
+                    job.cancel(fatal_cancellation(&*payload));
+                }
+                resume_unwind(payload);
             }
-            resume_unwind(payload);
         }
     }
 
@@ -332,7 +351,7 @@ where
                 d.complete_with(outcome);
             }
             Err(payload) => {
-                let cancellation = fatal(&*payload);
+                let cancellation = fatal_cancellation(&*payload);
                 if let Some(job) = &request_job {
                     job.cancel(cancellation.clone());
                 }
@@ -340,7 +359,7 @@ where
             }
         }
     });
-    let task = tokio::spawn(task).abort_handle();
+    let task = spawn(Box::pin(task));
     target.invoke_on_completion(move |outcome| {
         if outcome.as_ref().is_err_and(|e| e.is_cancellation()) {
             task.abort();

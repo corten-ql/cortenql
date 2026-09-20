@@ -1,100 +1,139 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/ResolverDataFetcher.kt
-use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use apollo_compiler::Name;
+use futures_util::future::{BoxFuture, FutureExt};
 use vd_engine_api::caller::Caller;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
+use vd_engine_api::engine_object_data::SyncEngineObjectData;
+use vd_engine_api::engine_selection_set::EngineSelectionSet;
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::required_selection_set::RequiredSelectionSet;
+use vd_engine_api::result_path::ResultPath;
+use vd_engine_api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
+use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::viaduct_tenant_name_context::ViaductTenantNameContext;
-use vd_engine_api::coroutine_interop::CoroutineInterop;
-use crate::engine_object_data_factory::EngineObjectDataFactory;
-use crate::engine_result_local_context::EngineResultLocalContext;
-use crate::field_resolver_dispatcher::FieldResolverDispatcher;
-use crate::sync_engine_object_data_factory::SyncEngineObjectDataFactory;
-use vd_engine_api::viaduct_data_fetching_environment::engine_execution_context;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::Throwable;
+
+use crate::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher};
+use crate::execution_parameters::ExecutionParameters;
+use crate::field_execution_helpers::{engine_selection_set, VariableSource};
+use crate::instrumented_dispatchers::InstrumentedFieldResolverDispatcher;
 use crate::object_engine_result::ObjectEngineResult;
+use crate::sync_engine_object_data::Reader;
+use crate::value::Value;
 
-// Kotlin line 25
+/// Runs the resolver of a field, with the objects that it requires.
 pub struct ResolverDataFetcher {
-    pub type_name: String,
-    pub field_name: String,
-    field_resolver_dispatcher: FieldResolverDispatcher,
-    coroutine_interop: CoroutineInterop,
-    tenant_name_resolver: TenantNameResolver,
+    type_name: Name,
+    field_name: Name,
+    tenant_name: Option<String>,
+    dispatcher: Arc<InstrumentedFieldResolverDispatcher>,
 }
-
 impl ResolverDataFetcher {
-    pub fn new(type_name: String, field_name: String, field_resolver_dispatcher: FieldResolverDispatcher, coroutine_interop: CoroutineInterop, tenant_name_resolver: TenantNameResolver) -> Self {
-        Self { type_name, field_name, field_resolver_dispatcher, coroutine_interop, tenant_name_resolver }
-    }
-
-    pub fn get(&self, environment: DataFetchingEnvironment) -> CompletableFuture<KotlinAny> { self.coroutine_interop.todo!("translate CallExpression at Kotlin line 45") }
-
-    async fn resolve(&self, environment: DataFetchingEnvironment) -> Option<KotlinAny> {
-        let tenant_name = self.tenant_name_resolver.resolve(self.type_name, self.field_name);
-        return todo!("translate CallExpression at Kotlin line 51");
-    }
-
-    async fn resolve_with_tenant_context(&self, environment: DataFetchingEnvironment, tenant_name: Option<String>) -> Option<KotlinAny> {
-        let engine_results = get_engine_results(environment);
-        let engine_execution_context = environment.engine_execution_context;
-        let resolver_execution_context = engine_execution_context.copy(Caller::new(tenant_name, self.type_name, self.field_name));
-        let factories = build_factories(resolver_execution_context, environment, engine_results);
-        return resolve_field(environment, factories, resolver_execution_context);
-    }
-
-    async fn build_factories(&self, local_execution_context: EngineExecutionContext, environment: DataFetchingEnvironment, engine_results: EngineResults) -> Factories {
-        let selection_set_factory = local_execution_context.engine_selection_set_factory;
-        let object_rss = self.field_resolver_dispatcher.object_selection_set;
-        let object_engine_selection_set = todo!("translate SafeQualifiedExpression at Kotlin line 81");
-        let object_parent_path = environment.execution_step_info.path.parent;
-        let object_error_message = "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue".to_owned();
-        let object_value_factory = todo!("translate CallExpression at Kotlin line 97");
-        let query_rss = self.field_resolver_dispatcher.query_selection_set;
-        let query_engine_selection_set = todo!("translate SafeQualifiedExpression at Kotlin line 108");
-        let query_error_message = "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue".to_owned();
-        let query_value_factory = todo!("translate CallExpression at Kotlin line 123");
-        return Factories::new(object_value_factory, query_value_factory);
-    }
-
-    async fn resolve_field(&self, environment: DataFetchingEnvironment, factories: Factories, engine_execution_context: EngineExecutionContext) -> Inferred { self.field_resolver_dispatcher.resolve(environment.arguments, factories.object_value_factory, factories.query_value_factory, engine_selection_set(engine_execution_context), engine_execution_context) }
-
-    fn get_engine_results(&self, environment: DataFetchingEnvironment) -> EngineResults {
-        let engine_loader_context = environment.find_local_context_for_type();
-        let query_engine_result = engine_loader_context.query_engine_result;
-        let current_object_engine_result = engine_loader_context.current_object_engine_result;
-        assert(current_object_engine_result.type_.name == self.type_name);
-        return EngineResults::new(current_object_engine_result, query_engine_result);
+    pub fn new(
+        type_name: &Name,
+        field_name: &Name,
+        dispatcher: Arc<dyn FieldResolverDispatcher>,
+        parameters: &ExecutionParameters,
+    ) -> Self {
+        Self {
+            type_name: type_name.clone(),
+            field_name: field_name.clone(),
+            tenant_name: parameters.request.tenant_name_resolver.resolve(type_name, field_name),
+            dispatcher: Arc::new(InstrumentedFieldResolverDispatcher {
+                dispatcher,
+                instrumentation: parameters.request.resolver_instrumentation.clone(),
+                coordinate: Some((type_name.to_string(), field_name.to_string())),
+            }),
+        }
     }
 }
 
-pub struct ResolverDataFetcher_Companion {
-
+/// Finds the tenant that a field belongs to. By default, none is known.
+pub trait TenantNameResolver: Send + Sync {
+    fn resolve(&self, _type_name: &str, _field_name: &str) -> Option<String> {
+        None
+    }
 }
+pub struct NoTenantNames;
+impl TenantNameResolver for NoTenantNames {}
 
-impl ResolverDataFetcher_Companion {
-    pub fn new() -> Self {
-        Self {  }
+impl DataFetcher for ResolverDataFetcher {
+    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
+        let resolver = Caller {
+            tenant_name: self.tenant_name.clone(),
+            type_name: self.type_name.to_string(),
+            field_name: Some(self.field_name.to_string()),
+        };
+        let tenant = ViaductTenantNameContext::new(self.tenant_name.clone());
+        let (dispatcher, environment) = (self.dispatcher.clone(), environment.clone());
+        let scope = environment.parameters.scope().clone();
+        let resolved = scope.start_deferred(tenant.scope(resolve(dispatcher, environment, resolver)));
+        Ok(Value::from_deferred(resolved))
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolverDataFetcher_Companion_Factories {
-    pub object_value_factory: EngineObjectDataFactory,
-    pub query_value_factory: EngineObjectDataFactory,
+async fn resolve(
+    dispatcher: Arc<InstrumentedFieldResolverDispatcher>,
+    environment: Arc<DataFetchingEnvironment>,
+    resolver: Caller,
+) -> Outcome<EngineValue> {
+    let parameters = &environment.parameters;
+    let context = environment.context_impl().with_resolver(resolver);
+    let source = VariableSource {
+        context: context.clone(),
+        arguments: environment.shared_arguments().clone(),
+        current_result: parameters.current_object_engine_result.clone(),
+        query_result: parameters.query_engine_result.clone(),
+        instrumentation: None,
+    };
+    let object_value = Arc::new(RequiredData {
+        result: source.current_result.clone(),
+        selections: selections(&source, dispatcher.object_selection_set()).await?,
+        error_message: "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue",
+        path: environment.path().parent().cloned(),
+    });
+    let query_value = Arc::new(RequiredData {
+        result: source.query_result.clone(),
+        selections: selections(&source, dispatcher.query_selection_set()).await?,
+        error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
+        path: Some(ResultPath::root()),
+    });
+    let selected = engine_selection_set(parameters, &context)?;
+    let arguments = environment.arguments().clone();
+    let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
+    dispatcher.resolve(arguments, object_value, query_value, selected, &context, None).await
 }
 
-impl ResolverDataFetcher_Companion_Factories {
-    pub fn new(object_value_factory: EngineObjectDataFactory, query_value_factory: EngineObjectDataFactory) -> Self {
-        Self { object_value_factory, query_value_factory }
+async fn selections(
+    source: &VariableSource,
+    required: Option<&Arc<RequiredSelectionSet>>,
+) -> Outcome<Option<Arc<dyn EngineSelectionSet>>> {
+    match required {
+        Some(required) => source.selections(required).await.map(Some),
+        None => Ok(None),
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ResolverDataFetcher_Companion_EngineResults {
-    pub current_object_result: ObjectEngineResult,
-    pub query_result: ObjectEngineResult,
+/// The selections that a resolver requires. They are only waited for if the resolver wants them.
+struct RequiredData {
+    result: ObjectEngineResult,
+    selections: Option<Arc<dyn EngineSelectionSet>>,
+    error_message: &'static str,
+    path: Option<ResultPath>,
 }
-
-impl ResolverDataFetcher_Companion_EngineResults {
-    pub fn new(current_object_result: ObjectEngineResult, query_result: ObjectEngineResult) -> Self {
-        Self { current_object_result, query_result }
+impl EngineObjectDataFactory for RequiredData {
+    fn create<'a>(
+        &'a self,
+        instrumentation: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+        async move {
+            let reader = Reader { error_message: self.error_message, skip_access_check: false, instrumentation };
+            let data = reader.read(&self.result, self.selections.as_ref(), self.path.as_ref()).await?;
+            Ok(Arc::new(data) as Arc<dyn SyncEngineObjectData>)
+        }
+        .boxed()
     }
 }
