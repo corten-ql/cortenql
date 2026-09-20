@@ -50,8 +50,8 @@ fn metadata_tags() {
 
 struct TestDirectives;
 impl FieldDirectives for TestDirectives {
-    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> bool {
-        name == "testDirective" && args.is_none_or(|args| args(&map(json!({ "enabled": true }))))
+    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Throwable> {
+        Ok(name == "testDirective" && args.is_none_or(|args| args(&map(json!({ "enabled": true })))))
     }
 }
 #[test]
@@ -59,10 +59,10 @@ fn context_has_the_directives() {
     assert!(CheckerResultContext::default().field_directives.is_none());
     let context = CheckerResultContext { field_directives: Some(Arc::new(TestDirectives)) };
     let directives = context.field_directives.unwrap();
-    assert!(directives.has_directive("testDirective", None));
-    assert!(directives.has_directive("testDirective", Some(&|args| args["enabled"] == true)));
-    assert!(!directives.has_directive("testDirective", Some(&|args| args["enabled"] == false)));
-    assert!(!directives.has_directive("unknownDirective", None));
+    assert!(directives.has_directive("testDirective", None).unwrap());
+    assert!(directives.has_directive("testDirective", Some(&|args| args["enabled"] == true)).unwrap());
+    assert!(!directives.has_directive("testDirective", Some(&|args| args["enabled"] == false)).unwrap());
+    assert!(!directives.has_directive("unknownDirective", None).unwrap());
 }
 
 struct TestError(Throwable);

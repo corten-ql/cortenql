@@ -10,6 +10,7 @@ mod source_location_test;
 mod transformations_visitor_test;
 mod type_definition_registry_test;
 mod value_extensions_test;
+mod values_resolver_test;
 mod viaduct_query_traverser_test;
 
 // Still drafts, so not compiled yet: the helpers that the engine's tests check results with

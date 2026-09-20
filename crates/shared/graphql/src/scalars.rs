@@ -5,6 +5,7 @@
 use std::fmt;
 
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
+use apollo_compiler::schema::EnumType;
 use apollo_compiler::{Name, Node};
 use serde_json::{Map, Number, Value as JsonValue};
 use vd_shared_errors::throwable::{Throwable, ViaductException};
@@ -101,6 +102,20 @@ static BUILT_IN_SCALARS: [&ScalarType; 5] = [&INT, &FLOAT, &STRING, &BOOLEAN, &I
 pub fn scalar_type(name: &str) -> &'static ScalarType {
     let known = BUILT_IN_SCALARS.iter().chain(&VIADUCT_STANDARD_SCALARS);
     known.copied().find(|scalar| scalar.name == name).unwrap_or(&JSON)
+}
+
+/// graphql-java: `GraphQLEnumType.parseLiteral`. The internal value of an enum value is its name.
+pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonValue, Throwable> {
+    let stage = CoercionStage::ParseLiteral;
+    let Value::Enum(value) = input else {
+        let actual = ast_type_name(input);
+        return fail(stage, format!("Expected an AST type of 'EnumValue' but it was a '{actual}'"));
+    };
+    if !definition.values.contains_key(value) {
+        let name = &definition.name;
+        return fail(stage, format!("Literal value not in allowable values for enum '{name}' - '{value}'"));
+    }
+    Ok(value.as_str().into())
 }
 
 impl ScalarType {

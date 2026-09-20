@@ -1,0 +1,151 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use apollo_compiler::ast::{Argument, Selection};
+use apollo_compiler::collections::IndexSet;
+use apollo_compiler::{Name, Node};
+use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::engine_selection_set::{EngineSelection, EngineSelectionSet, FieldDirectives};
+use vd_engine_api::fragment::Fragment;
+use vd_engine_api::JsonMap;
+use vd_shared_errors::throwable::Throwable;
+
+use super::engine_selection_set_impl::{no_selection, EngineSelectionSetImpl, FieldSelection};
+use super::field_selection_directives::FieldSelectionDirectives;
+
+/// Selections on an object type, with an index to find them quickly. It equals the selection set it
+/// was made from.
+#[derive(Clone)]
+pub struct ProjectedEngineSelectionSet {
+    source: EngineSelectionSetImpl,
+    index: Arc<Index>,
+}
+struct Index {
+    /// Positions in the selections of the source. The first one wins, as in the source. This is only
+    /// for finding a selection: the selections below it must be merged over all of them.
+    by_result_key: HashMap<Name, usize>,
+    field_names: HashSet<Name>,
+}
+
+impl ProjectedEngineSelectionSet {
+    /// `source` must be on an object type and only have selections that apply to it.
+    pub(crate) fn new(source: EngineSelectionSetImpl) -> Self {
+        let mut by_result_key = HashMap::new();
+        for (position, selection) in source.field_selections().iter().enumerate() {
+            by_result_key.entry(selection.field.response_name().clone()).or_insert(position);
+        }
+        let field_names = source.field_selections().iter().map(|selection| selection.field.name.clone()).collect();
+        Self { source, index: Arc::new(Index { by_result_key, field_names }) }
+    }
+
+    pub(crate) fn source(&self) -> &EngineSelectionSetImpl {
+        &self.source
+    }
+
+    fn find(&self, selection_name: &str) -> Option<&FieldSelection> {
+        self.index.by_result_key.get(selection_name).map(|position| &self.source.field_selections()[*position])
+    }
+
+    /// Whether the index can answer for this type.
+    fn is_indexed(&self, type_name: &str) -> bool {
+        *self.source.type_condition() == type_name
+    }
+}
+
+impl EngineSelectionSet for ProjectedEngineSelectionSet {
+    fn type_name(&self) -> &str {
+        self.source.type_name()
+    }
+    fn schema(&self) -> &EngineSchema {
+        self.source.schema()
+    }
+    fn selections(&self) -> Vec<EngineSelection> {
+        self.source.selections()
+    }
+    fn conditionally_excluded_result_keys(&self) -> IndexSet<String> {
+        self.source.conditionally_excluded_result_keys()
+    }
+    fn traversable_selections(&self) -> Vec<EngineSelection> {
+        self.source.traversable_selections()
+    }
+    fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+        self.source.to_selection_set()
+    }
+    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+        Ok(Arc::new(Self::new(self.source.with_variables(variables)?)))
+    }
+    fn to_fragment(&self) -> Result<Fragment, Throwable> {
+        self.source.to_fragment()
+    }
+    fn to_nodelike_selection_set(
+        &self,
+        node_field_name: &str,
+        arguments: &[Node<Argument>],
+    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+        self.source.to_nodelike_selection_set(node_field_name, arguments)
+    }
+    fn print_as_field_set(&self) -> Result<String, Throwable> {
+        self.source.print_as_field_set()
+    }
+    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable> {
+        if self.is_indexed(type_name) {
+            return Ok(self.index.field_names.contains(field));
+        }
+        self.source.contains_field(type_name, field)
+    }
+    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Throwable> {
+        if self.is_indexed(type_name) {
+            return Ok(self.find(selection_name).is_some());
+        }
+        self.source.contains_selection(type_name, selection_name)
+    }
+    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Throwable> {
+        if self.is_indexed(type_name) {
+            let selection = self.find(selection_name).ok_or_else(|| no_selection(selection_name))?;
+            return Ok(selection.to_engine_selection());
+        }
+        self.source.resolve_selection(type_name, selection_name)
+    }
+    fn requests_type(&self, type_name: &str) -> Result<bool, Throwable> {
+        self.source.requests_type(type_name)
+    }
+    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+        self.source.selection_set_for_field(type_name, field)
+    }
+    fn selection_set_for_selection(
+        &self,
+        type_name: &str,
+        selection_name: &str,
+    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+        self.source.selection_set_for_selection(type_name, selection_name)
+    }
+    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+        if self.is_indexed(type_name) {
+            return Ok(Arc::new(self.clone()));
+        }
+        self.source.selection_set_for_type(type_name)
+    }
+    fn is_empty(&self) -> bool {
+        self.source.is_empty()
+    }
+    fn is_transitively_empty(&self) -> Result<bool, Throwable> {
+        self.source.is_transitively_empty()
+    }
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<JsonMap>, Throwable> {
+        self.source.arguments_of_selection(type_name, selection_name)
+    }
+    fn field_directives_of_selection(
+        &self,
+        type_name: &str,
+        selection_name: &str,
+    ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
+        if self.is_indexed(type_name) {
+            let selection = self.find(selection_name);
+            return Ok(selection.map(|selection| FieldSelectionDirectives::of(selection, self.source.ctx())));
+        }
+        self.source.field_directives_of_selection(type_name, selection_name)
+    }
+    fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {
+        self.source.is_equal(other)
+    }
+}

@@ -1,59 +1,112 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/CellTest.kt
-use std::collections::{HashMap, HashSet};
+// Ported from CellTest.kt. A negative slot number cannot be written here.
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::time::Duration;
 
+use vd_shared_deferred::deferred_extensions::as_deferred;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
-// Kotlin line 16
-pub struct CellTest {
-    test_scope: Inferred,
+use super::{failure, TestException};
+use crate::cell::{Cell, CellComputeException, IndexOutOfBoundsException, MAX_SLOTS};
+use crate::value::Value::{self, Failed, Sync};
+
+#[tokio::test]
+async fn max_slots() {
+    let cell = Cell::new(MAX_SLOTS).unwrap();
+    cell.compute_if_absent(|setter| (0..MAX_SLOTS).try_for_each(|slot| setter.set(slot, Sync(slot)))).unwrap();
+    assert_eq!(0, cell.fetch(0).await.unwrap());
+    assert_eq!(MAX_SLOTS - 1, cell.fetch(MAX_SLOTS - 1).await.unwrap());
+    failure::<IndexOutOfBoundsException>(cell.fetch(MAX_SLOTS).await);
 }
 
-impl CellTest {
-    pub fn new() -> Self {
-        Self { test_scope: CoroutineScope::new(Dispatchers::default + SupervisorJob::new()) }
-    }
+#[test]
+fn invalid_slot_counts() {
+    let error = failure::<IllegalArgumentException>(Cell::<i32>::new(MAX_SLOTS + 1));
+    assert_eq!("Cells must have 1 - 32 slots.", (*error).to_string());
+    failure::<IllegalArgumentException>(Cell::<i32>::new(0));
+}
 
-    pub fn set_max_slots(&self) {
-        todo!("translate CallExpression at Kotlin line 21");
-    }
+#[tokio::test]
+async fn write_then_read() {
+    let cell = Cell::with_values(3, |setter| {
+        setter.set(0, Sync("a"))?;
+        setter.set(1, Failed(TestException.into()))?;
+        let later = as_deferred(async {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+            Ok("b")
+        });
+        setter.set(2, Value::from_deferred(later))
+    });
+    let cell = cell.unwrap();
+    assert_eq!("a", cell.fetch(0).await.unwrap());
+    failure::<TestException>(cell.fetch(1).await);
+    assert_eq!("b", cell.fetch(2).await.unwrap());
+}
 
-    pub fn attempt_to_create_with_invalid_number_of_slots(&self) {
-        todo!("translate CallExpression at Kotlin line 37");
-        todo!("translate CallExpression at Kotlin line 38");
-    }
+#[tokio::test]
+async fn read_then_write() {
+    let cell = Cell::new(1).unwrap();
+    let (first, second) = (cell.get_value(0).unwrap(), cell.get_value(0).unwrap());
+    assert!(first.get_completed().is_err());
+    cell.compute_if_absent(|setter| setter.set(0, Sync("value"))).unwrap();
+    assert_eq!("value", first.wait().await.unwrap());
+    assert_eq!("value", second.wait().await.unwrap());
+}
 
-    pub fn write_then_read(&self) {
-        todo!("translate CallExpression at Kotlin line 43");
-    }
+#[tokio::test]
+async fn only_the_first_writer_writes() {
+    let cell = Cell::new(1).unwrap();
+    cell.compute_if_unclaimed("should be successful", |setter| setter.set(0, Sync("foo"))).unwrap();
+    cell.compute_if_absent(|_| panic!("already claimed")).unwrap();
+    let error = failure::<IllegalStateException>(cell.compute_if_unclaimed("should fail", |_| panic!("claimed")));
+    assert_eq!("should fail", (*error).to_string());
+    assert_eq!("foo", cell.fetch(0).await.unwrap());
+}
 
-    pub fn read_then_write(&self) {
-        todo!("translate CallExpression at Kotlin line 66");
-    }
+/// All slots fail, also the one that was set, and both writers and readers are told.
+#[tokio::test]
+async fn failing_block() {
+    let cell = Cell::new(2).unwrap();
+    let early = cell.get_value(0).unwrap();
+    failure::<TestException>(cell.compute_if_absent(|setter| {
+        setter.set(1, Sync("foo"))?;
+        Err(TestException.into())
+    }));
+    let first = failure::<CellComputeException>(cell.fetch(0).await);
+    assert!(first.same(&cell.fetch(1).await.unwrap_err()));
+    assert!(first.same(&early.wait().await.unwrap_err()));
+    assert_eq!("Cell.compute block failed", (*first).to_string());
+    assert!(first.throwable_cause().unwrap().is::<TestException>());
+}
 
-    pub fn compute_if_unclaimed_throws_if_already_claimed(&self) {
-        todo!("translate CallExpression at Kotlin line 85");
-    }
+#[tokio::test]
+async fn slots_must_be_set_exactly_once() {
+    let cell = Cell::new(3).unwrap();
+    let error = failure::<IllegalStateException>(cell.compute_if_absent(|setter| {
+        setter.set(0, Sync("foo"))?;
+        setter.set(2, Sync("bar"))
+    }));
+    assert_eq!("Not all 3 slots are set. Set slots: 101", (*error).to_string());
+    let error = failure::<CellComputeException>(cell.fetch(0).await);
+    assert!(error.throwable_cause().unwrap().is::<IllegalStateException>());
 
-    pub fn compute_block_throws(&self) {
-        todo!("translate CallExpression at Kotlin line 101");
-    }
+    let cell = Cell::new(1).unwrap();
+    let error = failure::<IllegalStateException>(cell.compute_if_absent(|setter| {
+        setter.set(0, Sync("foo"))?;
+        setter.set(0, Sync("bar"))
+    }));
+    assert_eq!("Slot 0 has been set more than once.", (*error).to_string());
+    failure::<CellComputeException>(cell.fetch(0).await);
 
-    pub fn did_not_set_all_slots(&self) {
-        todo!("translate CallExpression at Kotlin line 118");
-    }
+    let cell = Cell::new(1).unwrap();
+    let error = failure::<IndexOutOfBoundsException>(cell.compute_if_absent(|setter| setter.set(1, Sync("foo"))));
+    assert_eq!("Invalid slotNo 1 provided for cell with 1 slots", (*error).to_string());
+}
 
-    pub fn set_slot_more_than_once(&self) {
-        todo!("translate CallExpression at Kotlin line 138");
-    }
-
-    pub fn set_negative_slot_no(&self) {
-        let cell = Cell::create(1);
-        let e = todo!("translate CallExpression at Kotlin line 155");
-        assert!(todo!("translate PostfixExpression at Kotlin line 160").contains("Invalid slotNo -1".to_owned()));
-    }
-
-    pub fn set_too_large_slot_no(&self) {
-        let cell = Cell::create(1);
-        let e = todo!("translate CallExpression at Kotlin line 166");
-        assert!(todo!("translate PostfixExpression at Kotlin line 171").contains("Invalid slotNo 1".to_owned()));
-    }
+/// Not in upstream, where readers would wait forever.
+#[test]
+fn panicking_block() {
+    let cell = Cell::<i32>::new(1).unwrap();
+    let reader = cell.get_value(0).unwrap();
+    assert!(catch_unwind(AssertUnwindSafe(|| cell.compute_if_absent(|_| panic!("expected")).map(|_| ()))).is_err());
+    failure::<CellComputeException>(reader.get_completed());
 }

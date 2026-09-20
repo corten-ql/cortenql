@@ -134,5 +134,5 @@ pub trait EngineSelectionSetFactory: Send + Sync {
 /// The directives on a selected field.
 pub trait FieldDirectives: Send + Sync {
     /// Whether the field has this directive. With `args`, it must also accept the coerced arguments.
-    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> bool;
+    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Throwable>;
 }

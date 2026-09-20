@@ -1,206 +1,84 @@
-mod engine_result_local_context_test;
-mod field_rewriter_metadata_test;
-mod field_with_metadata_test;
-mod composite_local_context_test;
-mod field_fetching_exception_test;
-mod internal_engine_exception_test;
-mod graph_ql_java_config_test;
-mod mat_result_test;
+//! Not compiled yet: the drafts in this folder that are not listed here. They test the parts that
+//! are still drafts themselves.
 mod cell_test;
-mod checker_variables_extraction_test;
-mod data_loader_extensions_test;
-mod dispatcher_registry_test;
-mod engine_execution_context_extensions_test;
-mod has_resolver_test;
-mod is_resolver_selective_test;
-mod node_data_loader_test;
-mod node_engine_object_data_impl_test;
-mod object_engine_result_impl_test;
-mod sync_engine_object_data_factory_test;
-mod sync_proxy_engine_object_data_test;
-mod value_test;
-mod access_check_runner_test;
-mod build_execution_plan_test;
-mod collect_execution_groups_test;
-mod collect_subfields_test;
-mod complete_execution_group_test;
-mod create_work_queue_test;
-mod default_coroutine_interop_test;
-mod defer_test;
-mod ensure_id_test;
-mod error_accumulator_test;
-mod execute_root_selection_set_test;
-mod execution_session_test;
-mod get_completed_entry_test;
-mod get_filtered_defer_usage_set_test;
-mod get_incremental_entry_test;
-mod get_new_defer_map_test;
-mod get_pending_entries_test;
-mod graph_ql_java_extensions_test;
-mod incremental_execution_result_impl_test;
-mod index_test;
-mod map_incremental_work_events_to_response_event_test;
-mod request_scope_test;
-mod resolver_data_fetcher_test;
-mod tenant_name_resolver_test;
-mod variable_inliner_test;
-mod viaduct_data_fetcher_exception_handler_test;
-mod work_graph_test;
-mod yield_incremental_results_test;
 mod constraints_test;
-mod collect_fields_test;
-mod execution_selection_set_test;
-mod query_plan_test;
-mod viaduct_executable_fragment_parser_test;
-mod legacy_input_interceptor_test;
-mod conditionally_enabled_instrumentation_test;
-mod optimized_chained_instrumentation_test;
-mod tagged_metric_instrumentation_test;
-mod instrumented_checker_dispatcher_test;
-mod instrumented_engine_object_data_test;
-mod instrumented_field_resolver_dispatcher_test;
-mod resolver_data_fetcher_instrumentation_test;
-mod instrumented_node_resolver_dispatcher_test;
-mod key_tree_test;
-mod engine_object_data_to_key_tree_test;
-mod query_plan_filter_test;
-mod ledger_reader_test;
-mod mat_test;
-mod mat_helpers_test;
-mod mat_path_test;
-mod mat_ledger_impl_test;
-mod mat_parameters_test;
 mod covers_test;
 mod engine_selection_set_factory_impl_test;
-mod engine_execution_context_impl_test;
-mod instrumented_engine_execution_context_test;
-mod execution_parameters_test;
-mod viaduct_execution_strategy_test;
-mod scope_instrumentation_test;
+mod engine_selection_set_impl_extensions_oss_test;
 mod engine_selection_set_impl_test;
 mod projected_engine_selection_set_test;
-mod resolver_selection_projector_test;
-mod execution_registry_config_source_collector_test;
-mod execution_registry_schema_validator_test;
-mod execution_registry_validator_test;
-mod module_config_bootstrapper_test;
-mod module_resolvers_test;
-mod required_selection_set_graph_test;
-mod utils_test;
-mod incremental_directive_validation_test;
-mod validator_test;
-mod checker_selection_sets_are_properly_typed_test;
-mod checker_selection_sets_do_not_select_parent_fields_test;
-mod executor_validator_test;
-mod from_argument_variables_have_valid_paths_test;
-mod from_field_variables_are_not_conditions_test;
-mod from_field_variables_have_valid_paths_test;
-mod missing_resolver_validator_test;
-mod required_selections_are_acyclic_test;
-mod required_selections_are_schematically_valid_test;
-mod required_selections_do_not_use_defer_test;
-mod resolver_selection_sets_are_properly_typed_test;
-mod selective_resolver_not_allowed_on_mutations_test;
-mod execution_benchmark;
-mod index_benchmark;
-mod query_plan_benchmark;
-mod test_data_gen;
-mod value_benchmark;
-mod value_compose_benchmark;
-mod engine1_query_execution_contract;
-mod engine_selection_set_utils;
-mod namespace_type_test;
-mod object_engine_result_test_helpers;
-mod parent_managed_value_test;
-mod resolve_once_test;
-mod resolver_output_missing_field_reporting_test;
-mod shadow_field_execution_test;
-mod standard_resolution_value_test;
-mod test_schema;
-mod value_then_compose_test;
-mod viaduct_field_resolution_fatal_exception_test;
-mod access_check_execution_contract_test;
-mod arbitrary_conformance_test;
-mod basic_feature_execution_test;
-mod batch_field_resolver_contract_test;
-mod batch_node_resolver_contract_test;
-mod complete_collected_fields_test;
-mod complete_selection_set_contract_test;
-mod complete_selection_set_test;
-mod conditional_directives_execution_test;
-mod conformer;
-mod conformer_test;
-mod coroutine_context_test;
-mod defer_execution_test;
-mod engine_execution_contract_test;
-mod engine_execution_test;
-mod exceptions_test;
-mod execute_execution_plan_test;
-mod execution_groups_contract_test;
-mod execution_instrumentation_contract_test;
-mod execution_selection_set_contract_test;
-mod fetch_object_instrumentation_feature_test;
-mod field_completer_bypass_policy_check_test;
-mod field_completer_enum_test;
-mod field_data_loader_contract_test;
-mod field_execution_observability_feature_test;
-mod field_policy_check_contract_test;
-mod field_resolver_execution_condition_test;
-mod field_resolver_instrumentation_test;
-mod from_field_variables_contract_test;
-mod incremental_execution_contract_test;
-mod instrumentation_conformance_test;
-mod introspection_conformance_test;
-mod json_scalar_conformance_test;
-mod list_item_completion_overlap_test;
-mod local_context_feature_test;
-mod mutation_field_checker_failure_contract_test;
-mod nested_cancellation_report_test;
-mod nested_traversal_scheduling_test;
-mod node_data_loader_contract_test;
-mod node_resolver_contract_test;
-mod null_bubbling_conformance_test;
-mod operation_cancellation_contract_test;
-mod operation_directives_contract_test;
-mod operation_validation_contract_test;
-mod parent_field_required_selections_contract_test;
-mod parent_managed_value_contract_test;
-mod pending_list_traversal_context_test;
-mod polymorphic_key_tree_test;
-mod query_plan_build_from_selections_test;
-mod query_plan_cache_bypass_test;
-mod required_selections_contract_test;
-mod resolve_selection_set_contract_test;
-mod resolver_instrumentation_feature_contract_test;
-mod resolver_owned_selections_arbitrary_schema_test;
-mod resolver_validation_contract_test;
-mod root_field_reference_resolution_contract_test;
-mod selective_field_execution_contract_test;
-mod selective_node_execution_contract_test;
-mod standard_resolution_value_contract_test;
-mod subquery_execution_contract_test;
-mod subquery_schema_test;
-mod utils_fa5e19f0;
-mod value_composition_execution_test;
-mod value_on_completion_test;
-mod variables_resolver_contract_test;
-mod viaduct_execution_strategy_child_plan_test;
-mod viaduct_execution_strategy_conformance_test;
-mod viaduct_instrumentation_base_test;
-mod recording_resolver_instrumentation;
-mod throwing_resolver_instrumentation;
-mod key_tree_builder;
-mod document_rewrite_helper_test;
-mod arbitrary_engine_selection_set_impl_test;
-mod engine_selection_set_impl_extensions_oss_test;
-mod utils_da73f7cf;
-mod select_test_schema_fixture;
-mod cycle_detector_feature_test;
-mod execution_registry_bootstrapper_cycle_test;
-mod object_engine_result_test_helper;
-mod schema_utils;
-mod coroutine_context_contract;
-mod execution_test_helpers;
-mod recording_instrumentation;
-mod context_mocks;
-mod mocks;
+mod value_test;
+
+use std::fmt;
+
+use serde_json::Value as JsonValue;
+use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::engine_selection_set::{EngineSelection, EngineSelectionSet};
+use vd_engine_api::selections_parser::parse_selections;
+use vd_engine_api::JsonMap;
+use vd_shared_errors::throwable::{Throwable, ViaductException};
+use vd_shared_graphql::default_schema_factory::{add_defaults, AddDefaults};
+use vd_shared_graphql::graph_ql_schema::GraphQLSchema;
+use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
+
+use crate::select::EngineSelectionSetImpl;
+
+/// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.
+fn schema(sdl: &str) -> EngineSchema {
+    let mut registry = TypeDefinitionRegistry::parse(sdl, "test.graphqls").unwrap();
+    add_defaults(&mut registry, AddDefaults { allow_existing: true, ..Default::default() }).unwrap();
+    EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry).unwrap())
+}
+
+/// A schema with only these definitions.
+fn plain_schema(sdl: &str) -> EngineSchema {
+    EngineSchema::new(GraphQLSchema::parse(sdl, "test.graphqls").unwrap())
+}
+
+fn map(value: JsonValue) -> JsonMap {
+    match value {
+        JsonValue::Object(map) => map,
+        other => panic!("not an object: {other}"),
+    }
+}
+
+fn select(schema: &EngineSchema, type_name: &str, selections: &str, variables: JsonValue) -> EngineSelectionSetImpl {
+    let parsed = parse_selections(type_name, selections).unwrap();
+    EngineSelectionSetImpl::create(parsed, map(variables), schema.clone()).unwrap()
+}
+
+fn selection(type_condition: &str, field_name: &str, selection_name: &str) -> EngineSelection {
+    EngineSelection {
+        type_condition: type_condition.into(),
+        field_name: field_name.into(),
+        selection_name: selection_name.into(),
+    }
+}
+
+/// The sorted names of the fields that are selected for every value of the selection set's type.
+fn type_fields(selections: &dyn EngineSelectionSet) -> Vec<String> {
+    let all = selections.selections().into_iter().map(|selection| selection.field_name);
+    let mut fields: Vec<_> =
+        all.filter(|field| selections.contains_field(selections.type_name(), field).unwrap()).collect();
+    fields.sort();
+    fields.dedup();
+    fields
+}
+
+#[derive(Debug)]
+struct TestException;
+impl fmt::Display for TestException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("test")
+    }
+}
+impl std::error::Error for TestException {}
+impl ViaductException for TestException {}
+
+/// The failure, which must be of type `E`.
+#[track_caller]
+fn failure<E: ViaductException>(result: Result<impl Sized, Throwable>) -> Throwable {
+    let Err(error) = result else { panic!("did not fail") };
+    assert!(error.is::<E>(), "{error:?}");
+    error
+}

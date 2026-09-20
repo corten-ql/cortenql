@@ -1,129 +1,207 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/Cell.kt
-use std::collections::{HashMap, HashSet};
+//! Remembers the values of a field while a query runs.
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use vd_shared_deferred::deferred::{CompletableDeferred, Outcome};
+use vd_shared_deferred::deferred_extensions::Value as DeferredValue;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
 
-// Kotlin line 8
-pub struct Cell {
-    slots: AtomicReferenceArray<Option<KotlinAny>>,
+use crate::value::Value;
+
+pub const MAX_SLOTS: usize = 32;
+
+/// One or more slots that each hold a [`Value`]. The first writer sets all of them, and later writers
+/// do nothing. A slot can be read before it is written, and the reader then waits for it.
+pub struct Cell<T>(Arc<Mutex<State<T>>>);
+
+struct State<T> {
+    claimed: bool,
+    slots: Vec<Slot<T>>,
 }
 
-impl Cell {
-    pub fn new(slots: AtomicReferenceArray<Option<KotlinAny>>) -> Self {
-        Self { slots }
+enum Slot<T> {
+    Empty,
+    /// Read before it was written.
+    Awaited(CompletableDeferred<Value<T>>),
+    Set(Value<T>),
+}
+
+impl<T> Clone for Cell<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+impl<T: DeferredValue> Cell<T> {
+    pub fn new(slot_count: usize) -> Outcome<Self> {
+        if !(1..=MAX_SLOTS).contains(&slot_count) {
+            return Err(IllegalArgumentException(format!("Cells must have 1 - {MAX_SLOTS} slots.")).into());
+        }
+        let slots = std::iter::repeat_with(|| Slot::Empty).take(slot_count).collect();
+        Ok(Self(Arc::new(Mutex::new(State { claimed: false, slots }))))
     }
 
-    pub async fn fetch(&self, slot_no: i32) -> Option<KotlinAny> {
-        return get_value(slot_no).await_();
+    /// A cell whose slots are set by `block`.
+    pub fn with_values(slot_count: usize, block: impl FnOnce(&mut SlotSetter<T>) -> Outcome<()>) -> Outcome<Self> {
+        let cell = Self::new(slot_count)?;
+        cell.compute_if_unclaimed("Newly created cell should be unclaimed", block)?;
+        Ok(cell)
     }
 
-    pub fn get_value(&self, slot_no: i32) -> Value<KotlinAny> {
-        let result = maybe_initialize_slot(slot_no);
-        return todo!("translate WhenExpression at Kotlin line 88");
+    /// Waits for the value in a slot.
+    pub async fn fetch(&self, slot: usize) -> Outcome<T> {
+        self.get_value(slot)?.wait().await
     }
 
-    fn maybe_initialize_slot(&self, slot_no: i32) -> Option<KotlinAny> {
-        self.slots.assert_within_bounds(slot_no);
-        self.slots.compare_and_set(slot_no, None, CompletableDeferred::new());
-        return self.slots.get(slot_no);
-    }
-
-    pub fn compute_if_absent(&self, block: Box<dyn Fn(SlotSetter) -> ()>) -> Cell {
-        compute(block);
-        return self;
-    }
-
-    pub fn compute_if_unclaimed(&self, message: String, block: Box<dyn Fn(SlotSetter) -> ()>) -> Cell {
-        todo!("translate CallExpression at Kotlin line 127");
-        return self;
-    }
-
-    fn compute(&self, block: Box<dyn Fn(SlotSetter) -> ()>) -> bool {
-        if self.slots.compare_and_set(self.slots.length() - 1, None, claimed) {
-            let setter = SlotSetterImpl::new(self.slots);
-            todo!("translate TryExpression at Kotlin line 140");
-            setter.complete();
-            return true;
-        } else {
-            return false;
+    pub fn get_value(&self, slot: usize) -> Outcome<Value<T>> {
+        let awaited = {
+            let mut state = self.lock();
+            check_bounds(slot, state.slots.len())?;
+            match &state.slots[slot] {
+                Slot::Set(value) => return Ok(value.clone()),
+                Slot::Awaited(deferred) => deferred.clone(),
+                Slot::Empty => {
+                    let deferred = CompletableDeferred::new(None);
+                    state.slots[slot] = Slot::Awaited(deferred.clone());
+                    deferred
+                }
+            }
         };
-    }
-}
-
-pub struct Cell_Companion {
-    pub max_slots: i32,
-    claimed: Inferred,
-}
-
-impl Cell_Companion {
-    pub fn new() -> Self {
-        Self { max_slots: 32, claimed: Any::new() }
+        Value::from_deferred(awaited).flat_map(Ok)
     }
 
-    pub fn create(&self, slot_count: i32) -> Cell {
-        if slot_count < 1 || slot_count > self.max_slots {
-            todo!("map exception to Result at Kotlin line 55");
+    /// Lets `block` set every slot, unless the cell has been claimed before. If `block` fails, or does
+    /// not set every slot exactly once, the failure is returned and every slot becomes a failure.
+    pub fn compute_if_absent(&self, block: impl FnOnce(&mut SlotSetter<T>) -> Outcome<()>) -> Outcome<&Self> {
+        self.compute(block)?;
+        Ok(self)
+    }
+
+    /// Like [`compute_if_absent`](Self::compute_if_absent), but fails if the cell has been claimed.
+    pub(crate) fn compute_if_unclaimed(
+        &self,
+        message: &str,
+        block: impl FnOnce(&mut SlotSetter<T>) -> Outcome<()>,
+    ) -> Outcome<&Self> {
+        if !self.compute(block)? {
+            return Err(IllegalStateException(message.to_owned()).into());
+        }
+        Ok(self)
+    }
+
+    /// Whether the cell was claimed and written here.
+    fn compute(&self, block: impl FnOnce(&mut SlotSetter<T>) -> Outcome<()>) -> Outcome<bool> {
+        let slot_count = {
+            let mut state = self.lock();
+            if std::mem::replace(&mut state.claimed, true) {
+                return Ok(false);
+            }
+            state.slots.len()
         };
-        return Cell::new(AtomicReferenceArray::new(slot_count + 1));
+        // Without this, readers would wait forever if `block` panics.
+        let mut on_panic = FailOnDrop { cell: self, armed: true };
+        let mut setter = SlotSetter { values: std::iter::repeat_with(|| None).take(slot_count).collect() };
+        let result = block(&mut setter).and_then(|()| setter.finish());
+        on_panic.armed = false;
+        match result {
+            Ok(values) => {
+                self.complete(values);
+                Ok(true)
+            }
+            Err(failure) => {
+                self.fail(failure.clone());
+                Err(failure)
+            }
+        }
     }
 
-    pub fn create(&self, slot_count: i32, block: Box<dyn Fn(SlotSetter) -> ()>) -> Cell {
-        return create(slot_count).todo!("translate CallExpression at Kotlin line 67");
-    }
-}
-
-pub struct Cell_SlotSetterImpl {
-    slots: AtomicReferenceArray<Option<KotlinAny>>,
-    set_slots: i32,
-    temp_slots: Inferred,
-}
-
-impl Cell_SlotSetterImpl {
-    pub fn new(slots: AtomicReferenceArray<Option<KotlinAny>>) -> Self {
-        Self { slots, set_slots: 0, temp_slots: array_of_nulls(slots.length() - 1) }
+    fn fail(&self, cause: Throwable) {
+        let failure = Throwable::new(CellComputeException(cause));
+        let slot_count = self.lock().slots.len();
+        self.complete(vec![Value::Failed(failure); slot_count]);
     }
 
-    pub fn set(&self, slot_no: i32, value: Value<KotlinAny>) {
-        self.slots.assert_within_bounds(slot_no);
-        let my_bit = todo!("translate BinaryExpression at Kotlin line 176");
-        if todo!("translate BinaryExpression at Kotlin line 177") != 0 {
-            todo!("map exception to Result at Kotlin line 178");
-        };
-        self.set_slots = todo!("translate BinaryExpression at Kotlin line 180");
-        self.temp_slots[slot_no] = value;
+    fn complete(&self, values: Vec<Value<T>>) {
+        let written = values.iter().cloned().map(Slot::Set).collect();
+        let previous = std::mem::replace(&mut self.lock().slots, written);
+        // Readers may continue right here, so the lock must be released by now.
+        for (slot, value) in previous.into_iter().zip(values) {
+            if let Slot::Awaited(deferred) = slot {
+                deferred.complete(value);
+            }
+        }
     }
 
-    pub fn assert_all_slots_set(&self) {
-        let mask = ((todo!("translate BinaryExpression at Kotlin line 185")) - 1).to_int();
-        if (todo!("translate BinaryExpression at Kotlin line 186")) != mask {
-            todo!("map exception to Result at Kotlin line 187");
-        };
-    }
-
-    pub fn complete(&self) {
-        todo!("translate ForExpression at Kotlin line 195");
-    }
-
-    pub fn complete_exceptionally(&self, t: KotlinError) {
-        let value = Value::from_throwable(t);
-        todo!("translate ForExpression at Kotlin line 206");
-    }
-
-    fn complete_slot(&self, slot_no: i32, value: Value<KotlinAny>) {
-        if !self.slots.compare_and_set(slot_no, None, value) {
-            (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 218")).complete(value);
-        };
+    fn lock(&self) -> MutexGuard<'_, State<T>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-// Kotlin line 224
-pub trait SlotSetter {
-    fn set(&self, slot_no: i32, value: Value<KotlinAny>);
+struct FailOnDrop<'a, T: DeferredValue> {
+    cell: &'a Cell<T>,
+    armed: bool,
+}
+impl<T: DeferredValue> Drop for FailOnDrop<'_, T> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.cell.fail(Throwable::message("The block panicked"));
+        }
+    }
 }
 
-// Kotlin line 244
-fn assert_within_bounds(receiver: AtomicReferenceArray<Option<KotlinAny>>, slot_no: i32) {
-    let size = self.length() - 1;
-    if slot_no < 0 || slot_no >= size {
-        todo!("map exception to Result at Kotlin line 247");
-    };
+/// Sets the slots of a cell that was just claimed. Nothing is visible until all slots are set.
+pub struct SlotSetter<T> {
+    values: Vec<Option<Value<T>>>,
+}
+impl<T> SlotSetter<T> {
+    /// Fails if the slot has been set before.
+    pub fn set(&mut self, slot: usize, value: Value<T>) -> Outcome<()> {
+        check_bounds(slot, self.values.len())?;
+        if self.values[slot].replace(value).is_some() {
+            return Err(IllegalStateException(format!("Slot {slot} has been set more than once.")).into());
+        }
+        Ok(())
+    }
+
+    fn finish(self) -> Outcome<Vec<Value<T>>> {
+        let count = self.values.len();
+        let set_slots = self.values.iter().enumerate().filter(|(_, value)| value.is_some());
+        let set_slots = set_slots.fold(0u32, |bits, (slot, _)| bits | 1 << slot);
+        let values: Option<Vec<_>> = self.values.into_iter().collect();
+        values.ok_or_else(|| {
+            IllegalStateException(format!("Not all {count} slots are set. Set slots: {set_slots:b}")).into()
+        })
+    }
+}
+
+fn check_bounds(slot: usize, size: usize) -> Outcome<()> {
+    if slot < size {
+        return Ok(());
+    }
+    Err(IndexOutOfBoundsException(format!("Invalid slotNo {slot} provided for cell with {size} slots")).into())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexOutOfBoundsException(pub String);
+impl fmt::Display for IndexOutOfBoundsException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for IndexOutOfBoundsException {}
+impl ViaductException for IndexOutOfBoundsException {}
+
+/// What readers of a cell get if it could not be written. Upstream: a `RuntimeException` with a cause.
+#[derive(Debug, Clone)]
+pub struct CellComputeException(Throwable);
+impl fmt::Display for CellComputeException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Cell.compute block failed")
+    }
+}
+impl std::error::Error for CellComputeException {}
+impl ViaductException for CellComputeException {
+    fn throwable_cause(&self) -> Option<&Throwable> {
+        Some(&self.0)
+    }
 }
