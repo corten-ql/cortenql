@@ -1,84 +1,150 @@
-// Draft only. Source core/service/api/src/main/kotlin/viaduct/service/api/ExecutionInput.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::stable_api::StableApi;
+use std::any::Any;
+use std::fmt;
+use std::sync::Arc;
 
-// Kotlin line 6
-pub trait ExecutionInput {
-    fn operation_text(&self) -> String;
-    fn operation_name(&self) -> Option<String>;
-    fn operation_id(&self) -> String;
-    fn variables(&self) -> HashMap<String, Option<KotlinAny>>;
-    fn execution_id(&self) -> String;
-    fn request_context(&self) -> Option<KotlinAny>;
+use serde_json::{Map, Value};
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+
+/// A value that the service attaches to a request, available to resolvers through their context.
+pub type RequestContext = Arc<dyn Any + Send + Sync>;
+
+/// What is needed to execute an operation. Create one with [`new`](Self::new) or the
+/// [`builder`](Self::builder).
+#[derive(Clone)]
+pub struct ExecutionInput {
+    operation_text: String,
+    operation_name: Option<String>,
+    operation_id: String,
+    variables: Map<String, Value>,
+    execution_id: String,
+    request_context: Option<RequestContext>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ExecutionInput_Default {
-    pub operation_text: String,
-    pub operation_name: Option<String>,
-    pub operation_id: String,
-    pub variables: HashMap<String, Option<KotlinAny>>,
-    pub execution_id: String,
-    pub request_context: Option<KotlinAny>,
-}
-
-impl ExecutionInput_Default {
-    pub fn new(operation_text: String, operation_name: Option<String>, operation_id: String, variables: HashMap<String, Option<KotlinAny>>, execution_id: String, request_context: Option<KotlinAny>) -> Self {
-        Self { operation_text, operation_name, operation_id, variables, execution_id, request_context }
+impl ExecutionInput {
+    /// The common case: an operation without variables, name or context.
+    pub fn new(operation_text: impl Into<String>) -> Self {
+        let operation_text = operation_text.into();
+        Self {
+            operation_id: generate_operation_id(&operation_text, None),
+            operation_text,
+            operation_name: None,
+            variables: Map::new(),
+            execution_id: generate_execution_id(),
+            request_context: None,
+        }
+    }
+    pub fn builder() -> Builder {
+        Builder::default()
+    }
+    /// The text of an executable document.
+    pub fn operation_text(&self) -> &str {
+        &self.operation_text
+    }
+    /// Which operation to run. Can be left out if the document has only one.
+    pub fn operation_name(&self) -> Option<&str> {
+        self.operation_name.as_deref()
+    }
+    /// Identifies the operation in instrumentation.
+    pub fn operation_id(&self) -> &str {
+        &self.operation_id
+    }
+    pub fn variables(&self) -> &Map<String, Value> {
+        &self.variables
+    }
+    /// Identifies this execution.
+    pub fn execution_id(&self) -> &str {
+        &self.execution_id
+    }
+    pub fn request_context(&self) -> Option<&RequestContext> {
+        self.request_context.as_ref()
     }
 }
 
-pub struct ExecutionInput_Companion {
-
+/// Leaves out the variables and the context, which may hold private data.
+impl fmt::Debug for ExecutionInput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ExecutionInput")
+            .field("operation_name", &self.operation_name)
+            .field("operation_id", &self.operation_id)
+            .field("execution_id", &self.execution_id)
+            .finish_non_exhaustive()
+    }
 }
 
-impl ExecutionInput_Companion {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn builder(&self) -> Inferred { Builder::new() }
-
-    pub fn create(&self, operation_text: String, operation_name: Option<String>, variables: HashMap<String, Option<KotlinAny>>, request_context: Option<KotlinAny>) -> ExecutionInput { builder().operation_text(operation_text).operation_name(operation_name).variables(variables).request_context(request_context).build() }
-
-    fn generate_operation_id(&self, operation_text: String, operation_name: Option<String>) -> String {
-        let hash = operation_text.hash_code().to_string(16);
-        return if operation_name != None { format!("{}-{}", hash, operation_name) } else { hash };
-    }
-
-    fn generate_execution_id(&self) -> String { UUID::random_uuid()::to_string() }
-}
-
-pub struct ExecutionInput_Builder {
+#[derive(Clone, Default)]
+pub struct Builder {
     operation_text: Option<String>,
     operation_name: Option<String>,
     operation_id: Option<String>,
-    variables: HashMap<String, Option<KotlinAny>>,
+    variables: Map<String, Value>,
     execution_id: Option<String>,
-    request_context: Option<KotlinAny>,
+    request_context: Option<RequestContext>,
+}
+impl Builder {
+    /// Required.
+    pub fn operation_text(mut self, operation_text: impl Into<String>) -> Self {
+        self.operation_text = Some(operation_text.into());
+        self
+    }
+    pub fn operation_name(mut self, operation_name: impl Into<String>) -> Self {
+        self.operation_name = Some(operation_name.into());
+        self
+    }
+    /// Defaults to a hash of the text, plus the operation name if there is one.
+    pub fn operation_id(mut self, operation_id: impl Into<String>) -> Self {
+        self.operation_id = Some(operation_id.into());
+        self
+    }
+    pub fn variables(mut self, variables: Map<String, Value>) -> Self {
+        self.variables = variables;
+        self
+    }
+    /// Defaults to a random UUID.
+    pub fn execution_id(mut self, execution_id: impl Into<String>) -> Self {
+        self.execution_id = Some(execution_id.into());
+        self
+    }
+    pub fn request_context(mut self, request_context: RequestContext) -> Self {
+        self.request_context = Some(request_context);
+        self
+    }
+    pub fn build(self) -> Result<ExecutionInput, Throwable> {
+        let Some(operation_text) = self.operation_text else {
+            return Err(IllegalStateException::new("operationText is required").into());
+        };
+        let operation_id = self
+            .operation_id
+            .unwrap_or_else(|| generate_operation_id(&operation_text, self.operation_name.as_deref()));
+        let execution_id = self.execution_id.unwrap_or_else(generate_execution_id);
+        for (name, id) in [("operationId", &operation_id), ("executionId", &execution_id)] {
+            if id.trim().is_empty() {
+                return Err(IllegalArgumentException(format!("{name} cannot be blank")).into());
+            }
+        }
+        Ok(ExecutionInput {
+            operation_text,
+            operation_name: self.operation_name,
+            operation_id,
+            variables: self.variables,
+            execution_id,
+            request_context: self.request_context,
+        })
+    }
 }
 
-impl ExecutionInput_Builder {
-    pub fn new() -> Self {
-        Self { operation_text: None, operation_name: None, operation_id: None, variables: HashMap::new(), execution_id: None, request_context: None }
+fn generate_operation_id(operation_text: &str, operation_name: Option<&str>) -> String {
+    // `String.hashCode()` in signed hexadecimal, so ids match those of the Kotlin version.
+    let hash = operation_text
+        .encode_utf16()
+        .fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit)));
+    let sign = if hash < 0 { "-" } else { "" };
+    let hash = hash.unsigned_abs();
+    match operation_name {
+        Some(name) => format!("{sign}{hash:x}-{name}"),
+        None => format!("{sign}{hash:x}"),
     }
+}
 
-    pub fn operation_text(&self, operation_text: String) -> Inferred { todo!("translate CallExpression at Kotlin line 110") }
-
-    pub fn operation_name(&self, operation_name: Option<String>) -> Inferred { todo!("translate CallExpression at Kotlin line 113") }
-
-    pub fn operation_id(&self, operation_id: String) -> Inferred { todo!("translate CallExpression at Kotlin line 116") }
-
-    pub fn variables(&self, variables: HashMap<String, Option<KotlinAny>>) -> Inferred { todo!("translate CallExpression at Kotlin line 119") }
-
-    pub fn execution_id(&self, execution_id: String) -> Inferred { todo!("translate CallExpression at Kotlin line 122") }
-
-    pub fn request_context(&self, request_context: Option<KotlinAny>) -> Inferred { todo!("translate CallExpression at Kotlin line 125") }
-
-    pub fn build(&self) -> ExecutionInput {
-        let final_operation_text = todo!("translate CallExpression at Kotlin line 128");
-        let final_operation_id = self.operation_id.unwrap_or_else(|| generate_operation_id(final_operation_text, self.operation_name));
-        let final_execution_id = self.execution_id.unwrap_or_else(|| generate_execution_id());
-        return Default::new(final_operation_text, self.operation_name, final_operation_id, self.variables, final_execution_id, self.request_context);
-    }
+fn generate_execution_id() -> String {
+    uuid::Uuid::new_v4().to_string()
 }

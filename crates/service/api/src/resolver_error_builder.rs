@@ -1,19 +1,36 @@
-// Draft only. Source core/service/api/src/main/kotlin/viaduct/service/api/spi/ResolverErrorBuilder.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::stable_api::StableApi;
+use vd_shared_errors::throwable::Throwable;
+
+use crate::error_reporter::Metadata;
 use crate::graph_ql_error::GraphQLError;
 
-// Kotlin line 6
-pub trait ResolverErrorBuilder {
-    fn exception_to_graph_ql_error(&self, throwable: KotlinError, error_metadata: Metadata) -> Option<Vec<GraphQLError>>;
+/// Turns exceptions from resolvers into GraphQL errors. Closures with this signature implement it.
+pub trait ResolverErrorBuilder: Send + Sync {
+    /// `None` means that this builder does not handle the exception, so that the framework falls
+    /// back to its default handling.
+    fn exception_to_graph_ql_error(
+        &self,
+        throwable: &Throwable,
+        error_metadata: &Metadata,
+    ) -> Option<Vec<GraphQLError>>;
+}
+impl<F> ResolverErrorBuilder for F
+where
+    F: Fn(&Throwable, &Metadata) -> Option<Vec<GraphQLError>> + Send + Sync,
+{
+    fn exception_to_graph_ql_error(
+        &self,
+        throwable: &Throwable,
+        error_metadata: &Metadata,
+    ) -> Option<Vec<GraphQLError>> {
+        self(throwable, error_metadata)
+    }
 }
 
-pub struct ResolverErrorBuilder_Companion {
-    pub noop: ResolverErrorBuilder,
-}
-
-impl ResolverErrorBuilder_Companion {
-    pub fn new() -> Self {
-        Self { noop: todo!("translate CallExpression at Kotlin line 33") }
+/// Handles no exceptions.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoopResolverErrorBuilder;
+impl ResolverErrorBuilder for NoopResolverErrorBuilder {
+    fn exception_to_graph_ql_error(&self, _: &Throwable, _: &Metadata) -> Option<Vec<GraphQLError>> {
+        None
     }
 }

@@ -1,116 +1,124 @@
-// Draft only. Source core/engine/api/src/test/kotlin/viaduct/engine/api/bootstrap/executionregistry/RequiredSelectionSetSupportTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_bootstrap::execution_registry::ProviderVariablesAPIData;
-use vd_shared_bootstrap::execution_registry::SelectionsBlockConfig;
-use vd_shared_bootstrap::execution_registry::VariableProviderEntryConfig;
+use std::collections::BTreeMap;
+
+use apollo_compiler::collections::IndexMap;
+use vd_shared_bootstrap::execution_registry::{
+    ProviderVariablesAPIData, SelectionsBlockConfig, VariableProviderEntryConfig,
+};
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException};
+
+use super::failure;
 use crate::execution_attribution::ExecutionAttribution;
-use crate::selection_set_variable::FromArgumentVariable;
-use crate::selection_set_variable::FromObjectFieldVariable;
-use crate::selection_set_variable::FromQueryFieldVariable;
-use crate::required_selection_sets::RequiredSelectionSets;
-use crate::selections_parser::SelectionsParser;
-use crate::variables_resolver::variable_names;
+use crate::required_selection_set::RequiredSelectionSets;
+use crate::required_selection_set_support::{
+    build_required_selection_sets, build_selection_set_variables, parse_variable_type_entries,
+    to_selection_set_variable, AssemblyInput,
+};
+use crate::selection_set_variable::SelectionSetVariable;
+use crate::selections_parser::parse_selections;
+use crate::variables_resolver::{constant, variable_names};
 
-// Kotlin line 19
-pub struct RequiredSelectionSetSupportTest {
-
+fn data(type_: &str, path: &str) -> ProviderVariablesAPIData {
+    ProviderVariablesAPIData { type_: type_.into(), path: path.into() }
+}
+fn block(providers: &[(&[&str], &str, &str)]) -> SelectionsBlockConfig {
+    let provider = |(names, type_, path): &(&[&str], &str, &str)| VariableProviderEntryConfig {
+        provided_variables: names.iter().map(|name| (name.to_string(), "! Int".to_owned())).collect::<BTreeMap<_, _>>(),
+        provider_variables_api_data: data(type_, path),
+    };
+    SelectionsBlockConfig {
+        selections: "fragment _ on Query { foo }".into(),
+        variables_providers: providers.iter().map(provider).collect(),
+    }
 }
 
-impl RequiredSelectionSetSupportTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+#[test]
+fn no_selections() {
+    let input =
+        AssemblyInput { variables: vec![SelectionSetVariable::from_argument("unused", "arg")], ..Default::default() };
+    assert_eq!(RequiredSelectionSets::default(), build_required_selection_sets(input).unwrap());
+}
+#[test]
+fn variables_can_be_used_in_fragments() {
+    let text = "fragment Main on Query { ...Part } fragment Part on Query { ...Nested }
+        fragment Nested on Query { foo(x: $used) } fragment Unused on Query { foo(x: $ignored) }";
+    let attribution = ExecutionAttribution::from_resolver("ExampleResolver");
+    let result = build_required_selection_sets(AssemblyInput {
+        object_selections: Some(parse_selections("Query", text).unwrap()),
+        variables: vec![SelectionSetVariable::from_argument("used", "arg")],
+        attribution: Some(attribution.clone()),
+        ..Default::default()
+    });
+    let object_selections = result.unwrap().object_selections.unwrap();
+    assert!(variable_names(object_selections.variables_resolvers()).iter().eq(["used"]));
+    assert_eq!(Some(&attribution), object_selections.attribution());
+}
+#[test]
+fn variables_from_fields_have_an_attribution() {
+    let result = build_required_selection_sets(AssemblyInput {
+        object_selections: Some(parse_selections("Query", "foo(x: $fromField) baz").unwrap()),
+        variables: vec![SelectionSetVariable::from_object_field("fromField", "baz")],
+        attribution: Some(ExecutionAttribution::from_resolver("ExampleResolver")),
+        ..Default::default()
+    });
+    let object_selections = result.unwrap().object_selections.unwrap();
+    let [resolver] = object_selections.variables_resolvers() else { panic!() };
+    assert_eq!(
+        Some(&ExecutionAttribution::from_variables_resolver("RESOLVER:ExampleResolver")),
+        resolver.required_selection_set().unwrap().attribution()
+    );
+}
+#[test]
+fn invalid_variables() {
+    let build = |variables: Vec<SelectionSetVariable>| {
+        let provided = serde_json::Map::from_iter([("a".to_owned(), 1.into())]);
+        build_required_selection_sets(AssemblyInput {
+            query_selections: Some(parse_selections("Query", "foo(x: $a)").unwrap()),
+            variables,
+            provider_resolvers: vec![constant(provided)],
+            ..Default::default()
+        })
+    };
+    build(Vec::new()).unwrap();
+    let error = failure::<IllegalArgumentException>(build(vec![SelectionSetVariable::from_argument("b", "x")]));
+    assert!(error.to_string().ends_with("found declarations for unused variables: b"));
+    failure::<IllegalStateException>(build(vec![SelectionSetVariable::from_argument("a", "x")]));
+}
 
-    pub fn assembly_with_no_selections_is_empty_even_when_variables_are_declared(&self) {
-        let result = RequiredSelectionSetSupport::build_required_selection_sets(RequiredSelectionSetSupport::AssemblyInput::new(None, None, vec![FromArgumentVariable::new("unused".to_owned(), "arg".to_owned())], vec![], None));
-        assert_eq!(RequiredSelectionSets::empty(), result);
-    }
+#[test]
+fn decodes_variables() {
+    let decode = |type_| to_selection_set_variable(&data(type_, "p"), "v");
+    assert_eq!(Ok(SelectionSetVariable::from_argument("v", "p")), decode("fromArgument"));
+    assert_eq!(Ok(SelectionSetVariable::from_object_field("v", "p")), decode("fromObjectField"));
+    assert_eq!(Ok(SelectionSetVariable::from_query_field("v", "p")), decode("fromQueryField"));
+    assert_eq!("Unknown variable provider type 'other' for variable 'v'", decode("other").unwrap_err().to_string());
+}
+#[test]
+fn collects_variables() {
+    assert_eq!(Ok(Vec::new()), build_selection_set_variables(None, None));
+    assert_eq!(Ok(Vec::new()), build_selection_set_variables(Some(&block(&[])), None));
+    let object = block(&[(&["b", "c"], "fromObjectField", "obj")]);
+    let query = block(&[(&["a"], "fromQueryField", "query")]);
+    let expected = vec![
+        SelectionSetVariable::from_object_field("b", "obj"),
+        SelectionSetVariable::from_object_field("c", "obj"),
+        SelectionSetVariable::from_query_field("a", "query"),
+    ];
+    assert_eq!(Ok(expected), build_selection_set_variables(Some(&object), Some(&query)));
+}
 
-    pub fn assembly_recognizes_a_variable_referenced_by_a_named_fragment(&self) {
-        let selections = SelectionsParser::parse("Query".to_owned(), "fragment Main on Query { ...Part } fragment Part on Query { ...Nested } ".to_owned() + format!("fragment Nested on Query { foo(x: \{}) } fragment Unused on Query { foo(x: \{}) }", used, ignored));
-        let attribution = ExecutionAttribution::from_resolver("ExampleResolver".to_owned());
-        let result = RequiredSelectionSetSupport::build_required_selection_sets(RequiredSelectionSetSupport::AssemblyInput::new(selections, None, vec![FromArgumentVariable::new("used".to_owned(), "arg".to_owned())], vec![], attribution));
-        assert_eq!(set_of("used".to_owned()), todo!("translate SafeQualifiedExpression at Kotlin line 54"));
-        assert_eq!(attribution, todo!("translate SafeQualifiedExpression at Kotlin line 55"));
-    }
-
-    pub fn assembly_retains_attribution_on_field_variable_dependencies(&self) {
-        let selections = SelectionsParser::parse("Query".to_owned(), format!("foo(x: \{}) baz", from_field));
-        let attribution = ExecutionAttribution::from_resolver("ExampleResolver".to_owned());
-        let result = RequiredSelectionSetSupport::build_required_selection_sets(RequiredSelectionSetSupport::AssemblyInput::new(selections, None, vec![FromObjectFieldVariable::new("fromField".to_owned(), "baz".to_owned())], vec![], attribution));
-        assert_eq!(attribution, todo!("translate SafeQualifiedExpression at Kotlin line 73"));
-        assert_eq!(ExecutionAttribution::from_variables_resolver("RESOLVER:ExampleResolver".to_owned()), todo!("translate SafeQualifiedExpression at Kotlin line 76"));
-    }
-
-    pub fn to_selection_set_variable_from_argument_maps_to_from_argument_variable_preserving_name_and_path(&self) {
-        let result = RequiredSelectionSetSupport::to_selection_set_variable(ProviderVariablesAPIData::new("fromArgument".to_owned(), "argPath".to_owned()), "argVar".to_owned());
-        assert_eq!(FromArgumentVariable::new("argVar".to_owned(), "argPath".to_owned()), result);
-    }
-
-    pub fn to_selection_set_variable_from_object_field_maps_to_from_object_field_variable_preserving_name_and_path(&self) {
-        let result = RequiredSelectionSetSupport::to_selection_set_variable(ProviderVariablesAPIData::new("fromObjectField".to_owned(), "objField".to_owned()), "objVar".to_owned());
-        assert_eq!(FromObjectFieldVariable::new("objVar".to_owned(), "objField".to_owned()), result);
-    }
-
-    pub fn to_selection_set_variable_from_query_field_maps_to_from_query_field_variable_preserving_name_and_path(&self) {
-        let result = RequiredSelectionSetSupport::to_selection_set_variable(ProviderVariablesAPIData::new("fromQueryField".to_owned(), "queryField".to_owned()), "queryVar".to_owned());
-        assert_eq!(FromQueryFieldVariable::new("queryVar".to_owned(), "queryField".to_owned()), result);
-    }
-
-    pub fn to_selection_set_variable_unknown_type_throws_illegal_state_exception_naming_type_and_variable(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 113");
-        assert_not_null(exception.message);
-        assert!(todo!("translate PostfixExpression at Kotlin line 120").contains("fromSomethingElse".to_owned()));
-        assert!(todo!("translate PostfixExpression at Kotlin line 121").contains("badVar".to_owned()));
-    }
-
-    pub fn build_selection_set_variables_both_blocks_null_yields_empty_list(&self) {
-        assert_eq!(vec![], RequiredSelectionSetSupport::build_selection_set_variables(None, None));
-    }
-
-    pub fn build_selection_set_variables_block_with_empty_providers_yields_empty_list(&self) {
-        let block = SelectionsBlockConfig::new("fragment _ on Query { foo }".to_owned(), vec![]);
-        assert_eq!(vec![], RequiredSelectionSetSupport::build_selection_set_variables(block, None));
-    }
-
-    pub fn build_selection_set_variables_aggregates_providers_across_object_and_query_blocks(&self) {
-        let object_block = SelectionsBlockConfig::new("fragment _ on Query { obj }".to_owned(), vec![VariableProviderEntryConfig::new(map_of(todo!("translate BinaryExpression at Kotlin line 151")), ProviderVariablesAPIData::new("fromObjectField".to_owned(), "obj".to_owned()))]);
-        let query_block = SelectionsBlockConfig::new("fragment _ on Query { query }".to_owned(), vec![VariableProviderEntryConfig::new(map_of(todo!("translate BinaryExpression at Kotlin line 160")), ProviderVariablesAPIData::new("fromQueryField".to_owned(), "query".to_owned()))]);
-        let result = RequiredSelectionSetSupport::build_selection_set_variables(object_block, query_block);
-        assert_eq!(vec![FromObjectFieldVariable::new("objVar".to_owned(), "obj".to_owned()), FromQueryFieldVariable::new("queryVar".to_owned(), "query".to_owned())], result);
-    }
-
-    pub fn build_selection_set_variables_single_provider_entry_with_multiple_provided_variables_keys_expands_to_one_variable_per_key(&self) {
-        let block = SelectionsBlockConfig::new("fragment _ on Query { arg }".to_owned(), vec![VariableProviderEntryConfig::new(linked_map_of(todo!("translate BinaryExpression at Kotlin line 190"), todo!("translate BinaryExpression at Kotlin line 190")), ProviderVariablesAPIData::new("fromArgument".to_owned(), "arg".to_owned()))]);
-        let result = RequiredSelectionSetSupport::build_selection_set_variables(block, None);
-        assert_eq!(vec![FromArgumentVariable::new("a".to_owned(), "arg".to_owned()), FromArgumentVariable::new("b".to_owned(), "arg".to_owned())], result);
-    }
-
-    pub fn parse_variable_type_entries_parses_name_and_type_and_trims_surrounding_whitespace(&self) {
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 217"), todo!("translate BinaryExpression at Kotlin line 217")), RequiredSelectionSetSupport::parse_variable_type_entries(vec!["  a :  Int! ".to_owned(), "b: String".to_owned()]));
-    }
-
-    pub fn parse_variable_type_entries_ignores_blank_entries(&self) {
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 225")), RequiredSelectionSetSupport::parse_variable_type_entries(vec!["".to_owned(), "   ".to_owned(), "\t".to_owned(), "a: Int!".to_owned()]));
-    }
-
-    pub fn parse_variable_type_entries_empty_input_yields_empty_map(&self) {
-        assert_eq!(HashMap::new(), RequiredSelectionSetSupport::parse_variable_type_entries(vec![]));
-    }
-
-    pub fn parse_variable_type_entries_missing_colon_throws_illegal_argument_exception(&self) {
-        todo!("translate CallExpression at Kotlin line 240");
-    }
-
-    pub fn parse_variable_type_entries_empty_name_throws_illegal_argument_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 247");
-        assert_not_null(exception.message);
-        assert!(todo!("translate PostfixExpression at Kotlin line 251").contains("name is empty".to_owned()));
-    }
-
-    pub fn parse_variable_type_entries_empty_type_throws_illegal_argument_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 256");
-        assert_not_null(exception.message);
-        assert!(todo!("translate PostfixExpression at Kotlin line 260").contains("type is empty".to_owned()));
+#[test]
+fn parses_variable_types() {
+    let expected =
+        IndexMap::from_iter([("a".to_owned(), "Int!".to_owned()), ("b".to_owned(), "String".to_owned())]);
+    assert_eq!(Ok(expected), parse_variable_type_entries(&["", "  a :  Int! ", "   ", "\t", "b: String"]));
+    assert_eq!(Ok(IndexMap::default()), parse_variable_type_entries::<&str>(&[]));
+    for (entry, problem) in [
+        ("noColon", "expected format 'name: Type'"),
+        ("a: b: c", "expected format 'name: Type'"),
+        (": Int!", "variable name is empty"),
+        ("a: ", "variable type is empty"),
+    ] {
+        let error = failure::<IllegalArgumentException>(parse_variable_type_entries(&[entry]));
+        assert!(error.to_string().ends_with(problem), "{error}");
     }
 }

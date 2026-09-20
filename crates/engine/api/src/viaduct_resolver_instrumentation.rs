@@ -1,99 +1,103 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/instrumentation/resolver/ViaductResolverInstrumentation.kt
-use std::collections::{HashMap, HashSet};
+use std::any::Any;
+use std::sync::Arc;
+
+use futures_util::future::BoxFuture;
+use vd_shared_errors::throwable::Throwable;
+
 use crate::coordinate::Coordinate;
+use crate::engine_value::EngineValue;
 use crate::resolver_metadata::ResolverMetadata;
+use crate::result_path::ResultPath;
 
-// Kotlin line 7
-pub trait ResolverFunction<T> {
-    async fn resolve(&self) -> T;
-}
+/// Runs a resolver.
+pub type ResolverFunction<'a> = Box<dyn FnOnce() -> BoxFuture<'a, Result<EngineValue, Throwable>> + Send + 'a>;
+/// Reads a selection of an object that is already resolved.
+pub type SyncFetchFunction<'a> = Box<dyn FnOnce() -> Result<EngineValue, Throwable> + 'a>;
+/// Called once when the values of a selection are there, with the failure if there was one.
+pub type FetchSelectionInstrumentation = Box<dyn FnOnce(Option<&Throwable>) + Send>;
 
-// Kotlin line 14
-pub trait FetchFunction<T> {
-    async fn fetch(&self) -> T;
-}
+/// Whatever an instrumentation wants to keep for a request.
+pub trait InstrumentationState: Any + Send + Sync {}
 
-// Kotlin line 21
-pub trait SyncFetchFunction<T> {
-    fn fetch(&self) -> T;
-}
-
-// Kotlin line 28
-pub trait ViaductResolverInstrumentation {
-    fn on_batch_resolver_dispatch(&self, metadata: ResolverMetadata, batch_size: i32, state: Option<InstrumentationState>) {
-
-    }
-    fn on_batch_resolver_invocation(&self, metadata: ResolverMetadata, batch_size: i32, state: Option<InstrumentationState>) {
-
-    }
-    fn create_instrumentation_state(&self, parameters: CreateInstrumentationStateParameters) -> InstrumentationState { DEFAULT_INSTRUMENTATION_STATE }
-    fn instrument_resolver_execution<T>(&self, resolver: ResolverFunction<T>, parameters: InstrumentExecuteResolverParameters, state: Option<InstrumentationState>) -> ResolverFunction<T> { resolver }
-    fn begin_fetch_selection(&self, parameters: InstrumentFetchSelectionParameters, state: Option<InstrumentationState>) -> FetchSelectionInstrumentation { FetchSelectionInstrumentation::noop }
-    fn instrument_read_selection<T>(&self, fetch_fn: SyncFetchFunction<T>, parameters: InstrumentFetchSelectionParameters, state: Option<InstrumentationState>) -> SyncFetchFunction<T> { fetch_fn }
-}
-
-pub trait ViaductResolverInstrumentation_InstrumentationState {
-
-}
-
-pub struct ViaductResolverInstrumentation_Companion {
-    pub default_instrumentation_state: Inferred,
-    pub default: Inferred,
-}
-
-impl ViaductResolverInstrumentation_Companion {
-    pub fn new() -> Self {
-        Self { default_instrumentation_state: todo!("translate ObjectLiteralExpression at Kotlin line 56"), default: todo!("translate ObjectLiteralExpression at Kotlin line 59") }
-    }
-}
+/// The state of instrumentations that have none.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NoState;
+impl InstrumentationState for NoState {}
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ViaductResolverInstrumentation_CreateInstrumentationStateParameters {
-    pub placeholder: bool,
-}
-
-impl ViaductResolverInstrumentation_CreateInstrumentationStateParameters {
-    pub fn new(placeholder: bool) -> Self {
-        Self { placeholder }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ViaductResolverInstrumentation_InstrumentExecuteResolverParameters {
+pub struct InstrumentExecuteResolverParameters {
     pub resolver_metadata: ResolverMetadata,
     pub field_coordinate: Option<Coordinate>,
     pub execution_path: Option<ResultPath>,
 }
 
-impl ViaductResolverInstrumentation_InstrumentExecuteResolverParameters {
-    pub fn new(resolver_metadata: ResolverMetadata, field_coordinate: Option<Coordinate>, execution_path: Option<ResultPath>) -> Self {
-        Self { resolver_metadata, field_coordinate, execution_path }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ViaductResolverInstrumentation_InstrumentFetchSelectionParameters {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstrumentFetchSelectionParameters {
     pub selection: String,
     pub parent_type_name: Option<String>,
     pub result_path: Option<ResultPath>,
 }
 
-impl ViaductResolverInstrumentation_InstrumentFetchSelectionParameters {
-    pub fn new(selection: String, parent_type_name: Option<String>, result_path: Option<ResultPath>) -> Self {
-        Self { selection, parent_type_name, result_path }
+/// Observes resolvers, for example for metrics, tracing or logs. The defaults do nothing.
+pub trait ViaductResolverInstrumentation: Send + Sync {
+    /// Called once per request.
+    fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
+        Arc::new(NoState)
+    }
+    /// A batch executor received its selectors. This is before it prepares the inputs for the tenant
+    /// or splits the batch.
+    fn on_batch_resolver_dispatch(
+        &self,
+        _metadata: &ResolverMetadata,
+        _batch_size: usize,
+        _state: Option<&Arc<dyn InstrumentationState>>,
+    ) {
+    }
+    /// A batch resolver of a tenant is called, after grouping, deduplication and splitting.
+    fn on_batch_resolver_invocation(
+        &self,
+        _metadata: &ResolverMetadata,
+        _batch_size: usize,
+        _state: Option<&Arc<dyn InstrumentationState>>,
+    ) {
+    }
+    /// Wraps the execution of a resolver.
+    fn instrument_resolver_execution<'a>(
+        &'a self,
+        resolver: ResolverFunction<'a>,
+        _parameters: &'a InstrumentExecuteResolverParameters,
+        _state: Option<&'a Arc<dyn InstrumentationState>>,
+    ) -> ResolverFunction<'a> {
+        resolver
+    }
+    /// The engine starts to wait for a selection. The returned function is called when its values
+    /// are there. This does not affect how resolvers are scheduled.
+    fn begin_fetch_selection(
+        &self,
+        _parameters: &InstrumentFetchSelectionParameters,
+        _state: Option<&Arc<dyn InstrumentationState>>,
+    ) -> FetchSelectionInstrumentation {
+        Box::new(|_| {})
+    }
+    /// Wraps reading a selection of an object that is already resolved.
+    fn instrument_read_selection<'a>(
+        &'a self,
+        fetch: SyncFetchFunction<'a>,
+        _parameters: &'a InstrumentFetchSelectionParameters,
+        _state: Option<&'a Arc<dyn InstrumentationState>>,
+    ) -> SyncFetchFunction<'a> {
+        fetch
     }
 }
 
-pub trait ViaductResolverInstrumentation_FetchSelectionInstrumentation {
-    fn finish(&self, cause: Option<KotlinError>);
-}
+/// Does nothing.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DefaultResolverInstrumentation;
+impl ViaductResolverInstrumentation for DefaultResolverInstrumentation {}
 
-pub struct ViaductResolverInstrumentation_FetchSelectionInstrumentation_Companion {
-    pub noop: Inferred,
-}
-
-impl ViaductResolverInstrumentation_FetchSelectionInstrumentation_Companion {
-    pub fn new() -> Self {
-        Self { noop: todo!("translate CallExpression at Kotlin line 104") }
-    }
+/// Carries the instrumentation and its state through the execution of a resolver.
+#[derive(Clone)]
+pub struct ResolverInstrumentationContext {
+    pub instrumentation: Arc<dyn ViaductResolverInstrumentation>,
+    pub state: Arc<dyn InstrumentationState>,
 }

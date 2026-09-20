@@ -1,11 +1,41 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/BatchExecutionContext.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
+use std::sync::Arc;
 
-// Kotlin line 5
-pub trait BatchExecutionContext {
-    fn invocation_context_for(&self, selector: KotlinAny) -> EngineExecutionContext;
+use vd_shared_errors::throwable::Throwable;
+
+use crate::engine_execution_context::EngineExecutionContext;
+use crate::field_resolver_executor::FieldSelector;
+use crate::node_resolver_executor::NodeSelector;
+
+/// One input of a batch resolver.
+#[derive(Clone, Copy)]
+pub enum BatchSelector<'a> {
+    Field(&'a FieldSelector),
+    Node(&'a NodeSelector),
+}
+impl<'a> From<&'a FieldSelector> for BatchSelector<'a> {
+    fn from(selector: &'a FieldSelector) -> Self {
+        Self::Field(selector)
+    }
+}
+impl<'a> From<&'a NodeSelector> for BatchSelector<'a> {
+    fn from(selector: &'a NodeSelector) -> Self {
+        Self::Node(selector)
+    }
 }
 
-// Kotlin line 11
-pub fn invocation_context_for(receiver: EngineExecutionContext, selector: KotlinAny) -> EngineExecutionContext { todo!("translate SafeQualifiedExpression at Kotlin line 12").unwrap_or_else(|| self) }
+/// The context of a batch, whose inputs may come from different places in the request.
+pub trait BatchExecutionContext: EngineExecutionContext {
+    /// The context that the input came from. Fails for an input that is not in the batch.
+    fn invocation_context_for(&self, selector: BatchSelector<'_>) -> Result<Arc<dyn EngineExecutionContext>, Throwable>;
+}
+
+/// The context for one input of a batch resolver. Outside a batch, that is `context` itself.
+pub fn invocation_context_for<'a>(
+    context: &Arc<dyn EngineExecutionContext>,
+    selector: impl Into<BatchSelector<'a>>,
+) -> Result<Arc<dyn EngineExecutionContext>, Throwable> {
+    match context.as_batch() {
+        Some(batch) => batch.invocation_context_for(selector.into()),
+        None => Ok(context.clone()),
+    }
+}

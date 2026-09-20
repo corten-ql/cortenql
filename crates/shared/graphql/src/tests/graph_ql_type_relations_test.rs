@@ -1,151 +1,163 @@
-// Draft only. Source core/shared/graphql/src/test/kotlin/viaduct/graphql/utils/GraphQLTypeRelationsTest.kt
-use std::collections::{HashMap, HashSet};
+use vd_shared_errors::throwable::IllegalArgumentException;
 
+use crate::graph_ql_type_relations::{GraphQLTypeRelation, GraphQLTypeRelations};
+use crate::tests::schema;
 
-// Kotlin line 13
-pub struct GraphQLTypeRelationsTest {
+struct Fixture(GraphQLTypeRelations);
 
-}
-
-impl GraphQLTypeRelationsTest {
-    pub fn new() -> Self {
-        Self {  }
+impl Fixture {
+    fn new(sdl: &str) -> Self {
+        Self(GraphQLTypeRelations::new(&schema(&format!("type Query {{ placeholder: Int }} {sdl}"))))
     }
 
-    pub fn identity(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 94").trim_indent());
-        vec!["Object".to_owned(), "Union".to_owned(), "Interface".to_owned()].todo!("translate CallExpression at Kotlin line 100");
+    fn relation(&self, a: &str, b: &str) -> GraphQLTypeRelation {
+        self.0.relation_unwrapped(a, b).unwrap()
     }
 
-    pub fn is_spreadable_union_member(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 114").trim_indent());
-        f.assert_mutually_spreadable("Object".to_owned(), "Union".to_owned());
+    fn is_spreadable(&self, a: &str, b: &str) -> bool {
+        let spreadable = self.0.is_spreadable(a, b).unwrap();
+        assert_eq!(self.0.spreadable_types(a).unwrap().contains(b), spreadable);
+        spreadable
     }
 
-    pub fn is_spreadable_interface_impl(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 126").trim_indent());
-        f.assert_mutually_spreadable("Interface".to_owned(), "Impl".to_owned());
+    fn assert_mutually_spreadable(&self, types: &[&str]) {
+        for a in types {
+            for b in types {
+                assert!(self.is_spreadable(a, b), "{a} -> {b}");
+            }
+        }
     }
 
-    pub fn unrelated_types(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 138").trim_indent());
-        let types = vec!["Foo".to_owned(), "Bar".to_owned(), "Interface".to_owned(), "Union".to_owned()];
-        types.todo!("translate CallExpression at Kotlin line 148");
+    /// Each type is wider than all that follow it.
+    fn assert_narrowing_sequence(&self, types: &[&str]) {
+        for (i, a) in types.iter().enumerate() {
+            for (j, b) in types.iter().enumerate() {
+                let expected = match i.cmp(&j) {
+                    std::cmp::Ordering::Less => GraphQLTypeRelation::WiderThan,
+                    std::cmp::Ordering::Equal => GraphQLTypeRelation::Same,
+                    std::cmp::Ordering::Greater => GraphQLTypeRelation::NarrowerThan,
+                };
+                assert_eq!(self.relation(a, b), expected, "{a} {b}");
+            }
+        }
     }
 
-    pub fn interface_coparents(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 165").trim_indent());
-        let types = set_of("Int1".to_owned(), "Int2".to_owned(), "Int3".to_owned());
-        f.assert_spreadable(types, types);
-        types.todo!("translate CallExpression at Kotlin line 176");
+    fn assert_all_pairs(&self, types: &[&str], expected: GraphQLTypeRelation) {
+        for a in types {
+            for b in types.iter().filter(|b| *b != a) {
+                assert_eq!(self.relation(a, b), expected, "{a} {b}");
+                assert_eq!(self.is_spreadable(a, b), expected != GraphQLTypeRelation::None);
+            }
+        }
     }
 
-    pub fn interface_chain(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 192"));
-        f.assert_mutually_spreadable("Int1".to_owned(), "Int2".to_owned(), "Int3".to_owned(), "Object".to_owned());
-        f.assert_narrowing_sequence("Int1".to_owned(), "Int2".to_owned(), "Int3".to_owned(), "Object".to_owned());
-    }
-
-    pub fn is_spreadable_union_coparent_spreadability(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 208").trim_indent());
-        f.assert_mutually_spreadable("Object".to_owned(), "Union1".to_owned(), "Union2".to_owned());
-        assert_eq!(GraphQLTypeRelation::coparent, f.relation_unwrapped("Union1".to_owned(), "Union2".to_owned()));
-    }
-
-    pub fn is_spreadable_union_interface_coparents(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 226").trim_indent());
-        f.assert_mutually_spreadable("Object".to_owned(), "Union".to_owned(), "Interface".to_owned());
-    }
-
-    pub fn is_spreadable_union_siblings_are_not_spreadable(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 243").trim_indent());
-        assert_false(f.is_spreadable("Foo".to_owned(), "Bar".to_owned()));
-        assert_false(f.is_spreadable("Bar".to_owned(), "Foo".to_owned()));
-    }
-
-    pub fn throws_when_type_is_not_in_schema(&self) {
-        let schema = mk_schema(todo!("translate StringTemplateExpression at Kotlin line 258").trim_indent());
-        let rels = GraphQLTypeRelations::new(schema);
-        let foo = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 266");
-        let other = GraphQLObjectType::new_object()::name("Other".to_owned())::build();
-        todo!("translate CallExpression at Kotlin line 269");
-        todo!("translate CallExpression at Kotlin line 273");
-        todo!("translate CallExpression at Kotlin line 277");
-        todo!("translate CallExpression at Kotlin line 281");
-    }
-
-    pub fn union_members(&self) {
-        let f = Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 290").trim_indent());
-        f.assert_narrowing_sequence("FooOrBar".to_owned(), "Foo".to_owned());
-        f.assert_narrowing_sequence("FooOrBar".to_owned(), "Bar".to_owned());
-        f.assert_mutually_spreadable("Foo".to_owned(), "FooOrBar".to_owned(), "Interface".to_owned());
-        f.assert_mutually_spreadable("Bar".to_owned(), "FooOrBar".to_owned(), "Interface".to_owned());
-        assert_false(f.is_spreadable("Foo".to_owned(), "Bar".to_owned()));
-    }
-
-    pub fn possible_object_types_interfaces(&self) {
-        Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 314").trim_indent())::todo!("translate CallExpression at Kotlin line 320");
-    }
-
-    pub fn possible_object_types_object(&self) {
-        Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 329").trim_indent())::todo!("translate CallExpression at Kotlin line 337");
-    }
-
-    pub fn possible_object_types_union(&self) {
-        Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 346").trim_indent())::todo!("translate CallExpression at Kotlin line 352");
-    }
-
-    pub fn abstract_abstract_interfaces_without_concrete_impl(&self) {
-        Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 360").trim_indent())::todo!("translate CallExpression at Kotlin line 364");
-    }
-
-    pub fn union_ignores_viaduct_ignore_members(&self) {
-        Fixture::new(todo!("translate StringTemplateExpression at Kotlin line 377").trim_indent())::todo!("translate CallExpression at Kotlin line 381");
+    fn possible(&self, type_name: &str) -> Vec<String> {
+        let types = self.0.possible_object_types(type_name).unwrap();
+        let mut names: Vec<String> = types.iter().map(|name| name.to_string()).collect();
+        names.sort();
+        names
     }
 }
 
-pub struct GraphQLTypeRelationsTest_Fixture {
-    pub sdl: String,
-    pub schema: GraphQLSchema,
-    pub rels: GraphQLTypeRelations,
-    pub as_composite_type: GraphQLCompositeType,
-}
-
-impl GraphQLTypeRelationsTest_Fixture {
-    pub fn new(sdl: String) -> Self {
-        Self { sdl, schema: todo!("derive property at Kotlin line 17"), rels: todo!("derive property at Kotlin line 18"), as_composite_type: todo!("derive property at Kotlin line 20") }
-    }
-
-    pub fn is_spreadable(&self, a: String, b: String) -> bool {
-        let aa = a.as_composite_type;
-        let bb = b.as_composite_type;
-        let is_spreadable = self.rels.is_spreadable(aa, bb);
-        let in_spreadable_types = self.rels.spreadable_types(aa).contains(bb);
-        return is_spreadable && in_spreadable_types;
-    }
-
-    pub fn relation_unwrapped(&self, a: String, b: String) -> Relation { self.rels.relation_unwrapped(a.as_composite_type, b.as_composite_type) }
-
-    pub fn assert_spreadable(&self, a: String, b: String) -> Inferred { assert_spreadable(set_of(a), set_of(b)) }
-
-    pub fn assert_spreadable(&self, parent_types: HashSet<String>, fragment_types: HashSet<String>) {
-        parent_types.todo!("translate CallExpression at Kotlin line 58");
-    }
-
-    pub fn assert_narrowing_sequence(&self, types: String) {
-        types.indices.todo!("translate CallExpression at Kotlin line 66");
-    }
-
-    pub fn assert_mutually_spreadable(&self, types: String) -> Inferred { assert_spreadable(types.to_set(), types.to_set()) }
-
-    pub fn assert_possible_object_types(&self, type_: String, possible_obj_types: String) {
-        let actual = self.rels.possible_object_types(type_.as_composite_type).to_list().todo!("translate CallExpression at Kotlin line 85");
-        assert_eq!(possible_obj_types.to_set(), actual.to_set());
+#[test]
+fn identity() {
+    let f = Fixture::new("type Object { x: Int } union Union = Object interface Interface { id: ID! }");
+    for name in ["Object", "Union", "Interface"] {
+        assert!(f.is_spreadable(name, name));
+        assert_eq!(f.relation(name, name), GraphQLTypeRelation::Same);
     }
 }
 
-// Kotlin line 389
-pub fn mk_schema(sdl: String) -> GraphQLSchema {
-    let tdr = SchemaParser::new()::parse(sdl);
-    return SchemaGenerator::new()::make_executable_schema(tdr, RuntimeWiring::mocked_wiring);
+#[test]
+fn unrelated_types() {
+    let f = Fixture::new(
+        "type Foo { id: ID! } type Bar { id: ID! } interface Interface { id: ID! }
+         type Baz { placeholder: ID! } union Union = Baz",
+    );
+    f.assert_all_pairs(&["Foo", "Bar", "Interface", "Union"], GraphQLTypeRelation::None);
+}
+
+#[test]
+fn interface_coparents() {
+    let f = Fixture::new(
+        "interface Int1 { id: ID! } interface Int2 { id: ID! } interface Int3 { id: ID! }
+         type Object implements Int1 & Int2 & Int3 { id: ID! }",
+    );
+    f.assert_all_pairs(&["Int1", "Int2", "Int3"], GraphQLTypeRelation::Coparent);
+    f.assert_mutually_spreadable(&["Int1", "Object"]);
+}
+
+#[test]
+fn interface_chain() {
+    let f = Fixture::new(
+        "interface Int1 { id: ID! } interface Int2 implements Int1 { id: ID! }
+         interface Int3 implements Int1 & Int2 { id: ID! }
+         type Object implements Int1 & Int2 & Int3 { id: ID! }",
+    );
+    f.assert_mutually_spreadable(&["Int1", "Int2", "Int3", "Object"]);
+    f.assert_narrowing_sequence(&["Int1", "Int2", "Int3", "Object"]);
+}
+
+#[test]
+fn union_coparents() {
+    let f = Fixture::new(
+        "type Object implements Interface { id: ID! } union Union1 = Object union Union2 = Object
+         interface Interface { id: ID! }",
+    );
+    f.assert_mutually_spreadable(&["Object", "Union1", "Union2", "Interface"]);
+    f.assert_all_pairs(&["Union1", "Union2", "Interface"], GraphQLTypeRelation::Coparent);
+}
+
+#[test]
+fn union_members() {
+    let f = Fixture::new(
+        "interface Interface { id: ID } type Foo implements Interface { id: ID }
+         type Bar implements Interface { id: ID } union FooOrBar = Foo | Bar",
+    );
+    for member in ["Foo", "Bar"] {
+        f.assert_narrowing_sequence(&["FooOrBar", member]);
+        f.assert_mutually_spreadable(&[member, "FooOrBar", "Interface"]);
+    }
+    f.assert_all_pairs(&["Foo", "Bar"], GraphQLTypeRelation::None);
+}
+
+#[test]
+fn interfaces_without_an_object_are_related_but_not_spreadable() {
+    let f = Fixture::new("interface A { x: Int } interface B implements A { x: Int }");
+    f.assert_narrowing_sequence(&["A", "B"]);
+    assert!(!f.is_spreadable("A", "B"));
+    assert!(!f.is_spreadable("B", "A"));
+}
+
+#[test]
+fn fails_for_types_that_are_not_in_the_schema() {
+    let relations = Fixture::new("type Foo { id: ID! }").0;
+    let errors = [
+        relations.relation_unwrapped("Foo", "Other").unwrap_err(),
+        relations.relation_unwrapped("Other", "Foo").unwrap_err(),
+        relations.is_spreadable("Foo", "Other").unwrap_err(),
+        relations.spreadable_types("Other").unwrap_err(),
+    ];
+    assert!(errors.iter().all(|error| error.is::<IllegalArgumentException>()));
+    assert_eq!(relations.relation("Int", "Foo").unwrap(), GraphQLTypeRelation::None);
+    assert_eq!(relations.relation("Int", "Int").unwrap(), GraphQLTypeRelation::Same);
+}
+
+#[test]
+fn possible_object_types() {
+    let f = Fixture::new(
+        "interface Interface { id: ID } interface Mid implements Interface { id: ID, x: Int }
+         type Foo implements Interface { id: ID } type Bar implements Mid & Interface { id: ID, x: Int }
+         type Baz { y: Int } union Union = Bar | Baz",
+    );
+    assert_eq!(f.possible("Interface"), ["Bar", "Foo"]);
+    assert_eq!(f.possible("Mid"), ["Bar"]);
+    assert_eq!(f.possible("Foo"), ["Foo"]);
+    assert_eq!(f.possible("Union"), ["Bar", "Baz"]);
+}
+
+#[test]
+fn ignores_viaduct_ignore_members() {
+    let f = Fixture::new("type VIADUCT_IGNORE { x: Int } union Union = VIADUCT_IGNORE");
+    assert!(f.possible("Union").is_empty());
 }

@@ -1,18 +1,22 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/runtime/QueryPlanExecutionCondition.kt
-use std::collections::{HashMap, HashSet};
+use crate::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 
-
-// Kotlin line 5
-pub trait QueryPlanExecutionCondition {
-    fn should_execute(&self, env: Option<DataFetchingEnvironment>) -> bool;
+/// Decides right before a query plan runs whether it should. This allows plans to be switched on
+/// and off without giving up the cached ones. Closures implement it.
+pub trait QueryPlanExecutionCondition: Send + Sync {
+    /// The environment is missing if the plan does not run for a field.
+    fn should_execute(&self, environment: Option<&dyn ViaductDataFetchingEnvironment>) -> bool;
+}
+impl<F: Fn(Option<&dyn ViaductDataFetchingEnvironment>) -> bool + Send + Sync> QueryPlanExecutionCondition for F {
+    fn should_execute(&self, environment: Option<&dyn ViaductDataFetchingEnvironment>) -> bool {
+        self(environment)
+    }
 }
 
-pub struct QueryPlanExecutionCondition_Companion {
-    pub always_execute: Inferred,
-}
-
-impl QueryPlanExecutionCondition_Companion {
-    pub fn new() -> Self {
-        Self { always_execute: todo!("translate CallExpression at Kotlin line 26") }
+/// The condition of most plans.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AlwaysExecute;
+impl QueryPlanExecutionCondition for AlwaysExecute {
+    fn should_execute(&self, _environment: Option<&dyn ViaductDataFetchingEnvironment>) -> bool {
+        true
     }
 }

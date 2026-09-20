@@ -1,66 +1,56 @@
-// Draft only. Source core/engine/api/src/test/kotlin/viaduct/engine/api/parse/DocumentParserTest.kt
-use std::collections::{HashMap, HashSet};
+use std::fmt::Write;
+use std::sync::Arc;
 
+use vd_shared_graphql::ast_node::InvalidSyntaxException;
 
-// Kotlin line 12
-pub struct DocumentParserTest {
-    large_doc: String,
+use super::failure;
+use crate::document_parser::{add_to_cache, parse_document, parse_document_cached, MAX_DEPTH};
+
+#[test]
+fn parses_large_documents() {
+    let label = "x".repeat(1000);
+    let mut text = String::from("{");
+    for i in 0..10_000 {
+        writeln!(text, "{label}{i}: __typename").unwrap();
+    }
+    text.push('}');
+    let document = parse_document(&text).unwrap();
+    assert_eq!(10_000, document.definitions[0].as_operation_definition().unwrap().selection_set.len());
 }
 
-impl DocumentParserTest {
-    pub fn new() -> Self {
-        Self { large_doc: todo!("derive property at Kotlin line 16") }
-    }
-
-    fn assert_large_doc_parsed(&self, doc: Document) {
-        let selections = doc.get_definitions_of_type(todo!("translate ClassLiteralExpression at Kotlin line 38").java).first().selection_set.selections;
-        assert_eq!(NUM_SELECTIONS, selections.len());
-    }
-
-    fn assert_deep_doc_parsed(&self, doc: Document) {
-        let operation = doc.get_definitions_of_type(todo!("translate ClassLiteralExpression at Kotlin line 48").java).first();
-        assert_eq!(1, operation.selection_set.selections.len());
-    }
-
-    pub fn sentinel_default_parser_throws_on_large_documents(&self) {
-        ParserOptions::set_default_parser_options(ParserOptions::get_default_parser_options()::todo!("translate CallExpression at Kotlin line 61"));
-        let err = todo!("translate CallExpression at Kotlin line 72");
-        assert(err.java_class.name.starts_with("graphql.parser".to_owned()));
-    }
-
-    pub fn parse_string_parses_large_documents(&self) {
-        assert_large_doc_parsed(DocumentParser::parse(self.large_doc));
-    }
-
-    pub fn parse_reader_parses_large_documents(&self) {
-        assert_large_doc_parsed(DocumentParser::parse(StringReader::new(self.large_doc)));
-    }
-
-    pub fn parse_string_parses_deeply_nested_documents(&self) {
-        let deep_doc = todo!("translate CallExpression at Kotlin line 94");
-        assert_deep_doc_parsed(DocumentParser::parse(deep_doc));
-    }
-
-    pub fn default_parser_options_are_same_as_gj_default_parser_options_modulo_parser_limits(&self) {
-        let vopts = DocumentParser::default_parser_options;
-        let gjopts = ParserOptions::get_default_parser_options();
-        assert_eq!(gjopts.is_capture_ignored_chars, vopts.is_capture_ignored_chars);
-        assert_eq!(gjopts.is_capture_source_location, vopts.is_capture_source_location);
-        assert_eq!(gjopts.is_capture_line_comments, vopts.is_capture_line_comments);
-        assert_eq!(Int::max_value, vopts.max_characters);
-        assert_eq!(Int::max_value, vopts.max_tokens);
-        assert_eq!(Int::max_value, vopts.max_whitespace_tokens);
-        assert_eq!(Int::max_value, vopts.max_rule_depth);
-    }
+fn nested(depth: usize) -> String {
+    format!("{{{} leaf{}}}", " level {".repeat(depth), " }".repeat(depth))
+}
+#[test]
+fn parses_deeply_nested_documents() {
+    let document = parse_document(&nested(600)).unwrap();
+    assert_eq!(1, document.definitions[0].as_operation_definition().unwrap().selection_set.len());
+}
+/// Without a limit this would overflow the stack and end the process.
+#[test]
+fn rejects_documents_that_are_too_deep() {
+    failure::<InvalidSyntaxException>(parse_document(&nested(100_000)));
+    failure::<InvalidSyntaxException>(parse_document(&nested(MAX_DEPTH + 1)));
+}
+#[test]
+fn documents_of_the_maximum_depth_can_be_used() {
+    let document = parse_document(&nested(MAX_DEPTH - 10)).unwrap();
+    let copy = document.clone();
+    assert_eq!(document, copy);
+    assert!(document.serialize().no_indent().to_string().contains("leaf"));
 }
 
-pub struct DocumentParserTest_Companion {
-    pub num_selections: i32,
-    pub deep_selection_depth: i32,
-}
+#[test]
+fn caches_documents_but_not_failures() {
+    let first = parse_document_cached("{ cachedField }").unwrap();
+    assert!(Arc::ptr_eq(&first, &parse_document_cached("{ cachedField }").unwrap()));
 
-impl DocumentParserTest_Companion {
-    pub fn new() -> Self {
-        Self { num_selections: 10000, deep_selection_depth: 600 }
-    }
+    let parsed = Arc::new(parse_document("{ added }").unwrap());
+    add_to_cache("{ added }", parsed.clone());
+    assert!(Arc::ptr_eq(&parsed, &parse_document_cached("{ added }").unwrap()));
+    add_to_cache("{ added }", first);
+    assert!(Arc::ptr_eq(&parsed, &parse_document_cached("{ added }").unwrap()));
+
+    failure::<InvalidSyntaxException>(parse_document_cached("{ broken"));
+    failure::<InvalidSyntaxException>(parse_document_cached("{ broken"));
 }

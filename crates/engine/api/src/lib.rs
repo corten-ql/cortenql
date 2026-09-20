@@ -1,79 +1,60 @@
+//! The contracts between the engine, the tenant APIs that run on it and the service around it.
+//!
+//! Left out because only Airbnb's own installation uses them: `EngineGraphQLJavaCompat`,
+//! `CoroutineInterop` and `DerivedFieldQueryMetadata`.
+//!
+//! Still missing: the execution instrumentation (`IViaductInstrumentation`, its adapter and chains,
+//! and shadow field execution). Its parameters are the runtime's execution types, so it is ported
+//! together with those. Until then its drafts are in this folder but are not compiled.
 pub mod batch_execution_context;
+pub mod caller;
+pub mod checker_executor;
 pub mod checker_metadata;
 pub mod checker_result;
-pub mod checker_result_context;
-pub mod complete_selection_set_options;
-pub mod engine_execution_context;
-pub mod engine_schema;
-pub mod execution_input;
-pub mod incremental_execution_result;
-pub mod resolve_root_field_reference_options;
-pub mod resolve_selection_set_options;
-pub mod resolver_metadata;
-pub mod subquery_execution_exception;
-pub mod tenant_module_metadata;
-pub mod derived_field_query_metadata;
-pub mod viaduct_tenant_name_context;
-pub mod resolver_instrumentation_context;
-pub mod tenant_module_exception;
-pub mod engine_graph_ql_java_compat;
-pub mod caller;
 pub mod coordinate;
-pub mod engine;
-pub mod engine_data;
-pub mod engine_data_reader;
-pub mod engine_object;
-pub mod engine_object_data;
-pub mod engine_object_data_builder;
-pub mod execution_attribution;
-pub mod field_directives;
-pub mod graph_ql_build_error;
-pub mod input_value_reader;
-pub mod node_engine_object_data;
-pub mod node_reference;
-pub mod parent_managed_value;
-pub mod parent_supplied_value;
-pub mod required_selection_sets;
-pub mod resolution_policy;
-pub mod resolved_engine_object_data;
-pub mod root_field_reference;
-pub mod selection_set_variable;
-pub mod standard_resolution_value;
-pub mod variables_resolver;
-pub mod module_config_factory;
-pub mod module_config_source;
-pub mod abstract_node_extensions;
-pub mod fragment_variables;
-pub mod chained_instrumentation;
-pub mod instrument_node_fetching_parameters;
-pub mod viaduct_resolver_instrumentation;
-pub mod cached_document_parser;
-pub mod fragment;
-pub mod engine_selection_set;
 pub mod document_parser;
-pub mod selections;
-pub mod selections_parser;
-pub mod checker_executor_factory;
-pub mod checker_executor_factory_creator;
-pub mod coroutine_interop;
+pub mod engine;
+pub mod engine_data_reader;
+pub mod engine_execution_context;
+pub mod engine_object_data;
+pub mod engine_schema;
+pub mod engine_selection_set;
+pub mod engine_value;
+pub mod exceptions;
+pub mod execution_attribution;
+pub mod execution_result;
 pub mod executor_factory;
+pub mod field_resolver_executor;
 pub mod field_selectivity_provider;
+pub mod fragment;
+pub mod graph_ql_error;
+mod input_value_reader;
 pub mod materialized_field_value_reader;
-pub mod no_op_checker_executor_factory_impl;
+pub mod module_config_source;
 pub mod node_resolver_executor;
+pub mod options;
+mod print;
 pub mod proxy_resolver_factory;
-pub mod shadow_field_execution;
-pub mod variable_definitions;
 pub mod query_plan_execution_condition;
 pub mod required_selection_set;
 pub mod required_selection_set_support;
-pub mod checker_executor;
-pub mod chained_modern_gj_instrumentation;
-pub mod i_viaduct_instrumentation;
-pub mod viaduct_instrumentation_adapter;
-pub mod viaduct_modern_gj_instrumentation;
-pub mod field_resolver_executor;
+pub mod resolution_policy;
+pub mod resolved_engine_object_data;
+pub mod resolver_metadata;
+pub mod result_path;
+pub mod selection_set_variable;
+pub mod selections_parser;
+pub mod variable_definitions;
+pub mod variables_resolver;
 pub mod viaduct_data_fetching_environment;
+pub mod viaduct_resolver_instrumentation;
+pub mod viaduct_tenant_name_context;
 
 #[cfg(test)]
 mod tests;
+
+/// Values by name, such as arguments, variables and completed objects.
+pub type JsonMap = serde_json::Map<String, serde_json::Value>;
+
+/// What the engine needs to execute an operation. Upstream declares an equivalent class here.
+pub use vd_service_api::execution_input::ExecutionInput;

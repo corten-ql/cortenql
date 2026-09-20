@@ -1,80 +1,79 @@
-// Draft only. Source core/shared/graphql/src/main/kotlin/viaduct/graphql/utils/ValueExtensions.kt
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
+use apollo_compiler::ast::Value;
+use apollo_compiler::collections::IndexSet;
+use apollo_compiler::Name;
+use serde_json::{Map, Value as JsonValue};
 
-// Kotlin line 36
-pub fn raw_value(receiver: Value<KotlinAny>, variables: HashMap<String, Option<KotlinAny>>) -> Option<KotlinAny> { todo!("translate WhenExpression at Kotlin line 37") }
+use crate::ast_node::AstNode;
+use crate::parsed_selections::{FragmentDefinitions, ParsedSelections};
 
-// Kotlin line 54
-pub fn collect_variable_references(receiver: AbstractNode<KotlinAny>) -> HashSet<String> {
-    let visitor = todo!("translate ObjectLiteralExpression at Kotlin line 55");
-    Traverser::todo!("translate CallExpression at Kotlin line 65")::traverse(self, visitor);
-    return visitor.variable_references;
-}
-
-// Kotlin line 70
-pub fn collect_variable_references(receiver: ParsedSelections) -> HashSet<String> { selections.collect_variable_references_following_fragments(fragment_map) }
-
-// Kotlin line 72
-pub fn collect_variable_references_following_fragments(receiver: Node<KotlinAny>, fragment_map: HashMap<String, FragmentDefinition>) -> HashSet<String> {
-    let references = HashSet::new();
-    let visited_fragments = HashSet::new();
-    todo!("translate NamedFunction at Kotlin line 77");
-    visit(self);
-    return references;
-}
-
-// Kotlin line 91
-pub struct UnrecognizedValueTypeException {
-    pub message: Option<String>,
-    pub cause: Option<KotlinError>,
-}
-
-impl UnrecognizedValueTypeException {
-    pub fn new(message: Option<String>, cause: Option<KotlinError>) -> Self {
-        Self { message, cause }
+/// The plain value of a literal, without regard to its type in the schema. Unset variables are null.
+/// As upstream, integers wrap to 32 bits and floats are rounded to single precision.
+pub fn raw_value(value: &Value, variables: &Map<String, JsonValue>) -> JsonValue {
+    match value {
+        Value::Null => JsonValue::Null,
+        Value::Enum(name) => name.as_str().into(),
+        Value::Variable(name) => variables.get(name.as_str()).cloned().unwrap_or_default(),
+        Value::String(text) => text.as_str().into(),
+        Value::Float(number) => number.as_str().parse::<f32>().unwrap_or_default().into(),
+        Value::Int(number) => wrap_to_i32(number.as_str()).into(),
+        Value::Boolean(value) => (*value).into(),
+        Value::List(values) => values.iter().map(|value| raw_value(value, variables)).collect(),
+        Value::Object(fields) => {
+            fields.iter().map(|(name, value)| (name.to_string(), raw_value(value, variables))).collect()
+        }
     }
 }
 
-// Kotlin line 96
-#[derive(Debug, Clone, PartialEq)]
-pub struct VariableUsageInfo {
-    pub type_: GraphQLInputType,
-    pub has_default_value: bool,
-    pub context_string: String,
-}
-
-impl VariableUsageInfo {
-    pub fn new(type_: GraphQLInputType, has_default_value: bool, context_string: String) -> Self {
-        Self { type_, has_default_value, context_string }
-    }
-}
-
-// Kotlin line 112
-pub fn collect_all_variable_usages(receiver: AbstractNode<KotlinAny>, schema: GraphQLSchema, type_name: String, fragment_definitions: HashMap<String, FragmentDefinition>) -> HashMap<String, HashSet<VariableUsageInfo>> {
-    let root_parent_type = todo!("translate CallExpression at Kotlin line 124");
-    let visitor = VariableUsageInfoVisitor::new(schema);
-    ViaductQueryTraverser::new_query_traverser()::schema(schema)::root(todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 133"))::root_parent_type(root_parent_type)::fragments_by_name(fragment_definitions)::options(QueryTraversalOptions::default_options()::coerce_field_arguments(false))::build()::visit_post_order(visitor);
-    return visitor.get_usages();
-}
-
-// Kotlin line 143
-pub fn collect_variable_usages(receiver: AbstractNode<KotlinAny>, schema: GraphQLSchema, variable_name: String, type_name: String, fragment_definitions: HashMap<String, FragmentDefinition>) -> HashSet<VariableUsageInfo> { collect_all_variable_usages(schema, type_name, fragment_definitions)[variable_name].unwrap_or_else(|| HashSet::new()) }
-
-// Kotlin line 159
-pub fn collect_variable_definitions(receiver: AbstractNode<KotlinAny>, schema: GraphQLSchema, type_name: String, fragment_definitions: HashMap<String, FragmentDefinition>) -> Vec<VariableDefinition> { collect_all_variable_usages(schema, type_name, fragment_definitions).todo!("translate CallExpression at Kotlin line 173") }
-
-// Kotlin line 182
-pub fn combine_input_types(type1: GraphQLInputType, type2: GraphQLInputType) -> GraphQLInputType {
-    let type1_unwrapped = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 199");
-    let type2_unwrapped = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 200");
-    let result_inner = todo!("translate WhenExpression at Kotlin line 202");
-    return if todo!("translate IsExpression at Kotlin line 221") || todo!("translate IsExpression at Kotlin line 221") {
-        GraphQLNonNull::non_null(result_inner);
+/// Java: `BigInteger.intValue()`, the low 32 bits.
+fn wrap_to_i32(digits: &str) -> i32 {
+    let (negative, digits) = digits.strip_prefix('-').map_or((false, digits), |rest| (true, rest));
+    let value = digits.bytes().fold(0i32, |n, digit| n.wrapping_mul(10).wrapping_add(i32::from(digit - b'0')));
+    if negative {
+        value.wrapping_neg()
     } else {
-        result_inner;
-    };
+        value
+    }
 }
 
-// Kotlin line 228
-fn to_ast_type(receiver: GraphQLType) -> Type<KotlinAny> { todo!("translate WhenExpression at Kotlin line 232") }
+/// The variables referenced in this node, without following fragment spreads.
+pub fn collect_variable_references<'a>(node: impl Into<AstNode<'a>>) -> IndexSet<Name> {
+    collect_variable_references_following_fragments(node, &FragmentDefinitions::default())
+}
+
+/// The variables referenced in this node and the fragments it spreads.
+pub fn collect_variable_references_following_fragments<'a>(
+    node: impl Into<AstNode<'a>>,
+    fragments: &FragmentDefinitions,
+) -> IndexSet<Name> {
+    fn visit<'a>(
+        node: AstNode<'a>,
+        fragments: &'a FragmentDefinitions,
+        visited: &mut HashSet<&'a Name>,
+        references: &mut IndexSet<Name>,
+    ) {
+        match node {
+            AstNode::Value(value) => references.extend(value.as_variable().cloned()),
+            AstNode::FragmentSpread(spread) if visited.insert(&spread.fragment_name) => {
+                if let Some(fragment) = fragments.get(&spread.fragment_name) {
+                    visit(AstNode::Fragment(fragment), fragments, visited, references);
+                }
+            }
+            _ => {}
+        }
+        for child in node.children() {
+            visit(child, fragments, visited, references);
+        }
+    }
+    let mut references = IndexSet::default();
+    visit(node.into(), fragments, &mut HashSet::new(), &mut references);
+    references
+}
+
+impl ParsedSelections {
+    /// The variables referenced in these selections and the fragments they spread.
+    pub fn collect_variable_references(&self) -> IndexSet<Name> {
+        collect_variable_references_following_fragments(&self.selections, &self.fragments)
+    }
+}

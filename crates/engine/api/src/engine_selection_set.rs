@@ -1,51 +1,138 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/EngineSelectionSet.kt
-use std::collections::{HashMap, HashSet};
-use crate::fragment::Fragment;
+use std::any::Any;
+use std::sync::Arc;
+
+use apollo_compiler::ast::{Argument, Selection};
+use apollo_compiler::collections::IndexSet;
+use apollo_compiler::Node;
+use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::parsed_selections::ParsedSelections;
 
-// Kotlin line 9
-#[derive(Debug, Clone, PartialEq)]
+use crate::engine_schema::EngineSchema;
+use crate::fragment::Fragment;
+use crate::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::JsonMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EngineSelection {
     pub type_condition: String,
     pub field_name: String,
+    /// The alias, or the field name if there is none.
     pub selection_name: String,
 }
 
-impl EngineSelection {
-    pub fn new(type_condition: String, field_name: String, selection_name: String) -> Self {
-        Self { type_condition, field_name, selection_name }
+/// Selections on a type, with the operations that the engine and tenant APIs need.
+///
+/// Unlike a plain list of selections, this applies `@skip` and `@include` where it can, and a view
+/// for a narrower type keeps the fields selected on the wider one.
+///
+/// Many methods take a `type_name` together with a field or selection. The selections are first
+/// narrowed or widened to that type. It can be any type that a fragment here could be spread on, see
+/// <https://spec.graphql.org/draft/#sec-Fragment-Spread-Is-Possible>, and other types are an error.
+pub trait EngineSelectionSet: Any + Send + Sync {
+    /// The type that the selections are on.
+    fn type_name(&self) -> &str;
+    fn schema(&self) -> &EngineSchema;
+    /// The text of [`to_fragment`](Self::to_fragment).
+    fn document(&self) -> Result<String, Throwable> {
+        Ok(self.to_fragment()?.document())
+    }
+    fn variables(&self) -> Result<JsonMap, Throwable> {
+        Ok(self.to_fragment()?.variables().clone())
+    }
+    /// All selected fields. This includes fields that the current type does not have but that a
+    /// related type does, such as `Bar.y` in `... on FooOrBar { ... on Bar { y } }` on type `Foo`.
+    fn selections(&self) -> Vec<EngineSelection>;
+    /// The selections that are missing because of `@skip` or `@include`. Reading one of them should
+    /// give null, while reading a field that was never selected is a mistake.
+    fn conditionally_excluded_result_keys(&self) -> IndexSet<String> {
+        IndexSet::default()
+    }
+    /// The selections that have selections of their own.
+    fn traversable_selections(&self) -> Vec<EngineSelection>;
+    /// These selections as syntax, with `@skip` and `@include` applied where their variables are
+    /// known. Fragment spreads become inline fragments. Variable references are kept.
+    fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable>;
+    /// Fails if a variable is already defined.
+    fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    fn to_fragment(&self) -> Result<Fragment, Throwable>;
+    /// Wraps these selections in the field `node_field_name` of the query type. Fails if the type
+    /// is neither `Node` nor an implementation of it.
+    fn to_nodelike_selection_set(
+        &self,
+        node_field_name: &str,
+        arguments: &[Node<Argument>],
+    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    /// These selections as one inline fragment, such as `... on Foo { id @skip(if:$var) }`, for use
+    /// in the text of a larger selection set. That one must provide the variables.
+    fn print_as_field_set(&self) -> Result<String, Throwable>;
+    /// Whether the field is selected, under any alias.
+    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable>;
+    fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Throwable>;
+    /// Fails if there is no such selection.
+    fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Throwable>;
+    /// Whether a field is selected on this type or a narrower one, or there is a fragment on one,
+    /// even an empty fragment. Tells whether a client supports a member of a union or interface.
+    fn requests_type(&self, type_name: &str) -> Result<bool, Throwable>;
+    /// The selections below a field, merged over all its aliases. Fails if the field does not exist
+    /// or cannot have selections.
+    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    /// Like [`selection_set_for_field`](Self::selection_set_for_field) for one selection name.
+    fn selection_set_for_selection(
+        &self,
+        type_name: &str,
+        selection_name: &str,
+    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    /// Whether no field is selected for any possible type, so executing this resolves nothing.
+    /// Fields whose own selections are empty do count.
+    fn is_empty(&self) -> bool;
+    /// Whether executing this certainly returns no data, though it may resolve fields.
+    fn is_transitively_empty(&self) -> Result<bool, Throwable>;
+    /// The coerced arguments of a selection, or `None` if it does not exist.
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<JsonMap>, Throwable>;
+    /// The directives on a selection, or `None` if it does not exist.
+    fn field_directives_of_selection(
+        &self,
+        _type_name: &str,
+        _selection_name: &str,
+    ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
+        Ok(None)
+    }
+    /// Kotlin: `equals`. Data loaders use it to find requests for the same thing.
+    fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool;
+}
+
+impl PartialEq for dyn EngineSelectionSet {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::addr_eq(self, other) || self.is_equal(other)
     }
 }
+impl Eq for dyn EngineSelectionSet {}
 
-// Kotlin line 19
-pub trait EngineSelectionSet {
-    fn type_(&self) -> String;
-    fn schema(&self) -> EngineSchema;
-    fn document(&self) -> String { to_fragment().document }
-    fn variables(&self) -> HashMap<String, Option<KotlinAny>> { to_fragment().variables.as_map() }
-    fn selections(&self) -> Vec<EngineSelection>;
-    fn conditionally_excluded_result_keys(&self) -> HashSet<String> { HashSet::new() }
-    fn traversable_selections(&self) -> Vec<EngineSelection>;
-    fn to_selection_set(&self) -> SelectionSet;
-    fn add_variables(&self, variables: HashMap<String, Option<KotlinAny>>) -> EngineSelectionSet;
-    fn to_fragment(&self) -> Fragment;
-    fn to_nodelike_selection_set(&self, node_field_name: String, arguments: Vec<Argument>) -> EngineSelectionSet;
-    fn print_as_field_set(&self) -> String;
-    fn contains_field(&self, type_: String, field: String) -> bool;
-    fn contains_selection(&self, type_: String, selection_name: String) -> bool;
-    fn resolve_selection(&self, type_: String, selection_name: String) -> EngineSelection;
-    fn requests_type(&self, type_: String) -> bool;
-    fn selection_set_for_field(&self, type_: String, field: String) -> EngineSelectionSet;
-    fn selection_set_for_selection(&self, type_: String, selection_name: String) -> EngineSelectionSet;
-    fn selection_set_for_type(&self, type_: String) -> EngineSelectionSet;
-    fn is_empty(&self) -> bool;
-    fn is_transitively_empty(&self) -> bool;
-    fn arguments_of_selection(&self, type_: String, selection_name: String) -> Option<HashMap<String, Option<KotlinAny>>>;
-    fn field_directives_of_selection(&self, type_: String, selection_name: String) -> Option<FieldDirectives> { None }
+/// Kotlin: `EngineSelectionSet.Factory`.
+pub trait EngineSelectionSetFactory: Send + Sync {
+    /// `selections` is either a list of fields or a document of fragments.
+    fn from_text(
+        &self,
+        type_name: &str,
+        selections: &str,
+        variables: JsonMap,
+    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    fn from_parsed(
+        &self,
+        selections: ParsedSelections,
+        variables: JsonMap,
+    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    /// The selections on the value of the field that is being fetched, or `None` if the type of the
+    /// field cannot have selections.
+    fn from_environment(
+        &self,
+        environment: &dyn ViaductDataFetchingEnvironment,
+    ) -> Result<Option<Arc<dyn EngineSelectionSet>>, Throwable>;
 }
 
-pub trait EngineSelectionSet_Factory {
-    fn engine_selection_set(&self, type_name: String, selections: String, variables: HashMap<String, Option<KotlinAny>>) -> EngineSelectionSet;
-    fn engine_selection_set(&self, selections: ParsedSelections, variables: HashMap<String, Option<KotlinAny>>) -> EngineSelectionSet;
-    fn engine_selection_set(&self, env: DataFetchingEnvironment) -> Option<EngineSelectionSet>;
+/// The directives on a selected field.
+pub trait FieldDirectives: Send + Sync {
+    /// Whether the field has this directive. With `args`, it must also accept the coerced arguments.
+    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> bool;
 }

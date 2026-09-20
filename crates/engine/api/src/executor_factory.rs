@@ -1,11 +1,22 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/spi/ExecutorFactory.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_bootstrap::execution_registry::FieldEntryConfig;
-use vd_shared_bootstrap::execution_registry::NodeEntryConfig;
-use crate::engine_schema::EngineSchema;
+use std::sync::Arc;
 
-// Kotlin line 7
-pub trait ExecutorFactory {
-    fn create_field_resolver_executor(&self, config_data: FieldEntryConfig, schema: EngineSchema) -> FieldResolverExecutor;
-    fn create_node_resolver_executor(&self, config_data: NodeEntryConfig, schema: EngineSchema) -> NodeResolverExecutor;
+use vd_shared_bootstrap::execution_registry::{FieldEntryConfig, NodeEntryConfig};
+use vd_shared_errors::throwable::Throwable;
+
+use crate::engine_schema::EngineSchema;
+use crate::field_resolver_executor::FieldResolverExecutor;
+use crate::node_resolver_executor::NodeResolverExecutor;
+
+/// Implemented by a tenant API to create its executors from the entries of the registry config.
+pub trait ExecutorFactory: Send + Sync {
+    fn create_field_resolver_executor(
+        &self,
+        config_data: &FieldEntryConfig,
+        schema: &EngineSchema,
+    ) -> Result<Arc<dyn FieldResolverExecutor>, Throwable>;
+    fn create_node_resolver_executor(
+        &self,
+        config_data: &NodeEntryConfig,
+        schema: &EngineSchema,
+    ) -> Result<Arc<dyn NodeResolverExecutor>, Throwable>;
 }

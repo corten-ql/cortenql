@@ -1,35 +1,54 @@
-// Draft only. Source core/engine/api/src/test/kotlin/viaduct/engine/api/EngineDataReaderTest.kt
-use std::collections::{HashMap, HashSet};
-use crate::tests::mocks::MockSchema;
-use crate::tests::mocks::create_engine_object_data;
+use std::sync::Arc;
 
-// Kotlin line 13
-pub struct EngineDataReaderTest {
-    schema: Inferred,
+use serde_json::{json, Value};
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+
+use super::{failure, object_data, query_type};
+use crate::engine_data_reader::EngineDataReader;
+use crate::engine_object_data::SyncEngineObjectData;
+use crate::engine_value::EngineValue;
+use crate::resolved_engine_object_data::ResolvedEngineObjectData;
+
+const FIELDS: &str = "int: Int ints: [Int] query: Query";
+
+fn data(values: Value) -> Arc<dyn SyncEngineObjectData> {
+    object_data(&query_type(FIELDS), values)
+}
+fn read(path: &[&str], data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Throwable> {
+    EngineDataReader::new(path.iter().map(|step| step.to_string()).collect()).unwrap().read(data)
 }
 
-impl EngineDataReaderTest {
-    pub fn new() -> Self {
-        Self { schema: MockSchema::mk(todo!("translate StringTemplateExpression at Kotlin line 15").trim_indent()) }
-    }
-
-    fn mk_data(&self, map: HashMap<String, Option<KotlinAny>>) -> Sync { create_engine_object_data(self.schema.schema.query_type, map) }
-
-    pub fn read_reading_from_empty_path_returns_root_object(&self) { todo!("translate CallExpression at Kotlin line 30") }
-
-    pub fn path_contains_empty_strings(&self) {
-        todo!("translate CallExpression at Kotlin line 41");
-    }
-
-    pub fn read_read_object_field(&self) { todo!("translate CallExpression at Kotlin line 48") }
-
-    pub fn read_read_null_field_value(&self) { todo!("translate CallExpression at Kotlin line 57") }
-
-    pub fn read_read_terminal_list_value(&self) { todo!("translate CallExpression at Kotlin line 66") }
-
-    pub fn read_traverse_through_null_object(&self) { todo!("translate CallExpression at Kotlin line 76") }
-
-    pub fn read_traverse_through_object(&self) { todo!("translate CallExpression at Kotlin line 86") }
-
-    pub fn read_traverse_through_non_object(&self) { todo!("translate CallExpression at Kotlin line 96") }
+#[test]
+fn empty_path_gives_the_root() {
+    let data = data(json!({}));
+    assert_eq!(EngineValue::from(data.clone()), read(&[], &data).unwrap());
+}
+#[test]
+fn paths_cannot_have_empty_steps() {
+    failure::<IllegalArgumentException>(EngineDataReader::new(vec![String::new()]));
+}
+#[test]
+fn reads_fields() {
+    let data = data(json!({ "int": 1, "ints": [1, 2] }));
+    assert_eq!(Some(json!(1)), read(&["int"], &data).unwrap().to_json());
+    assert_eq!(Some(json!([1, 2])), read(&["ints"], &data).unwrap().to_json());
+}
+#[test]
+fn null_ends_the_path() {
+    let data = data(json!({ "int": null, "query": null }));
+    assert!(read(&["int"], &data).unwrap().is_null());
+    assert!(read(&["query", "int"], &data).unwrap().is_null());
+}
+#[test]
+fn reads_through_objects() {
+    let mut outer = ResolvedEngineObjectData::builder(query_type(FIELDS));
+    outer.put("query", data(json!({ "int": 1 })));
+    assert_eq!(Some(json!(1)), read(&["query", "int"], &outer.build()).unwrap().to_json());
+}
+#[test]
+fn does_not_read_through_other_values() {
+    let data = data(json!({ "int": 1, "ints": [1] }));
+    let error = failure::<IllegalStateException>(read(&["int", "x"], &data));
+    assert!(error.to_string().ends_with("at step 1 of path int.x, but found 1"), "{error}");
+    failure::<IllegalStateException>(read(&["ints", "x"], &data));
 }

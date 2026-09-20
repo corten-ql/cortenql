@@ -1,139 +1,348 @@
-// Draft only. Source core/shared/graphql/src/test/kotlin/viaduct/graphql/utils/ParsedSelectionsTest.kt
-use std::collections::{HashMap, HashSet};
+//! Upstream: `ParsedSelectionsTest`, `SelectionsParserUtilsTest` and `DeferUsageTest`.
+use apollo_compiler::ast::Document;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
+use crate::ast_node::{parse_document, InvalidSyntaxException};
+use crate::defer_usage::find_defer_usages;
+use crate::graph_ql_oss_extensions::add_type_name;
+use crate::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use crate::selections_parser_utils::{
+    classify, find_entry_point_fragment, inline_reachable_fragments, is_shorthand_form, normalize_to_fragment_document,
+    parse_operation_selections, wrap_shorthand_as_fragment, SelectionsForm,
+};
 
-// Kotlin line 13
-pub struct ParsedSelectionsTest {
-
+fn try_parse(type_name: &str, document: &str) -> Result<ParsedSelections, Throwable> {
+    ParsedSelections::from_document(type_name, &parse_document(document)?)
 }
 
-impl ParsedSelectionsTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+fn parse(document: &str) -> ParsedSelections {
+    try_parse("Query", document).unwrap()
+}
 
-    fn parse(&self, type_name: String, fragment: String) -> ParsedSelections { ParsedSelections::from_document(type_name, Parser::parse(fragment)) }
+fn compact(document: &Document) -> String {
+    document.serialize().no_indent().to_string().split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
-    pub fn empty(&self) {
-        let ps = ParsedSelections::empty("Query".to_owned());
-        assert_eq!(0, ps.selections.selections.len());
-        assert_eq!(0, ps.fragment_map.len());
-        assert_eq!(0, ps.to_document().definitions.len());
-        assert_eq!(HashSet::new(), ps.collect_variable_references());
-        assert_null(ps.filter_to_path(vec![]));
-    }
+fn assert_same_document(actual: &Document, expected: &str) {
+    assert_eq!(compact(actual), compact(&parse_document(expected).unwrap()));
+}
 
-    pub fn collect_variable_references_follows_reachable_fragments_and_all_spread_directives(&self) {
-        let selections = parse("Query".to_owned(), format!("fragment Main on Query { ...Part @include(if: \{}) ...Part @skip(if: \{}) } ", include, skip) + format!("fragment Part on Query { field(value: \{}) } fragment Unused on Query { field(value: \{}) }", value, ignored));
-        assert_eq!(set_of("include".to_owned(), "skip".to_owned(), "value".to_owned()), selections.collect_variable_references());
-    }
+fn sorted(names: impl IntoIterator<Item = impl ToString>) -> Vec<String> {
+    let mut names: Vec<String> = names.into_iter().map(|name| name.to_string()).collect();
+    names.sort();
+    names
+}
 
-    pub fn collect_variable_references_terminates_on_cyclic_fragments(&self) {
-        let selections = parse("Query".to_owned(), format!("fragment Main on Query { ...First } fragment First on Query { field(value: \{}) ...Second } ", first) + format!("fragment Second on Query { field(value: \{}) ...First }", second));
-        assert_eq!(set_of("first".to_owned(), "second".to_owned()), selections.collect_variable_references());
-    }
+// ---- ParsedSelections ----
 
-    pub fn collect_variable_references_leaves_undefined_fragments_for_schema_validation(&self) {
-        let selections = parse("Query".to_owned(), format!("fragment Main on Query { ...Missing @include(if: \{}) ...Known } ", include) + format!("fragment Known on Query { field(value: \{}) }", value));
-        assert_eq!(set_of("include".to_owned(), "value".to_owned()), selections.collect_variable_references());
-    }
+#[test]
+fn empty() {
+    let empty = ParsedSelections::empty("Query");
+    assert!(empty.selections.is_empty());
+    assert!(empty.fragments.is_empty());
+    assert!(empty.to_document().definitions.is_empty());
+    assert!(empty.collect_variable_references().is_empty());
+    assert_eq!(empty.filter_to_path::<&str>(&[]).unwrap(), None);
+}
 
-    pub fn from_document_rejects_entrypoint_fragment_on_wrong_type(&self) {
-        todo!("translate CallExpression at Kotlin line 64");
-    }
-
-    pub fn from_document_rejects_duplicate_fragment_definitions(&self) {
-        todo!("translate CallExpression at Kotlin line 71");
-    }
-
-    pub fn from_document_rejects_non_fragment_definitions(&self) {
-        todo!("translate CallExpression at Kotlin line 85");
-    }
-
-    pub fn to_document(&self) {
-        parse("Foo".to_owned(), "fragment Main on Foo { field }".to_owned()).todo!("translate CallExpression at Kotlin line 98");
-        parse("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 107").trim_indent()).todo!("translate CallExpression at Kotlin line 111");
-    }
-
-    pub fn filter_to_path_empty_path(&self) {
-        let ps = parse("Query".to_owned(), "fragment Main on Query { field }".to_owned());
-        assert_parsed_selections_equal(ps, ps.filter_to_path(vec![]));
-    }
-
-    pub fn filter_to_path_unselected_segment(&self) {
-        let ps = parse("Query".to_owned(), "fragment Main on Query { foo }".to_owned());
-        assert_null(ps.filter_to_path(vec!["bar".to_owned()]));
-    }
-
-    pub fn filter_to_path_extra_segments(&self) {
-        let ps = parse("Query".to_owned(), "fragment Main on Query { foo }".to_owned());
-        assert_null(ps.filter_to_path(vec!["foo".to_owned(), "bar".to_owned()]));
-    }
-
-    pub fn filter_to_path_simple(&self) {
-        let parsed = parse("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 141").trim_indent());
-        let filtered = todo!("translate PostfixExpression at Kotlin line 151");
-        assert_parsed_selections_equal(parse("Query".to_owned(), "fragment Main on Query { a1 { b2 { c4 } } }".to_owned()), filtered);
-        assert_eq!("fragment Main on Query {a1{b2{c4}}}".to_owned(), AstPrinter::print_ast_compact(filtered.to_document()));
-    }
-
-    pub fn filter_to_path_partial_filtering(&self) {
-        let parsed = parse("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 167").trim_indent());
-        let filtered = todo!("translate PostfixExpression at Kotlin line 177");
-        assert_parsed_selections_equal(parse("Query".to_owned(), "fragment Main on Query { a1 { b2 { c3 c4 } } }".to_owned()), filtered);
-    }
-
-    pub fn filter_to_path_fragmented_docs(&self) {
-        let parsed = parse("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 189").trim_indent());
-        let filtered = todo!("translate PostfixExpression at Kotlin line 195");
-        assert_parsed_selections_equal(parse("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 200").trim_indent()), filtered);
-    }
-
-    pub fn filter_to_path_partial_filtering_of_fragmented_docs_unfiltered_fragments_are_inlined(&self) {
-        let parsed = parse("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 222").trim_indent());
-        let filtered = parsed.filter_to_path(vec!["a".to_owned()]);
-        assert_parsed_selections_equal(parse("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 232").trim_indent()), filtered);
-    }
-
-    pub fn filter_to_path_field_directives_are_preserved(&self) {
-        let parsed = parse("Query".to_owned(), "fragment Main on Query { a @dir(a:1) { b @dir(b:2) } }".to_owned());
-        let filtered = todo!("translate PostfixExpression at Kotlin line 254");
-        assert_parsed_selections_equal(parsed, filtered);
-    }
-
-    pub fn filter_to_path_fragment_spread_directives_are_mapped_to_directives_on_inline_fragments(&self) {
-        let parsed = parse("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 262").trim_indent());
-        let filtered = parsed.filter_to_path(vec!["a1".to_owned()]);
-        assert_parsed_selections_equal(parse("Query".to_owned(), "fragment Main on Query { ... on A @dir(foo:1) { a1 } }".to_owned()), filtered);
-    }
-
-    pub fn filter_to_path_aliased_field(&self) {
-        let parsed = parse("Query".to_owned(), "fragment Main on Query { myAlias: original { sub } }".to_owned());
-        assert_not_null(parsed.filter_to_path(vec!["myAlias".to_owned(), "sub".to_owned()]));
-        assert_null(parsed.filter_to_path(vec!["original".to_owned()]));
-    }
-
-    pub fn equals(&self) {
-        assert_false(ParsedSelections::equals(parse("Query".to_owned(), "fragment Main on Query { x }".to_owned()), self));
-        assert_false(ParsedSelections::equals(parse("A".to_owned(), "fragment Main on A { x }".to_owned()), parse("B".to_owned(), "fragment Main on B { x }".to_owned())));
-        assert_false(ParsedSelections::equals(parse("A".to_owned(), "fragment Main on A { a }".to_owned()), parse("A".to_owned(), "fragment Main on A { b }".to_owned())));
-        assert_false(ParsedSelections::equals(parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 307").trim_indent()), parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 314").trim_indent())));
-        assert_false(ParsedSelections::equals(parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 327").trim_indent()), parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 334").trim_indent())));
-        assert!(ParsedSelections::equals(parse("A".to_owned(), "fragment Main on A { a }".to_owned()), parse("A".to_owned(), "fragment Main on A { a }".to_owned())));
-        assert!(ParsedSelections::equals(parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 355").trim_indent()), parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 362").trim_indent())));
-    }
-
-    pub fn companion_equality_handles_equivalent_selections_regardless_of_fragment_order(&self) {
-        let selections = parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 375").trim_indent());
-        let equivalent_selections = parse("A".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 383").trim_indent());
-        assert!(ParsedSelections::equals(selections, equivalent_selections));
+#[test]
+fn collect_variable_references_follows_fragments() {
+    let cases: [(&str, &[&str]); 3] = [
+        (
+            "fragment Main on Query { ...Part @include(if: $include) ...Part @skip(if: $skip) }
+             fragment Part on Query { field(value: $value) }
+             fragment Unused on Query { field(value: $ignored) }",
+            &["include", "skip", "value"],
+        ),
+        (
+            "fragment Main on Query { ...First }
+             fragment First on Query { field(value: $first) ...Second }
+             fragment Second on Query { field(value: $second) ...First }",
+            &["first", "second"],
+        ),
+        (
+            "fragment Main on Query { ...Missing @include(if: $include) ...Known }
+             fragment Known on Query { field(value: $value) }",
+            &["include", "value"],
+        ),
+    ];
+    for (document, expected) in cases {
+        assert_eq!(sorted(parse(document).collect_variable_references()), expected);
     }
 }
 
-// Kotlin line 394
-fn render(receiver: ParsedSelections) -> String { AstPrinter::print_ast_compact(to_document()) }
+#[test]
+fn from_document_rejects_documents_that_are_not_selections() {
+    let rejected = [
+        ("fragment Main on Bar { x }", "must be on type Query"),
+        (
+            "fragment X on X { a } fragment X on X { b } fragment Main on Query { c }",
+            "repeated definitions for fragments with names: [X]",
+        ),
+        ("fragment Query on Query { x } query Q { ...Query }", "may only contain fragment definitions"),
+    ];
+    for (document, message) in rejected {
+        let error = try_parse("Query", document).unwrap_err();
+        assert!(error.is::<IllegalArgumentException>() && error.to_string().contains(message), "{error}");
+    }
+    assert!(try_parse("Query", "fragment Main on {").unwrap_err().is::<InvalidSyntaxException>());
+}
 
-// Kotlin line 396
-fn assert_parsed_selections_equal(expected: ParsedSelections, actual: Option<ParsedSelections>) {
-    assert!(ParsedSelections::equals(expected, actual), format!("Expected:\n{}\nActual:\n{}", expected, actual));
+#[test]
+fn to_document_contains_every_fragment() {
+    for document in
+        ["fragment Main on Query { field }", "fragment Main on Query { field ...Other } fragment Other on Foo { field }"]
+    {
+        assert_same_document(&parse(document).to_document(), document);
+    }
+}
+
+#[test]
+fn filter_to_path() {
+    let nested = "fragment Main on Query { a1 { b1 { c1 c2 } b2 { c3 c4 } } a2 }";
+    let fragments = "
+        fragment Main on Query { a { ...A } }
+        fragment A on A { a1, a2, b { ...B } }
+        fragment B on B { b1, b2 }
+    ";
+    let directives = "fragment Main on Query { a @dir(a:1) { b @dir(b:2) } }";
+    let alias = "fragment Main on Query { myAlias: original { sub } }";
+    let cases: &[(&str, &[&str], Option<&str>)] = &[
+        ("fragment Main on Query { field }", &[], Some("{ field }")),
+        ("fragment Main on Query { foo }", &["bar"], None),
+        ("fragment Main on Query { foo }", &["foo", "bar"], None),
+        (nested, &["a1", "b2", "c4"], Some("{ a1 { b2 { c4 } } }")),
+        (nested, &["a1", "b2"], Some("{ a1 { b2 { c3 c4 } } }")),
+        (fragments, &["a", "b", "b1"], Some("{ a { ... on A { b { ... on B { b1 } } } } }")),
+        (fragments, &["a"], Some("{ a { ... on A { a1 a2 b { ... on B { b1 b2 } } } } }")),
+        (directives, &["a", "b"], Some("{ a @dir(a:1) { b @dir(b:2) } }")),
+        (
+            "fragment Main on Query { ...A @dir(foo:1) } fragment A on A { a1 }",
+            &["a1"],
+            Some("{ ... on A @dir(foo:1) { a1 } }"),
+        ),
+        (alias, &["myAlias", "sub"], Some("{ myAlias: original { sub } }")),
+        (alias, &["original"], None),
+    ];
+    for (document, path, expected) in cases {
+        let expected = expected.map(|selections| parse(&format!("fragment Main on Query {selections}")));
+        assert_eq!(parse(document).filter_to_path(path).unwrap(), expected, "{document} {path:?}");
+    }
+}
+
+#[test]
+fn filter_to_path_fails_for_missing_and_cyclic_fragments() {
+    for document in [
+        "fragment Main on Query { ...Missing }",
+        "fragment Main on Query { ...A } fragment A on Query { ...B } fragment B on Query { ...A }",
+        "fragment Main on Query { ...A } fragment A on Query { a { ...A } }",
+    ] {
+        let error = parse(document).filter_to_path(&["a"]).unwrap_err();
+        assert!(error.is::<IllegalStateException>(), "{error}");
+    }
+}
+
+#[test]
+fn equality_compares_content() {
+    let parse = |type_name: &str, document: &str| try_parse(type_name, document).unwrap();
+    let a = parse("A", "fragment Main on A { a ...B } fragment B on B { b1 }");
+    assert_eq!(a, parse("A", "fragment Main on A { a ...B } fragment B on B { b1 }"));
+    assert_eq!(a, parse("A", "fragment B on B { b1 } fragment Main on A { a, ...B }"), "in any order");
+    for different in [
+        parse("B", "fragment Main on B { a ...B } fragment B on B { b1 }"),
+        parse("A", "fragment Main on A { b ...B } fragment B on B { b1 }"),
+        parse("A", "fragment Main on A { a ...B } fragment C on B { b1 }"),
+        parse("A", "fragment Main on A { a ...B } fragment B on B { b2 }"),
+        parse("A", "fragment Main on A { a ...B }"),
+    ] {
+        assert_ne!(a, different);
+    }
+}
+
+/// Not covered upstream.
+#[test]
+fn add_type_name_to_every_selection_set() {
+    let selections =
+        parse("fragment Main on Query { a { b { c } __typename } ... on Query { d } ...F } fragment F on Query { e }");
+    let mut with_type_name = ParsedSelections::empty("Query").to_document();
+    let mut definition = selections.entry_fragment().unwrap().clone();
+    definition.make_mut().selection_set = add_type_name(&selections.selections);
+    with_type_name.definitions.push(definition.into());
+    assert_same_document(
+        &with_type_name,
+        "fragment Main on Query { a { b { c __typename } __typename } ... on Query { d __typename } ...F __typename }",
+    );
+}
+
+// ---- Parsing ----
+
+fn known(documents: &str) -> FragmentDefinitions {
+    FragmentDefinitions::of_document(&parse_document(documents).unwrap())
+}
+
+#[test]
+fn parse_operation_selections_normalizes_and_adds_reachable_fragments() {
+    let fragments =
+        known("fragment A on User { ...B } fragment B on User { id @defer } fragment Unused on User { ...Missing }");
+    let operation = "query Q($id: ID!) { user(id: $id) { ...A } }";
+    let parsed = parse_operation_selections("ReadRoot", operation, &fragments, parse_document).unwrap();
+    assert_eq!(parsed.type_name, "ReadRoot");
+    assert_same_document(
+        &parsed.to_document(),
+        "fragment Main on ReadRoot { user(id: $id) { ...A } }
+         fragment A on User { ...B }
+         fragment B on User { id @defer }",
+    );
+    let usage = &parsed.find_defer_usages()[0];
+    assert_eq!(usage.source_location.as_ref().unwrap().line, 1, "locations in known fragments still resolve");
+}
+
+#[test]
+fn parse_operation_selections_passes_on_parser_failures() {
+    let failure = Throwable::message("parser failure");
+    let fail = |_: &str| Err(failure.clone());
+    let error = parse_operation_selections("ReadRoot", "query {", &Default::default(), fail).unwrap_err();
+    assert!(error.same(&failure));
+}
+
+#[test]
+fn normalizes_every_form_to_fragments() {
+    let cases = [
+        ("id name", "fragment Main on Query { id name }"),
+        ("fragment Main on Query { id name }", "fragment Main on Query { id name }"),
+        ("{ user { id } }", "fragment Main on Query { user { id } }"),
+        (
+            "query Q($id: ID!) { user(id: $id) { ...F } } fragment F on User { id }",
+            "fragment Main on Query { user(id: $id) { ...F } } fragment F on User { id }",
+        ),
+    ];
+    for (selections, expected) in cases {
+        assert_same_document(&normalize_to_fragment_document(selections, "Query", parse_document).unwrap(), expected);
+    }
+    let error = normalize_to_fragment_document("query A { x } query B { y }", "Query", parse_document).unwrap_err();
+    assert!(error.to_string().contains("exactly one operation"), "{error}");
+}
+
+#[test]
+fn inlines_only_reachable_and_undefined_fragments() {
+    let cases = [
+        (
+            "fragment Main on Query { user { ...A } }",
+            "fragment A on User { ...B } fragment B on User { id }",
+            "fragment Main on Query { user { ...A } } fragment A on User { ...B } fragment B on User { id }",
+        ),
+        (
+            "fragment Main on Query { user { ...F } } fragment F on User { id }",
+            "fragment F on User { name } fragment Unused on User { name }",
+            "fragment Main on Query { user { ...F } } fragment F on User { id }",
+        ),
+    ];
+    for (document, fragments, expected) in cases {
+        let inlined = inline_reachable_fragments(parse_document(document).unwrap(), &known(fragments));
+        assert_same_document(&inlined, expected);
+    }
+}
+
+#[test]
+fn classifies_selections() {
+    use SelectionsForm::*;
+    let cases = [
+        ("id\nname\nemail", Shorthand),
+        ("obj { field }", Shorthand),
+        ("... on Fragment { x }", Shorthand),
+        ("fragmentary fragment_count", Shorthand),
+        ("queryCount", Shorthand),
+        ("# only a comment", Shorthand),
+        ("fragment _ on User { id }", Fragments),
+        ("# comment\nfragment _ on User { id }\n# comment", Fragments),
+        ("\n fragment Main on User { id }", Fragments),
+        ("fragment\nMain on User { id }", Fragments),
+        ("{ user { id } }", Operation),
+        ("query Q($id: ID!) { user(id: $id) { id } }", Operation),
+        ("mutation { send { ok } }", Operation),
+        ("# lead\nquery { ...F }\nfragment F on Query { x }", Operation),
+    ];
+    for (selections, form) in cases {
+        assert_eq!(classify(selections), form, "{selections}");
+        if form != Operation {
+            assert_eq!(is_shorthand_form(selections), form == Shorthand, "{selections}");
+        }
+    }
+}
+
+#[test]
+fn wraps_shorthand() {
+    assert_eq!(wrap_shorthand_as_fragment("id name", "User"), "fragment Main on User {\n    id name\n}");
+}
+
+#[test]
+fn finds_the_entry_point_fragment() {
+    let entry = |document: &str| {
+        find_entry_point_fragment(known(document).iter()).map(|fragment| fragment.name.to_string())
+    };
+    assert_eq!(entry("fragment MyFragment on User { x }").unwrap(), "MyFragment");
+    for other in ["User", "Image"] {
+        let fragments = format!("fragment A on User {{ x }} fragment B on {other} {{ x }}");
+        assert_eq!(entry(&format!("{fragments} fragment Main on User {{ x }}")).unwrap(), "Main");
+        let error = entry(&fragments).unwrap_err();
+        assert!(error.is::<IllegalArgumentException>() && error.to_string().contains("Main"));
+    }
+}
+
+// ---- @defer ----
+
+#[test]
+fn finds_defer_whatever_its_condition() {
+    for selections in [
+        "... on Query @defer { __typename }",
+        "... on Query @defer(if: false) { __typename }",
+        "nested { ... on Query @defer(if: $later) { __typename } }",
+        "... on Query @skip(if: true) @defer { __typename }",
+    ] {
+        let usages = parse(&format!("fragment Main on Query {{ {selections} }}")).find_defer_usages();
+        let [usage] = &usages[..] else { panic!("{usages:?}") };
+        assert_eq!(usage.fragment_name.as_deref(), Some("Main"));
+        assert!(usage.to_string().starts_with("@defer in fragment 'Main' at 1:"), "{usage}");
+    }
+}
+
+#[test]
+fn finds_defer_in_repeated_and_cyclic_fragments_but_not_in_unused_ones() {
+    let usages = parse(
+        "fragment Main on Query { ...Outer ...Outer @defer }
+         fragment Outer on Query { ...Inner }
+         fragment Inner on Query { ...Main ... on Query @defer { __typename } }
+         fragment Unused on Query { ... on Query @defer { __typename } }",
+    )
+    .find_defer_usages();
+    assert_eq!(sorted(usages.iter().map(|usage| usage.fragment_name.clone().unwrap())), ["Inner", "Main"]);
+
+    let none = parse("fragment Main on Query {\n field(value: \"@defer\") @include(if: true)\n # @defer\n }");
+    assert!(none.find_defer_usages().is_empty());
+    let after_missing = parse("fragment Main on Query { ...Missing ... on Query @defer { __typename } }");
+    assert_eq!(after_missing.find_defer_usages().len(), 1);
+}
+
+#[test]
+fn finds_defer_without_a_fragment() {
+    let selections = parse("fragment Main on Query { ... on Query @defer { __typename } }").selections;
+    let parsed = ParsedSelections { selections, ..ParsedSelections::empty("Query") };
+    let usages = parsed.find_defer_usages();
+    assert_eq!(usages.len(), 1);
+    assert_eq!(usages[0].to_string(), "@defer", "without the fragments there are no sources either");
+    assert!(ParsedSelections::empty("Query").find_defer_usages().is_empty());
+}
+
+#[test]
+fn finds_defer_in_an_operation_and_its_fragments() {
+    let document = parse_document(
+        "query Q { ... on Query @defer { __typename } ...Details }\n\
+         fragment Details on Query { ... on Query @defer { __typename } }\n\
+         fragment Unused on Query { ... on Query @defer { __typename } }",
+    )
+    .unwrap();
+    let operation = document.definitions[0].as_operation_definition().unwrap();
+    let fragments = FragmentDefinitions::of_document(&document);
+    let usages: Vec<String> = find_defer_usages(operation, &fragments).iter().map(|usage| usage.to_string()).collect();
+    assert_eq!(usages, ["@defer at 1:24", "@defer in fragment 'Details' at 2:42"]);
 }

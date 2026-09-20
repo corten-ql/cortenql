@@ -1,29 +1,40 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/EngineDataReader.kt
-use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
-// Kotlin line 3
+use crate::engine_object_data::SyncEngineObjectData;
+use crate::engine_value::EngineValue;
+
+/// Reads a value at a path of selections through nested objects. The path can end at any value,
+/// but it cannot go through a list. A null on the way gives null.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineDataReader {
     path: Vec<String>,
-    path_string: Inferred,
 }
-
 impl EngineDataReader {
-    pub fn new(path: Vec<String>) -> Self {
-        Self { path, path_string: path.join_to_string(".".to_owned()) }
+    pub fn new(path: Vec<String>) -> Result<Self, IllegalArgumentException> {
+        if path.iter().any(String::is_empty) {
+            return Err(IllegalArgumentException(format!("Path contains empty elements: {}", path.join(", "))));
+        }
+        Ok(Self { path })
     }
 
-    pub fn read(&self, data: Sync) -> Option<KotlinAny> { read(0, data) }
-
-    fn read(&self, path_index: i32, data: Option<KotlinAny>) -> Option<KotlinAny> { if path_index == self.path.len() {
-        data;
-    } else { if data == None {
-        None;
-    } else {
-        let segment = self.path[path_index];
-        todo!("translate CallExpression at Kotlin line 35");
-        todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 38");
-        let next_data = data.get(segment);
-        read(path_index + 1, next_data);
-    } } }
+    pub fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Throwable> {
+        let mut value = EngineValue::from(data.clone());
+        for (step, selection) in self.path.iter().enumerate() {
+            let object = match &value {
+                EngineValue::Null => break,
+                EngineValue::Object(data) => data.as_sync(),
+                _ => None,
+            };
+            let object = object.ok_or_else(|| {
+                let path = self.path.join(".");
+                IllegalStateException(format!(
+                    "Expected an EngineObjectData.Sync at step {step} of path {path}, but found {value:?}"
+                ))
+            })?;
+            value = object.get(selection)?;
+        }
+        Ok(value)
+    }
 }

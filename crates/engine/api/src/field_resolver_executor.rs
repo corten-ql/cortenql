@@ -1,45 +1,102 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/spi/FieldResolverExecutor.kt
-use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, LazyLock};
+
+use apollo_compiler::collections::IndexMap;
+use futures_util::future::BoxFuture;
+use vd_shared_errors::throwable::Throwable;
+
 use crate::engine_execution_context::EngineExecutionContext;
-use crate::engine_object_data::EngineObjectData;
+use crate::engine_object_data::SyncEngineObjectData;
 use crate::engine_selection_set::EngineSelectionSet;
+use crate::engine_value::EngineValue;
 use crate::required_selection_set::RequiredSelectionSet;
 use crate::resolver_metadata::ResolverMetadata;
-use crate::resolver_instrumentation_context::ResolverInstrumentationContext;
+use crate::variable_definitions::{
+    VariableFromArgumentDefinitions, VariableFromFieldDefinitions, VariableFromFunctionDefinitions,
+};
+use crate::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use crate::JsonMap;
 
-// Kotlin line 10
-pub trait FieldResolverExecutor {
-    fn object_selection_set(&self) -> Option<RequiredSelectionSet>;
-    fn query_selection_set(&self) -> Option<RequiredSelectionSet>;
-    fn argument_variables(&self) -> VariableFromArgumentDefinitions { VariableFromArgumentDefinitions::empty }
-    fn object_field_variables(&self) -> VariableFromFieldDefinitions { VariableFromFieldDefinitions::empty }
-    fn query_field_variables(&self) -> VariableFromFieldDefinitions { VariableFromFieldDefinitions::empty }
-    fn variables_from_function_provider(&self) -> Option<VariableFromFunctionDefinitions> { None }
+/// Gives an object once all its fields are resolved.
+pub type SyncValueGetter =
+    Arc<dyn Fn() -> BoxFuture<'static, Result<Arc<dyn SyncEngineObjectData>, Throwable>> + Send + Sync>;
+
+/// One input of a field resolver. Kotlin: `FieldResolverExecutor.Selector`.
+pub struct FieldSelector {
+    pub arguments: JsonMap,
+    /// What is selected on the field, or `None` if its type cannot have selections.
+    pub selections: Option<Arc<dyn EngineSelectionSet>>,
+    /// Gives the data for the object selections of the resolver.
+    pub sync_object_value_getter: SyncValueGetter,
+    /// Gives the data for the query selections of the resolver.
+    pub sync_query_value_getter: SyncValueGetter,
+}
+impl FieldSelector {
+    /// Tells apart the items of a batch, since each item has its own getter. Without this, a data
+    /// loader would give items with the same arguments the same result.
+    fn item(&self) -> *const () {
+        Arc::as_ptr(&self.sync_object_value_getter).cast()
+    }
+}
+impl PartialEq for FieldSelector {
+    fn eq(&self, other: &Self) -> bool {
+        self.item() == other.item()
+            && self.arguments == other.arguments
+            && self.selections.as_deref() == other.selections.as_deref()
+    }
+}
+impl Eq for FieldSelector {}
+/// Leaves out the selections, because hashing them would go through a whole tree.
+impl Hash for FieldSelector {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.item().hash(state);
+        self.arguments.hash(state);
+    }
+}
+
+pub type FieldResults = IndexMap<Arc<FieldSelector>, Result<EngineValue, Throwable>>;
+
+/// Runs a resolver function written by a tenant.
+pub trait FieldResolverExecutor: Send + Sync {
+    /// The selections that the resolver requires on its parent object.
+    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
+    /// The selections that the resolver requires on the query type.
+    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
+    fn argument_variables(&self) -> &VariableFromArgumentDefinitions {
+        static EMPTY: LazyLock<VariableFromArgumentDefinitions> = LazyLock::new(Default::default);
+        &EMPTY
+    }
+    fn object_field_variables(&self) -> &VariableFromFieldDefinitions {
+        static EMPTY: LazyLock<VariableFromFieldDefinitions> = LazyLock::new(Default::default);
+        &EMPTY
+    }
+    fn query_field_variables(&self) -> &VariableFromFieldDefinitions {
+        static EMPTY: LazyLock<VariableFromFieldDefinitions> = LazyLock::new(Default::default);
+        &EMPTY
+    }
+    fn variables_from_function_provider(&self) -> Option<&Arc<dyn VariableFromFunctionDefinitions>> {
+        None
+    }
+    /// Whether the result depends on what is selected on the field.
     fn is_selective(&self) -> bool;
-    fn resolver_id(&self) -> String;
-    fn metadata(&self) -> ResolverMetadata;
+    /// Unique for each resolver function. The same as the coordinate of the field.
+    fn resolver_id(&self) -> &str;
+    fn metadata(&self) -> &ResolverMetadata;
+    /// Whether [`batch_resolve`](Self::batch_resolve) accepts more than one selector.
     fn is_batching(&self) -> bool;
-    fn has_required_selection_sets(&self) -> Inferred { self.object_selection_set != None || self.query_selection_set != None }
-    async fn batch_resolve(&self, selectors: Vec<Selector>, context: EngineExecutionContext, instrumentation_context: Option<ResolverInstrumentationContext>) -> HashMap<Selector, Result<Option<KotlinAny>>>;
-}
-
-pub struct FieldResolverExecutor_Selector {
-    pub arguments: HashMap<String, Option<KotlinAny>>,
-    pub selections: Option<EngineSelectionSet>,
-    pub sync_object_value_getter: Box<dyn Fn() -> Sync>,
-    pub sync_query_value_getter: Box<dyn Fn() -> Sync>,
-}
-
-impl FieldResolverExecutor_Selector {
-    pub fn new(arguments: HashMap<String, Option<KotlinAny>>, selections: Option<EngineSelectionSet>, sync_object_value_getter: Box<dyn Fn() -> Sync>, sync_query_value_getter: Box<dyn Fn() -> Sync>) -> Self {
-        Self { arguments, selections, sync_object_value_getter, sync_query_value_getter }
+    fn has_required_selection_sets(&self) -> bool {
+        self.object_selection_set().is_some() || self.query_selection_set().is_some()
     }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> bool {
-        if todo!("translate BinaryExpression at Kotlin line 63") { return true };
-        if todo!("translate IsExpression at Kotlin line 64") { return false };
-        return todo!("translate BinaryExpression at Kotlin line 65") && self.arguments == other.arguments && self.selections == other.selections;
-    }
-
-    pub fn hash_code(&self) -> i32 { 31 * System::identity_hash_code(self.sync_object_value_getter) + self.arguments.hash_code() }
+    /// Resolves the selectors, each to its own result.
+    ///
+    /// The future completes after all work that it started, and dropping it cancels that work.
+    /// Selectors can come from different places in the request, so use
+    /// [`invocation_context_for`](crate::batch_execution_context::invocation_context_for) to get the
+    /// context of each one.
+    fn batch_resolve<'a>(
+        &'a self,
+        selectors: &'a [Arc<FieldSelector>],
+        context: &'a Arc<dyn EngineExecutionContext>,
+        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Result<FieldResults, Throwable>>;
 }

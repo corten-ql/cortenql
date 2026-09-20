@@ -1,24 +1,26 @@
-// Draft only. Source core/service/api/src/test/kotlin/viaduct/service/api/SchemaIdTest.kt
-use std::collections::{HashMap, HashSet};
+use vd_shared_errors::throwable::IllegalArgumentException;
 
+use crate::schema_id::SchemaId;
 
-// Kotlin line 9
-pub struct SchemaIdTest {
-
+#[test]
+fn scoped_schema_keeps_its_name_and_scopes() {
+    let schema_id = SchemaId::scoped("host", ["pricing", "listings"]).unwrap();
+    assert_eq!("host", schema_id.id());
+    let SchemaId::Scoped(scoped) = &schema_id else { panic!("not scoped") };
+    assert!(scoped.scope_ids().iter().eq(["listings", "pricing"]));
+    assert_eq!(schema_id, SchemaId::scoped("host", ["listings", "pricing"]).unwrap());
+    assert_eq!("Scoped(id=host, scopeIds=[listings, pricing])", schema_id.to_string());
 }
 
-impl SchemaIdTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+#[test]
+fn scoped_schema_requires_at_least_one_scope() {
+    let error = SchemaId::scoped("host", Vec::<String>::new()).unwrap_err();
+    assert!(error.is::<IllegalArgumentException>());
+}
 
-    pub fn scoped_schema_keeps_its_name_and_scopes(&self) {
-        let schema_id = SchemaId::Scoped::new("host".to_owned(), set_of("listings".to_owned(), "pricing".to_owned()));
-        assert_eq!("host".to_owned(), schema_id.id);
-        assert_eq!(set_of("listings".to_owned(), "pricing".to_owned()), schema_id.scope_ids);
-    }
-
-    pub fn scoped_schema_requires_at_least_one_scope(&self) {
-        todo!("translate CallExpression at Kotlin line 20");
-    }
+#[test]
+fn fixed_schemas_have_their_upstream_ids() {
+    assert_eq!("SchemaId(id='BASE')", SchemaId::default().to_string());
+    assert_eq!("NONE", SchemaId::None.id());
+    assert_ne!(SchemaId::Base, SchemaId::Internal("BASE"));
 }

@@ -1,56 +1,50 @@
-// Draft only. Source core/service/api/src/main/kotlin/viaduct/service/api/spi/TenantModuleInjectorFactory.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::stable_api::StableApi;
+use std::sync::Arc;
 
-// Kotlin line 9
-pub trait TenantModuleInjectorFactory {
-    async fn bootstrap(&self, tenant_name: String, tenant_bootstrap_class: Option<Class<KotlinAny>>) -> CodeInjector;
-    async fn on_bootstrap_complete(&self) {
+use futures_util::future::{ready, BoxFuture, FutureExt};
+use vd_shared_errors::throwable::Throwable;
 
+use crate::code_injector::{Class, CodeInjector};
+
+/// Lets a service supply a separate [`CodeInjector`] for each tenant.
+pub trait TenantModuleInjectorFactory: Send + Sync {
+    /// Called once for each tenant with a service-defined manifest, one after the other.
+    ///
+    /// `tenant_name` is the slash-separated module name. `tenant_bootstrap_class` is the
+    /// bootstrapper that the tenant declares in its configuration, if any. The injector is not
+    /// used before [`on_bootstrap_complete`](Self::on_bootstrap_complete) has succeeded.
+    fn bootstrap<'a>(
+        &'a self,
+        tenant_name: &'a str,
+        tenant_bootstrap_class: Option<&'a Class>,
+    ) -> BoxFuture<'a, Result<Arc<dyn CodeInjector>, Throwable>>;
+
+    /// Called exactly once after all tenants are bootstrapped, even if there are none. Does
+    /// nothing by default.
+    fn on_bootstrap_complete(&self) -> BoxFuture<'_, Result<(), Throwable>> {
+        ready(Ok(())).boxed()
     }
 }
 
-// Kotlin line 50
-pub struct JavaTenantModuleInjectorFactory {
-    executor: Executor,
-}
-
-impl JavaTenantModuleInjectorFactory {
-    pub fn new(executor: Executor) -> Self {
-        Self { executor }
-    }
-
-    pub async fn bootstrap(&self, tenant_name: String, tenant_bootstrap_class: Option<Class<KotlinAny>>) -> CodeInjector { todo!("translate CallExpression at Kotlin line 68") }
-
-    pub async fn on_bootstrap_complete(&self) {
-        todo!("translate CallExpression at Kotlin line 73");
-    }
-
-    pub fn bootstrap_blocking(&self, tenant_name: String, tenant_bootstrap_class: Option<Class<KotlinAny>>) -> CodeInjector { todo!("missing body at Kotlin line 78") }
-
-    pub fn on_bootstrap_complete_blocking(&self) -> Inferred { Unit }
-}
-
-// Kotlin line 93
+/// Uses the same injector for every tenant.
+#[derive(Clone)]
 pub struct SharedTenantModuleInjectorFactory {
-    code_injector: CodeInjector,
+    code_injector: Arc<dyn CodeInjector>,
 }
-
 impl SharedTenantModuleInjectorFactory {
-    pub fn new(code_injector: CodeInjector) -> Self {
+    pub fn new(code_injector: Arc<dyn CodeInjector>) -> Self {
         Self { code_injector }
     }
-
-    pub async fn bootstrap(&self, tenant_name: String, tenant_bootstrap_class: Option<Class<KotlinAny>>) -> CodeInjector { self.code_injector }
+    /// Kotlin: `NaiveTenantModuleInjectorFactory`.
+    pub fn naive() -> Self {
+        Self::new(<dyn CodeInjector>::naive())
+    }
 }
-
-// Kotlin line 110
-pub struct NaiveTenantModuleInjectorFactory {
-
-}
-
-impl NaiveTenantModuleInjectorFactory {
-    pub fn new() -> Self {
-        Self {  }
+impl TenantModuleInjectorFactory for SharedTenantModuleInjectorFactory {
+    fn bootstrap<'a>(
+        &'a self,
+        _tenant_name: &'a str,
+        _tenant_bootstrap_class: Option<&'a Class>,
+    ) -> BoxFuture<'a, Result<Arc<dyn CodeInjector>, Throwable>> {
+        ready(Ok(self.code_injector.clone())).boxed()
     }
 }

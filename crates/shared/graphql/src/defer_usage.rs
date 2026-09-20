@@ -1,33 +1,75 @@
-// Draft only. Source core/shared/graphql/src/main/kotlin/viaduct/graphql/utils/DeferUsage.kt
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::fmt;
 
+use apollo_compiler::Name;
 
-// Kotlin line 10
-#[derive(Debug, Clone, PartialEq)]
+use crate::ast_node::AstNode;
+use crate::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use crate::source_location::SourceLocation;
+
+/// An `@defer` directive and where it appeared.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeferUsage {
-    pub fragment_name: Option<String>,
+    pub fragment_name: Option<Name>,
     pub source_location: Option<SourceLocation>,
 }
 
-impl DeferUsage {
-    pub fn new(fragment_name: Option<String>, source_location: Option<SourceLocation>) -> Self {
-        Self { fragment_name, source_location }
+impl fmt::Display for DeferUsage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("@defer")?;
+        if let Some(name) = &self.fragment_name {
+            write!(f, " in fragment '{name}'")?;
+        }
+        if let Some(location) = &self.source_location {
+            write!(f, " at {}:{}", location.line, location.column)?;
+        }
+        Ok(())
     }
-
-    pub fn to_string(&self) -> String { todo!("translate CallExpression at Kotlin line 13") }
 }
 
-// Kotlin line 20
-pub fn find_defer_usages(receiver: ParsedSelections) -> Vec<DeferUsage> {
-    let entry_fragment = fragment_map.values.todo!("translate CallExpression at Kotlin line 22");
-    return find_defer_usages(entry_fragment.unwrap_or_else(|| selections), fragment_map);
+impl ParsedSelections {
+    /// The `@defer` usages in these selections and the fragments they reference.
+    pub fn find_defer_usages(&self) -> Vec<DeferUsage> {
+        find_defer_usages(self.root(), &self.fragments)
+    }
 }
 
-// Kotlin line 26
-pub fn find_defer_usages(root: Node<KotlinAny>, fragment_map: HashMap<String, FragmentDefinition>) -> Vec<DeferUsage> {
-    let usages = vec![];
-    let visited_fragments = HashSet::new();
-    todo!("translate NamedFunction at Kotlin line 38");
-    visit(root, None);
-    return usages;
+/// The `@defer` usages in `root`, following fragment spreads. Each fragment is checked once.
+/// Also reports `@defer(if: false)`, and `@defer` in selections with `@skip(if: true)`.
+pub fn find_defer_usages<'a>(root: impl Into<AstNode<'a>>, fragments: &'a FragmentDefinitions) -> Vec<DeferUsage> {
+    let mut finder = Finder { fragments, visited: HashSet::new(), usages: Vec::new() };
+    finder.visit(root.into(), None);
+    finder.usages
+}
+
+struct Finder<'a> {
+    fragments: &'a FragmentDefinitions,
+    visited: HashSet<&'a Name>,
+    usages: Vec<DeferUsage>,
+}
+
+impl<'a> Finder<'a> {
+    fn visit(&mut self, node: AstNode<'a>, mut fragment_name: Option<&'a Name>) {
+        match node {
+            AstNode::Fragment(fragment) => {
+                if !self.visited.insert(&fragment.name) {
+                    return;
+                }
+                fragment_name = Some(&fragment.name);
+            }
+            AstNode::Directive(directive) if directive.name == "defer" => self.usages.push(DeferUsage {
+                fragment_name: fragment_name.cloned(),
+                source_location: self.fragments.source_location(directive.location()),
+            }),
+            AstNode::FragmentSpread(spread) => {
+                if let Some(fragment) = self.fragments.get(&spread.fragment_name) {
+                    self.visit(AstNode::Fragment(fragment), fragment_name);
+                }
+            }
+            _ => {}
+        }
+        for child in node.children() {
+            self.visit(child, fragment_name);
+        }
+    }
 }

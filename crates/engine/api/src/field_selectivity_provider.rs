@@ -1,32 +1,27 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/spi/FieldSelectivityProvider.kt
-use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
 use crate::coordinate::Coordinate;
 
-// Kotlin line 5
-pub trait FieldSelectivityProvider {
-    fn is_selective(&self, coordinate: Coordinate) -> bool;
-    fn or(&self, other: FieldSelectivityProvider) -> FieldSelectivityProvider { todo!("translate CallExpression at Kotlin line 14") }
+/// Tells which fields are selective when no resolver metadata does. Closures implement it.
+pub trait FieldSelectivityProvider: Send + Sync {
+    fn is_selective(&self, coordinate: &Coordinate) -> bool;
 }
-
-pub struct FieldSelectivityProvider_Companion {
-    pub never: FieldSelectivityProvider,
-    pub always: FieldSelectivityProvider,
-}
-
-impl FieldSelectivityProvider_Companion {
-    pub fn new() -> Self {
-        Self { never: Const::new(false), always: Const::new(true) }
+impl<F: Fn(&Coordinate) -> bool + Send + Sync> FieldSelectivityProvider for F {
+    fn is_selective(&self, coordinate: &Coordinate) -> bool {
+        self(coordinate)
     }
 }
-
-pub struct FieldSelectivityProvider_Const {
-    value: bool,
-}
-
-impl FieldSelectivityProvider_Const {
-    pub fn new(value: bool) -> Self {
-        Self { value }
+impl dyn FieldSelectivityProvider {
+    /// No field is selective.
+    pub fn never() -> Arc<Self> {
+        Arc::new(|_: &Coordinate| false)
     }
-
-    pub fn is_selective(&self, coordinate: Coordinate) -> bool { self.value }
+    /// Every field is selective.
+    pub fn always() -> Arc<Self> {
+        Arc::new(|_: &Coordinate| true)
+    }
+    /// A field is selective if either provider says so.
+    pub fn or(self: Arc<Self>, other: Arc<Self>) -> Arc<Self> {
+        Arc::new(move |coordinate: &Coordinate| self.is_selective(coordinate) || other.is_selective(coordinate))
+    }
 }

@@ -1,74 +1,126 @@
-// Draft only. Source core/engine/api/src/test/kotlin/viaduct/engine/api/spi/MaterializedFieldValueReaderTest.kt
-use std::collections::{HashMap, HashSet};
-use crate::engine_object_data::EngineObjectData;
+use futures_util::future::{ready, BoxFuture, FutureExt};
+use serde_json::json;
+use vd_shared_errors::throwable::{CancellationException, IllegalStateException, Throwable};
+
+use super::{object_data, query_type};
+use crate::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use crate::engine_value::EngineValue;
+use crate::materialized_field_value_reader::{
+    DefaultMaterializedFieldValueReader as Default_, MaterializedFieldValueReader, ReadResult,
+};
 use crate::resolution_policy::ResolutionPolicy;
-use crate::resolved_engine_object_data::ResolvedEngineObjectData;
 
-// Kotlin line 22
-pub struct MaterializedFieldValueReaderTest {
-
+/// Returns the same for every selection. Without `selections`, listing them is a mistake.
+struct TestObject {
+    object_type: GraphQLObjectType,
+    is_sync: bool,
+    value: Result<EngineValue, Throwable>,
+    selections: Option<Result<Vec<String>, Throwable>>,
+}
+impl TestObject {
+    fn new(value: Result<EngineValue, Throwable>, selections: Option<Result<Vec<String>, Throwable>>) -> Self {
+        Self { object_type: query_type("name: String"), is_sync: true, value, selections }
+    }
+}
+impl EngineObject for TestObject {
+    fn object_type(&self) -> &GraphQLObjectType {
+        &self.object_type
+    }
+}
+impl EngineObjectData for TestObject {
+    fn fetch<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        unimplemented!()
+    }
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        ready(self.get_or_null(selection)).boxed()
+    }
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+        ready(self.get_selections()).boxed()
+    }
+    fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
+        self.is_sync.then_some(self)
+    }
+}
+impl SyncEngineObjectData for TestObject {
+    fn get(&self, _: &str) -> Result<EngineValue, Throwable> {
+        unimplemented!()
+    }
+    fn get_or_null(&self, _: &str) -> Result<EngineValue, Throwable> {
+        self.value.clone()
+    }
+    fn is_present(&self, _: &str) -> bool {
+        unimplemented!()
+    }
+    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+        self.selections.clone().expect("the selections are not needed")
+    }
 }
 
-impl MaterializedFieldValueReaderTest {
-    pub fn new() -> Self {
-        Self {  }
+fn failed(message: &str) -> Throwable {
+    IllegalStateException(message.into()).into()
+}
+fn cancelled() -> Throwable {
+    CancellationException { message: "cancelled".into(), cause: None }.into()
+}
+
+/// Reads with all three methods, which must agree.
+async fn read(source: &dyn EngineObjectData, field: &str) -> Result<ReadResult, Throwable> {
+    let result = Default_.read(source, field, "alias").await;
+    assert_eq!(result, Default_.read_if_ready(source, field, "alias").map(Option::unwrap));
+    assert_eq!(result, Default_.read_for_coverage(source, field, "alias").await.map(Option::unwrap));
+    result
+}
+
+#[tokio::test]
+async fn values_nulls_and_missing_fields() {
+    let source = object_data(&query_type("name: String"), json!({ "name": "Ada", "present": null }));
+    let result = |value: EngineValue, field_is_missing| Ok(ReadResult { value, field_is_missing });
+    assert_eq!(result(json!("Ada").into(), false), read(&*source, "name").await);
+    assert_eq!(result(EngineValue::Null, false), read(&*source, "present").await);
+    assert_eq!(result(EngineValue::Null, true), read(&*source, "missing").await);
+}
+#[tokio::test]
+async fn a_value_is_read_without_listing_selections() {
+    let source = TestObject::new(Ok(json!("Ada").into()), None);
+    assert!(!read(&source, "name").await.unwrap().field_is_missing);
+}
+#[tokio::test]
+async fn failed_reads() {
+    for error in [failed("getter"), cancelled()] {
+        assert_eq!(Err(error.clone()), read(&TestObject::new(Err(error), None), "name").await);
     }
+}
+#[tokio::test]
+async fn failed_listing_is_tolerated_unless_cancelled() {
+    let source = TestObject::new(Ok(EngineValue::Null), Some(Err(failed("unsupported"))));
+    assert!(!read(&source, "name").await.unwrap().field_is_missing);
+    let error = cancelled();
+    let source = TestObject::new(Ok(EngineValue::Null), Some(Err(error.clone())));
+    assert_eq!(Err(error), read(&source, "name").await);
+}
 
-    pub fn ready_reads_preserve_values_nulls_and_missing_fields(&self) {
-        let type_ = mockk();
-        let source = ResolvedEngineObjectData::new(type_, map_of(todo!("translate BinaryExpression at Kotlin line 26"), todo!("translate BinaryExpression at Kotlin line 26")));
-        assert_eq!(ReadResult::new("Ada".to_owned(), false), MaterializedFieldValueReader::default::read_if_ready(source, "name".to_owned(), "alias".to_owned()));
-        assert_eq!(ReadResult::new(None, false), MaterializedFieldValueReader::default::read_if_ready(source, "present".to_owned(), "alias".to_owned()));
-        assert_eq!(ReadResult::new(None, true), MaterializedFieldValueReader::default::read_if_ready(source, "missing".to_owned(), "alias".to_owned()));
+struct CustomReader;
+impl MaterializedFieldValueReader for CustomReader {
+    fn read<'a>(
+        &'a self,
+        _: &'a dyn EngineObjectData,
+        _: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Result<ReadResult, Throwable>> {
+        unimplemented!()
     }
-
-    pub fn ready_reads_defer_asynchronous_sources_and_readers_that_have_not_opted_in(&self) {
-        let source = mockk();
-        let custom = todo!("translate CallExpression at Kotlin line 36");
-        assert_null(MaterializedFieldValueReader::default::read_if_ready(source, "name".to_owned(), "alias".to_owned()));
-        assert_null(custom.read_if_ready(source, "name".to_owned(), "alias".to_owned()));
-        todo!("translate CallExpression at Kotlin line 40");
-    }
-
-    pub fn ready_reads_propagate_getter_failure_and_cancellation(&self) {
-        let source = mockk();
-        todo!("translate ForExpression at Kotlin line 46");
-    }
-
-    pub fn ready_reads_tolerate_enumeration_failures_but_propagate_cancellation(&self) {
-        let source = mockk();
-        todo!("translate BinaryExpression at Kotlin line 55");
-        todo!("translate BinaryExpression at Kotlin line 56");
-        assert_eq!(ReadResult::new(None, false), MaterializedFieldValueReader::default::read_if_ready(source, "name".to_owned(), "alias".to_owned()));
-        let cancellation = CancellationException::new("cancelled".to_owned());
-        todo!("translate BinaryExpression at Kotlin line 60");
-        assert_same(cancellation, todo!("translate CallExpression at Kotlin line 61"));
-    }
-
-    pub fn default_coverage_policy_preserves_inherited_ownership(&self) {
-        let source = mockk();
-        todo!("translate ForExpression at Kotlin line 68");
-    }
-
-    pub fn default_reads_schema_name_without_enumerating_selections_for_a_value(&self) { todo!("translate CallExpression at Kotlin line 75") }
-
-    pub fn default_distinguishes_explicit_null_from_missing_field(&self) { todo!("translate CallExpression at Kotlin line 85") }
-
-    pub fn default_tolerates_unavailable_selection_enumeration(&self) { todo!("translate CallExpression at Kotlin line 96") }
-
-    pub fn default_propagates_cancellation_from_selection_enumeration(&self) {
-        let source = mockk();
-        let cancellation = CancellationException::new("Cancelled read".to_owned());
-        todo!("translate BinaryExpression at Kotlin line 108");
-        todo!("translate BinaryExpression at Kotlin line 109");
-        assert_same(cancellation, todo!("translate CallExpression at Kotlin line 113"));
-    }
-
-    pub fn default_propagates_field_read_failures(&self) {
-        let source = mockk();
-        let failure = IllegalStateException::new("Resolution failed".to_owned());
-        todo!("translate BinaryExpression at Kotlin line 123");
-        assert_same(failure, todo!("translate CallExpression at Kotlin line 127"));
-        assert_same(failure, todo!("translate CallExpression at Kotlin line 133"));
+}
+#[test]
+fn not_ready() {
+    let source = TestObject { is_sync: false, ..TestObject::new(Err(failed("unused")), None) };
+    assert_eq!(Ok(None), Default_.read_if_ready(&source, "name", "alias"));
+    let ready = object_data(&query_type("name: String"), json!({ "name": "Ada" }));
+    assert_eq!(Ok(None), CustomReader.read_if_ready(&*ready, "name", "alias"));
+}
+#[test]
+fn inherits_the_policy() {
+    let source = object_data(&query_type("name: String"), json!({}));
+    for policy in [ResolutionPolicy::Standard, ResolutionPolicy::ParentManaged] {
+        assert_eq!(policy, Default_.resolution_policy(&*source, policy));
     }
 }

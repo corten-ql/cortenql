@@ -1,65 +1,54 @@
-// Draft only. Source core/service/api/src/main/kotlin/viaduct/service/api/spi/ErrorBuilder.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::stable_api::StableApi;
+use serde_json::{Map, Value};
 use vd_shared_graphql::source_location::SourceLocation;
-use crate::graph_ql_error::GraphQLError;
 
-// Kotlin line 7
+use crate::error_reporter::Metadata;
+use crate::graph_ql_error::{GraphQLError, PathSegment};
+
+/// Builds a [`GraphQLError`], usually inside a
+/// [`ResolverErrorBuilder`](crate::resolver_error_builder::ResolverErrorBuilder).
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ErrorBuilder {
-    message: String,
-    path: Option<Vec<KotlinAny>>,
-    locations: Option<Vec<SourceLocation>>,
-    extensions: HashMap<String, Option<KotlinAny>>,
+    error: GraphQLError,
 }
-
 impl ErrorBuilder {
-    pub fn new() -> Self {
-        Self { message: "".to_owned(), path: None, locations: None, extensions: HashMap::new() }
+    pub fn new_error() -> Self {
+        Self::default()
     }
-
-    pub fn message(&self, message: String) -> ErrorBuilder {
-        self.message = message;
-        return self;
+    /// Takes the path and the location from the metadata.
+    pub fn from_metadata(metadata: &Metadata) -> Self {
+        let mut builder = Self::default();
+        builder.error.path = metadata.execution_path.clone();
+        builder.error.locations = metadata.source_location.clone().map(|location| vec![location]);
+        builder
     }
-
-    pub fn path(&self, path: Vec<KotlinAny>) -> ErrorBuilder {
-        self.path = path;
-        return self;
+    pub fn message(mut self, message: impl Into<String>) -> Self {
+        self.error.message = message.into();
+        self
     }
-
-    pub fn location(&self, location: SourceLocation) -> ErrorBuilder {
-        self.locations = vec![location];
-        return self;
+    pub fn path(mut self, path: Vec<PathSegment>) -> Self {
+        self.error.path = Some(path);
+        self
     }
-
-    pub fn locations(&self, locations: Vec<SourceLocation>) -> ErrorBuilder {
-        self.locations = locations;
-        return self;
+    /// Replaces any earlier locations.
+    pub fn location(self, location: SourceLocation) -> Self {
+        self.locations(vec![location])
     }
-
-    pub fn extensions(&self, extensions: HashMap<String, Option<KotlinAny>>) -> ErrorBuilder {
-        self.extensions.put_all(extensions);
-        return self;
+    /// Replaces any earlier locations.
+    pub fn locations(mut self, locations: Vec<SourceLocation>) -> Self {
+        self.error.locations = Some(locations);
+        self
     }
-
-    pub fn extension(&self, key: String, value: Option<KotlinAny>) -> ErrorBuilder {
-        self.extensions[key] = value;
-        return self;
+    /// Adds these entries to the extensions.
+    pub fn extensions(mut self, extensions: Map<String, Value>) -> Self {
+        self.error.extensions.extend(extensions);
+        self
     }
-
-    pub fn build(&self) -> GraphQLError { GraphQLError::new(self.message, self.path, self.locations, self.extensions.to_map()) }
-}
-
-pub struct ErrorBuilder_Companion {
-
-}
-
-impl ErrorBuilder_Companion {
-    pub fn new() -> Self {
-        Self {  }
+    /// Adds one entry to the extensions.
+    pub fn extension(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.error.extensions.insert(key.into(), value.into());
+        self
     }
-
-    pub fn new_error(&self) -> ErrorBuilder { ErrorBuilder::new() }
-
-    pub fn new_error(&self, metadata: Metadata) -> ErrorBuilder { ErrorBuilder::new()::todo!("translate CallExpression at Kotlin line 85") }
+    pub fn build(self) -> GraphQLError {
+        self.error
+    }
 }

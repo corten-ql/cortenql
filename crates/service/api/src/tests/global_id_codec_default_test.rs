@@ -1,35 +1,63 @@
-// Draft only. Source core/service/api/src/test/kotlin/viaduct/service/api/spi/GlobalIDCodecDefaultTest.kt
-use std::collections::{HashMap, HashSet};
+use base64::prelude::{Engine, BASE64_STANDARD};
+use vd_shared_errors::throwable::IllegalArgumentException;
+
+use crate::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use crate::global_id_codec_default::GlobalIDCodecDefault;
 
-// Kotlin line 9
-pub struct GlobalIDCodecDefaultTest {
-
+fn serialize(type_name: &str, local_id: &str) -> String {
+    GlobalIDCodecDefault.serialize(type_name, local_id)
 }
 
-impl GlobalIDCodecDefaultTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+fn error(global_id: &str) -> String {
+    let error = GlobalIDCodecDefault.deserialize(global_id).unwrap_err();
+    error.downcast_ref::<IllegalArgumentException>().unwrap().0.clone()
+}
 
-    pub fn uses_the_canonical_global_id_wire_format(&self) {
-        assert_eq!("VXNlcjoxMjM=".to_owned(), GlobalIDCodecDefault::serialize("User".to_owned(), "123".to_owned()));
-        assert_eq!(DecodedGlobalID::new("User".to_owned(), "123".to_owned()), GlobalIDCodecDefault::deserialize("VXNlcjoxMjM=".to_owned()));
-    }
+#[test]
+fn uses_the_canonical_wire_format() {
+    assert_eq!("VXNlcjoxMjM=", serialize("User", "123"));
+    assert_eq!(
+        DecodedGlobalID::new("User", "123"),
+        GlobalIDCodecDefault.deserialize("VXNlcjoxMjM=").unwrap()
+    );
+}
 
-    pub fn round_trips_local_i_ds_with_reserved_characters_and_unicode(&self) {
-        let local_id = "room:東京 +/%?=42".to_owned();
-        let global_id = GlobalIDCodecDefault::serialize("Listing".to_owned(), local_id);
-        assert_eq!(DecodedGlobalID::new("Listing".to_owned(), local_id), GlobalIDCodecDefault::deserialize(global_id));
-    }
+#[test]
+fn serialize_url_encodes_the_local_id() {
+    assert_eq!(BASE64_STANDARD.encode("User:a%3Ab+c"), serialize("User", "a:b c"));
+    assert_eq!(BASE64_STANDARD.encode("User:-_.*%7E%C3%A9"), serialize("User", "-_.*~é"));
+}
 
-    pub fn rejects_a_global_id_without_a_type_separator(&self) {
-        let error = todo!("translate CallExpression at Kotlin line 30");
-        assert!(todo!("translate PostfixExpression at Kotlin line 34").contains("Expected GlobalID to have format".to_owned()));
+#[test]
+fn round_trips_reserved_characters_and_unicode() {
+    for local_id in ["a:b/c d&e=f%g", "room:東京 +/%?=42", "", "😀"] {
+        let decoded = GlobalIDCodecDefault.deserialize(&serialize("Listing", local_id)).unwrap();
+        assert_eq!(DecodedGlobalID::new("Listing", local_id), decoded);
     }
+}
 
-    pub fn rejects_malformed_base64(&self) {
-        let error = todo!("translate CallExpression at Kotlin line 39");
-        assert!(todo!("translate PostfixExpression at Kotlin line 43").contains("Failed to deserialize GlobalID".to_owned()));
+#[test]
+fn rejects_malformed_base64() {
+    for id in ["not base64!", "not-base64!", "VXNlcjoxMg="] {
+        let error = error(id);
+        assert!(error.starts_with(&format!("Failed to deserialize GlobalID: \"{id}\"")), "{error}");
     }
+}
+
+#[test]
+fn accepts_missing_padding() {
+    let decoded = GlobalIDCodecDefault.deserialize("VXNlcjoxMjM").unwrap();
+    assert_eq!(DecodedGlobalID::new("User", "123"), decoded);
+}
+
+#[test]
+fn rejects_a_decoded_value_without_the_type_delimiter() {
+    let error = error("VXNlcg==");
+    assert!(error.contains("Expected GlobalID to have format '<typeName>:<localID>'"), "{error}");
+}
+
+#[test]
+fn rejects_malformed_url_encoding() {
+    assert!(error(&BASE64_STANDARD.encode("User:%4")).contains("Incomplete trailing escape (%) pattern"));
+    assert!(error(&BASE64_STANDARD.encode("User:%zz")).contains("Illegal hex characters"));
 }

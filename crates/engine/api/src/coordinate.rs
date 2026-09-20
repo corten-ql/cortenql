@@ -1,9 +1,2 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/Coordinate.kt
-use std::collections::{HashMap, HashSet};
-
-
-// Kotlin line 5
+/// Identifies a field in a schema: the type name and the field name.
 pub type Coordinate = (String, String);
-
-// Kotlin line 15
-pub fn gj() -> FieldCoordinates { todo!("property initialization at Kotlin line 15") }

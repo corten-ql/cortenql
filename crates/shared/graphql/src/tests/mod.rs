@@ -1,16 +1,20 @@
 mod default_schema_factory_test;
+mod graph_ql_type_relations_test;
 mod ids_test;
+mod parsed_selections_test;
+mod scalars_test;
 mod scope_schema_transformation_test;
 mod scope_visitors_test;
 mod scoped_schema_builder_test;
 mod source_location_test;
 mod transformations_visitor_test;
 mod type_definition_registry_test;
+mod value_extensions_test;
+mod viaduct_query_traverser_test;
 
-// Still drafts, so not compiled yet: assert_matches_test, defer_usage_test, execution_result_assertions,
-// graph_ql_oss_extensions_test, graph_ql_type_relations_test, has_error_test, parsed_selections_test,
-// result_json_assertion(_test), result_stream_assertion(_test), scalars_test, selections_parser_utils_test,
-// value_extensions_test, viaduct_query_traverser_test.
+// Still drafts, so not compiled yet: the helpers that the engine's tests check results with
+// (assert_matches_test, execution_result_assertions, has_error_test, result_json_assertion(_test),
+// result_stream_assertion(_test)).
 
 use crate::default_schema_factory::{add_defaults, AddDefaults};
 use crate::graph_ql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};

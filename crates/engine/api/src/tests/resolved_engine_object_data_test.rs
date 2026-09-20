@@ -1,41 +1,42 @@
-// Draft only. Source core/engine/api/src/test/kotlin/viaduct/engine/api/ResolvedEngineObjectDataTest.kt
-use std::collections::{HashMap, HashSet};
-use crate::tests::mocks::create_schema;
+use serde_json::{json, Value};
 use vd_shared_errors::unset_field_exception::UnsetFieldException;
 
-// Kotlin line 12
-pub struct ResolvedEngineObjectDataTest {
-    schema: Inferred,
-    obj: Inferred,
+use super::{failure, query_type};
+use crate::engine_value::EngineValue;
+use crate::resolved_engine_object_data::{ResolvedEngineObjectData, TypeInfo};
+
+#[tokio::test]
+async fn properties() {
+    let query = query_type("x: Int");
+    let mut builder = ResolvedEngineObjectData::builder(query.clone());
+    let data = builder.put("x", json!(1)).put("y", Value::Null).build();
+    assert!(data.object_type().ptr_eq(&query));
+    assert_eq!(Ok(json!(1).into()), data.get("x"));
+    assert_eq!(Ok(EngineValue::Null), data.get("y"));
+    assert_eq!(Ok(EngineValue::Null), data.get_or_null("unset"));
+    assert_eq!(Ok(vec!["x".to_owned(), "y".to_owned()]), data.get_selections());
+    assert_eq!([true, true, false], ["x", "y", "unset"].map(|selection| data.is_present(selection)));
+
+    assert_eq!(Ok(json!(1).into()), data.fetch("x").await);
+    assert_eq!(Ok(EngineValue::Null), data.fetch_or_null("unset").await);
+    assert_eq!(data.get_selections(), data.fetch_selections().await);
+    failure::<UnsetFieldException>(data.fetch("unset").await);
+    let error = failure::<UnsetFieldException>(data.get("unset"));
+    assert!(error.to_string().contains("Please set a value for unset using the builder for Query"), "{error}");
 }
-
-impl ResolvedEngineObjectDataTest {
-    pub fn new() -> Self {
-        Self { schema: create_schema(todo!("translate StringTemplateExpression at Kotlin line 14").trim_indent()), obj: self.schema.schema.get_object_type("Obj".to_owned()) }
-    }
-
-    pub fn properties(&self) {
-        let eod = ResolvedEngineObjectData::Builder::new(self.obj)::put("x".to_owned(), 1)::put("y".to_owned(), None)::build();
-        assert_same(self.obj, eod.type_);
-        assert_eq!(1, eod.get("x".to_owned()));
-        assert_eq!(None, eod.get("y".to_owned()));
-        todo!("translate CallExpression at Kotlin line 31");
-        assert_eq!(None, eod.get_or_null("unset".to_owned()));
-        assert_eq!(vec!["x".to_owned(), "y".to_owned()], eod.get_selections().to_list());
-    }
-
-    pub fn is_present_distinguishes_stored_null_from_an_unset_selection(&self) {
-        let eod = ResolvedEngineObjectData::Builder::new(self.obj)::put("x".to_owned(), 1)::put("y".to_owned(), None)::build();
-        assert!(eod.is_present("x".to_owned()));
-        assert!(eod.is_present("y".to_owned()));
-        assert_false(eod.is_present("unset".to_owned()));
-    }
-
-    pub fn builder_objects_constructed_by_builder_are_immutable(&self) {
-        let builder = ResolvedEngineObjectData::Builder::new(self.obj)::put("x".to_owned(), 1);
-        let eod1 = builder.build();
-        let eod2 = builder.put("x".to_owned(), 2).build();
-        assert_eq!(1, eod1.get("x".to_owned()));
-        assert_eq!(2, eod2.get("x".to_owned()));
-    }
+#[test]
+fn built_objects_do_not_change() {
+    let mut builder = ResolvedEngineObjectData::builder(query_type("x: Int"));
+    let first = builder.put("x", json!(1)).build();
+    let second = builder.put("x", json!(2)).build();
+    assert_eq!(Ok(json!(1).into()), first.get("x"));
+    assert_eq!(Ok(json!(2).into()), second.get("x"));
+}
+#[test]
+fn unset_field_messages() {
+    let query = query_type("x: Int");
+    let message = |field, details| UnsetFieldException::new(field, &TypeInfo(&query), details).to_string();
+    assert!(message("x", None).contains("field Query.x"));
+    assert!(message("y", None).contains("aliased field y"));
+    assert!(message("x", Some("DETAILS")).contains("DETAILS"));
 }

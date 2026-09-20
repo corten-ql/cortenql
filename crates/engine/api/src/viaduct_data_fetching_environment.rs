@@ -1,29 +1,42 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/runtime/dfe/ViaductDataFetchingEnvironment.kt
-use std::collections::{HashMap, HashSet};
+use std::any::Any;
+use std::sync::Arc;
+
+use apollo_compiler::ast::{Field, FieldDefinition};
+use apollo_compiler::Node;
+use vd_shared_graphql::parsed_selections::FragmentDefinitions;
+
 use crate::engine_execution_context::EngineExecutionContext;
+use crate::engine_object_data::GraphQLObjectType;
+use crate::result_path::ResultPath;
+use crate::JsonMap;
 
-// Kotlin line 8
-pub trait ViaductDataFetchingEnvironment {
-    fn engine_execution_context(&self) -> EngineExecutionContext;
-    fn field_selection(&self) -> FieldSelection { self.engine_execution_context.field_scope.todo!("translate CallExpression at Kotlin line 35") }
-}
-
-// Kotlin line 40
-#[derive(Debug, Clone, PartialEq)]
-pub struct FieldSelection {
-    pub selections: Vec<Selection<KotlinAny>>,
-    pub fragments: HashMap<String, FragmentDefinition>,
-    pub variables: HashMap<String, Option<KotlinAny>>,
-}
-
-impl FieldSelection {
-    pub fn new(selections: Vec<Selection<KotlinAny>>, fragments: HashMap<String, FragmentDefinition>, variables: HashMap<String, Option<KotlinAny>>) -> Self {
-        Self { selections, fragments, variables }
+/// Describes the field that is being fetched.
+///
+/// Upstream this extends graphql-java's `DataFetchingEnvironment`, and code has to check which of
+/// the two it was given. Here every environment is a Viaduct one, and it has only what is used.
+pub trait ViaductDataFetchingEnvironment: Any + Send + Sync {
+    fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext>;
+    /// All occurrences of the field that end up in the same entry of the response. Never empty.
+    fn merged_field(&self) -> &[Node<Field>];
+    fn field_definition(&self) -> &Node<FieldDefinition>;
+    fn parent_type(&self) -> &GraphQLObjectType;
+    /// The coerced arguments.
+    fn arguments(&self) -> &JsonMap;
+    fn path(&self) -> &ResultPath;
+    /// The selections of this field, and what is needed to interpret them.
+    fn field_selection(&self) -> FieldSelection {
+        let scope = self.engine_execution_context().field_scope();
+        FieldSelection {
+            selections: self.merged_field().to_vec(),
+            fragments: scope.fragments.clone(),
+            variables: scope.variables.clone(),
+        }
     }
 }
 
-// Kotlin line 46
-pub fn require_viaduct_data_fetching_environment(receiver: DataFetchingEnvironment) -> ViaductDataFetchingEnvironment { todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 51").unwrap_or_else(|| error(todo!("translate StringTemplateExpression at Kotlin line 52"))) }
-
-// Kotlin line 54
-pub fn engine_execution_context() -> EngineExecutionContext { todo!("property initialization at Kotlin line 54") }
+#[derive(Debug, Clone)]
+pub struct FieldSelection {
+    pub selections: Vec<Node<Field>>,
+    pub fragments: Arc<FragmentDefinitions>,
+    pub variables: Arc<JsonMap>,
+}

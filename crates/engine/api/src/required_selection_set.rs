@@ -1,43 +1,123 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/RequiredSelectionSet.kt
-use std::collections::{HashMap, HashSet};
-use crate::query_plan_execution_condition::QueryPlanExecutionCondition;
+use std::collections::HashSet;
+use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use vd_shared_errors::throwable::{Throwable, ViaductException};
 use vd_shared_graphql::parsed_selections::ParsedSelections;
 
-// Kotlin line 9
+use crate::execution_attribution::ExecutionAttribution;
+use crate::print::print_selections;
+use crate::query_plan_execution_condition::{AlwaysExecute, QueryPlanExecutionCondition};
+use crate::variables_resolver::VariablesResolver;
+
+/// Unique for every [`RequiredSelectionSet`] of this process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RequiredSelectionSetId(u64);
+
+/// Selections that a resolver or a checker needs before it runs.
 pub struct RequiredSelectionSet {
-    pub selections: ParsedSelections,
-    pub variables_resolvers: Vec<VariablesResolver>,
-    pub for_checker: bool,
-    pub attribution: Option<ExecutionAttribution>,
-    pub execution_condition: QueryPlanExecutionCondition,
-    pub id: Id,
+    id: RequiredSelectionSetId,
+    selections: ParsedSelections,
+    variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
+    for_checker: bool,
+    attribution: Option<ExecutionAttribution>,
+    execution_condition: Arc<dyn QueryPlanExecutionCondition>,
 }
-
 impl RequiredSelectionSet {
-    pub fn new(selections: ParsedSelections, variables_resolvers: Vec<VariablesResolver>, for_checker: bool, attribution: Option<ExecutionAttribution>, execution_condition: QueryPlanExecutionCondition) -> Self {
-        Self { selections, variables_resolvers, for_checker, attribution, execution_condition, id: Id::new() }
+    /// With the default attribution, and always executed. Fails with an
+    /// [`UnboundVariablesException`] if the selections use a variable that no resolver provides.
+    pub fn new(
+        selections: ParsedSelections,
+        variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
+        for_checker: bool,
+    ) -> Result<Self, Throwable> {
+        let provided: HashSet<String> = variables_resolvers.iter().flat_map(|r| r.variable_names()).collect();
+        let references = selections.collect_variable_references();
+        let missing: Vec<_> = references.iter().map(|n| n.as_str()).filter(|n| !provided.contains(*n)).collect();
+        if !missing.is_empty() {
+            return Err(UnboundVariablesException::new(&selections, &missing).into());
+        }
+        static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+        Ok(Self {
+            id: RequiredSelectionSetId(NEXT_ID.fetch_add(1, Ordering::Relaxed)),
+            selections,
+            variables_resolvers,
+            for_checker,
+            attribution: Some(ExecutionAttribution::default()),
+            execution_condition: Arc::new(AlwaysExecute),
+        })
+    }
+    pub fn with_attribution(mut self, attribution: Option<ExecutionAttribution>) -> Self {
+        self.attribution = attribution;
+        self
+    }
+    /// Decides at runtime whether the query plans for these selections execute.
+    pub fn with_execution_condition(mut self, condition: Arc<dyn QueryPlanExecutionCondition>) -> Self {
+        self.execution_condition = condition;
+        self
+    }
+    pub fn id(&self) -> RequiredSelectionSetId {
+        self.id
+    }
+    pub fn selections(&self) -> &ParsedSelections {
+        &self.selections
+    }
+    pub fn variables_resolvers(&self) -> &[Arc<dyn VariablesResolver>] {
+        &self.variables_resolvers
+    }
+    /// Whether these are for a checker, or for the variables of a checker.
+    pub fn for_checker(&self) -> bool {
+        self.for_checker
+    }
+    pub fn attribution(&self) -> Option<&ExecutionAttribution> {
+        self.attribution.as_ref()
+    }
+    pub fn execution_condition(&self) -> &Arc<dyn QueryPlanExecutionCondition> {
+        &self.execution_condition
+    }
+}
+/// Compares by identity, as upstream.
+impl PartialEq for RequiredSelectionSet {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+impl Eq for RequiredSelectionSet {}
+impl fmt::Debug for RequiredSelectionSet {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RequiredSelectionSet")
+            .field("id", &self.id.0)
+            .field("selections", &self.selections.to_string())
+            .field("for_checker", &self.for_checker)
+            .field("attribution", &self.attribution)
+            .finish_non_exhaustive()
     }
 }
 
-pub struct RequiredSelectionSet_Id {
-
+/// The selections that a resolver requires on its parent object and on the query type.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RequiredSelectionSets {
+    pub object_selections: Option<Arc<RequiredSelectionSet>>,
+    pub query_selections: Option<Arc<RequiredSelectionSet>>,
 }
 
-impl RequiredSelectionSet_Id {
-    pub fn new() -> Self {
-        Self {  }
-    }
-}
-
-// Kotlin line 36
-pub struct UnboundVariablesException {
-    pub selections: ParsedSelections,
-    pub missing: HashSet<String>,
-    pub message: String,
-}
-
+/// A [`RequiredSelectionSet`] uses variables that none of its resolvers provides.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnboundVariablesException(String);
 impl UnboundVariablesException {
-    pub fn new(selections: ParsedSelections, missing: HashSet<String>) -> Self {
-        Self { selections, missing, message: todo!("derive property at Kotlin line 44") }
+    fn new(selections: &ParsedSelections, missing: &[&str]) -> Self {
+        Self(format!(
+            "Selections contain unresolvable variable references: [{}]\nSelection set:\n{}",
+            missing.join(", "),
+            print_selections(&selections.selections)
+        ))
     }
 }
+impl fmt::Display for UnboundVariablesException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for UnboundVariablesException {}
+impl ViaductException for UnboundVariablesException {}

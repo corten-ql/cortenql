@@ -1,32 +1,48 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/instrumentation/ViaductTenantNameContext.kt
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
 
+thread_local! {
+    static CURRENT: RefCell<Option<Arc<ViaductTenantNameContext>>> = const { RefCell::new(None) };
+}
 
-// Kotlin line 6
+/// The tenant whose code is running, available to synchronous and asynchronous code.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViaductTenantNameContext {
     pub tenant_name: Option<String>,
 }
-
 impl ViaductTenantNameContext {
-    pub fn new(tenant_name: Option<String>) -> Self {
-        Self { tenant_name }
+    pub fn new(tenant_name: Option<String>) -> Arc<Self> {
+        Arc::new(Self { tenant_name })
+    }
+    /// `None` outside of [`scope`](Self::scope).
+    pub fn get_current() -> Option<Arc<Self>> {
+        CURRENT.with_borrow(Clone::clone)
+    }
+    /// Keeps this context active while `future` runs, on whichever thread polls it.
+    pub fn scope<F: Future>(self: Arc<Self>, future: F) -> TenantScope<F> {
+        TenantScope { context: self, future: Box::pin(future) }
     }
 }
 
-pub struct ViaductTenantNameContext_Companion {
-    current_context: ThreadLocal<ViaductTenantNameContext>,
+pub struct TenantScope<F> {
+    context: Arc<ViaductTenantNameContext>,
+    future: Pin<Box<F>>,
+}
+impl<F: Future> Future for TenantScope<F> {
+    type Output = F::Output;
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+        let _restore = Restore(CURRENT.replace(Some(self.context.clone())));
+        self.future.as_mut().poll(cx)
+    }
 }
 
-impl ViaductTenantNameContext_Companion {
-    pub fn new() -> Self {
-        Self { current_context: ThreadLocal::todo!("translate CallExpression at Kotlin line 20") }
-    }
-
-    pub fn get_current(&self) -> Option<ViaductTenantNameContext> {
-        return self.current_context.get();
-    }
-
-    pub fn as_coroutine_context(&self, new_value: ViaductTenantNameContext) -> Element {
-        return self.current_context.as_context_element(new_value);
+/// Restores the previous context, also when a poll panics.
+struct Restore(Option<Arc<ViaductTenantNameContext>>);
+impl Drop for Restore {
+    fn drop(&mut self) {
+        CURRENT.set(self.0.take());
     }
 }

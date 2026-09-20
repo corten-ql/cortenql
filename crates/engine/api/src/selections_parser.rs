@@ -1,30 +1,45 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/select/SelectionsParser.kt
-use std::collections::{HashMap, HashSet};
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
+use vd_shared_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use vd_shared_graphql::selections_parser_utils::{is_shorthand_form, wrap_shorthand_as_fragment};
+
+use crate::document_parser::parse_document_cached;
 use crate::fragment::Fragment;
-use crate::cached_document_parser::CachedDocumentParser;
-use crate::viaduct_data_fetching_environment::engine_execution_context;
-use vd_shared_graphql::parsed_selections::ParsedSelections;
-use vd_shared_graphql::selections_parser_utils::SelectionsParserUtils;
+use crate::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 
-// Kotlin line 12
-pub struct SelectionsParser {
-
+/// Parses selections on a type. They have one of two forms:
+///
+/// - Fields without braces, such as `id foo { id }`. They can use inline fragments.
+/// - A document of fragments, which can spread each other. If more than one is on the type, the
+///   one to use must be named `Main`.
+pub fn parse_selections(type_name: &str, selections: &str) -> Result<ParsedSelections, Throwable> {
+    let document = if is_shorthand_form(selections) {
+        parse_document_cached(&wrap_shorthand_as_fragment(selections, type_name))
+    } else {
+        parse_document_cached(selections)
+    };
+    let document = document
+        .map_err(|error| IllegalArgumentException(format!("Could not parse selections {selections}: {}", &*error)))?;
+    ParsedSelections::from_document(type_name, &document)
 }
 
-impl SelectionsParser {
-    pub fn new() -> Self {
-        Self {  }
-    }
+/// The selections of a fragment, with `__typename` added.
+pub fn parse_fragment(fragment: &Fragment) -> Result<ParsedSelections, Throwable> {
+    let definition = fragment.definition()?;
+    Ok(ParsedSelections {
+        type_name: definition.type_condition.to_string(),
+        selections: definition.selection_set.clone(),
+        fragments: FragmentDefinitions::of_document(&*fragment.parsed_document()?),
+    })
+}
 
-    pub fn parse(&self, fragment: Fragment) -> ParsedSelections { ParsedSelections::new(fragment.definition.type_condition.name, fragment.definition.selection_set, fragment.parsed_document.get_definitions_of_type(todo!("translate ClassLiteralExpression at Kotlin line 28").java).todo!("translate CallExpression at Kotlin line 28")) }
-
-    pub fn parse(&self, type_name: String, selections: String) -> ParsedSelections {
-        let document = todo!("translate TryExpression at Kotlin line 39");
-        return ParsedSelections::from_document(type_name, document);
-    }
-
-    pub fn from_data_fetching_environment(&self, type_name: String, env: DataFetchingEnvironment) -> ParsedSelections {
-        let selections = env.merged_field.fields.todo!("translate CallExpression at Kotlin line 59").todo!("translate CallExpression at Kotlin line 60").let_(todo!("translate CallableReferenceExpression at Kotlin line 61"));
-        return ParsedSelections::new(type_name, selections, env.engine_execution_context.field_scope.fragments);
+/// The selections below the field that is being fetched, where `type_name` is the type of its value.
+pub fn from_data_fetching_environment(
+    type_name: &str,
+    environment: &dyn ViaductDataFetchingEnvironment,
+) -> ParsedSelections {
+    ParsedSelections {
+        type_name: type_name.to_owned(),
+        selections: environment.merged_field().iter().flat_map(|field| field.selection_set.clone()).collect(),
+        fragments: (*environment.engine_execution_context().field_scope().fragments).clone(),
     }
 }

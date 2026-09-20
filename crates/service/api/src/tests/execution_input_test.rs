@@ -1,48 +1,63 @@
-// Draft only. Source core/service/api/src/test/kotlin/viaduct/service/api/ExecutionInputTest.kt
-use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use serde_json::json;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
-// Kotlin line 8
-pub struct ExecutionInputTest {
+use super::object;
+use crate::execution_input::ExecutionInput;
 
+#[test]
+fn new_generates_required_ids() {
+    let input = ExecutionInput::new("query { me }");
+    assert_eq!("query { me }", input.operation_text());
+    assert!(input.variables().is_empty());
+    assert_eq!(36, input.execution_id().len());
+    assert_ne!(input.execution_id(), ExecutionInput::new("query { me }").execution_id());
 }
 
-impl ExecutionInputTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+/// The expected values are those of Kotlin's `hashCode().toString(16)`.
+#[test]
+fn operation_id_is_the_jvm_hash_of_the_text() {
+    assert_eq!("0", ExecutionInput::new("").operation_id());
+    assert_eq!("61", ExecutionInput::new("a").operation_id());
+    assert_eq!("5e918d2", ExecutionInput::new("hello").operation_id());
+    // The shortest well-known text with the smallest hash, Int.MIN_VALUE.
+    assert_eq!("-80000000", ExecutionInput::new("polygenelubricants").operation_id());
+    let named = ExecutionInput::builder().operation_text("a").operation_name("Op").build().unwrap();
+    assert_eq!("61-Op", named.operation_id());
+}
 
-    pub fn test_execution_input(&self) {
-        let execution_input = ExecutionInput::create("query".to_owned(), map_of(todo!("translate BinaryExpression at Kotlin line 11")));
-        assert_not_null(execution_input.variables);
-    }
+#[test]
+fn builder_requires_operation_text() {
+    assert!(ExecutionInput::builder().build().unwrap_err().is::<IllegalStateException>());
+}
 
-    pub fn create_generates_required_ids_when_not_provided(&self) {
-        let input = ExecutionInput::create("query { me }".to_owned());
-        assert_eq!("query { me }".to_owned(), input.operation_text);
-        assert_not_null(input.operation_id);
-        assert_not_null(input.execution_id);
-    }
+#[test]
+fn builder_rejects_blank_ids() {
+    let blank_operation = ExecutionInput::builder().operation_text("{ a }").operation_id(" ").build();
+    assert!(blank_operation.unwrap_err().is::<IllegalArgumentException>());
+    let blank_execution = ExecutionInput::builder().operation_text("{ a }").execution_id("").build();
+    let error = blank_execution.unwrap_err();
+    assert_eq!("IllegalArgumentException: executionId cannot be blank", error.to_string());
+}
 
-    pub fn builder_requires_operation_text(&self) {
-        todo!("translate CallExpression at Kotlin line 26");
-    }
-
-    pub fn builder_with_all_parameters(&self) {
-        let input = ExecutionInput::builder()::operation_text("query GetUser { user { name } }".to_owned())::operation_name("GetUser".to_owned())::variables(map_of(todo!("translate BinaryExpression at Kotlin line 39")))::build();
-        assert_eq!("GetUser".to_owned(), input.operation_name);
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 43")), input.variables);
-    }
-
-    pub fn create_with_all_fields(&self) {
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 48"), todo!("translate BinaryExpression at Kotlin line 48"));
-        let context = "test-context".to_owned();
-        let input = ExecutionInput::create(format!("query GetUsers(\{}: ID!, \{}: Int) { users(userId: \{}, limit: \{}) { name } }", user_id, limit, user_id, limit), "GetUsers".to_owned(), variables, context);
-        assert_eq!(format!("query GetUsers(\{}: ID!, \{}: Int) { users(userId: \{}, limit: \{}) { name } }", user_id, limit, user_id, limit), input.operation_text);
-        assert_eq!("GetUsers".to_owned(), input.operation_name);
-        assert_eq!(variables, input.variables);
-        assert_eq!(context, input.request_context);
-        assert_not_null(input.operation_id);
-        assert_not_null(input.execution_id);
-    }
+#[test]
+fn builder_with_all_fields() {
+    let text = "query GetUsers($userId: ID!) { users(userId: $userId) { name } }";
+    let input = ExecutionInput::builder()
+        .operation_text(text)
+        .operation_name("GetUsers")
+        .operation_id("operation")
+        .execution_id("execution")
+        .variables(object(json!({"userId": 456})))
+        .request_context(Arc::new("test-context"))
+        .build()
+        .unwrap();
+    assert_eq!(text, input.operation_text());
+    assert_eq!(Some("GetUsers"), input.operation_name());
+    assert_eq!("operation", input.operation_id());
+    assert_eq!("execution", input.execution_id());
+    assert_eq!(&object(json!({"userId": 456})), input.variables());
+    let context = input.request_context().unwrap().downcast_ref::<&str>();
+    assert_eq!(Some(&"test-context"), context);
 }

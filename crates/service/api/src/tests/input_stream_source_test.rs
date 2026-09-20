@@ -1,48 +1,46 @@
-// Draft only. Source core/service/api/src/test/kotlin/viaduct/service/api/spi/InputStreamSourceTest.kt
-use std::collections::{HashMap, HashSet};
+use std::io::Cursor;
 
+use vd_shared_utils::class_loader::Resource;
 
-// Kotlin line 11
-pub struct InputStreamSourceTest {
-    pub temp_dir: File,
+use crate::input_stream_source::InputStreamSource;
+
+fn read(source: &InputStreamSource) -> String {
+    let mut text = String::new();
+    source.open_stream().unwrap().read_to_string(&mut text).unwrap();
+    text
 }
 
-impl InputStreamSourceTest {
-    pub fn new() -> Self {
-        Self { temp_dir: todo!("derive property at Kotlin line 12") }
-    }
+#[test]
+fn from_string_can_be_opened_repeatedly_and_does_not_show_its_content() {
+    let source = InputStreamSource::from_string("café", "inline");
+    assert_eq!("café", read(&source));
+    assert_eq!("café", read(&source));
+    assert_eq!("InputStreamSource from string named 'inline'", source.to_string());
+}
 
-    pub fn from_string_opens_a_stream_with_the_configured_charset_and_name(&self) {
-        let source = InputStreamSource::from_string("cafe".to_owned(), "inline".to_owned(), StandardCharsets::utf_16);
-        assert_eq!("cafe".to_owned(), source.open_stream().todo!("translate CallExpression at Kotlin line 23"));
-        assert_eq!("InputStreamSource from string named 'inline'".to_owned(), source.to_string());
-    }
+#[test]
+fn from_file_opens_and_identifies_the_file() {
+    let file = std::env::temp_dir().join(format!("vd_service_api_{}.json", uuid::Uuid::new_v4()));
+    std::fs::write(&file, "file-content").unwrap();
+    let source = InputStreamSource::from_file(&file);
+    let content = read(&source);
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!("file-content", content);
+    assert_eq!(format!("InputStreamSource from file '{}'", file.display()), source.to_string());
+    assert!(source.open_stream().is_err(), "the file is gone");
+}
 
-    pub fn from_string_does_not_include_content_in_to_string(&self) {
-        let content = "a".to_owned().repeat(81);
-        let source = InputStreamSource::from_string(content, "long-inline".to_owned());
-        assert_eq!(content, source.open_stream().todo!("translate CallExpression at Kotlin line 32"));
-        assert_eq!("InputStreamSource from string named 'long-inline'".to_owned(), source.to_string());
-    }
+#[test]
+fn from_resource_identifies_the_url() {
+    let resource = Resource { url: "file:/a/tenant.json".into(), content: b"url-content".as_slice().into() };
+    let source = InputStreamSource::from_resource(resource);
+    assert_eq!("url-content", read(&source));
+    assert_eq!("InputStreamSource from URL 'file:/a/tenant.json'", source.to_string());
+}
 
-    pub fn from_file_opens_file_stream_and_identifies_file(&self) {
-        let file = File::new(self.temp_dir, "tenant.json".to_owned())::todo!("translate CallExpression at Kotlin line 38");
-        let source = InputStreamSource::from_file(file);
-        assert_eq!("file-content".to_owned(), source.open_stream().todo!("translate CallExpression at Kotlin line 41"));
-        assert_eq!(format!("InputStreamSource from file '{}'", file), source.to_string());
-    }
-
-    pub fn from_url_opens_url_stream_and_identifies_url(&self) {
-        let file = File::new(self.temp_dir, "url-tenant.json".to_owned())::todo!("translate CallExpression at Kotlin line 47");
-        let url = file.to_uri().to_url();
-        let source = InputStreamSource::from_url(url);
-        assert_eq!("url-content".to_owned(), source.open_stream().todo!("translate CallExpression at Kotlin line 51"));
-        assert_eq!(format!("InputStreamSource from URL '{}'", url), source.to_string());
-    }
-
-    pub fn fun_interface_source_opens_stream(&self) {
-        let source = todo!("translate CallExpression at Kotlin line 57");
-        assert_eq!("content".to_owned(), source.open_stream().todo!("translate CallExpression at Kotlin line 59"));
-        assert!(source.to_string().is_not_blank());
-    }
+#[test]
+fn custom_source_opens_its_stream() {
+    let source = InputStreamSource::new("custom", || Ok(Cursor::new("content")));
+    assert_eq!("content", read(&source));
+    assert_eq!("custom", source.to_string());
 }

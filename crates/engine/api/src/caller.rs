@@ -1,17 +1,10 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/Caller.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
-
-// Kotlin line 5
-#[derive(Debug, Clone, PartialEq)]
+/// The resolver that caused an execution to run.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Caller {
+    /// `None` when the resolver has no tenant metadata.
     pub tenant_name: Option<String>,
+    /// The parent type of a field resolver, or the type of a node resolver.
     pub type_name: String,
+    /// `None` for a node resolver, which resolves a whole type.
     pub field_name: Option<String>,
-}
-
-impl Caller {
-    pub fn new(tenant_name: Option<String>, type_name: String, field_name: Option<String>) -> Self {
-        Self { tenant_name, type_name, field_name }
-    }
 }

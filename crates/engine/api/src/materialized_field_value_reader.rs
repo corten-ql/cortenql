@@ -1,35 +1,93 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/spi/MaterializedFieldValueReader.kt
-use std::collections::{HashMap, HashSet};
+use futures_util::future::{BoxFuture, FutureExt};
+use vd_shared_errors::throwable::Throwable;
+
 use crate::engine_object_data::EngineObjectData;
+use crate::engine_value::EngineValue;
 use crate::resolution_policy::ResolutionPolicy;
 
-// Kotlin line 7
-pub trait MaterializedFieldValueReader {
-    fn supports_materialization(&self, source: EngineObjectData) -> bool { true }
-    async fn read(&self, source: EngineObjectData, field_name: String, response_key: String) -> ReadResult;
-    fn read_if_ready(&self, source: EngineObjectData, field_name: String, response_key: String) -> Option<ReadResult> { None }
-    async fn read_for_coverage(&self, source: EngineObjectData, field_name: String, response_key: String) -> Option<ReadResult> { read(source, field_name, response_key) }
-    fn resolution_policy(&self, source: EngineObjectData, inherited: ResolutionPolicy) -> ResolutionPolicy { inherited }
-}
-
 #[derive(Debug, Clone, PartialEq)]
-pub struct MaterializedFieldValueReader_ReadResult {
-    pub value: Option<KotlinAny>,
+pub struct ReadResult {
+    pub value: EngineValue,
+    /// The object does not have the field at all, as opposed to having null.
     pub field_is_missing: bool,
 }
 
-impl MaterializedFieldValueReader_ReadResult {
-    pub fn new(value: Option<KotlinAny>, field_is_missing: bool) -> Self {
-        Self { value, field_is_missing }
+/// Reads the fields of materialized objects.
+///
+/// The object was fetched for the arguments of the field, so the field name and the response key
+/// (the alias, or else the field name) are enough to find the value. A field with an object type
+/// must give an object or a list of objects.
+pub trait MaterializedFieldValueReader: Send + Sync {
+    /// Objects for which this is false are always resolved normally.
+    fn supports_materialization(&self, _source: &dyn EngineObjectData) -> bool {
+        true
+    }
+    fn read<'a>(
+        &'a self,
+        source: &'a dyn EngineObjectData,
+        field_name: &'a str,
+        response_key: &'a str,
+    ) -> BoxFuture<'a, Result<ReadResult, Throwable>>;
+    /// `None` if [`read`](Self::read) has to be used, because the value is not available yet.
+    fn read_if_ready(
+        &self,
+        _source: &dyn EngineObjectData,
+        _field_name: &str,
+        _response_key: &str,
+    ) -> Result<Option<ReadResult>, Throwable> {
+        Ok(None)
+    }
+    /// Reads a value to find out which fields below it are there. `None` skips a field whose failure
+    /// will be reported when it is read for real.
+    fn read_for_coverage<'a>(
+        &'a self,
+        source: &'a dyn EngineObjectData,
+        field_name: &'a str,
+        response_key: &'a str,
+    ) -> BoxFuture<'a, Result<Option<ReadResult>, Throwable>> {
+        self.read(source, field_name, response_key).map(|result| result.map(Some)).boxed()
+    }
+    /// How the fields of a nested object are resolved.
+    fn resolution_policy(&self, _source: &dyn EngineObjectData, inherited: ResolutionPolicy) -> ResolutionPolicy {
+        inherited
     }
 }
 
-pub struct MaterializedFieldValueReader_Companion {
-    pub default: Inferred,
+/// Reads fields by their name in the schema.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DefaultMaterializedFieldValueReader;
+impl MaterializedFieldValueReader for DefaultMaterializedFieldValueReader {
+    fn read<'a>(
+        &'a self,
+        source: &'a dyn EngineObjectData,
+        field_name: &'a str,
+        _response_key: &'a str,
+    ) -> BoxFuture<'a, Result<ReadResult, Throwable>> {
+        async move {
+            let value = source.fetch_or_null(field_name).await?;
+            let field_is_missing = value.is_null() && is_missing(source.fetch_selections().await, field_name)?;
+            Ok(ReadResult { value, field_is_missing })
+        }
+        .boxed()
+    }
+    fn read_if_ready(
+        &self,
+        source: &dyn EngineObjectData,
+        field_name: &str,
+        _response_key: &str,
+    ) -> Result<Option<ReadResult>, Throwable> {
+        let Some(source) = source.as_sync() else { return Ok(None) };
+        let value = source.get_or_null(field_name)?;
+        let field_is_missing = value.is_null() && is_missing(source.get_selections(), field_name)?;
+        Ok(Some(ReadResult { value, field_is_missing }))
+    }
 }
 
-impl MaterializedFieldValueReader_Companion {
-    pub fn new() -> Self {
-        Self { default: todo!("translate ObjectLiteralExpression at Kotlin line 59") }
+/// Some objects cannot list their selections. Their fields do not count as missing.
+fn is_missing(selections: Result<Vec<String>, Throwable>, field_name: &str) -> Result<bool, Throwable> {
+    match selections {
+        Ok(selections) => Ok(!selections.iter().any(|selection| selection == field_name)),
+        Err(error) if error.is_cancellation() => Err(error),
+        Err(_) => Ok(false),
     }
 }

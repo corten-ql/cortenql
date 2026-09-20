@@ -1,30 +1,53 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/spi/NodeResolverExecutor.kt
-use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use apollo_compiler::collections::IndexMap;
+use futures_util::future::BoxFuture;
+use vd_shared_errors::throwable::Throwable;
+
 use crate::engine_execution_context::EngineExecutionContext;
 use crate::engine_object_data::EngineObjectData;
 use crate::engine_selection_set::EngineSelectionSet;
 use crate::resolver_metadata::ResolverMetadata;
-use crate::resolver_instrumentation_context::ResolverInstrumentationContext;
+use crate::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 
-// Kotlin line 9
-pub trait NodeResolverExecutor {
-    fn type_name(&self) -> String;
-    fn metadata(&self) -> ResolverMetadata;
-    fn is_batching(&self) -> bool;
-    fn is_selective(&self) -> bool;
-    async fn resolve(&self, selectors: Vec<Selector>, context: EngineExecutionContext, instrumentation_context: Option<ResolverInstrumentationContext>) -> HashMap<Selector, Result<EngineObjectData>>;
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct NodeResolverExecutor_Selector {
+/// One input of a node resolver. Kotlin: `NodeResolverExecutor.Selector`.
+#[derive(Clone)]
+pub struct NodeSelector {
+    /// The serialized global ID.
     pub id: String,
-    pub selections: EngineSelectionSet,
+    pub selections: Arc<dyn EngineSelectionSet>,
+}
+impl PartialEq for NodeSelector {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && *self.selections == *other.selections
+    }
+}
+impl Eq for NodeSelector {}
+/// Leaves out the selections, because hashing them would go through a whole tree.
+impl Hash for NodeSelector {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
 }
 
-impl NodeResolverExecutor_Selector {
-    pub fn new(id: String, selections: EngineSelectionSet) -> Self {
-        Self { id, selections }
-    }
+pub type NodeResults = IndexMap<NodeSelector, Result<Arc<dyn EngineObjectData>, Throwable>>;
 
-    pub fn hash_code(&self) -> i32 { self.id.hash_code() }
+/// Runs a node resolver function written by a tenant.
+pub trait NodeResolverExecutor: Send + Sync {
+    /// The node type that this resolves.
+    fn type_name(&self) -> &str;
+    fn metadata(&self) -> &ResolverMetadata;
+    fn is_batching(&self) -> bool;
+    /// Whether the result depends on the selections. If so, a cached result can be reused only for
+    /// the same selections, and otherwise for any request with the same ID.
+    fn is_selective(&self) -> bool;
+    /// Resolves the selectors, each to its own result. The rules of
+    /// [`batch_resolve`](crate::field_resolver_executor::FieldResolverExecutor::batch_resolve) apply.
+    fn resolve<'a>(
+        &'a self,
+        selectors: &'a [NodeSelector],
+        context: &'a Arc<dyn EngineExecutionContext>,
+        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Result<NodeResults, Throwable>>;
 }

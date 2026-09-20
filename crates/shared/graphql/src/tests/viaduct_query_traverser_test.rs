@@ -1,535 +1,164 @@
-// Draft only. Source core/shared/graphql/src/test/kotlin/viaduct/graphql/utils/ViaductQueryTraverserTest.kt
-use std::collections::{HashMap, HashSet};
+use apollo_compiler::ast::{FragmentDefinition, FragmentSpread, InlineFragment};
+use apollo_compiler::Node;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
+use crate::ast_node::{parse_document, AstNode};
+use crate::parsed_selections::FragmentDefinitions;
+use crate::tests::schema;
+use crate::viaduct_query_traverser::{traverse_query, FieldEnvironment, QueryVisitor};
 
-// Kotlin line 50
-pub struct ViaductQueryTraverserTest {
-    visitor: QueryVisitor,
+/// Records every call. `/` marks leaving a node.
+#[derive(Default)]
+struct Log(Vec<String>);
+
+fn describe(env: &FieldEnvironment) -> String {
+    let parent = env.parent.map(|parent| format!(" in {}", parent.field.name)).unwrap_or_default();
+    format!("{}.{}: {}{parent}", env.parent_type, env.field.name, env.field_definition.ty)
 }
 
-impl ViaductQueryTraverserTest {
-    pub fn new() -> Self {
-        Self { visitor: todo!("derive property at Kotlin line 94") }
+impl QueryVisitor for Log {
+    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+        self.0.push(describe(env));
+        Ok(())
     }
-
-    fn create_schema(&self, schema_string: String) -> GraphQLSchema { UnExecutableSchemaGenerator::make_un_executable_schema(SchemaParser::new()::parse(schema_string)) }
-
-    fn create_query(&self, query: String) -> Document {
-        let parser = Parser::new();
-        return parser.parse_document(query);
+    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+        self.0.push(format!("/{}", env.field.name));
+        Ok(())
     }
-
-    fn create_query_traversal(&self, document: Document, schema: GraphQLSchema, variables: HashMap<String, KotlinAny>) -> ViaductQueryTraverser { ViaductQueryTraverser::new_query_traverser()::schema(schema)::document(document)::variables(variables)::build() }
-
-    fn mock_query_visitor(&self) -> QueryVisitor {
-        let mock = mockk(true);
-        todo!("translate BinaryExpression at Kotlin line 76");
-        todo!("translate BinaryExpression at Kotlin line 83");
-        todo!("translate BinaryExpression at Kotlin line 87");
-        return mock;
+    fn enter_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
+        self.0.push(format!("on {:?}", fragment.type_condition.as_deref().unwrap_or("")));
+        Ok(())
     }
-
-    pub fn set_up(&self) {
-        self.visitor = mock_query_visitor();
+    fn leave_inline_fragment(&mut self, _: &Node<InlineFragment>) -> Result<(), Throwable> {
+        self.0.push("/on".to_owned());
+        Ok(())
     }
-
-    pub fn test_pre_order_for_visit_field(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 104"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 116"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 124");
+    fn enter_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+        self.0.push(format!("...{}", spread.fragment_name));
+        Ok(())
     }
-
-    pub fn test_post_order_for_visit_field(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 158"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 170"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_post_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 178");
+    fn leave_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+        self.0.push(format!("/...{}", spread.fragment_name));
+        Ok(())
     }
-
-    pub fn test_for_visit_args_and_visit_args_value(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 212"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 233"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 246");
-        clear_mocks(mock_query_visitor());
-        query_traversal.visit_post_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 312");
+    fn enter_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+        self.0.push(format!("fragment {}", fragment.name));
+        Ok(())
     }
-
-    pub fn test_pre_order_order_for_inline_fragments(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 332"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 343"));
-        let fragment_f1 = query.definitions[1];
-        assert(todo!("translate IsExpression at Kotlin line 361"));
-        let fragment_f2 = query.definitions[2];
-        assert(todo!("translate IsExpression at Kotlin line 363"));
-        let fragment_f3 = query.definitions[3];
-        assert(todo!("translate IsExpression at Kotlin line 365"));
-        let fragment_spread_root = query.definitions[0].children[0].children[0];
-        assert(todo!("translate IsExpression at Kotlin line 368"));
-        let fragment_spread_left = (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 369")).selection_set.children[0];
-        assert(todo!("translate IsExpression at Kotlin line 370"));
-        let fragment_spread_right = fragment_f1.selection_set.children[1];
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_post_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 376");
+    fn leave_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+        self.0.push(format!("/fragment {}", fragment.name));
+        Ok(())
     }
+}
 
-    pub fn test_post_order_order_for_inline_fragments(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 401"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 412"));
-        let fragment_f1 = query.definitions[1];
-        assert(todo!("translate IsExpression at Kotlin line 430"));
-        let fragment_f2 = query.definitions[2];
-        assert(todo!("translate IsExpression at Kotlin line 432"));
-        let fragment_f3 = query.definitions[3];
-        assert(todo!("translate IsExpression at Kotlin line 434"));
-        let fragment_spread_root = query.definitions[0].children[0].children[0];
-        assert(todo!("translate IsExpression at Kotlin line 437"));
-        let fragment_spread_left = (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 438")).selection_set.children[0];
-        assert(todo!("translate IsExpression at Kotlin line 439"));
-        let fragment_spread_right = fragment_f1.selection_set.children[1];
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_post_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 445");
-    }
+const SDL: &str = "
+    type Query { foo: Foo bar: String nodes: [Node!]! either: Either }
+    type Mutation { bar: String }
+    interface Node { id: ID! }
+    type Foo implements Node { id: ID! subFoo: String foo: Foo }
+    type Baz implements Node { id: ID! }
+    union Either = Foo | Baz
+";
 
-    pub fn test_pre_order_order_for_fragment_spreads(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 470"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 481"));
-        let fragment_f1 = query.definitions[1];
-        assert(todo!("translate IsExpression at Kotlin line 499"));
-        let fragment_f2 = query.definitions[2];
-        assert(todo!("translate IsExpression at Kotlin line 501"));
-        let fragment_f3 = query.definitions[3];
-        assert(todo!("translate IsExpression at Kotlin line 503"));
-        let fragment_spread_root = query.definitions[0].children[0].children[0];
-        assert(todo!("translate IsExpression at Kotlin line 506"));
-        let fragment_spread_left = (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 507")).selection_set.children[0];
-        assert(todo!("translate IsExpression at Kotlin line 508"));
-        let fragment_spread_right = fragment_f1.selection_set.children[1];
-        assert(todo!("translate IsExpression at Kotlin line 510"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 515");
-    }
+fn try_traverse(parent_type: &str, document: &str) -> Result<Vec<String>, Throwable> {
+    let document = parse_document(document).unwrap();
+    let fragments = FragmentDefinitions::of_document(&document);
+    // The first definition only, as when an operation is executed.
+    let root = AstNode::from(&document).children()[0];
+    let mut log = Log::default();
+    traverse_query(&schema(SDL), root, parent_type, &fragments, &mut log)?;
+    Ok(log.0)
+}
 
-    pub fn test_post_order_order_for_fragment_spreads(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 540"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 551"));
-        let fragment_f1 = query.definitions[1];
-        assert(todo!("translate IsExpression at Kotlin line 569"));
-        let fragment_f2 = query.definitions[2];
-        assert(todo!("translate IsExpression at Kotlin line 571"));
-        let fragment_f3 = query.definitions[3];
-        assert(todo!("translate IsExpression at Kotlin line 573"));
-        let fragment_spread_root = query.definitions[0].children[0].children[0];
-        assert(todo!("translate IsExpression at Kotlin line 576"));
-        let fragment_spread_left = (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 577")).selection_set.children[0];
-        assert(todo!("translate IsExpression at Kotlin line 578"));
-        let fragment_spread_right = fragment_f1.selection_set.children[1];
-        assert(todo!("translate IsExpression at Kotlin line 580"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_post_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 585");
-    }
+fn traverse(document: &str) -> Vec<String> {
+    try_traverse("Query", document).unwrap()
+}
 
-    pub fn test_pre_order_and_post_order_order_for_fragment_definitions_and_raw_variables(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 610"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 621"));
-        let fragments = NodeUtil::get_fragments_by_name(query);
-        let fragment_f1 = fragments["F1".to_owned()];
-        todo!("translate CallExpression at Kotlin line 636");
-        let query_traversal = ViaductQueryTraverser::new_query_traverser()::schema(schema)::root(fragment_f1)::root_parent_type(schema.query_type)::fragments_by_name(fragments)::variables(HashMap::new())::build();
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 649");
-        query_traversal.visit_post_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 659");
-    }
+#[test]
+fn visits_fields_before_and_after_their_children() {
+    assert_eq!(
+        traverse("{ foo { subFoo } bar }"),
+        ["Query.foo: Foo", "Foo.subFoo: String in foo", "/subFoo", "/foo", "Query.bar: String", "/bar"]
+    );
+    assert_eq!(try_traverse("Mutation", "mutation { bar }").unwrap(), ["Mutation.bar: String", "/bar"]);
+}
 
-    pub fn test_pre_order_and_post_order_order_for_fragment_definitions_and_coerced_variables(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 671"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 682"));
-        let fragments = NodeUtil::get_fragments_by_name(query);
-        let fragment_f1 = fragments["F1".to_owned()];
-        todo!("translate CallExpression at Kotlin line 697");
-        let query_traversal = ViaductQueryTraverser::new_query_traverser()::schema(schema)::root(fragment_f1)::root_parent_type(schema.query_type)::fragments_by_name(fragments)::coerced_variables(CoercedVariables::empty_variables())::build();
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 710");
-        query_traversal.visit_post_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 720");
-    }
+#[test]
+fn visits_inline_fragments() {
+    assert_eq!(
+        traverse("{ ... on Query { bar } ... { bar } }"),
+        ["on \"Query\"", "Query.bar: String", "/bar", "/on", "on \"\"", "Query.bar: String", "/bar", "/on"]
+    );
+}
 
-    pub fn works_for_mutations(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 733"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 748"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 754");
-        todo!("translate CallExpression at Kotlin line 759");
-    }
+#[test]
+fn follows_fragment_spreads_once() {
+    assert_eq!(
+        traverse("{ foo { ...F } ...Q ...Q } fragment F on Foo { subFoo ...F } fragment Q on Query { bar }"),
+        [
+            "Query.foo: Foo",
+            "...F",
+            "fragment F",
+            "Foo.subFoo: String in foo",
+            "/subFoo",
+            "...F",
+            "/...F",
+            "/fragment F",
+            "/...F",
+            "/foo",
+            "...Q",
+            "fragment Q",
+            "Query.bar: String",
+            "/bar",
+            "/fragment Q",
+            "/...Q",
+            "...Q",
+            "/...Q",
+        ]
+    );
+}
 
-    pub fn works_for_subscriptions(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 790"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 805"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 811");
-        todo!("translate CallExpression at Kotlin line 816");
-    }
+#[test]
+fn visits_what_directives_would_leave_out() {
+    assert_eq!(
+        traverse("{ bar @skip(if: true) ... on Query @include(if: false) { bar } }"),
+        ["Query.bar: String", "/bar", "on \"Query\"", "Query.bar: String", "/bar", "/on"]
+    );
+}
 
-    pub fn field_with_arguments(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 847"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 854"));
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 858"));
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 861");
-        todo!("translate CallExpression at Kotlin line 866");
-    }
+#[test]
+fn works_for_abstract_types_and_introspection() {
+    let fields = |document: &str| -> Vec<String> {
+        traverse(document).into_iter().filter(|entry| entry.contains(':')).collect()
+    };
+    assert_eq!(
+        fields("{ nodes { id ... on Foo { subFoo } } }"),
+        ["Query.nodes: [Node!]!", "Node.id: ID! in nodes", "Foo.subFoo: String in nodes"]
+    );
+    assert_eq!(
+        fields("{ either { __typename ... on Baz { id } } }"),
+        ["Query.either: Either", "Either.__typename: String! in either", "Baz.id: ID! in either"]
+    );
+    assert_eq!(
+        fields("{ __schema { types { name } } }"),
+        ["Query.__schema: __Schema!", "__Schema.types: [__Type!]! in __schema", "__Type.name: String in types"]
+    );
+}
 
-    pub fn traverse_a_query_when_a_default_variable_is_a_list(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 880"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 887"));
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 891"));
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 894");
-        todo!("translate CallExpression at Kotlin line 899");
-    }
+#[test]
+fn can_start_at_a_field() {
+    let document = parse_document("{ foo { id } }").unwrap();
+    let field = &document.definitions[0].as_operation_definition().unwrap().selection_set[0];
+    let root = &field.as_field().unwrap().selection_set[0];
+    let mut log = Log::default();
+    traverse_query(&schema(SDL), root, "Node", &Default::default(), &mut log).unwrap();
+    assert_eq!(log.0, ["Node.id: ID!", "/id"]);
+}
 
-    pub fn traverse_a_query_when_a_default_variable_is_a_list_and_query_does_not_specify_variables(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 913"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 920"));
-        let variables = HashMap::new();
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 927");
-        todo!("translate CallExpression at Kotlin line 932");
-    }
-
-    pub fn simple_query(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 946"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 957"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 963");
-        todo!("translate CallExpression at Kotlin line 968");
-    }
-
-    pub fn query_with_non_null_and_lists(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1001"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1014"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 1020");
-        todo!("translate CallExpression at Kotlin line 1025");
-    }
-
-    pub fn query_with_inline_fragment(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1071"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1082"));
-        let query_traversal = create_query_traversal(query, schema);
-        let inline_fragment = query.children[0].children[0].children[1];
-        assert(todo!("translate IsExpression at Kotlin line 1096"));
-        todo!("translate WhenExpression at Kotlin line 1098");
-        todo!("translate CallExpression at Kotlin line 1103");
-    }
-
-    pub fn query_with_inline_fragment_without_condition(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1137"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1148"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 1161");
-        todo!("translate CallExpression at Kotlin line 1166");
-    }
-
-    pub fn query_with_fragment(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1199"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1210"));
-        let query_traversal = create_query_traversal(query, schema);
-        let fragment_definition = query.children[1];
-        assert(todo!("translate IsExpression at Kotlin line 1227"));
-        todo!("translate WhenExpression at Kotlin line 1229");
-        todo!("translate CallExpression at Kotlin line 1234");
-    }
-
-    pub fn query_with_skipped_fields(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1268"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1279"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 1294");
-        todo!("translate CallExpression at Kotlin line 1301");
-    }
-
-    pub fn query_with_skipped_fields_and_variables(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1334"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1345"));
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 1358"));
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 1361");
-        todo!("translate CallExpression at Kotlin line 1368");
-    }
-
-    pub fn nested_fragments(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1401"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1416"));
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 1439"));
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 1442");
-        todo!("translate CallExpression at Kotlin line 1447");
-    }
-
-    pub fn skipped_fragment(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1506"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1521"));
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 1531"));
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 1534");
-        todo!("translate CallExpression at Kotlin line 1540");
-    }
-
-    pub fn skipped_inline_fragment(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1564"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1579"));
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 1588"));
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 1591");
-        todo!("translate CallExpression at Kotlin line 1597");
-    }
-
-    pub fn skipped_field(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1621"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1637"));
-        let variables = map_of(todo!("translate BinaryExpression at Kotlin line 1644"));
-        let query_traversal = create_query_traversal(query, schema, variables);
-        todo!("translate WhenExpression at Kotlin line 1647");
-        todo!("translate CallExpression at Kotlin line 1653");
-    }
-
-    pub fn reduce_pre_order(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1676"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1687"));
-        let query_traversal = create_query_traversal(query, schema);
-        let reducer = mockk(true);
-        todo!("translate BinaryExpression at Kotlin line 1695");
-        todo!("translate BinaryExpression at Kotlin line 1699");
-        todo!("translate BinaryExpression at Kotlin line 1703");
-        let result = query_traversal.reduce_pre_order(reducer, 1);
-        assert(result == 4);
-        todo!("translate CallExpression at Kotlin line 1711");
-    }
-
-    pub fn reduce_post_order(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1721"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1732"));
-        let query_traversal = create_query_traversal(query, schema);
-        let reducer = mockk(true);
-        todo!("translate BinaryExpression at Kotlin line 1740");
-        todo!("translate BinaryExpression at Kotlin line 1744");
-        todo!("translate BinaryExpression at Kotlin line 1748");
-        let result = query_traversal.reduce_post_order(reducer, 1);
-        assert(result == 4);
-        todo!("translate CallExpression at Kotlin line 1756");
-    }
-
-    pub fn works_for_interfaces(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1767"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1785"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 1791");
-        todo!("translate CallExpression at Kotlin line 1796");
-    }
-
-    pub fn works_for_unions(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1827"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1845"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 1851");
-        todo!("translate CallExpression at Kotlin line 1856");
-    }
-
-    pub fn works_for_modified_types_non_null_list_elements(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1889"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1913"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 1919");
-        todo!("translate CallExpression at Kotlin line 1924");
-    }
-
-    pub fn works_with_introspection_fields(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 1967"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 1977"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 1986");
-        todo!("translate CallExpression at Kotlin line 1991");
-    }
-
-    pub fn v_763_handles_union_types_and_introspection_fields(&self, visit_fn: String) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2041"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2061"));
-        let query_traversal = create_query_traversal(query, schema);
-        todo!("translate WhenExpression at Kotlin line 2079");
-        todo!("translate CallExpression at Kotlin line 2084");
-    }
-
-    pub fn can_select_an_arbitrary_root_node_with_coerced_variables_as_plain_map(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2131"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2144"));
-        let sub_foo_field = query.children[0].children[0].children[0].children[0].children[0];
-        todo!("translate CallExpression at Kotlin line 2155");
-        let root_parent_type = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2157");
-        let query_traversal = ViaductQueryTraverser::new_query_traverser()::schema(schema)::root(sub_foo_field)::root_parent_type(root_parent_type)::variables(HashMap::new())::fragments_by_name(HashMap::new())::build();
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2169");
-    }
-
-    pub fn can_select_an_arbitrary_root_node_with_coerced_variables(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2192"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2205"));
-        let sub_foo_field = query.children[0].children[0].children[0].children[0].children[0];
-        todo!("translate CallExpression at Kotlin line 2216");
-        let root_parent_type = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2218");
-        let query_traversal = ViaductQueryTraverser::new_query_traverser()::schema(schema)::root(sub_foo_field)::root_parent_type(root_parent_type)::coerced_variables(CoercedVariables::empty_variables())::fragments_by_name(HashMap::new())::build();
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2230");
-    }
-
-    pub fn builder_doesn_t_allow_null_arguments(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2253"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2263"));
-        todo!("translate CallExpression at Kotlin line 2269");
-        todo!("translate CallExpression at Kotlin line 2277");
-        todo!("translate CallExpression at Kotlin line 2285");
-    }
-
-    pub fn builder_doesn_t_allow_ambiguous_arguments(&self) {
-        todo!("translate CallExpression at Kotlin line 2296");
-    }
-
-    pub fn typename_special_field_doesn_t_have_a_fields_container_and_throws_exception(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2311"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2318"));
-        let query_traversal = create_query_traversal(query, schema);
-        let mut captured_env: Option<QueryVisitorFieldEnvironmentImpl> = None;
-        todo!("translate BinaryExpression at Kotlin line 2325");
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2333");
-    }
-
-    pub fn traverser_context_is_passed_along(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2341"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2352"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2360");
-    }
-
-    pub fn traverser_context_parent_nodes_for_fragment_definitions(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2370"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2377"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2385");
-    }
-
-    pub fn test_depth_first(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2393"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2404"));
-        let visited_fields = vec![];
-        let depth_visitor = todo!("translate ObjectLiteralExpression at Kotlin line 2411");
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_depth_first(depth_visitor);
-        assert_eq!(6, visited_fields.len());
-        assert_eq!("foo-ENTER".to_owned(), visited_fields[0]);
-        assert_eq!("subFoo-ENTER".to_owned(), visited_fields[1]);
-        assert_eq!("subFoo-LEAVE".to_owned(), visited_fields[2]);
-        assert_eq!("foo-LEAVE".to_owned(), visited_fields[3]);
-        assert_eq!("bar-ENTER".to_owned(), visited_fields[4]);
-        assert_eq!("bar-LEAVE".to_owned(), visited_fields[5]);
-    }
-
-    pub fn test_accumulate_is_returned(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2436"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2443"));
-        let query_traversal = create_query_traversal(query, schema);
-        let visitor = todo!("translate ObjectLiteralExpression at Kotlin line 2448");
-        let result = query_traversal.visit_depth_first(visitor);
-        assert_eq!("RESULT".to_owned(), result);
-    }
-
-    pub fn can_select_an_interface_field_as_root_node(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2462"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2472"));
-        let root_field = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2477");
-        let hello = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2478");
-        assert_eq!("hello".to_owned(), hello.name);
-        let root_parent_type = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2481");
-        let query_traversal = ViaductQueryTraverser::new_query_traverser()::schema(schema)::root(hello)::root_parent_type(root_parent_type)::variables(HashMap::new())::fragments_by_name(HashMap::new())::build();
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2493");
-    }
-
-    pub fn can_select___typename_field_as_root_node(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2501"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2515"));
-        let root_field = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2520");
-        let type_name_field = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2521");
-        let root_parent_type = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 2522");
-        let query_traversal = ViaductQueryTraverser::new_query_traverser()::schema(schema)::root(type_name_field)::root_parent_type(root_parent_type)::variables(HashMap::new())::fragments_by_name(HashMap::new())::build();
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2535");
-    }
-
-    pub fn respects_visitor_with_control_result(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2543"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2553"));
-        let query_traversal = ViaductQueryTraverser::new_query_traverser()::schema(schema)::document(query)::variables(HashMap::new())::build();
-        todo!("translate BinaryExpression at Kotlin line 2565");
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2571");
-    }
-
-    pub fn can_cope_with_scalar_object_field_visits(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2578"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2588"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2599");
-    }
-
-    pub fn directive_arguments_are_not_visited(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2611"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2626"));
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(self.visitor);
-        todo!("translate CallExpression at Kotlin line 2634");
-    }
-
-    pub fn viaduct_query_traverser_always_visits_nodes_regardless_of_directives(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2642"));
-        let visited_fields = vec![];
-        let visitor = todo!("translate ObjectLiteralExpression at Kotlin line 2654");
-        let query = create_query("query test { bar @include(if: false) }".to_owned());
-        let query_traversal = create_query_traversal(query, schema);
-        query_traversal.visit_pre_order(visitor);
-        assert!(visited_fields.contains("bar".to_owned()), "ViaductQueryTraverser should visit 'bar' even with @include(if:false)".to_owned());
-    }
-
-    pub fn coerces_field_arguments_if_coerce_field_arguments_is_true(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2675"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2688"));
-        let mut field_arg_map: HashMap<String, KotlinAny> = HashMap::new();
-        let query_visitor_stub = todo!("translate ObjectLiteralExpression at Kotlin line 2696");
-        let options = QueryTraversalOptions::default_options()::coerce_field_arguments(true);
-        ViaductQueryTraverser::new_query_traverser()::schema(schema)::document(query)::coerced_variables(CoercedVariables::of(map_of(todo!("translate BinaryExpression at Kotlin line 2708"))))::options(options)::build()::visit_pre_order(query_visitor_stub);
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 2713")), field_arg_map);
-    }
-
-    pub fn does_not_coerce_field_arguments_if_coerce_field_arguments_is_false(&self) {
-        let schema = create_schema(todo!("translate StringTemplateExpression at Kotlin line 2719"));
-        let query = create_query(todo!("translate StringTemplateExpression at Kotlin line 2732"));
-        let mut field_arg_map: HashMap<String, KotlinAny> = HashMap::new();
-        let query_visitor_stub = todo!("translate ObjectLiteralExpression at Kotlin line 2740");
-        let options = QueryTraversalOptions::default_options()::coerce_field_arguments(false);
-        ViaductQueryTraverser::new_query_traverser()::schema(schema)::document(query)::coerced_variables(CoercedVariables::of(map_of(todo!("translate BinaryExpression at Kotlin line 2752"))))::options(options)::build()::visit_pre_order(query_visitor_stub);
-        assert_eq!(HashMap::new(), field_arg_map);
+#[test]
+fn fails_for_documents_that_do_not_fit_the_schema() {
+    assert!(try_traverse("Nope", "{ bar }").unwrap_err().is::<IllegalArgumentException>());
+    for document in ["{ nope }", "{ ...Missing }", "{ bar { deeper } }", "{ ... on Nope { x } }"] {
+        assert!(try_traverse("Query", document).unwrap_err().is::<IllegalStateException>(), "{document}");
     }
 }

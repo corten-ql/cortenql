@@ -1,20 +1,34 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/InputValueReader.kt
-use std::collections::{HashMap, HashSet};
+use serde_json::Value;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
+use crate::JsonMap;
 
-// Kotlin line 3
-pub struct InputValueReader {
+/// Reads a value at a path through nested input objects. The path can end at any value, but it
+/// cannot go through a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InputValueReader {
     path: Vec<String>,
 }
-
 impl InputValueReader {
-    pub fn new(path: Vec<String>) -> Self {
-        Self { path }
+    pub fn new(path: Vec<String>) -> Result<Self, IllegalArgumentException> {
+        if path.is_empty() {
+            return Err(IllegalArgumentException("path may not be empty".into()));
+        }
+        Ok(Self { path })
     }
 
-    pub fn read(&self, map: HashMap<String, Option<KotlinAny>>) -> Option<KotlinAny> {
-        let mut result: KotlinAny = map;
-        todo!("translate ForExpression at Kotlin line 18");
-        return result;
+    /// Gives null if a step on the way is null or missing.
+    pub fn read(&self, map: &JsonMap) -> Result<Value, IllegalStateException> {
+        let mut fields = map;
+        for (i, segment) in self.path.iter().enumerate() {
+            let value = fields.get(segment).unwrap_or(&Value::Null);
+            if value.is_null() || i + 1 == self.path.len() {
+                return Ok(value.clone());
+            }
+            fields = value
+                .as_object()
+                .ok_or_else(|| IllegalStateException(format!("Expected Map value but found: {value}")))?;
+        }
+        unreachable!("the path is not empty")
     }
 }

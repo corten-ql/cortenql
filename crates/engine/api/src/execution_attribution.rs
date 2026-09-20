@@ -1,45 +1,66 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/ExecutionAttribution.kt
-use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::sync::Arc;
 
-
-// Kotlin line 3
-#[derive(Debug, Clone, PartialEq)]
+/// What a required selection set or a query plan is for. Cheap to clone.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct ExecutionAttribution {
-    pub type_: Option<Type>,
-    pub name: Option<String>,
-    tag_string: Option<String>,
+    attribution_type: Option<AttributionType>,
+    name: Option<Arc<str>>,
+    tag: Option<Arc<str>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AttributionType {
+    /// An operation defined by the client.
+    Operation,
+    /// A field resolver.
+    Resolver,
+    /// A policy check.
+    PolicyCheck,
+    /// A variables resolver.
+    VariablesResolver,
+}
+impl fmt::Display for AttributionType {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Operation => "OPERATION",
+            Self::Resolver => "RESOLVER",
+            Self::PolicyCheck => "POLICY_CHECK",
+            Self::VariablesResolver => "VARIABLES_RESOLVER",
+        })
+    }
+}
+
+/// The default has no type and no name.
 impl ExecutionAttribution {
-    pub fn new(type_: Option<Type>, name: Option<String>) -> Self {
-        Self { type_, name, tag_string: if type_ != None && name != None { format!("{}:{}", type_, name) } else { None } }
+    fn new(attribution_type: AttributionType, name: &str) -> Self {
+        Self {
+            attribution_type: Some(attribution_type),
+            name: Some(name.into()),
+            tag: Some(format!("{attribution_type}:{name}").into()),
+        }
     }
-
-    pub fn to_tag_string(&self) -> Option<String> { self.tag_string }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExecutionAttribution_Type {
-    OPERATION,
-    RESOLVER,
-    POLICY_CHECK,
-    VARIABLES_RESOLVER
-}
-
-pub struct ExecutionAttribution_Companion {
-    pub default: ExecutionAttribution,
-}
-
-impl ExecutionAttribution_Companion {
-    pub fn new() -> Self {
-        Self { default: ExecutionAttribution::new(None, None) }
+    /// The default for an operation without a name.
+    pub fn from_operation(name: Option<&str>) -> Self {
+        name.map(|name| Self::new(AttributionType::Operation, name)).unwrap_or_default()
     }
-
-    pub fn from_operation(&self, name: Option<String>) -> ExecutionAttribution { todo!("translate SafeQualifiedExpression at Kotlin line 30").unwrap_or_else(|| self.default) }
-
-    pub fn from_resolver(&self, name: String) -> ExecutionAttribution { ExecutionAttribution::new(Type::resolver, name) }
-
-    pub fn from_policy_check(&self, name: String) -> ExecutionAttribution { ExecutionAttribution::new(Type::policy_check, name) }
-
-    pub fn from_variables_resolver(&self, name: String) -> ExecutionAttribution { ExecutionAttribution::new(Type::variables_resolver, name) }
+    pub fn from_resolver(name: &str) -> Self {
+        Self::new(AttributionType::Resolver, name)
+    }
+    pub fn from_policy_check(name: &str) -> Self {
+        Self::new(AttributionType::PolicyCheck, name)
+    }
+    pub fn from_variables_resolver(name: &str) -> Self {
+        Self::new(AttributionType::VariablesResolver, name)
+    }
+    pub fn attribution_type(&self) -> Option<AttributionType> {
+        self.attribution_type
+    }
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+    /// `type:name`, or `None` for the default.
+    pub fn to_tag_string(&self) -> Option<&str> {
+        self.tag.as_deref()
+    }
 }

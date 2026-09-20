@@ -1,44 +1,56 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/ResolverMetadata.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::visible_for_test::VisibleForTest;
+use std::collections::HashMap;
 
-// Kotlin line 5
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResolverType {
-    NODE,
-    FIELD,
-    MOCK
+    /// Resolves a node by its global ID.
+    Node,
+    /// Resolves a field of an object type.
+    Field,
+    /// Only for tests. Always returns a fixed value.
+    Mock,
 }
 
-// Kotlin line 18
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolverMetadata {
+    /// The kind of tenant API, such as "modern".
     pub flavor: String,
     pub name: String,
     pub resolver_type: ResolverType,
+    /// From the tenant module this resolver belongs to, if available.
     pub tenant_metadata: Option<TenantModuleMetadata>,
+    /// Whether execution is proxied to a remote resolver service.
     pub is_remote: bool,
-    tag_string: String,
 }
-
 impl ResolverMetadata {
-    pub fn new(flavor: String, name: String, resolver_type: ResolverType, tenant_metadata: Option<TenantModuleMetadata>, is_remote: bool) -> Self {
-        Self { flavor, name, resolver_type, tenant_metadata, is_remote, tag_string: format!("{}:{}", flavor, name) }
+    pub fn for_modern(
+        name: impl Into<String>,
+        resolver_type: ResolverType,
+        tenant_metadata: Option<TenantModuleMetadata>,
+    ) -> Self {
+        Self { flavor: "modern".into(), name: name.into(), resolver_type, tenant_metadata, is_remote: false }
     }
-
-    pub fn to_tag_string(&self) -> String { self.tag_string }
+    pub fn for_mock(name: impl Into<String>) -> Self {
+        Self {
+            flavor: "mock".into(),
+            name: name.into(),
+            resolver_type: ResolverType::Mock,
+            tenant_metadata: None,
+            is_remote: false,
+        }
+    }
+    pub fn to_tag_string(&self) -> String {
+        format!("{}:{}", self.flavor, self.name)
+    }
 }
 
-pub struct ResolverMetadata_Companion {
-
+/// Describes a tenant module.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
+pub struct TenantModuleMetadata {
+    /// The name of the tenant project, such as "viaduct-data-wishlist".
+    pub name: Option<String>,
 }
-
-impl ResolverMetadata_Companion {
-    pub fn new() -> Self {
-        Self {  }
+impl TenantModuleMetadata {
+    pub fn from_map(map: &HashMap<String, String>) -> Self {
+        Self { name: map.get("name").cloned() }
     }
-
-    pub fn for_modern(&self, name: String, resolver_type: ResolverType, tenant_metadata: Option<TenantModuleMetadata>) -> ResolverMetadata { ResolverMetadata::new("modern".to_owned(), name, resolver_type, tenant_metadata) }
-
-    pub fn for_mock(&self, name: String) -> ResolverMetadata { ResolverMetadata::new("mock".to_owned(), name, ResolverType::mock) }
 }

@@ -1,165 +1,143 @@
-// Draft only. Source core/shared/graphql/src/main/kotlin/viaduct/graphql/utils/ViaductQueryTraverser.kt
-use std::collections::{HashMap, HashSet};
+//! Walks selections together with their schema types.
+//!
+//! Visits everything, including what `@skip` and `@include` would leave out. Fields are not merged, and
+//! fragments are followed whatever their type condition. A fragment is followed once, however often it is
+//! spread. Upstream copies graphql-java's `QueryTraverser`; only the parts Viaduct uses are here, so
+//! there is no coercion of arguments and no support for stopping early.
+use std::collections::HashSet;
 
+use apollo_compiler::ast::{Field, FieldDefinition, FragmentDefinition, FragmentSpread, InlineFragment};
+use apollo_compiler::{Name, Node, Schema};
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
-// Kotlin line 30
-pub struct ViaductQueryTraverser {
-    schema: GraphQLSchema,
-    roots: Vec<Node<KotlinAny>>,
-    root_parent_type: GraphQLCompositeType,
-    fragments_by_name: HashMap<String, FragmentDefinition>,
-    coerced_variables: Option<CoercedVariables>,
-    options: Option<QueryTraversalOptions>,
+use crate::ast_node::AstNode;
+use crate::parsed_selections::FragmentDefinitions;
+
+/// A field and its place in the schema.
+#[derive(Debug, Clone, Copy)]
+pub struct FieldEnvironment<'a> {
+    pub field: &'a Node<Field>,
+    pub field_definition: &'a FieldDefinition,
+    /// The type the field is selected on.
+    pub parent_type: &'a Name,
+    /// The field whose selections contain this one.
+    pub parent: Option<&'a FieldEnvironment<'a>>,
 }
 
-impl ViaductQueryTraverser {
-    pub fn new(schema: GraphQLSchema, roots: Vec<Node<KotlinAny>>, root_parent_type: GraphQLCompositeType, fragments_by_name: HashMap<String, FragmentDefinition>, coerced_variables: Option<CoercedVariables>, options: Option<QueryTraversalOptions>) -> Self {
-        Self { schema, roots, root_parent_type, fragments_by_name, coerced_variables, options }
-    }
-
-    pub fn visit_depth_first(&self, query_visitor: Option<QueryVisitor>) -> Option<KotlinAny> { visit_impl(query_visitor, None) }
-
-    pub fn visit_post_order(&self, visitor: Option<QueryVisitor>) {
-        visit_impl(visitor, false);
-    }
-
-    pub fn visit_pre_order(&self, visitor: Option<QueryVisitor>) {
-        visit_impl(visitor, true);
-    }
-
-    pub fn reduce_post_order<T>(&self, query_reducer: QueryReducer<Option<T>>, initial_value: Option<T>) -> Option<T> {
-        let mut acc: Option<T> = initial_value;
-        visit_post_order(todo!("translate ObjectLiteralExpression at Kotlin line 181"));
-        return acc;
-    }
-
-    pub fn reduce_pre_order<T>(&self, query_reducer: QueryReducer<Option<T>>, initial_value: Option<T>) -> Option<T> {
-        let mut acc: Option<T> = initial_value;
-        visit_pre_order(todo!("translate ObjectLiteralExpression at Kotlin line 203"));
-        return acc;
-    }
-
-    fn children_of(&self, node: Node<KotlinAny>) -> Option<Vec<Option<Node<KotlinAny>>>> {
-        if todo!("translate IsExpression at Kotlin line 212") {
-            return node.children;
-        };
-        return vec![self.fragments_by_name[node.name]];
-    }
-
-    fn visit_impl(&self, visit_field_callback: Option<QueryVisitor>, pre_order: Option<bool>) -> Option<KotlinAny> {
-        let root_vars: HashMap<Option<Class<KotlinAny>>, Option<KotlinAny>> = LinkedHashMap::new();
-        let context = query_traversal_context_constructor.new_instance(self.root_parent_type, None, None, GraphQLContext::get_default());
-        root_vars[query_traversal_context_klass] = context;
-        let pre_order_callback: Option<QueryVisitor>;
-        let post_order_callback: Option<QueryVisitor>;
-        if pre_order == None {
-            pre_order_callback = visit_field_callback;
-            post_order_callback = visit_field_callback;
-        } else {
-            let no_op: QueryVisitor = QueryVisitorStub::new();
-            pre_order_callback = if pre_order { visit_field_callback } else { no_op };
-            post_order_callback = if !pre_order { visit_field_callback } else { no_op };
-        };
-        let node_traverser = todo!("translate CallExpression at Kotlin line 242");
-        let node_visitor_with_type_tracking = ViaductNodeVisitorWithTypeTracking::new(todo!("translate PostfixExpression at Kotlin line 251"), todo!("translate PostfixExpression at Kotlin line 252"), todo!("translate PostfixExpression at Kotlin line 253").to_map(), self.schema, self.fragments_by_name, self.options.unwrap_or_else(|| query_traversal_options));
-        return node_traverser.depth_first(node_visitor_with_type_tracking, self.roots);
+impl FieldEnvironment<'_> {
+    pub fn is_type_name_introspection_field(&self) -> bool {
+        self.field.name == "__typename"
     }
 }
 
-pub struct ViaductQueryTraverser_Companion {
-    query_traversal_context_klass: Inferred,
-    query_traversal_options: Inferred,
-    query_traversal_context_constructor: Inferred,
-}
-
-impl ViaductQueryTraverser_Companion {
-    pub fn new() -> Self {
-        Self { query_traversal_context_klass: Class::for_name("graphql.analysis.QueryTraversalContext".to_owned()), query_traversal_options: QueryTraversalOptions::default_options(), query_traversal_context_constructor: self.query_traversal_context_klass.get_declared_constructor(todo!("translate ClassLiteralExpression at Kotlin line 64").java, todo!("translate ClassLiteralExpression at Kotlin line 65").java, todo!("translate ClassLiteralExpression at Kotlin line 66").java, todo!("translate ClassLiteralExpression at Kotlin line 67").java).todo!("translate CallExpression at Kotlin line 68") }
+/// `enter_*` is called before the children of a node, and `leave_*` after them.
+#[allow(unused_variables)]
+pub trait QueryVisitor {
+    fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+        Ok(())
     }
-
-    pub fn from_document_with_raw_variables(&self, schema: GraphQLSchema, document: Document, operation: Option<String>, raw_variables: RawVariables, options: Option<QueryTraversalOptions>) -> ViaductQueryTraverser {
-        let get_operation_result = NodeUtil::get_operation(document, operation);
-        let variable_definitions = get_operation_result.operation_definition.variable_definitions;
-        let coerced_vars = ValuesResolver::coerce_variable_values(schema, variable_definitions, raw_variables, GraphQLContext::get_default(), Locale::get_default());
-        return ViaductQueryTraverser::new(schema, vec![get_operation_result.operation_definition], get_root_type_from_operation(schema, get_operation_result.operation_definition), get_operation_result.fragments_by_name, coerced_vars, options);
+    fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
+        Ok(())
     }
-
-    pub fn from_document(&self, schema: GraphQLSchema, document: Document, operation: Option<String>, coerced_variables: CoercedVariables, options: Option<QueryTraversalOptions>) -> Inferred { NodeUtil::get_operation(document, operation)::todo!("translate CallExpression at Kotlin line 105") }
-
-    pub fn from_root(&self, schema: GraphQLSchema, root: Node<KotlinAny>, root_parent_type: GraphQLCompositeType, fragments_by_name: HashMap<String, FragmentDefinition>, coerced_variables: CoercedVariables, options: Option<QueryTraversalOptions>) -> ViaductQueryTraverser { ViaductQueryTraverser::new(schema, vec![root], root_parent_type, fragments_by_name, coerced_variables, options) }
-
-    fn get_root_type_from_operation(&self, schema: GraphQLSchema, operation_definition: OperationDefinition) -> GraphQLObjectType { todo!("translate WhenExpression at Kotlin line 137") }
-
-    pub fn new_query_traverser(&self) -> Builder { Builder::new() }
-}
-
-pub struct ViaductQueryTraverser_Builder {
-    schema: GraphQLSchema,
-    document: Option<Document>,
-    operation: Option<String>,
-    coerced_variables: CoercedVariables,
-    raw_variables: Option<RawVariables>,
-    root: Option<Node<KotlinAny>>,
-    root_parent_type: Option<GraphQLCompositeType>,
-    fragments_by_name: HashMap<String, FragmentDefinition>,
-    options: Option<QueryTraversalOptions>,
-}
-
-impl ViaductQueryTraverser_Builder {
-    pub fn new() -> Self {
-        Self { schema: todo!("derive property at Kotlin line 262"), document: None, operation: None, coerced_variables: CoercedVariables::empty_variables(), raw_variables: None, root: None, root_parent_type: None, fragments_by_name: HashMap::new(), options: QueryTraversalOptions::default_options() }
+    fn enter_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
+        Ok(())
     }
-
-    pub fn schema(&self, schema: GraphQLSchema) -> Inferred { todo!("translate CallExpression at Kotlin line 280") }
-
-    pub fn operation_name(&self, operation_name: String) -> Inferred { todo!("translate CallExpression at Kotlin line 290") }
-
-    pub fn document(&self, document: Document) -> Inferred { todo!("translate CallExpression at Kotlin line 300") }
-
-    pub fn variables(&self, variables: HashMap<String, KotlinAny>) -> Inferred { todo!("translate CallExpression at Kotlin line 309") }
-
-    pub fn coerced_variables(&self, coerced_variables: CoercedVariables) -> Inferred { todo!("translate CallExpression at Kotlin line 318") }
-
-    pub fn root(&self, root: Node<KotlinAny>) -> Inferred { todo!("translate CallExpression at Kotlin line 328") }
-
-    pub fn root_parent_type(&self, root_parent_type: GraphQLCompositeType) -> Inferred { todo!("translate CallExpression at Kotlin line 337") }
-
-    pub fn fragments_by_name(&self, fragments_by_name: HashMap<String, FragmentDefinition>) -> Inferred { todo!("translate CallExpression at Kotlin line 346") }
-
-    pub fn options(&self, options: QueryTraversalOptions) -> Inferred { todo!("translate CallExpression at Kotlin line 354") }
-
-    pub fn build(&self) -> ViaductQueryTraverser {
-        check_state();
-        return todo!("translate WhenExpression at Kotlin line 361");
+    fn leave_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
+        Ok(())
     }
-
-    fn check_state(&self) {
-        todo!("translate WhenExpression at Kotlin line 404");
+    fn enter_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+        Ok(())
+    }
+    fn leave_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
+        Ok(())
+    }
+    fn enter_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+        Ok(())
+    }
+    fn leave_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
+        Ok(())
     }
 }
 
-// Kotlin line 415
-pub struct ViaductNodeVisitorWithTypeTracking {
-    pub pre_order_callback: QueryVisitor,
-    pub post_order_callback: QueryVisitor,
-    pub variables: HashMap<String, Option<KotlinAny>>,
-    pub schema: GraphQLSchema,
-    pub fragments_by_name: HashMap<String, FragmentDefinition>,
-    pub options: QueryTraversalOptions,
+/// Visits the selections in `root`, a document, operation, fragment definition, selection set or selection.
+/// Unless a fragment says otherwise, they are selected on `parent_type`.
+pub fn traverse_query<'a>(
+    schema: &'a Schema,
+    root: impl Into<AstNode<'a>>,
+    parent_type: &str,
+    fragments: &'a FragmentDefinitions,
+    visitor: &mut dyn QueryVisitor,
+) -> Result<(), Throwable> {
+    let (parent_type, _) = schema
+        .types
+        .get_key_value(parent_type)
+        .ok_or_else(|| IllegalArgumentException(format!("Unknown type: {parent_type}")))?;
+    let mut traverser = Traverser { schema, fragments, visited_fragments: HashSet::new(), visitor };
+    traverser.visit(root.into(), parent_type, None)
 }
 
-impl ViaductNodeVisitorWithTypeTracking {
-    pub fn new(pre_order_callback: QueryVisitor, post_order_callback: QueryVisitor, variables: HashMap<String, Option<KotlinAny>>, schema: GraphQLSchema, fragments_by_name: HashMap<String, FragmentDefinition>, options: QueryTraversalOptions) -> Self {
-        Self { pre_order_callback, post_order_callback, variables, schema, fragments_by_name, options }
+struct Traverser<'a, 'v> {
+    schema: &'a Schema,
+    fragments: &'a FragmentDefinitions,
+    visited_fragments: HashSet<&'a Name>,
+    visitor: &'v mut dyn QueryVisitor,
+}
+
+impl<'a> Traverser<'a, '_> {
+    fn visit(
+        &mut self,
+        node: AstNode<'a>,
+        parent_type: &'a Name,
+        parent: Option<&FieldEnvironment>,
+    ) -> Result<(), Throwable> {
+        match node {
+            AstNode::Document(_) | AstNode::Operation(_) | AstNode::SelectionSet(_) => {
+                self.visit_children(node, parent_type, parent)
+            }
+            AstNode::Field(field) => {
+                let definition = self.schema.type_field(parent_type, &field.name).map_err(|_| {
+                    IllegalStateException(format!("Unknown field '{}' for type {parent_type}", field.name))
+                })?;
+                let env = FieldEnvironment { field, field_definition: definition, parent_type, parent };
+                self.visitor.enter_field(&env)?;
+                self.visit_children(node, definition.ty.inner_named_type(), Some(&env))?;
+                self.visitor.leave_field(&env)
+            }
+            AstNode::InlineFragment(fragment) => {
+                self.visitor.enter_inline_fragment(fragment)?;
+                let parent_type = fragment.type_condition.as_ref().unwrap_or(parent_type);
+                self.visit_children(node, parent_type, parent)?;
+                self.visitor.leave_inline_fragment(fragment)
+            }
+            AstNode::FragmentSpread(spread) => {
+                let name = &spread.fragment_name;
+                let fragment = self
+                    .fragments
+                    .get(name)
+                    .ok_or_else(|| IllegalStateException(format!("Missing fragment: {name}")))?;
+                self.visitor.enter_fragment_spread(spread)?;
+                self.visit(AstNode::Fragment(fragment), parent_type, parent)?;
+                self.visitor.leave_fragment_spread(spread)
+            }
+            AstNode::Fragment(fragment) => {
+                if !self.visited_fragments.insert(&fragment.name) {
+                    return Ok(());
+                }
+                self.visitor.enter_fragment_definition(fragment)?;
+                self.visit_children(node, &fragment.type_condition, parent)?;
+                self.visitor.leave_fragment_definition(fragment)
+            }
+            // Arguments, directives and variables are not selections.
+            _ => Ok(()),
+        }
     }
-}
 
-pub struct ViaductNodeVisitorWithTypeTracking_Companion {
-    include_all: Inferred,
-}
-
-impl ViaductNodeVisitorWithTypeTracking_Companion {
-    pub fn new() -> Self {
-        Self { include_all: todo!("translate ObjectLiteralExpression at Kotlin line 432") }
+    fn visit_children(
+        &mut self,
+        node: AstNode<'a>,
+        parent_type: &'a Name,
+        parent: Option<&FieldEnvironment>,
+    ) -> Result<(), Throwable> {
+        node.children().into_iter().try_for_each(|child| self.visit(child, parent_type, parent))
     }
 }

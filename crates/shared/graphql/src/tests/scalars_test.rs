@@ -1,392 +1,287 @@
-// Draft only. Source core/shared/graphql/src/test/kotlin/viaduct/graphql/ScalarsTest.kt
-use std::collections::{HashMap, HashSet};
+use serde_json::{json, Map, Value as JsonValue};
+use vd_shared_errors::throwable::Throwable;
 
+use crate::default_schema_factory::DEFAULT_SCALARS;
+use crate::scalars::*;
+use crate::tests::value_extensions_test::literal;
 
-// Kotlin line 33
-pub struct ScalarsTest {
-    ctx: Inferred,
-    locale: Inferred,
-    coerced_variables: Inferred,
+fn number(text: &str) -> JsonValue {
+    serde_json::from_str(text).unwrap()
 }
 
-impl ScalarsTest {
-    pub fn new() -> Self {
-        Self { ctx: GraphQLContext::new_context()::build(), locale: Locale::get_default(), coerced_variables: CoercedVariables::empty_variables() }
-    }
-
-    pub fn json_literal_lists_may_contain_null(&self) {
-        assert_eq!(vec![BigInteger::one, None], Scalars::json::coercing::parse_literal(Parser::parse_value("[1, null]".to_owned()), self.coerced_variables, self.ctx, self.locale));
-    }
-
-    pub fn json_literal_recursion_includes_objects_enums_and_variables(&self) {
-        let value = ObjectValue::new_object_value()::object_fields(vec![ObjectField::new("list".to_owned(), Parser::parse_value(todo!("translate StringTemplateExpression at Kotlin line 50"))), ObjectField::new("variable".to_owned(), VariableReference::new_variable_reference()::name("input".to_owned())::build())])::build();
-        let variables = CoercedVariables::of(map_of(todo!("translate BinaryExpression at Kotlin line 54")));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 57"), todo!("translate BinaryExpression at Kotlin line 58")), Scalars::json::coercing::parse_literal(value, variables, self.ctx, self.locale));
-        let external = map_of(todo!("translate BinaryExpression at Kotlin line 62"));
-        assert_eq!(external, Scalars::json::coercing::parse_value(external, self.ctx, self.locale));
-        assert_eq!(external, Scalars::json::coercing::serialize(external, self.ctx, self.locale));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 66")), Scalars::json::coercing::parse_literal(Scalars::json::coercing::value_to_literal(external, self.ctx, self.locale), self.coerced_variables, self.ctx, self.locale));
-    }
-
-    pub fn json_variables_nested_inside_literal_objects_and_lists_preserve_nulls(&self) {
-        let value = Parser::new()::parse_document(todo!("translate StringTemplateExpression at Kotlin line 73"))::get_definitions_of_type(todo!("translate ClassLiteralExpression at Kotlin line 74").java)::single()::selection_set::get_selections_of_type(todo!("translate ClassLiteralExpression at Kotlin line 75").java)::single()::arguments::single()::value;
-        let variables = CoercedVariables::of(map_of(todo!("translate BinaryExpression at Kotlin line 76"), todo!("translate BinaryExpression at Kotlin line 76")));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 79")), Scalars::json::coercing::parse_literal(value, variables, self.ctx, self.locale));
-    }
+fn parse_literal(scalar: &ScalarType, text: &str) -> Result<JsonValue, Throwable> {
+    scalar.parse_literal(&literal(text), &Map::new())
 }
 
-pub struct ScalarsTest_DateTimeScalarTest {
-    coercing: Inferred,
+fn to_literal(scalar: &ScalarType, input: JsonValue) -> String {
+    scalar.value_to_literal(&input).unwrap().to_string()
 }
 
-impl ScalarsTest_DateTimeScalarTest {
-    pub fn new() -> Self {
-        Self { coercing: Scalars::date_time_scalar::coercing }
-    }
-
-    pub fn serialize_with_instant_converts_to_offset_date_time_format(&self) {
-        let instant = Instant::parse("2023-06-15T10:30:00Z".to_owned());
-        let result = self.coercing.serialize(instant, ctx, locale);
-        assert_not_null(result);
-    }
-
-    pub fn serialize_with_offset_date_time_delegates_to_extended_scalars(&self) {
-        let offset_date_time = OffsetDateTime::of(2023, 6, 15, 10, 30, 0, 0, ZoneOffset::utc);
-        let result = self.coercing.serialize(offset_date_time, ctx, locale);
-        assert_not_null(result);
-    }
-
-    pub fn serialize_with_string_delegates_to_extended_scalars(&self) {
-        let date_time_string = "2023-06-15T10:30:00Z".to_owned();
-        let result = self.coercing.serialize(date_time_string, ctx, locale);
-        assert_not_null(result);
-    }
-
-    pub fn parse_value_with_instant_converts_to_offset_date_time_format(&self) {
-        let instant = Instant::parse("2023-06-15T10:30:00Z".to_owned());
-        let result = self.coercing.parse_value(instant, ctx, locale);
-        assert_not_null(result);
-    }
-
-    pub fn parse_value_with_offset_date_time_delegates_to_extended_scalars(&self) {
-        let offset_date_time = OffsetDateTime::of(2023, 6, 15, 10, 30, 0, 0, ZoneOffset::utc);
-        let result = self.coercing.parse_value(offset_date_time, ctx, locale);
-        assert_not_null(result);
-    }
-
-    pub fn parse_value_with_string_delegates_to_extended_scalars(&self) {
-        let date_time_string = "2023-06-15T10:30:00Z".to_owned();
-        let result = self.coercing.parse_value(date_time_string, ctx, locale);
-        assert_not_null(result);
-    }
-
-    pub fn parse_literal_delegates_to_extended_scalars(&self) {
-        let string_value = StringValue::new_string_value("2023-06-15T10:30:00Z".to_owned())::build();
-        let result = self.coercing.parse_literal(string_value, coerced_variables, ctx, locale);
-        assert_not_null(result);
-    }
-
-    pub fn value_to_literal_with_offset_date_time_returns_string_value(&self) {
-        let offset_date_time = OffsetDateTime::of(2023, 6, 15, 10, 30, 0, 0, ZoneOffset::utc);
-        let result = self.coercing.value_to_literal(offset_date_time, ctx, locale);
-        assert!(todo!("translate IsExpression at Kotlin line 141"));
-        assert_not_null((todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 142")).value);
-    }
-
-    pub fn value_to_literal_with_instant_returns_string_value(&self) {
-        let instant = Instant::parse("2023-06-15T10:30:00Z".to_owned());
-        let result = self.coercing.value_to_literal(instant, ctx, locale);
-        assert!(todo!("translate IsExpression at Kotlin line 149"));
-        assert_not_null((todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 150")).value);
-    }
-
-    pub fn value_to_literal_with_null_ctx_and_locale_does_not_throw(&self) {
-        let offset_date_time = OffsetDateTime::of(2023, 6, 15, 10, 30, 0, 0, ZoneOffset::utc);
-        let result = self.coercing.value_to_literal(offset_date_time, None, None);
-        assert!(todo!("translate IsExpression at Kotlin line 159"));
-        assert_not_null((todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 160")).value);
-    }
-
-    pub fn scalar_has_correct_name(&self) {
-        assert_eq!(ExtendedScalars::date_time::name, Scalars::date_time_scalar::name);
-    }
+#[track_caller]
+fn assert_fails(result: Result<JsonValue, Throwable>, stage: CoercionStage, message: &str) {
+    let error = result.expect_err("should be rejected");
+    let exception = error.downcast_ref::<CoercingException>().unwrap();
+    assert_eq!(exception.stage, stage);
+    assert!(exception.message.contains(message), "'{message}' should be in: {error}");
 }
 
-pub struct ScalarsTest_GraphQLLongTest {
-    coercing: Inferred,
-    valid_inputs: Inferred,
-    invalid_inputs: Vec<KotlinAny>,
+#[test]
+fn standard_scalars() {
+    let mut names: Vec<&str> = VIADUCT_STANDARD_SCALARS.iter().map(|scalar| scalar.name).collect();
+    let mut defaults = DEFAULT_SCALARS.to_vec();
+    names.sort_unstable();
+    defaults.sort_unstable();
+    assert_eq!(names, defaults, "every schema declares exactly these");
+    assert_eq!(scalar_type("Long"), &LONG);
+    assert_eq!(scalar_type("ID"), &ID);
+    assert_eq!(scalar_type("SomethingCustom"), &JSON);
 }
 
-impl ScalarsTest_GraphQLLongTest {
-    pub fn new() -> Self {
-        Self { coercing: Scalars::graph_ql_long::coercing, valid_inputs: vec![todo!("translate BinaryExpression at Kotlin line 174"), todo!("translate BinaryExpression at Kotlin line 175"), todo!("translate BinaryExpression at Kotlin line 176"), todo!("translate BinaryExpression at Kotlin line 177"), todo!("translate BinaryExpression at Kotlin line 178"), todo!("translate BinaryExpression at Kotlin line 179"), todo!("translate BinaryExpression at Kotlin line 180"), todo!("translate BinaryExpression at Kotlin line 181"), todo!("translate BinaryExpression at Kotlin line 182"), todo!("translate BinaryExpression at Kotlin line 183"), todo!("translate BinaryExpression at Kotlin line 184"), todo!("translate BinaryExpression at Kotlin line 185"), todo!("translate BinaryExpression at Kotlin line 186"), todo!("translate BinaryExpression at Kotlin line 187"), todo!("translate BinaryExpression at Kotlin line 188")], invalid_inputs: vec!["".to_owned(), "not a number ".to_owned(), "42.3".to_owned(), 42.3, 42.3f, BigInteger::value_of(Long::max_value)::add(BigInteger::one), BigInteger::value_of(Long::min_value)::subtract(BigInteger::one), Any::new()] }
-    }
+// ---- JSON ----
 
-    pub fn scalar_has_correct_name(&self) {
-        assert_eq!("Long".to_owned(), Scalars::graph_ql_long::name);
-    }
+#[test]
+fn json_literals() {
+    let variables = json!({ "input": ["value", null], "nullable": null });
+    let parse = |text: &str| JSON.parse_literal(&literal(text), variables.as_object().unwrap()).unwrap();
+    assert_eq!(parse("[1, null]"), json!([1, null]));
+    assert_eq!(
+        parse(r#"{ list: [1, null, { kind: ENUM, text: "value", yes: true, number: 1.5 }], variable: $input }"#),
+        json!({
+            "list": [1, null, { "kind": "ENUM", "text": "value", "yes": true, "number": 1.5 }],
+            "variable": ["value", null],
+        })
+    );
+    assert_eq!(parse("{ outer: [{ value: $input }, $nullable] }"), json!({ "outer": [{ "value": ["value", null] }, null] }));
+    assert_eq!(parse("123456789012345678901234567890").to_string(), "123456789012345678901234567890");
+}
 
-    pub fn scalar_has_correct_description(&self) {
-        let description = Scalars::graph_ql_long::description;
-        assert_not_null(description);
-        assert!(todo!("translate PostfixExpression at Kotlin line 457").contains("Long".to_owned()));
-        assert!(description.contains("string".to_owned()));
+#[test]
+fn json_values_are_unchanged() {
+    let external = json!({ "list": [1, null, true, 1.25], "not-a-name": "x" });
+    assert_eq!(JSON.parse_value(&external).unwrap(), external);
+    assert_eq!(JSON.serialize(&external).unwrap(), external);
+    let literal = JSON.value_to_literal(&external).unwrap();
+    assert_eq!(JSON.parse_literal(&literal, &Map::new()).unwrap(), external);
+}
+
+// ---- Long ----
+
+fn valid_longs() -> Vec<(JsonValue, i64)> {
+    vec![
+        (json!("42"), 42),
+        (json!("42.0000"), 42),
+        (json!("4.2e1"), 42),
+        (json!("+42"), 42),
+        (json!(42.0), 42),
+        (json!(42), 42),
+        (json!("-1"), -1),
+        (json!("0.0"), 0),
+        (json!(100), 100),
+        (json!(12345678910i64), 12345678910),
+        (json!(i64::MAX), i64::MAX),
+        (json!(i64::MIN), i64::MIN),
+    ]
+}
+
+fn invalid_longs() -> Vec<JsonValue> {
+    vec![
+        json!(""),
+        json!("not a number "),
+        json!("42.3"),
+        json!(42.3),
+        number("9223372036854775808"),
+        number("-9223372036854775809"),
+        json!("1e2000000000"),
+        json!([1, 2, 3]),
+        json!({}),
+        json!(true),
+    ]
+}
+
+#[test]
+fn long_values() {
+    for (input, expected) in valid_longs() {
+        assert_eq!(LONG.serialize(&input).unwrap(), json!(expected.to_string()), "{input}");
+        assert_eq!(LONG.parse_value(&input).unwrap(), json!(expected), "{input}");
+        assert_eq!(to_literal(&LONG, input), expected.to_string());
+    }
+    for input in invalid_longs() {
+        assert_fails(LONG.serialize(&input), CoercionStage::Serialize, "Expected type 'Long'");
+        assert_fails(LONG.parse_value(&input), CoercionStage::ParseValue, "Expected type 'Long'");
+        assert!(LONG.value_to_literal(&input).is_err());
     }
 }
 
-pub struct ScalarsTest_GraphQLLongTest_SerializeTest {
-
-}
-
-impl ScalarsTest_GraphQLLongTest_SerializeTest {
-    pub fn new() -> Self {
-        Self {  }
+#[test]
+fn long_literals() {
+    for (text, expected) in [
+        (r#""12345""#, 12345),
+        (r#""-1""#, -1),
+        ("12345", 12345),
+        ("9223372036854775807", i64::MAX),
+        ("-9223372036854775808", i64::MIN),
+    ] {
+        assert_eq!(parse_literal(&LONG, text).unwrap(), json!(expected));
     }
-
-    pub fn serialize_long_returns_string_representation(&self) {
-        let result = coercing.serialize(12345i64, ctx, locale);
-        assert_eq!("12345".to_owned(), result);
-    }
-
-    pub fn serialize_int_returns_string_representation(&self) {
-        let result = coercing.serialize(12345, ctx, locale);
-        assert_eq!("12345".to_owned(), result);
-    }
-
-    pub fn serialize_string_number_returns_string_representation(&self) {
-        let result = coercing.serialize("12345".to_owned(), ctx, locale);
-        assert_eq!("12345".to_owned(), result);
-    }
-
-    pub fn serialize_double_returns_string_representation(&self) {
-        let result = coercing.serialize(12345.0, ctx, locale);
-        assert_eq!("12345".to_owned(), result);
-    }
-
-    pub fn serialize_invalid_type_throws_coercing_serialize_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 230");
-        assert!(todo!("translate PostfixExpression at Kotlin line 233").contains("Expected type 'Long'".to_owned()));
-    }
-
-    pub fn serialize_non_numeric_string_throws_coercing_serialize_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 238");
-        assert!(todo!("translate PostfixExpression at Kotlin line 241").contains("Expected type 'Long'".to_owned()));
-    }
-
-    pub fn serialize_decimal_with_fractional_part_throws_coercing_serialize_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 246");
-        assert!(todo!("translate PostfixExpression at Kotlin line 249").contains("Expected type 'Long'".to_owned()));
-    }
-
-    pub fn serialize_supported_long_values_to_strings(&self) {
-        valid_inputs.todo!("translate CallExpression at Kotlin line 254");
-    }
-
-    pub fn serialize_rejects_unsupported_long_values(&self) {
-        invalid_inputs.todo!("translate CallExpression at Kotlin line 261");
+    for (text, message) in [
+        ("9223372036854775808", "Expected value to be in the Long range"),
+        ("-9223372036854775809", "Expected value to be in the Long range"),
+        (r#""not-a-number""#, "Expected value to be a Long"),
+        ("42.3", "Expected AST type 'IntValue' or 'StringValue' but was 'FloatValue'"),
+        ("true", "Expected AST type 'IntValue' or 'StringValue' but was 'BooleanValue'"),
+    ] {
+        assert_fails(parse_literal(&LONG, text), CoercionStage::ParseLiteral, message);
     }
 }
 
-pub struct ScalarsTest_GraphQLLongTest_ParseValueTest {
+// ---- Dates and times (beyond the non-null checks upstream, from the rules of java.time) ----
 
+#[test]
+fn date_times() {
+    for (input, serialized) in [
+        ("2023-06-15T10:30:00Z", "2023-06-15T10:30:00.000Z"),
+        ("2023-06-15t10:30z", "2023-06-15T10:30:00.000Z"),
+        ("2023-06-15T10:30:00.123456789+02:00", "2023-06-15T10:30:00.123+02:00"),
+        ("2023-06-15T10:30:00.5-05:30", "2023-06-15T10:30:00.500-05:30"),
+        ("2023-06-15T10:30:00+0100", "2023-06-15T10:30:00.000+01:00"),
+        ("2024-02-29T23:59:59+00:00", "2024-02-29T23:59:59.000Z"),
+    ] {
+        assert_eq!(DATE_TIME.serialize(&json!(input)).unwrap(), serialized);
+        assert_eq!(DATE_TIME.parse_value(&json!(input)).unwrap(), input, "keeps its precision");
+        assert_eq!(parse_literal(&DATE_TIME, &format!("\"{input}\"")).unwrap(), input);
+    }
+    for input in [
+        "2023-06-15",
+        "2023-06-15T10:30:00",
+        "2023-02-29T10:30:00Z",
+        "2023-13-01T10:30:00Z",
+        "2023-06-15T24:00:00Z",
+        "2023-06-15T10:30:60Z",
+        "2023-06-15T10:30:00+18:01",
+        "2023-06-15T10:30:00Z ",
+        "2023-06-15T10:30:00.1234567890Z",
+        "23-06-15T10:30:00Z",
+        "",
+        "é",
+    ] {
+        assert_fails(DATE_TIME.serialize(&json!(input)), CoercionStage::Serialize, "Invalid RFC3339 value");
+    }
+    let negative_zero = json!("2023-06-15T10:30:00-00:00");
+    assert_fails(DATE_TIME.parse_value(&negative_zero), CoercionStage::ParseValue, "Negative zero offset");
+    assert_fails(DATE_TIME.parse_value(&json!(1)), CoercionStage::ParseValue, "Expected a 'String' but was 'Integer'");
+    assert_fails(parse_literal(&DATE_TIME, "1"), CoercionStage::ParseLiteral, "'StringValue' but was 'IntValue'");
+    assert_eq!(to_literal(&DATE_TIME, json!("2023-06-15T10:30:00Z")), r#""2023-06-15T10:30:00Z""#);
 }
 
-impl ScalarsTest_GraphQLLongTest_ParseValueTest {
-    pub fn new() -> Self {
-        Self {  }
+#[test]
+fn dates() {
+    for (input, expected) in
+        [("2023-06-15", "2023-06-15"), ("2023-02-30", "2023-02-28"), ("2024-02-31", "2024-02-29"), ("2023-04-31", "2023-04-30")]
+    {
+        assert_eq!(DATE.serialize(&json!(input)).unwrap(), expected);
+        assert_eq!(DATE.parse_value(&json!(input)).unwrap(), expected);
+        assert_eq!(to_literal(&DATE, json!(input)), format!("\"{expected}\""));
     }
-
-    pub fn parse_value_long_returns_same_value(&self) {
-        let result = coercing.parse_value(12345i64, ctx, locale);
-        assert_eq!(12345i64, result);
-    }
-
-    pub fn parse_value_int_returns_long(&self) {
-        let result = coercing.parse_value(12345, ctx, locale);
-        assert_eq!(12345i64, result);
-    }
-
-    pub fn parse_value_string_returns_long(&self) {
-        let result = coercing.parse_value("12345".to_owned(), ctx, locale);
-        assert_eq!(12345i64, result);
-    }
-
-    pub fn parse_value_invalid_type_throws_coercing_parse_value_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 292");
-        assert!(todo!("translate PostfixExpression at Kotlin line 295").contains("Expected type 'Long'".to_owned()));
-    }
-
-    pub fn parse_value_non_numeric_string_throws_coercing_parse_value_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 300");
-        assert!(todo!("translate PostfixExpression at Kotlin line 303").contains("Expected type 'Long'".to_owned()));
-    }
-
-    pub fn parse_value_supports_standard_long_values(&self) {
-        valid_inputs.todo!("translate CallExpression at Kotlin line 308");
-    }
-
-    pub fn parse_value_rejects_unsupported_long_values(&self) {
-        invalid_inputs.todo!("translate CallExpression at Kotlin line 315");
-    }
-}
-
-pub struct ScalarsTest_GraphQLLongTest_ParseLiteralTest {
-
-}
-
-impl ScalarsTest_GraphQLLongTest_ParseLiteralTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn parse_literal_string_value_returns_long(&self) {
-        let string_value = StringValue::new_string_value("12345".to_owned())::build();
-        let result = coercing.parse_literal(string_value, coerced_variables, ctx, locale);
-        assert_eq!(12345i64, result);
-    }
-
-    pub fn parse_literal_negative_string_value_returns_long(&self) {
-        let string_value = StringValue::new_string_value("-1".to_owned())::build();
-        let result = coercing.parse_literal(string_value, coerced_variables, ctx, locale);
-        assert_eq!(-1i64, result);
-    }
-
-    pub fn parse_literal_int_value_returns_long(&self) {
-        let int_value = IntValue::new_int_value(BigInteger::value_of(12345))::build();
-        let result = coercing.parse_literal(int_value, coerced_variables, ctx, locale);
-        assert_eq!(12345i64, result);
-    }
-
-    pub fn parse_literal_int_value_at_long_max_value_returns_correct_value(&self) {
-        let int_value = IntValue::new_int_value(BigInteger::value_of(Long::max_value))::build();
-        let result = coercing.parse_literal(int_value, coerced_variables, ctx, locale);
-        assert_eq!(Long::max_value, result);
-    }
-
-    pub fn parse_literal_int_value_at_long_min_value_returns_correct_value(&self) {
-        let int_value = IntValue::new_int_value(BigInteger::value_of(Long::min_value))::build();
-        let result = coercing.parse_literal(int_value, coerced_variables, ctx, locale);
-        assert_eq!(Long::min_value, result);
-    }
-
-    pub fn parse_literal_int_value_exceeding_long_max_value_throws_exception(&self) {
-        let big_value = BigInteger::value_of(Long::max_value)::add(BigInteger::one);
-        let int_value = IntValue::new_int_value(big_value)::build();
-        let exception = todo!("translate CallExpression at Kotlin line 365");
-        assert!(todo!("translate PostfixExpression at Kotlin line 368").contains("Expected value to be in the Long range".to_owned()));
-    }
-
-    pub fn parse_literal_int_value_below_long_min_value_throws_exception(&self) {
-        let small_value = BigInteger::value_of(Long::min_value)::subtract(BigInteger::one);
-        let int_value = IntValue::new_int_value(small_value)::build();
-        let exception = todo!("translate CallExpression at Kotlin line 375");
-        assert!(todo!("translate PostfixExpression at Kotlin line 378").contains("Expected value to be in the Long range".to_owned()));
-    }
-
-    pub fn parse_literal_invalid_string_value_throws_exception(&self) {
-        let string_value = StringValue::new_string_value("not-a-number".to_owned())::build();
-        let exception = todo!("translate CallExpression at Kotlin line 384");
-        assert!(todo!("translate PostfixExpression at Kotlin line 387").contains("Expected value to be a Long".to_owned()));
-    }
-
-    pub fn parse_literal_float_value_throws_exception(&self) {
-        let float_value = FloatValue::new_float_value(BigDecimal::new("42.3".to_owned()))::build();
-        let exception = todo!("translate CallExpression at Kotlin line 393");
-        assert!(todo!("translate PostfixExpression at Kotlin line 396").contains("Expected AST type 'IntValue' or 'StringValue'".to_owned()));
-    }
-
-    pub fn parse_literal_unsupported_type_throws_exception(&self) {
-        let bool_value = BooleanValue::new_boolean_value(true)::build();
-        let exception = todo!("translate CallExpression at Kotlin line 402");
-        assert!(todo!("translate PostfixExpression at Kotlin line 405").contains("Expected AST type 'IntValue' or 'StringValue'".to_owned()));
+    for input in ["2023-06-32", "2023-00-15", "2023-6-15", "0000-01-01", "2023-06-15Z", "today"] {
+        assert_fails(DATE.parse_value(&json!(input)), CoercionStage::ParseValue, "Invalid RFC3339 full date");
     }
 }
 
-pub struct ScalarsTest_GraphQLLongTest_ValueToLiteralTest {
-
-}
-
-impl ScalarsTest_GraphQLLongTest_ValueToLiteralTest {
-    pub fn new() -> Self {
-        Self {  }
+#[test]
+fn times() {
+    for (input, expected) in
+        [("10:30Z", "10:30:00Z"), ("10:30:15.120+02:00", "10:30:15.12+02:00"), ("00:00:00-18:00", "00:00:00-18:00")]
+    {
+        assert_eq!(TIME.serialize(&json!(input)).unwrap(), expected);
+        assert_eq!(TIME.parse_value(&json!(input)).unwrap(), input);
     }
-
-    pub fn value_to_literal_returns_int_value(&self) {
-        let result = coercing.value_to_literal(Long::min_value, ctx, locale);
-        assert!(todo!("translate IsExpression at Kotlin line 415"));
-        assert_eq!(BigInteger::value_of(Long::min_value), (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 416")).value);
-    }
-
-    pub fn value_to_literal_accepts_values_supported_by_serialize(&self) {
-        valid_inputs.todo!("translate CallExpression at Kotlin line 421");
-    }
-
-    pub fn value_to_literal_accepts_null_context_and_locale(&self) {
-        let result = coercing.value_to_literal(Long::max_value, None, None);
-        assert!(todo!("translate IsExpression at Kotlin line 433"));
-        assert_eq!(BigInteger::value_of(Long::max_value), (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 434")).value);
-    }
-
-    pub fn value_to_literal_rejects_invalid_values(&self) {
-        invalid_inputs.todo!("translate CallExpression at Kotlin line 439");
+    for input in ["10:30", "25:00Z", "10:30+02", "10:30+0200"] {
+        assert_fails(TIME.serialize(&json!(input)), CoercionStage::Serialize, "Invalid RFC3339 full time");
     }
 }
 
-pub struct ScalarsTest_BackingDataTest {
-    coercing: Inferred,
+// ---- Other numbers ----
+
+#[test]
+fn small_and_big_numbers() {
+    assert_eq!(BYTE.parse_value(&json!("127")).unwrap(), 127);
+    assert_fails(BYTE.parse_value(&json!(128)), CoercionStage::ParseValue, "Expected type 'Byte' but was 'Integer'");
+    assert_fails(parse_literal(&SHORT, "32768"), CoercionStage::ParseLiteral, "in the Short range");
+    assert_fails(parse_literal(&SHORT, r#""1""#), CoercionStage::ParseLiteral, "'IntValue' but was 'StringValue'");
+
+    let big = "123456789012345678901234567890";
+    assert_eq!(BIG_INTEGER.serialize(&json!(big)).unwrap(), number(big));
+    assert_eq!(parse_literal(&BIG_INTEGER, big).unwrap(), number(big));
+    assert_eq!(parse_literal(&BIG_INTEGER, "120.0").unwrap(), json!(120));
+    assert_eq!(to_literal(&BIG_INTEGER, number(big)), big);
+    assert_fails(parse_literal(&BIG_INTEGER, "1.5"), CoercionStage::ParseLiteral, "Unable to turn AST input");
+
+    let precise = "0.1234567890123456789012345678901234567890";
+    assert_eq!(BIG_DECIMAL.parse_value(&json!(precise)).unwrap().to_string(), precise);
+    assert_eq!(to_literal(&BIG_DECIMAL, number(precise)), precise);
+    assert_eq!(BIG_DECIMAL.serialize(&json!("-.5")).unwrap().to_string(), "-0.5");
+    assert_fails(BIG_DECIMAL.serialize(&json!("1.2.3")), CoercionStage::Serialize, "Expected type 'BigDecimal'");
 }
 
-impl ScalarsTest_BackingDataTest {
-    pub fn new() -> Self {
-        Self { coercing: Scalars::backing_data::coercing }
-    }
+// ---- Built-in scalars (graphql-java's own) ----
 
-    pub fn serialize_throws_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 468");
-        assert!(todo!("translate PostfixExpression at Kotlin line 471").contains("serialize should not be called for BackingData scalar type".to_owned()));
+#[test]
+fn int() {
+    for input in [json!(42), json!(42.0), json!("42")] {
+        assert_eq!(INT.serialize(&input).unwrap(), 42);
     }
-
-    pub fn parse_value_throws_exception(&self) {
-        let exception = todo!("translate CallExpression at Kotlin line 476");
-        assert!(todo!("translate PostfixExpression at Kotlin line 479").contains("parseValue should not be called for BackingData scalar type".to_owned()));
-    }
-
-    pub fn parse_literal_throws_exception(&self) {
-        let string_value = StringValue::new_string_value("any".to_owned())::build();
-        let exception = todo!("translate CallExpression at Kotlin line 485");
-        assert!(todo!("translate PostfixExpression at Kotlin line 488").contains("parseLiteral should not be called for BackingData scalar type".to_owned()));
-    }
-
-    pub fn scalar_has_correct_name(&self) {
-        assert_eq!("BackingData".to_owned(), Scalars::backing_data::name);
-    }
+    assert_fails(INT.serialize(&json!(2147483648i64)), CoercionStage::Serialize, "type 'Int' but it was a 'Long'");
+    assert_eq!(INT.parse_value(&json!(42.0)).unwrap(), 42);
+    assert_fails(INT.parse_value(&json!("42")), CoercionStage::ParseValue, "type 'Int' but it was a 'String'");
+    assert_fails(INT.parse_value(&json!(42.5)), CoercionStage::ParseValue, "type 'Int' but it was a 'Double'");
+    assert_fails(INT.parse_value(&json!(2147483648i64)), CoercionStage::ParseValue, "integer range");
+    assert_eq!(parse_literal(&INT, "-2147483648").unwrap(), i32::MIN);
+    assert_fails(parse_literal(&INT, "2147483648"), CoercionStage::ParseLiteral, "integer range");
+    assert_fails(parse_literal(&INT, "1.0"), CoercionStage::ParseLiteral, "'IntValue' but it was a 'FloatValue'");
 }
 
-pub struct ScalarsTest_ViaductStandardScalarsTest {
-
+#[test]
+fn float() {
+    assert_eq!(FLOAT.serialize(&json!("1.5")).unwrap(), json!(1.5));
+    assert_eq!(FLOAT.parse_value(&json!(2)).unwrap(), json!(2.0));
+    assert_fails(FLOAT.parse_value(&json!("1.5")), CoercionStage::ParseValue, "Number input, but it was a 'String'");
+    assert_fails(FLOAT.serialize(&json!("NaN")), CoercionStage::Serialize, "type 'Float'");
+    assert_fails(FLOAT.serialize(&json!("1e999")), CoercionStage::Serialize, "type 'Float'");
+    assert_eq!(parse_literal(&FLOAT, "3").unwrap(), json!(3.0));
+    assert_eq!(to_literal(&FLOAT, json!(3)), "3.0");
 }
 
-impl ScalarsTest_ViaductStandardScalarsTest {
-    pub fn new() -> Self {
-        Self {  }
+#[test]
+fn string_boolean_and_id() {
+    for (input, expected) in [
+        (json!("x"), "x"),
+        (json!(1), "1"),
+        (json!(1.0), "1.0"),
+        (json!(1e7), "1.0E7"),
+        (json!(0.00012), "1.2E-4"),
+        (json!(true), "true"),
+        (json!(["a", 1]), "[a, 1]"),
+        (json!({"a": 1, "b": null}), "{a=1, b=null}"),
+    ] {
+        assert_eq!(STRING.serialize(&input).unwrap(), expected);
     }
+    assert_fails(STRING.parse_value(&json!(1)), CoercionStage::ParseValue, "String input, but it was a 'Integer'");
 
-    pub fn contains_expected_scalars(&self) {
-        let scalars = Scalars::viaduct_standard_scalars;
-        assert!(scalars.contains(ExtendedScalars::date));
-        assert!(scalars.contains(ExtendedScalars::graph_ql_big_decimal));
-        assert!(scalars.contains(ExtendedScalars::graph_ql_big_integer));
-        assert!(scalars.contains(ExtendedScalars::graph_ql_byte));
-        assert!(scalars.contains(ExtendedScalars::graph_ql_short));
-        assert!(scalars.contains(Scalars::json));
-        assert!(scalars.contains(ExtendedScalars::time));
-        assert!(scalars.contains(Scalars::backing_data));
-        assert!(scalars.contains(Scalars::date_time_scalar));
-        assert!(scalars.contains(Scalars::graph_ql_long));
+    for (input, expected) in [(json!("TRUE"), true), (json!(0), false), (json!(0.5), true)] {
+        assert_eq!(BOOLEAN.serialize(&input).unwrap(), expected);
     }
+    assert_fails(BOOLEAN.serialize(&json!("yes")), CoercionStage::Serialize, "type 'Boolean'");
+    assert_fails(BOOLEAN.parse_value(&json!("true")), CoercionStage::ParseValue, "Boolean input");
 
-    pub fn has_correct_size(&self) {
-        assert_eq!(10, Scalars::viaduct_standard_scalars.len());
-    }
+    assert_eq!(ID.parse_value(&json!(7)).unwrap(), "7");
+    assert_eq!(parse_literal(&ID, "7").unwrap(), "7");
+    assert_fails(parse_literal(&ID, "true"), CoercionStage::ParseLiteral, "'IntValue' or 'StringValue'");
+}
+
+#[test]
+fn backing_data_is_never_coerced() {
+    let message = |operation: &str| format!("{operation} should not be called for BackingData scalar type");
+    assert_fails(BACKING_DATA.serialize(&json!("any")), CoercionStage::Serialize, &message("serialize"));
+    assert_fails(BACKING_DATA.parse_value(&json!("any")), CoercionStage::ParseValue, &message("parseValue"));
+    assert_fails(parse_literal(&BACKING_DATA, r#""any""#), CoercionStage::ParseLiteral, &message("parseLiteral"));
 }

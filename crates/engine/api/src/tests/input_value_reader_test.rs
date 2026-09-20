@@ -1,39 +1,29 @@
-// Draft only. Source core/engine/api/src/test/kotlin/viaduct/engine/api/InputValueReaderTest.kt
-use std::collections::{HashMap, HashSet};
+use serde_json::{json, Value};
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
+use super::{failure, map};
+use crate::input_value_reader::InputValueReader;
 
-// Kotlin line 9
-pub struct InputValueReaderTest {
-
+fn read(path: &str, value: Value) -> Result<Value, IllegalStateException> {
+    InputValueReader::new(path.split('.').map(str::to_owned).collect()).unwrap().read(&map(value))
 }
 
-impl InputValueReaderTest {
-    pub fn new() -> Self {
-        Self {  }
+#[test]
+fn empty_path() {
+    failure::<IllegalArgumentException>(InputValueReader::new(Vec::new()));
+}
+#[test]
+fn paths_end_at_any_value() {
+    assert_eq!(Ok(Value::Null), read("x", json!({})));
+    for value in [json!(1), json!([1]), json!({ "a": "A" })] {
+        assert_eq!(Ok(value.clone()), read("x", json!({ "x": value })));
+        assert_eq!(Ok(value.clone()), read("x.y.z", json!({ "x": { "y": { "z": value } } })));
     }
-
-    fn mk(&self, path: String) -> Inferred { InputValueReader::new(path.split(".".to_owned())) }
-
-    pub fn empty(&self) {
-        todo!("translate CallExpression at Kotlin line 15");
-        assert_null(mk("x".to_owned()).read(HashMap::new()));
-    }
-
-    pub fn single_element_paths(&self) {
-        assert_eq!(1, mk("x".to_owned()).read(map_of(todo!("translate BinaryExpression at Kotlin line 30"))));
-        assert_eq!(vec![1], mk("x".to_owned()).read(map_of(todo!("translate BinaryExpression at Kotlin line 36"))));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 41")), mk("x".to_owned()).read(map_of(todo!("translate BinaryExpression at Kotlin line 42"))));
-    }
-
-    pub fn multi_element_paths(&self) {
-        assert_eq!(1, mk("x.y.z".to_owned()).read(map_of(todo!("translate BinaryExpression at Kotlin line 51"))));
-        assert_eq!(vec![1], mk("x.y.z".to_owned()).read(map_of(todo!("translate BinaryExpression at Kotlin line 57"))));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 62")), mk("x.y.z".to_owned()).read(map_of(todo!("translate BinaryExpression at Kotlin line 63"))));
-    }
-
-    pub fn traverse_through_a_non_map(&self) {
-        todo!("translate CallExpression at Kotlin line 70");
-        todo!("translate CallExpression at Kotlin line 75");
-        assert_null(mk("x.y".to_owned()).read(map_of(todo!("translate BinaryExpression at Kotlin line 81"))));
-    }
+}
+#[test]
+fn paths_go_only_through_objects() {
+    assert_eq!(Ok(Value::Null), read("x.y", json!({ "x": null })));
+    let error = failure::<IllegalStateException>(read("x.y", json!({ "x": 1 })));
+    assert_eq!("Expected Map value but found: 1", (*error).to_string());
+    failure::<IllegalStateException>(read("x.y", json!({ "x": [1] })));
 }

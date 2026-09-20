@@ -1,10 +1,11 @@
-// Draft only. Source core/engine/api/src/main/kotlin/viaduct/engine/api/ResolutionPolicy.kt
-use std::collections::{HashMap, HashSet};
-
-
-// Kotlin line 3
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How the fields below an object are resolved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ResolutionPolicy {
-    STANDARD,
-    PARENT_MANAGED
+    /// Runs the registered resolvers. A field without one is read from its parent object.
+    #[default]
+    Standard,
+    /// The parent took responsibility for its fields, usually by returning a
+    /// [`ParentManagedValue`](crate::engine_value::ParentManagedValue). Registered resolvers are
+    /// ignored and every field is read from its parent object.
+    ParentManaged,
 }

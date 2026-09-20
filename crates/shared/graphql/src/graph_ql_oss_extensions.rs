@@ -1,18 +1,38 @@
-// Draft only. Source core/shared/graphql/src/main/kotlin/viaduct/graphql/utils/GraphQLOssExtensions.kt
-use std::collections::{HashMap, HashSet};
+use apollo_compiler::ast::{Field, FieldDefinition, Selection};
+use apollo_compiler::{name, Node};
 
+use crate::default_schema_factory::DefaultDirective;
 
-// Kotlin line 9
-pub fn as_named_element(receiver: GraphQLType) -> Inferred { self.as_maybe_named_element().unwrap_or_else(|| todo!("map exception to Result at Kotlin line 11")) }
+/// Whether this field is marked with the `@parent` directive.
+pub fn is_parent_field(field: &FieldDefinition) -> bool {
+    field.directives.has(DefaultDirective::Parent.directive_name())
+}
 
-// Kotlin line 13
-pub fn as_maybe_named_element(receiver: GraphQLType) -> Inferred { todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 14").unwrap_or_else(|| todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 15")) }
-
-// Kotlin line 17
-pub fn all_children() -> Vec<Node<KotlinAny>> { todo!("property initialization at Kotlin line 17") }
-
-// Kotlin line 25
-pub fn all_children_of_type<T>(receiver: Node<KotlinAny>) -> Vec<T> { all_children.filter_is_instance() }
-
-// Kotlin line 31
-pub fn is_parent_field(receiver: GraphQLFieldDefinition) -> bool { has_applied_directive(DefaultSchemaFactory::default_directive::parent::directive_name) }
+/// Adds `__typename` to these selections and, recursively, to those below them that have none.
+/// Fragment spreads are left as they are.
+pub fn add_type_name(selections: &[Selection]) -> Vec<Selection> {
+    let mut result: Vec<Selection> = selections.to_vec();
+    for selection in &mut result {
+        match selection {
+            Selection::InlineFragment(fragment) => {
+                let with_type_name = add_type_name(&fragment.selection_set);
+                fragment.make_mut().selection_set = with_type_name;
+            }
+            Selection::Field(field) if !field.selection_set.is_empty() => {
+                let with_type_name = add_type_name(&field.selection_set);
+                field.make_mut().selection_set = with_type_name;
+            }
+            _ => {}
+        }
+    }
+    if !result.iter().any(|selection| selection.as_field().is_some_and(|field| field.name == "__typename")) {
+        result.push(Selection::Field(Node::new(Field {
+            alias: None,
+            name: name!("__typename"),
+            arguments: Vec::new(),
+            directives: Default::default(),
+            selection_set: Vec::new(),
+        })));
+    }
+    result
+}

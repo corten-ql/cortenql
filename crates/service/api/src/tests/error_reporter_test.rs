@@ -1,103 +1,87 @@
-// Draft only. Source core/service/api/src/test/kotlin/viaduct/service/api/spi/ErrorReporterTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_graphql::source_location::SourceLocation;
+use std::sync::{Arc, Mutex};
 
-// Kotlin line 9
-pub struct ErrorReporterTest {
+use serde_json::json;
+use vd_shared_errors::throwable::Throwable;
 
+use super::{location, object, response_path};
+use crate::error_reporter::{ErrorReporter, Metadata, NoopErrorReporter};
+
+fn some(text: &str) -> Option<String> {
+    Some(text.to_owned())
 }
 
-impl ErrorReporterTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+#[test]
+fn to_extensions_includes_graphql_error_fields() {
+    let metadata = Metadata {
+        field_name: some("field1"),
+        parent_type: some("ParentType1"),
+        operation_name: some("Operation1"),
+        is_framework_error: Some(true),
+        resolvers: Some(vec!["Resolver1".into(), "Resolver2".into()]),
+        ..Metadata::default()
+    };
+    let expected = json!({
+        "fieldName": "field1",
+        "parentType": "ParentType1",
+        "operationName": "Operation1",
+        "isFrameworkError": "true",
+        "resolvers": "Resolver1 > Resolver2"
+    });
+    assert_eq!(object(expected), metadata.to_extensions());
+}
 
-    pub fn test_metadata_with_all_fields(&self) {
-        let source_location = SourceLocation::new(10, 5);
-        let metadata = ErrorReporter::Metadata::new("username".to_owned(), "User".to_owned(), "GetUser".to_owned(), false, vec!["UserResolver".to_owned(), "ProfileResolver".to_owned()], vec!["user".to_owned(), "profile".to_owned(), 0], source_location, "requestContextObject".to_owned(), "UserComponent".to_owned());
-        assert_eq!("username".to_owned(), metadata.field_name);
-        assert_eq!("User".to_owned(), metadata.parent_type);
-        assert_eq!("GetUser".to_owned(), metadata.operation_name);
-        assert_eq!(false, metadata.is_framework_error);
-        assert_eq!(vec!["UserResolver".to_owned(), "ProfileResolver".to_owned()], metadata.resolvers);
-        assert_eq!(vec!["user".to_owned(), "profile".to_owned(), 0], metadata.execution_path);
-        assert_eq!(source_location, metadata.source_location);
-        assert_eq!("requestContextObject".to_owned(), metadata.request_context);
-        assert_eq!("UserComponent".to_owned(), metadata.component_name);
-    }
+#[test]
+fn to_extensions_omits_everything_else() {
+    let metadata = Metadata {
+        field_name: some("field1"),
+        request_context: Some(Arc::new("ctx")),
+        execution_path: Some(response_path!["user", 0]),
+        source_location: Some(location(1, 1)),
+        component_name: some("component"),
+        ..Metadata::default()
+    };
+    assert_eq!(object(json!({"fieldName": "field1"})), metadata.to_extensions());
+}
 
-    pub fn test_metadata_with_default_values(&self) {
-        let metadata = ErrorReporter::Metadata::new();
-        assert_null(metadata.field_name);
-        assert_null(metadata.parent_type);
-        assert_null(metadata.operation_name);
-        assert_null(metadata.is_framework_error);
-        assert_null(metadata.resolvers);
-        assert_null(metadata.execution_path);
-        assert_null(metadata.source_location);
-        assert_null(metadata.request_context);
-        assert_null(metadata.component_name);
-    }
+#[test]
+fn to_extensions_with_empty_metadata() {
+    assert!(Metadata::default().to_extensions().is_empty());
+}
 
-    pub fn test_metadata_empty_companion_object(&self) {
-        let empty = ErrorReporter::metadata::empty;
-        assert_null(empty.field_name);
-        assert_null(empty.parent_type);
-        assert_null(empty.operation_name);
-        assert_eq!(ErrorReporter::Metadata::new(), empty);
-    }
+#[test]
+fn metadata_to_string() {
+    let metadata = Metadata {
+        field_name: some("field1"),
+        operation_name: some("Op1"),
+        is_framework_error: Some(false),
+        resolvers: Some(vec!["A".into(), "B".into()]),
+        ..Metadata::default()
+    };
+    assert_eq!("{field1, Op1, false, [A, B]}", metadata.to_string());
+    assert_eq!("{}", Metadata::default().to_string());
+}
 
-    pub fn to_extensions_includes_graphql_error_fields(&self) {
-        let metadata = ErrorReporter::Metadata::new("field1".to_owned(), "ParentType1".to_owned(), "Operation1".to_owned(), true, vec!["Resolver1".to_owned(), "Resolver2".to_owned()]);
-        let extensions = metadata.to_extensions();
-        assert_eq!("field1".to_owned(), extensions["fieldName".to_owned()]);
-        assert_eq!("ParentType1".to_owned(), extensions["parentType".to_owned()]);
-        assert_eq!("Operation1".to_owned(), extensions["operationName".to_owned()]);
-        assert_eq!("true".to_owned(), extensions["isFrameworkError".to_owned()]);
-        assert_eq!("Resolver1 > Resolver2".to_owned(), extensions["resolvers".to_owned()]);
-    }
+#[test]
+fn metadata_equality() {
+    let context: Arc<&str> = Arc::new("ctx");
+    let metadata = Metadata { request_context: Some(context), ..Metadata::default() };
+    assert_eq!(metadata, metadata.clone());
+    assert_ne!(metadata, Metadata::default());
+    assert_ne!(metadata, Metadata { request_context: Some(Arc::new("ctx")), ..Metadata::default() });
+    assert_ne!(Metadata { is_suboperation: true, ..Metadata::default() }, Metadata::default());
+}
 
-    pub fn to_extensions_omits_request_context_and_execution_path(&self) {
-        let metadata = ErrorReporter::Metadata::new("field1".to_owned(), "ctx".to_owned(), vec!["user".to_owned(), 0], SourceLocation::new(1, 1));
-        let extensions = metadata.to_extensions();
-        assert_eq!("field1".to_owned(), extensions["fieldName".to_owned()]);
-        assert_null(extensions["requestContext".to_owned()]);
-        assert_null(extensions["executionPath".to_owned()]);
-        assert_null(extensions["sourceLocation".to_owned()]);
-    }
+#[test]
+fn noop_reporter_accepts_errors() {
+    NoopErrorReporter.report_resolver_error(&Throwable::message("test"), "test", &Metadata::default());
+}
 
-    pub fn to_extensions_with_partial_fields(&self) {
-        let metadata = ErrorReporter::Metadata::new("field1".to_owned(), "ParentType1".to_owned());
-        let extensions = metadata.to_extensions();
-        assert_eq!("field1".to_owned(), extensions["fieldName".to_owned()]);
-        assert_eq!("ParentType1".to_owned(), extensions["parentType".to_owned()]);
-        assert_null(extensions["operationName".to_owned()]);
-        assert_null(extensions["isFrameworkError".to_owned()]);
-        assert_null(extensions["resolvers".to_owned()]);
-    }
-
-    pub fn to_extensions_with_empty_metadata(&self) {
-        let metadata = ErrorReporter::Metadata::new();
-        assert!(metadata.to_extensions().is_empty());
-    }
-
-    pub fn test_metadata_to_string(&self) {
-        let metadata = ErrorReporter::Metadata::new("field1".to_owned(), "Type1".to_owned(), "Op1".to_owned());
-        let str = metadata.to_string();
-        assert!(str.contains("field1".to_owned()));
-        assert!(str.contains("Type1".to_owned()));
-        assert!(str.contains("Op1".to_owned()));
-    }
-
-    pub fn test_error_reporter_no_op_implementation(&self) {
-        let reporter = ErrorReporter::noop;
-        reporter.report_resolver_error(RuntimeException::new("test".to_owned()), "test message".to_owned(), ErrorReporter::Metadata::new());
-    }
-
-    pub fn test_error_reporter_functional_interface(&self) {
-        let mut captured_message = "".to_owned();
-        let reporter = todo!("translate CallExpression at Kotlin line 146");
-        reporter.report_resolver_error(RuntimeException::new("error".to_owned()), "captured message".to_owned(), ErrorReporter::Metadata::new());
-        assert_eq!("captured message".to_owned(), captured_message);
-    }
+#[test]
+fn closures_are_reporters() {
+    let captured = Arc::new(Mutex::new(String::new()));
+    let sink = captured.clone();
+    let reporter: Arc<dyn ErrorReporter> =
+        Arc::new(move |_: &Throwable, message: &str, _: &Metadata| *sink.lock().unwrap() = message.to_owned());
+    reporter.report_resolver_error(&Throwable::message("error"), "captured message", &Metadata::default());
+    assert_eq!("captured message", *captured.lock().unwrap());
 }
