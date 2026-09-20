@@ -93,6 +93,11 @@ impl GraphQLSchema {
     pub fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.schema, &other.schema)
     }
+
+    /// The same for all handles to one schema.
+    pub fn address(&self) -> usize {
+        Arc::as_ptr(&self.schema).addr()
+    }
 }
 
 impl Deref for GraphQLSchema {

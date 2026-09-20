@@ -1,3 +1,5 @@
+use std::sync::{Arc, LazyLock};
+
 use crate::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 
 /// Decides right before a query plan runs whether it should. This allows plans to be switched on
@@ -19,4 +21,10 @@ impl QueryPlanExecutionCondition for AlwaysExecute {
     fn should_execute(&self, _environment: Option<&dyn ViaductDataFetchingEnvironment>) -> bool {
         true
     }
+}
+
+/// The shared instance of [`AlwaysExecute`], so that it can be recognized by identity.
+pub fn always_execute() -> Arc<dyn QueryPlanExecutionCondition> {
+    static ALWAYS: LazyLock<Arc<dyn QueryPlanExecutionCondition>> = LazyLock::new(|| Arc::new(AlwaysExecute));
+    ALWAYS.clone()
 }

@@ -1,166 +1,201 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/mat/LedgerReaderTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_arbitrary::util_63014771::as_viaduct_schema;
-use vd_engine_api::engine_execution_context::EngineExecutionContext;
-use vd_engine_api::engine_object_data::EngineObjectData;
-use vd_engine_api::engine_schema::EngineSchema;
+// Ported from LedgerReaderTest.kt, with tests for `MatSource`, which upstream only tests indirectly.
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::{ready, BoxFuture, FutureExt};
+use serde_json::{json, Value as JsonValue};
+use vd_engine_api::engine_execution_context::ExecutionHandle;
+use vd_engine_api::engine_object_data::{EngineObjectData, GraphQLObjectType};
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::materialized_field_value_reader::{
+    DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
+};
+use vd_engine_api::resolution_policy::ResolutionPolicy;
 use vd_engine_api::resolved_engine_object_data::ResolvedEngineObjectData;
-use vd_engine_api::materialized_field_value_reader::MaterializedFieldValueReader;
-use crate::object_engine_result::ObjectEngineResult;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::Throwable;
 
-// Kotlin line 23
-pub struct LedgerReaderTest {
+use super::key_tree_test::{leaves, tree};
+use super::{key, key_with, map, name, object_type, plain_schema};
+use crate::mat::{KeyTree, LedgerMatSource, LedgerReader, LedgerSource, MatLedger, MatPath, MatSource, Segment};
+use crate::object_engine_result::Key;
 
+type SourceFor = Box<dyn Fn(&MatPath, &Key) -> LedgerSource + Send + Sync>;
+
+struct MockLedger {
+    source_for: SourceFor,
+    /// Whether the sources are available without waiting.
+    is_ready: bool,
+    requests: Mutex<Vec<(MatPath, Key)>>,
 }
-
-impl LedgerReaderTest {
-    pub fn new() -> Self {
-        Self {  }
+impl MatLedger for MockLedger {
+    fn ensure_coverage<'a>(&'a self, _: &'a KeyTree, _: &'a Arc<dyn ExecutionHandle>) -> BoxFuture<'a, Outcome<()>> {
+        unreachable!()
     }
-
-    pub fn ready_reads_preserve_reader_preparation_failures(&self) {
-        let failure = IllegalStateException::new("failed reader".to_owned());
-        assert_same(failure, todo!("translate CallExpression at Kotlin line 27").exception_or_null());
+    fn resolve_source<'a>(&'a self, path: &'a MatPath, key: &'a Key) -> BoxFuture<'a, Outcome<LedgerSource>> {
+        self.requests.lock().unwrap().push((path.clone(), key.clone()));
+        ready(Ok((self.source_for)(path, key))).boxed()
     }
-
-    pub fn ready_reads_distinguish_unavailable_sources_null_objects_and_missing_ancestors(&self) {
-        let schema = "type Root { value: String }".to_owned().as_viaduct_schema;
-        let type_ = schema.object_type("Root".to_owned());
-        let key = ObjectEngineResult::Key::new("value".to_owned(), "selected".to_owned());
-        let data = ResolvedEngineObjectData::new(type_, map_of(todo!("translate BinaryExpression at Kotlin line 35")));
-        todo!("translate ForExpression at Kotlin line 36");
-        let reader = LedgerReader::new(todo!("translate CallExpression at Kotlin line 51"), MatPath::new(type_), KeyTree::empty, MaterializedFieldValueReader::default);
-        assert_null(reader.read_if_ready(key));
+    fn resolve_source_if_ready(&self, path: &MatPath, key: &Key) -> Outcome<Option<LedgerSource>> {
+        Ok(self.is_ready.then(|| (self.source_for)(path, key)))
     }
-
-    pub fn a_ledger_does_not_claim_coverage_unless_it_overrides_covers(&self) {
-        assert_false(todo!("translate CallExpression at Kotlin line 445").covers(KeyTree::empty));
-    }
-
-    fn object_type(&self, name: String) -> GraphQLObjectType { todo!("translate PostfixExpression at Kotlin line 448") }
-
-    fn resolving_ledger(&self, source_for: Box<dyn Fn(MatPath, Key) -> Option<EngineObjectData>>) -> MockLedger { todo!("translate CallExpression at Kotlin line 450") }
-}
-
-pub struct LedgerReaderTest_CanFetch {
-
-}
-
-impl LedgerReaderTest_CanFetch {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn matches_the_exact_response_key_and_arguments(&self) {
-        let schema = "type Root { value(x: Int!): String }".to_owned().as_viaduct_schema;
-        let root_type = schema.object_type("Root".to_owned());
-        let selected_key = ObjectEngineResult::Key::new("value".to_owned(), "selected".to_owned(), map_of(todo!("translate BinaryExpression at Kotlin line 65")));
-        let stale_key = ObjectEngineResult::Key::new("value".to_owned(), "selected".to_owned(), map_of(todo!("translate BinaryExpression at Kotlin line 71")));
-        let reader = LedgerReader::new(todo!("translate CallExpression at Kotlin line 74"), MatPath::new(root_type), KeyTree::todo!("translate CallExpression at Kotlin line 76"), MaterializedFieldValueReader::default);
-        assert!(reader.can_fetch(selected_key));
-        assert_false(reader.can_fetch(stale_key));
-    }
-
-    pub fn matches_fields_at_an_embedded_path(&self) {
-        let schema = "type Root { child: Child } type Child { name: String }".to_owned().as_viaduct_schema;
-        let root_type = schema.object_type("Root".to_owned());
-        let child_type = schema.object_type("Child".to_owned());
-        let child_key = ObjectEngineResult::Key::new("child".to_owned());
-        let name_key = ObjectEngineResult::Key::new("name".to_owned());
-        let path = MatPath::new(root_type, vec![MatPath::Segment::new(child_type, child_key)]);
-        let reader = LedgerReader::new(todo!("translate CallExpression at Kotlin line 98"), path, KeyTree::todo!("translate CallExpression at Kotlin line 100"), MaterializedFieldValueReader::default);
-        assert!(reader.can_fetch(name_key));
-        assert_false(reader.can_fetch(ObjectEngineResult::Key::new("name".to_owned(), "other".to_owned())));
+    fn subtree_at<'a>(&'a self, _: &'a MatPath) -> BoxFuture<'a, Outcome<KeyTree>> {
+        unreachable!()
     }
 }
-
-pub struct LedgerReaderTest_FetchOrNull {
-
+fn ledger(source_for: impl Fn(&MatPath, &Key) -> LedgerSource + Send + Sync + 'static) -> Arc<MockLedger> {
+    Arc::new(MockLedger { source_for: Box::new(source_for), is_ready: false, requests: Mutex::default() })
 }
 
-impl LedgerReaderTest_FetchOrNull {
-    pub fn new() -> Self {
-        Self {  }
+fn root_type() -> GraphQLObjectType {
+    object_type(&plain_schema("type Query { x: Int } type Root { id: ID }"), "Root")
+}
+fn resolved(data: JsonValue) -> LedgerSource {
+    let data = map(data).into_iter().map(|(name, value)| (name, value.into())).collect();
+    let object: Arc<dyn EngineObjectData> = Arc::new(ResolvedEngineObjectData::new(root_type(), data));
+    LedgerSource::Resolved(Some(object))
+}
+fn reader(ledger: Arc<MockLedger>, path: MatPath, shape: KeyTree, root_node_id: Option<&str>) -> LedgerReader {
+    let values = Arc::new(DefaultMaterializedFieldValueReader);
+    LedgerReader::new(ledger, path, &shape, values, root_node_id.map(str::to_owned))
+}
+fn result(value: JsonValue, field_is_missing: bool) -> ReadResult {
+    ReadResult { value: value.into(), field_is_missing }
+}
+fn root_path() -> MatPath {
+    MatPath::root(name("Root"))
+}
+fn child_path() -> MatPath {
+    let child = Segment { object_type: name("Child"), key: key("child"), indices: Vec::new() };
+    MatPath { segments: vec![child], ..root_path() }
+}
+
+#[test]
+fn can_fetch_needs_the_exact_key() {
+    let (selected, stale) =
+        (key_with("value", Some("selected"), json!({ "x": 2 })), key_with("value", Some("selected"), json!({ "x": 1 })));
+    let unused = || ledger(|_, _| unreachable!());
+    let root = reader(unused(), root_path(), tree([("Root", selected.clone(), KeyTree::empty())]), None);
+    assert!(root.can_fetch(&selected) && !root.can_fetch(&stale));
+    let child = reader(unused(), child_path(), tree([("Root", key("child"), leaves("Child", &["name"]))]), None);
+    assert!(child.can_fetch(&key("name")) && !child.can_fetch(&key_with("name", Some("other"), json!({}))));
+}
+
+#[tokio::test]
+async fn read() {
+    let alias = key_with("name", Some("displayName"), json!({}));
+    for (source, key, expected) in [
+        (resolved(json!({ "name": "Ada" })), alias, result(json!("Ada"), false)),
+        (resolved(json!({ "present": null })), key("present"), result(json!(null), false)),
+        (resolved(json!({ "present": null })), key("missing"), result(json!(null), true)),
+        (LedgerSource::Resolved(None), key("name"), result(json!(null), false)),
+        (LedgerSource::Missing, key("name"), result(json!(null), true)),
+    ] {
+        let source_for = source.clone();
+        let slow = ledger(move |_, _| source_for.clone());
+        let slow_reader = reader(slow.clone(), child_path(), KeyTree::empty(), None);
+        assert_eq!(None, slow_reader.read_if_ready(&key).unwrap());
+        assert!(slow.requests.lock().unwrap().is_empty());
+        assert_eq!(expected, slow_reader.read(&key).await.unwrap());
+        assert_eq!(vec![(child_path(), key.clone())], *slow.requests.lock().unwrap());
+
+        let fast = MockLedger { source_for: Box::new(move |_, _| source.clone()), is_ready: true, requests: Mutex::default() };
+        let fast_reader = reader(Arc::new(fast), root_path(), KeyTree::empty(), None);
+        assert_eq!(Some(expected), fast_reader.read_if_ready(&key).unwrap());
     }
-
-    pub fn reads_the_schema_field_when_the_response_key_has_an_alias(&self) { todo!("translate CallExpression at Kotlin line 117") }
-
-    pub fn custom_reader_selects_the_response_key_from_the_matching_materialization(&self) { todo!("translate CallExpression at Kotlin line 146") }
-
-    pub fn default_reader_distinguishes_a_null_field_from_a_missing_field(&self) { todo!("translate CallExpression at Kotlin line 171") }
-
-    pub fn schema_field_key_does_not_collide_with_another_response_key(&self) { todo!("translate CallExpression at Kotlin line 193") }
-
-    pub fn argument_key_selects_the_matching_materialization(&self) { todo!("translate CallExpression at Kotlin line 230") }
-
-    pub fn reads_an_embedded_object(&self) { todo!("translate CallExpression at Kotlin line 261") }
-
-    pub fn returns_null_for_a_null_materialization(&self) { todo!("translate CallExpression at Kotlin line 294") }
-
-    pub fn reports_a_missing_source_without_reading_the_field(&self) { todo!("translate CallExpression at Kotlin line 315") }
 }
 
-pub struct LedgerReaderTest_Failed {
-
+/// Each materialization is found by the exact key, whatever its name in the other ones.
+#[tokio::test]
+async fn read_selects_the_materialization_by_key() {
+    let aliased = key_with("displayName", Some("id"), json!({}));
+    let expected_alias = aliased.clone();
+    let by_key = ledger(move |_, key| match *key == expected_alias {
+        true => resolved(json!({ "displayName": "display name" })),
+        false => resolved(json!({ "id": "Root:1", "value": key.arguments().get("x") })),
+    });
+    let reader = reader(by_key, root_path(), KeyTree::empty(), None);
+    assert_eq!(EngineValue::from(json!("display name")), reader.fetch_or_null(&aliased).await.unwrap());
+    assert_eq!(EngineValue::from(json!("Root:1")), reader.fetch_or_null(&key("id")).await.unwrap());
+    let argument = key_with("value", Some("selected"), json!({ "x": 2 }));
+    assert_eq!(EngineValue::from(json!(2)), reader.fetch_or_null(&argument).await.unwrap());
 }
 
-impl LedgerReaderTest_Failed {
-    pub fn new() -> Self {
-        Self {  }
+#[tokio::test]
+async fn custom_value_readers_get_both_names() {
+    struct Names;
+    impl MaterializedFieldValueReader for Names {
+        fn read<'a>(
+            &'a self,
+            _: &'a dyn EngineObjectData,
+            field_name: &'a str,
+            response_key: &'a str,
+        ) -> BoxFuture<'a, Result<ReadResult, Throwable>> {
+            ready(Ok(result(json!(format!("{field_name}:{response_key}")), false))).boxed()
+        }
     }
-
-    pub fn claims_fields_so_failures_are_reported_when_read(&self) {
-        let reader = LedgerReader::failed(RuntimeException::new("materialization failed".to_owned()));
-        assert!(reader.can_fetch(ObjectEngineResult::Key::new("name".to_owned())));
-    }
-
-    pub fn rethrows_the_preparation_failure(&self) { todo!("translate CallExpression at Kotlin line 344") }
+    let ledger = ledger(|_, _| resolved(json!({})));
+    let reader = LedgerReader::new(ledger, root_path(), &KeyTree::empty(), Arc::new(Names), None);
+    let selected = key_with("value", Some("selected"), json!({}));
+    assert_eq!(result(json!("value:selected"), false), reader.read(&selected).await.unwrap());
 }
 
-pub struct LedgerReaderTest_RootNodeId {
-
+#[tokio::test]
+async fn failed_readers_report_their_failure() {
+    let failure = Throwable::message("materialization failed");
+    let reader = LedgerReader::failed(failure.clone());
+    assert!(reader.can_fetch(&key("name")));
+    assert_eq!(failure, reader.read(&key("name")).await.unwrap_err());
+    assert_eq!(failure, reader.read_if_ready(&key("name")).unwrap_err());
 }
 
-impl LedgerReaderTest_RootNodeId {
-    pub fn new() -> Self {
-        Self {  }
-    }
+#[tokio::test]
+async fn root_node_id() {
+    let id = key_with("id", Some("nodeId"), json!({}));
+    let unused = reader(ledger(|_, _| unreachable!()), root_path(), KeyTree::empty(), Some("Root:1"));
+    assert!(unused.can_fetch(&id));
+    assert_eq!(result(json!("Root:1"), false), unused.read(&id).await.unwrap());
+    assert_eq!(Some(result(json!("Root:1"), false)), unused.read_if_ready(&id).unwrap());
 
-    pub fn is_read_without_a_ledger_lookup(&self) { todo!("translate CallExpression at Kotlin line 360") }
-
-    pub fn reads_the_aliased_field_instead_of_the_root_node_id(&self) { todo!("translate CallExpression at Kotlin line 380") }
-
-    pub fn is_not_used_for_embedded_objects(&self) { todo!("translate CallExpression at Kotlin line 410") }
+    // Another field with the alias `id`, and the ID of a nested object, are read as usual.
+    let data = || ledger(|_, _| resolved(json!({ "displayName": "display name", "id": "Child:1" })));
+    let root = reader(data(), root_path(), KeyTree::empty(), Some("Root:1"));
+    let aliased = key_with("displayName", Some("id"), json!({}));
+    assert_eq!(result(json!("display name"), false), root.read(&aliased).await.unwrap());
+    let child = reader(data(), child_path(), KeyTree::empty(), Some("Root:1"));
+    assert_eq!(result(json!("Child:1"), false), child.read(&key("id")).await.unwrap());
 }
 
-pub struct LedgerReaderTest_MockLedger {
-    source_for: Box<dyn Fn(MatPath, Key) -> Source>,
-    pub resolve_source_requests: Inferred,
+#[test]
+fn ledgers_do_not_claim_coverage_by_default() {
+    assert!(!ledger(|_, _| unreachable!()).covers(&KeyTree::empty()));
 }
 
-impl LedgerReaderTest_MockLedger {
-    pub fn new(source_for: Box<dyn Fn(MatPath, Key) -> Source>) -> Self {
-        Self { source_for, resolve_source_requests: vec![] }
-    }
+#[test]
+fn embedded_sources_lead_to_the_ledger() {
+    let schema = plain_schema("type Query { x: Int } type Root { child: Child } type Child { children: [Child] }");
+    let (root, child) = (object_type(&schema, "Root"), object_type(&schema, "Child"));
+    let mut source = LedgerMatSource::new(ledger(|_, _| unreachable!()));
+    source.supplied_fields = Some(Arc::new(|ty: &GraphQLObjectType, field: &str| ty.name == "Child" && field == "x"));
+    let source = Arc::new(MatSource::Ledger(source));
+    let embedded = |parent_type: &GraphQLObjectType, parent: &Arc<MatSource>, field, indices| {
+        Arc::new(MatSource::Embedded {
+            parent_type: parent_type.clone(),
+            parent: parent.clone(),
+            segment: Segment { object_type: name("Child"), key: key(field), indices },
+            field_resolution_policy: ResolutionPolicy::ParentManaged,
+        })
+    };
+    let outer = embedded(&root, &source, "child", vec![]);
+    let inner = embedded(&child, &outer, "children", vec![3]);
 
-    pub async fn ensure_coverage(&self, requested: KeyTree, selection_handle: ExecutionHandle) -> Inferred { error("Unexpected coverage request".to_owned()) }
+    assert_eq!(root_path(), source.route(&root).1);
+    assert_eq!(child_path(), outer.route(&child).1);
+    let path = inner.route(&child).1;
+    assert_eq!(path.root_type, "Root");
+    let steps: Vec<_> = path.segments.iter().map(|s| (s.key.name().as_str(), &*s.indices)).collect();
+    assert_eq!(vec![("child", &[][..]), ("children", &[3][..])], steps);
 
-    pub async fn resolve_source(&self, path: MatPath, key: Key) -> Source {
-        self.resolve_source_requests += Request::new(path, key);
-        return source_for(path, key);
-    }
-
-    pub async fn subtree_at(&self, path: MatPath) -> KeyTree { error("Unexpected subtree request".to_owned()) }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct LedgerReaderTest_MockLedger_Request {
-    pub path: MatPath,
-    pub key: Key,
-}
-
-impl LedgerReaderTest_MockLedger_Request {
-    pub fn new(path: MatPath, key: Key) -> Self {
-        Self { path, key }
-    }
+    assert!(inner.supplies_field(&child, "x") && !inner.supplies_field(&root, "x"));
+    assert_eq!(ResolutionPolicy::Standard, source.field_resolution_policy());
+    assert_eq!(ResolutionPolicy::ParentManaged, inner.field_resolution_policy());
 }

@@ -1,0 +1,783 @@
+//! Builds query plans.
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+
+use apollo_compiler::ast::{self, Definition, Document, OperationType};
+use apollo_compiler::collections::{IndexMap, IndexSet};
+use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::{Name, Node};
+use vd_engine_api::coordinate::Coordinate;
+use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::engine_selection_set::EngineSelectionSet;
+use vd_engine_api::execution_attribution::ExecutionAttribution;
+use vd_engine_api::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
+use vd_engine_api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
+use vd_engine_api::variables_resolver::VariablesResolver;
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use vd_shared_graphql::ast_node::AstNode;
+use vd_shared_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use vd_shared_graphql::value_extensions::collect_variable_references;
+use vd_shared_graphql::variable_usage_info_visitor::collect_variable_definitions;
+
+use super::{
+    Field, FieldChildPlan, FieldTypeChildPlans, FragmentDefinition, FragmentSpread, Fragments, InlineFragment,
+    NoChildPlans, QueryPlan, QueryPlanIndex, Selection, SelectionSet, SelectionVariableReference, VariableUse,
+};
+use crate::constraints::{conditional_directive_variable_name, is_conditional_directive, Constraints, Ctx};
+use crate::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
+
+/// What plans are built for. Cheap to clone.
+#[derive(Clone)]
+pub struct Parameters {
+    /// The text of the document. Only used to find a cached plan.
+    pub query: Arc<str>,
+    pub schema: EngineSchema,
+    pub registry: Arc<dyn RequiredSelectionSetRegistry>,
+    pub dispatcher_registry: Arc<DispatcherRegistry>,
+    /// For the plan of a document. Not for the plans below it.
+    pub execution_condition: Arc<dyn QueryPlanExecutionCondition>,
+}
+impl Parameters {
+    pub fn new(query: &str, schema: EngineSchema, registry: Arc<dyn RequiredSelectionSetRegistry>) -> Self {
+        Self {
+            query: query.into(),
+            schema,
+            registry,
+            dispatcher_registry: Arc::default(),
+            execution_condition: always_execute(),
+        }
+    }
+}
+
+/// The definition in a document to build a plan for. Without a name it is the first operation.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum DocumentKey {
+    Operation(Option<String>),
+    Fragment(String),
+}
+impl DocumentKey {
+    /// The first operation, or the first fragment if there is none.
+    pub(super) fn first_of(document: &Document) -> Result<Self, Throwable> {
+        let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+        if let Some(operation) = operations.next() {
+            return Ok(Self::Operation(operation.name.as_ref().map(Name::to_string)));
+        }
+        match document.definitions.iter().find_map(Definition::as_fragment_definition) {
+            Some(fragment) => Ok(Self::Fragment(fragment.name.to_string())),
+            None => Err(illegal_state("document contains no fragment or operation definitions")),
+        }
+    }
+}
+
+/// A factory belongs to one engine. Other engines have other required selection sets.
+///
+/// Building a plan does not wait for anything, so unlike upstream this is not asynchronous.
+pub trait QueryPlanFactory: Send + Sync {
+    /// The plan for one definition of the document, by default the first operation, or the first
+    /// fragment if there is none.
+    /// Pass `use_cache: false` if the document is not what the text in the parameters says.
+    fn build(
+        &self,
+        parameters: &Parameters,
+        document: &Document,
+        document_key: Option<DocumentKey>,
+        attribution: Option<ExecutionAttribution>,
+        use_cache: bool,
+    ) -> Result<Arc<QueryPlan>, Throwable>;
+
+    fn build_from_parsed_selections(
+        &self,
+        parameters: &Parameters,
+        selections: &ParsedSelections,
+        attribution: Option<ExecutionAttribution>,
+        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
+    ) -> Result<Arc<QueryPlan>, Throwable>;
+
+    /// Keeps the variable resolvers, the attribution and the condition of the required selections.
+    fn build_from_required_selection_set(
+        &self,
+        parameters: &Parameters,
+        required: &RequiredSelectionSet,
+    ) -> Result<Arc<QueryPlan>, Throwable>;
+
+    /// Fails if nothing is selected.
+    fn build_from_selections(
+        &self,
+        parameters: &Parameters,
+        selections: &dyn EngineSelectionSet,
+        attribution: Option<ExecutionAttribution>,
+        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
+        fragments: &FragmentDefinitions,
+    ) -> Result<Arc<QueryPlan>, Throwable> {
+        if selections.is_empty() {
+            let message = "Empty EngineSelectionSet is not supported for subquery execution";
+            return Err(IllegalArgumentException(message.into()).into());
+        }
+        let parsed = ParsedSelections {
+            type_name: selections.type_name().to_owned(),
+            selections: selections.to_selection_set()?,
+            fragments: fragments.clone(),
+        };
+        self.build_from_parsed_selections(parameters, &parsed, attribution, execution_condition)
+    }
+}
+
+/// Builds a new plan every time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DefaultQueryPlanFactory;
+impl QueryPlanFactory for DefaultQueryPlanFactory {
+    fn build(
+        &self,
+        parameters: &Parameters,
+        document: &Document,
+        document_key: Option<DocumentKey>,
+        attribution: Option<ExecutionAttribution>,
+        _use_cache: bool,
+    ) -> Result<Arc<QueryPlan>, Throwable> {
+        let key = document_key.map_or_else(|| DocumentKey::first_of(document), Ok)?;
+        build_document_plan(parameters, document, &key, attribution, &Arc::default())
+    }
+    fn build_from_parsed_selections(
+        &self,
+        parameters: &Parameters,
+        selections: &ParsedSelections,
+        attribution: Option<ExecutionAttribution>,
+        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
+    ) -> Result<Arc<QueryPlan>, Throwable> {
+        build_selections_plan(parameters, selections, attribution, execution_condition, &Arc::default())
+    }
+    fn build_from_required_selection_set(
+        &self,
+        parameters: &Parameters,
+        required: &RequiredSelectionSet,
+    ) -> Result<Arc<QueryPlan>, Throwable> {
+        build_top_level_required_plan(parameters, &Arc::default(), required)
+    }
+}
+
+pub(super) fn build_document_plan(
+    parameters: &Parameters,
+    document: &Document,
+    key: &DocumentKey,
+    attribution: Option<ExecutionAttribution>,
+    required_plans: &Arc<RequiredPlans>,
+) -> Result<Arc<QueryPlan>, Throwable> {
+    let fragments = FragmentDefinitions::of_document(document);
+    let schema = &parameters.schema;
+    let (selections, parent_type) = match key {
+        DocumentKey::Operation(name) => {
+            let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+            let is_match = |operation: &&Node<ast::OperationDefinition>| {
+                name.is_none() || operation.name.as_deref() == name.as_deref()
+            };
+            let operation = operations.find(is_match).ok_or_else(|| {
+                illegal_state(format!("Operation `{}` not found in document", name.as_deref().unwrap_or("null")))
+            })?;
+            let roots = &schema.schema().schema_definition;
+            let (kind, root) = match operation.operation_type {
+                OperationType::Query => ("query", &roots.query),
+                OperationType::Mutation => ("mutation", &roots.mutation),
+                OperationType::Subscription => ("subscription", &roots.subscription),
+            };
+            let root = root.as_ref().ok_or_else(|| illegal_state(format!("The schema has no {kind} type")))?;
+            (operation.selection_set.clone(), root.name.clone())
+        }
+        DocumentKey::Fragment(name) => {
+            let fragment = fragments
+                .get(name)
+                .ok_or_else(|| illegal_state(format!("Fragment `{name}` not found in document")))?;
+            (fragment.selection_set.clone(), composite_type(schema, &fragment.type_condition)?)
+        }
+    };
+    let condition = parameters.execution_condition.clone();
+    QueryPlanBuilder::new(parameters, &Arc::new(fragments), &[], required_plans, &mut Vec::new()).build(
+        &selections,
+        parent_type,
+        attribution,
+        condition,
+        None,
+    )
+}
+
+pub(super) fn build_selections_plan(
+    parameters: &Parameters,
+    selections: &ParsedSelections,
+    attribution: Option<ExecutionAttribution>,
+    execution_condition: Arc<dyn QueryPlanExecutionCondition>,
+    required_plans: &Arc<RequiredPlans>,
+) -> Result<Arc<QueryPlan>, Throwable> {
+    if selections.selections.is_empty() {
+        let message = "Empty selections are not supported for completeSelectionSet execution";
+        return Err(IllegalArgumentException(message.into()).into());
+    }
+    let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
+    let fragments = Arc::new(selections.fragments.clone());
+    QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut Vec::new()).build(
+        &selections.selections,
+        parent_type,
+        attribution,
+        execution_condition,
+        None,
+    )
+}
+
+fn illegal_state(message: impl Into<String>) -> Throwable {
+    IllegalStateException(message.into()).into()
+}
+
+/// The name of this object, interface or union type.
+fn composite_type(schema: &EngineSchema, name: &str) -> Result<Name, Throwable> {
+    match schema.schema().types.get_key_value(name) {
+        Some((name, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_))) => Ok(name.clone()),
+        _ => Err(illegal_state(format!("Type {name} not found in schema."))),
+    }
+}
+
+/// The plans that were built for required selection sets.
+///
+/// The plans for one document or engine are in an outer set. While a plan of that set is built, the
+/// plans below it go into an inner set of its own. They may be incomplete, because a required
+/// selection set that depends on itself is not built again, so no other plan may use them.
+#[derive(Default)]
+pub(super) struct RequiredPlans(Mutex<HashMap<RequiredPlanKey, RequiredPlan>>);
+
+#[derive(PartialEq, Eq)]
+struct RequiredPlanKey {
+    id: RequiredSelectionSetId,
+    schema: EngineSchema,
+}
+impl Hash for RequiredPlanKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.id.hash(state);
+    }
+}
+
+struct RequiredPlan {
+    plan: Arc<QueryPlan>,
+    /// Keeps the inner set alive. The plan itself only has a weak reference to it, because the inner
+    /// set also contains the plan.
+    _inner: Option<Arc<RequiredPlans>>,
+}
+
+impl RequiredPlans {
+    fn get(&self, key: &RequiredPlanKey) -> Option<Arc<QueryPlan>> {
+        let plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        plans.get(key).map(|found| found.plan.clone())
+    }
+    /// Gives the plan that is in the set afterwards.
+    fn get_or_insert(&self, key: RequiredPlanKey, new: RequiredPlan) -> Arc<QueryPlan> {
+        let mut plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        plans.entry(key).or_insert(new).plan.clone()
+    }
+}
+
+/// Like [`build_required_plan`] when nothing else is being built, so it always gives a plan.
+pub(super) fn build_top_level_required_plan(
+    parameters: &Parameters,
+    plans: &Arc<RequiredPlans>,
+    required: &RequiredSelectionSet,
+) -> Result<Arc<QueryPlan>, Throwable> {
+    let plan = build_required_plan(parameters, plans, &mut Vec::new(), required)?;
+    plan.ok_or_else(|| illegal_state("RequiredSelectionSet plan build was skipped due to a cycle"))
+}
+
+/// The plan from `plans`, or a new one. Gives `None` if this one is being built right now.
+///
+/// Two threads may build the same plan at the same time. They do not wait for each other, because
+/// they could end up waiting forever if the required selection sets depend on each other.
+fn build_required_plan(
+    parameters: &Parameters,
+    plans: &Arc<RequiredPlans>,
+    building: &mut Vec<RequiredSelectionSetId>,
+    required: &RequiredSelectionSet,
+) -> Result<Option<Arc<QueryPlan>>, Throwable> {
+    let id = required.id();
+    let key = || RequiredPlanKey { id, schema: parameters.schema.clone() };
+    if let Some(plan) = plans.get(&key()) {
+        return Ok(Some(plan));
+    }
+    if building.contains(&id) {
+        return Ok(None);
+    }
+    let is_outer = building.is_empty();
+    let inner = if is_outer { Arc::default() } else { plans.clone() };
+    let selections = required.selections();
+    let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
+    let fragments = Arc::new(selections.fragments.clone());
+    building.push(id);
+    let plan = QueryPlanBuilder::new(parameters, &fragments, required.variables_resolvers(), &inner, building).build(
+        &selections.selections,
+        parent_type,
+        required.attribution().cloned(),
+        required.execution_condition().clone(),
+        Some(id),
+    );
+    building.pop();
+    // A type checker can select a field of the type it checks. Then its plan is looked up in here.
+    let plan = inner.get_or_insert(key(), RequiredPlan { plan: plan?, _inner: None });
+    Ok(Some(match is_outer {
+        true => plans.get_or_insert(key(), RequiredPlan { plan, _inner: Some(inner) }),
+        false => plan,
+    }))
+}
+
+/// Builds the plans for type checkers when they are needed.
+struct LazyChildPlans {
+    parameters: Parameters,
+    plans: PlansHandle,
+}
+enum PlansHandle {
+    /// For the plan of a document, which is not in the set itself.
+    Owned(Arc<RequiredPlans>),
+    /// For a plan that is in the set. If nothing keeps the set anymore, the plans are built again.
+    InSet(Weak<RequiredPlans>),
+}
+impl FieldTypeChildPlans for LazyChildPlans {
+    fn plans_for(&self, object_type: &str) -> Result<Vec<Arc<QueryPlan>>, Throwable> {
+        let required = self.parameters.registry.for_type_checker(object_type);
+        if required.is_empty() {
+            return Ok(Vec::new());
+        }
+        let plans = match &self.plans {
+            PlansHandle::Owned(plans) => plans.clone(),
+            PlansHandle::InSet(plans) => plans.upgrade().unwrap_or_default(),
+        };
+        required.iter().map(|required| build_top_level_required_plan(&self.parameters, &plans, required)).collect()
+    }
+}
+
+/// What applies to all selections of a set.
+#[derive(Clone)]
+struct Scope {
+    parent_type: Name,
+    constraints: Constraints,
+    /// The variables in `@skip` and `@include` of the selection that the set belongs to.
+    enclosing_variable_references: Vec<SelectionVariableReference>,
+    resolved_by_coordinate: Option<Coordinate>,
+}
+
+/// The plans that a whole plan or fragment definition needs.
+#[derive(Default)]
+struct Dependencies {
+    /// Those for variables. They run first.
+    child_plan_ids: IndexSet<RequiredSelectionSetId>,
+    index: QueryPlanIndex,
+}
+
+/// Builds one plan.
+struct QueryPlanBuilder<'a> {
+    parameters: &'a Parameters,
+    fragments: &'a Arc<FragmentDefinitions>,
+    variables_resolvers: &'a [Arc<dyn VariablesResolver>],
+    resolver_by_variable: HashMap<String, &'a Arc<dyn VariablesResolver>>,
+    required_plans: &'a Arc<RequiredPlans>,
+    /// The required selection sets that this plan is a part of.
+    building: &'a mut Vec<RequiredSelectionSetId>,
+    lazy_child_plans: Arc<dyn FieldTypeChildPlans>,
+    planned_fragments: IndexMap<Name, Arc<FragmentDefinition>>,
+    /// The fragments that the current selection is in.
+    active_fragments: Vec<Name>,
+}
+
+impl<'a> QueryPlanBuilder<'a> {
+    fn new(
+        parameters: &'a Parameters,
+        fragments: &'a Arc<FragmentDefinitions>,
+        variables_resolvers: &'a [Arc<dyn VariablesResolver>],
+        required_plans: &'a Arc<RequiredPlans>,
+        building: &'a mut Vec<RequiredSelectionSetId>,
+    ) -> Self {
+        let by_variable = |resolver: &'a Arc<dyn VariablesResolver>| {
+            resolver.variable_names().into_iter().map(move |name| (name, resolver))
+        };
+        let plans = match building.is_empty() {
+            true => PlansHandle::Owned(required_plans.clone()),
+            false => PlansHandle::InSet(Arc::downgrade(required_plans)),
+        };
+        Self {
+            parameters,
+            fragments,
+            variables_resolvers,
+            resolver_by_variable: variables_resolvers.iter().flat_map(by_variable).collect(),
+            required_plans,
+            building,
+            lazy_child_plans: Arc::new(LazyChildPlans { parameters: parameters.clone(), plans }),
+            planned_fragments: IndexMap::default(),
+            active_fragments: Vec::new(),
+        }
+    }
+
+    fn build(
+        mut self,
+        selections: &[ast::Selection],
+        parent_type: Name,
+        attribution: Option<ExecutionAttribution>,
+        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
+        required_selection_set_id: Option<RequiredSelectionSetId>,
+    ) -> Result<Arc<QueryPlan>, Throwable> {
+        let mut dependencies = Dependencies::default();
+        let scope = self.root_scope(parent_type)?;
+        let selection_set = self.selection_set(selections, &scope, &mut dependencies)?;
+        let fragments = Fragments { map: Arc::new(self.planned_fragments), source: self.fragments.clone() };
+        let active_variables = active_variable_names(&selection_set, &fragments);
+        let mut variable_definitions = collect_variable_definitions(
+            AstNode::SelectionSet(selections),
+            self.parameters.schema.schema(),
+            &scope.parent_type,
+            self.fragments,
+        )?;
+        variable_definitions.retain(|definition| active_variables.contains(definition.name.as_str()));
+        let is_active = |resolver: &&Arc<dyn VariablesResolver>| {
+            resolver.variable_names().iter().any(|name| active_variables.contains(name.as_str()))
+        };
+        let variables_resolvers = self.variables_resolvers.iter().filter(is_active).cloned().collect();
+        Ok(Arc::new(QueryPlan {
+            selection_set: Arc::new(selection_set),
+            fragments,
+            variables_resolvers,
+            child_plan_ids: dependencies.child_plan_ids.into_iter().collect(),
+            base_index: dependencies.index,
+            attribution,
+            execution_condition,
+            variable_definitions,
+            required_selection_set_id,
+            contains_defer: OnceLock::new(),
+        }))
+    }
+
+    fn root_scope(&self, parent_type: Name) -> Result<Scope, Throwable> {
+        Ok(Scope {
+            constraints: Constraints::Unconstrained.narrow_to_impls(&parent_type, &self.parameters.schema)?,
+            parent_type,
+            enclosing_variable_references: Vec::new(),
+            resolved_by_coordinate: None,
+        })
+    }
+
+    fn selection_set(
+        &mut self,
+        selections: &[ast::Selection],
+        scope: &Scope,
+        dependencies: &mut Dependencies,
+    ) -> Result<SelectionSet, Throwable> {
+        let mut result = SelectionSet::new(scope.parent_type.clone(), Vec::with_capacity(selections.len()));
+        result.enclosing_variable_references.clone_from(&scope.enclosing_variable_references);
+        for selection in selections {
+            match selection {
+                ast::Selection::Field(field) => self.field(field, scope, &mut result, dependencies)?,
+                ast::Selection::InlineFragment(fragment) => {
+                    self.inline_fragment(fragment, scope, &mut result, dependencies)?
+                }
+                ast::Selection::FragmentSpread(spread) => {
+                    self.fragment_spread(spread, scope, &mut result, dependencies)?
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    fn field(
+        &mut self,
+        field: &Node<ast::Field>,
+        scope: &Scope,
+        result: &mut SelectionSet,
+        dependencies: &mut Dependencies,
+    ) -> Result<(), Throwable> {
+        let parameters = self.parameters;
+        let parent_type = &scope.parent_type;
+        let definition = parameters
+            .schema
+            .schema()
+            .type_field(parent_type, &field.name)
+            .map_err(|_| illegal_state(format!("Field {parent_type}.{} not found in schema.", field.name)))?;
+        let field_type = definition.ty.inner_named_type();
+        let possible_parent_types = parameters.schema.rels().possible_object_types(parent_type)?;
+
+        let by_directives = scope.constraints.with_directives(&field.directives)?;
+        let constraints = by_directives.narrow_types(possible_parent_types);
+        if is_drop(&constraints) {
+            // A field that is only dropped because of its type may just be in a fragment that can
+            // never apply, so its key is not reported as missing.
+            if is_drop(&by_directives) {
+                let coordinate = (parent_type.to_string(), field.response_name().to_string());
+                result.conditionally_excluded_coordinates.insert(coordinate);
+            }
+            return Ok(());
+        }
+
+        let variable_references = variable_references(&field.arguments, &field.directives)?;
+        self.plan_variables(&variable_references, dependencies)?;
+        let mut child_plans = Vec::new();
+        for object_type in possible_parent_types.iter() {
+            for required in parameters.registry.for_field(object_type, &field.name) {
+                let parent_type = self.plan_required(&required, dependencies)?;
+                child_plans.push(FieldChildPlan {
+                    required_selection_set_id: required.id(),
+                    parent_type,
+                    origin_coordinate: (object_type.to_string(), field.name.to_string()),
+                });
+            }
+        }
+        let has_resolver = parameters.dispatcher_registry.field_resolver(parent_type, &field.name).is_some();
+        let resolved_by_coordinate = match has_resolver {
+            true => Some((parent_type.to_string(), field.name.to_string())),
+            false => scope.resolved_by_coordinate.clone(),
+        };
+        let selection_set = if field.selection_set.is_empty() {
+            None
+        } else {
+            let possible_types = parameters.schema.rels().possible_object_types(field_type)?.clone();
+            let below = Scope {
+                parent_type: field_type.clone(),
+                constraints: Constraints::new(&field.directives, Some(possible_types))?,
+                enclosing_variable_references: conditional(&variable_references).collect(),
+                resolved_by_coordinate: resolved_by_coordinate.clone(),
+            };
+            Some(Arc::new(self.selection_set(&field.selection_set, &below, dependencies)?))
+        };
+        let field_type_child_plans: Arc<dyn FieldTypeChildPlans> =
+            match composite_type(&parameters.schema, field_type).is_ok() {
+                true => self.lazy_child_plans.clone(),
+                false => Arc::new(NoChildPlans),
+            };
+        result.selections.push(Selection::Field(Arc::new(Field {
+            result_key: field.response_name().clone(),
+            constraints,
+            field: field.clone(),
+            selection_set,
+            child_plans,
+            field_type_child_plans,
+            resolved_by_coordinate,
+            variable_references,
+        })));
+        Ok(())
+    }
+
+    fn inline_fragment(
+        &mut self,
+        fragment: &Node<ast::InlineFragment>,
+        scope: &Scope,
+        result: &mut SelectionSet,
+        dependencies: &mut Dependencies,
+    ) -> Result<(), Throwable> {
+        let schema = &self.parameters.schema;
+        let type_condition = composite_type(schema, fragment.type_condition.as_ref().unwrap_or(&scope.parent_type))?;
+        let by_directives = scope.constraints.with_directives(&fragment.directives)?;
+        if is_drop(&by_directives) {
+            return self.exclude(&fragment.selection_set, &type_condition, result);
+        }
+        let constraints = by_directives.narrow_to_impls(&type_condition, schema)?;
+        if is_drop(&constraints) {
+            return Ok(());
+        }
+        let variable_references = variable_references(&[], &fragment.directives)?;
+        self.plan_variables(&variable_references, dependencies)?;
+        let mut below = scope.clone();
+        below.parent_type = type_condition;
+        below.constraints = constraints.clone();
+        below.enclosing_variable_references.extend(conditional(&variable_references));
+        let selection_set = self.selection_set(&fragment.selection_set, &below, dependencies)?;
+        result.selections.push(Selection::InlineFragment(InlineFragment {
+            selection_set: Arc::new(selection_set),
+            constraints,
+            variable_references,
+            inline_fragment: Some(fragment.clone()),
+        }));
+        Ok(())
+    }
+
+    fn fragment_spread(
+        &mut self,
+        spread: &Node<ast::FragmentSpread>,
+        scope: &Scope,
+        result: &mut SelectionSet,
+        dependencies: &mut Dependencies,
+    ) -> Result<(), Throwable> {
+        let name = &spread.fragment_name;
+        let definition = find_fragment(self.fragments, name)?;
+        let type_condition = composite_type(&self.parameters.schema, &definition.type_condition)?;
+        // Valid documents have no cycles. Upstream does not stop at all of them.
+        if self.active_fragments.contains(name) {
+            return Ok(());
+        }
+        let by_directives = scope.constraints.with_directives(&spread.directives)?;
+        if is_drop(&by_directives) {
+            return self.exclude(&definition.selection_set, &type_condition, result);
+        }
+        let constraints = by_directives.narrow_to_impls(&type_condition, &self.parameters.schema)?;
+        if is_drop(&constraints) {
+            return Ok(());
+        }
+        let variable_references = variable_references(&[], &spread.directives)?;
+        self.plan_variables(&variable_references, dependencies)?;
+        let planned = self.fragment_definition(definition, type_condition)?;
+        dependencies.child_plan_ids.extend(&planned.child_plan_ids);
+        dependencies.index.add(&planned.index);
+        result.selections.push(Selection::FragmentSpread(FragmentSpread {
+            name: name.clone(),
+            constraints,
+            variable_references,
+            fragment_spread: Some(spread.clone()),
+        }));
+        Ok(())
+    }
+
+    /// Each fragment is planned once, however often it is spread.
+    fn fragment_definition(
+        &mut self,
+        definition: &Node<ast::FragmentDefinition>,
+        type_condition: Name,
+    ) -> Result<Arc<FragmentDefinition>, Throwable> {
+        if let Some(planned) = self.planned_fragments.get(&definition.name) {
+            return Ok(planned.clone());
+        }
+        let mut dependencies = Dependencies::default();
+        let variable_references = variable_references(&[], &definition.directives)?;
+        self.plan_variables(&variable_references, &mut dependencies)?;
+        let scope = self.root_scope(type_condition)?;
+        self.active_fragments.push(definition.name.clone());
+        let selection_set = self.selection_set(&definition.selection_set, &scope, &mut dependencies);
+        self.active_fragments.pop();
+        let planned = Arc::new(FragmentDefinition {
+            selection_set: Arc::new(selection_set?),
+            definition: definition.clone(),
+            child_plan_ids: dependencies.child_plan_ids.into_iter().collect(),
+            variable_references,
+            index: dependencies.index,
+        });
+        self.planned_fragments.insert(definition.name.clone(), planned.clone());
+        Ok(planned)
+    }
+
+    /// Plans what the resolvers of these variables require. The variables below a selection are not
+    /// included, because they are planned with the selections that use them.
+    fn plan_variables(
+        &mut self,
+        references: &[SelectionVariableReference],
+        dependencies: &mut Dependencies,
+    ) -> Result<(), Throwable> {
+        let names: IndexSet<&str> = references.iter().map(|reference| reference.name.as_str()).collect();
+        for name in names {
+            let resolver = self.resolver_by_variable.get(name).copied();
+            if let Some(required) = resolver.and_then(|resolver| resolver.required_selection_set()) {
+                self.plan_required(required, dependencies)?;
+                dependencies.child_plan_ids.insert(required.id());
+            }
+        }
+        Ok(())
+    }
+
+    /// Adds the plan to the index, unless it is being built right now. Returns the type it is on.
+    fn plan_required(
+        &mut self,
+        required: &RequiredSelectionSet,
+        dependencies: &mut Dependencies,
+    ) -> Result<Name, Throwable> {
+        let parent_type = composite_type(&self.parameters.schema, &required.selections().type_name)?;
+        if let Some(plan) = build_required_plan(self.parameters, self.required_plans, self.building, required)? {
+            dependencies.index.add(&plan.index());
+        }
+        Ok(parent_type)
+    }
+
+    /// Records all result keys in these selections as missing.
+    fn exclude(
+        &self,
+        selections: &[ast::Selection],
+        parent_type: &Name,
+        result: &mut SelectionSet,
+    ) -> Result<(), Throwable> {
+        // Going through each fragment once is enough, since it always adds the same keys.
+        let mut visited: HashSet<&Name> = self.active_fragments.iter().collect();
+        let mut to_visit = vec![(selections, parent_type.clone())];
+        while let Some((selections, parent_type)) = to_visit.pop() {
+            for selection in selections {
+                match selection {
+                    ast::Selection::Field(field) => {
+                        let coordinate = (parent_type.to_string(), field.response_name().to_string());
+                        result.conditionally_excluded_coordinates.insert(coordinate);
+                    }
+                    ast::Selection::InlineFragment(fragment) => {
+                        let type_condition = fragment.type_condition.as_ref().unwrap_or(&parent_type);
+                        let type_condition = composite_type(&self.parameters.schema, type_condition)?;
+                        to_visit.push((&fragment.selection_set, type_condition));
+                    }
+                    ast::Selection::FragmentSpread(spread) => {
+                        if visited.insert(&spread.fragment_name) {
+                            let definition = find_fragment(self.fragments, &spread.fragment_name)?;
+                            let type_condition = composite_type(&self.parameters.schema, &definition.type_condition)?;
+                            to_visit.push((&definition.selection_set, type_condition));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn find_fragment<'a>(
+    fragments: &'a FragmentDefinitions,
+    name: &str,
+) -> Result<&'a Node<ast::FragmentDefinition>, Throwable> {
+    fragments.get(name).ok_or_else(|| illegal_state(format!("Missing fragment definition: {name}")))
+}
+
+fn is_drop(constraints: &Constraints) -> bool {
+    constraints.solve(Ctx::default()).is_drop()
+}
+
+fn conditional(references: &[SelectionVariableReference]) -> impl Iterator<Item = SelectionVariableReference> + '_ {
+    references.iter().filter(|reference| reference.kind == VariableUse::ConditionalDirective).cloned()
+}
+
+fn variable_references(
+    arguments: &[Node<ast::Argument>],
+    directives: &[Node<ast::Directive>],
+) -> Result<Vec<SelectionVariableReference>, Throwable> {
+    let mut references = IndexSet::default();
+    let mut add = |names: IndexSet<Name>, kind| {
+        references.extend(names.into_iter().map(|name| SelectionVariableReference { name, kind }));
+    };
+    for argument in arguments {
+        add(collect_variable_references(argument), VariableUse::FieldArgument);
+    }
+    for directive in directives {
+        if is_conditional_directive(directive) {
+            let name = conditional_directive_variable_name(directive)?;
+            add(name.into_iter().collect(), VariableUse::ConditionalDirective);
+        } else {
+            add(collect_variable_references(directive), VariableUse::Directive);
+        }
+    }
+    Ok(references.into_iter().collect())
+}
+
+/// The variables that can be needed when these selections are executed.
+fn active_variable_names<'a>(selection_set: &'a SelectionSet, fragments: &'a Fragments) -> HashSet<&'a str> {
+    let mut names = HashSet::new();
+    let mut add = |references: &'a [SelectionVariableReference]| {
+        names.extend(references.iter().map(|reference| reference.name.as_str()));
+    };
+    let mut visited = HashSet::new();
+    let mut to_visit = vec![selection_set];
+    while let Some(set) = to_visit.pop() {
+        add(&set.enclosing_variable_references);
+        for selection in set.selections.iter().filter(|selection| !is_drop(selection.constraints())) {
+            add(selection.variable_references());
+            match selection {
+                Selection::Field(field) => to_visit.extend(field.selection_set.as_deref()),
+                Selection::InlineFragment(fragment) => to_visit.push(&fragment.selection_set),
+                Selection::FragmentSpread(spread) => {
+                    let is_new = visited.insert(&spread.name);
+                    if let Some(definition) = fragments.get(&spread.name).filter(|_| is_new) {
+                        add(&definition.variable_references);
+                        to_visit.push(&definition.selection_set);
+                    }
+                }
+            }
+        }
+    }
+    names
+}

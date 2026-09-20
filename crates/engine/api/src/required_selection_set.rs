@@ -8,7 +8,7 @@ use vd_shared_graphql::parsed_selections::ParsedSelections;
 
 use crate::execution_attribution::ExecutionAttribution;
 use crate::print::print_selections;
-use crate::query_plan_execution_condition::{AlwaysExecute, QueryPlanExecutionCondition};
+use crate::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
 use crate::variables_resolver::VariablesResolver;
 
 /// Unique for every [`RequiredSelectionSet`] of this process.
@@ -45,7 +45,7 @@ impl RequiredSelectionSet {
             variables_resolvers,
             for_checker,
             attribution: Some(ExecutionAttribution::default()),
-            execution_condition: Arc::new(AlwaysExecute),
+            execution_condition: always_execute(),
         })
     }
     pub fn with_attribution(mut self, attribution: Option<ExecutionAttribution>) -> Self {

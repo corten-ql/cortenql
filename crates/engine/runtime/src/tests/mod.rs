@@ -6,12 +6,20 @@ mod covers_test;
 mod engine_selection_set_factory_impl_test;
 mod engine_selection_set_impl_extensions_oss_test;
 mod engine_selection_set_impl_test;
+mod index_test;
+mod key_tree_test;
+mod ledger_reader_test;
+mod mock_registry;
+mod object_engine_result_test;
 mod projected_engine_selection_set_test;
+mod query_plan_test;
 mod value_test;
 
 use std::fmt;
 
-use serde_json::Value as JsonValue;
+use apollo_compiler::Name;
+use serde_json::{json, Value as JsonValue};
+use vd_engine_api::engine_object_data::GraphQLObjectType;
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use vd_engine_api::selections_parser::parse_selections;
@@ -21,6 +29,7 @@ use vd_shared_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use vd_shared_graphql::graph_ql_schema::GraphQLSchema;
 use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
 
+use crate::object_engine_result::Key;
 use crate::select::EngineSelectionSetImpl;
 
 /// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.
@@ -81,4 +90,17 @@ fn failure<E: ViaductException>(result: Result<impl Sized, Throwable>) -> Throwa
     let Err(error) = result else { panic!("did not fail") };
     assert!(error.is::<E>(), "{error:?}");
     error
+}
+
+fn name(name: &str) -> Name {
+    Name::new(name).unwrap()
+}
+fn key(field_name: &str) -> Key {
+    key_with(field_name, None, json!({}))
+}
+fn key_with(field_name: &str, alias: Option<&str>, arguments: JsonValue) -> Key {
+    Key::new(name(field_name), alias.map(name), map(arguments))
+}
+fn object_type(schema: &EngineSchema, type_name: &str) -> GraphQLObjectType {
+    schema.schema().get_object(type_name).unwrap().clone()
 }

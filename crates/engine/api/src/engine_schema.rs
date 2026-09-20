@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::sync::{Arc, OnceLock};
 
@@ -59,6 +60,11 @@ impl PartialEq for EngineSchema {
     }
 }
 impl Eq for EngineSchema {}
+impl Hash for EngineSchema {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.schema.address().hash(state);
+    }
+}
 impl fmt::Debug for EngineSchema {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("EngineSchema").finish_non_exhaustive()

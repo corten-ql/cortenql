@@ -1,122 +1,84 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/Index.kt
-use std::collections::{HashMap, HashSet};
+//! A map that is cheap to combine.
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::sync::{Arc, OnceLock};
 
+/// Merging takes constant time, because the result only refers to both parts. The first lookup after
+/// a merge goes through all entries. Cheap to clone.
+pub struct Index<K, V>(Option<Arc<Entries<K, V>>>);
 
-// Kotlin line 3
-pub trait Index<K, V> {
-    fn find(&self, k: K) -> Option<V>;
-    fn get(&self, k: K) -> Option<V> { find(k) }
-    fn merge(&self, overrides: Index<K, V>) -> Index<K, V>;
-    fn plus(&self, overrides: Index<K, V>) -> Index<K, V> { self.merge(overrides) }
+enum Entries<K, V> {
+    Single(K, V),
+    Composite { base: Index<K, V>, overrides: Index<K, V>, flattened: OnceLock<HashMap<K, V>> },
 }
 
-pub struct Index_Companion {
-
-}
-
-impl Index_Companion {
-    pub fn new() -> Self {
-        Self {  }
+impl<K, V> Clone for Index<K, V> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
     }
-
-    pub fn empty<K, V>(&self) -> Index<K, V> { todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 27") }
-
-    pub fn builder<K, V>(&self) -> Builder<K, V> { Builder::new() }
-
-    pub fn single<K, V>(&self, k: K, v: V) -> Index<K, V> { Single::new(k, v) }
 }
-
-pub struct Index_Builder<K, V> {
-    index: Index<K, V>,
-}
-
-impl<K, V> Index_Builder<K, V> {
-    pub fn new() -> Self {
-        Self { index: empty() }
-    }
-
-    pub fn add(&self, overrides: Index<K, V>) -> Builder<K, V> {
-        self.index = self.index.merge(overrides);
-        return self;
-    }
-
-    pub fn add(&self, k: K, v: V) -> Builder<K, V> { add(Single::new(k, v)) }
-
-    pub fn build(&self) -> Index<K, V> { self.index }
-}
-
-pub struct Index_Empty {
-
-}
-
-impl Index_Empty {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn find(&self, k: Option<KotlinAny>) -> Option<KotlinAny> { None }
-
-    pub fn merge(&self, overrides: Index<Option<KotlinAny>, Option<KotlinAny>>) -> Index<Option<KotlinAny>, Option<KotlinAny>> { overrides }
-}
-
-pub struct Index_Single<K, V> {
-    pub k: K,
-    pub v: V,
-}
-
-impl<K, V> Index_Single<K, V> {
-    pub fn new(k: K, v: V) -> Self {
-        Self { k, v }
-    }
-
-    pub fn find(&self, k: K) -> Option<V> { if self.k == k {
-        self.v;
-    } else {
-        None;
-    } }
-
-    pub fn merge(&self, overrides: Index<K, V>) -> Index<K, V> {
-        return if todo!("translate BinaryExpression at Kotlin line 70") {
-            self;
-        } else {
-            Composite::new(self, overrides);
-        };
+impl<K, V> Default for Index<K, V> {
+    fn default() -> Self {
+        Self(None)
     }
 }
 
-pub struct Index_Composite<K, V> {
-    base: Index<K, V>,
-    overrides: Index<K, V>,
-    flattened_map: Option<HashMap<K, V>>,
+impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
+    pub fn single(key: K, value: V) -> Self {
+        Self(Some(Arc::new(Entries::Single(key, value))))
+    }
+
+    pub fn get(&self, key: &K) -> Option<&V> {
+        match self.0.as_deref()? {
+            Entries::Single(own, value) => (own == key).then_some(value),
+            Entries::Composite { flattened, .. } => flattened.get_or_init(|| self.flatten()).get(key),
+        }
+    }
+
+    /// An index that looks in `overrides` first.
+    #[must_use]
+    pub fn merge(&self, overrides: &Self) -> Self {
+        match (&self.0, &overrides.0) {
+            (None, _) => overrides.clone(),
+            (_, None) => self.clone(),
+            _ => Self(Some(Arc::new(Entries::Composite {
+                base: self.clone(),
+                overrides: overrides.clone(),
+                flattened: OnceLock::new(),
+            }))),
+        }
+    }
+
+    pub fn add(&mut self, overrides: &Self) {
+        *self = self.merge(overrides);
+    }
+
+    /// Uses its own stack, because an index built entry by entry is as deep as it has entries.
+    fn flatten(&self) -> HashMap<K, V> {
+        let mut result = HashMap::new();
+        let mut to_visit = vec![self];
+        while let Some(index) = to_visit.pop() {
+            match index.0.as_deref() {
+                None => {}
+                Some(Entries::Single(key, value)) => {
+                    result.insert(key.clone(), value.clone());
+                }
+                // The base comes off the stack first, so that the overrides replace its entries.
+                Some(Entries::Composite { base, overrides, .. }) => to_visit.extend([overrides, base]),
+            }
+        }
+        result
+    }
 }
 
-impl<K, V> Index_Composite<K, V> {
-    pub fn new(base: Index<K, V>, overrides: Index<K, V>) -> Self {
-        Self { base, overrides, flattened_map: None }
-    }
-
-    pub fn find(&self, k: K) -> Option<V> {
-        let cached = self.flattened_map;
-        if cached != None {
-            return cached[k];
-        };
-        let map = todo!("translate CallExpression at Kotlin line 91");
-        self.flattened_map = map;
-        return map[k];
-    }
-
-    pub fn merge(&self, overrides: Index<K, V>) -> Index<K, V> {
-        return if todo!("translate BinaryExpression at Kotlin line 100") {
-            self;
-        } else {
-            Composite::new(self, overrides);
-        };
-    }
-
-    fn put_entries(&self, index: Index<K, V>) {
-        if todo!("translate BinaryExpression at Kotlin line 108") {
-            return;
-        };
-        todo!("translate WhenExpression at Kotlin line 111");
+/// Dropping a deep index must not recurse either.
+impl<K, V> Drop for Index<K, V> {
+    fn drop(&mut self) {
+        let mut to_drop = vec![self.0.take()];
+        while let Some(entries) = to_drop.pop() {
+            if let Some(Entries::Composite { mut base, mut overrides, .. }) = entries.and_then(Arc::into_inner) {
+                to_drop.extend([base.0.take(), overrides.0.take()]);
+            }
+        }
     }
 }

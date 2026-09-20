@@ -6,6 +6,10 @@ license.workspace = true
 
 [dependencies]
 apollo-compiler.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+metrics = "0.25"
+moka = { version = "0.12", features = ["sync"] }
+serde_json.workspace = true
 vd_engine_api.workspace = true
 vd_service_api.workspace = true
 vd_shared_bootstrap.workspace = true
@@ -15,5 +19,5 @@ vd_shared_graphql.workspace = true
 vd_shared_utils.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
+metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
 tokio = { version = "1", features = ["macros", "rt", "time"] }
