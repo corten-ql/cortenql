@@ -18,6 +18,7 @@ mod temporal;
 pub mod transformations_visitor;
 pub mod type_definition_registry;
 pub mod value_extensions;
+pub mod validation;
 pub mod values_resolver;
 pub mod variable_usage_info_visitor;
 pub mod viaduct_query_traverser;

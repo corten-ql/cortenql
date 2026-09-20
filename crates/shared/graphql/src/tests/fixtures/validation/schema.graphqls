@@ -1,0 +1,18 @@
+schema { query: Query mutation: Mutation subscription: Subscription }
+directive @onField(a: Int, req: String!) on FIELD
+directive @everywhere(x: [Int!], i: In) on QUERY | MUTATION | SUBSCRIPTION | FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT | FRAGMENT_DEFINITION | VARIABLE_DEFINITION
+directive @rep(n: Int = 1) repeatable on FIELD | FRAGMENT_SPREAD | QUERY
+type Query { a: Int b(x: Int!, y: String = "d"): String! dog: Dog pet(name: String): Pet pets: [Pet!]! cd: CatOrDog
+  list: [[Int!]!] dogs(in: In, ins: [In!], e: Color = RED): [Dog] node(id: ID!): Node req(i: In!): Int one(o: One): Int flt(f: Float, b: Boolean!): Float }
+type Mutation { a: Int dog(name: String!): Dog }
+type Subscription { a: Int dog: Dog b: String }
+interface Node { id: ID! }
+interface Pet { name: String nick(s: Int): String friend: Pet }
+type Dog implements Pet & Node { id: ID! name: String nick(s: Int): String friend: Pet color: Color barks: Int! owner: Person x: String }
+type Cat implements Pet { name: String nick(s: Int): String friend: Pet color: Color meows: Boolean owner: [Person] x: Int }
+type Person implements Node { id: ID! name: String! pets(first: Int = 3, in: In): [Pet] x: String }
+union CatOrDog = Cat | Dog
+enum Color { RED GREEN }
+enum Size { RED BIG }
+input In { i: Int s: String! = "q" r: Int! nest: In list: [Int!] c: Color one: One }
+input One @oneOf { a: Int b: String }

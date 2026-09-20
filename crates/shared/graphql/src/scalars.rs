@@ -113,7 +113,7 @@ pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonVa
     };
     if !definition.values.contains_key(value) {
         let name = &definition.name;
-        return fail(stage, format!("Literal value not in allowable values for enum '{name}' - '{value}'"));
+        return fail(stage, format!("Literal value not in allowable values for enum '{name}' - '{}'", literal_text(input)));
     }
     Ok(value.as_str().into())
 }
@@ -575,4 +575,28 @@ fn java_number(text: &str) -> String {
     let (digits, exponent) = scientific.split_once('e').expect("formatted with an exponent");
     let point = if digits.contains('.') { "" } else { ".0" };
     format!("{digits}{point}E{exponent}")
+}
+
+/// A literal as it appears in the messages of graphql-java.
+pub(crate) fn literal_text(value: &Value) -> String {
+    match value {
+        Value::Null => "NullValue{}".into(),
+        Value::Enum(name) => format!("EnumValue{{name='{name}'}}"),
+        Value::Variable(name) => format!("VariableReference{{name='{name}'}}"),
+        Value::String(text) => format!("StringValue{{value='{text}'}}"),
+        Value::Int(int) => format!("IntValue{{value={int}}}"),
+        Value::Float(float) => format!("FloatValue{{value={float}}}"),
+        Value::Boolean(value) => format!("BooleanValue{{value={value}}}"),
+        Value::List(items) => {
+            let items: Vec<String> = items.iter().map(|item| literal_text(item)).collect();
+            format!("ArrayValue{{values=[{}]}}", items.join(", "))
+        }
+        Value::Object(fields) => {
+            let field = |(name, value): &(Name, Node<Value>)| {
+                format!("ObjectField{{name='{name}', value={}}}", literal_text(value))
+            };
+            let fields: Vec<String> = fields.iter().map(field).collect();
+            format!("ObjectValue{{objectFields=[{}]}}", fields.join(", "))
+        }
+    }
 }

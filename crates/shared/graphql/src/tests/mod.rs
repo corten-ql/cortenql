@@ -10,6 +10,7 @@ mod source_location_test;
 mod transformations_visitor_test;
 mod type_definition_registry_test;
 mod value_extensions_test;
+mod validation_test;
 mod values_resolver_test;
 mod viaduct_query_traverser_test;
 
