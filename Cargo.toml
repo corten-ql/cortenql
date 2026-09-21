@@ -6,6 +6,7 @@ members = ["crates/*/*"]
 default-members = [
     "crates/engine/api",
     "crates/engine/runtime",
+    "crates/engine/wiring",
     "crates/service/api",
     "crates/shared/apiannotations",
     "crates/shared/bootstrap",

@@ -11,6 +11,7 @@ mod engine_selection_set_impl_test;
 mod execution_test;
 mod execution_test_helpers;
 mod field_completer_test;
+mod incremental_directive_validation_test;
 mod index_test;
 mod key_tree_test;
 mod ledger_reader_test;

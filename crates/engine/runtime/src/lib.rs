@@ -23,6 +23,7 @@ pub mod field_execution_helpers;
 pub mod field_predicate;
 pub mod field_resolution_result;
 pub mod field_resolver;
+pub mod incremental_directive_validation;
 pub mod index;
 pub mod instrumentation;
 pub mod instrumented_dispatchers;

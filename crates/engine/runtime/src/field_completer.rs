@@ -21,6 +21,7 @@ use crate::execution_parameters::{ExecutionParameters, ParentFieldValue};
 use crate::field_execution_helpers::{collect_fields, illegal_state, result_key};
 use crate::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::field_resolver::raw_result;
+use crate::incremental_directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
 use crate::instrumentation::{completed, dispatched};
 use crate::object_engine_result::{
     FieldCell, LazyResolutionResult, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -72,12 +73,10 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
         let is_subscription = parameters.constants.operation.operation_type == OperationType::Subscription;
         if let Some(defer) = collected.enabled_defer.as_ref().filter(|_| is_subscription) {
             let location = parameters.query_plan.fragments.source.source_location(defer.location());
-            let message =
-                "The @defer directive is not supported on subscription operations. Disable it with if: false.";
             let error = GraphQLError {
                 locations: Some(location.into_iter().collect()),
                 path: Some(parameters.path().clone()),
-                ..GraphQLError::new(message)
+                ..GraphQLError::new(SUBSCRIPTION_DEFER_MESSAGE)
             };
             parameters.error_accumulator.add(error.clone());
             let failure: Throwable = FieldCompletionException { errors: vec![error], cause: None }.into();
