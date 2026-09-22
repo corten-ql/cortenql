@@ -180,7 +180,8 @@ async fn excluded_selections_are_read_as_null() {
         ("item { guarded @skip(if: $v) }", &both[1..], json!({"v": true}), json!([null])),
         ("item { guarded @include(if: false) }", &both[1..], json!({}), json!([null])),
     ] {
-        let runner = module("extend type Query { item: Item read: [String] } type Item { kept: String guarded: String }")
+        let sdl = "extend type Query { item: Item read: [String] } type Item { kept: String guarded: String }";
+        let runner = module(sdl)
             .object("Query.item", json!({"kept": "kept"}))
             .value("Item.guarded", json!("guarded"))
             .field("Query.read", read_item(selections, keys, variables.clone()))
@@ -287,7 +288,9 @@ async fn fragments_on_another_implementation_select_nothing() {
             Ok(object(context.full_schema(), type_name, json!({"id": selector.id})))
         })
     };
-    let sdl = "extend type Query { foo: Foo } type Foo implements Node { id: ID! } type Bar implements Node { id: ID! }";
+    let sdl = "extend type Query { foo: Foo }
+        type Foo implements Node { id: ID! }
+        type Bar implements Node { id: ID! }";
     let runner = module(sdl)
         .field("Query.foo", foo.object(required("Query", selections)))
         .node("Foo", node("Foo"))

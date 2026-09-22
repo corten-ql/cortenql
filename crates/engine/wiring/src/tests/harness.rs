@@ -27,6 +27,7 @@ use vd_engine_api::result_path::ResultPath;
 use vd_engine_api::selection_set_variable::SelectionSetVariable;
 use vd_engine_api::selections_parser::parse_selections;
 use vd_engine_api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
+use vd_engine_api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::{ExecutionInput, JsonMap};
 use vd_engine_runtime::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
@@ -199,11 +200,19 @@ impl VariablesResolver for TestVariables {
 pub struct Required {
     type_name: String,
     selections: String,
-    variables: Vec<Arc<dyn VariablesResolver>>,
+    /// Create the resolver of variables, for a checker or not.
+    variables: Vec<Arc<dyn Fn(bool) -> Arc<dyn VariablesResolver> + Send + Sync>>,
     arguments: Vec<SelectionSetVariable>,
+    is_disabled: bool,
 }
 pub fn required(type_name: &str, selections: &str) -> Required {
-    Required { type_name: type_name.into(), selections: selections.into(), variables: vec![], arguments: vec![] }
+    Required {
+        type_name: type_name.into(),
+        selections: selections.into(),
+        variables: vec![],
+        arguments: vec![],
+        is_disabled: false,
+    }
 }
 impl Required {
     pub fn variables(
@@ -237,17 +246,19 @@ impl Required {
     where
         F: Future<Output = Outcome<JsonValue>> + Send + 'static,
     {
-        let names = names.iter().map(|name| name.to_string()).collect();
+        let names: Vec<_> = names.iter().map(|name| name.to_string()).collect();
         let resolve: ResolveVariables = Arc::new(move |resolve_context, context| {
             let variables = resolve(resolve_context, context);
             async move { Ok(map(variables.await?)) }.boxed()
         });
-        let required = from.map(|from| from.build(false, None));
-        self.variables.push(Arc::new(TestVariables { names, required, resolve }));
+        self.variables.push(Arc::new(move |for_checker| {
+            let required = from.as_ref().map(|from| from.build(for_checker, None));
+            Arc::new(TestVariables { names: names.clone(), required, resolve: resolve.clone() })
+        }));
         self
     }
     pub fn variable(mut self, resolver: Arc<dyn VariablesResolver>) -> Self {
-        self.variables.push(resolver);
+        self.variables.push(Arc::new(move |_| resolver.clone()));
         self
     }
     /// A variable with the value of an argument, or of a field in it.
@@ -255,13 +266,22 @@ impl Required {
         self.arguments.push(SelectionSetVariable::from_argument(name, path));
         self
     }
+    /// The plan for the selections is never executed.
+    pub fn disabled(mut self) -> Self {
+        self.is_disabled = true;
+        self
+    }
     pub fn build(&self, for_checker: bool, attribution: Option<ExecutionAttribution>) -> Arc<RequiredSelectionSet> {
         let selections = parse_selections(&self.type_name, &self.selections).unwrap();
         let both = Some(&selections);
         let arguments =
             from_selection_set_variables(both, both, &self.arguments, for_checker, attribution.as_ref()).unwrap();
-        let variables = self.variables.iter().cloned().chain(arguments).collect();
-        let required = RequiredSelectionSet::new(selections, variables, for_checker).unwrap();
+        let variables = self.variables.iter().map(|create| create(for_checker)).chain(arguments).collect();
+        let mut required = RequiredSelectionSet::new(selections, variables, for_checker).unwrap();
+        if self.is_disabled {
+            let never = |_: Option<&dyn ViaductDataFetchingEnvironment>| false;
+            required = required.with_execution_condition(Arc::new(never));
+        }
         Arc::new(required.with_attribution(Some(attribution.unwrap_or_default())))
     }
 }
@@ -357,6 +377,25 @@ impl Resolver {
     pub fn query(mut self, required: Required) -> Self {
         self.query_selections = Some(required.build(false, self.attribution()));
         self
+    }
+    /// Object and query selections that share their variables. An empty text means no selections.
+    /// Kotlin: `fieldWithFromFieldVariables`.
+    pub fn selecting(
+        mut self,
+        type_name: &str,
+        object: &str,
+        query: &str,
+        variables: &[SelectionSetVariable],
+    ) -> Outcome<Self> {
+        let parse = |type_name, text: &str| {
+            (!text.is_empty()).then(|| parse_selections(type_name, text)).transpose().map_err(Throwable::from)
+        };
+        let (object, query) = (parse(type_name, object)?, parse("Query", query)?);
+        let resolvers = from_selection_set_variables(object.as_ref(), query.as_ref(), variables, false, None)?;
+        let build = |selections| RequiredSelectionSet::new(selections, resolvers.clone(), false).map(Arc::new);
+        self.object_selections = object.map(build).transpose()?;
+        self.query_selections = query.map(build).transpose()?;
+        Ok(self)
     }
 }
 impl FieldResolverExecutor for Resolver {
@@ -458,12 +497,14 @@ impl NodeResolverExecutor for NodeResolver {
     }
 }
 
-type CheckerData = IndexMap<String, SyncData>;
+pub type CheckerData = IndexMap<String, SyncData>;
 type Check = Arc<dyn Fn(JsonMap, CheckerData) -> BoxFuture<'static, Outcome<()>> + Send + Sync>;
 /// Denies access if its function fails.
 pub struct Checker {
     required: CheckerSelectionSets,
     check: Check,
+    /// A resolver that reads the field with this directive is not denied access.
+    bypass_directive: Option<&'static str>,
 }
 impl Checker {
     pub fn new(check: impl Fn(JsonMap, CheckerData) -> Outcome<()> + Send + Sync + 'static) -> Self {
@@ -473,7 +514,8 @@ impl Checker {
     where
         F: Future<Output = Outcome<()>> + Send + 'static,
     {
-        Self { required: Default::default(), check: Arc::new(move |args, data| check(args, data).boxed()) }
+        let check: Check = Arc::new(move |args, data| check(args, data).boxed());
+        Self { required: Default::default(), check, bypass_directive: None }
     }
     pub fn allowing() -> Self {
         Self::new(|_, _| Ok(()))
@@ -481,18 +523,23 @@ impl Checker {
     pub fn denying(message: &'static str) -> Self {
         Self::new(move |_, _| Err(failure(message)))
     }
+    pub fn bypassed_by(mut self, directive: &'static str) -> Self {
+        self.bypass_directive = Some(directive);
+        self
+    }
     pub fn requiring(mut self, key: &str, required: Required) -> Self {
         self.required.insert(key.into(), Some(required.build(true, None)));
         self
     }
 }
-struct Denied(Throwable);
+struct Denied(Throwable, Option<&'static str>);
 impl CheckerError for Denied {
     fn error(&self) -> Throwable {
         self.0.clone()
     }
-    fn is_error_for_resolver(&self, _context: &CheckerResultContext) -> bool {
-        true
+    fn is_error_for_resolver(&self, context: &CheckerResultContext) -> bool {
+        let is_bypassed = |name| context.field_directives.as_ref()?.has_directive(name, None).ok();
+        !self.1.and_then(is_bypassed).unwrap_or(false)
     }
     fn combine(self: Arc<Self>, field_result: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
         field_result
@@ -512,7 +559,7 @@ impl CheckerExecutor for Checker {
         async move {
             Ok(match (self.check)(arguments.clone(), object_data.clone()).await {
                 Ok(()) => CheckerResult::Success,
-                Err(failure) => CheckerResult::Error(Arc::new(Denied(failure))),
+                Err(failure) => CheckerResult::Error(Arc::new(Denied(failure, self.bypass_directive))),
             })
         }
         .boxed()
