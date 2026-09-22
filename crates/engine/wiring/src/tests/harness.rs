@@ -31,6 +31,7 @@ use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationCont
 use vd_engine_api::{ExecutionInput, JsonMap};
 use vd_engine_runtime::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
 use vd_engine_runtime::instrumented_dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
+use vd_engine_runtime::instrumented_engine_object_data::SharedSync;
 use vd_engine_runtime::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 use vd_shared_graphql::default_schema_factory::{add_defaults, AddDefaults};
@@ -117,14 +118,9 @@ pub fn child(data: &SyncData, name: &str) -> Outcome<SyncData> {
         other => Err(failure(format!("{name} is not an object but {other:?}"))),
     }
 }
-/// A resolved copy of the object, if it can be read without waiting.
+/// The object, if it can be read without waiting.
 pub fn sync(data: &Arc<dyn EngineObjectData>) -> Option<SyncData> {
-    let sync = data.as_sync()?;
-    let mut copy = EngineObjectDataBuilder::from(data.object_type().clone());
-    for name in sync.get_selections().ok()? {
-        copy.put(name.clone(), sync.get(&name).ok()?);
-    }
-    Some(copy.build())
+    Some(Arc::new(SharedSync::new(data.clone())?))
 }
 
 /// The results of a batch, from the result for each item.

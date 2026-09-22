@@ -97,8 +97,12 @@ impl SyncEngineObjectData for InstrumentedEngineObjectData {
 }
 
 /// Data that is known to be synchronous, although its type does not say so.
-struct SharedSync(Arc<dyn EngineObjectData>);
+pub struct SharedSync(Arc<dyn EngineObjectData>);
 impl SharedSync {
+    /// `None` if the data can't be read without waiting.
+    pub fn new(data: Arc<dyn EngineObjectData>) -> Option<Self> {
+        data.as_sync().is_some().then(|| Self(data))
+    }
     fn sync(&self) -> &dyn SyncEngineObjectData {
         self.0.as_sync().expect("checked before wrapping")
     }
