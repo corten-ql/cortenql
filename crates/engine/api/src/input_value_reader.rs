@@ -16,6 +16,9 @@ impl InputValueReader {
         }
         Ok(Self { path })
     }
+    pub fn path(&self) -> &[String] {
+        &self.path
+    }
 
     /// Gives null if a step on the way is null or missing.
     pub fn read(&self, map: &JsonMap) -> Result<Value, IllegalStateException> {

@@ -7,7 +7,6 @@ use apollo_compiler::ast::{OperationType, Type};
 use apollo_compiler::Name;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
-use vd_engine_api::coordinate::Coordinate;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
 use vd_engine_api::engine_object_data::GraphQLObjectType;
 use vd_engine_api::engine_schema::EngineSchema;
@@ -18,15 +17,14 @@ use vd_engine_api::resolved_engine_object_data::ResolvedEngineObjectData;
 use vd_engine_api::resolver_metadata::{ResolverMetadata, ResolverType};
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::JsonMap;
+use vd_engine_runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use vd_shared_graphql::default_schema_factory::DefaultDirective;
 
-/// The built-in resolvers for the fields that the schema has. They replace resolvers of tenants
-/// for the same fields.
-pub fn builtin_resolvers(
-    schema: &EngineSchema,
-) -> Result<Vec<(Coordinate, Arc<dyn FieldResolverExecutor>)>, Throwable> {
-    let mut resolvers: Vec<(Coordinate, Arc<dyn FieldResolverExecutor>)> = Vec::new();
+/// The built-in resolvers for the fields that the schema has. Tenants can not have resolvers for the
+/// same fields.
+pub fn builtin_module(schema: &EngineSchema) -> Result<ModuleResolvers, Throwable> {
+    let mut resolvers = FieldExecutors::new();
     let mut add = |parent: &Name, field: &str, name: &str, resolver_type, kind| {
         let resolver = BuiltinResolver {
             id: format!("{parent}.{field}"),
@@ -46,7 +44,7 @@ pub fn builtin_resolvers(
     for (parent, field, namespace) in namespace_fields(schema)? {
         add(&parent, &field, "namespace-type-resolver", ResolverType::Field, Kind::Namespace(namespace));
     }
-    Ok(resolvers)
+    Ok(ModuleResolvers::of_executors("viaduct/builtin", "builtin", resolvers, Vec::new()))
 }
 
 fn root_type(schema: &EngineSchema, operation_type: OperationType) -> Option<&GraphQLObjectType> {

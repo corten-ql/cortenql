@@ -18,6 +18,9 @@ impl EngineDataReader {
         }
         Ok(Self { path })
     }
+    pub(crate) fn path(&self) -> &[String] {
+        &self.path
+    }
 
     pub fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<EngineValue, Throwable> {
         let mut value = EngineValue::from(data.clone());

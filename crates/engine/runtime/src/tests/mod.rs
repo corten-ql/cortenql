@@ -16,7 +16,7 @@ mod index_test;
 mod key_tree_test;
 mod ledger_reader_test;
 mod legacy_input_interceptor_test;
-mod mock_registry;
+pub(crate) mod mock_registry;
 mod object_engine_result_test;
 mod projected_engine_selection_set_test;
 mod query_plan_test;
@@ -41,18 +41,18 @@ use crate::object_engine_result::Key;
 use crate::select::EngineSelectionSetImpl;
 
 /// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.
-fn schema(sdl: &str) -> EngineSchema {
+pub(crate) fn schema(sdl: &str) -> EngineSchema {
     let mut registry = TypeDefinitionRegistry::parse(sdl, "test.graphqls").unwrap();
     add_defaults(&mut registry, AddDefaults { allow_existing: true, ..Default::default() }).unwrap();
     EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry).unwrap())
 }
 
 /// A schema with only these definitions.
-fn plain_schema(sdl: &str) -> EngineSchema {
+pub(crate) fn plain_schema(sdl: &str) -> EngineSchema {
     EngineSchema::new(GraphQLSchema::parse(sdl, "test.graphqls").unwrap())
 }
 
-fn map(value: JsonValue) -> JsonMap {
+pub(crate) fn map(value: JsonValue) -> JsonMap {
     match value {
         JsonValue::Object(map) => map,
         other => panic!("not an object: {other}"),
@@ -94,7 +94,7 @@ impl ViaductException for TestException {}
 
 /// The failure, which must be of type `E`.
 #[track_caller]
-fn failure<E: ViaductException>(result: Result<impl Sized, Throwable>) -> Throwable {
+pub(crate) fn failure<E: ViaductException>(result: Result<impl Sized, Throwable>) -> Throwable {
     let Err(error) = result else { panic!("did not fail") };
     assert!(error.is::<E>(), "{error:?}");
     error

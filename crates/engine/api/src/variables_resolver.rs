@@ -112,7 +112,8 @@ impl VariablesResolver for Validated {
                 return Ok(result);
             }
             let (extra, missing) = (describe("Extra", extra), describe("Missing", missing));
-            Err(IllegalStateException(format!("VariablesProvider returned invalid variables. {extra} {missing}")).into())
+            let message = format!("VariablesProvider returned invalid variables. {extra} {missing}");
+            Err(IllegalStateException(message).into())
         }
         .boxed()
     }
@@ -141,6 +142,13 @@ impl FromArgument {
             return Err(IllegalArgumentException(format!("Argument path for variable `{name}` is empty")));
         }
         Ok(Self { name, reader: InputValueReader::new(path)? })
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// The name of the argument, followed by the names of input fields.
+    pub fn path(&self) -> &[String] {
+        self.reader.path()
     }
 }
 impl VariablesResolver for FromArgument {
@@ -175,6 +183,13 @@ impl FromField {
             return Err(empty_path(&name));
         }
         Ok(Self { name, reader: EngineDataReader::new(path)?, required_selection_set })
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// The response keys that lead to the value.
+    pub fn path(&self) -> &[String] {
+        self.reader.path()
     }
     fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<JsonMap, Throwable> {
         let value = self.reader.read(data)?;
@@ -301,7 +316,8 @@ impl<'a> Builder<'a> {
             nested.push(self.build(variable)?);
         }
         self.building.pop();
-        let required = RequiredSelectionSet::new(view, nested, self.for_checker)?.with_attribution(self.attribution.clone());
+        let required = RequiredSelectionSet::new(view, nested, self.for_checker)?;
+        let required = required.with_attribution(self.attribution.clone());
         Ok(FromField::new(name, path, Arc::new(required))?)
     }
 }

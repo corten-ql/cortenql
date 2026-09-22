@@ -29,6 +29,9 @@ impl MockRegistry {
     pub fn field_resolver(self, coordinate: &str, selections: &str, variables: Variables) -> Self {
         self.add(Kind::FieldResolver, coordinate, coordinate.split('.').next().unwrap(), selections, variables)
     }
+    pub fn field_resolver_on(self, on: &str, coordinate: &str, selections: &str, variables: Variables) -> Self {
+        self.add(Kind::FieldResolver, coordinate, on, selections, variables)
+    }
     pub fn field_checker(self, coordinate: &str, selections: &str, variables: Variables) -> Self {
         self.add(Kind::FieldChecker, coordinate, coordinate.split('.').next().unwrap(), selections, variables)
     }

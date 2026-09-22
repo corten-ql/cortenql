@@ -1,0 +1,154 @@
+//! Finds cycles in what resolvers and access checkers select.
+//!
+//! A node is a resolver or a checker at a coordinate, which is a field or a type. The coordinate of
+//! a type stands for accessing an instance of it, which may run its type checker: selecting
+//! `foo { x }` where `foo: Foo` selects both `Foo` and `Foo.x`, if `x` is a scalar.
+//!
+//! Every node has the coordinates that it selects. These are edges to the nodes there:
+//!
+//! - a resolver that selects a field has edges to the resolver and the checker of the field,
+//! - a resolver that selects a type has an edge to the checker of the type,
+//! - a checker that selects a field has an edge to the resolver of the field, but not to its checker,
+//! - a checker that selects a type has no edge.
+use std::collections::{HashSet, VecDeque};
+use std::fmt;
+
+use apollo_compiler::collections::{IndexMap, IndexSet};
+use vd_shared_errors::throwable::ViaductException;
+
+use super::TypeOrFieldCoordinate;
+
+type Coordinates = IndexSet<TypeOrFieldCoordinate>;
+
+/// Whether a node that selects `selected` has an edge to the resolver or the checker there.
+fn has_edge(from_checker: bool, selected: &TypeOrFieldCoordinate, to_checker: bool) -> bool {
+    match selected.field_name {
+        Some(_) => !(from_checker && to_checker),
+        None => !from_checker && to_checker,
+    }
+}
+
+struct GraphNode {
+    coordinate: TypeOrFieldCoordinate,
+    is_checker: bool,
+    selected: Coordinates,
+}
+
+#[derive(Default)]
+pub struct RequiredSelectionSetGraph {
+    nodes: Vec<GraphNode>,
+    /// The indexes of the nodes at a coordinate. There are several if a resolver or a checker has
+    /// several selection sets.
+    resolvers: IndexMap<TypeOrFieldCoordinate, Vec<usize>>,
+    checkers: IndexMap<TypeOrFieldCoordinate, Vec<usize>>,
+    /// Who selects a coordinate, also if there is no node at that coordinate yet. The flag is
+    /// whether it is a checker.
+    selectors: IndexMap<TypeOrFieldCoordinate, IndexSet<(TypeOrFieldCoordinate, bool)>>,
+}
+impl RequiredSelectionSetGraph {
+    pub fn add_resolver_node(&mut self, coordinate: TypeOrFieldCoordinate, selected: Coordinates) {
+        self.add(coordinate, selected, false);
+    }
+    /// The coordinate is a field for a field checker, and a type for a type checker.
+    pub fn add_checker_node(&mut self, coordinate: TypeOrFieldCoordinate, selected: Coordinates) {
+        self.add(coordinate, selected, true);
+    }
+    fn add(&mut self, coordinate: TypeOrFieldCoordinate, selected: Coordinates, is_checker: bool) {
+        let by_coordinate = if is_checker { &mut self.checkers } else { &mut self.resolvers };
+        let here = by_coordinate.entry(coordinate.clone()).or_default();
+        if here.iter().any(|&node| self.nodes[node].selected == selected) {
+            return;
+        }
+        here.push(self.nodes.len());
+        for target in &selected {
+            self.selectors.entry(target.clone()).or_default().insert((coordinate.clone(), is_checker));
+        }
+        self.nodes.push(GraphNode { coordinate, is_checker, selected });
+    }
+
+    pub fn assert_acyclic(&self) -> Result<(), RequiredSelectionsCycleException> {
+        let mut search = Search { graph: self, path: Vec::new(), visited: HashSet::new() };
+        for &node in self.resolvers.values().chain(self.checkers.values()).flatten() {
+            if let Some(cycle) = search.find_cycle(node) {
+                let path = cycle.into_iter().map(|node| self.nodes[node].coordinate.to_string()).collect();
+                return Err(RequiredSelectionsCycleException { path });
+            }
+        }
+        Ok(())
+    }
+
+    /// What a new node at `coordinate` must not select if the graph is to stay acyclic.
+    ///
+    /// This treats all nodes of one kind at a coordinate as one, so it may return too much.
+    pub fn blocked_coordinates(&self, coordinate: &TypeOrFieldCoordinate, is_checker: bool) -> Coordinates {
+        let itself = (!is_checker).then(|| coordinate.clone());
+        // Selecting an ancestor closes a cycle if that gives an edge to it.
+        let ancestors = self.ancestors(coordinate, is_checker).into_iter();
+        let blocked = ancestors.filter(|(ancestor, by_checker)| has_edge(is_checker, ancestor, *by_checker));
+        itself.into_iter().chain(blocked.map(|(ancestor, _)| ancestor)).collect()
+    }
+
+    /// Who leads to this node, or would if the node existed. Leaves out the node itself.
+    fn ancestors(
+        &self,
+        coordinate: &TypeOrFieldCoordinate,
+        is_checker: bool,
+    ) -> IndexSet<(TypeOrFieldCoordinate, bool)> {
+        let target = (coordinate.clone(), is_checker);
+        let mut ancestors = IndexSet::default();
+        let mut queue = VecDeque::from([target.clone()]);
+        while let Some((selected, to_checker)) = queue.pop_front() {
+            for selector in self.selectors.get(&selected).into_iter().flatten() {
+                let leads_here = *selector != target && has_edge(selector.1, &selected, to_checker);
+                if leads_here && ancestors.insert(selector.clone()) {
+                    queue.push_back(selector.clone());
+                }
+            }
+        }
+        ancestors
+    }
+}
+
+struct Search<'a> {
+    graph: &'a RequiredSelectionSetGraph,
+    path: Vec<usize>,
+    /// Nodes that do not lead to a cycle.
+    visited: HashSet<usize>,
+}
+impl Search<'_> {
+    fn find_cycle(&mut self, node: usize) -> Option<Vec<usize>> {
+        if self.visited.contains(&node) {
+            return None;
+        }
+        if let Some(start) = self.path.iter().position(|&other| other == node) {
+            return Some(self.path[start..].iter().copied().chain([node]).collect());
+        }
+        self.path.push(node);
+        let graph = self.graph;
+        let GraphNode { is_checker, selected, .. } = &graph.nodes[node];
+        for target in selected {
+            let resolvers = graph.resolvers.get(target).filter(|_| has_edge(*is_checker, target, false));
+            let checkers = graph.checkers.get(target).filter(|_| has_edge(*is_checker, target, true));
+            for &next in resolvers.into_iter().chain(checkers).flatten() {
+                if let Some(cycle) = self.find_cycle(next) {
+                    return Some(cycle);
+                }
+            }
+        }
+        self.path.pop();
+        self.visited.insert(node);
+        None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiredSelectionsCycleException {
+    pub path: Vec<String>,
+}
+impl fmt::Display for RequiredSelectionsCycleException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Cyclic @Resolver selections detected in path: {}", self.path.join(" -> "))
+    }
+}
+impl std::error::Error for RequiredSelectionsCycleException {}
+impl ViaductException for RequiredSelectionsCycleException {}

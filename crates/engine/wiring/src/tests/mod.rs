@@ -8,6 +8,7 @@ mod engine_factory_test;
 mod field_policy_check_test;
 mod from_field_variables_test;
 mod harness;
+mod module_validation_test;
 mod node_resolver_test;
 mod required_selections_test;
 mod selection_set_test;

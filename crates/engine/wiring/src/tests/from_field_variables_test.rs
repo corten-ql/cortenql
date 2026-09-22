@@ -301,7 +301,7 @@ async fn variables_do_not_expose_what_a_checker_denies() {
 const BRANCHES: &str = "type Branch { value: Int! consume(value: Int!): JSON! }
     type Parent { shared: Branch! child: Child! result: JSON! }
     type Child { parent: Parent @parent result: JSON! }
-    extend type Query { a: Branch! b: Branch! branch(id: Int!): Branch! parents: [Parent!]! result: JSON! ids: Int }";
+    extend type Query { a: Branch! b: Branch! branch(id: Int!): Branch! parents: [Parent!]! result: JSON! ids: Int! }";
 
 /// A module whose `Branch.consume` gives its own value and the one from its argument.
 fn branches() -> (Arc<Mutex<Vec<Value>>>, Module) {

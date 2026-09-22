@@ -1,8 +1,7 @@
 //! The engine that executes queries.
 //!
 //! This is being ported from the bottom up. The other files in this folder are drafts that are not
-//! compiled yet: selective resolvers, loading of tenant code, validation, instrumentation and
-//! incremental delivery.
+//! compiled yet: selective resolvers, instrumentation and incremental delivery.
 pub mod access_check_runner;
 pub mod cell;
 pub mod collect_fields;
@@ -39,6 +38,7 @@ pub mod request_scope;
 pub mod resolver_data_fetcher;
 pub mod select;
 pub mod sync_engine_object_data;
+pub mod tenant_loading;
 pub mod value;
 
 #[cfg(test)]

@@ -1,5 +1,6 @@
 //! Executes operations with resolvers and checkers made of closures, through a whole engine.
 //! Kotlin: `EngineTestModule`, `MockTenantModuleDSL` and `QueryRunner`.
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,7 +8,7 @@ use std::time::Duration;
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
-use vd_engine_api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
+use vd_engine_api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType};
 use vd_engine_api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use vd_engine_api::engine::Engine;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
@@ -30,16 +31,15 @@ use vd_engine_api::variables_resolver::{from_selection_set_variables, ResolveCon
 use vd_engine_api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::{ExecutionInput, JsonMap};
-use vd_engine_runtime::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
-use vd_engine_runtime::instrumented_dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
 use vd_engine_runtime::instrumented_engine_object_data::SharedSync;
-use vd_engine_runtime::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
+use vd_engine_runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use vd_engine_runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 use vd_shared_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use vd_shared_graphql::graph_ql_schema::GraphQLSchema;
 use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
 
-use crate::builtin_resolvers::builtin_resolvers;
+use crate::builtin_resolvers::builtin_module;
 use crate::engine_configuration::EngineConfiguration;
 use crate::engine_factory::EngineFactory;
 
@@ -569,7 +569,9 @@ impl CheckerExecutor for Checker {
 /// A schema with its resolvers and checkers. Coordinates are like `Type.field`.
 pub struct Module {
     pub schema: EngineSchema,
-    registry: DispatcherRegistry,
+    fields: FieldExecutors,
+    nodes: NodeExecutors,
+    checkers: Checkers,
     has_builtin_resolvers: bool,
     config: EngineConfiguration,
 }
@@ -584,7 +586,8 @@ impl Module {
             field_rss_origin_filtering_kill_switch_enabled: true,
             ..EngineConfiguration::default()
         };
-        Self { schema, registry: DispatcherRegistry::default(), has_builtin_resolvers: true, config }
+        let (fields, nodes, checkers) = Default::default();
+        Self { schema, fields, nodes, checkers, has_builtin_resolvers: true, config }
     }
     fn split(&self, coordinate: &str) -> (String, String) {
         let (type_name, field_name) = coordinate.split_once('.').unwrap();
@@ -607,27 +610,23 @@ impl Module {
     pub fn field(mut self, coordinate: &str, resolver: Resolver) -> Self {
         let key = self.split(coordinate);
         let resolver = Resolver { id: coordinate.into(), ..resolver };
-        let dispatcher = FieldResolverDispatcherImpl::new(Arc::new(resolver)).unwrap();
-        assert!(self.registry.field_resolvers.insert(key, Arc::new(dispatcher)).is_none(), "{coordinate} twice");
+        self.fields.push((key, Arc::new(resolver)));
         self
     }
     pub fn checker(mut self, coordinate: &str, checker: Checker) -> Self {
-        let key = self.split(coordinate);
-        let dispatcher = Arc::new(CheckerDispatcherImpl::new(Arc::new(checker)));
-        assert!(self.registry.field_checkers.insert(key, dispatcher).is_none(), "{coordinate} twice");
+        self.split(coordinate);
+        assert!(self.checkers.0.insert(coordinate.into(), Arc::new(checker)).is_none(), "{coordinate} twice");
         self
     }
     pub fn type_checker(mut self, type_name: &str, checker: Checker) -> Self {
-        let dispatcher = Arc::new(CheckerDispatcherImpl::new(Arc::new(checker)));
-        assert!(self.registry.type_checkers.insert(type_name.into(), dispatcher).is_none(), "{type_name} twice");
+        assert!(self.checkers.0.insert(type_name.into(), Arc::new(checker)).is_none(), "{type_name} twice");
         self
     }
     pub fn node(mut self, type_name: &str, resolver: NodeResolver) -> Self {
         assert!(self.schema.schema().get_object(type_name).is_some(), "{type_name} is not in the schema");
         let metadata = ResolverMetadata::for_mock(format!("Node:{type_name}"));
         let resolver = NodeResolver { type_name: type_name.into(), metadata, ..resolver };
-        let dispatcher = Arc::new(NodeResolverDispatcherImpl::new(Arc::new(resolver)));
-        assert!(self.registry.node_resolvers.insert(type_name.into(), dispatcher).is_none(), "{type_name} twice");
+        self.nodes.push((type_name.into(), Arc::new(resolver)));
         self
     }
     /// Kotlin: `withoutDefaultQueryNodeResolvers`.
@@ -644,27 +643,46 @@ impl Module {
         self.engine_for(schema)
     }
     /// The engine for clients that see another schema.
-    pub fn engine_for(mut self, schema: EngineSchema) -> Runner {
-        let builtin = if self.has_builtin_resolvers { builtin_resolvers(&self.schema).unwrap() } else { vec![] };
-        for (coordinate, resolver) in builtin {
-            let dispatcher = Arc::new(FieldResolverDispatcherImpl::new(resolver).unwrap());
-            self.registry.field_resolvers.insert(coordinate, dispatcher);
-        }
-        // Kotlin: `DispatcherRegistryFactory` does this.
-        let instrumentation = &self.config.resolver_instrumentation;
-        for dispatcher in self.registry.node_resolvers.values_mut() {
-            let (dispatcher_before, instrumentation) = (dispatcher.clone(), instrumentation.clone());
-            let instrumented = InstrumentedNodeResolverDispatcher { dispatcher: dispatcher_before, instrumentation };
-            *dispatcher = Arc::new(instrumented);
-        }
-        let checkers = self.registry.field_checkers.values_mut().chain(self.registry.type_checkers.values_mut());
-        for dispatcher in checkers {
-            let (dispatcher_before, instrumentation) = (dispatcher.clone(), instrumentation.clone());
-            let instrumented = InstrumentedCheckerDispatcher { dispatcher: dispatcher_before, instrumentation };
-            *dispatcher = Arc::new(instrumented);
-        }
-        let factory = EngineFactory::new(FullSchema::from(self.schema), self.config, Arc::new(self.registry));
-        Runner { engine: factory.create(schema) }
+    pub fn engine_for(self, schema: EngineSchema) -> Runner {
+        self.try_engine_for(schema).unwrap()
+    }
+    /// The error if the module is invalid.
+    pub fn invalid(self) -> Throwable {
+        let schema = self.schema.clone();
+        self.try_engine_for(schema).err().expect("the module is valid")
+    }
+    fn try_engine_for(self, schema: EngineSchema) -> Outcome<Runner> {
+        let builtin = self.has_builtin_resolvers.then(|| builtin_module(&self.schema)).transpose()?;
+        let module = ModuleResolvers::of_executors("test/tenant", "test", self.fields, self.nodes);
+        let instrumentation = self.config.resolver_instrumentation.clone();
+        let factory = DispatcherRegistryFactory {
+            checker_executor_factory: Arc::new(self.checkers),
+            ..DispatcherRegistryFactory::new(&self.schema, instrumentation)
+        };
+        let registry = factory.create(&self.schema, &[module], builtin.as_slice())?;
+        let factory = EngineFactory::new(FullSchema::from(self.schema), self.config, registry);
+        Ok(Runner { engine: factory.create(schema) })
+    }
+}
+
+/// The checkers by `Type.field` or `Type`.
+#[derive(Default)]
+struct Checkers(HashMap<String, Arc<dyn CheckerExecutor>>);
+impl CheckerExecutorFactory for Checkers {
+    fn checker_executor_for_field(
+        &self,
+        _: &EngineSchema,
+        type_name: &str,
+        field_name: &str,
+    ) -> Outcome<Option<Arc<dyn CheckerExecutor>>> {
+        Ok(self.0.get(&format!("{type_name}.{field_name}")).cloned())
+    }
+    fn checker_executor_for_type(
+        &self,
+        _: &EngineSchema,
+        type_name: &str,
+    ) -> Outcome<Option<Arc<dyn CheckerExecutor>>> {
+        Ok(self.0.get(type_name).cloned())
     }
 }
 
