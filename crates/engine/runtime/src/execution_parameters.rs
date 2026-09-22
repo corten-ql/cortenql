@@ -150,6 +150,10 @@ impl ExecutionParameters {
     pub fn scope(&self) -> &RequestScope {
         &self.constants.scope
     }
+    /// The same, but new work belongs to this part of the request.
+    pub fn in_scope(&self, scope: RequestScope) -> Arc<Self> {
+        Arc::new(Self { constants: Constants { scope, ..self.constants.clone() }, ..self.clone() })
+    }
     pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
         self.field.as_ref().ok_or_else(|| illegal_state("Expected parameters.field to be non-null.".into()))
     }

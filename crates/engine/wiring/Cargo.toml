@@ -16,4 +16,4 @@ vd_shared_graphql.workspace = true
 vd_shared_utils.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

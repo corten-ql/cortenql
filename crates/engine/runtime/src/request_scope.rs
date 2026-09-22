@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::watch;
@@ -32,6 +32,10 @@ struct Inner {
     /// Runs batches of data loaders when all work of this request is waiting.
     dispatcher: NextTickDispatcher,
     tasks: Arc<Tasks>,
+    /// For a part of a request.
+    parent: Option<RequestScope>,
+    /// The tasks of parts that were cancelled, which may not have stopped yet.
+    cancelled_parts: Mutex<Vec<Weak<Tasks>>>,
 }
 
 /// The tasks that have not stopped yet.
@@ -47,6 +51,52 @@ struct Running {
 }
 
 impl RequestScope {
+    /// Cancelling the job stops the tasks.
+    fn new(job: Job, dispatcher: NextTickDispatcher, parent: Option<RequestScope>) -> Self {
+        let tasks = Arc::new(Tasks { running: Mutex::default(), count: watch::Sender::new(0) });
+        let to_abort = Arc::downgrade(&tasks);
+        job.on_cancel(move |_| {
+            if let Some(tasks) = to_abort.upgrade() {
+                tasks.abort_all();
+            }
+        });
+        Self(Arc::new(Inner { job, dispatcher, tasks, parent, cancelled_parts: Mutex::default() }))
+    }
+
+    /// Runs `block` as a part of this request. Dropping the future cancels the work that the part
+    /// has started. Work that is left when the block is done goes on until the request ends.
+    pub async fn run_part<T, F>(&self, block: impl FnOnce(RequestScope) -> F) -> T
+    where
+        F: Future<Output = T>,
+    {
+        let job = Job::supervisor(Some(&self.0.job));
+        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()));
+        let mut cancel = CancelPartOnDrop(Some(part.clone()));
+        let result = block(part).await;
+        cancel.0 = None;
+        result
+    }
+
+    fn root(&self) -> &Self {
+        self.lineage().last().expect("has at least this scope")
+    }
+    /// This scope and the ones that it is a part of.
+    fn lineage(&self) -> impl Iterator<Item = &Self> {
+        std::iter::successors(Some(self), |scope| scope.0.parent.as_ref())
+    }
+
+    /// Waits until the parts that were cancelled have really stopped, so that they do not overlap
+    /// with what comes next.
+    pub async fn wait_for_cancelled_parts(&self) {
+        loop {
+            let part = lock(&self.root().0.cancelled_parts).pop();
+            let Some(part) = part else { return };
+            if let Some(tasks) = part.upgrade() {
+                tasks.wait_until_stopped().await;
+            }
+        }
+    }
+
     /// Runs `block` as a request. Must be called on a Tokio runtime. Dropping the future cancels
     /// the request.
     pub async fn run<T, F>(block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
@@ -62,17 +112,7 @@ impl RequestScope {
             exception_handler: Some(Arc::new(log_failure)),
             ..Default::default()
         };
-        let scope = Self(Arc::new(Inner {
-            job: job.clone(),
-            dispatcher: NextTickDispatcher::new(options),
-            tasks: Arc::new(Tasks { running: Mutex::default(), count: watch::Sender::new(0) }),
-        }));
-        let tasks = Arc::downgrade(&scope.0.tasks);
-        job.on_cancel(move |_| {
-            if let Some(tasks) = tasks.upgrade() {
-                tasks.abort_all();
-            }
-        });
+        let scope = Self::new(job.clone(), NextTickDispatcher::new(options), None);
         // Also when this future is dropped.
         let _cancel = CancelOnDrop(job.clone());
 
@@ -122,23 +162,30 @@ impl RequestScope {
 
     /// A panic cancels the whole request.
     fn start(&self, future: impl Future<Output = ()> + Send + 'static) -> AbortHandle {
-        let job = self.0.job.clone();
+        let job = self.root().0.job.clone();
         let guarded = async move {
             if let Err(payload) = AssertUnwindSafe(future).catch_unwind().await {
                 job.cancel(fatal_cancellation(&*payload));
             }
         };
-        let tasks = &self.0.tasks;
-        let id = tasks.add();
-        let remove = RemoveTask { tasks: tasks.clone(), id };
+        // The request waits for the tasks of its parts, too.
+        let add = |scope: &Self| RemoveTask { id: scope.0.tasks.add(), tasks: scope.0.tasks.clone() };
+        let remove: Vec<_> = self.lineage().map(add).collect();
+        let ids: Vec<_> = remove.iter().map(|task| task.id).collect();
         let scoped = self.context().scope(guarded);
         let handle = self.0.dispatcher.spawn(async move {
             let _remove = remove;
             scoped.await;
         });
-        tasks.started(id, handle.abort_handle(), &self.0.job);
+        for (scope, id) in self.lineage().zip(ids) {
+            scope.0.tasks.started(id, handle.abort_handle(), &scope.0.job);
+        }
         handle.abort_handle()
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn log_uncaught(failure: &Throwable) {
@@ -146,8 +193,8 @@ fn log_uncaught(failure: &Throwable) {
 }
 
 impl Tasks {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Running> {
-        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    fn lock(&self) -> MutexGuard<'_, Running> {
+        lock(&self.running)
     }
     fn add(&self) -> u64 {
         let mut running = self.lock();
@@ -193,5 +240,15 @@ struct CancelOnDrop(Job);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.cancel(cancellation("The request was dropped"));
+    }
+}
+
+struct CancelPartOnDrop(Option<RequestScope>);
+impl Drop for CancelPartOnDrop {
+    fn drop(&mut self) {
+        if let Some(part) = &self.0 {
+            lock(&part.root().0.cancelled_parts).push(Arc::downgrade(&part.0.tasks));
+            part.0.job.cancel(cancellation("The caller no longer waits for this part of the request"));
+        }
     }
 }

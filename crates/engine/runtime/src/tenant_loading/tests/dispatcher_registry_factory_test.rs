@@ -37,10 +37,13 @@ use crate::tests::failure;
 /// The resolvers of a module by their ID, which is `Type.field` or `Type`.
 #[derive(Default, Clone)]
 struct Executors(HashMap<String, TestResolver>);
+/// The ID of a resolver that can not be created, because of a mistake in the engine.
+const BROKEN: &str = "Query.broken";
 impl Executors {
     fn find(&self, id: &str) -> Result<Arc<TestResolver>, Throwable> {
         match self.0.get(id) {
             Some(resolver) => Ok(Arc::new(resolver.clone())),
+            None if id == BROKEN => Err(IllegalArgumentException("Test exception".into()).into()),
             None => Err(TenantModuleException::new("Test exception", None).into()),
         }
     }
@@ -162,6 +165,10 @@ fn modules_that_can_not_be_loaded_are_skipped() {
     let registry = create(&[broken, module("working", resolvers(&["Foo.b"]))]).unwrap();
     assert!(registry.field_resolver("Foo", "a").is_none());
     assert!(registry.field_resolver("Foo", "b").is_some());
+
+    let schema = schema("extend type Query { broken: Int }");
+    let broken = ModuleResolvers::new(Arc::new(config("broken", &[BROKEN])), Arc::new(Executors::default()));
+    failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[broken], &[]));
 }
 
 #[test]

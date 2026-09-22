@@ -156,6 +156,16 @@ fn invalid_variables_from_arguments() {
         ),
         (
             (
+                "input Outer { inner: Inner } input Inner { x: Int! }
+                 type Query { foo(outer: Outer!): Int, bar(y: Int!): Int }",
+                "Query.foo",
+                "bar(y: $x)",
+                &[("x", "outer.inner.x")],
+            ),
+            mismatch,
+        ),
+        (
+            (
                 "input UserInput { name: String!, age: Int! }
                  type Query { createUser(input: UserInput!): String!, foo(nameArg: String!): String }",
                 "Query.foo",
@@ -322,6 +332,22 @@ fn invalid_variables_from_fields() {
             "z.w",
             lossy,
         ),
+        // The condition is on the way to the value.
+        (
+            "type Query implements I { y(a: Int): Int, z: I!, w: Int! } interface I { w: Int! }",
+            "y(a: $var), z { ... on Query { z { w } } }",
+            "z.z.w",
+            lossy,
+        ),
+        // Neither interface is a part of the other.
+        (
+            "type Query implements I & J { y(a: Int): Int, z: I!, w: Int! }
+             type Other implements I { w: Int! } type Another implements J { w: Int! }
+             interface I { w: Int! } interface J { w: Int! }",
+            "y(a: $var), z { ... on J { w } }",
+            "z.w",
+            lossy,
+        ),
         ("type Query { y(a: [Int]): Int, z: [Boolean] }", "y(a: $var), z", "z", incompatible),
         ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z @skip(if: true)", "z", "No selection found"),
         ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z @include(if: false)", "z", "No selection found"),
@@ -381,6 +407,11 @@ fn conditions_on_variables_from_fields() {
         ("Query.x", Some("z, n { ... on Query @skip(if: $var) { y } }"), None),
         ("Query.x", Some("fragment Main on Query { z ...F } fragment F on Query { y @include(if: $var) }"), None),
         ("Query.x", Some("fragment Main on Query { z ...F @skip(if: $var) } fragment F on Query { y }"), None),
+        (
+            "Query.x",
+            Some("fragment Main on Query { z ...F @skip(if: false) } fragment F on Query { y @include(if: $var) }"),
+            None,
+        ),
         ("Query.x", Some("fragment Main on Query { z ...F ...F @include(if: $var) } fragment F on Query { y }"), None),
     ];
     for (coordinate, object, query) in cases {

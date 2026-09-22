@@ -162,6 +162,7 @@ impl EngineImpl {
             parameters.request.add_root_result(&result);
             result
         };
+        let is_shared = target.is_some();
         let root_result = target.cloned().unwrap_or_else(|| new_result(root_type));
         // What the fields of a mutation require of the query type is not shared with the request,
         // nor with other mutations.
@@ -173,8 +174,18 @@ impl EngineImpl {
         };
         let target = ChildQueryPlanTarget::IsolatedRootResults { root_result: root_result.clone(), query_result };
         let child = self.parameters_for(parameters, selection_set, options.attribution, target)?;
-        let fetch = async { fetch_object(&child, mode)?.wait().await };
-        fetch.await.map_err(SubqueryExecutionException::field_resolution_failed)?;
+        let fetch = |child: Arc<ExecutionParameters>| async move { fetch_object(&child, mode)?.wait().await };
+        let fetched = if is_shared {
+            // Others may wait for the same fields.
+            fetch(child).await
+        } else {
+            if operation_type == OperationType::Mutation {
+                child.scope().wait_for_cancelled_parts().await;
+            }
+            let scope = child.scope().clone();
+            scope.run_part(|part| fetch(child.in_scope(part))).await
+        };
+        fetched.map_err(SubqueryExecutionException::field_resolution_failed)?;
 
         let error_message = format!(
             "add it to the selection set provided to Context.{name}() in order to access it from the result"
