@@ -158,10 +158,10 @@ impl Setup {
         assert!(result.errors.is_empty(), "{:?}", result.errors);
         data(&result)
     }
-    pub async fn try_run(&self, query: &str) -> Outcome<ExecutionResult> {
+    pub fn request_state(&self) -> Arc<RequestState> {
         let schema = plain_schema(&self.sdl);
         let engine: Arc<dyn Engine> = Arc::new(NoEngine);
-        let request = Arc::new(RequestState {
+        Arc::new(RequestState {
             full_schema: FullSchema::from(schema.clone()),
             scoped_schema: schema.clone(),
             active_schema: schema.clone(),
@@ -182,7 +182,10 @@ impl Setup {
             engine: Arc::new(TestEngine(engine)),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
             caches: Default::default(),
-        });
+        })
+    }
+    pub async fn try_run(&self, query: &str) -> Outcome<ExecutionResult> {
+        let request = self.request_state();
         *self.last_request.lock().unwrap() = Some(request.clone());
         let operation = OperationRequest {
             request,

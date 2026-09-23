@@ -1,73 +1,205 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/NodeEngineObjectDataImplTest.kt
-use std::collections::{HashMap, HashSet};
+// Ported from NodeEngineObjectDataImplTest.kt
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use futures_util::future::{join, BoxFuture, FutureExt};
+use futures_util::poll;
+use serde_json::{json, Value as JsonValue};
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
 use vd_engine_api::engine_object_data::EngineObjectData;
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
-use vd_engine_api::resolved_engine_object_data::ResolvedEngineObjectData;
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::resolved_engine_object_data::EngineObjectDataBuilder;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
-use vd_engine_api::tests::mocks::MockSchema;
-use crate::tests::context_mocks::ContextMocks;
+use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::IllegalStateException;
 use vd_shared_errors::unset_field_exception::UnsetFieldException;
 
-// Kotlin line 35
-pub struct NodeEngineObjectDataImplTest {
-    schema: Inferred,
-    test_type: Inferred,
-    context: EngineExecutionContext,
-    selections: EngineSelectionSet,
-    dispatcher_registry: DispatcherRegistry,
-    node_resolver: NodeResolverDispatcher,
-    node_reference: NodeEngineObjectDataImpl,
-    engine_object_data: EngineObjectData,
+use super::execution_test_helpers::{error, Setup};
+use super::{failure, map};
+use crate::dispatcher::{DispatcherRegistry, NodeResolverDispatcher};
+use crate::engine_execution_context::EngineExecutionContextImpl;
+use crate::lazy_engine_object_data::NodeEngineObjectDataImpl;
+
+type ObjectData = Arc<dyn EngineObjectData>;
+type Resolve = Box<dyn Fn(String) -> BoxFuture<'static, Outcome<ObjectData>> + Send + Sync>;
+
+/// Calls the closure with the first field that is selected.
+struct Resolver(ResolverMetadata, Resolve);
+impl NodeResolverDispatcher for Resolver {
+    fn resolver_metadata(&self) -> &ResolverMetadata {
+        &self.0
+    }
+    fn is_selective(&self) -> bool {
+        true
+    }
+    fn is_batching(&self) -> bool {
+        false
+    }
+    fn resolve<'a>(
+        &'a self,
+        id: &'a str,
+        selections: Arc<dyn EngineSelectionSet>,
+        _: &'a Arc<dyn EngineExecutionContext>,
+        _: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Outcome<ObjectData>> {
+        assert_eq!("testID", id);
+        (self.1)(selections.selections()[0].field_name.to_string())
+    }
 }
 
-impl NodeEngineObjectDataImplTest {
-    pub fn new() -> Self {
-        Self { schema: MockSchema::mk(todo!("translate StringTemplateExpression at Kotlin line 38").trim_indent()), test_type: self.schema.schema.get_object_type("TestType".to_owned()), context: todo!("derive property at Kotlin line 44"), selections: todo!("derive property at Kotlin line 45"), dispatcher_registry: todo!("derive property at Kotlin line 46"), node_resolver: todo!("derive property at Kotlin line 47"), node_reference: todo!("derive property at Kotlin line 48"), engine_object_data: todo!("derive property at Kotlin line 49") }
+struct Node {
+    data: Arc<NodeEngineObjectDataImpl>,
+    context: EngineExecutionContextImpl,
+}
+const SDL: &str = "type Query { empty: Int } type Test { id: ID! name: String age: Int nickname: String }";
+
+impl Node {
+    fn new<F>(resolve: impl Fn(String) -> F + Send + Sync + 'static) -> Self
+    where
+        F: std::future::Future<Output = Outcome<ObjectData>> + Send + 'static,
+    {
+        let resolve: Resolve = Box::new(move |field| resolve(field).boxed());
+        let resolver = Resolver(ResolverMetadata::for_mock("test-node-resolver"), resolve);
+        let mut registry = DispatcherRegistry::default();
+        registry.node_resolvers.insert("Test".into(), Arc::new(resolver));
+        Self::with(registry)
     }
-
-    pub fn set_up(&self) {
-        self.selections = mockk();
-        self.dispatcher_registry = mockk();
-        self.context = ContextMocks::new(self.schema, self.dispatcher_registry, MockFlagManager::new())::engine_execution_context;
-        self.node_resolver = mockk();
-        todo!("translate BinaryExpression at Kotlin line 61");
-        todo!("translate CallExpression at Kotlin line 62").returns(self.node_resolver);
-        self.engine_object_data = mockk();
-        self.node_reference = NodeEngineObjectDataImpl::new("testID".to_owned(), self.test_type, self.dispatcher_registry);
+    fn with(registry: DispatcherRegistry) -> Self {
+        let context = EngineExecutionContextImpl::new(Setup::new(SDL).request_state());
+        let object_type = context.full_schema().schema().get_object("Test").unwrap().clone();
+        Self { data: Arc::new(NodeEngineObjectDataImpl::new("testID", object_type, Arc::new(registry), None)), context }
     }
-
-    pub fn test_fetch_id(&self) { todo!("translate CallExpression at Kotlin line 69") }
-
-    pub fn first_resolution_provides_data_used_by_fetch(&self) { todo!("translate CallExpression at Kotlin line 75") }
-
-    pub fn lazy_object_cycle_fails_resolution(&self) { todo!("translate CallExpression at Kotlin line 89") }
-
-    pub fn test_node_resolver_not_found(&self) { todo!("translate CallExpression at Kotlin line 106") }
-
-    pub fn later_resolutions_add_fields_to_the_node_reference(&self) { todo!("translate CallExpression at Kotlin line 120") }
-
-    pub fn concurrent_resolutions_retain_both_results(&self) -> Inferred { todo!("translate CallExpression at Kotlin line 142") }
-
-    pub fn concurrent_success_remains_readable_when_first_resolution_fails(&self) -> Inferred { todo!("translate CallExpression at Kotlin line 177") }
-
-    pub fn later_resolution_failure_preserves_earlier_fields(&self) { todo!("translate CallExpression at Kotlin line 215") }
-
-    pub fn successful_resolution_after_initial_failure_becomes_readable(&self) { todo!("translate CallExpression at Kotlin line 235") }
-
-    pub fn fetch_waits_for_first_materialization(&self) -> Inferred { todo!("translate CallExpression at Kotlin line 256") }
-
-    pub fn present_null_remains_distinguishable_from_an_unset_field(&self) { todo!("translate CallExpression at Kotlin line 272") }
-
-    pub fn missing_fields_retain_engine_object_data_behavior(&self) { todo!("translate CallExpression at Kotlin line 288") }
-
-    pub fn overlapping_materializations_use_the_first_value(&self) { todo!("translate CallExpression at Kotlin line 302") }
-
-    fn selections(&self, fields: String) -> EngineSelectionSet { self.context.engine_selection_set_factory.engine_selection_set("TestType".to_owned(), fields, HashMap::new()) }
-
-    fn data(&self, fields: (String, Option<KotlinAny>)) -> ResolvedEngineObjectData {
-        let builder = ResolvedEngineObjectData::Builder::new(self.test_type);
-        fields.todo!("translate CallExpression at Kotlin line 322");
-        return builder.build();
+    fn selections(&self, field: &str) -> Arc<dyn EngineSelectionSet> {
+        self.context.engine_selection_set_factory().from_text("Test", field, Default::default()).unwrap()
     }
+    async fn resolve(&self, field: &str) -> Outcome<ObjectData> {
+        self.data.resolve_data(&self.selections(field), &self.context).await
+    }
+    async fn read(&self, field: &str) -> Outcome<JsonValue> {
+        Ok(self.data.fetch(field).await?.to_json().unwrap())
+    }
+    async fn fields(&self) -> Vec<String> {
+        self.data.fetch_selections().await.unwrap()
+    }
+}
+fn data(fields: JsonValue) -> ObjectData {
+    let schema = super::plain_schema(SDL);
+    let mut data = EngineObjectDataBuilder::from(schema.schema().get_object("Test").unwrap().clone());
+    for (name, value) in map(fields) {
+        data.put(name, EngineValue::from(value));
+    }
+    data.build()
+}
+/// The fields of the test node, each in an object of its own.
+async fn each_field(field: String) -> Outcome<ObjectData> {
+    Ok(match &*field {
+        "name" => data(json!({"name": "testName"})),
+        "age" => data(json!({"age": 42})),
+        "nickname" => data(json!({"nickname": null})),
+        other => return Err(error(&format!("{other} failed"))),
+    })
+}
+
+#[tokio::test]
+async fn reads_what_was_resolved() {
+    let node = Node::new(each_field);
+    assert_eq!(json!("testID"), node.read("id").await.unwrap());
+    let mut reads = Box::pin(join(node.read("name"), node.read("age")));
+    assert!(poll!(&mut reads).is_pending());
+
+    let resolved = node.resolve("name").await.unwrap();
+    assert_eq!(Some(json!("testName")), resolved.fetch("name").await.unwrap().to_json());
+    let (name, age) = reads.await;
+    assert_eq!(json!("testName"), name.unwrap());
+    failure::<UnsetFieldException>(age);
+    assert!(node.data.fetch_or_null("age").await.unwrap().is_null());
+
+    // Later resolutions add fields, and one that fails takes none away.
+    node.resolve("age").await.unwrap();
+    failure::<IllegalStateException>(node.resolve("id").await);
+    assert_eq!(json!(42), node.read("age").await.unwrap());
+    assert_eq!(json!("testName"), node.read("name").await.unwrap());
+    assert_eq!(["name", "age"], node.fields().await[..]);
+
+    // Null is not the same as unset.
+    node.resolve("nickname").await.unwrap();
+    assert_eq!(json!(null), node.read("nickname").await.unwrap());
+    assert!(node.fields().await.contains(&"nickname".into()));
+}
+
+#[tokio::test]
+async fn the_first_value_of_a_field_counts() {
+    let calls = AtomicUsize::new(0);
+    let node = Node::new(move |_| {
+        let name = ["first", "second"][calls.fetch_add(1, Ordering::SeqCst)];
+        async move { Ok(data(json!({ "name": name }))) }
+    });
+    for expected in ["first", "second"] {
+        let resolved = node.resolve("name").await.unwrap();
+        assert_eq!(Some(json!(expected)), resolved.fetch("name").await.unwrap().to_json());
+    }
+    assert_eq!(json!("first"), node.read("name").await.unwrap());
+    assert_eq!(["name"], node.fields().await[..]);
+}
+
+#[tokio::test]
+async fn a_success_counts_more_than_the_failure_of_the_first() {
+    // One after the other, and with the failure last.
+    let node = Node::new(each_field);
+    failure::<IllegalStateException>(node.resolve("id").await);
+    failure::<IllegalStateException>(node.read("age").await);
+    node.resolve("age").await.unwrap();
+    assert_eq!(json!(42), node.read("age").await.unwrap());
+    assert_eq!(["age"], node.fields().await[..]);
+
+    let release = Arc::new(tokio::sync::Notify::new());
+    let released = release.clone();
+    let node = Node::new(move |field| {
+        let released = released.clone();
+        async move {
+            if field == "id" {
+                released.notified().await;
+            }
+            each_field(field).await
+        }
+    });
+    let mut first = Box::pin(node.resolve("id"));
+    assert!(poll!(&mut first).is_pending());
+    let mut read = Box::pin(node.read("age"));
+    assert!(poll!(&mut read).is_pending());
+    node.resolve("age").await.unwrap();
+    assert_eq!(json!(42), read.await.unwrap());
+    release.notify_one();
+    failure::<IllegalStateException>(first.await);
+    assert_eq!(json!(42), node.read("age").await.unwrap());
+}
+
+#[tokio::test]
+async fn resolutions_that_can_not_succeed() {
+    let node = Node::with(DispatcherRegistry::default());
+    failure::<IllegalStateException>(node.resolve("name").await);
+    failure::<IllegalStateException>(node.read("name").await);
+
+    // The resolver gives a reference whose resolver gives the same reference.
+    let inner: Arc<std::sync::OnceLock<ObjectData>> = Arc::default();
+    let given = inner.clone();
+    let node = Node::new(move |_| {
+        let given = given.get().unwrap().clone();
+        async move { Ok(given) }
+    });
+    assert!(inner.set(node.data.clone()).is_ok());
+    let error = failure::<IllegalStateException>(node.resolve("name").await);
+    let expected = "Node resolver for Test(testID) returned a cycle of lazy object references";
+    assert_eq!(expected, (*error).to_string());
+}
+
+/// Nobody else finishes a resolution that was dropped.
+#[tokio::test]
+async fn readers_do_not_wait_for_a_dropped_resolution() {
+    let node = Node::new(|_| std::future::pending());
+    assert!(node.resolve("name").now_or_never().is_none());
+    let error = node.read("name").now_or_never().expect("still waits").unwrap_err();
+    assert!(error.is_cancellation(), "{error:?}");
 }

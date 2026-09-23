@@ -12,7 +12,7 @@ use vd_engine_api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, C
 use vd_engine_api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use vd_engine_api::engine::Engine;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
-use vd_engine_api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use vd_engine_api::engine_object_data::{EngineObjectData, RootFieldReference, SyncEngineObjectData};
 use vd_engine_api::engine_schema::{EngineSchema, FullSchema};
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
 use vd_engine_api::engine_value::EngineValue;
@@ -148,6 +148,10 @@ impl Call {
     pub fn node(&self, type_name: &str, id: &str) -> EngineValue {
         node_reference(&self.context, type_name, id)
     }
+    /// A reference to a root field, with a path like `a.b.c`.
+    pub fn root_field(&self, type_name: &str, path: &str, args: JsonValue) -> EngineValue {
+        EngineValue::RootFieldReference(root_field_reference(&self.context, type_name, path, args))
+    }
     pub async fn run_query(&self, selections: &str, variables: JsonValue) -> Outcome<SyncData> {
         execute_selections(&self.context, "Query", selections, variables).await
     }
@@ -158,6 +162,15 @@ impl Call {
 pub fn node_reference(context: &Context, type_name: &str, id: &str) -> EngineValue {
     let object_type = context.full_schema().schema().get_object(type_name).unwrap();
     EngineValue::NodeReference(context.create_node_reference(id, object_type))
+}
+pub fn root_field_reference(
+    context: &Context,
+    type_name: &str,
+    path: &str,
+    args: JsonValue,
+) -> Arc<dyn RootFieldReference> {
+    let object_type = context.full_schema().schema().get_object(type_name).unwrap();
+    context.create_root_field_reference(path.split('.').map(Into::into).collect(), object_type, map(args))
 }
 pub async fn execute_selections(
     context: &Context,

@@ -1,51 +1,195 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/execution/RequestScopeTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_deferred::deferred_extensions::as_deferred;
-use vd_shared_deferred::deferred_extensions::completable_deferred;
-use vd_shared_deferred::deferred_extensions::then_apply;
-use crate::request_scope_cancellation_exception::RequestScopeCancellationException;
+// Ported from RequestScopeTest.kt
+use std::future::pending;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
-// Kotlin line 40
-pub struct RequestScopeTest {
+use tokio::sync::Notify;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
+use super::failure;
+use crate::request_scope::RequestScope;
+
+/// Work that never ends by itself.
+#[derive(Clone, Default)]
+struct Work {
+    started: Arc<Notify>,
+    stopped: Arc<AtomicBool>,
+}
+impl Work {
+    async fn run<T>(self) -> T {
+        struct Stop(Arc<AtomicBool>);
+        impl Drop for Stop {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::SeqCst);
+            }
+        }
+        let _stop = Stop(self.stopped);
+        self.started.notify_one();
+        pending().await
+    }
+    /// Starts it in the scope, and waits until it runs.
+    async fn start_in(&self, scope: &RequestScope) {
+        scope.launch(self.clone().run());
+        self.started.notified().await;
+    }
+    fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::SeqCst)
+    }
+}
+fn error(message: &str) -> Throwable {
+    IllegalStateException(message.into()).into()
+}
+async fn in_time<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), future).await.expect("hangs")
 }
 
-impl RequestScopeTest {
-    pub fn new() -> Self {
-        Self {  }
+#[tokio::test]
+async fn work_stops_when_the_request_ends() {
+    let results: [fn() -> Outcome<&'static str>; 3] =
+        [|| Ok("success"), || Err(error("execution failed")), || Err(CancellationException::new("self-cancel").into())];
+    for result in results {
+        let (direct, nested) = (Work::default(), Work::default());
+        let (first, second) = (direct.clone(), nested.clone());
+        let actual = in_time(RequestScope::run(move |scope| async move {
+            first.start_in(&scope).await;
+            let inner = scope.clone();
+            let (work, started) = (second.clone(), second.started.clone());
+            scope.launch(async move {
+                inner.launch(work.run());
+                pending().await
+            });
+            started.notified().await;
+            assert!(!first.is_stopped() && !second.is_stopped());
+            result()
+        }))
+        .await;
+        assert!(direct.is_stopped() && nested.is_stopped());
+        match (result(), actual) {
+            (Ok(expected), Ok(actual)) => assert_eq!(expected, actual),
+            (Err(expected), Err(actual)) => assert_eq!(expected.to_string(), actual.to_string()),
+            (expected, actual) => panic!("{expected:?} but {actual:?}"),
+        }
     }
+}
 
-    pub fn cancels_child_jobs_after_block_completes(&self) { todo!("translate CallExpression at Kotlin line 44") }
+#[tokio::test]
+async fn dropping_a_request_stops_its_work() {
+    let work = Work::default();
+    let (inner, started) = (work.clone(), work.started.clone());
+    let request = tokio::spawn(RequestScope::run(move |scope| async move {
+        scope.launch(inner.run());
+        pending::<Outcome<()>>().await
+    }));
+    in_time(started.notified()).await;
+    request.abort();
+    in_time(async {
+        while !work.is_stopped() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+}
 
-    pub fn nested_scopes_reuse_the_supervisor_and_leave_cleanup_to_the_outer_scope(&self) { todo!("translate CallExpression at Kotlin line 67") }
+#[tokio::test]
+async fn work_of_a_finished_part_goes_on() {
+    let work = Work::default();
+    let inner = work.clone();
+    in_time(RequestScope::run(move |scope| async move {
+        let finish = Arc::new(Notify::new());
+        let finished = finish.clone();
+        let result = scope
+            .run_part(|part| async move {
+                inner.start_in(&part).await;
+                part.start_deferred(async move {
+                    finished.notified().await;
+                    Ok("later")
+                })
+            })
+            .await;
+        scope.wait_for_cancelled_parts().await;
+        finish.notify_one();
+        assert_eq!("later", result.await?);
+        assert!(scope.job().is_active());
+        Ok(())
+    }))
+    .await
+    .unwrap();
+    assert!(work.is_stopped());
+}
 
-    pub fn nested_scopes_keep_the_scoped_future_parent_active(&self) { todo!("translate CallExpression at Kotlin line 96") }
+#[tokio::test]
+async fn a_dropped_part_stops_with_the_parts_in_it() {
+    in_time(RequestScope::run(|scope| async move {
+        let (outside, direct, nested) = (Work::default(), Work::default(), Work::default());
+        outside.start_in(&scope).await;
+        let in_part = scope.run_part(|part| {
+            let (direct, nested) = (direct.clone(), nested.clone());
+            async move {
+                direct.start_in(&part).await;
+                part.run_part(|inner| async move { nested.start_in(&inner).await }).await;
+                pending::<()>().await
+            }
+        });
+        assert!(tokio::time::timeout(Duration::from_millis(100), in_part).await.is_err());
+        scope.wait_for_cancelled_parts().await;
+        assert!(direct.is_stopped() && nested.is_stopped());
+        assert!(!outside.is_stopped() && scope.job().is_active());
+        assert_eq!("sibling", scope.start_deferred(async { Ok("sibling") }).await?);
+        Ok(())
+    }))
+    .await
+    .unwrap();
+}
 
-    pub fn cancels_the_supervisor_when_the_block_fails(&self) { todo!("translate CallExpression at Kotlin line 108") }
+#[tokio::test]
+async fn a_panic_cancels_the_request_but_a_failure_does_not() {
+    for in_part in [false, true] {
+        let sibling = Work::default();
+        let inner = sibling.clone();
+        let result = in_time(RequestScope::run(move |scope| async move {
+            inner.start_in(&scope).await;
+            let failed = scope.start_deferred(async { Err::<(), _>(error("isolated failure")) });
+            assert_eq!("isolated failure", (*failed.await.unwrap_err()).to_string());
+            assert!(scope.job().is_active());
+            let broken = async { panic!("fatal background failure") };
+            match in_part {
+                true => scope.run_part(|part| async move { part.launch(broken) }).await,
+                false => scope.launch(broken),
+            }
+            // The request stops although nothing waits for the panic.
+            pending::<Outcome<()>>().await
+        }))
+        .await;
+        let error = result.unwrap_err();
+        assert!(error.is_cancellation() && format!("{error:?}").contains("fatal background failure"), "{error:?}");
+        assert!(sibling.is_stopped());
+    }
+}
 
-    pub fn cancels_child_jobs_when_the_block_cancels_itself(&self) { todo!("translate CallExpression at Kotlin line 135") }
+#[tokio::test]
+async fn a_request_within_a_request() {
+    let work = Work::default();
+    let inner = work.clone();
+    let result = in_time(RequestScope::run(move |scope| async move {
+        let nested = |scope: RequestScope| async move { scope.start_deferred(async { Ok("ok") }).await };
+        assert_eq!("ok", RequestScope::run(nested).await?);
+        assert!(scope.job().is_active());
 
-    pub fn cancellation_propagates_through_multiple_job_levels(&self) { todo!("translate CallExpression at Kotlin line 160") }
-
-    pub fn normal_cleanup_uses_request_scope_cancellation_exception(&self) { todo!("translate CallExpression at Kotlin line 185") }
-
-    pub fn creates_a_new_supervisor_when_the_captured_request_scope_has_finished(&self) { todo!("translate CallExpression at Kotlin line 198") }
-
-    pub fn waits_for_child_cleanup_before_returning(&self) { todo!("translate CallExpression at Kotlin line 218") }
-
-    pub fn cancelled_nested_caller_waits_for_execution_cleanup(&self) { verify_nested_cleanup(false) }
-
-    pub fn timed_out_nested_caller_waits_for_execution_cleanup(&self) { verify_nested_cleanup(true) }
-
-    fn verify_nested_cleanup(&self, times_out: bool) -> Inferred { todo!("translate CallExpression at Kotlin line 263") }
-
-    pub fn already_cancelled_caller_never_starts_nested_execution(&self) { todo!("translate CallExpression at Kotlin line 310") }
-
-    pub fn uncaught_non_exception_throwable_cancels_request_while_ordinary_failure_stays_isolated(&self) { todo!("translate CallExpression at Kotlin line 323") }
-
-    pub fn fatal_background_completion_handler_cancels_request_and_siblings(&self) { todo!("translate CallExpression at Kotlin line 346") }
-
-    pub fn isolated_scope_fatal_future_leaves_production_request_active(&self) { todo!("translate CallExpression at Kotlin line 368") }
-
-    pub fn fatal_future_cancels_nested_sibling_request_body_and_all_shared_scope_work(&self) { todo!("translate CallExpression at Kotlin line 390") }
+        let started = inner.started.clone();
+        scope.launch(async move {
+            RequestScope::run(move |nested| async move {
+                inner.start_in(&nested).await;
+                inner.started.notify_one();
+                pending().await
+            })
+            .await
+        });
+        started.notified().await;
+        Err::<(), _>(error("done"))
+    }))
+    .await;
+    failure::<IllegalStateException>(result);
+    assert!(work.is_stopped());
 }

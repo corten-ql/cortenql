@@ -13,6 +13,7 @@ use vd_engine_api::engine_selection_set::EngineSelectionSet;
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::JsonMap;
 use vd_shared_deferred::deferred::CompletableDeferred;
+use vd_shared_deferred::job::cancellation;
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::dispatcher::DispatcherRegistry;
@@ -121,6 +122,14 @@ impl NodeEngineObjectDataImpl {
         context: &EngineExecutionContextImpl,
     ) -> Result<ObjectData, Throwable> {
         let is_first = !self.resolution_started.swap(true, Ordering::AcqRel);
+        let _fail_if_dropped = OnDrop(|| {
+            let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+            if is_first && matches!(*state, State::Pending) {
+                *state = State::Failed(cancelled());
+                drop(state);
+                self.ready.complete(());
+            }
+        });
         let result = self.call_resolver(selections, context).await;
         {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
@@ -279,6 +288,10 @@ impl ObjectRootFieldReference {
         context: &EngineExecutionContextImpl,
     ) -> Result<Option<ObjectData>, Throwable> {
         if !self.resolution_started.swap(true, Ordering::AcqRel) {
+            let _fail_if_dropped = OnDrop(|| {
+                // Has no effect on a result.
+                self.result.complete_exceptionally(cancelled());
+            });
             let caller = self.caller.clone();
             let path = &self.root_field_path;
             let result = context.resolve_root_field_reference(path, &self.args, selections, caller).await;
@@ -328,6 +341,17 @@ impl EngineObjectData for ObjectRootFieldReference {
         }
         .boxed()
     }
+}
+
+/// Nobody else finishes a resolution that its caller gave up, so those who wait for it must know.
+struct OnDrop<F: FnMut()>(F);
+impl<F: FnMut()> Drop for OnDrop<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+fn cancelled() -> Throwable {
+    cancellation("The resolution of the object was cancelled")
 }
 
 fn illegal_state(message: String) -> Throwable {
