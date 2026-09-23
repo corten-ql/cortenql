@@ -178,6 +178,16 @@ fn interfaces_are_implemented_in_common_scopes() {
             "O1.f3 is required to implement I1, but is not in scope v:public",
         )],
     );
+    // The type of the field has to be in the scope as well.
+    check(
+        r#"type Inner @s("v") { a: Int }  interface I1 @s("v", "v:public") { f1: Int inner: Inner }
+           type O1 @s("v", "v:public") { f1: Int }
+           extend type O1 implements I1 @s("v", "v:public") { inner: Inner }"#,
+        &[(
+            "IMPLEMENTED_INTERFACE_FIELD_SCOPE_MISSING",
+            "O1.inner is required to implement I1, but is not in scope v:public",
+        )],
+    );
 }
 
 #[test]

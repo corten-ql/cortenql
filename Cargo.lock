@@ -1210,14 +1210,18 @@ version = "0.1.0"
 dependencies = [
  "apollo-compiler",
  "futures-util",
+ "log",
+ "regex",
  "serde_json",
  "tokio",
  "vd_engine_api",
  "vd_engine_runtime",
  "vd_service_api",
+ "vd_shared_bootstrap",
  "vd_shared_errors",
  "vd_shared_graphql",
  "vd_shared_utils",
+ "vd_shared_viaductschema",
 ]
 
 [[package]]

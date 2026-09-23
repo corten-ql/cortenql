@@ -1,6 +1,6 @@
 use super::{get, names, schema, try_schema};
 use crate::literal::Literal;
-use crate::viaduct_schema::{Arg, Definition, Field, TypeDefKind, ViaductSchema};
+use crate::viaduct_schema::{Arg, Definition, Field, TypeDefKind, ViaductSchema, VIADUCT_IGNORE_SYMBOL};
 
 fn field<'s>(schema: &'s ViaductSchema, coordinate: &str) -> Field<'s> {
     let (def, name) = coordinate.split_once('.').unwrap();
@@ -104,8 +104,14 @@ fn fields_are_found_by_path() {
         assert_eq!(query.field_at(path).unwrap(), field(&schema, coordinate));
         assert_eq!(query.field_at(path).unwrap().coordinate(), coordinate);
     }
-    for path in [&[][..], &["foo"], &["a", "foo"], &["a", "b", "c", "d", "e"]] {
-        assert!(query.field_at(path).is_err(), "{path:?}");
+    for (path, expected) in [
+        (&[][..], "at least one member"),
+        (&["foo"], "Missing path segment ([foo] @ 0)"),
+        (&["a", "foo"], "Missing path segment ([a, foo] @ 1)"),
+        (&["a", "b", "c", "d", "e"], "Non-record path segment ([a, b, c, d, e] @ 3)"),
+    ] {
+        let message = query.field_at(path).unwrap_err().to_string();
+        assert!(message.contains(expected), "{message}");
     }
 }
 
@@ -317,4 +323,30 @@ fn the_empty_schema_has_nothing() {
     let schema = ViaductSchema::empty();
     assert_eq!((schema.types().count(), schema.directives().count()), (0, 0));
     assert!(schema.query_type().is_none());
+}
+
+#[test]
+fn placeholders_are_left_out() {
+    let ignored = VIADUCT_IGNORE_SYMBOL;
+    let schema = schema(&format!(
+        "type {ignored} {{ a: Int }}  type Query {{ {ignored}: Int a: Int }}  union U = {ignored} | Query"
+    ));
+    assert!(schema.get_type(ignored).is_none());
+    assert_eq!(names(get(&schema, "Query").fields()), ["a"]);
+    assert_eq!(names(get(&schema, "U").possible_object_types()), ["Query"]);
+}
+
+#[test]
+fn a_node_may_implement_node_indirectly() {
+    let schema = schema(
+        "interface Node { id: ID! }  interface Sub implements Node { id: ID! }  interface Other { id: ID! }
+         type A implements Sub { id: ID! }  type B implements Other { id: ID! }",
+    );
+    assert_eq!(["A", "B", "Sub", "Other"].map(|name| get(&schema, name).is_node()), [true, false, true, false]);
+}
+
+#[test]
+fn the_locations_of_a_directive_are_listed_once() {
+    let schema = schema("directive @d on OBJECT | ENUM | OBJECT");
+    assert_eq!(schema.get_directive("d").unwrap().allowed_locations().len(), 2);
 }
