@@ -1,205 +1,213 @@
-// Draft only. Source core/shared/viaductschema/src/test/kotlin/viaduct/graphql/schema/graphqljava/SchemaDefinitionReconcilerTest.kt
-use std::collections::{HashMap, HashSet};
+use apollo_compiler::ast::Definition;
+use vd_shared_errors::throwable::IllegalArgumentException;
+use vd_shared_graphql::source_location::SourceLocation;
+use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
 
+use crate::schema_definition_reconciler::{
+    parse, parse_sources, parse_sources_with_locations, SchemaDefinitionException,
+};
 
-// Kotlin line 14
-pub struct SchemaDefinitionReconcilerTest {
-    pub root: File,
+const APPLICATION: &str = "viaduct/schema/application/source/schemabase/types.graphqls";
+const MODULE: &str = "viaduct/schema/module/catalog/source/types.graphqls";
+const FIRST: &str = "viaduct/schema/module/first/generated/dev.defaults/types.graphqls";
+const SECOND: &str = "viaduct/schema/module/second/generated/dev.defaults/types.graphqls";
+const OTHER_GENERATOR: &str = "viaduct/schema/module/second/generated/dev.other/types.graphqls";
+const PLUGIN: &str = "viaduct/schema/plugin/dev.first/source/types.graphqls";
+
+fn location(definition: &Definition, registry: &TypeDefinitionRegistry) -> (String, i32, i32) {
+    let location = registry.source_location(definition.location()).unwrap();
+    (location.source_name.unwrap().to_string(), location.line, location.column)
+}
+fn type_names(registry: &TypeDefinitionRegistry) -> Vec<String> {
+    let written = registry.type_definitions().into_iter().filter(|it| it.location().is_some());
+    let names = written.map(|it| it.name().unwrap().to_string());
+    names.collect()
+}
+fn extension_fields(registry: &TypeDefinitionRegistry, name: &str) -> Vec<String> {
+    let fields = registry.object_type_extensions(name).flat_map(|it| &it.fields);
+    fields.map(|field| field.name.to_string()).collect()
+}
+fn conflict(sources: &[(&str, &str)]) -> SchemaDefinitionException {
+    let error = parse_sources_with_locations(sources.iter().copied()).err();
+    let error = error.unwrap_or_else(|| panic!("no conflict in {sources:?}"));
+    let plain = parse_sources(sources.iter().copied()).err().unwrap();
+    assert!(plain.is::<IllegalArgumentException>());
+    assert_eq!((*plain).to_string(), (*error).to_string());
+    error.downcast_ref::<SchemaDefinitionException>().unwrap().clone()
 }
 
-impl SchemaDefinitionReconcilerTest {
-    pub fn new() -> Self {
-        Self { root: todo!("derive property at Kotlin line 15") }
-    }
+#[test]
+fn files_without_definitions_are_skipped() {
+    assert!(type_names(&parse_sources(Vec::<(&str, &str)>::new()).unwrap()).is_empty());
+    let registry = parse_sources([
+        ("empty.graphqls", " \n"),
+        ("comments.graphqls", "\u{FEFF}, # A source containing only comments\r\n\t# Another comment"),
+        ("types.graphqls", "\n\ntype Query { value: String }"),
+    ])
+    .unwrap();
+    assert_eq!(type_names(&registry), ["Query"]);
+    assert_eq!(location(registry.get_type("Query").unwrap(), &registry), ("types.graphqls".into(), 3, 1));
+}
 
-    pub fn empty_source_collections_permit_built_in_only_assembly(&self) {
-        assert!(read_types_from_files(vec![], self.root).types().is_empty());
-    }
+#[test]
+fn definitions_and_extensions_keep_their_order() {
+    let registry = parse_sources([
+        ("z.graphqls", "type Zebra { value: String }\nextend type Query { first: String }"),
+        ("a.graphqls", "type Query { zebra: Zebra }\nextend type Query { second: String }"),
+    ])
+    .unwrap();
+    assert_eq!(type_names(&registry), ["Zebra", "Query"]);
+    assert_eq!(extension_fields(&registry, "Query"), ["first", "second"]);
+}
 
-    pub fn empty_and_comment_only_files_do_not_alter_neighboring_definitions(&self) {
-        let registry = SchemaDefinitionReconciler::parse_sources(sequence_of(todo!("translate BinaryExpression at Kotlin line 27"), todo!("translate BinaryExpression at Kotlin line 28"), todo!("translate BinaryExpression at Kotlin line 29")));
-        let location = registry.types().get_value("Query".to_owned()).source_location;
-        assert_eq!("types.graphqls".to_owned(), location.source_name);
-        assert_eq!(3, location.line);
-        assert_eq!(vec!["Query".to_owned()], registry.types().keys.to_list());
+#[test]
+fn many_files_and_extensions_are_fine() {
+    let name = |i: usize| format!("viaduct/schema/module/catalog/source/type{i}.graphqls");
+    let registry = parse_sources((1..=10_000).map(|i| (name(i), format!("\n\ntype Type{i} {{ value: String }}"))));
+    let registry = registry.unwrap();
+    let expected: Vec<_> = (1..=10_000).map(|i| format!("Type{i}")).collect();
+    assert_eq!(type_names(&registry), expected);
+    for i in [1, 5_000, 10_000] {
+        assert_eq!(location(registry.get_type(&format!("Type{i}")).unwrap(), &registry), (name(i), 3, 1));
     }
+    let extensions: String = (1..=10_000).map(|i| format!("extend type Query {{ field{i}: String }}\n")).collect();
+    let registry = parse_sources([(MODULE, extensions)]).unwrap();
+    let expected: Vec<_> = (1..=10_000).map(|i| format!("field{i}")).collect();
+    assert_eq!(extension_fields(&registry, "Query"), expected);
+}
 
-    pub fn many_named_sources_preserve_ownership_coordinates_and_caller_order(&self) {
-        let sources = (1 ..= 10000).as_sequence().todo!("translate CallExpression at Kotlin line 42");
-        let registry = SchemaDefinitionReconciler::parse_sources(sources);
-        assert_eq!((1 ..= 10000).todo!("translate CallExpression at Kotlin line 48"), registry.types().keys.to_list());
-        registry.types().values.todo!("translate CallExpression at Kotlin line 49");
+#[test]
+fn equal_generated_definitions_are_kept_once() {
+    let directive = "directive @shared(value: String, limit: Int) on FIELD_DEFINITION";
+    let reordered = "# Default\ndirective @shared(limit: Int, value: String) on FIELD_DEFINITION";
+    for (left, right) in [
+        ("type Shared { a: Int b: String }", "type Shared { b: String a: Int }"),
+        (
+            "type Shared { first(before: Int, after: Int): String second: ID }",
+            "type Shared { second: ID first(after: Int, before: Int): String }",
+        ),
+        (
+            "type Shared @tag(value: 1) @tag(value: 2) { a(x: Int, y: Int): Int b: ID }",
+            "type Shared @tag(value: 1) @tag(value: 2) { b: ID a(y: Int, x: Int): Int }",
+        ),
+        ("enum Shared { SECOND FIRST }", "enum Shared { SECOND FIRST }"),
+        ("union Shared = Zebra | Alpha", "union Shared = Zebra | Alpha"),
+        ("scalar Shared", "scalar Shared"),
+        (directive, reordered),
+    ] {
+        let swapped = [(SECOND, right), (FIRST, left)];
+        for (order, sources) in [[(FIRST, left), (SECOND, right)], swapped].iter().enumerate() {
+            let registry = parse_sources(sources.iter().copied()).unwrap_or_else(|e| panic!("{left}: {e}"));
+            let kept = match registry.directive_definition("shared") {
+                Some(it) => registry.source_location(it.location()).unwrap().source_name.unwrap().to_string(),
+                None => location(registry.get_type("Shared").unwrap(), &registry).0,
+            };
+            assert_eq!(kept, FIRST, "{left} in order {order}");
+        }
     }
+}
 
-    pub fn ordinary_declarations_and_extensions_retain_caller_order(&self) {
-        let first = source("z.graphqls".to_owned(), "type Zebra { value: String }\nextend type Query { first: String }".to_owned());
-        let second = source("a.graphqls".to_owned(), "type Query { zebra: Zebra }\nextend type Query { second: String }".to_owned());
-        let registry = read_types_from_files(vec![first, second]);
-        assert_eq!(vec!["Zebra".to_owned(), "Query".to_owned()], registry.types().keys.to_list());
-        assert_eq!(vec!["first".to_owned(), "second".to_owned()], registry.object_type_extensions().get_value("Query".to_owned()).todo!("translate CallExpression at Kotlin line 63").todo!("translate CallExpression at Kotlin line 63"));
+#[test]
+fn what_developers_wrote_wins_over_generated_definitions() {
+    let registry = parse_sources([
+        (FIRST, "type Shared { b: String a: Int }\n\ntype Extra { value: String }"),
+        (APPLICATION, "\n\ntype Shared { a: Int b: String }"),
+    ])
+    .unwrap();
+    assert_eq!(location(registry.get_type("Shared").unwrap(), &registry), (APPLICATION.into(), 3, 1));
+    assert_eq!(location(registry.get_type("Extra").unwrap(), &registry), (FIRST.into(), 3, 1));
+}
+
+#[test]
+fn extensions_add_up_unless_they_are_generated_and_equal() {
+    let registry = parse_sources([
+        (SECOND, "extend type Shared { first(limit: Int, value: ID): String }"),
+        (
+            FIRST,
+            "extend type Shared { first(value: ID, limit: Int): String }\nextend schema { mutation: Mutation }",
+        ),
+        (OTHER_GENERATOR, "extend type Shared { second: String }\nextend schema { subscription: Subscription }"),
+    ])
+    .unwrap();
+    assert_eq!(extension_fields(&registry, "Shared"), ["first", "second"]);
+    let first = registry.type_extensions("Shared")[0].clone();
+    assert_eq!(location(&first, &registry).0, FIRST);
+    assert_eq!(registry.schema_extensions().len(), 2);
+}
+
+#[test]
+fn scalars_of_different_plugins_are_not_the_same() {
+    let sources = [(PLUGIN, "scalar FieldSet"), (OTHER_GENERATOR, "scalar FieldSet")];
+    let error = conflict(&sources);
+    assert!(error.to_string().contains(PLUGIN) && error.to_string().contains(OTHER_GENERATOR), "{error}");
+    let expected = [PLUGIN, OTHER_GENERATOR].map(|it| SourceLocation::new(1, 1, Some(it.into())));
+    assert_eq!(error.locations, expected);
+    let registry = parse_sources([(FIRST, "scalar JSON"), (APPLICATION, "scalar JSON")]).unwrap();
+    assert_eq!(type_names(&registry), ["JSON"]);
+}
+
+#[test]
+fn definitions_that_differ_conflict() {
+    for (left, right) in [
+        ("type Shared { value: String }", "enum Shared { VALUE }"),
+        ("enum Shared { FIRST SECOND }", "enum Shared { SECOND FIRST }"),
+        ("union Shared = First | Second", "union Shared = Second | First"),
+        ("type Shared @first @second { value: String }", "type Shared @second @first { value: String }"),
+        (
+            "type Shared @tag(value: 1) @tag(value: 2) { value: String }",
+            "type Shared @tag(value: 2) @tag(value: 1) { value: String }",
+        ),
+        (
+            "extend type Shared { value: String @first @second }",
+            "extend type Shared { value: String @second @first }",
+        ),
+        ("directive @Shared on OBJECT", "directive @Shared repeatable on OBJECT"),
+        ("\"First\" directive @Shared on OBJECT", "\"Second\" directive @Shared on OBJECT"),
+        (
+            "directive @Shared(value: [Int] = [1, 2]) on OBJECT",
+            "directive @Shared(value: [Int] = [2, 1]) on OBJECT",
+        ),
+    ] {
+        let message = conflict(&[(FIRST, left), (SECOND, right)]).to_string();
+        for part in ["Shared", FIRST, SECOND] {
+            assert!(message.contains(part), "{message}");
+        }
     }
+    let same = "type Shared { value: String }";
+    conflict(&[(PLUGIN, same), ("viaduct/schema/plugin/dev.second/source/types.graphqls", same)]);
+    conflict(&[(APPLICATION, same), (MODULE, same)]);
+}
 
-    pub fn many_ordinary_extensions_retain_every_field_in_caller_order(&self) {
-        let names = (1 ..= 10000).todo!("translate CallExpression at Kotlin line 69");
-        let file = source("viaduct/schema/module/catalog/source/extensions.graphqls".to_owned(), names.todo!("translate CallExpression at Kotlin line 70"));
-        let registry = read_types_from_files(vec![file], self.root);
-        assert_eq!(names, registry.object_type_extensions().get_value("Query".to_owned()).todo!("translate CallExpression at Kotlin line 74").todo!("translate CallExpression at Kotlin line 74"));
+#[test]
+fn members_must_be_unique_across_files() {
+    let error = conflict(&[(MODULE, "type Query { field: String }"), (FIRST, "extend type Query { field: Int }")]);
+    for part in ["Query.field", MODULE, FIRST] {
+        assert!(error.to_string().contains(part), "{error}");
     }
+    let expected = [(14, MODULE), (21, FIRST)].map(|(column, name)| SourceLocation::new(1, column, Some(name.into())));
+    assert_eq!(error.locations, expected);
 
-    pub fn large_sdl_retains_the_schema_parser_token_limits_and_source_coordinates(&self) {
-        let path = "viaduct/schema/module/catalog/source/large.graphqls".to_owned();
-        let sdl = "type Large {\n".to_owned() + (1 ..= 6000).todo!("translate CallExpression at Kotlin line 80") + "\n}".to_owned();
-        let file = source(path, sdl);
-        let registry = read_types_from_files(vec![file], self.root);
-        let field = (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 84")).field_definitions.last();
-        assert_eq!("field6000".to_owned(), field.name);
-        assert_eq!(path, field.source_location.source_name);
-        assert_eq!(6001, field.source_location.line);
+    let sources = [
+        (FIRST, "extend type Query { shared: Int a: Int }"),
+        (OTHER_GENERATOR, "extend type Query { shared: Int b: Int }"),
+    ];
+    let message = conflict(&sources).to_string();
+    let places = ["dev.defaults/types.graphqls:1:", "dev.other/types.graphqls:1:"];
+    for part in ["Query.shared", "Internal framework/plugin error"].iter().chain(&places) {
+        assert!(message.contains(part), "{message}");
     }
+}
 
-    pub fn generated_default_winner_is_independent_of_input_enumeration_order(&self) {
-        let first = source("viaduct/schema/module/alpha/generated/dev.example.defaults/types.graphqls".to_owned(), "\n\ntype Shared { value: String }".to_owned());
-        let second = source("viaduct/schema/module/beta/generated/dev.example.defaults/types.graphqls".to_owned(), "type Shared { value: String }".to_owned());
-        vec![vec![first, second], vec![second, first]].todo!("translate CallExpression at Kotlin line 96");
+#[test]
+fn syntax_errors_name_the_file_and_the_plugin_to_blame() {
+    for name in [PLUGIN, FIRST] {
+        let error = conflict(&[(name, "\n\ntype Broken { field: }\n")]);
+        let message = error.to_string();
+        assert!(message.contains("Internal framework/plugin error"), "{message}");
+        assert!(message.contains(&format!("{name}:3:")), "{message}");
+        assert_eq!(error.locations, [SourceLocation::new(3, 22, Some(name.into()))]);
     }
-
-    pub fn mixed_generated_defaults_retain_developer_claim_and_original_source_positions(&self) {
-        let developer = source("viaduct/schema/application/source/schemabase/types.graphqls".to_owned(), "\n\ntype Shared { a: Int b: String }".to_owned());
-        let generated = source("viaduct/schema/module/catalog/generated/dev.example.defaults/types.graphqls".to_owned(), "type Shared { b: String a: Int }\n\ntype Extra { value: String }".to_owned());
-        let registry = read_types_from_files(vec![generated, developer], self.root);
-        assert_eq!("viaduct/schema/application/source/schemabase/types.graphqls".to_owned(), registry.types().get_value("Shared".to_owned()).source_location.source_name);
-        assert_eq!(3, registry.types().get_value("Shared".to_owned()).source_location.line);
-        let extra = registry.types().get_value("Extra".to_owned());
-        assert_eq!("viaduct/schema/module/catalog/generated/dev.example.defaults/types.graphqls".to_owned(), extra.source_location.source_name);
-        assert_eq!(3, extra.source_location.line);
-        assert_eq!(1, extra.source_location.column);
-        assert_eq!("type Shared { b: String a: Int }\n\ntype Extra { value: String }".to_owned(), generated.read_text());
-    }
-
-    pub fn custom_scalars_from_distinct_suppliers_cannot_be_collapsed(&self) {
-        let first = source("viaduct/schema/plugin/dev.example.first/source/types.graphqls".to_owned(), "scalar FieldSet".to_owned());
-        let second = source("viaduct/schema/module/catalog/generated/dev.example.second/types.graphqls".to_owned(), "scalar FieldSet".to_owned());
-        let error = todo!("translate CallExpression at Kotlin line 124");
-        assert!(todo!("translate PostfixExpression at Kotlin line 126").contains("viaduct/schema/plugin/dev.example.first/source/types.graphqls".to_owned()));
-        assert!(todo!("translate PostfixExpression at Kotlin line 127").contains("viaduct/schema/module/catalog/generated/dev.example.second/types.graphqls".to_owned()));
-        assert_eq!(vec![SourceLocation::new(1, 1, "viaduct/schema/plugin/dev.example.first/source/types.graphqls".to_owned()), SourceLocation::new(1, 1, "viaduct/schema/module/catalog/generated/dev.example.second/types.graphqls".to_owned())], error.locations);
-    }
-
-    pub fn unchanged_bundled_definitions_retain_ordinary_duplicate_errors(&self) {
-        let first = source("viaduct/schema/plugin/dev.example.first/source/types.graphqls".to_owned(), "type Shared { value: String }".to_owned());
-        let second = source("viaduct/schema/plugin/dev.example.second/source/types.graphqls".to_owned(), first.read_text());
-        todo!("translate CallExpression at Kotlin line 142");
-    }
-
-    pub fn explicit_roots_preserve_nested_resource_names_and_ignore_checkout_provenance_lookalikes(&self) {
-        let artifact_root = self.root.resolve("viaduct/schema/plugin/checkout/source/build".to_owned()).todo!("translate CallExpression at Kotlin line 147");
-        let name = "viaduct/schema/module/catalog/source/viaduct/schema/plugin/other/source/types.graphqls".to_owned();
-        let file = artifact_root.resolve(name).todo!("translate CallExpression at Kotlin line 149");
-        let definition = read_types_from_files(vec![file], artifact_root).scalars().get_value("Tenant".to_owned());
-        assert_eq!(name, definition.source_location.source_name);
-        assert_false(definition.source_location.source_name.starts_with(self.root.path));
-    }
-
-    pub fn malformed_plugin_sources_identify_supplier_and_original_line(&self) {
-        vec!["viaduct/schema/plugin/dev.example.owner/source/bad.graphqls".to_owned(), "viaduct/schema/module/catalog/generated/dev.example.generator/bad.graphqls".to_owned()].todo!("translate CallExpression at Kotlin line 162");
-    }
-
-    pub fn differing_extension_member_claims_identify_both_files(&self) {
-        let developer = source("viaduct/schema/module/catalog/source/type.graphqls".to_owned(), "type Query { field: String }".to_owned());
-        let generated = source("viaduct/schema/module/catalog/generated/dev.example.defaults/extension.graphqls".to_owned(), "extend type Query { field: Int }".to_owned());
-        let error = todo!("translate CallExpression at Kotlin line 182");
-        assert!(todo!("translate PostfixExpression at Kotlin line 183").contains("Query.field".to_owned()));
-        assert!(todo!("translate PostfixExpression at Kotlin line 184").contains("viaduct/schema/module/catalog/source/type.graphqls".to_owned()));
-        assert!(todo!("translate PostfixExpression at Kotlin line 185").contains("viaduct/schema/module/catalog/generated/dev.example.defaults/extension.graphqls".to_owned()));
-        assert_eq!(vec![SourceLocation::new(1, 14, "viaduct/schema/module/catalog/source/type.graphqls".to_owned()), SourceLocation::new(1, 21, "viaduct/schema/module/catalog/generated/dev.example.defaults/extension.graphqls".to_owned())], error.locations);
-    }
-
-    pub fn partially_overlapping_generated_extensions_identify_both_suppliers(&self) {
-        let first = source("viaduct/schema/module/alpha/generated/dev.first/types.graphqls".to_owned(), "extend type Query { shared: Int a: Int }".to_owned());
-        let second = source("viaduct/schema/module/beta/generated/dev.second/types.graphqls".to_owned(), "extend type Query { shared: Int b: Int }".to_owned());
-        let error = todo!("translate CallExpression at Kotlin line 200");
-        assert!(todo!("translate PostfixExpression at Kotlin line 202").contains("Query.shared".to_owned()), error.message);
-        assert!(todo!("translate PostfixExpression at Kotlin line 203").contains("Internal framework/plugin error".to_owned()), error.message);
-        assert!(todo!("translate PostfixExpression at Kotlin line 204").contains("dev.first/types.graphqls:1:".to_owned()), error.message);
-        assert!(todo!("translate PostfixExpression at Kotlin line 205").contains("dev.second/types.graphqls:1:".to_owned()), error.message);
-    }
-
-    pub fn identical_generated_extensions_collapse_before_member_validation(&self) {
-        let first = source("viaduct/schema/module/alpha/generated/dev.defaults/types.graphqls".to_owned(), "extend type Query { shared: Int }".to_owned());
-        let second = source("viaduct/schema/module/beta/generated/dev.defaults/types.graphqls".to_owned(), "extend type Query { shared: Int }".to_owned());
-        let registry = read_types_from_files(vec![second, first], self.root);
-        assert_eq!(1, registry.object_type_extensions().get_value("Query".to_owned()).len());
-        assert_eq!("viaduct/schema/module/alpha/generated/dev.defaults/types.graphqls".to_owned(), registry.object_type_extensions().get_value("Query".to_owned()).single().source_location.source_name);
-    }
-
-    pub fn standard_scalar_defaults_retain_legacy_deduplication_across_suppliers(&self) {
-        let developer = source("viaduct/schema/application/source/schemabase/types.graphqls".to_owned(), "scalar JSON".to_owned());
-        let generated = source("viaduct/schema/module/catalog/generated/dev.example.defaults/types.graphqls".to_owned(), "scalar JSON".to_owned());
-        assert_eq!(1, read_types_from_files(vec![generated, developer], self.root).scalars().values.todo!("translate CallExpression at Kotlin line 223"));
-    }
-
-    pub fn generated_directives_ignore_formatting_and_argument_order(&self) {
-        let developer = source("viaduct/schema/application/source/schemabase/directives.graphqls".to_owned(), "directive @shared(value: String, limit: Int) on FIELD_DEFINITION".to_owned());
-        let first = source("viaduct/schema/module/first/generated/dev.example.defaults/directives.graphqls".to_owned(), "# Default\ndirective @shared(limit: Int, value: String) on FIELD_DEFINITION".to_owned());
-        let second = source("viaduct/schema/module/second/generated/dev.example.defaults/directives.graphqls".to_owned(), first.read_text());
-        let registry = read_types_from_files(vec![first, second, developer], self.root);
-        assert_eq!(1, registry.get_directive_definitions().len());
-        assert_eq!("viaduct/schema/application/source/schemabase/directives.graphqls".to_owned(), registry.get_directive_definition("shared".to_owned()).get().source_location.source_name);
-    }
-
-    pub fn reordered_generated_fields_and_arguments_deduplicate(&self) {
-        let first = source("viaduct/schema/module/first/generated/dev.example.defaults/types.graphqls".to_owned(), "type Shared { first(before: Int, after: Int): String second: ID }".to_owned());
-        let second = source("viaduct/schema/module/second/generated/dev.example.defaults/types.graphqls".to_owned(), "type Shared { second: ID first(after: Int, before: Int): String }".to_owned());
-        assert_eq!(1, read_types_from_files(vec![first, second], self.root).types().len());
-    }
-
-    pub fn generated_enum_values_and_union_members_must_preserve_declaration_order(&self) {
-        let variants = vec![todo!("translate BinaryExpression at Kotlin line 249"), todo!("translate BinaryExpression at Kotlin line 250")];
-        variants.todo!("translate CallExpression at Kotlin line 252");
-    }
-
-    pub fn matching_generated_enum_and_union_order_still_deduplicates(&self) {
-        let sdl = "enum Shared { SECOND FIRST }\nunion Choice = Zebra | Alpha".to_owned();
-        let first = source("viaduct/schema/module/first/generated/dev.example.defaults/types.graphqls".to_owned(), sdl);
-        let second = source("viaduct/schema/module/second/generated/dev.example.defaults/types.graphqls".to_owned(), sdl);
-        let registry = read_types_from_files(vec![second, first], self.root);
-        assert_eq!(vec!["SECOND".to_owned(), "FIRST".to_owned()], (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 271")).enum_value_definitions.todo!("translate CallExpression at Kotlin line 271"));
-        assert_eq!(vec!["Zebra".to_owned(), "Alpha".to_owned()], (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 272")).member_types.todo!("translate CallExpression at Kotlin line 272"));
-    }
-
-    pub fn additive_extensions_survive_while_identical_generated_extensions_deduplicate(&self) {
-        let first = source("viaduct/schema/module/first/generated/dev.example.defaults/extensions.graphqls".to_owned(), "extend type Shared { first(value: ID, limit: Int): String }\nextend schema { mutation: Mutation }".to_owned());
-        let identical = source("viaduct/schema/module/second/generated/dev.example.defaults/extensions.graphqls".to_owned(), "extend type Shared { first(limit: Int, value: ID): String }".to_owned());
-        let additive = source("viaduct/schema/module/third/generated/dev.example.defaults/extensions.graphqls".to_owned(), "extend type Shared { second: String }\nextend schema { subscription: Subscription }".to_owned());
-        let registry = read_types_from_files(vec![first, identical, additive], self.root);
-        assert_eq!(vec!["first".to_owned(), "second".to_owned()], registry.object_type_extensions().get_value("Shared".to_owned()).todo!("translate CallExpression at Kotlin line 287").todo!("translate CallExpression at Kotlin line 287"));
-        assert_eq!(2, registry.schema_extension_definitions.len());
-    }
-
-    pub fn type_kinds_share_a_namespace_and_conflict_diagnostics_retain_both_claims(&self) {
-        let first = source("viaduct/schema/module/first/generated/dev.example.defaults/type.graphqls".to_owned(), "type Shared { value: String }".to_owned());
-        let second = source("viaduct/schema/module/second/generated/dev.example.defaults/type.graphqls".to_owned(), "enum Shared { VALUE }".to_owned());
-        let error = todo!("translate CallExpression at Kotlin line 296");
-        assert!(todo!("translate PostfixExpression at Kotlin line 298").contains("'Shared'".to_owned()));
-        assert!(todo!("translate PostfixExpression at Kotlin line 299").contains("viaduct/schema/module/first/generated/dev.example.defaults/type.graphqls".to_owned()));
-        assert!(todo!("translate PostfixExpression at Kotlin line 300").contains("viaduct/schema/module/second/generated/dev.example.defaults/type.graphqls".to_owned()));
-    }
-
-    pub fn directive_application_order_distinguishes_generated_definitions_and_members(&self) {
-        let variants = vec![todo!("translate BinaryExpression at Kotlin line 306"), todo!("translate BinaryExpression at Kotlin line 307"), todo!("translate BinaryExpression at Kotlin line 308")];
-        variants.todo!("translate CallExpression at Kotlin line 310");
-    }
-
-    pub fn matching_directive_order_still_permits_reordered_fields_and_arguments(&self) {
-        let first = source("viaduct/schema/module/first/generated/dev.example.defaults/types.graphqls".to_owned(), "type Shared @tag(value: 1) @tag(value: 2) { first(before: Int, after: Int): String second: ID }".to_owned());
-        let second = source("viaduct/schema/module/second/generated/dev.example.defaults/types.graphqls".to_owned(), "type Shared @tag(value: 1) @tag(value: 2) { second: ID first(after: Int, before: Int): String }".to_owned());
-        assert_eq!(1, read_types_from_files(vec![first, second], self.root).types().len());
-    }
-
-    pub fn directive_repeatability_descriptions_and_ordered_default_lists_are_significant(&self) {
-        let variants = vec![todo!("translate BinaryExpression at Kotlin line 334"), todo!("translate BinaryExpression at Kotlin line 335"), todo!("translate BinaryExpression at Kotlin line 336")];
-        variants.todo!("translate CallExpression at Kotlin line 338");
-    }
-
-    fn source(&self, path: String, sdl: String) -> Inferred { self.root.resolve(path).todo!("translate CallExpression at Kotlin line 348") }
+    let message = conflict(&[(MODULE, "type Broken { field: }")]).to_string();
+    assert!(message.starts_with("Invalid developer SDL"), "{message}");
+    assert!((*parse("type {").err().unwrap()).to_string().contains("null:1:"));
 }

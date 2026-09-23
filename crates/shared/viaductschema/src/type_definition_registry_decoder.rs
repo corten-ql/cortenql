@@ -1,78 +1,226 @@
-// Draft only. Source core/shared/viaductschema/src/main/kotlin/viaduct/graphql/schema/graphqljava/TypeDefinitionRegistryDecoder.kt
-use std::collections::{HashMap, HashSet};
-use crate::schema_with_data::SchemaWithData;
-use crate::viaduct_schema::ViaductSchema;
+//! Makes a [`ViaductSchema`] from parsed SDL.
+use std::sync::LazyLock;
 
-// Kotlin line 13
-pub struct TypeDefinitionRegistryDecoder {
-    registry: TypeDefinitionRegistry,
-    types: HashMap<String, TypeDef>,
-    directives: HashMap<String, Directive>,
+use apollo_compiler::ast::{self, Definition, DirectiveList, FieldDefinition, InputValueDefinition, OperationType, Type};
+use apollo_compiler::collections::IndexMap;
+use apollo_compiler::{Name, Node};
+use vd_shared_errors::throwable::{IllegalStateException, Throwable};
+use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
+
+use crate::literal::Literal;
+use crate::viaduct_schema::{
+    AppliedDirective, ArgData, DirectiveData, EnumValueData, ExtensionData, FieldData, SchemaData, TypeData,
+    TypeDefKind, TypeExpr, ViaductSchema, VIADUCT_IGNORE_SYMBOL,
+};
+
+/// Every schema has these.
+static STANDARD_DIRECTIVES: LazyLock<TypeDefinitionRegistry> = LazyLock::new(|| {
+    let sdl = r#"
+        directive @deprecated(reason: String! = "No longer supported")
+            on FIELD_DEFINITION | ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION | ENUM_VALUE
+        directive @specifiedBy(url: String!) on SCALAR
+        directive @oneOf on INPUT_OBJECT
+    "#;
+    TypeDefinitionRegistry::parse(sdl, "standard directives").expect("the standard directives parse")
+});
+
+impl ViaductSchema {
+    /// The registry is not validated, but names in it must refer to something. The root types are those
+    /// of the `schema` definition, or else the types with the usual names.
+    pub fn from_type_definition_registry(registry: &TypeDefinitionRegistry) -> Result<Self, Throwable> {
+        Decoder { registry }.decode()
+    }
 }
 
-impl TypeDefinitionRegistryDecoder {
-    pub fn new(registry: TypeDefinitionRegistry, types: HashMap<String, TypeDef>, directives: HashMap<String, Directive>) -> Self {
-        Self { registry, types, directives }
+struct Decoder<'a> {
+    registry: &'a TypeDefinitionRegistry,
+}
+impl Decoder<'_> {
+    fn decode(&self) -> Result<ViaductSchema, Throwable> {
+        let mut types = IndexMap::default();
+        for definition in self.registry.type_definitions() {
+            let Some((kind, name, description)) = header_of(definition) else { continue };
+            if name == VIADUCT_IGNORE_SYMBOL {
+                continue;
+            }
+            let all = std::iter::once(definition).chain(self.registry.type_extensions(name));
+            let extensions = all.map(|it| self.extension(it)).collect::<Result<_, _>>()?;
+            let description = description.as_ref().map(ToString::to_string);
+            types.insert(name.to_string(), TypeData { name: name.to_string(), kind, description, extensions });
+        }
+        let is_missing = |it: &&Node<ast::DirectiveDefinition>| self.registry.directive_definition(&it.name).is_none();
+        let standard = STANDARD_DIRECTIVES.directive_definitions().filter(is_missing);
+        let directives = self.registry.directive_definitions().chain(standard);
+        let directives = directives.map(|it| Ok((it.name.to_string(), self.directive(it)?)));
+        let directives = directives.collect::<Result<IndexMap<_, _>, Throwable>>()?;
+        let root = |operation, usual: &str| {
+            let mut operations = self.registry.schema_definition().into_iter().flat_map(|it| &it.root_operations);
+            let declared = operations.find(|it| it.0 == operation).map(|it| it.1.to_string());
+            declared.or_else(|| types.contains_key(usual).then(|| usual.to_owned()))
+        };
+        ViaductSchema::new(SchemaData {
+            query_type: root(OperationType::Query, "Query"),
+            mutation_type: root(OperationType::Mutation, "Mutation"),
+            subscription_type: root(OperationType::Subscription, "Subscription"),
+            types,
+            directives,
+        })
     }
 
-    pub fn decode_type_expr(&self, type_: Type<KotlinAny>) -> TypeExpr<TypeDef> { type_.todo!("translate CallExpression at Kotlin line 26") }
-
-    pub fn decode_source_location(&self, node: Option<Node<KotlinAny>>) -> Option<SourceLocation> { todo!("translate SafeQualifiedExpression at Kotlin line 34") }
-
-    pub fn decode_applied_directives(&self, lang_directives: Vec<Directive>) -> Vec<AppliedDirective<KotlinAny>> { lang_directives.todo!("translate CallExpression at Kotlin line 36") }
-
-    fn decode_applied_directive(&self, dir: Directive) -> AppliedDirective<KotlinAny> {
-        let def = self.registry.get_directive_definition(dir.name).or_else(None).unwrap_or_else(|| error(todo!("translate StringTemplateExpression at Kotlin line 40")));
-        let directive_def = self.directives[dir.name].unwrap_or_else(|| error(todo!("translate StringTemplateExpression at Kotlin line 42")));
-        return dir.todo!("translate CallExpression at Kotlin line 43");
+    fn extension(&self, definition: &Definition) -> Result<ExtensionData, Throwable> {
+        let source_name = self.registry.source_location(definition.location()).and_then(|it| it.source_name);
+        let empty = || ExtensionData { source_name: source_name.clone(), ..ExtensionData::default() };
+        let output = |directives, supers: &[Name], fields: &[Node<FieldDefinition>]| {
+            let fields = fields.iter().filter(|field| field.name != VIADUCT_IGNORE_SYMBOL);
+            Ok(ExtensionData {
+                applied_directives: self.applied(directives)?,
+                supers: supers.iter().map(ToString::to_string).collect(),
+                fields: fields.map(|field| self.output_field(field)).collect::<Result<_, _>>()?,
+                ..empty()
+            })
+        };
+        let input = |directives, fields: &[Node<InputValueDefinition>]| {
+            Ok(ExtensionData {
+                applied_directives: self.applied(directives)?,
+                fields: fields.iter().map(|field| self.input_field(field)).collect::<Result<_, _>>()?,
+                ..empty()
+            })
+        };
+        let enumeration = |directives, values: &[Node<ast::EnumValueDefinition>]| {
+            Ok(ExtensionData {
+                applied_directives: self.applied(directives)?,
+                enum_values: values.iter().map(|value| self.enum_value(value)).collect::<Result<_, _>>()?,
+                ..empty()
+            })
+        };
+        let union = |directives, members: &[Name]| {
+            let members = members.iter().filter(|name| *name != VIADUCT_IGNORE_SYMBOL);
+            Ok(ExtensionData {
+                applied_directives: self.applied(directives)?,
+                union_members: members.map(ToString::to_string).collect(),
+                ..empty()
+            })
+        };
+        match definition {
+            Definition::ScalarTypeDefinition(it) => input(&it.directives, &[]),
+            Definition::ScalarTypeExtension(it) => input(&it.directives, &[]),
+            Definition::ObjectTypeDefinition(it) => output(&it.directives, &it.implements_interfaces, &it.fields),
+            Definition::ObjectTypeExtension(it) => output(&it.directives, &it.implements_interfaces, &it.fields),
+            Definition::InterfaceTypeDefinition(it) => output(&it.directives, &it.implements_interfaces, &it.fields),
+            Definition::InterfaceTypeExtension(it) => output(&it.directives, &it.implements_interfaces, &it.fields),
+            Definition::InputObjectTypeDefinition(it) => input(&it.directives, &it.fields),
+            Definition::InputObjectTypeExtension(it) => input(&it.directives, &it.fields),
+            Definition::EnumTypeDefinition(it) => enumeration(&it.directives, &it.values),
+            Definition::EnumTypeExtension(it) => enumeration(&it.directives, &it.values),
+            Definition::UnionTypeDefinition(it) => union(&it.directives, &it.members),
+            Definition::UnionTypeExtension(it) => union(&it.directives, &it.members),
+            _ => Err(illegal_state("Not the definition or extension of a type".into())),
+        }
     }
 
-    pub fn decode_has_default(&self, ivd: InputValueDefinition) -> bool { ivd.default_value != None }
-
-    pub fn decode_default_value(&self, ivd: InputValueDefinition) -> Option<Literal> { if ivd.default_value != None {
-        ValueConverter::convert(decode_type_expr(ivd.type_), ivd.default_value);
-    } else {
-        None;
-    } }
-
-    pub fn create_scalar_extensions(&self, scalar_def: Scalar) -> Vec<Extension<Scalar, !>> {
-        return (vec![scalar_def.gjr_def] + scalar_def.gjr_extension_defs).todo!("translate CallExpression at Kotlin line 58");
+    fn output_field(&self, field: &FieldDefinition) -> Result<FieldData, Throwable> {
+        Ok(FieldData {
+            name: field.name.to_string(),
+            ty: type_expr(&field.ty),
+            description: field.description.as_ref().map(ToString::to_string),
+            applied_directives: self.applied(&field.directives)?,
+            default_value: None,
+            args: field.arguments.iter().map(|arg| self.arg(arg)).collect::<Result<_, _>>()?,
+        })
+    }
+    fn input_field(&self, field: &InputValueDefinition) -> Result<FieldData, Throwable> {
+        let ArgData { name, ty, description, applied_directives, default_value } = self.arg(field)?;
+        Ok(FieldData { name, ty, description, applied_directives, default_value, args: vec![] })
+    }
+    fn arg(&self, arg: &InputValueDefinition) -> Result<ArgData, Throwable> {
+        Ok(ArgData {
+            name: arg.name.to_string(),
+            ty: type_expr(&arg.ty),
+            description: arg.description.as_ref().map(ToString::to_string),
+            applied_directives: self.applied(&arg.directives)?,
+            default_value: arg.default_value.as_ref().map(|value| Literal::try_from(&**value)).transpose()?,
+        })
+    }
+    fn enum_value(&self, value: &ast::EnumValueDefinition) -> Result<EnumValueData, Throwable> {
+        Ok(EnumValueData {
+            name: value.value.to_string(),
+            description: value.description.as_ref().map(ToString::to_string),
+            applied_directives: self.applied(&value.directives)?,
+        })
+    }
+    fn directive(&self, directive: &Node<ast::DirectiveDefinition>) -> Result<DirectiveData, Throwable> {
+        let mut allowed_locations = vec![];
+        for location in &directive.locations {
+            if !allowed_locations.contains(location) {
+                allowed_locations.push(*location);
+            }
+        }
+        Ok(DirectiveData {
+            name: directive.name.to_string(),
+            description: directive.description.as_ref().map(ToString::to_string),
+            is_repeatable: directive.repeatable,
+            allowed_locations,
+            source_name: self.registry.source_location(directive.location()).and_then(|it| it.source_name),
+            args: directive.arguments.iter().map(|arg| self.arg(arg)).collect::<Result<_, _>>()?,
+        })
     }
 
-    pub fn create_enum_extensions(&self, enum_def: Enum) -> Vec<Extension<Enum, EnumValue>> {
-        return (vec![enum_def.gjr_def] + enum_def.gjr_extension_defs).todo!("translate CallExpression at Kotlin line 72");
+    /// Arguments that are not given have their default value.
+    fn applied(&self, directives: &DirectiveList) -> Result<Vec<AppliedDirective>, Throwable> {
+        let convert = |applied: &Node<ast::Directive>| {
+            let name = &applied.name;
+            let definition = self.registry.directive_definition(name);
+            let definition = definition.or_else(|| STANDARD_DIRECTIVES.directive_definition(name));
+            let definition =
+                definition.ok_or_else(|| illegal_state(format!("Directive @{name} not found in schema.")))?;
+            let argument = |arg: &Node<InputValueDefinition>| {
+                let given = applied.arguments.iter().find(|it| it.name == arg.name).map(|it| &it.value);
+                let value = match given.or(arg.default_value.as_ref()) {
+                    Some(value) => Literal::try_from(&**value)?,
+                    None if arg.ty.is_non_null() => {
+                        let message = format!("No default value for non-nullable argument {}", arg.name);
+                        return Err(illegal_state(message));
+                    }
+                    None => Literal::Null,
+                };
+                Ok((arg.name.to_string(), value))
+            };
+            let arguments = definition.arguments.iter().map(argument).collect::<Result<_, Throwable>>()?;
+            Ok(AppliedDirective { name: name.to_string(), arguments })
+        };
+        directives.iter().map(convert).collect()
     }
+}
 
-    pub fn create_input_extensions(&self, input_def: Input) -> Vec<Extension<Input, Field>> {
-        return (vec![input_def.gjr_def] + input_def.gjr_extension_defs).todo!("translate CallExpression at Kotlin line 96");
+type Header<'a> = (TypeDefKind, &'a Name, &'a Option<Node<str>>);
+fn header_of(definition: &Definition) -> Option<Header<'_>> {
+    Some(match definition {
+        Definition::ScalarTypeDefinition(it) => (TypeDefKind::Scalar, &it.name, &it.description),
+        Definition::ObjectTypeDefinition(it) => (TypeDefKind::Object, &it.name, &it.description),
+        Definition::InterfaceTypeDefinition(it) => (TypeDefKind::Interface, &it.name, &it.description),
+        Definition::UnionTypeDefinition(it) => (TypeDefKind::Union, &it.name, &it.description),
+        Definition::EnumTypeDefinition(it) => (TypeDefKind::Enum, &it.name, &it.description),
+        Definition::InputObjectTypeDefinition(it) => (TypeDefKind::Input, &it.name, &it.description),
+        _ => return None,
+    })
+}
+
+fn type_expr(mut ty: &Type) -> TypeExpr {
+    let mut list_nullable = vec![];
+    loop {
+        match ty {
+            Type::Named(name) | Type::NonNullNamed(name) => {
+                let base_type_nullable = matches!(ty, Type::Named(_));
+                return TypeExpr { base_type: name.to_string(), base_type_nullable, list_nullable };
+            }
+            Type::List(item) | Type::NonNullList(item) => {
+                list_nullable.push(matches!(ty, Type::List(_)));
+                ty = item;
+            }
+        }
     }
+}
 
-    pub fn create_interface_extensions(&self, interface_def: Interface) -> Vec<ExtensionWithSupers<Interface, Field>> {
-        return (vec![interface_def.gjr_def] + interface_def.gjr_extension_defs).todo!("translate CallExpression at Kotlin line 123");
-    }
-
-    pub fn create_object_extensions(&self, object_def: Object) -> Vec<ExtensionWithSupers<Object, ObjectField>> {
-        return (vec![object_def.gjr_def] + object_def.gjr_extension_defs).todo!("translate CallExpression at Kotlin line 148");
-    }
-
-    pub fn create_union_extensions(&self, union_def: Union) -> Vec<Extension<Union, Object>> {
-        return (vec![union_def.gjr_def] + union_def.gjr_extension_defs).todo!("translate CallExpression at Kotlin line 172");
-    }
-
-    pub fn populate(&self, directive: Directive) {
-        let def = directive.gjr_def;
-        let is_repeatable = def.is_repeatable;
-        let allowed_locations = def.directive_locations.todo!("translate CallExpression at Kotlin line 193").to_set();
-        let source_location = decode_source_location(def);
-        let args = def.input_value_definitions.todo!("translate CallExpression at Kotlin line 196");
-        directive.populate(is_repeatable, allowed_locations, source_location, args, todo!("translate SafeQualifiedExpression at Kotlin line 214"));
-    }
-
-    fn create_output_field(&self, field_def: FieldDefinition, containing_extension: Extension<Record, Field>) -> Field {
-        return SchemaWithData::Field::new(containing_extension, field_def.name, decode_type_expr(field_def.type_), decode_applied_directives(field_def.directives), false, None, gj_schema_raw_holder(field_def), todo!("translate SafeQualifiedExpression at Kotlin line 231"), todo!("translate LambdaExpression at Kotlin line 232"));
-    }
-
-    fn create_object_field(&self, field_def: FieldDefinition, containing_extension: ExtensionWithSupers<Object, ObjectField>) -> ObjectField { SchemaWithData::ObjectField::new(containing_extension, field_def.name, decode_type_expr(field_def.type_), decode_applied_directives(field_def.directives), false, None, gj_schema_raw_holder(field_def), todo!("translate SafeQualifiedExpression at Kotlin line 248"), todo!("translate LambdaExpression at Kotlin line 249")) }
-
-    fn create_field_args(&self, field: Field, field_def: FieldDefinition) -> Vec<FieldArg> { field_def.input_value_definitions.todo!("translate CallExpression at Kotlin line 256") }
+fn illegal_state(message: String) -> Throwable {
+    IllegalStateException::new(message).into()
 }

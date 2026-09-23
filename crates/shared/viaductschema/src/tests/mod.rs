@@ -1,107 +1,63 @@
-mod filtered_schema_test;
-mod validation_context_test;
-mod invariants_test;
-mod schema_provenance_test;
-mod utils_test;
-mod b_input_stream_test;
-mod b_output_stream_test;
-mod sorted_array_identifier_table_test;
-mod value_string_converter_test;
-mod viaduct_schema_builder_test;
-mod viaduct_schema_builder_filtered_copy_test;
-mod gj_schema_extensions_test;
-mod read_files_test;
-mod schema_definition_reconciler_test;
-mod value_converter_test;
-mod graph_ql_validation_test;
-mod schema_validator_test;
-mod application_only_definitions_rule_test;
-mod backing_data_fields_rule_test;
 mod connection_rules_test;
-mod cross_module_extension_fields_resolver_rule_test;
 mod default_schema_validator_test;
-mod field_arguments_require_resolver_rule_test;
-mod id_of_type_validation_rule_test;
-mod module_partition_paths_test;
-mod namespace_type_constraints_rule_test;
-mod no_cross_module_input_extensions_rule_test;
-mod no_custom_scalars_rule_test;
-mod no_resolver_on_interface_fields_rule_test;
-mod no_subscriptions_rule_test;
-mod no_type_resolver_on_non_node_objects_rule_test;
-mod node_interface_id_consistency_rule_test;
-mod page_info_location_rule_test;
-mod parent_field_constraints_rule_test;
-mod plugin_scalar_references_rule_test;
-mod schema_extensions_validator_test;
-mod scope_directives_rule_test;
-mod structural_directives_on_base_type_rule_test;
-mod large_schema4_benchmark;
-mod large_schema5_benchmark;
-mod large_schema_benchmark_helper;
-mod viaduct_schema_benchmark;
-mod applied_directive_test;
+mod invariants_test;
 mod literal_test;
-mod arb_test;
-mod assert_round_trip;
-mod b_schema_round_trip_contract_test;
-mod b_schema_subtype_contract_test;
-mod black_box_b_schema_test;
-mod compound_value_decoder_test;
-mod constants_test;
-mod decoding_error_handling_test;
-mod directive_ordering_round_trip_test;
-mod error_handling_test;
-mod list_depth_limit_test;
-mod populate_once_test;
-mod round_trip_test;
-mod schema_api_test;
-mod source_location_test;
-mod topological_sort_test;
-mod viaduct_schema_builder_error_test;
-mod viaduct_schema_builder_metadata_test;
-mod csv_formatter_test;
-mod roots_iterator_test;
-mod schema2_csv_command_test;
-mod tenant_extractor_test;
-mod black_box_filtered_schema_test;
-mod black_box_gj_comparison_test;
-mod black_box_to_registry_test;
-mod filtered_schema_root_type_tests;
-mod filtered_schema_viaduct_extended_contract_test;
-mod full5k_schema_test;
-mod gj_schema_error_test;
-mod gj_schema_raw_error_test;
-mod gj_schema_raw_viaduct_extended_contract_test;
-mod gj_schema_viaduct_extended_contract_test;
-mod gj_schema_viaduct_extended_subtype_contract_test;
-mod gj_viaduct_schema_contract_test;
-mod gr_schema_raw_root_type_tests;
-mod raw_type_expr_tests;
-mod root_type_factory_contract;
-mod schema_holder_encapsulation_test;
-mod schema_type_def_tests;
-mod small_schema_test;
-mod three_extension_test;
-mod to_graph_ql_schema_default_value_test;
-mod to_graph_ql_schema_directive_test;
-mod to_graph_ql_schema_edge_case_test;
-mod to_graph_ql_schema_glass_box_test;
-mod to_graph_ql_schema_round_trip_test;
-mod type_expr_tests;
-mod black_box_reverse_schema_test;
-mod default_reverse_schema_contract_test;
-mod schema_diff_test;
-mod strict_connection_page_info_rule_test;
-mod cli;
-mod cli_b6c994e9;
-mod lf_print_stream;
-mod root_type_enum;
-mod schema2_csv_command;
-mod tenant_extractor;
-mod schema_diff;
-mod test_schemas;
-mod utils_062e958d;
-mod viaduct_reverse_schema_contract;
-mod viaduct_schema_contract;
-mod viaduct_schema_subtype_contract;
+mod module_rules_test;
+mod namespace_type_constraints_rule_test;
+mod parent_field_constraints_rule_test;
+mod schema_definition_reconciler_test;
+mod schema_provenance_test;
+mod scope_directives_rule_test;
+mod type_expr_test;
+mod type_rules_test;
+mod validation_test;
+mod viaduct_reverse_schema_test;
+mod viaduct_schema_test;
+
+use vd_shared_errors::throwable::Throwable;
+use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
+use vd_shared_invariants::failure_collector::FailureCollector;
+
+use crate::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions};
+use crate::validation::{SchemaValidationError, SchemaValidator, ValidationRule};
+use crate::viaduct_schema::{Definition, TypeDef, ViaductSchema};
+
+fn try_schema(sdl: &str) -> Result<ViaductSchema, Throwable> {
+    ViaductSchema::from_type_definition_registry(&TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)
+}
+/// The schema, which has to satisfy the invariants.
+fn schema(sdl: &str) -> ViaductSchema {
+    let schema = try_schema(sdl).unwrap();
+    let mut check = FailureCollector::new();
+    check_viaduct_schema_invariants(&schema, &mut check, SchemaInvariantOptions::default());
+    check.assert_empty("\n");
+    schema
+}
+/// The schema in files, each with its name and SDL.
+fn schema_of_files(files: &[(&str, &str)]) -> ViaductSchema {
+    let mut registry = TypeDefinitionRegistry::new();
+    files.iter().for_each(|(name, sdl)| registry.parse_more(sdl, name).unwrap());
+    ViaductSchema::from_type_definition_registry(&registry).unwrap()
+}
+fn get<'s>(schema: &'s ViaductSchema, name: &str) -> TypeDef<'s> {
+    schema.get_type(name).unwrap_or_else(|| panic!("no type {name}"))
+}
+fn names<'s, D: Definition<'s>>(defs: impl IntoIterator<Item = D>) -> Vec<&'s str> {
+    defs.into_iter().map(D::name).collect()
+}
+
+fn validate(rule: impl ValidationRule + 'static, schema: &ViaductSchema) -> Vec<SchemaValidationError> {
+    SchemaValidator::new(vec![vec![Box::new(rule)]]).validate(schema)
+}
+/// An error that a test expects: its code, and what its message should contain.
+type Expected<'a> = (&'a str, &'a [&'a str]);
+fn assert_errors(errors: &[SchemaValidationError], expected: &[Expected<'_>], sdl: &str) {
+    let codes: Vec<_> = errors.iter().map(|error| error.code).collect();
+    let expected_codes: Vec<_> = expected.iter().map(|(code, _)| *code).collect();
+    assert_eq!(codes, expected_codes, "{errors:#?} in {sdl}");
+    for (error, (_, parts)) in errors.iter().zip(expected) {
+        for part in *parts {
+            assert!(error.message.contains(part), "no {part} in {:?} in {sdl}", error.message);
+        }
+    }
+}

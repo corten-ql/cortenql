@@ -1,652 +1,805 @@
-// Draft only. Source core/shared/viaductschema/src/main/kotlin/viaduct/graphql/schema/ViaductSchema.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_utils::bit_vector::BitVector;
-use vd_shared_utils::h_map::HMap;
+//! A model of a GraphQL schema that remembers which extension and which file each part came from.
+//!
+//! A [`ViaductSchema`] is immutable and cheap to clone. Its parts are small handles that borrow from
+//! it and can be copied. Two handles are equal if they stand for the same part of the same schema.
+//! Upstream has a class for each kind of type; here there is one [`TypeDef`] with a kind.
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
-// Kotlin line 6
-pub trait ViaductSchema {
-    fn types(&self) -> HashMap<String, TypeDef>;
-    fn directives(&self) -> HashMap<String, Directive>;
-    fn query_type_def(&self) -> Option<Object>;
-    fn mutation_type_def(&self) -> Option<Object>;
-    fn subscription_type_def(&self) -> Option<Object>;
-    fn has_custom_schema(&self) -> bool { {
-        if self.query_type_def != None && todo!("translate SafeQualifiedExpression at Kotlin line 108") != "Query".to_owned() { return true };
-        if self.mutation_type_def != None && todo!("translate SafeQualifiedExpression at Kotlin line 109") != "Mutation".to_owned() { return true };
-        if self.subscription_type_def != None && todo!("translate SafeQualifiedExpression at Kotlin line 110") != "Subscription".to_owned() { return true };
-        return false;
-    } }
-    fn filter(&self, filter: SchemaFilter, schema_invariant_options: SchemaInvariantOptions) -> ViaductSchema { filtered_schema(filter, self.types.entries, self.directives.entries, schema_invariant_options, todo!("translate SafeQualifiedExpression at Kotlin line 138"), todo!("translate SafeQualifiedExpression at Kotlin line 139"), todo!("translate SafeQualifiedExpression at Kotlin line 140")) }
+use apollo_compiler::ast::DirectiveLocation;
+use apollo_compiler::collections::{IndexMap, IndexSet};
+use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+
+use crate::literal::Literal;
+
+/// An object, field or union member with this name is left out of the schema.
+pub const VIADUCT_IGNORE_SYMBOL: &str = "VIADUCT_IGNORE";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum TypeDefKind {
+    Enum,
+    Input,
+    Interface,
+    Scalar,
+    Object,
+    Union,
 }
-
-pub struct ViaductSchema_Empty {
-    pub types: Inferred,
-    pub directives: Inferred,
-    pub query_type_def: Inferred,
-    pub mutation_type_def: Inferred,
-    pub subscription_type_def: Inferred,
-}
-
-impl ViaductSchema_Empty {
-    pub fn new() -> Self {
-        Self { types: HashMap::new(), directives: HashMap::new(), query_type_def: None, mutation_type_def: None, subscription_type_def: None }
+impl TypeDefKind {
+    /// Enums and scalars.
+    pub fn is_simple(self) -> bool {
+        matches!(self, Self::Scalar | Self::Enum)
+    }
+    /// Objects, interfaces and unions.
+    pub fn is_composite(self) -> bool {
+        matches!(self, Self::Object | Self::Interface | Self::Union)
+    }
+    pub fn is_output(self) -> bool {
+        self != Self::Input
+    }
+    /// Objects, interfaces and inputs, which have fields.
+    pub fn is_record(self) -> bool {
+        matches!(self, Self::Object | Self::Interface | Self::Input)
+    }
+    /// Objects and interfaces.
+    pub fn is_output_record(self) -> bool {
+        matches!(self, Self::Object | Self::Interface)
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ViaductSchema_AppliedDirective<D> {
-    pub directive: D,
-    pub arguments: HashMap<String, Literal>,
-    pub name: String,
-}
-
-impl<D> ViaductSchema_AppliedDirective<D> {
-    pub fn new(directive: D, arguments: HashMap<String, Literal>) -> Self {
-        Self { directive, arguments, name: todo!("derive property at Kotlin line 164") }
-    }
-
-    pub fn to_string(&self) -> String { todo!("translate StringTemplateExpression at Kotlin line 167") }
-}
-
-pub struct ViaductSchema_AppliedDirective_Companion {
-
-}
-
-impl ViaductSchema_AppliedDirective_Companion {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn of<D>(&self, directive: D, arguments: HashMap<String, Literal>) -> Inferred { AppliedDirective::new(directive, arguments) }
-}
-
-pub trait ViaductSchema_Selection {
-    fn subselections(&self) -> Vec<Selection>;
-    fn directives(&self) -> Vec<AppliedDirective<KotlinAny>>;
-}
-
-pub trait ViaductSchema_Selection_Conditional {
-    fn condition(&self) -> TypeDef;
-}
-
-pub trait ViaductSchema_Selection_Field {
-    fn field_name(&self) -> String;
-    fn arguments(&self) -> HashMap<String, Literal>;
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ViaductSchema_TypeDefKind {
-    ENUM,
-    INPUT,
-    INTERFACE,
-    SCALAR,
-    OBJECT,
-    UNION
-}
-
-pub trait ViaductSchema_Directive {
-    fn containing_schema(&self) -> ViaductSchema;
-    fn name(&self) -> String;
-    fn args(&self) -> Vec<DirectiveArg>;
-    fn allowed_locations(&self) -> HashSet<Location>;
-    fn is_repeatable(&self) -> bool;
-    fn applied_directives(&self) -> Vec<AppliedDirective<KotlinAny>>;
-    fn describe(&self) -> String { todo!("translate StringTemplateExpression at Kotlin line 240") }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ViaductSchema_Directive_Location {
-    QUERY,
-    MUTATION,
-    SUBSCRIPTION,
-    FIELD,
-    FRAGMENT_DEFINITION,
-    FRAGMENT_SPREAD,
-    INLINE_FRAGMENT,
-    VARIABLE_DEFINITION,
-    SCHEMA,
-    SCALAR,
-    OBJECT,
-    FIELD_DEFINITION,
-    ARGUMENT_DEFINITION,
-    INTERFACE,
-    UNION,
-    ENUM,
-    ENUM_VALUE,
-    INPUT_OBJECT,
-    INPUT_FIELD_DEFINITION
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ViaductSchema_SourceLocation {
-    pub source_name: String,
-}
-
-impl ViaductSchema_SourceLocation {
-    pub fn new(source_name: String) -> Self {
-        Self { source_name }
-    }
-}
-
-pub trait ViaductSchema_Extension<D, M> {
-    fn def(&self) -> D;
-    fn members(&self) -> Vec<M>;
-    fn is_base(&self) -> bool;
-    fn applied_directives(&self) -> Vec<AppliedDirective<KotlinAny>>;
-    fn source_location(&self) -> Option<SourceLocation>;
-    fn has_applied_directive(&self, name: String) -> Inferred { self.applied_directives.todo!("translate CallExpression at Kotlin line 280") }
-}
-
-pub struct ViaductSchema_Extension_Companion {
-
-}
-
-impl ViaductSchema_Extension_Companion {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn of<D, M>(&self, def: D, member_factory: Box<dyn Fn(Extension<D, M>) -> Vec<M>>, is_base: bool, applied_directives: Vec<AppliedDirective<KotlinAny>>, source_location: Option<SourceLocation>) -> Inferred { todo!("translate ObjectLiteralExpression at Kotlin line 289") }
-}
-
-pub trait ViaductSchema_ExtensionWithSupers<D, M> {
-    fn supers(&self) -> Vec<Interface>;
-}
-
-pub struct ViaductSchema_ExtensionWithSupers_Companion {
-
-}
-
-impl ViaductSchema_ExtensionWithSupers_Companion {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn of<D, M>(&self, def: D, member_factory: Box<dyn Fn(ExtensionWithSupers<D, M>) -> Vec<M>>, is_base: bool, applied_directives: Vec<AppliedDirective<KotlinAny>>, supers: Vec<Interface>, source_location: Option<SourceLocation>) -> Inferred { todo!("translate ObjectLiteralExpression at Kotlin line 310") }
-}
-
-pub trait ViaductSchema_Def {
-    fn name(&self) -> String;
-    fn description(&self) -> Option<String>;
-    fn applied_directives(&self) -> Vec<AppliedDirective<KotlinAny>>;
-    fn source_location(&self) -> Option<SourceLocation>;
-    fn holder(&self) -> HMap;
-    fn has_applied_directive(&self, name: String) -> Inferred { self.applied_directives.todo!("translate CallExpression at Kotlin line 334") }
-    fn applied_directive_defs(&self) -> Vec<Directive> { self.applied_directives.todo!("translate CallExpression at Kotlin line 344") }
-    fn describe(&self) -> String;
-    fn unwrap_all(&self) -> Def { self }
-}
-
-pub trait ViaductSchema_TopLevelDef {
-
-}
-
-pub trait ViaductSchema_TypeDef {
-    fn containing_schema(&self) -> ViaductSchema;
-    fn kind(&self) -> TypeDefKind;
-    fn extensions(&self) -> Vec<Extension<TypeDef, Def>>;
-    fn is_simple(&self) -> bool { self.kind.is_simple }
-    fn is_composite(&self) -> bool { self.kind.is_composite }
-    fn is_output(&self) -> bool { self.kind.is_output }
-    fn possible_object_types(&self) -> HashSet<Object>;
-    fn as_type_expr(&self) -> TypeExpr<TypeDef>;
-}
-
-pub trait ViaductSchema_InputTypeDef {
-
-}
-
-pub trait ViaductSchema_OutputTypeDef {
-
-}
-
-pub trait ViaductSchema_SimpleTypeDef {
-
-}
-
-pub trait ViaductSchema_Scalar {
-    fn kind(&self) -> Inferred { TypeDefKind::scalar }
-    fn extensions(&self) -> Vec<Extension<Scalar, !>>;
-    fn source_location(&self) -> Inferred { self.extensions.first_or_null().todo!("translate CallExpression at Kotlin line 395") }
-    fn describe(&self) -> String { format!("Scalar<{}>", name) }
-}
-
-pub trait ViaductSchema_EnumValue {
-    fn containing_def(&self) -> Enum;
-    fn containing_extension(&self) -> Extension<Enum, EnumValue>;
-    fn source_location(&self) -> Inferred { self.containing_extension.source_location }
-    fn describe(&self) -> String { format!("EnumValue<{}>", name) }
-}
-
-pub trait ViaductSchema_Enum {
-    fn kind(&self) -> Inferred { TypeDefKind::enum_ }
-    fn values(&self) -> Vec<EnumValue>;
-    fn extensions(&self) -> Vec<Extension<Enum, EnumValue>>;
-    fn source_location(&self) -> Inferred { self.extensions.first_or_null().todo!("translate CallExpression at Kotlin line 416") }
-    fn value(&self, name: String) -> Option<EnumValue>;
-    fn describe(&self) -> String { format!("Enum<{}>", name) }
-}
-
-pub trait ViaductSchema_CompositeTypeDef {
-
-}
-
-pub trait ViaductSchema_Union {
-    fn kind(&self) -> Inferred { TypeDefKind::union }
-    fn extensions(&self) -> Vec<Extension<Union, Object>>;
-    fn source_location(&self) -> Inferred { self.extensions.first_or_null().todo!("translate CallExpression at Kotlin line 432") }
-    fn describe(&self) -> String { format!("Union<{}>", name) }
-}
-
-pub trait ViaductSchema_HasDefaultValue {
-    fn containing_def(&self) -> Def;
-    fn type_(&self) -> TypeExpr<TypeDef>;
-    fn source_location(&self) -> Inferred { self.containing_def.source_location }
-    fn default_value(&self) -> Literal;
-    fn has_default(&self) -> bool;
-    fn effective_default_value(&self) -> Literal { todo!("translate WhenExpression at Kotlin line 459") }
-    fn has_effective_default(&self) -> Inferred { self.has_default || (self.type_.is_nullable && todo!("translate SafeQualifiedExpression at Kotlin line 468") != true) }
-}
-
-pub trait ViaductSchema_Arg {
-
-}
-
-pub trait ViaductSchema_FieldArg {
-    fn containing_def(&self) -> Field;
-    fn describe(&self) -> String { todo!("translate StringTemplateExpression at Kotlin line 476") }
-}
-
-pub trait ViaductSchema_DirectiveArg {
-    fn containing_def(&self) -> Directive;
-    fn describe(&self) -> String { todo!("translate StringTemplateExpression at Kotlin line 482") }
-}
-
-pub trait ViaductSchema_Field {
-    fn containing_def(&self) -> Record;
-    fn containing_extension(&self) -> Extension<Record, Field>;
-    fn source_location(&self) -> Inferred { self.containing_extension.source_location }
-    fn args(&self) -> Vec<FieldArg>;
-    fn is_override(&self) -> bool;
-    fn has_args(&self) -> Inferred { self.args.is_not_empty() }
-    fn never_has_args(&self) -> bool;
-    fn describe(&self) -> String { format!("Field<{}:{}>", name, type_) }
-}
-
-pub trait ViaductSchema_ObjectField {
-    fn containing_def(&self) -> Object;
-    fn containing_extension(&self) -> ExtensionWithSupers<Object, ObjectField>;
-}
-
-pub trait ViaductSchema_Record {
-    fn fields(&self) -> Vec<Field>;
-    fn extensions(&self) -> Vec<Extension<Record, Field>>;
-    fn source_location(&self) -> Inferred { self.extensions.first_or_null().todo!("translate CallExpression at Kotlin line 524") }
-    fn field(&self, name: String) -> Option<Field>;
-    fn field(&self, path: Vec<String>) -> Field;
-}
-
-pub trait ViaductSchema_OutputRecord {
-    fn extensions(&self) -> Vec<ExtensionWithSupers<OutputRecord, Field>>;
-    fn supers(&self) -> Vec<Interface>;
-}
-
-pub trait ViaductSchema_Interface {
-    fn kind(&self) -> Inferred { TypeDefKind::interface }
-    fn extensions(&self) -> Vec<ExtensionWithSupers<Interface, Field>>;
-    fn describe(&self) -> String { format!("Interface<{}>", name) }
-}
-
-pub trait ViaductSchema_Object {
-    fn kind(&self) -> Inferred { TypeDefKind::object }
-    fn extensions(&self) -> Vec<ExtensionWithSupers<Object, ObjectField>>;
-    fn fields(&self) -> Vec<ObjectField>;
-    fn unions(&self) -> Vec<Union>;
-    fn field(&self, name: String) -> Option<ObjectField>;
-    fn describe(&self) -> String { format!("Object<{}>", name) }
-}
-
-pub trait ViaductSchema_Input {
-    fn kind(&self) -> Inferred { TypeDefKind::input }
-    fn extensions(&self) -> Vec<Extension<Input, Field>>;
-    fn describe(&self) -> String { format!("Input<{}>", name) }
-}
-
-pub struct ViaductSchema_TypeExpr<T> {
-    pub base_type_def: T,
+/// The type of a field or an argument. Equal to another one with the same name and nullability.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TypeExpr {
+    pub base_type: String,
     pub base_type_nullable: bool,
-    pub list_nullable: BitVector,
-    pub is_simple: Inferred,
-    pub is_list: Inferred,
-    pub is_nullable: Inferred,
-    pub list_depth: Inferred,
+    /// For each list around the base type, from the outermost, whether it is nullable.
+    pub list_nullable: Vec<bool>,
 }
-
-impl<T> ViaductSchema_TypeExpr<T> {
-    pub fn new(base_type_def: T, base_type_nullable: bool, list_nullable: BitVector) -> Self {
-        Self { base_type_def, base_type_nullable, list_nullable, is_simple: todo!("derive property at Kotlin line 621"), is_list: todo!("derive property at Kotlin line 623"), is_nullable: todo!("derive property at Kotlin line 624"), list_depth: todo!("derive property at Kotlin line 626") }
+impl TypeExpr {
+    /// The type itself, nullable and without lists.
+    pub fn of(base_type: impl Into<String>) -> Self {
+        Self { base_type: base_type.into(), base_type_nullable: true, list_nullable: vec![] }
     }
-
-    pub fn unwrap_lists(&self) -> TypeExpr<T> { TypeExpr::new(self.base_type_def, self.base_type_nullable, NO_WRAPPERS) }
-
-    pub fn unwrap_list(&self) -> Option<TypeExpr<T>> { if self.list_nullable.len() == 0 {
-        None;
-    } else {
-        TypeExpr::new(self.base_type_def, self.base_type_nullable, self.list_nullable.lsr());
-    } }
-
-    pub fn nullable_at_depth(&self, depth: i32) -> bool {
-        assert!(todo!("translate BinaryExpression at Kotlin line 645"));
-        return if self.is_list && depth < self.list_depth { self.list_nullable.get(depth) } else { self.base_type_nullable };
+    pub fn is_list(&self) -> bool {
+        !self.list_nullable.is_empty()
     }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 650") && self.base_type_def.name == other.base_type_def.name && self.base_type_nullable == other.base_type_nullable && self.list_nullable == other.list_nullable }
-
-    pub fn hash_code(&self) -> Inferred { (31 * 31) * self.base_type_def.name.hash_code() + 31 * self.base_type_nullable.hash_code() + self.list_nullable.hash_code() }
-
-    pub fn to_string(&self) -> String { todo!("translate StringTemplateExpression at Kotlin line 657") }
-}
-
-pub struct ViaductSchema_TypeExpr_Companion {
-    pub no_wrappers: Inferred,
-}
-
-impl ViaductSchema_TypeExpr_Companion {
-    pub fn new() -> Self {
-        Self { no_wrappers: BitVector::new(0) }
+    pub fn is_nullable(&self) -> bool {
+        self.list_nullable.first().copied().unwrap_or(self.base_type_nullable)
     }
-}
-
-pub struct ViaductSchema_Companion {
-    pub viaduct_ignore_symbol: String,
-    pub null: NullLiteral,
-    pub true_: TrueLiteral,
-    pub false_: FalseLiteral,
-}
-
-impl ViaductSchema_Companion {
-    pub fn new() -> Self {
-        Self { viaduct_ignore_symbol: "VIADUCT_IGNORE".to_owned(), null: NullLiteral::new(), true_: TrueLiteral::new(), false_: FalseLiteral::new() }
+    pub fn list_depth(&self) -> usize {
+        self.list_nullable.len()
     }
-
-    pub fn field<T>(&self, rec: Record, path: Vec<String>) -> T {
-        let path_iter = path.iterator();
-        if !path_iter.has_next() { todo!("map exception to Result at Kotlin line 694") };
-        let mut i = 0;
-        let mut result: Option<Field> = rec.field(path_iter.next());
-        todo!("translate WhileExpression at Kotlin line 697");
-        return todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 705");
+    /// The base type with its nullability.
+    pub fn unwrap_lists(&self) -> Self {
+        Self { list_nullable: vec![], ..self.clone() }
     }
-
-    pub fn is_override(&self, field: Field) -> bool {
-        let containing_def = field.containing_def;
-        if todo!("translate IsExpression at Kotlin line 711") { return false };
-        todo!("translate ForExpression at Kotlin line 712");
-        return false;
+    /// The type of the items. `None` if this is not a list.
+    pub fn unwrap_list(&self) -> Option<Self> {
+        let (_, inner) = self.list_nullable.split_first()?;
+        Some(Self { list_nullable: inner.to_vec(), ..self.clone() })
     }
-}
-
-pub trait ViaductSchema_Literal {
-    fn value(&self) -> Option<KotlinAny>;
-}
-
-pub struct ViaductSchema_NullLiteral {
-    pub value: Option<KotlinAny>,
-}
-
-impl ViaductSchema_NullLiteral {
-    pub fn new() -> Self {
-        Self { value: None }
+    pub fn nullable_at_depth(&self, depth: usize) -> Result<bool, IllegalArgumentException> {
+        if depth > self.list_depth() {
+            return Err(IllegalArgumentException::new("Failed requirement."));
+        }
+        Ok(self.list_nullable.get(depth).copied().unwrap_or(self.base_type_nullable))
     }
-
-    pub fn to_string(&self) -> String { "null".to_owned() }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 761") }
-
-    pub fn hash_code(&self) -> i32 { 0 }
-}
-
-pub trait ViaductSchema_BooleanLiteral {
-    fn value(&self) -> bool;
-}
-
-pub struct ViaductSchema_TrueLiteral {
-    pub value: bool,
-}
-
-impl ViaductSchema_TrueLiteral {
-    pub fn new() -> Self {
-        Self { value: true }
+    /// One character for each list, from the outermost, and one for the base type: `?` if nullable,
+    /// `!` if not.
+    pub fn unparse_wrappers(&self) -> String {
+        let all = self.list_nullable.iter().chain([&self.base_type_nullable]);
+        all.map(|nullable| if *nullable { '?' } else { '!' }).collect()
     }
-
-    pub fn to_string(&self) -> String { "true".to_owned() }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 785") }
-
-    pub fn hash_code(&self) -> i32 { 1 }
-}
-
-pub struct ViaductSchema_FalseLiteral {
-    pub value: bool,
-}
-
-impl ViaductSchema_FalseLiteral {
-    pub fn new() -> Self {
-        Self { value: false }
-    }
-
-    pub fn to_string(&self) -> String { "false".to_owned() }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 800") }
-
-    pub fn hash_code(&self) -> i32 { 0 }
-}
-
-pub struct ViaductSchema_StringLiteral {
-    content: String,
-    pub value: String,
-    m_to_string: Option<String>,
-}
-
-impl ViaductSchema_StringLiteral {
-    pub fn new(content: String) -> Self {
-        Self { content, value: todo!("derive property at Kotlin line 814"), m_to_string: None }
-    }
-
-    pub fn to_string(&self) -> String {
-        let mut result = self.m_to_string;
-        if result == None {
-            result = quote_and_escape(self.content);
-            self.m_to_string = result;
+    /// The inverse of [`unparse_wrappers`](Self::unparse_wrappers).
+    pub fn parse(wrappers: &str, base_type: impl Into<String>) -> Result<Self, IllegalArgumentException> {
+        let parse = |c| match c {
+            '?' => Ok(true),
+            '!' => Ok(false),
+            _ => Err(IllegalArgumentException::new(format!("Bad wrapper syntax ({wrappers})."))),
         };
-        return result;
+        let mut nullable = wrappers.chars().map(parse).collect::<Result<Vec<_>, _>>()?;
+        let Some(base_type_nullable) = nullable.pop() else {
+            let message = format!("At least wrapper needed for basetype ({wrappers}).");
+            return Err(IllegalArgumentException::new(message));
+        };
+        Ok(Self { base_type: base_type.into(), base_type_nullable, list_nullable: nullable })
     }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 828") && self.content == other.content }
-
-    pub fn hash_code(&self) -> Inferred { self.content.hash_code() }
 }
-
-pub struct ViaductSchema_StringLiteral_Companion {
-
-}
-
-impl ViaductSchema_StringLiteral_Companion {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn of(&self, content: String) -> Inferred { StringLiteral::new(content) }
-
-    fn quote_and_escape(&self, s: String) -> String {
-        let sb = StringBuilder::new(s.len() + 2);
-        sb.append('"');
-        todo!("translate ForExpression at Kotlin line 844");
-        sb.append('"');
-        return sb.to_string();
+impl fmt::Display for TypeExpr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.unparse_wrappers(), self.base_type)
     }
 }
 
-pub struct ViaductSchema_IntLiteral {
-    literal: String,
-    m_value: Option<BigInteger>,
-    pub value: BigInteger,
+/// A directive on a part of the schema. It has a value for every argument that the directive declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedDirective {
+    pub name: String,
+    pub arguments: IndexMap<String, Literal>,
 }
-
-impl ViaductSchema_IntLiteral {
-    pub fn new(literal: String) -> Self {
-        Self { literal, m_value: None, value: todo!("derive property at Kotlin line 884") }
-    }
-
-    pub fn to_string(&self) -> Inferred { self.literal }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 896") && self.literal == other.literal }
-
-    pub fn hash_code(&self) -> Inferred { self.literal.hash_code() }
-}
-
-pub struct ViaductSchema_IntLiteral_Companion {
-    int_pattern: Inferred,
-}
-
-impl ViaductSchema_IntLiteral_Companion {
-    pub fn new() -> Self {
-        Self { int_pattern: Regex::new(todo!("translate StringTemplateExpression at Kotlin line 903")) }
-    }
-
-    pub fn of(&self, literal: String) -> IntLiteral {
-        todo!("translate CallExpression at Kotlin line 913");
-        return IntLiteral::new(literal);
+impl fmt::Display for AppliedDirective {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "@{}", self.name)?;
+        let mut arguments: Vec<_> = self.arguments.iter().collect();
+        if arguments.is_empty() {
+            return Ok(());
+        }
+        arguments.sort_by_key(|(name, _)| *name);
+        let arguments: Vec<_> = arguments.iter().map(|(name, value)| format!("{name}: {value}")).collect();
+        write!(f, "({})", arguments.join(", "))
     }
 }
 
-pub struct ViaductSchema_FloatLiteral {
-    literal: String,
-    m_value: Option<BigDecimal>,
-    pub value: BigDecimal,
+// The data that schemas are made of. References to other types are names.
+
+#[derive(Debug, Clone, Default)]
+pub struct SchemaData {
+    pub types: IndexMap<String, TypeData>,
+    pub directives: IndexMap<String, DirectiveData>,
+    pub query_type: Option<String>,
+    pub mutation_type: Option<String>,
+    pub subscription_type: Option<String>,
+}
+#[derive(Debug, Clone)]
+pub struct TypeData {
+    pub name: String,
+    pub kind: TypeDefKind,
+    pub description: Option<String>,
+    /// The first one is the definition of the type.
+    pub extensions: Vec<ExtensionData>,
+}
+#[derive(Debug, Clone, Default)]
+pub struct ExtensionData {
+    pub applied_directives: Vec<AppliedDirective>,
+    /// The name of the file.
+    pub source_name: Option<String>,
+    /// The interfaces that an object or an interface implements.
+    pub supers: Vec<String>,
+    pub fields: Vec<FieldData>,
+    pub enum_values: Vec<EnumValueData>,
+    pub union_members: Vec<String>,
+}
+#[derive(Debug, Clone)]
+pub struct FieldData {
+    pub name: String,
+    pub ty: TypeExpr,
+    pub description: Option<String>,
+    pub applied_directives: Vec<AppliedDirective>,
+    pub default_value: Option<Literal>,
+    pub args: Vec<ArgData>,
+}
+#[derive(Debug, Clone)]
+pub struct ArgData {
+    pub name: String,
+    pub ty: TypeExpr,
+    pub description: Option<String>,
+    pub applied_directives: Vec<AppliedDirective>,
+    pub default_value: Option<Literal>,
+}
+#[derive(Debug, Clone)]
+pub struct EnumValueData {
+    pub name: String,
+    pub description: Option<String>,
+    pub applied_directives: Vec<AppliedDirective>,
+}
+#[derive(Debug, Clone)]
+pub struct DirectiveData {
+    pub name: String,
+    pub description: Option<String>,
+    pub is_repeatable: bool,
+    pub allowed_locations: Vec<DirectiveLocation>,
+    pub source_name: Option<String>,
+    pub args: Vec<ArgData>,
 }
 
-impl ViaductSchema_FloatLiteral {
-    pub fn new(literal: String) -> Self {
-        Self { literal, m_value: None, value: todo!("derive property at Kotlin line 936") }
+#[derive(Clone)]
+pub struct ViaductSchema(Arc<Inner>);
+struct Inner {
+    data: SchemaData,
+    /// The types that name an interface, and the members of a union.
+    subtypes: IndexMap<String, IndexSet<String>>,
+    /// The unions of each object.
+    unions: IndexMap<String, IndexSet<String>>,
+}
+impl fmt::Debug for ViaductSchema {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.types()).finish()
+    }
+}
+
+impl ViaductSchema {
+    /// Fails if a name refers to nothing, or to a type of the wrong kind.
+    pub fn new(data: SchemaData) -> Result<Self, Throwable> {
+        check_references(&data)?;
+        let mut subtypes: IndexMap<String, IndexSet<String>> = IndexMap::default();
+        let mut unions: IndexMap<String, IndexSet<String>> = IndexMap::default();
+        for def in data.types.values() {
+            for extension in &def.extensions {
+                for parent in &extension.supers {
+                    subtypes.entry(parent.clone()).or_default().insert(def.name.clone());
+                }
+                for member in &extension.union_members {
+                    subtypes.entry(def.name.clone()).or_default().insert(member.clone());
+                    unions.entry(member.clone()).or_default().insert(def.name.clone());
+                }
+            }
+        }
+        Ok(Self(Arc::new(Inner { data, subtypes, unions })))
+    }
+    /// A schema without any types.
+    pub fn empty() -> Self {
+        Self::new(SchemaData::default()).expect("has no references")
+    }
+    pub fn data(&self) -> &SchemaData {
+        &self.0.data
     }
 
-    pub fn to_string(&self) -> Inferred { self.literal }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 948") && self.literal == other.literal }
-
-    pub fn hash_code(&self) -> Inferred { self.literal.hash_code() }
-}
-
-pub struct ViaductSchema_FloatLiteral_Companion {
-    float_pattern: Inferred,
-}
-
-impl ViaductSchema_FloatLiteral_Companion {
-    pub fn new() -> Self {
-        Self { float_pattern: Regex::new(todo!("translate StringTemplateExpression at Kotlin line 957")) }
+    pub fn types(&self) -> impl Iterator<Item = TypeDef<'_>> {
+        self.0.data.types.values().map(|data| TypeDef { schema: self, data })
     }
-
-    pub fn of(&self, literal: String) -> FloatLiteral {
-        todo!("translate CallExpression at Kotlin line 967");
-        todo!("translate CallExpression at Kotlin line 971");
-        return FloatLiteral::new(literal);
+    pub fn get_type(&self, name: &str) -> Option<TypeDef<'_>> {
+        self.0.data.types.get(name).map(|data| TypeDef { schema: self, data })
     }
-}
-
-pub trait ViaductSchema_EnumLit {
-    fn literal(&self) -> String;
-    fn value(&self) -> String { self.literal }
-    fn to_string(&self) -> Inferred { self.literal }
-    fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 999") && self.literal == other.literal }
-    fn hash_code(&self) -> Inferred { self.literal.hash_code() }
-}
-
-pub struct ViaductSchema_EnumLit_Companion {
-    name_pattern: Inferred,
-    reserved: Inferred,
-}
-
-impl ViaductSchema_EnumLit_Companion {
-    pub fn new() -> Self {
-        Self { name_pattern: Regex::new(todo!("translate StringTemplateExpression at Kotlin line 1005")), reserved: set_of("true".to_owned(), "false".to_owned(), "null".to_owned()) }
+    /// For a name in this schema, which refers to a type.
+    fn known_type(&self, name: &str) -> TypeDef<'_> {
+        self.get_type(name).expect("references are checked")
     }
-
-    pub fn of(&self, literal: String) -> EnumLit {
-        todo!("translate CallExpression at Kotlin line 1016");
-        todo!("translate CallExpression at Kotlin line 1019");
-        return EnumLit::new(literal);
+    pub fn directives(&self) -> impl Iterator<Item = Directive<'_>> {
+        self.0.data.directives.values().map(|data| Directive { schema: self, data })
+    }
+    pub fn get_directive(&self, name: &str) -> Option<Directive<'_>> {
+        self.0.data.directives.get(name).map(|data| Directive { schema: self, data })
+    }
+    pub fn query_type(&self) -> Option<TypeDef<'_>> {
+        self.0.data.query_type.as_ref().map(|name| self.known_type(name))
+    }
+    pub fn mutation_type(&self) -> Option<TypeDef<'_>> {
+        self.0.data.mutation_type.as_ref().map(|name| self.known_type(name))
+    }
+    pub fn subscription_type(&self) -> Option<TypeDef<'_>> {
+        self.0.data.subscription_type.as_ref().map(|name| self.known_type(name))
+    }
+    /// Whether a root type has another name than the usual one.
+    pub fn has_custom_schema(&self) -> bool {
+        let data = self.data();
+        let is_custom = |name: &Option<String>, usual| name.as_ref().is_some_and(|name| name != usual);
+        is_custom(&data.query_type, "Query")
+            || is_custom(&data.mutation_type, "Mutation")
+            || is_custom(&data.subscription_type, "Subscription")
+    }
+    /// The type with the wrappers of [`TypeExpr::parse`]. Fails if there is no such type.
+    pub fn to_type_expr(&self, wrappers: &str, base_type: &str) -> Result<TypeExpr, IllegalArgumentException> {
+        if self.get_type(base_type).is_none() {
+            return Err(IllegalArgumentException::new(format!("Type not found: {base_type}")));
+        }
+        TypeExpr::parse(wrappers, base_type)
+    }
+    /// Whether this is the same schema, and not just one with the same content.
+    pub fn is_same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 
-pub struct ViaductSchema_ListLiteral {
-    elements: Vec<Literal>,
-    m_value: Option<Vec<Option<KotlinAny>>>,
-    pub value: Vec<Option<KotlinAny>>,
-}
-
-impl ViaductSchema_ListLiteral {
-    pub fn new(elements: Vec<Literal>) -> Self {
-        Self { elements, m_value: None, value: todo!("derive property at Kotlin line 1042") }
+fn check_references(data: &SchemaData) -> Result<(), Throwable> {
+    let state = |message: String| Throwable::from(IllegalStateException::new(message));
+    let argument = |message: String| Throwable::from(IllegalArgumentException::new(message));
+    let kind_of = |name: &str| {
+        data.types.get(name).map(|def| def.kind).ok_or_else(|| state(format!("Type not found: {name}")))
+    };
+    let check_kind = |names: &[String], kind, owner: &str| {
+        names.iter().try_for_each(|name| match kind_of(name)? {
+            actual if actual == kind => Ok(()),
+            actual => Err(state(format!("{name} in {owner} is of kind {actual:?} instead of {kind:?}"))),
+        })
+    };
+    let check_directives = |directives: &[AppliedDirective]| {
+        let unknown = directives.iter().find(|applied| !data.directives.contains_key(&applied.name));
+        unknown.map_or(Ok(()), |it| Err(state(format!("Directive @{} not found in schema.", it.name))))
+    };
+    let check_args = |args: &[ArgData]| {
+        args.iter().try_for_each(|arg| {
+            kind_of(&arg.ty.base_type)?;
+            check_directives(&arg.applied_directives)
+        })
+    };
+    for def in data.types.values() {
+        if def.extensions.is_empty() {
+            return Err(argument(format!("Types must have at least one extension ({}).", def.name)));
+        }
+        for extension in &def.extensions {
+            check_directives(&extension.applied_directives)?;
+            check_kind(&extension.supers, TypeDefKind::Interface, &def.name)?;
+            check_kind(&extension.union_members, TypeDefKind::Object, &def.name)?;
+            for field in &extension.fields {
+                kind_of(&field.ty.base_type)?;
+                check_directives(&field.applied_directives)?;
+                check_args(&field.args)?;
+            }
+            extension.enum_values.iter().try_for_each(|value| check_directives(&value.applied_directives))?;
+        }
     }
-
-    pub fn to_string(&self) -> String {
-        let sb = StringBuilder::new();
-        sb.append('[');
-        self.elements.todo!("translate CallExpression at Kotlin line 1055");
-        sb.append(']');
-        return sb.to_string();
+    data.directives.values().try_for_each(|directive| check_args(&directive.args))?;
+    for (root, usual) in
+        [(&data.query_type, "Query"), (&data.mutation_type, "Mutation"), (&data.subscription_type, "Subscription")]
+    {
+        let Some(name) = root else { continue };
+        match data.types.get(name).map(|def| def.kind) {
+            Some(TypeDefKind::Object) => {}
+            Some(_) => return Err(argument(format!("{usual} type is not an object type."))),
+            None => return Err(argument(format!("Type not found: {name}"))),
+        }
     }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 1063") && self.elements == other.elements }
-
-    pub fn hash_code(&self) -> Inferred { self.elements.hash_code() }
+    Ok(())
 }
 
-pub struct ViaductSchema_ListLiteral_Companion {
+/// What all named parts of a schema have.
+pub trait Definition<'s>: Copy {
+    fn name(self) -> &'s str;
+    fn description(self) -> Option<&'s str>;
+    /// For a type, those of all its extensions.
+    fn applied_directives(self) -> Vec<&'s AppliedDirective>;
+    /// The name of the file that has this definition. For a type, the file of its base definition.
+    fn source_name(self) -> Option<&'s str>;
+    fn describe(self) -> String;
 
-}
-
-impl ViaductSchema_ListLiteral_Companion {
-    pub fn new() -> Self {
-        Self {  }
+    fn applied_directive(self, name: &str) -> Option<&'s AppliedDirective> {
+        self.applied_directives().into_iter().find(|applied| applied.name == name)
     }
-
-    pub fn of(&self, elements: Vec<Literal>) -> Inferred { ListLiteral::new(elements) }
-}
-
-pub struct ViaductSchema_ObjectLiteral {
-    field_map: HashMap<String, Literal>,
-    m_value: Option<HashMap<String, Option<KotlinAny>>>,
-    pub value: HashMap<String, Option<KotlinAny>>,
-}
-
-impl ViaductSchema_ObjectLiteral {
-    pub fn new(field_map: HashMap<String, Literal>) -> Self {
-        Self { field_map, m_value: None, value: todo!("derive property at Kotlin line 1095") }
+    fn has_applied_directive(self, name: &str) -> bool {
+        self.applied_directive(name).is_some()
     }
-
-    pub fn to_string(&self) -> String {
-        let sb = StringBuilder::new();
-        sb.append('{');
-        self.field_map.entries.todo!("translate CallExpression at Kotlin line 1108");
-        sb.append('}');
-        return sb.to_string();
-    }
-
-    pub fn equals(&self, other: Option<KotlinAny>) -> Inferred { todo!("translate IsExpression at Kotlin line 1118") && self.field_map == other.field_map }
-
-    pub fn hash_code(&self) -> Inferred { self.field_map.hash_code() }
 }
 
-pub struct ViaductSchema_ObjectLiteral_Companion {
-
+/// Handles are equal if they borrow the same data.
+macro_rules! handle {
+    ($name:ident) => {
+        impl PartialEq for $name<'_> {
+            fn eq(&self, other: &Self) -> bool {
+                std::ptr::eq(self.data, other.data)
+            }
+        }
+        impl Eq for $name<'_> {}
+        impl Hash for $name<'_> {
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                std::ptr::from_ref(self.data).hash(state);
+            }
+        }
+        impl fmt::Debug for $name<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.describe())
+            }
+        }
+    };
 }
 
-impl ViaductSchema_ObjectLiteral_Companion {
-    pub fn new() -> Self {
-        Self {  }
+#[derive(Clone, Copy)]
+pub struct TypeDef<'s> {
+    schema: &'s ViaductSchema,
+    data: &'s TypeData,
+}
+handle!(TypeDef);
+impl<'s> TypeDef<'s> {
+    pub fn schema(self) -> &'s ViaductSchema {
+        self.schema
     }
+    pub fn kind(self) -> TypeDefKind {
+        self.data.kind
+    }
+    pub fn is_object(self) -> bool {
+        self.data.kind == TypeDefKind::Object
+    }
+    pub fn is_interface(self) -> bool {
+        self.data.kind == TypeDefKind::Interface
+    }
+    /// The definition of the type, followed by its extensions.
+    pub fn extensions(self) -> impl Iterator<Item = Extension<'s>> {
+        self.data.extensions.iter().map(move |data| Extension { def: self, data })
+    }
+    pub fn base(self) -> Extension<'s> {
+        Extension { def: self, data: &self.data.extensions[0] }
+    }
+    /// The type itself, nullable.
+    pub fn as_type_expr(self) -> TypeExpr {
+        TypeExpr::of(self.name())
+    }
+    /// The objects that a value of this type can be. Empty for types that are not composite.
+    pub fn possible_object_types(self) -> Vec<TypeDef<'s>> {
+        if self.is_object() {
+            return vec![self];
+        }
+        self.subtypes().filter(|def| def.is_object()).collect()
+    }
+    /// The objects and interfaces that name this interface, or the members of this union.
+    fn subtypes(self) -> impl Iterator<Item = TypeDef<'s>> {
+        let names = self.schema.0.subtypes.get(self.name());
+        names.into_iter().flatten().map(move |name| self.schema.known_type(name))
+    }
+    /// The fields of an object, an interface or an input.
+    pub fn fields(self) -> impl Iterator<Item = Field<'s>> {
+        self.extensions().flat_map(Extension::fields)
+    }
+    pub fn field(self, name: &str) -> Option<Field<'s>> {
+        self.fields().find(|field| field.name() == name)
+    }
+    /// The field at the end of a path through the types of fields.
+    pub fn field_at(self, path: &[&str]) -> Result<Field<'s>, IllegalArgumentException> {
+        let fail = |message: String| Err(IllegalArgumentException::new(message));
+        let Some((first, rest)) = path.split_first() else {
+            return fail("Path must have at least one member.".into());
+        };
+        let shown = format!("[{}]", path.join(", "));
+        let Some(mut field) = self.field(first) else {
+            return fail(format!("Missing path segment ({shown} @ 0)."));
+        };
+        for (i, name) in rest.iter().enumerate() {
+            let record = field.base_type();
+            if !record.kind().is_record() {
+                return fail(format!("Non-record path segment ({shown} @ {i})."));
+            }
+            let Some(next) = record.field(name) else {
+                return fail(format!("Missing path segment ({shown} @ {}).", i + 1));
+            };
+            field = next;
+        }
+        Ok(field)
+    }
+    pub fn enum_values(self) -> impl Iterator<Item = EnumValue<'s>> {
+        self.extensions().flat_map(Extension::enum_values)
+    }
+    pub fn enum_value(self, name: &str) -> Option<EnumValue<'s>> {
+        self.enum_values().find(|value| value.name() == name)
+    }
+    /// The interfaces that this object or interface names.
+    pub fn supers(self) -> impl Iterator<Item = TypeDef<'s>> {
+        self.extensions().flat_map(Extension::supers)
+    }
+    /// The unions that this object is in.
+    pub fn unions(self) -> impl Iterator<Item = TypeDef<'s>> {
+        let names = self.schema.0.unions.get(self.name());
+        names.into_iter().flatten().map(move |name| self.schema.known_type(name))
+    }
+    /// Whether this is the interface `Node`, or implements it, directly or not.
+    pub fn is_node(self) -> bool {
+        let mut reached = vec![self];
+        let mut next = 0;
+        while let Some(def) = reached.get(next).copied() {
+            if def.is_interface() && def.name() == "Node" {
+                return true;
+            }
+            let new: Vec<_> = def.supers().filter(|parent| !reached.contains(parent)).collect();
+            reached.extend(new);
+            next += 1;
+        }
+        false
+    }
+}
+impl<'s> Definition<'s> for TypeDef<'s> {
+    fn name(self) -> &'s str {
+        &self.data.name
+    }
+    fn description(self) -> Option<&'s str> {
+        self.data.description.as_deref()
+    }
+    fn applied_directives(self) -> Vec<&'s AppliedDirective> {
+        self.data.extensions.iter().flat_map(|extension| &extension.applied_directives).collect()
+    }
+    fn source_name(self) -> Option<&'s str> {
+        self.base().source_name()
+    }
+    fn describe(self) -> String {
+        format!("{:?}<{}>", self.kind(), self.name())
+    }
+}
 
-    pub fn of(&self, fields: HashMap<String, Literal>) -> Inferred { ObjectLiteral::new(fields) }
+/// The definition of a type, or an extension of it.
+#[derive(Clone, Copy)]
+pub struct Extension<'s> {
+    def: TypeDef<'s>,
+    data: &'s ExtensionData,
+}
+impl PartialEq for Extension<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.data, other.data)
+    }
+}
+impl Eq for Extension<'_> {}
+impl fmt::Debug for Extension<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Extension<{}>", self.def.name())
+    }
+}
+impl<'s> Extension<'s> {
+    pub fn def(self) -> TypeDef<'s> {
+        self.def
+    }
+    /// Whether this is the definition of the type.
+    pub fn is_base(self) -> bool {
+        self == self.def.base()
+    }
+    pub fn applied_directives(self) -> &'s [AppliedDirective] {
+        &self.data.applied_directives
+    }
+    pub fn has_applied_directive(self, name: &str) -> bool {
+        self.data.applied_directives.iter().any(|applied| applied.name == name)
+    }
+    pub fn source_name(self) -> Option<&'s str> {
+        self.data.source_name.as_deref()
+    }
+    pub fn supers(self) -> impl Iterator<Item = TypeDef<'s>> {
+        self.data.supers.iter().map(move |name| self.def.schema.known_type(name))
+    }
+    pub fn fields(self) -> impl Iterator<Item = Field<'s>> {
+        self.data.fields.iter().map(move |data| Field { extension: self, data })
+    }
+    pub fn enum_values(self) -> impl Iterator<Item = EnumValue<'s>> {
+        self.data.enum_values.iter().map(move |data| EnumValue { extension: self, data })
+    }
+    pub fn union_members(self) -> impl Iterator<Item = TypeDef<'s>> {
+        self.data.union_members.iter().map(move |name| self.def.schema.known_type(name))
+    }
+    /// The names of the fields, values or objects that this adds.
+    pub fn member_names(self) -> Vec<&'s str> {
+        let fields = self.fields().map(Field::name);
+        fields.chain(self.enum_values().map(EnumValue::name)).chain(self.union_members().map(TypeDef::name)).collect()
+    }
+}
+
+/// A field of an object, an interface or an input.
+#[derive(Clone, Copy)]
+pub struct Field<'s> {
+    extension: Extension<'s>,
+    data: &'s FieldData,
+}
+handle!(Field);
+impl<'s> Field<'s> {
+    pub fn containing_def(self) -> TypeDef<'s> {
+        self.extension.def
+    }
+    pub fn containing_extension(self) -> Extension<'s> {
+        self.extension
+    }
+    pub fn ty(self) -> &'s TypeExpr {
+        &self.data.ty
+    }
+    pub fn base_type(self) -> TypeDef<'s> {
+        self.extension.def.schema.known_type(&self.data.ty.base_type)
+    }
+    /// In the order of the schema.
+    pub fn args(self) -> impl Iterator<Item = Arg<'s>> {
+        self.data.args.iter().map(move |data| Arg { owner: ArgOwner::Field(self), data })
+    }
+    pub fn has_args(self) -> bool {
+        !self.data.args.is_empty()
+    }
+    /// Whether this has no arguments, and no type that implements it adds some either.
+    pub fn never_has_args(self) -> bool {
+        let mut subtypes = self.containing_def().subtypes();
+        !self.has_args() && !subtypes.any(|it| it.field(self.name()).is_some_and(Field::has_args))
+    }
+    /// Whether an interface of the type has this field too.
+    pub fn is_override(self) -> bool {
+        self.containing_def().supers().any(|parent| parent.field(self.name()).is_some())
+    }
+    /// The default value that the schema declares.
+    pub fn default_value(self) -> Option<&'s Literal> {
+        self.data.default_value.as_ref()
+    }
+    /// The default value, or null for a nullable input field.
+    pub fn effective_default_value(self) -> Option<&'s Literal> {
+        let is_optional = self.ty().is_nullable() && !self.containing_def().kind().is_output();
+        self.default_value().or(is_optional.then_some(&Literal::Null))
+    }
+    /// Like `Type.field`.
+    pub fn coordinate(self) -> String {
+        format!("{}.{}", self.containing_def().name(), self.name())
+    }
+}
+impl<'s> Definition<'s> for Field<'s> {
+    fn name(self) -> &'s str {
+        &self.data.name
+    }
+    fn description(self) -> Option<&'s str> {
+        self.data.description.as_deref()
+    }
+    fn applied_directives(self) -> Vec<&'s AppliedDirective> {
+        self.data.applied_directives.iter().collect()
+    }
+    fn source_name(self) -> Option<&'s str> {
+        self.extension.source_name()
+    }
+    fn describe(self) -> String {
+        format!("Field<{}:{}>", self.name(), self.ty())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArgOwner<'s> {
+    Field(Field<'s>),
+    Directive(Directive<'s>),
+}
+/// An argument of a field or a directive.
+#[derive(Clone, Copy)]
+pub struct Arg<'s> {
+    owner: ArgOwner<'s>,
+    data: &'s ArgData,
+}
+handle!(Arg);
+impl<'s> Arg<'s> {
+    pub fn owner(self) -> ArgOwner<'s> {
+        self.owner
+    }
+    pub fn ty(self) -> &'s TypeExpr {
+        &self.data.ty
+    }
+    pub fn base_type(self) -> TypeDef<'s> {
+        Def::from(self).schema().known_type(&self.data.ty.base_type)
+    }
+    /// The default value that the schema declares.
+    pub fn default_value(self) -> Option<&'s Literal> {
+        self.data.default_value.as_ref()
+    }
+    /// The default value, or null if the argument is nullable.
+    pub fn effective_default_value(self) -> Option<&'s Literal> {
+        self.default_value().or(self.ty().is_nullable().then_some(&Literal::Null))
+    }
+}
+impl<'s> Definition<'s> for Arg<'s> {
+    fn name(self) -> &'s str {
+        &self.data.name
+    }
+    fn description(self) -> Option<&'s str> {
+        self.data.description.as_deref()
+    }
+    fn applied_directives(self) -> Vec<&'s AppliedDirective> {
+        self.data.applied_directives.iter().collect()
+    }
+    fn source_name(self) -> Option<&'s str> {
+        match self.owner {
+            ArgOwner::Field(field) => field.source_name(),
+            ArgOwner::Directive(directive) => directive.source_name(),
+        }
+    }
+    fn describe(self) -> String {
+        let (kind, owner) = match self.owner {
+            ArgOwner::Field(field) => ("FieldArg", field.coordinate()),
+            ArgOwner::Directive(directive) => ("DirectiveArg", directive.name().to_owned()),
+        };
+        format!("{kind}<{owner}.{}:{}>", self.name(), self.ty())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct EnumValue<'s> {
+    extension: Extension<'s>,
+    data: &'s EnumValueData,
+}
+handle!(EnumValue);
+impl<'s> EnumValue<'s> {
+    pub fn containing_def(self) -> TypeDef<'s> {
+        self.extension.def
+    }
+    pub fn containing_extension(self) -> Extension<'s> {
+        self.extension
+    }
+}
+impl<'s> Definition<'s> for EnumValue<'s> {
+    fn name(self) -> &'s str {
+        &self.data.name
+    }
+    fn description(self) -> Option<&'s str> {
+        self.data.description.as_deref()
+    }
+    fn applied_directives(self) -> Vec<&'s AppliedDirective> {
+        self.data.applied_directives.iter().collect()
+    }
+    fn source_name(self) -> Option<&'s str> {
+        self.extension.source_name()
+    }
+    fn describe(self) -> String {
+        format!("EnumValue<{}>", self.name())
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct Directive<'s> {
+    schema: &'s ViaductSchema,
+    data: &'s DirectiveData,
+}
+handle!(Directive);
+impl<'s> Directive<'s> {
+    pub fn schema(self) -> &'s ViaductSchema {
+        self.schema
+    }
+    pub fn args(self) -> impl Iterator<Item = Arg<'s>> {
+        self.data.args.iter().map(move |data| Arg { owner: ArgOwner::Directive(self), data })
+    }
+    pub fn allowed_locations(self) -> &'s [DirectiveLocation] {
+        &self.data.allowed_locations
+    }
+    pub fn is_repeatable(self) -> bool {
+        self.data.is_repeatable
+    }
+}
+impl<'s> Definition<'s> for Directive<'s> {
+    fn name(self) -> &'s str {
+        &self.data.name
+    }
+    fn description(self) -> Option<&'s str> {
+        self.data.description.as_deref()
+    }
+    /// GraphQL does not allow directives here.
+    fn applied_directives(self) -> Vec<&'s AppliedDirective> {
+        vec![]
+    }
+    fn source_name(self) -> Option<&'s str> {
+        self.data.source_name.as_deref()
+    }
+    fn describe(self) -> String {
+        let repeatable = if self.is_repeatable() { "repeatable on" } else { "" };
+        let locations: Vec<_> = self.allowed_locations().iter().map(ToString::to_string).collect();
+        format!("Directive<{}>[{repeatable} {}]", self.name(), locations.join("| "))
+    }
+}
+
+/// Any named part of a schema.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Def<'s> {
+    Type(TypeDef<'s>),
+    Directive(Directive<'s>),
+    Field(Field<'s>),
+    EnumValue(EnumValue<'s>),
+    Arg(Arg<'s>),
+}
+macro_rules! def_from {
+    ($($name:ident = $part:ident),*) => {
+        $(impl<'s> From<$part<'s>> for Def<'s> {
+            fn from(part: $part<'s>) -> Self {
+                Self::$name(part)
+            }
+        })*
+        impl<'s> Definition<'s> for Def<'s> {
+            fn name(self) -> &'s str {
+                match self { $(Self::$name(part) => part.name()),* }
+            }
+            fn description(self) -> Option<&'s str> {
+                match self { $(Self::$name(part) => part.description()),* }
+            }
+            fn applied_directives(self) -> Vec<&'s AppliedDirective> {
+                match self { $(Self::$name(part) => part.applied_directives()),* }
+            }
+            fn source_name(self) -> Option<&'s str> {
+                match self { $(Self::$name(part) => part.source_name()),* }
+            }
+            fn describe(self) -> String {
+                match self { $(Self::$name(part) => part.describe()),* }
+            }
+        }
+    };
+}
+def_from!(Type = TypeDef, Directive = Directive, Field = Field, EnumValue = EnumValue, Arg = Arg);
+impl<'s> Def<'s> {
+    pub fn schema(self) -> &'s ViaductSchema {
+        match self {
+            Self::Type(def) => def.schema,
+            Self::Directive(directive) => directive.schema,
+            Self::Field(field) => field.containing_def().schema,
+            Self::EnumValue(value) => value.containing_def().schema,
+            Self::Arg(arg) => match arg.owner {
+                ArgOwner::Field(field) => field.containing_def().schema,
+                ArgOwner::Directive(directive) => directive.schema,
+            },
+        }
+    }
+    /// The type or directive that this is a part of.
+    pub fn top_level(self) -> Self {
+        match self {
+            Self::Type(_) | Self::Directive(_) => self,
+            Self::Field(field) => field.containing_def().into(),
+            Self::EnumValue(value) => value.containing_def().into(),
+            Self::Arg(arg) => match arg.owner {
+                ArgOwner::Field(field) => field.containing_def().into(),
+                ArgOwner::Directive(directive) => directive.into(),
+            },
+        }
+    }
 }

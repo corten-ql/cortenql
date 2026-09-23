@@ -17,6 +17,7 @@ default-members = [
     "crates/shared/invariants",
     "crates/shared/scoping",
     "crates/shared/utils",
+    "crates/shared/viaductschema",
     "crates/tenant/validation",
 ]
 

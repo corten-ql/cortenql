@@ -1,176 +1,219 @@
-// Draft only. Source core/shared/viaductschema/src/test/kotlin/viaduct/graphql/schema/validation/rules/ScopeDirectivesRuleTest.kt
-use std::collections::{HashMap, HashSet};
-use crate::viaduct_schema::ViaductSchema;
-use crate::schema_validation_error::SchemaValidationError;
-use crate::schema_validator::SchemaValidator;
-use crate::validation_error_codes::ValidationErrorCodes;
+use super::{schema, validate};
+use crate::validation::scope_directives_rule::ScopeDirectivesRule;
 
-// Kotlin line 17
-pub struct ScopeDirectivesRuleTest {
-    preamble: String,
+/// `@s("a", "b")` is short for `@scope(to: ["a", "b"])`.
+fn check(sdl: &str, expected: &[(&str, &str)]) {
+    let sdl = sdl.replace("@s(", "@scope(to: [").replace("\")", "\"])");
+    let sdl = format!(
+        "scalar BackingData  directive @backingData(class: String!) on FIELD_DEFINITION
+         directive @namespaceType on OBJECT  directive @parent on FIELD_DEFINITION
+         directive @scope(to: [String!]!) repeatable on OBJECT | INPUT_OBJECT | ENUM | INTERFACE | UNION
+         directive @tenantLocal on FIELD_DEFINITION {sdl}"
+    );
+    let sdl = sdl.replace("class: \"MyData\"])", "class: \"MyData\")");
+    let schema = super::try_schema(&sdl).unwrap();
+    let errors = validate(ScopeDirectivesRule { validate_scope_consistency: true }, &schema);
+    let errors: Vec<_> = errors.iter().map(|error| (error.code, error.message.as_str())).collect();
+    assert_eq!(errors, expected, "{sdl}");
 }
 
-impl ScopeDirectivesRuleTest {
-    pub fn new() -> Self {
-        Self { preamble: todo!("translate StringTemplateExpression at Kotlin line 18").trim_indent() }
+#[test]
+fn consistent_scopes_are_valid() {
+    for sdl in [
+        r#"type Query @s("v") { o1: O1 o2: O2 union: Union }
+           interface Interface @s("v", "block") { interfaceField: String }
+           type O1 @s("*") { f1: Int }  extend type O1 @s("v") { f2: Int }
+           type O2 @s("v", "v:private", "v:public") { f1: String }
+           extend type O2 implements Interface @s("v:private") { interfaceField: String }
+           union Union @s("v", "v:public", "block") = O1
+           extend union Union @s("v:private", "v", "v:public") = O2"#,
+        // A field counts in its scopes even if its type is not in all of them.
+        r#"type Child @s("v") { value: String }  type Parent @s("v", "v:public") { child: Child }"#,
+        r#"interface I1 @s("v") { name: String }  type O1 @s("v", "v:public") { name: String }
+           extend type O1 implements I1 @s("v")"#,
+        r#"interface Node @s("v") { id: ID }  interface User @s("v") { name: String }
+           extend interface User implements Node @s("v") { id: ID more: String }
+           type Guest implements User & Node @s("v") { id: ID name: String more: String }"#,
+        // These fields are not for clients, so an extension with only them needs no scope.
+        r#"type Parent @s("v") { value: String }  type O1 @s("v") { value: String }
+           extend type O1 { parent: Parent @parent }  extend type O1 { local: ID @tenantLocal }
+           extend type O1 { data: [BackingData!]! @backingData(class: "MyData") }"#,
+    ] {
+        check(sdl, &[]);
     }
+}
 
-    fn validate(&self, sdl: String) -> Vec<SchemaValidationError> {
-        let full_sdl = format!("{}\n{}", self.preamble, sdl);
-        let type_registry = SchemaParser::new()::parse(full_sdl);
-        UnExecutableSchemaGenerator::make_un_executable_schema(type_registry);
-        return SchemaValidator::new(vec![vec![ScopeDirectivesRule::new()]])::validate(ViaductSchema::from_type_definition_registry(type_registry));
-    }
+#[test]
+fn tenant_local_fields_are_scalars() {
+    check(
+        r#"type Query @s("v") { visible: String a: String @tenantLocal b: Int! @tenantLocal
+           c: [Boolean!]! @tenantLocal  d: BackingData @backingData(class: "MyData") @tenantLocal }"#,
+        &[],
+    );
+    let code = "TENANT_LOCAL_FIELD_TYPE_NOT_SCALAR";
+    let message = |field: &str, ty: &str| {
+        format!(
+            "Field Query.{field} has @tenantLocal but returns non-scalar type {ty}. \
+             @tenantLocal fields may only return scalar or BackingData types."
+        )
+    };
+    check(
+        r#"type Query @s("v") { visible: String o: O @tenantLocal i: I @tenantLocal
+           u: U @tenantLocal e: E @tenantLocal }
+           type O { value: String }  interface I { value: String }  union U = O  enum E { VALUE }"#,
+        &[
+            (code, &message("o", "O")),
+            (code, &message("i", "I")),
+            (code, &message("u", "U")),
+            (code, &message("e", "E")),
+        ],
+    );
+}
 
-    pub fn valid_scope_directives_are_internally_consistent(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 37").trim_indent());
-        errors.should_be_empty();
-    }
+#[test]
+fn tenant_local_fields_are_not_in_interfaces() {
+    let on_interface = "TENANT_LOCAL_INTERFACE_FIELD";
+    let inherited = "TENANT_LOCAL_IMPLEMENTED_INTERFACE_FIELD";
+    let on_interface_message = |field: &str| {
+        format!(
+            "Field {field} has @tenantLocal but is declared on an interface. \
+             @tenantLocal is not allowed on interface fields."
+        )
+    };
+    let inherited_message = |field: &str| {
+        format!(
+            "Field {field} has @tenantLocal but implements an interface field. \
+             @tenantLocal is not allowed on fields inherited from interfaces."
+        )
+    };
+    check(
+        r#"interface Named @s("v") { name: String @tenantLocal description: String }
+           type User implements Named @s("v") { id: ID name: String description: String }"#,
+        &[(on_interface, &on_interface_message("Named.name"))],
+    );
+    check(
+        r#"interface Named @s("v") { name: String }
+           type User implements Named @s("v") { id: ID name: String @tenantLocal }"#,
+        &[(inherited, &inherited_message("User.name"))],
+    );
+    check(
+        r#"interface Node @s("v") { id: ID }
+           interface Resource implements Node @s("v") { id: ID @tenantLocal name: String }
+           type Image implements Resource & Node @s("v") { id: ID name: String }"#,
+        &[(on_interface, &on_interface_message("Resource.id")), (inherited, &inherited_message("Resource.id"))],
+    );
+    check(
+        r#"interface User @s("v") { name: String }  extend interface User { internal: String @tenantLocal }
+           type Guest implements User @s("v") { name: String internal: String @tenantLocal }"#,
+        &[(on_interface, &on_interface_message("User.internal")), (inherited, &inherited_message("Guest.internal"))],
+    );
+}
 
-    pub fn valid_tenant_local_fields_may_return_scalars_or_backing_data(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 76").trim_indent());
-        errors.should_be_empty();
-    }
+#[test]
+fn extensions_do_not_expand_the_scopes() {
+    check(
+        r#"type O1 @s("v") { f1: Int }  extend type O1 @s("v", "v:public") { f2: Int }"#,
+        &[(
+            "SCOPE_EXTENSION_EXPANDS_BASE",
+            "Extension definition on type O1 cannot expand scope from [v] to [v, v:public]",
+        )],
+    );
+}
 
-    pub fn invalid_tenant_local_fields_may_not_return_non_scalar_types(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 93").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 122");
-        todo!("translate BinaryExpression at Kotlin line 128");
+#[test]
+fn every_scope_has_a_field() {
+    let code = "OBJECT_OR_INTERFACE_SCOPE_WITHOUT_FIELDS";
+    check(
+        r#"interface I @s("v", "v:public", "v:tools")  extend interface I @s("v") { data: String }"#,
+        &[
+            (code, "interface I declares scope v:public but has no fields in that scope"),
+            (code, "interface I declares scope v:tools but has no fields in that scope"),
+        ],
+    );
+    for fields in [
+        "",
+        "{ internal: String @tenantLocal }",
+        "{ parent: Parent @parent }",
+        "{ data: BackingData @backingData(class: \"MyData\") }",
+    ] {
+        check(
+            &format!(
+                r#"type Parent @s("v", "v:public") {{ value: String }}
+                   type O1 @s("v", "v:public") {fields}  extend type O1 @s("v") {{ only: String }}"#
+            ),
+            &[(code, "type O1 declares scope v:public but has no fields in that scope")],
+        );
     }
+}
 
-    pub fn invalid_interface_fields_may_not_be_tenant_local(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 143").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 161");
-        todo!("translate BinaryExpression at Kotlin line 164");
-    }
+#[test]
+fn union_extensions_have_the_common_scopes() {
+    let code = "UNION_EXTENSION_SCOPE_INTERSECTION_MISMATCH";
+    let start = "Extension definition on union type Union has scopes [v:private, v, block] that is not the \
+                 intersection of Union scopes [v, block] and";
+    check(
+        r#"type O1 @s("v", "v:public") { f1: Int }  type O2 @s("v") { f1: Int }  type O3 @s("block") { f1: Int }
+           union Union @s("v", "block") = O1  extend union Union @s("v:private", "v", "block") = O2 | O3"#,
+        &[(code, &format!("{start} O2 scopes [v]")), (code, &format!("{start} O3 scopes [block]"))],
+    );
+}
 
-    pub fn invalid_object_fields_inherited_from_interfaces_may_not_be_tenant_local(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 172").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 188");
-        todo!("translate BinaryExpression at Kotlin line 191");
-    }
+#[test]
+fn interfaces_are_implemented_in_common_scopes() {
+    check(
+        r#"interface I1 @s("v") { f1: Int f2: Boolean }  type O1 @s("v", "v:public", "block") { f1: Int }
+           extend type O1 implements I1 @s("v", "block") { f2: Boolean f3: String }"#,
+        &[(
+            "IMPLEMENTED_INTERFACE_EXTENSION_SCOPE_MISMATCH",
+            "Extension definition on O1 that implements interface I1 has scopes [v, block] that is not a subset of \
+             the intersection of O1 scopes [v, v:public, block] and I1 scopes [v]",
+        )],
+    );
+    check(
+        r#"interface I1 @s("v", "v:public", "user") { f1: Int f2: Boolean f3: String }
+           type O1 @s("v", "v:public", "block") { f1: Int }
+           extend type O1 implements I1 @s("v", "v:public") { f2: Boolean }  extend type O1 @s("v") { f3: String }"#,
+        &[(
+            "IMPLEMENTED_INTERFACE_FIELD_SCOPE_MISSING",
+            "O1.f3 is required to implement I1, but is not in scope v:public",
+        )],
+    );
+}
 
-    pub fn invalid_child_interface_fields_inherited_from_interfaces_may_not_be_tenant_local(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 199").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 220");
+#[test]
+fn extensions_declare_their_scopes() {
+    let code = "OBJECT_OR_INTERFACE_EXTENSION_SCOPE_DIRECTIVE_MISSING";
+    for (sdl, message) in [
+        (
+            r#"type User @s("v") { name: String }  extend type User { displayName: String local: ID @tenantLocal }"#,
+            "type User must declare @scope because it adds non-tenant-local field(s): [displayName].",
+        ),
+        (
+            r#"interface User @s("v") { name: String }  extend interface User { displayName: String }"#,
+            "interface User must declare @scope because it adds non-tenant-local field(s): [displayName].",
+        ),
+        (
+            r#"interface Node @s("v") { id: ID }  interface User @s("v") { name: String }
+               extend interface User implements Node { id: ID }"#,
+            "interface User must declare @scope because it adds non-tenant-local field(s): [id] and implemented \
+             interface(s): [Node].",
+        ),
+        (
+            r#"type Factory @namespaceType @s("v") { create: String }  extend type Factory { find: String }"#,
+            "type Factory must declare @scope because it adds non-tenant-local field(s): [find].",
+        ),
+    ] {
+        check(sdl, &[(code, &format!("Extension definition on {message}"))]);
     }
+}
 
-    pub fn invalid_extension_scopes_cannot_expand_base_type_scopes(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 229").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 244");
-        todo!("translate BinaryExpression at Kotlin line 247");
-    }
-
-    pub fn invalid_interface_must_have_a_field_in_every_declared_scope(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 255").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 269");
-        todo!("translate BinaryExpression at Kotlin line 273");
-    }
-
-    pub fn invalid_object_must_have_a_field_in_every_declared_scope(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 282").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 295");
-        todo!("translate BinaryExpression at Kotlin line 298");
-    }
-
-    pub fn invalid_tenant_local_fields_do_not_satisfy_scoped_field_requirement(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 306").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 321");
-        todo!("translate BinaryExpression at Kotlin line 324");
-    }
-
-    pub fn invalid_parent_fields_do_not_satisfy_scoped_field_requirement(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 332").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 353");
-        todo!("translate BinaryExpression at Kotlin line 356");
-    }
-
-    pub fn invalid_backing_data_fields_do_not_satisfy_scoped_field_requirement(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 364").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 379");
-        todo!("translate BinaryExpression at Kotlin line 382");
-    }
-
-    pub fn valid_fields_with_out_of_scope_return_types_satisfy_scoped_field_requirement(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 390").trim_indent());
-        errors.should_be_empty();
-    }
-
-    pub fn valid_implements_only_extension_does_not_need_to_declare_fields(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 411").trim_indent());
-        errors.should_be_empty();
-    }
-
-    pub fn valid_parent_only_extension_does_not_need_to_declare_scope(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 434").trim_indent());
-        errors.should_be_empty();
-    }
-
-    pub fn valid_backing_data_only_extension_does_not_need_to_declare_scope(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 461").trim_indent());
-        errors.should_be_empty();
-    }
-
-    pub fn invalid_union_extension_scopes_must_match_union_and_member_intersection(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 482").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 505");
-        todo!("translate BinaryExpression at Kotlin line 509");
-    }
-
-    pub fn invalid_implemented_interface_extension_scopes_must_be_within_record_and_interface_intersection(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 520").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 541");
-        todo!("translate BinaryExpression at Kotlin line 544");
-    }
-
-    pub fn invalid_fields_required_by_implemented_interfaces_must_be_in_implementation_scopes(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 554").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 579");
-        todo!("translate BinaryExpression at Kotlin line 582");
-    }
-
-    pub fn valid_object_extensions_with_scope_declarations_are_accepted(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 590").trim_indent());
-        errors.should_be_empty();
-    }
-
-    pub fn valid_interface_extensions_with_scope_declarations_are_accepted(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 615").trim_indent());
-        errors.should_be_empty();
-    }
-
-    pub fn valid_tenant_local_only_object_extensions_do_not_require_scope_declarations(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 647").trim_indent());
-        errors.should_be_empty();
-    }
-
-    pub fn invalid_tenant_local_interface_extension_fields_and_their_object_implementations_are_rejected(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 672").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 692");
-    }
-
-    pub fn invalid_object_extensions_with_non_tenant_local_fields_require_scope_declarations(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 701").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 721");
-        todo!("translate BinaryExpression at Kotlin line 725");
-    }
-
-    pub fn invalid_interface_extensions_with_non_tenant_local_fields_require_scope_declarations(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 734").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 754");
-        todo!("translate BinaryExpression at Kotlin line 757");
-    }
-
-    pub fn invalid_interface_extensions_adding_implemented_interfaces_require_scope_declarations(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 765").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 789");
-        todo!("translate BinaryExpression at Kotlin line 792");
-    }
-
-    pub fn invalid_namespace_object_extensions_are_not_exempt_from_scope_declarations(&self) {
-        let errors = validate(todo!("translate StringTemplateExpression at Kotlin line 801").trim_indent());
-        todo!("translate BinaryExpression at Kotlin line 816");
-        todo!("translate BinaryExpression at Kotlin line 817");
-        todo!("translate BinaryExpression at Kotlin line 818");
-    }
+#[test]
+fn consistency_is_only_checked_on_request() {
+    let schema = schema(
+        "directive @scope(to: [String!]!) repeatable on OBJECT
+         type Query @scope(to: [\"*\"]) { a: String }  extend type Query { b: String }",
+    );
+    let errors = |validate_scope_consistency| validate(ScopeDirectivesRule { validate_scope_consistency }, &schema);
+    assert!(errors(false).is_empty());
+    assert_eq!(errors(true).len(), 1);
 }

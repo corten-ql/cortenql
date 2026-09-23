@@ -1,115 +1,135 @@
-// Draft only. Source core/shared/viaductschema/src/test/kotlin/viaduct/graphql/schema/validation/rules/DefaultSchemaValidatorTest.kt
-use std::collections::{HashMap, HashSet};
-use crate::viaduct_schema::ViaductSchema;
-use crate::validation_error_codes::ValidationErrorCodes;
+use vd_shared_graphql::default_schema_factory::DEFAULT_SCALARS;
 
-// Kotlin line 11
-pub struct DefaultSchemaValidatorTest {
+use super::{schema_of_files, try_schema};
+use crate::validation::default_schema_validator::{default_schema_validator, validate_schema_extensions};
+use crate::validation::SchemaValidationError;
 
+const PREAMBLE: &str = "
+    directive @resolver(isSelective: Boolean! = false, isBatching: Boolean! = false) on OBJECT | FIELD_DEFINITION
+    directive @backingData(class: String!) on FIELD_DEFINITION
+    directive @idOf(type: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
+    directive @namespaceType on OBJECT  directive @parent on FIELD_DEFINITION
+    directive @tenantLocal on FIELD_DEFINITION
+    directive @connection on OBJECT  directive @edge on OBJECT  directive @scope(to: [String!]!) repeatable on OBJECT
+    interface Node { id: ID! }
+    type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }";
+
+fn codes(errors: &[SchemaValidationError]) -> Vec<&str> {
+    let mut codes: Vec<_> = errors.iter().map(|error| error.code).collect();
+    codes.sort_unstable();
+    codes
 }
 
-impl DefaultSchemaValidatorTest {
-    pub fn new() -> Self {
-        Self {  }
+#[test]
+fn both_validators_find_what_is_wrong_within_a_file() {
+    let scalars: String = DEFAULT_SCALARS.iter().map(|name| format!("scalar {name}\n")).collect();
+    for (sdl, expected, in_extensions) in [
+        ("type Query { a: String }  type Mutation { set(b: Int): String @resolver }", vec![], vec![]),
+        (&*scalars, vec![], vec![]),
+        ("type User implements Node @resolver { id: ID! }", vec![], vec![]),
+        (
+            "scalar URL  type Query { a: URL }  type Subscription { b: String }",
+            vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_NOT_ALLOWED"],
+            vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_NOT_ALLOWED"],
+        ),
+        (
+            "scalar BackingData  type Query { data: BackingData }",
+            vec!["BACKING_DATA_MISSING_DIRECTIVE"],
+            vec!["BACKING_DATA_MISSING_DIRECTIVE"],
+        ),
+        ("type Query { a: ID @idOf(type: \"Ghost\") }", vec!["ID_OF_TYPE_NOT_FOUND"], vec!["ID_OF_TYPE_NOT_FOUND"]),
+        (
+            "type Query { a(b: String): Listings }  type Listings @namespaceType { c: String }",
+            vec!["NAMESPACE_TYPE_FIELD_HAS_ARGS"],
+            vec!["NAMESPACE_TYPE_FIELD_HAS_ARGS"],
+        ),
+        (
+            "type Query { company: Company }  type Company { user: User }
+             type User { name: String @parent  resolved: Company @parent @resolver }",
+            vec!["PARENT_FIELD_HAS_CONFLICTING_RESOLVER", "PARENT_FIELD_TYPE_NOT_COMPOSITE"],
+            vec![],
+        ),
+        (
+            "type Query { search(query: String!): String }",
+            vec!["FIELD_WITH_ARGS_MISSING_RESOLVER"],
+            vec!["FIELD_WITH_ARGS_MISSING_RESOLVER"],
+        ),
+        (
+            "type MyConnection @connection { pageInfo: PageInfo! }",
+            vec!["CONNECTION_MISSING_EDGES_FIELD"],
+            vec!["CONNECTION_MISSING_EDGES_FIELD"],
+        ),
+        (
+            "interface Entity { name: String @resolver }",
+            vec!["RESOLVER_ON_INTERFACE_FIELD"],
+            vec!["RESOLVER_ON_INTERFACE_FIELD"],
+        ),
+        (
+            "type Profile @resolver { name: String }",
+            vec!["RESOLVER_ON_NON_NODE_OBJECT"],
+            vec!["RESOLVER_ON_NON_NODE_OBJECT"],
+        ),
+        (
+            "interface Named { name: String @tenantLocal }
+             type User implements Named { name: String @tenantLocal }  type Query { user: User @tenantLocal }",
+            vec![
+                "TENANT_LOCAL_FIELD_TYPE_NOT_SCALAR",
+                "TENANT_LOCAL_IMPLEMENTED_INTERFACE_FIELD",
+                "TENANT_LOCAL_INTERFACE_FIELD",
+            ],
+            vec![],
+        ),
+        (
+            "interface Foo { id: ID! }  type A implements Foo { id: ID! }  extend type A implements Node",
+            vec!["NODE_INTERFACE_ID_INCONSISTENT"],
+            vec!["NODE_INTERFACE_ID_INCONSISTENT"],
+        ),
+    ] {
+        let schema = try_schema(&format!("{PREAMBLE} {sdl}")).unwrap();
+        assert_eq!(codes(&default_schema_validator(false, false).validate(&schema)), expected, "{sdl}");
+        assert_eq!(codes(&validate_schema_extensions(&schema)), in_extensions, "{sdl}");
     }
+}
 
-    pub fn should_produce_no_errors_for_valid_schema(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 15").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        errors.should_be_empty();
-    }
+#[test]
+fn only_the_default_validator_looks_at_modules() {
+    let schema = schema_of_files(&[
+        ("partition/a/directives.graphqls", "directive @testDirective on FIELD_DEFINITION"),
+        ("partition/a/scalars.graphqls", "scalar TestScalar"),
+        ("application/types.graphqls", "enum E { A }  type Query { a: Int }"),
+        ("partition/b/types.graphqls", "extend enum E { B }  type PageInfo { a: Int }"),
+    ]);
+    let expected = [
+        "APPBASE_INPUT_EXTENSION",
+        "CUSTOM_SCALAR_NOT_ALLOWED",
+        "DIRECTIVE_DEFINED_IN_MODULE",
+        "PAGE_INFO_DEFINED_IN_MODULE",
+        "SCALAR_DEFINED_IN_MODULE",
+    ];
+    assert_eq!(codes(&default_schema_validator(false, false).validate(&schema)), expected);
+    assert_eq!(codes(&validate_schema_extensions(&schema)), ["CUSTOM_SCALAR_NOT_ALLOWED"]);
+}
 
-    pub fn should_detect_subscription_and_custom_scalar_violations(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 35").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 48");
-        todo!("translate BinaryExpression at Kotlin line 49");
+#[test]
+fn strict_mode_and_scope_consistency_are_optional() {
+    let page_info = format!(
+        "{PREAMBLE} type MyEdge @edge {{ node: Int }}  union U = PageInfo
+         type MyConnection @connection {{ edges: [MyEdge] pageInfo: PageInfo! }}"
+    );
+    let scope = format!("{PREAMBLE} type Query @scope(to: [\"*\"]) {{ a: Int }}  extend type Query {{ b: Int }}");
+    for (sdl, strict, consistency, expected) in [
+        (&page_info, false, false, vec![]),
+        (&page_info, true, false, vec!["PAGE_INFO_IN_UNION"]),
+        (&scope, false, false, vec![]),
+        (&scope, false, true, vec!["OBJECT_OR_INTERFACE_EXTENSION_SCOPE_DIRECTIVE_MISSING"]),
+    ] {
+        let schema = try_schema(sdl).unwrap();
+        assert_eq!(codes(&default_schema_validator(strict, consistency).validate(&schema)), expected, "{sdl}");
     }
-
-    pub fn should_allow_viaduct_standard_scalars(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 58").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        errors.should_be_empty();
-    }
-
-    pub fn should_detect_module_level_directive_scalar_and_custom_scalar_violations(&self) {
-        let module_directive_url = todo!("translate PostfixExpression at Kotlin line 80");
-        let module_scalar_url = todo!("translate PostfixExpression at Kotlin line 81");
-        let schema = ViaductSchema::from_type_definition_registry(vec![module_directive_url, module_scalar_url]);
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 86");
-        todo!("translate BinaryExpression at Kotlin line 87");
-    }
-
-    pub fn should_detect_backing_data_field_missing_backing_data_directive(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 97").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 106");
-    }
-
-    pub fn should_detect_id_of_referencing_undefined_type(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 114").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 123");
-    }
-
-    pub fn should_detect_namespace_type_field_with_arguments(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 131").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 140");
-    }
-
-    pub fn should_detect_parent_field_constraint_violations(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 148").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 165");
-    }
-
-    pub fn should_detect_object_field_with_arguments_missing_resolver(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 174").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 181");
-    }
-
-    pub fn should_detect_connection_type_missing_edges_field(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 189").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 205");
-    }
-
-    pub fn should_detect_resolver_on_interface_field(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 213").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 229");
-    }
-
-    pub fn should_allow_type_level_resolver_on_node_object(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 237").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        errors.should_be_empty();
-    }
-
-    pub fn should_detect_type_level_resolver_on_non_node_object(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 256").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 267");
-    }
-
-    pub fn should_enforce_tenant_local_validation_in_the_default_oss_validator(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 275").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        todo!("translate BinaryExpression at Kotlin line 293");
-    }
-
-    pub fn should_skip_scope_consistency_validation_by_default(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 303").trim_indent());
-        let errors = DefaultSchemaValidator::new()::validate(schema);
-        errors.should_be_empty();
-    }
-
-    pub fn should_not_treat_wildcard_as_a_concrete_scope_requiring_a_field(&self) {
-        let schema = ViaductSchema::from_type_definition_registry(todo!("translate StringTemplateExpression at Kotlin line 322").trim_indent());
-        let errors = DefaultSchemaValidator::new(true)::validate(schema);
-        errors.should_be_empty();
-    }
+    // The scope of everything needs no field of its own.
+    let schema = try_schema(&format!(
+        "{PREAMBLE} type Query @scope(to: [\"*\"]) {{ a: Int @tenantLocal }}
+         extend type Query @scope(to: [\"public\"]) {{ b: Int }}"
+    ));
+    assert_eq!(codes(&default_schema_validator(false, true).validate(&schema.unwrap())), Vec::<&str>::new());
 }

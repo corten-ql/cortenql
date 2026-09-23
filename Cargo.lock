@@ -1391,7 +1391,8 @@ dependencies = [
 name = "vd_shared_viaductschema"
 version = "0.1.0"
 dependencies = [
- "vd_shared_apiannotations",
+ "apollo-compiler",
+ "vd_shared_errors",
  "vd_shared_graphql",
  "vd_shared_invariants",
  "vd_shared_utils",
