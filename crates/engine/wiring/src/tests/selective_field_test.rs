@@ -1,28 +1,16 @@
 // Ported from SelectiveFieldExecutionContract.kt. A selective resolver returns only the fields that
 // were selected, and runs again if more of them are needed.
 use std::future::ready;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value as JsonValue};
+use tokio::sync::Notify;
 use vd_engine_api::coordinate::Coordinate;
 use vd_engine_api::engine_value::EngineValue;
-use tokio::sync::Notify;
+use vd_engine_api::field_resolver_executor::FieldSelector;
 
 use super::harness::*;
-
-/// Counts calls. Clones share the count.
-#[derive(Clone, Default)]
-struct Count(Arc<AtomicUsize>);
-impl Count {
-    /// The number of calls before this one.
-    fn next(&self) -> usize {
-        self.0.fetch_add(1, Ordering::SeqCst)
-    }
-    fn get(&self) -> usize {
-        self.0.load(Ordering::SeqCst)
-    }
-}
+use super::selective_helpers::*;
 
 fn selective(resolve: impl Fn(&Call) -> Outcome<EngineValue> + Send + Sync + 'static) -> Resolver {
     Resolver::new(move |call| ready(resolve(&call))).selective()
@@ -43,12 +31,6 @@ fn selected(call: &Call, type_name: &str, fields: JsonValue) -> EngineValue {
 fn giving_selected(type_name: &'static str, fields: JsonValue) -> Resolver {
     selective(move |call| Ok(selected(call, type_name, fields.clone())))
 }
-/// Requires a number from the object, and multiplies it.
-fn times(type_name: &str, field: &'static str, factor: i64) -> Resolver {
-    Resolver::new(move |call| ready(call.object.int(field).map(|value| json!(value * factor))))
-        .object(required(type_name, field))
-}
-
 #[tokio::test]
 async fn typename_of_a_nested_object_is_available_when_omitted() {
     let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar } type Bar { x: Int }";
@@ -499,4 +481,189 @@ async fn first_result_with_a_field_counts() {
         .field("Foo.y", reading("w", 7))
         .engine();
     engine.assert_data("{ foo { x y } }", json!({ "foo": { "x": 10, "y": 21 } })).await;
+}
+
+#[tokio::test]
+async fn batching_field_supplies_its_own_required_selections() {
+    let next = Resolver::batch(|selectors, context| async move {
+        let mut results = vec![];
+        for selector in selectors {
+            (selector.sync_object_value_getter)().await?.get("y")?;
+            let is_empty = selector.selections.as_ref().unwrap().selections().is_empty();
+            let fields = if is_empty { json!({ "y": 1 }) } else { json!({}) };
+            results.push((selector, Ok(object(context.full_schema(), "Foo", fields).into())));
+        }
+        Ok(results.into_iter().collect())
+    });
+    let engine = module("extend type Query { foo: Foo } type Foo { next: Foo, y: Int }")
+        .object("Query.foo", json!({ "y": 1 }))
+        .field("Foo.next", next.object(required("Foo", "y")).selective())
+        .config(|config| config.missing_field_errors_enabled = false)
+        .engine();
+    let expected = json!({ "foo": { "next": { "next": { "__typename": "Foo" } } } });
+    engine.assert_data("{ foo { next { next { __typename } } } }", expected).await;
+}
+
+/// `Baz` returned `y` without being asked, so only the fields of `Qux` are fetched.
+#[tokio::test]
+async fn coverage_by_the_type_of_items() {
+    let foo = selective(|call| {
+        let bars = call.selections.as_ref().unwrap().selection_set_for_field("Foo", "bars")?;
+        let baz = json!({ "__typename": "Baz", "y": if bars.contains_field("Baz", "y")? { 5 } else { 2 } });
+        let mut qux = json!({ "__typename": "Qux" });
+        if bars.contains_field("Qux", "y")? {
+            qux["y"] = json!(3);
+        }
+        Ok(call.new_object("Foo", json!({ "bars": [baz, qux] })))
+    });
+    let sdl = "extend type Query { foo: Foo } type Foo { bars: [Bar] } union Bar = Baz | Qux
+        type Baz { x: Int, y: Int } type Qux { x: Int, y: Int }";
+    let engine = module(sdl)
+        .field("Query.foo", foo)
+        .field("Baz.x", times("Baz", "y", 7))
+        .field("Qux.x", times("Qux", "y", 11))
+        .engine();
+    let query = "{ foo { bars { ... on Baz { x } ... on Qux { x } } } }";
+    engine.assert_data(query, json!({ "foo": { "bars": [{ "x": 14 }, { "x": 33 }] } })).await;
+}
+
+#[tokio::test]
+async fn different_fields_are_fetched_in_one_batch() {
+    type Batch = Vec<(i64, Vec<String>)>;
+    let batches = Arc::new(Mutex::new(Vec::<Batch>::new()));
+    let log = batches.clone();
+    let foo = Resolver::batch(move |selectors, context| {
+        let names = |selector: &Arc<FieldSelector>| {
+            let selections = selector.selections.as_ref().unwrap().selections();
+            selections.into_iter().map(|selection| selection.field_name).collect::<Vec<_>>()
+        };
+        let mut batch: Batch = selectors.iter().map(|it| (it.arguments.int("x").unwrap(), names(it))).collect();
+        batch.sort();
+        log.lock().unwrap().push(batch);
+        ready(each(selectors, |selector| {
+            let x = selector.arguments.int("x")?;
+            let fields = pick(selector.selections.as_ref().unwrap(), "Foo", json!({ "z": x * 5, "w": x * 7 }));
+            Ok(object(context.full_schema(), "Foo", fields).into())
+        }))
+    });
+    let engine = module("extend type Query { foo(x: Int!): Foo } type Foo { x: Int, y: Int, z: Int, w: Int }")
+        .field("Query.foo", foo.selective())
+        .field("Foo.x", times("Foo", "z", 11))
+        .field("Foo.y", times("Foo", "w", 13))
+        .engine();
+    let expected = json!({ "a": { "x": 110 }, "b": { "y": 273 } });
+    engine.assert_data("{ a: foo(x: 2) { x } b: foo(x: 3) { y } }", expected).await;
+    let batch = |a: &str, b: &str| vec![(2, vec![a.to_owned()]), (3, vec![b.to_owned()])];
+    assert_eq!(vec![batch("x", "y"), batch("z", "w")], *batches.lock().unwrap());
+}
+
+#[tokio::test]
+async fn null_instead_of_the_required_fields() {
+    let foo = || {
+        selective(|call| {
+            if selects(call, "Foo", "x") {
+                return Ok(EngineValue::Null);
+            }
+            Ok(selected(call, "Foo", json!({ "y": 2 })))
+        })
+    };
+    let nullable = module(FOO_XY).field("Query.foo", foo()).field("Foo.y", times("Foo", "x", 3)).engine();
+    assert_fails(&nullable, "{ foo { y } }", json!({ "foo": { "y": null } }), "/foo/y", "").await;
+    let sdl = "extend type Query { foo: Foo } type Foo { x: Int, y: Int! }";
+    let non_null = module(sdl).field("Query.foo", foo()).field("Foo.y", times("Foo", "x", 3)).engine();
+    assert_fails(&non_null, "{ foo { y } }", json!({ "foo": null }), "/foo/y", "").await;
+}
+
+#[tokio::test]
+async fn object_of_another_type_instead_of_the_required_fields() {
+    let foo = selective(|call| {
+        let type_name = if selects(call, "Bar", "x") { "Baz" } else { "Bar" };
+        Ok(call.new_object(type_name, json!({})))
+    });
+    let y = Resolver::new(|call| async move {
+        call.object.get_or_null("x")?;
+        Ok(JsonValue::Null)
+    });
+    let sdl = "extend type Query { foo: Foo } union Foo = Bar | Baz type Bar { x: Int, y: Int } type Baz { z: Int }";
+    let engine = module(sdl).field("Query.foo", foo).field("Bar.y", y.object(required("Bar", "x"))).engine();
+    let message = "expected object of type `Bar`, found `Baz`";
+    assert_fails(&engine, "{ foo { ... on Bar { y } } }", json!({ "foo": { "y": null } }), "/foo/y", message).await;
+}
+
+#[tokio::test]
+async fn instrumentation() {
+    // The object that was returned is the source of its fields.
+    let recording = Arc::new(Recording::default());
+    let returned = Arc::new(Mutex::new(None));
+    let (instrumentation, keep) = (recording.clone(), returned.clone());
+    let foo = selective(move |call| {
+        let foo = call.new_object("Foo", json!({ "x": 2 }));
+        *keep.lock().unwrap() = Some(foo.clone());
+        Ok(foo)
+    });
+    let engine = module("extend type Query { foo: Foo } type Foo { x: Int }")
+        .field("Query.foo", foo)
+        .config(|config| config.instrumentation = instrumentation)
+        .engine();
+    engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 2 } })).await;
+    let x = recording.fields("/foo/x");
+    assert_eq!(1, x.len());
+    let returned = returned.lock().unwrap().take();
+    let (EngineValue::Object(source), Some(EngineValue::Object(returned))) = (&x[0].subject.1, returned) else {
+        panic!("not objects");
+    };
+    assert!(std::ptr::addr_eq(Arc::as_ptr(source), Arc::as_ptr(&returned)));
+
+    // Both runs of the resolver are seen.
+    let recording = Arc::new(Recording::default());
+    let instrumentation = recording.clone();
+    let engine = module(FOO_XY)
+        .field("Query.foo", giving_selected("Foo", json!({ "y": 2 })))
+        .field("Foo.x", times("Foo", "y", 3))
+        .config(|config| config.instrumentation = instrumentation)
+        .engine();
+    engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 6 } })).await;
+    let fetches: Vec<_> = recording.fields("/foo").iter().map(|fetch| fetch.failure()).collect();
+    assert_eq!(vec![None, None], fetches);
+}
+
+/// What a resolver leaves out stays null for the client, even if a later run returns it.
+#[tokio::test]
+async fn selected_field_is_not_fetched_again() {
+    let calls = Count::default();
+    let foo = selective(move |call| {
+        let fields = if calls.next() == 0 { json!({}) } else { json!({ "y": 2 }) };
+        Ok(call.new_object("Foo", fields))
+    });
+    let x = Resolver::new(|call| async move {
+        let y = call.object.get_or_null("y")?.to_json().and_then(|y| y.as_i64()).unwrap_or(2);
+        Ok(json!(y * 3))
+    });
+    let engine = module(FOO_XY)
+        .field("Query.foo", foo)
+        .field("Foo.x", x.object(required("Foo", "y")))
+        .config(|config| config.missing_field_errors_enabled = false)
+        .engine();
+    engine.assert_data("{ foo { y x } }", json!({ "foo": { "y": null, "x": 6 } })).await;
+}
+
+#[tokio::test]
+async fn type_checker_of_an_object_that_another_resolver_gives() {
+    let condition = required("Query", "foo { bar @include(if: $var) { y } }").variables_from(
+        &["var"],
+        required("Query", "foo { includeBar }"),
+        |context| Ok(json!({ "var": child(&context.object_data, "foo")?.json("includeBar")? })),
+    );
+    let bar = Resolver::new(|call| async move { Ok(EngineValue::from(child(&child(&call.object, "foo")?, "bar")?)) });
+    let checker = Checker::new(|_, data| data["fields"].int("checked").map(|y| assert_eq!(2, y)));
+    let sdl = "extend type Query { bar: Bar, foo: Foo }
+        type Foo { bar: Bar, includeBar: Boolean }
+        type Bar { y: Int }";
+    let engine = module(sdl)
+        .field("Query.bar", bar.object(condition))
+        .value("Foo.includeBar", json!(true))
+        .field("Query.foo", giving_selected("Foo", json!({ "bar": { "y": 2 } })))
+        .type_checker("Bar", checker.requiring("fields", required("Bar", "checked: y")))
+        .engine();
+    engine.assert_data("{ bar { __typename } }", json!({ "bar": { "__typename": "Bar" } })).await;
 }

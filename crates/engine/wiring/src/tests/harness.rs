@@ -66,21 +66,27 @@ pub fn map(value: JsonValue) -> JsonMap {
     }
 }
 
-/// An object with these fields. Objects below it are made of the JSON too.
+/// An object with these fields. Objects below it are made of the JSON too. A `__typename` in the JSON
+/// is the type of its object.
 pub fn object(schema: &EngineSchema, type_name: &str, fields: JsonValue) -> SyncData {
     fn convert(schema: &EngineSchema, type_name: &str, value: JsonValue) -> EngineValue {
         let is_object = schema.schema().get_object(type_name).is_some();
         match value {
-            JsonValue::Object(_) if is_object => object(schema, type_name, value).into(),
-            JsonValue::Array(items) if is_object => {
+            JsonValue::Object(fields) if is_object || fields.contains_key("__typename") => {
+                object(schema, type_name, JsonValue::Object(fields)).into()
+            }
+            JsonValue::Array(items) => {
                 items.into_iter().map(|item| convert(schema, type_name, item)).collect::<Vec<_>>().into()
             }
             other => other.into(),
         }
     }
+    let mut fields = map(fields);
+    let own_type = fields.shift_remove("__typename");
+    let type_name = own_type.as_ref().map_or(type_name, |name| name.as_str().unwrap());
     let object_type = schema.schema().get_object(type_name).unwrap_or_else(|| panic!("no type {type_name}"));
     let mut data = EngineObjectDataBuilder::from(object_type.clone());
-    for (name, value) in map(fields) {
+    for (name, value) in fields {
         let field_type = object_type.fields[name.as_str()].ty.inner_named_type().clone();
         data.put(name, convert(schema, &field_type, value));
     }
