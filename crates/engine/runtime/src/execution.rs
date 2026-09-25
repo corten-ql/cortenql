@@ -174,6 +174,7 @@ fn root_parameters(
             root_engine_result: root_result.clone(),
             scope,
             collect_fields: Arc::default(),
+            key_tree_builders: Arc::default(),
             exception_handler: operation.exception_handler,
             instrumentation: operation.instrumentation,
         },

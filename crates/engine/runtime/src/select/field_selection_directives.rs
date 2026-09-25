@@ -7,7 +7,7 @@ use vd_engine_api::JsonMap;
 use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::values_resolver::argument_values;
 
-use super::engine_selection_set_impl::{Context, FieldSelection};
+use super::engine_selection_set_impl::Context;
 
 /// The directives on a field in a document.
 pub(crate) struct FieldSelectionDirectives {
@@ -15,8 +15,8 @@ pub(crate) struct FieldSelectionDirectives {
     ctx: Arc<Context>,
 }
 impl FieldSelectionDirectives {
-    pub(crate) fn of(selection: &FieldSelection, ctx: &Arc<Context>) -> Arc<dyn FieldDirectives> {
-        Arc::new(Self { field: selection.field.clone(), ctx: ctx.clone() })
+    pub(crate) fn of(field: &Node<Field>, ctx: &Arc<Context>) -> Arc<dyn FieldDirectives> {
+        Arc::new(Self { field: field.clone(), ctx: ctx.clone() })
     }
 }
 

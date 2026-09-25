@@ -58,6 +58,11 @@ impl KeyTree {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Tells trees in memory apart.
+    pub(crate) fn address(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+
     pub fn keys_by_type(&self) -> &IndexMap<Name, Arc<Fields>> {
         &self.0.by_type
     }
@@ -349,6 +354,11 @@ impl Hash for KeyTree {
     }
 }
 /// Only shows the first level, since trees can be large.
+impl Default for KeyTree {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
 impl fmt::Debug for KeyTree {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let types = self.0.by_type.iter().map(|(name, fields)| {

@@ -141,7 +141,7 @@ impl EngineSelectionSet for ProjectedEngineSelectionSet {
     ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
         if self.is_indexed(type_name) {
             let selection = self.find(selection_name);
-            return Ok(selection.map(|selection| FieldSelectionDirectives::of(selection, self.source.ctx())));
+            return Ok(selection.map(|selection| FieldSelectionDirectives::of(&selection.field, self.source.ctx())));
         }
         self.source.field_directives_of_selection(type_name, selection_name)
     }

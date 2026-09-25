@@ -5,6 +5,7 @@ use vd_engine_runtime::data_fetcher_exception_handler::{
     DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
 };
 use vd_engine_runtime::instrumentation::{Instrumentation, NoInstrumentation};
+use vd_engine_runtime::mat::MatSettings;
 use vd_engine_runtime::query_plan::cached::MeterRegistry;
 use vd_engine_runtime::resolver_data_fetcher::{NoTenantNames, TenantNameResolver};
 use vd_service_api::error_reporter::{ErrorReporter, NoopErrorReporter};
@@ -19,6 +20,8 @@ pub struct EngineConfiguration {
     pub bypass_policy_check_directive_enabled: bool,
     pub missing_field_errors_enabled: bool,
     pub field_rss_origin_filtering_kill_switch_enabled: bool,
+    /// For selective resolvers.
+    pub mat: MatSettings,
     /// Told about fields that are missing from the output of a resolver.
     pub resolver_error_reporter: Arc<dyn ErrorReporter>,
     pub data_fetcher_exception_handler: Arc<dyn DataFetcherExceptionHandler>,
@@ -35,6 +38,7 @@ impl Default for EngineConfiguration {
             bypass_policy_check_directive_enabled: false,
             missing_field_errors_enabled: false,
             field_rss_origin_filtering_kill_switch_enabled: false,
+            mat: MatSettings::default(),
             resolver_error_reporter: Arc::new(NoopErrorReporter),
             data_fetcher_exception_handler: Arc::new(ViaductDataFetcherExceptionHandler {
                 error_reporter: Arc::new(NoopErrorReporter),

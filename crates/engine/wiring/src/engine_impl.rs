@@ -124,6 +124,7 @@ impl EngineImpl {
             bypass_policy_check_directive_enabled: config.bypass_policy_check_directive_enabled,
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,
+            mat: config.mat.clone(),
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             global_id_codec: config.global_id_codec.clone(),
             caches: Default::default(),

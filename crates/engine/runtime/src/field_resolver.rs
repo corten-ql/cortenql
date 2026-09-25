@@ -1,10 +1,12 @@
 //! Fetches the fields of objects and stores the results. `field_completer` makes the response of them.
 use std::collections::VecDeque;
+use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
 use vd_engine_api::checker_result::CheckerResult;
+use vd_engine_api::engine_execution_context::ExecutionHandle;
 use vd_engine_api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::required_selection_set::RequiredSelectionSetId;
@@ -16,7 +18,9 @@ use vd_shared_graphql::graph_ql_oss_extensions::is_parent_field;
 
 use crate::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
 use crate::collect_fields::CollectedField;
-use crate::data_fetcher::{data_fetcher_for, field_location, DataFetcherResult, DataFetchingEnvironment};
+use crate::data_fetcher::{
+    data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
+};
 use crate::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::execution_parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
 use crate::field_execution_helpers::{
@@ -25,9 +29,13 @@ use crate::field_execution_helpers::{
 };
 use crate::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
-use crate::lazy_engine_object_data::{as_object_data, LazyEngineObjectData};
+use crate::lazy_engine_object_data::{as_object_data, LazyEngineObjectData, NodeEngineObjectDataImpl};
+use crate::mat::{
+    embedded_mat_source, is_field_mat_backed, is_node_mat_backed, node_initial_resolution_filter, selected_key_tree,
+    FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat, SuppliedFields,
+};
 use crate::object_engine_result::{
-    new_cell_with, FieldCell, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+    new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::query_plan::QueryPlan;
 use crate::value::Value;
@@ -77,7 +85,11 @@ fn mode_for(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -
 fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
     let observation = parameters.constants.instrumentation.begin_fetch_object(parameters)?;
     dispatched(&observation)?;
-    let dispatch = dispatch_fields(parameters, mode).and_then(|dispatch| {
+    let dispatch = prepare_reader(parameters).and_then(|reader| {
+        let parameters = parameters.clone();
+        Dispatch::flatten(reader.map(move |reader| dispatch_fields(&parameters, mode, reader.as_ref()))?)
+    });
+    let dispatch = dispatch.and_then(|dispatch| {
         let object = parameters.current_object_engine_result.clone();
         dispatch.shallow.clone().on_completion(move |_| {
             object.field_resolution_state().complete(());
@@ -101,16 +113,61 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
     Ok(Dispatch { deep, ..dispatch })
 }
 
-fn dispatch_fields(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
+/// Materializes the selected fields of an object that was materialized. Gives a reader for them, or
+/// `None` for other objects. A failure is reported by the fields that use the reader.
+fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option<LedgerReader>>> {
+    let object = &parameters.current_object_engine_result;
+    if object.mat_source().is_none() {
+        return Ok(Value::Sync(None));
+    }
+    let or_failed = |reader: Outcome<LedgerReader>| match reader {
+        Err(failure) if !failure.is_cancellation() => Ok(LedgerReader::failed(failure)),
+        reader => reader,
+    };
+    // Most fields came with the object, so that there is nothing to wait for.
+    let prepared = selected_key_tree(parameters).and_then(|shape| {
+        let prepared = MatParameters::create_if_ready(object, &shape, parameters)?;
+        Ok((shape, prepared))
+    });
+    let (shape, prepared) = match prepared {
+        Ok((shape, prepared)) => (shape, prepared),
+        Err(failure) => return Ok(Value::from_outcome(or_failed(Err(failure)).map(Some))),
+    };
+    if let Some(prepared) = prepared.as_ref().filter(|prepared| prepared.ledger.covers(&prepared.requested_shape)) {
+        return Ok(Value::Sync(Some(prepared.reader())));
+    }
+    let parameters = parameters.clone();
+    let reader = parameters.scope().clone().start_deferred(async move {
+        let materialize = async {
+            let prepared = match prepared {
+                Some(prepared) => prepared,
+                None => {
+                    MatParameters::create(&parameters.current_object_engine_result, &shape, &parameters).await?
+                }
+            };
+            let handle: Arc<dyn ExecutionHandle> = prepared.parameters.clone();
+            prepared.ledger.ensure_coverage(&prepared.requested_shape, &handle).await?;
+            Ok(prepared.reader())
+        };
+        or_failed(materialize.await).map(Some)
+    });
+    Ok(Value::from_deferred(reader))
+}
+
+fn dispatch_fields(
+    parameters: &Arc<ExecutionParameters>,
+    mode: ExecutionMode,
+    reader: Option<&LedgerReader>,
+) -> Outcome<Dispatch<()>> {
     let object_type = parameters.current_object_engine_result.object_type().clone();
     let collected = collect_fields(&object_type, parameters)?;
     if mode == ExecutionMode::Serial {
         let fields = collected.fields.values().cloned().collect();
-        return dispatch_serially(parameters.clone(), object_type, fields, Vec::new());
+        return dispatch_serially(parameters.clone(), object_type, reader.cloned(), fields);
     }
     let mut dispatches = Vec::with_capacity(collected.fields.len());
     for field in collected.fields.values() {
-        dispatches.push(resolve_field(&parameters.for_field(&object_type, field)?, field, true)?);
+        dispatches.push(resolve_field(&parameters.for_field(&object_type, field)?, field, reader, true)?);
     }
     Ok(wait_for_all(&dispatches))
 }
@@ -126,26 +183,29 @@ fn wait_for_all<T: Clone + Send + Sync + 'static>(dispatches: &[Dispatch<T>]) ->
 fn dispatch_serially(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
+    reader: Option<LedgerReader>,
     fields: VecDeque<Arc<CollectedField>>,
-    dispatches: Vec<Dispatch<SlotValue>>,
 ) -> Outcome<Dispatch<()>> {
-    let all = serial_step(parameters, object_type, fields, dispatches)?;
+    let all = serial_step(parameters, object_type, reader, fields, Vec::new())?;
     Dispatch::flatten(all)
 }
 fn serial_step(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
+    reader: Option<LedgerReader>,
     mut fields: VecDeque<Arc<CollectedField>>,
     mut dispatches: Vec<Dispatch<SlotValue>>,
 ) -> Outcome<Value<Dispatch<()>>> {
     while let Some(field) = fields.pop_front() {
-        let dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, true)?;
+        let dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
         let deep = dispatch.deep.clone();
         dispatches.push(dispatch);
         match deep {
             Value::Sync(()) => {}
             Value::Failed(failure) => return Ok(Value::Failed(failure)),
-            pending => return pending.flat_map(move |()| serial_step(parameters, object_type, fields, dispatches)),
+            pending => {
+                return pending.flat_map(move |()| serial_step(parameters, object_type, reader, fields, dispatches))
+            }
         }
     }
     Ok(Value::Sync(wait_for_all(&dispatches)))
@@ -155,6 +215,7 @@ fn serial_step(
 fn resolve_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
+    reader: Option<&LedgerReader>,
     resolve_nested: bool,
 ) -> Outcome<Dispatch<SlotValue>> {
     let object_type = &parameters.step_info.object_type()?.name;
@@ -183,7 +244,7 @@ fn resolve_field(
         launch_field_child_plans(parameters, field)?;
         let (result, check) = match is_parent {
             true => fetch_parent_field(parameters, field, &environment)?,
-            false => fetch_field(parameters, field, &environment),
+            false => fetch_field(parameters, field, &environment, ledger_fetcher(reader, &key)),
         };
         setter.set(RAW_VALUE_SLOT, result.map(|result| Ok(SlotValue::Raw(result)))?)?;
         setter.set(ACCESS_CHECK_SLOT, check)
@@ -217,7 +278,7 @@ pub async fn resolve_shallow_field_result(
     field: &Arc<CollectedField>,
 ) -> Outcome<Arc<FieldResolutionResult>> {
     // This one first, because an instrumentation can fail it.
-    resolve_field(parameters, field, false)?.deep.wait().await?;
+    resolve_field(parameters, field, None, false)?.deep.wait().await?;
     let object = &parameters.current_object_engine_result;
     let type_name = object.object_type().name.as_str();
     let selections = vd_shared_graphql::parsed_selections::ParsedSelections {
@@ -311,29 +372,69 @@ pub fn launch_query_plan(
     Ok(())
 }
 
+/// Prepares to fetch the fields of a plan that were materialized for the current object.
+pub(crate) fn prepare_plan_launch(
+    parameters: &Arc<ExecutionParameters>,
+    plan: &Arc<QueryPlan>,
+    shape: &KeyTree,
+) -> Outcome<Option<Box<dyn FnOnce() + Send + Sync>>> {
+    if shape.is_empty() {
+        return Ok(None);
+    }
+    let source = parameters.current_object_engine_result.mat_source();
+    if !matches!(source.map(|source| &**source), Some(MatSource::Ledger(_))) {
+        return Err(illegal_state("Required value was null."));
+    }
+    if !plan.execution_condition.should_execute(None) {
+        return Ok(None);
+    }
+    let (parameters, plan) = (parameters.clone(), plan.clone());
+    Ok(Some(Box::new(move || {
+        parameters.scope().clone().launch(async move {
+            let variables = parameters.coerced_variables.clone();
+            let child = parameters.for_child_plan(&plan, variables, ChildQueryPlanTarget::CurrentObjectResult)?;
+            let mode = mode_for(&child, child.current_object_engine_result.object_type());
+            fetch_object(&child, mode)?;
+            Ok(())
+        });
+    })))
+}
+
 /// Gives the result and the access check. A failure of the engine is in both.
 fn fetch_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
+    ledger: Option<LedgerDataFetcher>,
 ) -> (FieldResult, CheckValue) {
-    try_fetch_field(parameters, field, environment).unwrap_or_else(|failure| {
+    try_fetch_field(parameters, field, environment, ledger).unwrap_or_else(|failure| {
         let location = field_location(parameters, field);
         let failure = InternalEngineException::wrap(failure, parameters.path().clone(), location);
         (Value::Failed(failure.clone()), Value::Failed(failure))
     })
 }
 
+/// Reads the field from a materialization, if it is in one. Fields with a resolver are not.
+fn ledger_fetcher(reader: Option<&LedgerReader>, key: &Key) -> Option<LedgerDataFetcher> {
+    let reader = reader.filter(|reader| !key.name().starts_with("__") && reader.can_fetch(key))?;
+    Some(LedgerDataFetcher { reader: reader.clone(), key: key.clone() })
+}
+
 fn try_fetch_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
+    ledger: Option<LedgerDataFetcher>,
 ) -> Outcome<(FieldResult, CheckValue)> {
     let field_check = field_check(parameters, environment)?;
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let is_gated = is_mutation_or_subscription_field(parameters)?;
     let gate = is_gated.then(|| field_check.clone());
-    let RawFetch { fetched, raw, observation } = fetch_raw_value(parameters, field, environment, gate)?;
+    let fetcher = match ledger {
+        Some(ledger) => Arc::new(ledger),
+        None => data_fetcher_for(parameters, field.field_name()),
+    };
+    let RawFetch { fetched, raw, observation } = fetch_raw_value(parameters, field, environment, fetcher, gate)?;
 
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = resolution_result(parameters, field, &field_type, fetched)?;
@@ -360,17 +461,31 @@ struct RawFetch {
     observation: Observation<EngineValue>,
 }
 
+/// Runs the resolver of a field again. Gives its value before and after the engine looked at it.
+pub(crate) fn fetch_again(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+) -> Outcome<(Value<EngineValue>, Value<FetchedValue>)> {
+    let environment = DataFetchingEnvironment::new(parameters)?;
+    let fetcher = data_fetcher_for(parameters, field.field_name());
+    let RawFetch { fetched, raw, observation } = fetch_raw_value(parameters, field, &environment, fetcher, None)?;
+    if observation.is_some() {
+        observe_fetching(observation, raw.clone(), Value::Sync(SlotValue::Null), None);
+    }
+    Ok((raw, fetched))
+}
+
 /// Runs the data fetcher. With a gate, only if that check succeeds, and otherwise gives null.
 fn fetch_raw_value(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
+    fetcher: Arc<dyn DataFetcher>,
     gate: Option<CheckValue>,
 ) -> Outcome<RawFetch> {
     let instrumentation = &parameters.constants.instrumentation;
     let observation = instrumentation.begin_field_fetching(environment)?;
     dispatched(&observation)?;
-    let fetcher = data_fetcher_for(parameters, field.field_name());
     let fetcher = instrumentation.instrument_data_fetcher(fetcher, environment)?;
     let fetch = {
         let environment = environment.clone();
@@ -481,7 +596,7 @@ fn resolution_result(
     let field_type = field_type.clone();
     let policy = parameters.resolution_policy;
     fetched
-        .flat_map(move |fetched| Ok(Value::from_outcome(builder.build(&field_type, fetched, policy).map(Arc::new))))?
+        .flat_map(move |fetched| builder.build(&field_type, fetched, policy, &[]))?
         .recover(move |failure| Ok(Value::Failed(locate(failure))))
 }
 
@@ -490,19 +605,36 @@ struct ResultBuilder {
     parameters: Arc<ExecutionParameters>,
 }
 impl ResultBuilder {
-    fn build(&self, ty: &Type, fetched: FetchedValue, policy: ResolutionPolicy) -> Outcome<FieldResolutionResult> {
+    /// `indices` tell where the value is, if it is in a list.
+    fn build(
+        &self,
+        ty: &Type,
+        fetched: FetchedValue,
+        policy: ResolutionPolicy,
+        indices: &[usize],
+    ) -> Outcome<FieldResult> {
         let (value, policy) = unwrap_resolution_value(&fetched.value, policy);
         let value = value.clone();
-        let engine_result = self.engine_result(ty, &value, policy)?;
-        Ok(FieldResolutionResult::from_fetched_value(engine_result, FetchedValue { value, ..fetched }, policy))
+        self.engine_result(ty, &value, &fetched, policy, indices)?.map(move |engine_result| {
+            let fetched = FetchedValue { value, ..fetched };
+            Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched, policy)))
+        })
     }
 
-    fn engine_result(&self, ty: &Type, value: &EngineValue, policy: ResolutionPolicy) -> Outcome<EngineResult> {
+    fn engine_result(
+        &self,
+        ty: &Type,
+        value: &EngineValue,
+        fetched: &FetchedValue,
+        policy: ResolutionPolicy,
+        indices: &[usize],
+    ) -> Outcome<Value<EngineResult>> {
         if value.is_null() {
-            return Ok(EngineResult::Null);
+            return Ok(Value::Sync(EngineResult::Null));
         }
         if let Some(parent) = ParentFieldValue::of(value) {
-            return Ok(EngineResult::Object(parent.parameters.current_object_engine_result.clone()));
+            let object = parent.parameters.current_object_engine_result.clone();
+            return Ok(Value::Sync(EngineResult::Object(object)));
         }
         let name = match ty {
             Type::Named(name) | Type::NonNullNamed(name) => name,
@@ -510,13 +642,18 @@ impl ResultBuilder {
                 let EngineValue::List(items) = value else {
                     return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
                 };
-                let cells = items.iter().enumerate().map(|(index, item)| self.item(item_type, index, item, policy));
-                return Ok(EngineResult::List(cells.collect::<Outcome<_>>()?));
+                let cells = items.iter().enumerate().map(|(index, item)| {
+                    let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
+                    self.item(item_type, item, policy, &indices)
+                });
+                return Ok(Value::Sync(EngineResult::List(cells.collect::<Outcome<_>>()?)));
             }
         };
         let schema = self.parameters.schema().schema();
         let object_type = match schema.types.get(name) {
-            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(EngineResult::Leaf(value.clone())),
+            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => {
+                return Ok(Value::Sync(EngineResult::Leaf(value.clone())))
+            }
             Some(ExtendedType::Object(object_type)) => object_type.clone(),
             Some(definition @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
                 let data = as_object_data(value).ok_or_else(|| {
@@ -539,44 +676,77 @@ impl ResultBuilder {
             }
             _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
         };
-        let lazy = as_object_data(value).and_then(|data| LazyEngineObjectData::of(&data));
-        Ok(EngineResult::Object(match lazy {
-            Some(lazy) => resolve_lazy_object(&self.parameters, object_type, lazy),
-            None => ObjectEngineResult::new(object_type, None),
-        }))
+        self.object(object_type, value, fetched, policy, indices)?.map(|object| Ok(EngineResult::Object(object)))
+    }
+
+    fn object(
+        &self,
+        object_type: GraphQLObjectType,
+        value: &EngineValue,
+        fetched: &FetchedValue,
+        policy: ResolutionPolicy,
+        indices: &[usize],
+    ) -> Outcome<Value<ObjectEngineResult>> {
+        let parameters = &self.parameters;
+        let field = parameters.field()?;
+        let data = as_object_data(value);
+        let mat_source = match data.as_ref().and_then(LazyEngineObjectData::of) {
+            Some(LazyEngineObjectData::Node(node)) if is_node_mat_backed(parameters, &object_type.name) => {
+                return Ok(resolve_selective_node(parameters, object_type, node, value, fetched, policy));
+            }
+            Some(lazy) => return Ok(Value::Sync(resolve_lazy_object(parameters, object_type, lazy))),
+            None => match &data {
+                Some(data) if !parameters.request.mat.field_value_reader.supports_materialization(&**data) => None,
+                Some(data) if is_field_mat_backed(parameters, field)? => {
+                    let supplied: Option<SuppliedFields> = match &fetched.value {
+                        EngineValue::ParentSupplied(supplied) => {
+                            let supplied = supplied.clone();
+                            Some(Arc::new(move |object_type, name| supplied.is_supplied(object_type, name)))
+                        }
+                        _ => None,
+                    };
+                    let source = FieldMat::source_for(parameters, data, policy, indices.to_vec(), supplied)?;
+                    Some(Arc::new(source))
+                }
+                _ => embedded_mat_source(parameters, field, &object_type, indices, policy)?,
+            },
+        };
+        Ok(Value::Sync(ObjectEngineResult::new(object_type, mat_source)))
     }
 
     /// The access check of an item's type only starts when the item is known.
     fn item(
         &self,
         item_type: &Type,
-        index: usize,
         item: &EngineValue,
         policy: ResolutionPolicy,
+        indices: &[usize],
     ) -> Outcome<FieldCell> {
         let fetched = to_fetched_value(&self.parameters, item.clone());
         new_cell_with(|setter| {
-            let result = Arc::new(self.build(item_type, fetched, policy)?);
-            setter.set(RAW_VALUE_SLOT, Value::Sync(SlotValue::Raw(result.clone())))?;
-            let check = match &result.engine_result {
-                EngineResult::Object(object) => {
-                    let registry = &self.parameters.request.dispatcher_registry;
-                    if registry.type_checker(&object.object_type().name).is_some() {
-                        let parameters = self.parameters.for_list_item(index)?;
-                        let environment = DataFetchingEnvironment::new(&parameters)?;
-                        type_check(&parameters, &environment, object, &result)?
-                    } else {
-                        Value::Sync(SlotValue::Null)
-                    }
+            let result = self.build(item_type, fetched, policy, indices)?;
+            setter.set(RAW_VALUE_SLOT, result.clone().map(|result| Ok(SlotValue::Raw(result)))?)?;
+            let parameters = self.parameters.clone();
+            let index = indices.last().copied().unwrap_or_default();
+            let check = result.then_compose(move |result| {
+                let Ok(result) = result else { return Ok(Value::Sync(SlotValue::Null)) };
+                let EngineResult::Object(object) = &result.engine_result else {
+                    return Ok(Value::Sync(SlotValue::Null));
+                };
+                let registry = &parameters.request.dispatcher_registry;
+                if registry.type_checker(&object.object_type().name).is_none() {
+                    return Ok(Value::Sync(SlotValue::Null));
                 }
-                _ => Value::Sync(SlotValue::Null),
-            };
+                let parameters = parameters.for_list_item(index)?;
+                let environment = DataFetchingEnvironment::new(&parameters)?;
+                type_check(&parameters, &environment, object, &result)
+            })?;
             setter.set(ACCESS_CHECK_SLOT, check)
         })
     }
 }
 
-fn kind_of(value: &EngineValue) -> &'static str {
+pub(crate) fn kind_of(value: &EngineValue) -> &'static str {
     match value {
         EngineValue::Null => "null",
         EngineValue::Scalar(_) => "a scalar",
@@ -609,23 +779,73 @@ fn resolve_lazy_object(
     result
 }
 
+/// A node whose resolver is called for the fields that are asked for. The result can be used when the
+/// first of them are there. If that fails, the result has the failure.
+fn resolve_selective_node(
+    parameters: &Arc<ExecutionParameters>,
+    object_type: GraphQLObjectType,
+    node: Arc<NodeEngineObjectDataImpl>,
+    value: &EngineValue,
+    fetched: &FetchedValue,
+    policy: ResolutionPolicy,
+) -> Value<ObjectEngineResult> {
+    let (source, ledger) = NodeMat::source_for(parameters, &node);
+    let result = ObjectEngineResult::new_pending(object_type.clone(), Some(Arc::new(source)));
+    let (parameters, value, context) = (parameters.clone(), value.clone(), fetched.local_context.clone());
+    Value::from_deferred(parameters.scope().clone().start_deferred(async move {
+        let resolve = async {
+            let field = parameters.field()?;
+            let traversal = parameters.for_object_traversal(field, &result, &context, &value, policy)?;
+            let shape = selected_key_tree(&traversal)?.filter(&node_initial_resolution_filter);
+            let shape = shape.without_empty_type_branches();
+            if shape.is_empty() {
+                // Others may read from the reference itself, and wait until it is resolved.
+                resolve_lazy_data(&parameters, &object_type, &LazyEngineObjectData::Node(node)).await?;
+            } else {
+                let handle: Arc<dyn ExecutionHandle> = traversal;
+                ledger.materialize_initial(&shape, &handle).await?;
+            }
+            Outcome::Ok(())
+        };
+        match resolve.await {
+            Ok(()) => result.resolve_to_value()?,
+            Err(failure) => {
+                result.resolve_exceptionally(failure.clone())?;
+                if failure.is_cancellation() {
+                    return Err(failure);
+                }
+            }
+        }
+        Ok(result)
+    }))
+}
+
 async fn resolve_lazy_data(
     parameters: &Arc<ExecutionParameters>,
     object_type: &GraphQLObjectType,
     lazy: &LazyEngineObjectData,
 ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
-    let resolver = parameters.request.dispatcher_registry.node_resolver(&object_type.name);
-    let observation = parameters.constants.instrumentation.begin_node_fetching(&NodeFetchingParameters {
-        required_by: parameters.query_plan.attribution.clone(),
-        resolver_metadata: resolver.map(|resolver| resolver.resolver_metadata().clone()),
-    })?;
-    dispatched(&observation)?;
     let context = parameters.engine_execution_context();
     let resolve = async {
         let selections = engine_selection_set(parameters, &context)?;
         let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
         lazy.resolve_data(&selections, &context).await
     };
+    with_node_observation(parameters, &object_type.name, resolve).await
+}
+
+/// Lets the instrumentation observe how an object of this type is resolved.
+pub(crate) async fn with_node_observation<T>(
+    parameters: &ExecutionParameters,
+    type_name: &str,
+    resolve: impl Future<Output = Outcome<T>>,
+) -> Outcome<T> {
+    let resolver = parameters.request.dispatcher_registry.node_resolver(type_name);
+    let observation = parameters.constants.instrumentation.begin_node_fetching(&NodeFetchingParameters {
+        required_by: parameters.query_plan.attribution.clone(),
+        resolver_metadata: resolver.map(|resolver| resolver.resolver_metadata().clone()),
+    })?;
+    dispatched(&observation)?;
     let data = resolve.await;
     completed(&observation, data.as_ref().map(|_| &()))?;
     data

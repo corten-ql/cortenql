@@ -32,6 +32,7 @@ use vd_engine_api::viaduct_data_fetching_environment::ViaductDataFetchingEnviron
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::{ExecutionInput, JsonMap};
 use vd_engine_runtime::instrumented_engine_object_data::SharedSync;
+use vd_engine_runtime::mat::MatSettings;
 use vd_engine_runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use vd_engine_runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
@@ -597,6 +598,7 @@ impl Module {
         let config = EngineConfiguration {
             missing_field_errors_enabled: true,
             field_rss_origin_filtering_kill_switch_enabled: true,
+            mat: MatSettings { is_enabled: true, ..MatSettings::default() },
             ..EngineConfiguration::default()
         };
         let (fields, nodes, checkers) = Default::default();

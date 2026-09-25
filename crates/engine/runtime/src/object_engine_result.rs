@@ -43,6 +43,14 @@ impl Key {
     }
 }
 
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let alias = self.alias.as_ref().map_or("null", |alias| alias.as_str());
+        let arguments: Vec<_> = self.arguments.iter().map(|(name, value)| format!("{name}={value}")).collect();
+        write!(f, "Key(name='{}', alias='{alias}', arguments={})", self.name, arguments.join(", "))
+    }
+}
+
 /// The slot for the value that was fetched.
 pub const RAW_VALUE_SLOT: usize = 0;
 /// The slot for the result of the access check.

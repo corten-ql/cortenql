@@ -10,6 +10,7 @@ use vd_engine_api::engine_execution_context::EngineExecutionContext;
 use vd_engine_api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::graph_ql_error::GraphQLError;
+use vd_engine_api::materialized_field_value_reader::ReadResult;
 use vd_engine_api::resolution_policy::ResolutionPolicy;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
 use vd_engine_api::result_path::ResultPath;
@@ -26,6 +27,8 @@ use crate::engine_execution_context::EngineExecutionContextImpl;
 use crate::execution_parameters::{ExecutionParameters, ResolverOutputContext};
 use crate::introspection;
 use crate::lazy_engine_object_data::as_object_data;
+use crate::mat::LedgerReader;
+use crate::object_engine_result::Key;
 use crate::resolver_data_fetcher::ResolverDataFetcher;
 use crate::value::Value;
 
@@ -172,6 +175,28 @@ impl DataFetcher for PropertyDataFetcher {
             }
             Ok(report_missing_field(&environment, &data.object_type().name).unwrap_or(value))
         })))
+    }
+}
+
+/// Reads the field from a materialization.
+pub(crate) struct LedgerDataFetcher {
+    pub reader: LedgerReader,
+    pub key: Key,
+}
+impl DataFetcher for LedgerDataFetcher {
+    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
+        let to_value = |read: ReadResult, environment: &DataFetchingEnvironment| {
+            let report = || report_missing_field(environment, &environment.parent_type().name);
+            read.field_is_missing.then(report).flatten().unwrap_or(read.value)
+        };
+        if let Some(read) = self.reader.read_if_ready(&self.key)? {
+            return Ok(Value::Sync(to_value(read, environment)));
+        }
+        let (reader, key, environment) = (self.reader.clone(), self.key.clone(), environment.clone());
+        let scope = environment.parameters.scope().clone();
+        Ok(Value::from_deferred(
+            scope.start_deferred(async move { Ok(to_value(reader.read(&key).await?, &environment)) }),
+        ))
     }
 }
 

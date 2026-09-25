@@ -23,15 +23,15 @@ use crate::constraints::{Constraints, Ctx};
 
 /// What all selections within one request or required selection set share.
 pub(crate) struct Context {
-    pub(crate) variables: JsonMap,
+    pub(crate) variables: Arc<JsonMap>,
     pub(crate) fragments: FragmentDefinitions,
     pub(crate) schema: EngineSchema,
 }
 impl Context {
-    fn constraints_ctx(&self) -> Ctx<'_> {
+    pub(crate) fn constraints_ctx(&self) -> Ctx<'_> {
         Ctx { variables: Some(&self.variables), parent_types: None }
     }
-    fn constraints_ctx_for(&self, type_name: &str) -> Result<Ctx<'_>, Throwable> {
+    pub(crate) fn constraints_ctx_for(&self, type_name: &str) -> Result<Ctx<'_>, Throwable> {
         let parent_types = self.schema.rels().possible_object_types(type_name)?;
         Ok(Ctx { variables: Some(&self.variables), parent_types: Some(parent_types) })
     }
@@ -53,12 +53,38 @@ impl Context {
         self.schema.schema().type_field(type_name, field).ok().map(|component| &component.node)
     }
     /// The type that the selections below a field are on.
-    fn subselection_type(&self, type_name: &str, field: &str) -> Result<&Name, Throwable> {
+    pub(crate) fn subselection_type(&self, type_name: &str, field: &str) -> Result<&Name, Throwable> {
         let Some(definition) = self.field_definition(type_name, field) else {
             return Err(illegal(format!("Field {type_name}.{field} is not defined")));
         };
         self.composite_output(&definition.ty)
             .ok_or_else(|| illegal(format!("Field {type_name}.{field} does not support subselections")))
+    }
+    /// All variables together. Fails if one is already defined.
+    pub(crate) fn add_variables(&self, variables: &JsonMap) -> Result<JsonMap, Throwable> {
+        if let Some(name) = self.variables.keys().find(|name| variables.contains_key(*name)) {
+            return Err(illegal(format!("cannot rebind variable with key {name}")));
+        }
+        let mut all = (*self.variables).clone();
+        all.extend(variables.clone());
+        Ok(all)
+    }
+    /// The query type, for a field that gives a node of this type. Fails for types that are no nodes.
+    pub(crate) fn query_type_for_node(&self, type_name: &Name) -> Result<Name, Throwable> {
+        let schema = self.schema.schema();
+        let interfaces = match &schema.types[type_name] {
+            ExtendedType::Object(definition) => Some(&definition.implements_interfaces),
+            ExtendedType::Interface(definition) => Some(&definition.implements_interfaces),
+            _ => None,
+        };
+        let implements_node = interfaces.is_some_and(|names| names.iter().any(|interface| interface.name == "Node"));
+        if *type_name != "Node" && !implements_node {
+            return Err(illegal(format!(
+                "Cannot call toNodelikeSelectionSet for a type that does not implement Node: {type_name}"
+            )));
+        }
+        let query = schema.schema_definition.query.as_ref().map(|query| query.name.clone());
+        query.ok_or_else(|| illegal("The schema has no query type".into()))
     }
     /// The innermost type, if it can have selections.
     pub(crate) fn composite_output<'a>(&self, ty: &'a Type) -> Option<&'a Name> {
@@ -128,7 +154,7 @@ impl EngineSelectionSetImpl {
     /// Fails if the type has no selections, or if a fragment is missing or cyclic.
     pub fn create(selections: ParsedSelections, variables: JsonMap, schema: EngineSchema) -> Result<Self, Throwable> {
         let ParsedSelections { type_name, selections, fragments } = selections;
-        let ctx = Arc::new(Context { variables, fragments, schema });
+        let ctx = Arc::new(Context { variables: Arc::new(variables), fragments, schema });
         let Ok(type_name) = ctx.composite_type(&type_name).cloned() else {
             let found = ctx.schema.schema().types.get(type_name.as_str()).map_or("null", |_| type_name.as_str());
             return Err(illegal(format!(
@@ -173,11 +199,7 @@ impl EngineSelectionSetImpl {
 
     pub(crate) fn with_variables(&self, variables: &JsonMap) -> Result<Self, Throwable> {
         let Inner { ctx, selections, .. } = &*self.0;
-        if let Some(name) = ctx.variables.keys().find(|name| variables.contains_key(*name)) {
-            return Err(illegal(format!("cannot rebind variable with key {name}")));
-        }
-        let mut all = ctx.variables.clone();
-        all.extend(variables.clone());
+        let all = Arc::new(ctx.add_variables(variables)?);
         let ctx = Context { variables: all, fragments: ctx.fragments.clone(), schema: ctx.schema.clone() };
 
         let mut excluded = self.0.excluded.clone();
@@ -247,6 +269,54 @@ impl EngineSelectionSetImpl {
         // A field without selections is a mistake that validation reports.
         lists.retain(|list| !list.is_empty());
         Self::of_lists(subselection_type.clone(), &lists, self.0.ctx.clone())
+    }
+
+    /// The selections that apply to this type, which must be possible for this selection set.
+    pub(crate) fn narrow_to(&self, type_name: &str) -> Result<Self, Throwable> {
+        let ctx = &self.0.ctx;
+        let target = ctx.composite_type(type_name)?;
+        if *target == self.0.type_name {
+            return Ok(self.clone());
+        }
+        if !self.is_spreadable(&self.0.type_name, target)? {
+            return Err(self.not_spreadable(type_name));
+        }
+        let mut narrowed = Inner {
+            type_name: target.clone(),
+            selections: Vec::new(),
+            requested_types: IndexSet::default(),
+            constraints: self.0.constraints.narrow_to_impls(target, &ctx.schema)?,
+            excluded: Excluded::default(),
+            ctx: ctx.clone(),
+        };
+        for selection in &self.0.selections {
+            if self.is_spreadable_to(selection, target)? {
+                narrowed.selections.push(selection.clone());
+            }
+        }
+        for requested in &self.0.requested_types {
+            if self.is_spreadable(requested, target)? {
+                narrowed.requested_types.insert(requested.clone());
+            }
+        }
+        for (key, types) in &self.0.excluded {
+            if types.iter().any(|excluded| self.is_spreadable(excluded, target).unwrap_or(false)) {
+                narrowed.excluded.insert(key.clone(), types.clone());
+            }
+        }
+        Ok(Self(Arc::new(narrowed)))
+    }
+
+    /// With only these fields.
+    pub(crate) fn with_selections(&self, selections: Vec<FieldSelection>) -> Self {
+        let mut requested_types = IndexSet::from_iter([self.0.type_name.clone()]);
+        requested_types.extend(selections.iter().map(|selection| selection.type_condition.clone()));
+        Self(Arc::new(Inner { selections, requested_types, ..(*self.0).clone() }))
+    }
+
+    /// The selections below one field, whose type is `type_name`.
+    pub(crate) fn below(&self, type_name: &Name, selections: &[Selection]) -> Result<Self, Throwable> {
+        Self::of_lists(type_name.clone(), &[selections], self.0.ctx.clone())
     }
 
     fn not_spreadable(&self, type_name: &str) -> Throwable {
@@ -480,7 +550,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
     }
 
     fn to_fragment(&self) -> Result<Fragment, Throwable> {
-        Ok(Fragment::new(to_document(self)?, self.0.ctx.variables.clone()))
+        Ok(Fragment::new(to_document(self)?, (*self.0.ctx.variables).clone()))
     }
 
     fn to_nodelike_selection_set(
@@ -488,21 +558,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         node_field_name: &str,
         arguments: &[Node<Argument>],
     ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
-        let Inner { type_name, ctx, .. } = &*self.0;
-        let schema = ctx.schema.schema();
-        let interfaces = match &schema.types[type_name] {
-            ExtendedType::Object(definition) => Some(&definition.implements_interfaces),
-            ExtendedType::Interface(definition) => Some(&definition.implements_interfaces),
-            _ => None,
-        };
-        let implements_node = interfaces.is_some_and(|names| names.iter().any(|interface| interface.name == "Node"));
-        if *type_name != "Node" && !implements_node {
-            return Err(illegal(format!(
-                "Cannot call toNodelikeSelectionSet for a type that does not implement Node: {type_name}"
-            )));
-        }
-        let query = schema.schema_definition.query.as_ref().map(|query| query.name.clone());
-        let query = query.ok_or_else(|| illegal("The schema has no query type".into()))?;
+        let query = self.0.ctx.query_type_for_node(&self.0.type_name)?;
         let selection_set = self.to_selection_set()?;
         let mut selections = Vec::new();
         if !selection_set.is_empty() {
@@ -574,38 +630,11 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
 
     fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
         let ctx = &self.0.ctx;
-        let target = ctx.composite_type(type_name)?;
-        if *target == self.0.type_name {
+        if *ctx.composite_type(type_name)? == self.0.type_name {
             return Ok(Arc::new(self.clone()));
         }
-        if !self.is_spreadable(&self.0.type_name, target)? {
-            return Err(self.not_spreadable(type_name));
-        }
-        let mut narrowed = Inner {
-            type_name: target.clone(),
-            selections: Vec::new(),
-            requested_types: IndexSet::default(),
-            constraints: self.0.constraints.narrow_to_impls(target, &ctx.schema)?,
-            excluded: Excluded::default(),
-            ctx: ctx.clone(),
-        };
-        for selection in &self.0.selections {
-            if self.is_spreadable_to(selection, target)? {
-                narrowed.selections.push(selection.clone());
-            }
-        }
-        for requested in &self.0.requested_types {
-            if self.is_spreadable(requested, target)? {
-                narrowed.requested_types.insert(requested.clone());
-            }
-        }
-        for (key, types) in &self.0.excluded {
-            if types.iter().any(|excluded| self.is_spreadable(excluded, target).unwrap_or(false)) {
-                narrowed.excluded.insert(key.clone(), types.clone());
-            }
-        }
-        let is_object = ctx.schema.schema().get_object(target).is_some();
-        let narrowed = Self(Arc::new(narrowed));
+        let is_object = ctx.schema.schema().get_object(type_name).is_some();
+        let narrowed = self.narrow_to(type_name)?;
         Ok(if is_object { Arc::new(ProjectedEngineSelectionSet::new(narrowed)) } else { Arc::new(narrowed) })
     }
 
@@ -647,7 +676,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
         selection_name: &str,
     ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
         let selection = self.find_by_result_key(type_name, selection_name)?;
-        Ok(selection.map(|selection| FieldSelectionDirectives::of(selection, &self.0.ctx)))
+        Ok(selection.map(|selection| FieldSelectionDirectives::of(&selection.field, &self.0.ctx)))
     }
 
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {

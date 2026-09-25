@@ -22,6 +22,7 @@ use vd_engine_api::options::{
     CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
 };
 use vd_engine_api::required_selection_set::RequiredSelectionSet;
+use vd_engine_api::resolver_metadata::ResolverType;
 use vd_engine_api::result_path::ResultPath;
 use vd_engine_api::viaduct_resolver_instrumentation::{ResolverInstrumentationContext, ViaductResolverInstrumentation};
 use vd_engine_api::JsonMap;
@@ -35,8 +36,10 @@ use crate::execution_parameters::ExecutionParameters;
 use crate::instrumented_engine_object_data::InstrumentedEngineObjectData;
 use crate::lazy_engine_object_data::{NodeEngineObjectDataImpl, ObjectRootFieldReference};
 use crate::loaders::{FieldDataLoader, NodeDataLoader};
+use crate::mat::MatSettings;
 use crate::object_engine_result::ObjectEngineResult;
 use crate::resolver_data_fetcher::TenantNameResolver;
+use crate::select::project_owned_selections;
 
 /// What all parts of a request share.
 pub struct RequestState {
@@ -54,6 +57,7 @@ pub struct RequestState {
     pub bypass_policy_check_directive_enabled: bool,
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     pub missing_field_errors_enabled: bool,
+    pub mat: MatSettings,
     pub engine: Arc<dyn RuntimeEngine>,
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
     pub caches: RequestCaches,
@@ -291,6 +295,14 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
             })
         }
         .boxed()
+    }
+
+    fn project_owned_selections(
+        &self,
+        selection_set: &Arc<dyn EngineSelectionSet>,
+        resolver_type: ResolverType,
+    ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
+        project_owned_selections(selection_set, &self.request.dispatcher_registry, resolver_type)
     }
 
     fn complete_selection_set<'a>(

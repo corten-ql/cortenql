@@ -48,6 +48,10 @@ impl QueryPlan {
         &self.selection_set.parent_type
     }
 
+    pub(crate) fn with_selection_set(&self, selection_set: Arc<SelectionSet>) -> Self {
+        Self { selection_set, contains_defer: OnceLock::new(), ..self.clone() }
+    }
+
     /// Finds this plan and the plans below it.
     pub fn index(self: &Arc<Self>) -> QueryPlanIndex {
         match self.required_selection_set_id {

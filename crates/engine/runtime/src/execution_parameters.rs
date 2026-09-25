@@ -26,6 +26,7 @@ use crate::error_accumulator::ErrorAccumulator;
 use crate::execution_step_info::ExecutionStepInfo;
 use crate::instrumentation::Instrumentation;
 use crate::lazy_engine_object_data::as_node;
+use crate::mat::KeyTreeBuilders;
 use crate::object_engine_result::ObjectEngineResult;
 use crate::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
 use crate::request_scope::RequestScope;
@@ -60,6 +61,7 @@ pub struct Constants {
     pub root_engine_result: ObjectEngineResult,
     pub scope: RequestScope,
     pub collect_fields: Arc<CachedCollectFields>,
+    pub key_tree_builders: Arc<KeyTreeBuilders>,
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
     pub instrumentation: Arc<dyn Instrumentation>,
 }
@@ -234,6 +236,30 @@ impl ExecutionParameters {
             field: Some(field.clone()),
             origin: ExecutionOrigin::Field(self.clone()),
             ..Self::clone(self)
+        }))
+    }
+
+    /// The same field, to run its resolver again for selections of another place.
+    pub fn for_field_materialization(
+        &self,
+        field: &Arc<CollectedField>,
+        plan: &Arc<QueryPlan>,
+        selection: &Self,
+    ) -> Result<Arc<Self>, Throwable> {
+        if !matches!(self.origin, ExecutionOrigin::Field(_)) {
+            let message = "Expected field materialization to start from field execution parameters";
+            return Err(illegal_state(message.into()));
+        }
+        Ok(Arc::new(Self {
+            // The part of the request that ran the resolver first may be over.
+            constants: Constants { scope: selection.scope().clone(), ..self.constants.clone() },
+            coerced_variables: selection.coerced_variables.clone(),
+            field: Some(field.clone()),
+            query_plan: plan.clone(),
+            selection_set: plan.selection_set.clone(),
+            // An earlier call may wait for this one, so they must not be in the same batch.
+            mat_batch_depth: selection.mat_batch_depth + 1,
+            ..self.clone()
         }))
     }
 

@@ -179,6 +179,7 @@ impl Setup {
             bypass_policy_check_directive_enabled: self.bypass_policy_check_directive_enabled,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
+            mat: Default::default(),
             engine: Arc::new(TestEngine(engine)),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
             caches: Default::default(),

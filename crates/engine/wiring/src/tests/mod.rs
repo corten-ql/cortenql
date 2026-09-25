@@ -17,5 +17,6 @@ mod resolution_policy_test;
 mod root_field_reference_test;
 mod schema_factory_test;
 mod selection_set_test;
+mod selective_field_test;
 mod subquery_test;
 mod variables_resolver_test;

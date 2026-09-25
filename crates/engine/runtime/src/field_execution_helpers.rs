@@ -23,13 +23,20 @@ use crate::execution_parameters::ExecutionParameters;
 use crate::field_resolution_result::FetchedValue;
 use crate::legacy_input_interceptor::legacy_input_interceptor;
 use crate::object_engine_result::{Key, ObjectEngineResult};
-use crate::query_plan::QueryPlan;
-use crate::select::is_composite;
+use crate::mat::PlanContext;
+use crate::query_plan::{QueryPlan, SelectionSet};
+use crate::select::{is_composite, ExecutionSelectionSet};
 use crate::sync_engine_object_data::Reader;
 
 /// The fields to execute on the current object.
 pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionParameters) -> Outcome<Arc<Collected>> {
-    let context = CollectContext {
+    let collect_fields = &parameters.constants.collect_fields;
+    collect_fields.collect(&collect_context(parameters), &parameters.selection_set, &object_type.name, None)
+}
+
+/// For the plan of the parameters.
+pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContext {
+    CollectContext {
         schema: parameters.schema().clone(),
         variables: parameters.coerced_variables.clone(),
         fragments: parameters.query_plan.fragments.clone(),
@@ -38,8 +45,7 @@ pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionPar
             .field_rss_origin_filtering_kill_switch_enabled,
         // Incremental delivery is not ported yet, so `@defer` has no effect.
         incremental_execution_enabled: false,
-    };
-    parameters.constants.collect_fields.collect(&context, &parameters.selection_set, &object_type.name, None)
+    }
 }
 
 /// The key of the result of a field.
@@ -77,6 +83,15 @@ pub fn engine_selection_set(
     let type_name = parameters.step_info.ty.inner_named_type();
     if !parameters.schema().schema().types.get(type_name).is_some_and(is_composite) {
         return Ok(None);
+    }
+    if parameters.request.mat.is_enabled {
+        // The selections must know the plan, to find out which of them the resolver owns.
+        let type_name = parameters.step_info.field_definition()?.ty.inner_named_type();
+        let selections = parameters.field()?.selection_set()?.cloned();
+        let selections = selections.unwrap_or_else(|| Arc::new(SelectionSet::new(type_name.clone(), Vec::new())));
+        let plan = Some(parameters.query_plan.clone());
+        let selections = ExecutionSelectionSet::create(&PlanContext::new(parameters), type_name, selections, plan)?;
+        return Ok(Some(Arc::new(selections)));
     }
     let occurrences = parameters.field()?.occurrences().iter();
     let selections = occurrences.flat_map(|occurrence| occurrence.field.field.selection_set.iter().cloned());
