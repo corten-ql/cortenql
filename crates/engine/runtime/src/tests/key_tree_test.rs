@@ -23,6 +23,55 @@ pub fn leaves(type_name: &str, fields: &[&str]) -> KeyTree {
     let fields = fields.iter().map(|field| (key(field), KeyTree::empty()));
     KeyTree::new([(name(type_name), fields.collect())])
 }
+
+/// Reads a tree such as `Foo.x Foo.alias:bar(n=1)[Bar.y Baz]`. A type without a field has none.
+pub fn parse_tree(text: &str) -> KeyTree {
+    let mut rest = text;
+    let tree = parse_entries(&mut rest);
+    assert!(rest.is_empty(), "{text}");
+    tree
+}
+fn parse_entries(rest: &mut &str) -> KeyTree {
+    let mut types = apollo_compiler::collections::IndexMap::<_, Fields>::default();
+    loop {
+        *rest = rest.trim_start();
+        if rest.is_empty() || rest.starts_with(']') {
+            return KeyTree::new(types);
+        }
+        let fields = types.entry(name(word(rest))).or_default();
+        if !eat(rest, '.') {
+            continue;
+        }
+        let first = word(rest);
+        let (alias, field) = if eat(rest, ':') { (Some(first), word(rest)) } else { (None, first) };
+        let mut arguments = serde_json::Map::new();
+        if eat(rest, '(') {
+            let (text, after) = rest.split_once(')').unwrap();
+            *rest = after;
+            for argument in text.split(',') {
+                let (name, value) = argument.split_once('=').unwrap();
+                arguments.insert(name.into(), serde_json::from_str(value).unwrap());
+            }
+        }
+        let mut below = KeyTree::empty();
+        if eat(rest, '[') {
+            below = parse_entries(rest);
+            assert!(eat(rest, ']'));
+        }
+        fields.insert(key_with(field, alias, arguments.into()), below);
+    }
+}
+fn word<'a>(rest: &mut &'a str) -> &'a str {
+    let end = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
+    let (word, after) = rest.split_at(end);
+    *rest = after;
+    word
+}
+fn eat(rest: &mut &str, expected: char) -> bool {
+    let after = rest.strip_prefix(expected);
+    *rest = after.unwrap_or(rest);
+    after.is_some()
+}
 /// Every level has the level below it twice, so this stands for 2^depth leaves.
 fn shared_tree(leaf: KeyTree, depth: usize) -> KeyTree {
     (0..depth).fold(leaf, |child, _| tree([("Foo", key("b"), child.clone()), ("Foo", key("c"), child)]))

@@ -17,12 +17,15 @@ mod key_tree_test;
 mod ledger_reader_test;
 mod legacy_input_interceptor_test;
 pub(crate) mod mock_registry;
+mod mat_ledger_impl_test;
 mod node_engine_object_data_impl_test;
 mod object_engine_result_test;
 mod projected_engine_selection_set_test;
 mod query_plan_test;
 mod request_scope_test;
+mod returned_coverage_test;
 mod value_test;
+mod variable_inliner_test;
 mod viaduct_execution_strategy_test;
 
 use std::fmt;
