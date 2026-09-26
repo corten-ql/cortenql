@@ -1,4 +1,5 @@
-// Ported from EngineSelectionSetImplTest.kt. Cases of the same method share a test.
+// Ported from EngineSelectionSetImplTest.kt. Cases of the same method share a test. Most of them are
+// also for selections of a plan, see `Both`.
 use serde_json::json;
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
@@ -7,6 +8,7 @@ use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 use vd_shared_graphql::ast_node::parse_document;
 use vd_shared_graphql::parsed_selections::FragmentDefinitions;
 
+use super::execution_selection_set_test::Both;
 use super::{failure, map, schema, select, selection, type_fields};
 use crate::select::EngineSelectionSetImpl;
 
@@ -18,14 +20,14 @@ pub const SDL: &str = "
     union FooUnion = Foo
     type Baz implements Node { id: ID! }";
 
-fn mk(type_name: &str, selections: &str) -> EngineSelectionSetImpl {
-    select(&schema(SDL), type_name, selections, json!({}))
+fn mk(type_name: &str, selections: &str) -> Both {
+    mk_vars(type_name, selections, json!({}))
 }
-fn mk_vars(type_name: &str, selections: &str, variables: serde_json::Value) -> EngineSelectionSetImpl {
-    select(&schema(SDL), type_name, selections, variables)
+fn mk_vars(type_name: &str, selections: &str, variables: serde_json::Value) -> Both {
+    Both::new(&schema(SDL), type_name, selections, variables)
 }
-fn mk_sdl(type_name: &str, selections: &str, sdl: &str) -> EngineSelectionSetImpl {
-    select(&schema(sdl), type_name, selections, json!({}))
+fn mk_sdl(type_name: &str, selections: &str, sdl: &str) -> Both {
+    Both::new(&schema(sdl), type_name, selections, json!({}))
 }
 
 fn try_create(type_name: &str, selections: &str, keep_fragments: bool) -> Result<EngineSelectionSetImpl, Throwable> {
@@ -66,7 +68,8 @@ fn create() {
 
 #[test]
 fn create_with_variables() {
-    for (directive, value, expected) in [("skip", true, 0), ("skip", false, 1), ("include", true, 1), ("include", false, 0)] {
+    let cases = [("skip", true, 0), ("skip", false, 1), ("include", true, 1), ("include", false, 0)];
+    for (directive, value, expected) in cases {
         let selections = format!("id @{directive}(if:$v)");
         assert_eq!(expected, type_fields(&mk_vars("Foo", &selections, json!({ "v": value }))).len());
         assert_eq!(1, type_fields(&mk("Foo", &selections)).len());
@@ -133,12 +136,12 @@ fn to_selection_set() {
         ),
     ];
     for (selections, expected) in cases {
-        assert_prints(expected, &mk_sdl("Query", selections, QUERY));
+        assert_prints(expected, &select(&schema(QUERY), "Query", selections, json!({})));
     }
     // Bound variables are kept too.
     let bound = select(&schema(QUERY), "Query", "x @skip(if:$var)", json!({ "var": false }));
     assert_eq!("... on Query { x @skip(if: $var) }", bound.print_as_field_set().unwrap());
-    assert_eq!("", mk_sdl("Query", "x @skip(if:true)", QUERY).print_as_field_set().unwrap());
+    assert_eq!("", select(&schema(QUERY), "Query", "x @skip(if:true)", json!({})).print_as_field_set().unwrap());
 }
 
 #[track_caller]
@@ -164,7 +167,13 @@ fn contains_field() {
     );
     assert_fields(
         &mk("Node", "id ... on Foo { bar } ... on Baz { __typename }"),
-        &[("Node", "id", true), ("Foo", "bar", true), ("Foo", "id", true), ("Baz", "__typename", true), ("Baz", "id", true)],
+        &[
+            ("Node", "id", true),
+            ("Foo", "bar", true),
+            ("Foo", "id", true),
+            ("Baz", "__typename", true),
+            ("Baz", "id", true),
+        ],
     );
     assert_fields(&mk("Node", "... on Foo { ... { int } }"), &[("Foo", "int", true), ("Node", "int", false)]);
     assert_fields(
@@ -210,7 +219,7 @@ fn contains_selection() {
 fn field_directives_of_selection() {
     let sdl = "extend type Query { x: Int } directive @testDirective(flag: Boolean!, label: String) on FIELD";
     let text = r#"alias: x @testDirective(flag: $flag, label: "ok")"#;
-    let selections = select(&schema(sdl), "Query", text, json!({ "flag": true }));
+    let selections = Both::new(&schema(sdl), "Query", text, json!({ "flag": true }));
     let directives = selections.field_directives_of_selection("Query", "alias").unwrap().unwrap();
     assert!(directives.has_directive("testDirective", None).unwrap());
     let accepts = |expected: serde_json::Value| {
@@ -227,7 +236,7 @@ fn plus() {
     let add = |type_name: &str, added: &str, fragment: &str| {
         let text = format!("fragment Main on {type_name} {{ __typename @skip(if:true) }} {fragment}");
         let added = parse_selections(type_name, added).unwrap().selections;
-        mk(type_name, &text).plus(&added).unwrap()
+        select(&schema(SDL), type_name, &text, json!({})).plus(&added).unwrap()
     };
     let none: Vec<&str> = Vec::new();
     for (type_name, added) in [
@@ -250,7 +259,7 @@ fn plus() {
     for type_name in ["Node", "Foo"] {
         assert_eq!(vec!["id"], type_fields(&add(type_name, "... Frag", "fragment Frag on Node { id }")));
     }
-    let empty = mk("Node", "__typename @skip(if:true)");
+    let empty = select(&schema(SDL), "Node", "__typename @skip(if:true)", json!({}));
     assert!(empty.is_equal(&empty.plus(&[]).unwrap()));
 }
 
@@ -374,7 +383,8 @@ fn selection_set_for_field_on_interfaces() {
 fn selection_set_for_selection() {
     let sdl = "extend type Query { x: Int, y: Int, q: Query }";
     let has = |selections: &dyn EngineSelectionSet, name: &str| selections.contains_selection("Query", name).unwrap();
-    failure::<IllegalArgumentException>(mk_sdl("Query", "x @skip(if:true)", sdl).selection_set_for_selection("Query", "q"));
+    let skipped = mk_sdl("Query", "x @skip(if:true)", sdl);
+    failure::<IllegalArgumentException>(skipped.selection_set_for_selection("Query", "q"));
     failure::<IllegalArgumentException>(mk_sdl("Query", "x", sdl).selection_set_for_selection("Query", "x"));
     for (selections, name, selected) in [
         ("q { x }, u:q { y }", "q", "x"),
@@ -538,7 +548,7 @@ fn arguments_of_selection() {
         ),
     ];
     for (sdl, text, variables, expected) in cases {
-        let selections = select(&schema(&sdl), "Query", text, variables);
+        let selections = Both::new(&schema(&sdl), "Query", text, variables);
         let arguments = selections.arguments_of_selection("Query", "x").unwrap();
         assert_eq!(Some(map(expected)), arguments, "{text} with {sdl}");
         assert_eq!(None, selections.arguments_of_selection("Query", "missing").unwrap());

@@ -8,6 +8,7 @@ mod defer_usage_test;
 mod engine_selection_set_factory_impl_test;
 mod engine_selection_set_impl_extensions_oss_test;
 mod engine_selection_set_impl_test;
+mod execution_selection_set_test;
 mod execution_test;
 mod execution_test_helpers;
 mod field_completer_test;

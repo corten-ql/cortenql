@@ -1,1126 +1,604 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/execution/ExecutionSelectionSetTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_engine_api::coordinate::Coordinate;
-use vd_engine_api::engine_selection_set::EngineSelection;
-use vd_engine_api::engine_selection_set::EngineSelectionSet;
+// Ported from ExecutionSelectionSetTest.kt and ResolverSelectionProjectorTest.kt. The cases that
+// upstream repeats from EngineSelectionSetImplTest.kt use `Both` there.
+use std::sync::Arc;
+
+use apollo_compiler::ast::{self, Argument};
+use apollo_compiler::collections::IndexSet;
+use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::Node;
+use serde_json::{json, Value as JsonValue};
+use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::engine_selection_set::{EngineSelection, EngineSelectionSet, FieldDirectives};
+use vd_engine_api::fragment::Fragment;
 use vd_engine_api::resolver_metadata::ResolverType;
-use vd_engine_api::tests::mocks::MockSchema;
-use vd_engine_api::selections_parser::SelectionsParser;
-use crate::dispatcher_registry::DispatcherRegistry;
-use crate::field_resolver_dispatcher::FieldResolverDispatcher;
-use crate::node_resolver_dispatcher::NodeResolverDispatcher;
-use crate::resolver_selection_projector::ResolverSelectionProjector;
+use vd_engine_api::selections_parser::parse_selections;
+use vd_engine_api::JsonMap;
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
-// Kotlin line 24
-pub struct ExecutionSelectionSetTest {
-    default_sdl: String,
+use super::engine_selection_set_impl_test::SDL;
+use super::execution_test_helpers::{Setup, TestNodeResolver, TestResolver};
+use super::mock_registry::MockRegistry;
+use super::{failure, map, schema, select};
+use crate::collect_fields::CollectContext;
+use crate::dispatcher::DispatcherRegistry;
+use crate::mat::PlanContext;
+use crate::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
+use crate::query_plan::{Fragments, QueryPlan};
+use crate::select::{project_owned_selections, ExecutionSelectionSet};
+
+type Set = Arc<dyn EngineSelectionSet>;
+
+fn plan_for(schema: &EngineSchema, type_name: &str, selections: &str) -> QueryPlan {
+    let document = parse_selections(type_name, selections).unwrap().to_document();
+    let parameters = Parameters::new(selections, schema.clone(), Arc::new(MockRegistry::default()));
+    let key = Some(DocumentKey::Fragment("Main".into()));
+    QueryPlan::clone(&DefaultQueryPlanFactory.build(&parameters, &document, key, None, false).unwrap())
+}
+fn select_from_plan(schema: &EngineSchema, plan: QueryPlan, variables: JsonValue) -> Result<Set, Throwable> {
+    let collect = CollectContext {
+        schema: schema.clone(),
+        variables: Arc::new(map(variables)),
+        fragments: plan.fragments.clone(),
+        field_rss_origin_filtering_kill_switch_enabled: false,
+        incremental_execution_enabled: false,
+    };
+    let context = PlanContext { collect, collect_fields: Arc::default() };
+    let type_name = plan.parent_type().clone();
+    let set = ExecutionSelectionSet::create(&context, &type_name, plan.selection_set.clone(), Some(Arc::new(plan)))?;
+    Ok(Arc::new(set))
 }
 
-impl ExecutionSelectionSetTest {
-    pub fn new() -> Self {
-        Self { default_sdl: todo!("translate StringTemplateExpression at Kotlin line 26") }
+/// The same selections from the text and from a plan. Both have to give the same answers.
+pub struct Both {
+    from_text: Set,
+    from_plan: Set,
+}
+impl Both {
+    pub fn new(schema: &EngineSchema, type_name: &str, selections: &str, variables: JsonValue) -> Self {
+        let from_text = Arc::new(select(schema, type_name, selections, variables.clone()));
+        let from_plan = select_from_plan(schema, plan_for(schema, type_name, selections), variables).unwrap();
+        Self { from_text, from_plan }
     }
 
-    pub fn resolver_owned_projection_accepts_execution_backed_selections(&self) {
-        let selections = mk("Foo".to_owned(), "int struct { int }".to_owned());
-        let projected = ResolverSelectionProjector::new(selections.schema, DispatcherRegistry::empty)::project(selections, ResolverType::field);
-        assert!(projected.contains_field("Foo".to_owned(), "int".to_owned()));
-        assert!(projected.selection_set_for_field("Foo".to_owned(), "struct".to_owned()).contains_field("Struct".to_owned(), "int".to_owned()));
+    #[track_caller]
+    fn same<T: PartialEq + std::fmt::Debug>(
+        &self,
+        ask: impl Fn(&dyn EngineSelectionSet) -> Result<T, Throwable>,
+    ) -> Result<T, Throwable> {
+        let (from_text, from_plan) = (ask(&*self.from_text), ask(&*self.from_plan));
+        match (&from_text, &from_plan) {
+            (Err(a), Err(b)) => assert_eq!(a.is::<IllegalArgumentException>(), b.is::<IllegalArgumentException>()),
+            (a, b) => assert_eq!(a.as_ref().ok(), b.as_ref().ok(), "{:?}, {:?}", a.as_ref().err(), b.as_ref().err()),
+        }
+        from_text
     }
-
-    pub fn resolver_owned_projection_preserves_accumulated_abstract_constraints(&self) {
-        let selections = mk("B".to_owned(), "... on A { ... on B { value } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 71").trim_indent());
-        let projected = project_owned(selections);
-        assert!(projected.selection_set_for_type("Both".to_owned()).contains_field("Both".to_owned(), "value".to_owned()));
-        assert!(projected.selection_set_for_type("BOnly".to_owned()).is_empty());
+    #[track_caller]
+    fn always<T: PartialEq + std::fmt::Debug>(&self, ask: impl Fn(&dyn EngineSelectionSet) -> T) -> T {
+        self.same(|set| Ok(ask(set))).unwrap()
     }
-
-    pub fn resolver_owned_projection_preserves_conditional_exclusions(&self) {
-        let selections = mk("Foo".to_owned(), "id @skip(if: true) int".to_owned());
-        let projected = project_owned(selections);
-        assert_eq!(set_of("id".to_owned()), projected.conditionally_excluded_result_keys());
-        assert_eq!(vec!["int".to_owned()], projected.selections().todo!("translate CallExpression at Kotlin line 93"));
-    }
-
-    pub fn resolver_owned_projection_preserves_interleaved_source_order(&self) {
-        let selections = mk("Ordered".to_owned(), "first ... on ConcreteOrdered { middle } last".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 101").trim_indent());
-        let projected = project_owned(selections).selection_set_for_type("ConcreteOrdered".to_owned());
-        assert_eq!(vec!["first".to_owned(), "middle".to_owned(), "last".to_owned()], projected.selections().todo!("translate CallExpression at Kotlin line 117"));
-    }
-
-    pub fn resolver_owned_projection_preserves_first_occurrence_order_across_merged_parents(&self) {
-        let selections = mk("Root".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 125").trim_indent(), todo!("translate StringTemplateExpression at Kotlin line 134").trim_indent());
-        let projected = project_owned(selections).selection_set_for_field("Root".to_owned(), "item".to_owned());
-        assert_eq!(vec!["nested".to_owned(), "middle".to_owned()], projected.selections().todo!("translate CallExpression at Kotlin line 147").distinct());
-    }
-
-    pub fn resolver_owned_projection_distinguishes_field_and_node_roots(&self) {
-        let selections = mk("Foo".to_owned(), "id int".to_owned());
-        let registry = FakeDispatcherRegistry::new(set_of("Foo".to_owned()));
-        let field_projection = project_owned(selections, registry, ResolverType::field);
-        let node_projection = project_owned(selections, registry, ResolverType::node);
-        assert!(field_projection.is_empty());
-        assert_eq!(vec!["int".to_owned()], node_projection.selections().todo!("translate CallExpression at Kotlin line 160"));
-    }
-
-    pub fn resolver_owned_projection_keeps_empty_embedded_object_valid(&self) {
-        let selections = mk("Foo".to_owned(), "struct { int }".to_owned());
-        let registry = FakeDispatcherRegistry::new(set_of(todo!("translate BinaryExpression at Kotlin line 167")));
-        let projected = project_owned(selections, registry);
-        let struct_ = projected.selection_set_for_field("Foo".to_owned(), "struct".to_owned());
-        assert_eq!(vec!["struct".to_owned()], projected.selections().todo!("translate CallExpression at Kotlin line 173"));
-        assert_eq!(vec!["__typename".to_owned()], struct_.selections().todo!("translate CallExpression at Kotlin line 174"));
-    }
-
-    pub fn resolver_owned_projection_keeps_empty_abstract_branches_concrete(&self) {
-        let selections = mk("Wrapper".to_owned(), "contact { label }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 182").trim_indent());
-        let registry = FakeDispatcherRegistry::new(set_of(todo!("translate BinaryExpression at Kotlin line 194")), set_of("User".to_owned()));
-        let projected = project_owned(selections, registry).selection_set_for_field("Wrapper".to_owned(), "contact".to_owned());
-        assert!(projected.selection_set_for_type("User".to_owned()).is_empty());
-        assert_eq!(vec!["__typename".to_owned()], projected.selection_set_for_type("LocalContact".to_owned()).selections().todo!("translate CallExpression at Kotlin line 204"));
-    }
-
-    pub fn resolver_owned_projection_keeps_abstract_field_when_runtime_directives_remove_every_child(&self) {
-        let selections = mk("Wrapper".to_owned(), format!("contact { label @skip(if: \{}) }", skip_label), todo!("translate StringTemplateExpression at Kotlin line 213").trim_indent(), map_of(todo!("translate BinaryExpression at Kotlin line 223")));
-        let projected = project_owned(selections, FakeDispatcherRegistry::new(set_of("User".to_owned())));
-        let contact = projected.selection_set_for_field("Wrapper".to_owned(), "contact".to_owned());
-        assert!(projected.contains_field("Wrapper".to_owned(), "contact".to_owned()));
-        assert!(contact.selection_set_for_type("User".to_owned()).is_empty());
-        assert_eq!(vec!["__typename".to_owned()], contact.selection_set_for_type("LocalContact".to_owned()).selections().todo!("translate CallExpression at Kotlin line 235"));
-    }
-
-    pub fn resolver_owned_projection_retains_only_the_narrowed_abstract_branch_emptied_by_directives(&self) {
-        let selections = mk("Wrapper".to_owned(), "contact { ... on LocalContact { label @skip(if: true) } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 244").trim_indent());
-        let contact = project_owned(selections).selection_set_for_field("Wrapper".to_owned(), "contact".to_owned());
-        assert_eq!(vec!["__typename".to_owned()], contact.selection_set_for_type("LocalContact".to_owned()).selections().todo!("translate CallExpression at Kotlin line 257"));
-        assert_eq!(vec![], contact.selection_set_for_type("OtherContact".to_owned()).selections());
-    }
-
-    pub fn resolver_owned_projection_preserves_aliases_and_argument_variants(&self) {
-        let selections = mk("Item".to_owned(), "one: value(size: 1) two: value(size: 2)".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 386").trim_indent());
-        let projected = project_owned(selections);
-        assert_eq!(vec!["one".to_owned(), "two".to_owned()], projected.selections().todo!("translate CallExpression at Kotlin line 394"));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 395")), projected.arguments_of_selection("Item".to_owned(), "one".to_owned()));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 396")), projected.arguments_of_selection("Item".to_owned(), "two".to_owned()));
-    }
-
-    fn project_owned(&self, selections: EngineSelectionSet, dispatcher_registry: DispatcherRegistry, resolver_type: ResolverType) -> EngineSelectionSet { ResolverSelectionProjector::new(selections.schema, dispatcher_registry)::project(selections, resolver_type) }
-
-    fn mk(&self, type_name: String, selections: String, sdl: String, vars: HashMap<String, Option<KotlinAny>>) -> EngineSelectionSet {
-        let schema = MockSchema::mk(sdl);
-        let doc_string = AstPrinter::print_ast(SelectionsParser::parse(type_name, selections)::to_document());
-        return ExecutionSelectionSet::create(schema, build_plan(doc_string, schema), vars);
-    }
-
-    fn mk_with_pruned_fragments(&self, type_name: String, selections: String, sdl: String, vars: HashMap<String, Option<KotlinAny>>) -> EngineSelectionSet {
-        let schema = MockSchema::mk(sdl);
-        let doc_string = AstPrinter::print_ast(SelectionsParser::parse(type_name, selections)::to_document());
-        let query_plan = build_plan(doc_string, schema);
-        return ExecutionSelectionSet::create(schema, query_plan.copy(QueryPlan::fragments::empty), vars);
+    #[track_caller]
+    fn both(&self, ask: impl Fn(&dyn EngineSelectionSet) -> Result<Set, Throwable>) -> Result<Set, Throwable> {
+        match (ask(&*self.from_text), ask(&*self.from_plan)) {
+            (Ok(from_text), Ok(from_plan)) => Ok(Arc::new(Self { from_text, from_plan })),
+            (Err(failure), Err(_)) => Err(failure),
+            (a, b) => panic!("from the text: {:?}, from the plan: {:?}", a.err(), b.err()),
+        }
     }
 }
-
-pub struct ExecutionSelectionSetTest_ConditionalExclusionAttribution {
-
+impl EngineSelectionSet for Both {
+    fn type_name(&self) -> &str {
+        assert_eq!(self.from_text.type_name(), self.from_plan.type_name());
+        self.from_text.type_name()
+    }
+    fn schema(&self) -> &EngineSchema {
+        self.from_text.schema()
+    }
+    fn variables(&self) -> Result<JsonMap, Throwable> {
+        self.same(|set| set.variables())
+    }
+    fn selections(&self) -> Vec<EngineSelection> {
+        self.always(|set| set.selections())
+    }
+    fn conditionally_excluded_result_keys(&self) -> IndexSet<String> {
+        self.always(|set| set.conditionally_excluded_result_keys())
+    }
+    fn traversable_selections(&self) -> Vec<EngineSelection> {
+        self.always(|set| set.traversable_selections())
+    }
+    /// They are structured differently.
+    fn to_selection_set(&self) -> Result<Vec<ast::Selection>, Throwable> {
+        unimplemented!()
+    }
+    fn to_fragment(&self) -> Result<Fragment, Throwable> {
+        unimplemented!()
+    }
+    fn print_as_field_set(&self) -> Result<String, Throwable> {
+        unimplemented!()
+    }
+    fn add_variables(&self, variables: &JsonMap) -> Result<Set, Throwable> {
+        self.both(|set| set.add_variables(variables))
+    }
+    fn to_nodelike_selection_set(&self, field: &str, arguments: &[Node<Argument>]) -> Result<Set, Throwable> {
+        self.both(|set| set.to_nodelike_selection_set(field, arguments))
+    }
+    fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable> {
+        self.same(|set| set.contains_field(type_name, field))
+    }
+    fn contains_selection(&self, type_name: &str, name: &str) -> Result<bool, Throwable> {
+        self.same(|set| set.contains_selection(type_name, name))
+    }
+    fn resolve_selection(&self, type_name: &str, name: &str) -> Result<EngineSelection, Throwable> {
+        self.same(|set| set.resolve_selection(type_name, name))
+    }
+    fn requests_type(&self, type_name: &str) -> Result<bool, Throwable> {
+        self.same(|set| set.requests_type(type_name))
+    }
+    fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Set, Throwable> {
+        self.both(|set| set.selection_set_for_field(type_name, field))
+    }
+    fn selection_set_for_selection(&self, type_name: &str, name: &str) -> Result<Set, Throwable> {
+        self.both(|set| set.selection_set_for_selection(type_name, name))
+    }
+    fn selection_set_for_type(&self, type_name: &str) -> Result<Set, Throwable> {
+        self.both(|set| set.selection_set_for_type(type_name))
+    }
+    fn is_empty(&self) -> bool {
+        self.always(|set| set.is_empty())
+    }
+    fn is_transitively_empty(&self) -> Result<bool, Throwable> {
+        self.same(|set| set.is_transitively_empty())
+    }
+    fn arguments_of_selection(&self, type_name: &str, name: &str) -> Result<Option<JsonMap>, Throwable> {
+        self.same(|set| set.arguments_of_selection(type_name, name))
+    }
+    fn field_directives_of_selection(
+        &self,
+        type_name: &str,
+        name: &str,
+    ) -> Result<Option<Arc<dyn FieldDirectives>>, Throwable> {
+        let from_text = self.from_text.field_directives_of_selection(type_name, name)?;
+        let from_plan = self.from_plan.field_directives_of_selection(type_name, name)?;
+        assert_eq!(from_text.is_some(), from_plan.is_some());
+        Ok(from_text.zip(from_plan).map(|both| Arc::new(BothDirectives(both)) as Arc<dyn FieldDirectives>))
+    }
+    fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {
+        let other = (other as &dyn std::any::Any).downcast_ref::<Self>().unwrap();
+        let is_equal = self.from_text.is_equal(&*other.from_text);
+        assert_eq!(is_equal, self.from_plan.is_equal(&*other.from_plan));
+        is_equal
+    }
 }
-
-impl ExecutionSelectionSetTest_ConditionalExclusionAttribution {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn resolver_owned_projection_retains_a_sibling_branch_emptied_by_directives(&self) {
-        let selections = mk("Wrapper".to_owned(), "i { ... on A { x } ... on B { x @skip(if: true) } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 272").trim_indent());
-        assert_eq!(set_of("x".to_owned()), selections.excluded_keys_of("i".to_owned(), "B".to_owned()));
-        let i = project_owned(selections).selection_set_for_field("Wrapper".to_owned(), "i".to_owned());
-        assert_eq!(vec!["x".to_owned()], i.selection_set_for_type("A".to_owned()).selections().todo!("translate CallExpression at Kotlin line 284"));
-        assert_eq!(vec!["__typename".to_owned()], i.selection_set_for_type("B".to_owned()).selections().todo!("translate CallExpression at Kotlin line 285"));
-    }
-
-    pub fn resolver_owned_projection_drops_a_branch_a_widening_type_condition_never_reached(&self) {
-        let selections = mk("Wrapper".to_owned(), "u { ... on A { ... on U { __typename @skip(if: true) } x } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 293").trim_indent());
-        let u = selections.selection_set_for_field("Wrapper".to_owned(), "u".to_owned());
-        assert_eq!(set_of("__typename".to_owned()), u.selection_set_for_type("A".to_owned()).conditionally_excluded_result_keys());
-        assert_eq!(HashSet::new(), u.selection_set_for_type("B".to_owned()).conditionally_excluded_result_keys());
-        let projected = project_owned(selections).selection_set_for_field("Wrapper".to_owned(), "u".to_owned());
-        assert_eq!(vec!["x".to_owned()], projected.selection_set_for_type("A".to_owned()).selections().todo!("translate CallExpression at Kotlin line 307"));
-        assert_eq!(vec![], projected.selection_set_for_type("B".to_owned()).selections());
-    }
-
-    pub fn conditionally_excluded_keys_are_attributed_to_the_types_a_selection_reached(&self) {
-        let selections = mk("Wrapper".to_owned(), "i { ... on A { ... on I { x @skip(if: true) } y } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 316").trim_indent());
-        assert_eq!(set_of("x".to_owned()), selections.excluded_keys_of("i".to_owned(), "A".to_owned()));
-        assert_eq!(HashSet::new(), selections.excluded_keys_of("i".to_owned(), "B".to_owned()));
-    }
-
-    pub fn variable_driven_exclusions_are_attributed_to_the_types_a_selection_reached(&self) {
-        let selections = mk("Wrapper".to_owned(), format!("i { ... on A { ... on I { x @skip(if: \{}) } y } }", s), todo!("translate StringTemplateExpression at Kotlin line 334").trim_indent(), map_of(todo!("translate BinaryExpression at Kotlin line 341")));
-        assert_eq!(set_of("x".to_owned()), selections.excluded_keys_of("i".to_owned(), "A".to_owned()));
-        assert_eq!(HashSet::new(), selections.excluded_keys_of("i".to_owned(), "B".to_owned()));
-        let i = project_owned(selections).selection_set_for_field("Wrapper".to_owned(), "i".to_owned());
-        assert_eq!(vec![], i.selection_set_for_type("B".to_owned()).selections());
-    }
-
-    pub fn an_exclusion_on_the_abstract_type_is_attributed_to_every_member(&self) {
-        let selections = mk("Wrapper".to_owned(), "i { x @skip(if: true) ... on A { y } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 356").trim_indent());
-        assert_eq!(set_of("x".to_owned()), selections.excluded_keys_of("i".to_owned(), "A".to_owned()));
-        assert_eq!(set_of("x".to_owned()), selections.excluded_keys_of("i".to_owned(), "B".to_owned()));
-        let i = project_owned(selections).selection_set_for_field("Wrapper".to_owned(), "i".to_owned());
-        assert_eq!(vec!["__typename".to_owned()], i.selection_set_for_type("B".to_owned()).selections().todo!("translate CallExpression at Kotlin line 369"));
-    }
-
-    fn excluded_keys_of(&self, field: String, branch: String) -> HashSet<String> { selection_set_for_field("Wrapper".to_owned(), field).selection_set_for_type(branch).conditionally_excluded_result_keys() }
-}
-
-pub struct ExecutionSelectionSetTest_Creation {
-
-}
-
-impl ExecutionSelectionSetTest_Creation {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn conditional_fields_with_unbound_include_remain(&self) {
-        let selections = mk("Foo".to_owned(), format!("id @include(if: \{})", include_field));
-        assert!(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-    }
-
-    pub fn contradictory_skip_and_include_with_same_variable_are_pruned(&self) {
-        let selections = mk("Foo".to_owned(), format!("... @skip(if: \{}) { ... @include(if: \{}) { id } }", condition, condition));
-        assert_false(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-    }
-
-    pub fn unsatisfiable_type_condition_is_pruned(&self) {
-        let selections = mk("Foo".to_owned(), "... on Node { ... on Baz { id } }".to_owned());
-        assert_false(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-    }
-
-    pub fn cyclic_fragment_spreads_terminate(&self) {
-        let selections = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 426").trim_indent());
-        assert!(selections.is_empty());
-    }
-
-    pub fn missing_fragment_definition_throws(&self) {
-        let selections = mk_with_pruned_fragments("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 440").trim_indent());
-        todo!("translate CallExpression at Kotlin line 446");
-    }
-
-    pub fn skipped_inline_fragment_tolerates_pruned_nested_fragment_definition(&self) {
-        let selections = mk_with_pruned_fragments("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 455").trim_indent(), map_of(todo!("translate BinaryExpression at Kotlin line 464")));
-        assert!(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert_false(selections.contains_field("Foo".to_owned(), "int".to_owned()));
-    }
-
-    pub fn skipped_fragment_spread_tolerates_pruned_fragment_definition(&self) {
-        let selections = mk_with_pruned_fragments("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 475").trim_indent(), map_of(todo!("translate BinaryExpression at Kotlin line 482")));
-        assert!(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert_false(selections.contains_field("Foo".to_owned(), "int".to_owned()));
-    }
-
-    pub fn active_fragment_spread_requires_pruned_fragment_definition(&self) {
-        let selections = mk_with_pruned_fragments("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 493").trim_indent(), map_of(todo!("translate BinaryExpression at Kotlin line 497")));
-        todo!("translate CallExpression at Kotlin line 500");
+struct BothDirectives((Arc<dyn FieldDirectives>, Arc<dyn FieldDirectives>));
+impl FieldDirectives for BothDirectives {
+    fn has_directive(&self, name: &str, args: Option<&dyn Fn(&JsonMap) -> bool>) -> Result<bool, Throwable> {
+        let has = self.0 .0.has_directive(name, args)?;
+        assert_eq!(has, self.0 .1.has_directive(name, args)?);
+        Ok(has)
     }
 }
 
-pub struct ExecutionSelectionSetTest_Selections {
-
+fn from_plan(sdl: &str, type_name: &str, selections: &str, variables: JsonValue) -> Set {
+    let schema = schema(sdl);
+    select_from_plan(&schema, plan_for(&schema, type_name, selections), variables).unwrap()
 }
 
-impl ExecutionSelectionSetTest_Selections {
-    pub fn new() -> Self {
-        Self {  }
+#[test]
+fn to_selection_set() {
+    let sdl = "extend type Query { x: Int q: Query }";
+    for (text, expected) in [
+        ("x @skip(if:true)", ""),
+        ("x q { x @skip(if:true) }", "... on Query { x }"),
+        ("x @skip(if:$v)", "... on Query { x @skip(if: $v) }"),
+        ("q @skip(if: $v) { a: x b: x @include(if: $v) }",
+            "... on Query { q @skip(if: $v) { ... on Query { a: x } } }"),
+        ("fragment Main on Query { x q { a:x ... F1 } }
+          fragment F1 on Query { b:x, ... F2 } fragment F2 on Query { c:x }",
+            "... on Query { x q { ... on Query { a: x b: x c: x } } }"),
+    ] {
+        assert_eq!(expected, from_plan(sdl, "Query", text, json!({})).print_as_field_set().unwrap(), "{text}");
     }
+    let bound = from_plan(sdl, "Query", "x @skip(if:$v)", json!({ "v": false }));
+    assert_eq!("... on Query { x @skip(if: $v) }", bound.print_as_field_set().unwrap());
 
-    pub fn simple(&self) {
-        let ss = mk("Node".to_owned(), "id".to_owned());
-        assert_eq!(vec![EngineSelection::new("Node".to_owned(), "id".to_owned(), "id".to_owned())], ss.selections());
-    }
-
-    pub fn merged(&self) {
-        let ss = mk("Node".to_owned(), "id ... on Node { id }".to_owned());
-        assert_eq!(vec![EngineSelection::new("Node".to_owned(), "id".to_owned(), "id".to_owned()), EngineSelection::new("Node".to_owned(), "id".to_owned(), "id".to_owned())], ss.selections());
-    }
-
-    pub fn aliased(&self) {
-        let ss = mk("Node".to_owned(), "alias: id".to_owned());
-        assert_eq!(vec![EngineSelection::new("Node".to_owned(), "id".to_owned(), "alias".to_owned())], ss.selections());
-    }
-
-    pub fn skip_and_include(&self) {
-        mk("Node".to_owned(), "id @skip(if:true)".to_owned()).todo!("translate CallExpression at Kotlin line 540");
-        mk("Node".to_owned(), "id @include(if:false)".to_owned()).todo!("translate CallExpression at Kotlin line 543");
-    }
-
-    pub fn interface(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 552").trim_indent());
-        assert_eq!(set_of(EngineSelection::new("Foo".to_owned(), "int".to_owned(), "int".to_owned()), EngineSelection::new("Baz".to_owned(), "id".to_owned(), "id".to_owned())), ss.selections().to_set());
-    }
-
-    pub fn abstract_and_concrete_fields(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 570").trim_indent());
-        assert_eq!(set_of(EngineSelection::new("Node".to_owned(), "id".to_owned(), "id".to_owned()), EngineSelection::new("Foo".to_owned(), "id".to_owned(), "id".to_owned())), ss.selections().to_set());
-    }
+    let fragment = from_plan(SDL, "Foo", "id int @skip(if: $v)", json!({ "v": true })).to_fragment().unwrap();
+    assert_eq!(map(json!({ "v": true })), *fragment.variables());
+    let document = fragment.document();
+    let words: Vec<_> = document.split_whitespace().collect();
+    assert_eq!("fragment Main on Foo { ... on Foo { id } }", words.join(" "));
 }
 
-pub struct ExecutionSelectionSetTest_TraversableSelections {
+#[test]
+fn to_nodelike_selection_set() {
+    let node = |text| Both::new(&schema(SDL), "Foo", text, json!({})).to_nodelike_selection_set("node", &[]).unwrap();
+    let foo = |text| {
+        node(text).selection_set_for_field("Query", "node").unwrap().selection_set_for_type("Foo").unwrap()
+    };
+    assert!(foo("int").contains_field("Foo", "int").unwrap() && !foo("int").contains_field("Node", "int").unwrap());
+    assert!(node("int @skip(if: true)").is_empty());
 
+    // Text does not keep what was dropped.
+    let node = from_plan(SDL, "Foo", "id int @skip(if: true)", json!({})).to_nodelike_selection_set("node", &[]);
+    let node = node.unwrap().selection_set_for_field("Query", "node").unwrap();
+    let excluded = node.selection_set_for_type("Foo").unwrap().conditionally_excluded_result_keys();
+    assert_eq!(vec!["int"], excluded.into_iter().collect::<Vec<_>>());
 }
 
-impl ExecutionSelectionSetTest_TraversableSelections {
-    pub fn new() -> Self {
-        Self {  }
+/// Planning removes fragments that are not needed.
+#[test]
+fn missing_fragments() {
+    let schema = schema(SDL);
+    let create = |text: &str, variables| {
+        let mut plan = plan_for(&schema, "Foo", text);
+        plan.fragments = Fragments::default();
+        select_from_plan(&schema, plan, variables)
+    };
+    let fields = "fragment Fields on Foo { int }";
+    for skipped in ["... on Foo @skip(if: $v) { ...Fields }", "...Fields @skip(if: $v)"] {
+        let text = format!("fragment Main on Foo {{ id {skipped} }} {fields}");
+        let set = create(&text, json!({ "v": true })).unwrap();
+        assert!(set.contains_field("Foo", "id").unwrap() && !set.contains_field("Foo", "int").unwrap());
+        failure::<IllegalArgumentException>(create(&text, json!({ "v": false })));
     }
-
-    pub fn excludes_simple_scalar_fields(&self) {
-        let ss = mk("Query".to_owned(), "__typename, x, e".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 592").trim_indent());
-        assert_eq!(vec![], ss.traversable_selections());
-    }
-
-    pub fn excludes_non_spreadable_reprojections(&self) {
-        let ss = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 604").trim_indent(), todo!("translate StringTemplateExpression at Kotlin line 611").trim_indent());
-        assert_eq!(vec![], ss.traversable_selections());
-    }
-
-    pub fn includes_spreadable_reprojections(&self) {
-        let ss = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 625").trim_indent());
-        assert_eq!(vec![EngineSelection::new("Foo".to_owned(), "foo".to_owned(), "foo".to_owned())], ss.traversable_selections());
-    }
-
-    pub fn includes_wrapped_composite_types(&self) {
-        let ss = mk("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 641").trim_indent(), todo!("translate StringTemplateExpression at Kotlin line 650").trim_indent());
-        assert_eq!(set_of(EngineSelection::new("Query".to_owned(), "o1".to_owned(), "o1".to_owned()), EngineSelection::new("Query".to_owned(), "o2".to_owned(), "o2".to_owned()), EngineSelection::new("Query".to_owned(), "o3".to_owned(), "o3".to_owned()), EngineSelection::new("Query".to_owned(), "o4".to_owned(), "o4".to_owned())), ss.traversable_selections().to_set());
-    }
-
-    pub fn self_spreads(&self) {
-        let ss = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 680").trim_indent());
-        assert_eq!(vec![EngineSelection::new("Foo".to_owned(), "foo".to_owned(), "foo".to_owned())], ss.traversable_selections());
-    }
-
-    pub fn narrowing_spreads(&self) {
-        let ss = mk("FooUnion".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 696").trim_indent());
-        assert_eq!(vec![EngineSelection::new("Foo".to_owned(), "foo".to_owned(), "foo".to_owned())], ss.traversable_selections());
-    }
+    let cyclic = "fragment A on Node { ...B } fragment B on Node { ...A } fragment Main on Node { ...A }";
+    assert!(from_plan(SDL, "Node", cyclic, json!({})).is_empty());
 }
 
-pub struct ExecutionSelectionSetTest_ArgumentsOfSelection {
-
+#[test]
+fn equality() {
+    let schema = schema(SDL);
+    let plan = plan_for(&schema, "Node", "id ... on Foo { foo { id } }");
+    let shared = Arc::new(plan.clone());
+    let create = |schema: &EngineSchema, variables| {
+        let collect = CollectContext {
+            schema: schema.clone(),
+            variables: Arc::new(map(variables)),
+            fragments: shared.fragments.clone(),
+            field_rss_origin_filtering_kill_switch_enabled: false,
+            incremental_execution_enabled: false,
+        };
+        let context = PlanContext { collect, collect_fields: Arc::default() };
+        let set = shared.selection_set.clone();
+        ExecutionSelectionSet::create(&context, "Node", set, Some(shared.clone())).unwrap()
+    };
+    let set = create(&schema, json!({}));
+    assert!(set.is_equal(&create(&schema, json!({}))));
+    assert!(!set.is_equal(&create(&schema, json!({ "v": 1 }))));
+    assert!(!set.is_equal(&create(&super::schema(SDL), json!({}))));
+    assert!(!set.is_equal(&*select_from_plan(&schema, plan, json!({})).unwrap()));
+    assert!(!set.is_equal(&select(&schema, "Node", "id", json!({}))));
+    let foo = |set: &ExecutionSelectionSet| {
+        set.selection_set_for_type("Foo").unwrap().selection_set_for_field("Foo", "foo").unwrap()
+    };
+    assert!(foo(&set).is_equal(&*foo(&create(&schema, json!({})))));
+    assert!(!set.is_equal(&*set.selection_set_for_type("Foo").unwrap()));
 }
 
-impl ExecutionSelectionSetTest_ArgumentsOfSelection {
-    pub fn new() -> Self {
-        Self {  }
+/// Such as `Foo{id child{Bar{x}}}`: each object type with its selections. Keys that are missing
+/// because of a condition have a `!`.
+fn describe(set: &dyn EngineSelectionSet) -> String {
+    let possible = set.schema().rels().possible_object_types(set.type_name()).unwrap().clone();
+    let mut types: Vec<_> = possible.iter().map(ToString::to_string).collect();
+    types.sort();
+    let mut described = Vec::new();
+    for type_name in types {
+        let set = set.selection_set_for_type(&type_name).unwrap();
+        let mut names: Vec<String> = Vec::new();
+        for selection in set.selections() {
+            let name = selection.selection_name.to_string();
+            if set.contains_selection(&type_name, &name).unwrap() && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let has_selections = |name: &String| set.traversable_selections().iter().any(|s| s.selection_name == *name);
+        let fields = names.iter().map(|name| match has_selections(name) {
+            true => format!("{name}{{{}}}", describe(&*set.selection_set_for_selection(&type_name, name).unwrap())),
+            false => name.clone(),
+        });
+        let mut fields: Vec<_> = fields.collect();
+        let mut excluded: Vec<_> = set.conditionally_excluded_result_keys().into_iter().collect();
+        excluded.sort();
+        fields.extend(excluded.into_iter().map(|key| format!("!{key}")));
+        if !fields.is_empty() {
+            described.push(format!("{type_name}{{{}}}", fields.join(" ")));
+        }
     }
-
-    pub fn empty(&self) {
-        let ss = mk("Query".to_owned(), "x @skip(if:true)".to_owned(), "extend type Query { x: Int }".to_owned());
-        assert_eq!(None, ss.arguments_of_selection("Query".to_owned(), "x".to_owned()));
-    }
-
-    pub fn no_args(&self) {
-        let ss = mk("Query".to_owned(), "x".to_owned(), "extend type Query { x: Int }".to_owned());
-        assert_eq!(HashMap::new(), ss.arguments_of_selection("Query".to_owned(), "x".to_owned()));
-    }
-
-    pub fn args_without_defaults(&self) {
-        let ss = mk("Query".to_owned(), "x(y:2)".to_owned(), "extend type Query { x(y:Int):Int }".to_owned());
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 724")), ss.arguments_of_selection("Query".to_owned(), "x".to_owned()));
-    }
-
-    pub fn args_with_variable(&self) {
-        let ss = mk("Query".to_owned(), format!("x(y:\{})", yvar), "extend type Query { x(y:Int):Int }".to_owned(), map_of(todo!("translate BinaryExpression at Kotlin line 729")));
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 730")), ss.arguments_of_selection("Query".to_owned(), "x".to_owned()));
-    }
-
-    pub fn args_with_default_value(&self) {
-        let sdl = "extend type Query { x(y:Int = 2): Int }".to_owned();
-        mk("Query".to_owned(), "x".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 738");
-        mk("Query".to_owned(), "x(y:null)".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 742");
-        mk("Query".to_owned(), "x(y:3)".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 746");
-        mk("Query".to_owned(), format!("x(y:\{})", yvar), sdl, map_of(todo!("translate BinaryExpression at Kotlin line 750"))).todo!("translate CallExpression at Kotlin line 750");
-    }
-
-    pub fn arg_of_input_object(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 757").trim_indent();
-        mk("Query".to_owned(), "x(y:null)".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 763");
-        mk("Query".to_owned(), "x(y:{z:1, input:{z:2}})".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 767");
-        mk("Query".to_owned(), format!("x(y:{z:1, input:{z:\{}}})", varz), map_of(todo!("translate BinaryExpression at Kotlin line 772")), sdl).todo!("translate CallExpression at Kotlin line 772");
-    }
-
-    pub fn arg_of_input_object_with_defaults(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 780").trim_indent();
-        mk("Query".to_owned(), "x".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 786");
-        mk("Query".to_owned(), "x(y:{})".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 790");
-    }
-
-    pub fn arg_of_list(&self) {
-        mk("Query".to_owned(), "x(y: [[1], [2, 3]])".to_owned(), "extend type Query { x(y: [[Int]]): Int }".to_owned()).todo!("translate CallExpression at Kotlin line 797");
-    }
-
-    pub fn arg_of_list_with_defaults(&self) {
-        let sdl = "extend type Query { x(y: [[Int]] = [[1], [2,3]]): Int }".to_owned();
-        mk("Query".to_owned(), "x".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 806");
-        mk("Query".to_owned(), "x(y:null)".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 810");
-        mk("Query".to_owned(), "x(y:[null])".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 813");
-        mk("Query".to_owned(), "x(y:[[null]])".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 816");
-        mk("Query".to_owned(), "x(y:[[-1]])".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 820");
-    }
-
-    pub fn type_conditions(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 827").trim_indent();
-        mk("Iface".to_owned(), "a:x(z:1), ... on Foo { b:x(z:2), c:y(z:3) }".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 837");
-    }
-
-    pub fn projected_defaults(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 847").trim_indent();
-        mk("Iface".to_owned(), "x".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 853");
-    }
-
-    pub fn arg_of_list_of_object_with_defaults(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 861").trim_indent();
-        mk("Query".to_owned(), "x".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 867");
-    }
+    described.join(" ")
 }
 
-pub struct ExecutionSelectionSetTest_ResolveSelection {
-
+/// A dot stands for a field with a resolver. Other names are those of types with one.
+fn registry(resolvers: &[&str]) -> DispatcherRegistry {
+    let mut setup = Setup::new("");
+    for name in resolvers {
+        setup = match name.contains('.') {
+            true => setup.resolver(name, TestResolver::batching(|_| unreachable!())),
+            false => setup.node_resolver(TestNodeResolver::batching(name, |_| unreachable!())),
+        };
+    }
+    setup.registry
 }
 
-impl ExecutionSelectionSetTest_ResolveSelection {
-    pub fn new() -> Self {
-        Self {  }
+struct Owned {
+    sdl: &'static str,
+    variables: JsonValue,
+    resolver_type: ResolverType,
+}
+impl Owned {
+    fn new(sdl: &'static str) -> Self {
+        Self { sdl, variables: json!({}), resolver_type: ResolverType::Field }
     }
-
-    pub fn unaliased(&self) {
-        mk("Query".to_owned(), "x".to_owned(), "extend type Query { x: Int }".to_owned()).todo!("translate CallExpression at Kotlin line 877");
+    /// What a resolver is responsible for, of the selections from the text and from a plan.
+    fn describe(&self, type_name: &str, selections: &str, resolvers: &[&str]) -> [String; 2] {
+        let both = Both::new(&schema(self.sdl), type_name, selections, self.variables.clone());
+        let registry = registry(resolvers);
+        [both.from_text, both.from_plan]
+            .map(|set| describe(&*project_owned_selections(&set, &registry, self.resolver_type).unwrap()))
     }
-
-    pub fn aliased(&self) {
-        mk("Query".to_owned(), "y:x".to_owned(), "extend type Query { x: Int }".to_owned()).todo!("translate CallExpression at Kotlin line 887");
-    }
-
-    pub fn type_conditions(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 897").trim_indent();
-        mk("Iface".to_owned(), "x, ...on Foo {y, a:x}".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 903");
+    #[track_caller]
+    fn check(&self, (type_name, selections): (&str, &str), resolvers: &[&str], expected: &str) {
+        let [from_text, from_plan] = self.describe(type_name, selections, resolvers);
+        assert_eq!(expected, from_text, "from the text: {selections}");
+        assert_eq!(expected, from_plan, "from a plan: {selections}");
     }
 }
 
-pub struct ExecutionSelectionSetTest_ToSelectionSet {
+const LISTINGS: &str = "
+    interface Contact { label: String }
+    type User implements Contact & Node { id: ID! label: String name: String }
+    type LocalContact implements Contact { label: String hours: String }
+    type OtherContact implements Contact { label: String note: String }
+    type Address { city(language: String): String country: String }
+    type Metadata { score: Int }
+    type Price { amount: Int }
+    type Listing {
+        title: String address: Address metadata: Metadata host: User price: Price contact: Contact
+    }";
 
+#[test]
+fn owned_selections_end_at_resolvers() {
+    let all = "title address { city } metadata { score } host { name } price { amount }
+        contact { label ... on User { name } ... on LocalContact { hours } }";
+    let owned = Owned::new(LISTINGS);
+    let others = ["User", "LocalContact", "OtherContact"];
+    for (selections, resolvers, expected) in [
+        (("Listing", all), &["Metadata.score", "Listing.price", "User"][..],
+            "Listing{title address{Address{city}} metadata{Metadata{__typename}} \
+             contact{LocalContact{label hours} OtherContact{label}}}"),
+        (("Listing", "contact { label }"), &others, ""),
+        (("Listing", "contact { ... on LocalContact { hours } }"), &["User"],
+            "Listing{contact{LocalContact{hours}}}"),
+        (("Contact", "label ... on User { name } ... on LocalContact { hours }"), &["User"],
+            "LocalContact{label hours} OtherContact{label}"),
+        (("Listing", "contact { label }"), &["LocalContact.label", "User"],
+            "Listing{contact{LocalContact{__typename} OtherContact{label}}}"),
+        (("Listing", "a: address { x: city(language: \"en\") country } b: address { country }"), &[],
+            "Listing{a{Address{x country}} b{Address{country}}}"),
+        (("Listing", "address { city } title address { country }"), &[],
+            "Listing{address{Address{city country}} title}"),
+        (("Contact", "... on LocalContact { ... on Contact { label } }"), &[], "LocalContact{label}"),
+    ] {
+        owned.check(selections, resolvers, expected);
+    }
+    // At the top, the two kinds of sets differ in how they say that nothing is left for a type.
+    owned.check(("User", "id name"), &["User"], "");
+    let node = Owned { resolver_type: ResolverType::Node, ..owned };
+    node.check(("User", "id name"), &["User"], "User{name}");
 }
 
-impl ExecutionSelectionSetTest_ToSelectionSet {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn empty(&self) {
-        mk("Query".to_owned(), "x @skip(if:true)".to_owned(), "extend type Query { x:Int }".to_owned()).todo!("translate CallExpression at Kotlin line 930");
-    }
-
-    pub fn cull_empty_selections(&self) {
-        mk("Query".to_owned(), "x q { x @skip(if:true) }".to_owned(), "extend type Query { x:Int q:Query }".to_owned()).todo!("translate CallExpression at Kotlin line 937");
-    }
-
-    pub fn unbound_variables(&self) {
-        mk("Query".to_owned(), format!("x @skip(if:\{})", skip_if), "extend type Query {x:Int}".to_owned()).todo!("translate CallExpression at Kotlin line 953");
-    }
-
-    pub fn fragment_spreads(&self) {
-        let sdl = "extend type Query { x:Int, q:Query }".to_owned();
-        let ss = todo!("translate StringTemplateExpression at Kotlin line 970").trim_indent();
-        mk("Query".to_owned(), ss, sdl).todo!("translate CallExpression at Kotlin line 981");
-    }
-
-    pub fn culls_unreachable_subselections_with_unbound_contradictory_variables(&self) {
-        let selections = mk("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1006").trim_indent(), "extend type Query { x: Int q: Query }".to_owned());
-        assert_eq!(todo!("translate StringTemplateExpression at Kotlin line 1016").trim_indent(), AstPrinter::print_ast(selections.to_selection_set()));
-    }
+#[test]
+fn owned_selections_keep_arguments_and_directives() {
+    let text = "selected: address @include(if: true) { first: city(language: \"en\") last: country }";
+    let both = Both::new(&schema(LISTINGS), "Listing", text, json!({}));
+    let project = |set: &Set| project_owned_selections(set, &registry(&[]), ResolverType::Field).unwrap();
+    let owned = Both { from_text: project(&both.from_text), from_plan: project(&both.from_plan) };
+    let directives = owned.field_directives_of_selection("Listing", "selected").unwrap().unwrap();
+    assert!(directives.has_directive("include", None).unwrap());
+    let below = owned.selection_set_for_selection("Listing", "selected").unwrap();
+    let arguments = below.arguments_of_selection("Address", "first").unwrap();
+    assert_eq!(Some(map(json!({ "language": "en" }))), arguments);
 }
 
-pub struct ExecutionSelectionSetTest_PrintAsFieldSet {
-
-}
-
-impl ExecutionSelectionSetTest_PrintAsFieldSet {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn empty(&self) {
-        mk("Query".to_owned(), "x @skip(if:true)".to_owned(), "extend type Query {x:Int}".to_owned()).todo!("translate CallExpression at Kotlin line 1036");
-    }
-
-    pub fn bound_variables(&self) {
-        mk("Query".to_owned(), format!("x @skip(if:\{})", var), "extend type Query {x:Int}".to_owned(), map_of(todo!("translate BinaryExpression at Kotlin line 1043"))).todo!("translate CallExpression at Kotlin line 1043");
-    }
-
-    pub fn unbound_variables(&self) {
-        mk("Query".to_owned(), format!("x @skip(if:\{})", var), "extend type Query {x:Int}".to_owned()).todo!("translate CallExpression at Kotlin line 1050");
-    }
-
-    pub fn fragment_spreads(&self) {
-        let sdl = "extend type Query { x:Int, q:Query }".to_owned();
-        let ss = todo!("translate StringTemplateExpression at Kotlin line 1058").trim_indent();
-        mk("Query".to_owned(), ss, sdl).todo!("translate CallExpression at Kotlin line 1068");
-    }
-}
-
-pub struct ExecutionSelectionSetTest_ConditionallyExcludedResultKeys {
-
-}
-
-impl ExecutionSelectionSetTest_ConditionallyExcludedResultKeys {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn empty_when_no_fields_are_skipped(&self) {
-        let ss = mk("Foo".to_owned(), "id int".to_owned());
-        assert!(ss.conditionally_excluded_result_keys().is_empty());
-    }
-
-    pub fn includes_field_dropped_by_static_skip_directive(&self) {
-        let ss = mk("Foo".to_owned(), "id @skip(if:true) int".to_owned());
-        assert_eq!(set_of("id".to_owned()), ss.conditionally_excluded_result_keys());
-        assert_eq!(set_of(EngineSelection::new("Foo".to_owned(), "int".to_owned(), "int".to_owned())), ss.selections().to_set());
-    }
-
-    pub fn includes_field_dropped_by_static_include_directive(&self) {
-        let ss = mk("Foo".to_owned(), "id @include(if:false) int".to_owned());
-        assert_eq!(set_of("id".to_owned()), ss.conditionally_excluded_result_keys());
-    }
-
-    pub fn alias_is_used_as_result_key(&self) {
-        let ss = mk("Foo".to_owned(), "aliasedId: id @skip(if:true) int".to_owned());
-        assert_eq!(set_of("aliasedId".to_owned()), ss.conditionally_excluded_result_keys());
-    }
-
-    pub fn unbound_variable_does_not_exclude_field(&self) {
-        let mut ss = mk("Foo".to_owned(), format!("id @skip(if:\{})", var));
-        assert!(ss.conditionally_excluded_result_keys().is_empty());
-        assert_eq!(vec![EngineSelection::new("Foo".to_owned(), "id".to_owned(), "id".to_owned())], ss.selections());
-    }
-
-    pub fn add_variables_excludes_field_when_variable_drops_it(&self) {
-        let mut ss = mk("Foo".to_owned(), format!("id @skip(if:\{})", var));
-        let mut with_var = ss.add_variables(map_of(todo!("translate BinaryExpression at Kotlin line 1114")));
-        assert_eq!(set_of("id".to_owned()), with_var.conditionally_excluded_result_keys());
-        assert!(with_var.selections().is_empty());
-    }
-
-    pub fn add_variables_does_not_exclude_field_when_variable_keeps_it(&self) {
-        let mut ss = mk("Foo".to_owned(), format!("id @skip(if:\{})", var));
-        let mut with_var = ss.add_variables(map_of(todo!("translate BinaryExpression at Kotlin line 1122")));
-        assert!(with_var.conditionally_excluded_result_keys().is_empty());
-        assert_eq!(vec![EngineSelection::new("Foo".to_owned(), "id".to_owned(), "id".to_owned())], with_var.selections());
-    }
-
-    pub fn add_variables_accumulates_with_pre_existing_excluded_keys(&self) {
-        let mut ss = mk("Foo".to_owned(), format!("id @skip(if:true) int @skip(if:\{})", var));
-        assert_eq!(set_of("id".to_owned()), ss.conditionally_excluded_result_keys());
-        let mut with_var = ss.add_variables(map_of(todo!("translate BinaryExpression at Kotlin line 1131")));
-        assert_eq!(set_of("id".to_owned(), "int".to_owned()), with_var.conditionally_excluded_result_keys());
-    }
-
-    pub fn inline_fragment_skip_tracks_child_fields_as_excluded(&self) {
-        let ss = mk("Foo".to_owned(), "id ... on Foo @skip(if:true) { int }".to_owned());
-        assert_false(ss.contains_field("Foo".to_owned(), "int".to_owned()));
-        assert!(ss.conditionally_excluded_result_keys().contains("int".to_owned()));
-    }
-
-    pub fn fragment_spread_skip_tracks_child_fields_as_excluded(&self) {
-        let ss = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1147").trim_indent());
-        assert_false(ss.contains_field("Foo".to_owned(), "int".to_owned()));
-        assert!(ss.conditionally_excluded_result_keys().contains("int".to_owned()));
-    }
-
-    pub fn type_specific_exclusion_does_not_leak_across_projection(&self) {
-        let ss = mk("ForkIface".to_owned(), "... on ForkFoo { id @skip(if:true) int } ... on ForkBar { id int }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1162").trim_indent());
-        let foo_projection = ss.selection_set_for_type("ForkFoo".to_owned());
-        assert_eq!(set_of("id".to_owned()), foo_projection.conditionally_excluded_result_keys());
-        let bar_projection = ss.selection_set_for_type("ForkBar".to_owned());
-        assert!(bar_projection.conditionally_excluded_result_keys().is_empty());
-    }
-
-    pub fn same_result_key_dropped_under_two_type_conditions_both_tracked(&self) {
-        let ss = mk("ForkIface".to_owned(), "... on ForkFoo { id @skip(if:true) int } ... on ForkBar { id @skip(if:true) int }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1181").trim_indent());
-        let foo_projection = ss.selection_set_for_type("ForkFoo".to_owned());
-        assert_eq!(set_of("id".to_owned()), foo_projection.conditionally_excluded_result_keys());
-        let bar_projection = ss.selection_set_for_type("ForkBar".to_owned());
-        assert_eq!(set_of("id".to_owned()), bar_projection.conditionally_excluded_result_keys());
+/// A type that has nothing left because of a condition keeps `__typename`. This needs a plan for
+/// some cases, because text does not tell for which types a selection was dropped.
+#[test]
+fn owned_selections_with_conditions() {
+    let sdl = "interface I { x: String } type A implements I { x: String y: String } type B implements I { x: String }
+        type C { z: String } union U = A | C type Wrapper { i: I u: U a: A }";
+    let owned = Owned { variables: json!({ "v": true }), ..Owned::new(sdl) };
+    for (text, expected) in [
+        ("a { x @skip(if: true) y }", "Wrapper{a{A{y !x}}}"),
+        // As upstream, only what planning dropped is remembered, and not `x`.
+        ("i { x @skip(if: $v) }", "Wrapper{i{A{__typename} B{__typename}}}"),
+        // Neither is what was dropped in a fragment.
+        ("i { ... on A { x } ... on B { x @skip(if: true) } }", "Wrapper{i{A{x} B{__typename}}}"),
+        ("i { ... on A { ... on I { x @skip(if: true) } } }", "Wrapper{i{A{__typename}}}"),
+        ("i { ... on A { ... on I { x @skip(if: $v) } y } }", "Wrapper{i{A{y}}}"),
+        ("i { x @skip(if: true) ... on A { y } }", "Wrapper{i{A{y !x} B{__typename !x}}}"),
+        ("u { ... on A { ... on U { __typename @skip(if: true) } x } }", "Wrapper{u{A{x}}}"),
+    ] {
+        assert_eq!(expected, owned.describe("Wrapper", text, &[])[1], "{text}");
     }
 }
 
-pub struct ExecutionSelectionSetTest_AddVariables {
-
+/// Fields by name and arguments. Types without selections are missing, and so is `__typename` next
+/// to other fields. The order does not count.
+fn normalized(set: &dyn EngineSelectionSet) -> Vec<String> {
+    let mut paths = Vec::new();
+    for type_name in set.schema().rels().possible_object_types(set.type_name()).unwrap().iter() {
+        let set = set.selection_set_for_type(type_name).unwrap();
+        let mut own = Vec::new();
+        for selection in set.selections() {
+            let name = &*selection.selection_name;
+            if !set.contains_selection(type_name, name).unwrap() {
+                continue;
+            }
+            let arguments = set.arguments_of_selection(type_name, name).unwrap().unwrap();
+            let path = format!("{type_name}.{name}:{}{}", selection.field_name, JsonValue::from(arguments));
+            if set.traversable_selections().iter().any(|traversable| traversable.selection_name == name) {
+                let below = normalized(&*set.selection_set_for_selection(type_name, name).unwrap());
+                own.extend(below.iter().map(|below| format!("{path}/{below}")));
+            }
+            own.push(path);
+        }
+        own.sort();
+        own.dedup();
+        if own.iter().any(|path| !path.contains(".__typename")) {
+            let typename = format!("{type_name}.__typename");
+            own.retain(|path| !path.starts_with(&typename));
+        }
+        paths.extend(own);
+    }
+    paths
 }
 
-impl ExecutionSelectionSetTest_AddVariables {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn unused_variables_preserve_selections(&self) {
-        let selections = mk("Foo".to_owned(), "id".to_owned());
-        let with_variables = selections.add_variables(map_of(todo!("translate BinaryExpression at Kotlin line 1201")));
-        assert_eq!(selections.selections(), with_variables.selections());
-    }
-
-    pub fn recomputes_directive_pruning(&self) {
-        let selections = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1210").trim_indent());
-        let with_variables = selections.add_variables(map_of(todo!("translate BinaryExpression at Kotlin line 1218"), todo!("translate BinaryExpression at Kotlin line 1219")));
-        assert!(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert!(selections.contains_field("Foo".to_owned(), "int".to_owned()));
-        assert!(with_variables.selections().is_empty());
-        assert_eq!(set_of("id".to_owned(), "int".to_owned()), with_variables.conditionally_excluded_result_keys());
-    }
-
-    pub fn recomputes_directive_pruning_for_inline_fragments(&self) {
-        let selections = mk("Foo".to_owned(), format!("... @skip(if: \{}) { id }", skip_fragment));
-        let with_variables = selections.add_variables(map_of(todo!("translate BinaryExpression at Kotlin line 1233")));
-        assert!(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert!(with_variables.is_empty());
-        assert_eq!(set_of("id".to_owned()), with_variables.conditionally_excluded_result_keys());
-    }
-
-    pub fn recomputes_directive_pruning_for_fragment_spreads(&self) {
-        let selections = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1244").trim_indent());
-        let with_variables = selections.add_variables(map_of(todo!("translate BinaryExpression at Kotlin line 1250")));
-        assert!(selections.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert!(with_variables.is_empty());
-        assert_eq!(set_of("id".to_owned()), with_variables.conditionally_excluded_result_keys());
-    }
-
-    pub fn rejects_rebinding(&self) {
-        let selections = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1261"), map_of(todo!("translate BinaryExpression at Kotlin line 1262")));
-        todo!("translate CallExpression at Kotlin line 1265");
-    }
+#[track_caller]
+fn assert_same_paths(expected: &[String], actual: &[String], description: &str) {
+    let missing: Vec<_> = expected.iter().filter(|path| !actual.contains(path)).collect();
+    let unexpected: Vec<_> = actual.iter().filter(|path| !expected.contains(path)).collect();
+    assert!(missing.is_empty() && unexpected.is_empty(), "-{missing:?} +{unexpected:?} in {description}");
 }
 
-pub struct ExecutionSelectionSetTest_ToNodelikeSelectionSet {
-
+/// Makes random selections that are valid for a schema.
+struct Generator<'a> {
+    schema: &'a EngineSchema,
+    state: u64,
+    /// Whether some conditions do not need a variable, so that planning applies them.
+    has_literals: bool,
+    /// The type and the text of each fragment.
+    fragments: Vec<(String, String)>,
 }
-
-impl ExecutionSelectionSetTest_ToNodelikeSelectionSet {
-    pub fn new() -> Self {
-        Self {  }
+impl Generator<'_> {
+    fn random(&mut self, limit: usize) -> usize {
+        self.state = self.state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.state >> 33) as usize % limit
     }
-
-    pub fn preserves_type_conditions(&self) {
-        let node_selections = mk("Foo".to_owned(), "int".to_owned()).to_nodelike_selection_set("node".to_owned(), vec![]).selection_set_for_field("Query".to_owned(), "node".to_owned()).selection_set_for_type("Foo".to_owned());
-        assert!(node_selections.contains_field("Foo".to_owned(), "int".to_owned()));
-        assert_false(node_selections.contains_field("Node".to_owned(), "int".to_owned()));
-        assert!(AstPrinter::print_ast_compact(node_selections.to_selection_set())::contains("...on Foo{int}".to_owned()));
+    fn directive(&mut self) -> &'static str {
+        let directives = ["@skip(if: $yes)", "@include(if: $yes)", "@skip(if: $no)", "@include(if: $no)",
+            "@skip(if: true)", "@include(if: true)"];
+        match self.random(3) {
+            0 => directives[self.random(if self.has_literals { 6 } else { 4 })],
+            _ => "",
+        }
     }
-
-    pub fn preserves_conditionally_excluded_result_keys(&self) {
-        let node_selections = mk("Foo".to_owned(), "id int @skip(if: true)".to_owned()).to_nodelike_selection_set("node".to_owned(), vec![]).selection_set_for_field("Query".to_owned(), "node".to_owned()).selection_set_for_type("Foo".to_owned());
-        assert_eq!(set_of("int".to_owned()), node_selections.conditionally_excluded_result_keys());
+    fn selections(&mut self, type_name: &str, depth: usize) -> String {
+        let count = 1 + self.random(4);
+        (0..count).map(|_| self.selection(type_name, depth)).collect::<Vec<_>>().join(" ")
     }
-}
-
-pub struct ExecutionSelectionSetTest_ToFragment {
-
-}
-
-impl ExecutionSelectionSetTest_ToFragment {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn applies_variables(&self) {
-        let selections = mk("Foo".to_owned(), format!("id int @skip(if: \{})", skip_int), map_of(todo!("translate BinaryExpression at Kotlin line 1306")));
-        let fragment = selections.to_fragment();
-        assert_eq!(map_of(todo!("translate BinaryExpression at Kotlin line 1311")), fragment.variables.as_map());
-        assert_eq!("fragment Main on Foo {...on Foo{id}}".to_owned(), fragment.document);
-    }
-}
-
-pub struct ExecutionSelectionSetTest_ContainsField {
-
-}
-
-impl ExecutionSelectionSetTest_ContainsField {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn simple(&self) {
-        let ss = mk("Foo".to_owned(), "id".to_owned());
-        assert!(ss.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert_false(ss.contains_field("Foo".to_owned(), "int".to_owned()));
-    }
-
-    pub fn union(&self) {
-        let ss = mk("FooOrStruct".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1332"));
-        assert!(ss.contains_field("FooOrStruct".to_owned(), "__typename".to_owned()));
-        assert!(ss.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert_false(ss.contains_field("Foo".to_owned(), "int".to_owned()));
-        assert!(ss.contains_field("Foo".to_owned(), "__typename".to_owned()));
-        assert!(ss.contains_field("Struct".to_owned(), "int".to_owned()));
-        assert!(ss.contains_field("Struct".to_owned(), "__typename".to_owned()));
-    }
-
-    pub fn interface(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1354"));
-        assert!(ss.contains_field("Node".to_owned(), "id".to_owned()));
-        assert!(ss.contains_field("Foo".to_owned(), "bar".to_owned()));
-        assert!(ss.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert!(ss.contains_field("Baz".to_owned(), "__typename".to_owned()));
-        assert!(ss.contains_field("Baz".to_owned(), "id".to_owned()));
-    }
-
-    pub fn untyped_inline_fragment_inherits_enclosing_type_condition(&self) {
-        let ss = mk("Node".to_owned(), "... on Foo { ... { int } }".to_owned());
-        assert!(ss.contains_field("Foo".to_owned(), "int".to_owned()));
-        assert_false(ss.contains_field("Node".to_owned(), "int".to_owned()));
-    }
-
-    pub fn widening_inline_fragment_inherits_enclosing_type_constraint(&self) {
-        let ss = mk("Node".to_owned(), "... on Baz { ... on Node { id } }".to_owned());
-        assert!(ss.contains_field("Node".to_owned(), "id".to_owned()));
-        assert!(ss.contains_field("Baz".to_owned(), "id".to_owned()));
-        assert_false(ss.contains_field("Foo".to_owned(), "id".to_owned()));
-    }
-
-    pub fn simple_type_projections_do_not_change_contained_fields(&self) {
-        let ss = mk("Node".to_owned(), "id ... on Foo { bar }".to_owned());
-        todo!("translate NamedFunction at Kotlin line 1392");
-        ss.also(todo!("translate CallableReferenceExpression at Kotlin line 1399")).selection_set_for_type("Foo".to_owned()).also(todo!("translate CallableReferenceExpression at Kotlin line 1400")).selection_set_for_type("Node".to_owned()).also(todo!("translate CallableReferenceExpression at Kotlin line 1401"));
-    }
-
-    pub fn projecting_into_sibling_types_prunes_fields(&self) {
-        let ss = mk("Foo".to_owned(), "id bar".to_owned()).selection_set_for_type("Node".to_owned()).selection_set_for_type("Baz".to_owned());
-        assert(ss.is_empty());
+    fn selection(&mut self, type_name: &str, depth: usize) -> String {
+        let schema = self.schema.schema();
+        if depth > 0 && self.random(3) == 0 {
+            let types = ["I", "J", "U", "A", "B", "C"];
+            let on = types[self.random(types.len())];
+            if self.schema.rels().is_spreadable(type_name, on).unwrap() {
+                let known = self.fragments.iter().position(|(ty, _)| ty == on);
+                let fragment = match (self.random(3), known) {
+                    (0, Some(index)) => format!("F{index}"),
+                    (1, _) => {
+                        let text = self.selections(on, depth - 1);
+                        self.fragments.push((on.into(), text));
+                        format!("F{}", self.fragments.len() - 1)
+                    }
+                    _ => format!("on {on}"),
+                };
+                let below = match fragment.contains(' ') {
+                    true => format!("{{ {} }}", self.selections(on, depth - 1)),
+                    false => String::new(),
+                };
+                return format!("... {fragment} {} {below}", self.directive());
+            }
+        }
+        let fields: Vec<_> = match schema.types.get(type_name) {
+            Some(ExtendedType::Object(object)) => object.fields.values().collect(),
+            Some(ExtendedType::Interface(interface)) => interface.fields.values().collect(),
+            _ => Vec::new(),
+        };
+        if fields.is_empty() || self.random(8) == 0 {
+            return format!("__typename {}", self.directive());
+        }
+        let field = fields[self.random(fields.len())];
+        let is_scalar = field.ty.inner_named_type() == "String";
+        if depth == 0 && !is_scalar {
+            return "__typename".into();
+        }
+        let name = &field.name;
+        let arguments = [String::new(), "a1: ".to_owned() + name + "(n: 1)", "a2: ".to_owned() + name + "(n: $n)"];
+        let field_text = match field.arguments.is_empty() {
+            true => [name.to_string(), format!("other_{name}: {name}")][self.random(2)].clone(),
+            false => match self.random(3) {
+                0 => name.to_string(),
+                index => arguments[index].clone(),
+            },
+        };
+        let below = match is_scalar {
+            true => String::new(),
+            false => format!("{{ {} }}", self.selections(field.ty.inner_named_type(), depth - 1)),
+        };
+        format!("{field_text} {} {below}", self.directive())
     }
 }
 
-pub struct ExecutionSelectionSetTest_ContainsSelection {
-
-}
-
-impl ExecutionSelectionSetTest_ContainsSelection {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn empty(&self) {
-        mk("Query".to_owned(), "__typename @skip(if:true)".to_owned(), "extend type Query { x: Int }".to_owned()).todo!("translate CallExpression at Kotlin line 1418");
-    }
-
-    pub fn fields_and_aliases(&self) {
-        let sdl = "extend type Query { x: Int }".to_owned();
-        mk("Query".to_owned(), "x".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 1432");
-        mk("Query".to_owned(), "a:x".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 1437");
-    }
-
-    pub fn type_conditions(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 1445").trim_indent();
-        mk("Iface".to_owned(), "a:x, ... on Foo {b:y}".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 1452");
-    }
-}
-
-pub struct ExecutionSelectionSetTest_RequestsType {
-
-}
-
-impl ExecutionSelectionSetTest_RequestsType {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn simple_object(&self) {
-        let ss = mk("Foo".to_owned(), "int".to_owned());
-        assert!(ss.requests_type("Foo".to_owned()));
-    }
-
-    pub fn empty_object(&self) {
-        let ss = mk("Foo".to_owned(), "__typename @skip(if:true)".to_owned());
-        assert!(ss.requests_type("Foo".to_owned()));
-        assert!(ss.requests_type("Node".to_owned()));
-    }
-
-    pub fn union_narrowing(&self) {
-        let ss = mk("FooOrStruct".to_owned(), "... on Foo { int }".to_owned());
-        assert!(ss.requests_type("Foo".to_owned()));
-        assert!(ss.requests_type("Foo".to_owned()));
-        assert_false(ss.requests_type("Struct".to_owned()));
-    }
-
-    pub fn union_widening(&self) {
-        let ss = mk("Foo".to_owned(), "int".to_owned());
-        assert!(ss.requests_type("FooUnion".to_owned()));
-        assert!(ss.requests_type("FooOrStruct".to_owned()));
-        assert_false(ss.requests_type("Struct".to_owned()));
-    }
-
-    pub fn interface(&self) {
-        let ss = mk("Node".to_owned(), "... on Foo { int }".to_owned());
-        assert!(ss.requests_type("Node".to_owned()));
-        assert!(ss.requests_type("Foo".to_owned()));
-        assert_false(ss.requests_type("Baz".to_owned()));
-    }
-
-    pub fn interface_widening(&self) {
-        let ss = mk("Foo".to_owned(), "int".to_owned());
-        assert!(ss.requests_type("Foo".to_owned()));
-        assert!(ss.requests_type("Node".to_owned()));
-        assert_false(ss.requests_type("Baz".to_owned()));
-    }
-
-    pub fn simple_type_projections_do_not_change_requested_types(&self) {
-        let ss = mk("Foo".to_owned(), "__typename".to_owned());
-        todo!("translate NamedFunction at Kotlin line 1525");
-        ss.also(todo!("translate CallableReferenceExpression at Kotlin line 1531")).selection_set_for_type("Node".to_owned()).also(todo!("translate CallableReferenceExpression at Kotlin line 1532")).selection_set_for_type("Foo".to_owned()).also(todo!("translate CallableReferenceExpression at Kotlin line 1533"));
-    }
-
-    pub fn deeply_nested_type_condition(&self) {
-        todo!("translate NamedFunction at Kotlin line 1538");
-        let skip = todo!("translate StringTemplateExpression at Kotlin line 1548");
-        test(todo!("translate StringTemplateExpression at Kotlin line 1551").trim_indent());
-    }
-
-    pub fn empty_type_projection(&self) {
-        let ss = mk("Node".to_owned(), "__typename @skip(if:true)".to_owned()).selection_set_for_type("Foo".to_owned());
-        assert!(ss.requests_type("Node".to_owned()));
-        assert_false(ss.requests_type("Foo".to_owned()));
-    }
-
-    pub fn subselecting_an_empty_field(&self) {
-        let ss = mk("Foo".to_owned(), "__typename @skip(if:true)".to_owned()).selection_set_for_field("Foo".to_owned(), "struct".to_owned());
-        assert_false(ss.requests_type("Foo".to_owned()));
-        assert_false(ss.requests_type("Struct".to_owned()));
-    }
-}
-
-pub struct ExecutionSelectionSetTest_SelectionSetForField {
-
-}
-
-impl ExecutionSelectionSetTest_SelectionSetForField {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn empty_object(&self) {
-        assert!(mk("Foo".to_owned(), "__typename @skip(if:true)".to_owned()).selection_set_for_field("Foo".to_owned(), "foo".to_owned()).is_empty());
-    }
-
-    pub fn simple_object(&self) {
-        let ss = mk("Foo".to_owned(), "foo { int }".to_owned()).selection_set_for_field("Foo".to_owned(), "foo".to_owned());
-        assert_eq!(set_of("int".to_owned()), ss.type_fields.keys);
-    }
-
-    pub fn merged_selections(&self) {
-        let ss = mk("Foo".to_owned(), "s1:foo { int } s2:foo { id }".to_owned()).selection_set_for_field("Foo".to_owned(), "foo".to_owned());
-        assert_eq!(set_of("int".to_owned(), "id".to_owned()), ss.type_fields.keys);
-    }
-
-    pub fn throws_for_non_composite_field_type(&self) {
-        todo!("translate NamedFunction at Kotlin line 1613");
-        test("__typename".to_owned());
-        test("int".to_owned());
-        test("bar".to_owned());
-        test("unknown".to_owned());
-    }
-
-    pub fn throws_for_unknown_field(&self) {
-        let ss = mk("Foo".to_owned(), "__typename @skip(if:true)".to_owned());
-        todo!("translate CallExpression at Kotlin line 1629");
-    }
-
-    pub fn unrelated_type_with_same_field_names(&self) {
-        let ss = mk("Foo".to_owned(), "bar { x }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1639"));
-        todo!("translate CallExpression at Kotlin line 1646");
-    }
-
-    pub fn union_member(&self) {
-        let ss = mk("FooOrStruct".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1655")).selection_set_for_field("Foo".to_owned(), "struct".to_owned());
-        assert_eq!(set_of("int".to_owned()), ss.type_fields.keys);
-    }
-
-    pub fn interface_impl(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1672")).selection_set_for_field("Foo".to_owned(), "struct".to_owned());
-        assert_eq!(set_of("int".to_owned()), ss.type_fields.keys);
-    }
-
-    pub fn multiple_fragments(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1688")).selection_set_for_field("Foo".to_owned(), "foo".to_owned());
-        assert_eq!(set_of("id".to_owned(), "int".to_owned(), "bar".to_owned()), ss.type_fields.keys);
-    }
-
-    pub fn interface_widening(&self) {
-        let ss = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1709"), todo!("translate StringTemplateExpression at Kotlin line 1714"));
-        assert!(ss.selection_set_for_field("Node".to_owned(), "bar".to_owned()).is_empty());
-    }
-
-    pub fn interface_field_merging(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1729"), todo!("translate StringTemplateExpression at Kotlin line 1737"));
-        assert_eq!(set_of("x".to_owned()), ss.selection_set_for_field("Node".to_owned(), "bar".to_owned()).type_fields.keys);
-        assert_eq!(set_of("x".to_owned(), "y".to_owned()), ss.selection_set_for_field("Foo".to_owned(), "bar".to_owned()).type_fields.keys);
-    }
-
-    pub fn abstract_abstract_interface_spreads(&self) {
-        let ss = mk("Node".to_owned(), "... on HasBar { bar { int } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1765"));
-        assert_eq!(set_of("int".to_owned()), ss.selection_set_for_field("Foo".to_owned(), "bar".to_owned()).type_fields.keys);
-        assert_eq!(set_of("int".to_owned()), ss.selection_set_for_field("HasBar".to_owned(), "bar".to_owned()).type_fields.keys);
-    }
-
-    pub fn recursive_field_traversal(&self) {
-        let mut ss = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1783").trim_indent());
-        assert_eq!(set_of("id".to_owned(), "foo".to_owned()), ss.type_fields.keys);
-        ss = ss.selection_set_for_field("Foo".to_owned(), "foo".to_owned());
-        assert_eq!(set_of("int".to_owned(), "foo".to_owned()), ss.type_fields.keys);
-        ss = ss.selection_set_for_field("Foo".to_owned(), "foo".to_owned());
-        assert_eq!(set_of("bar".to_owned()), ss.type_fields.keys);
-    }
-
-    pub fn deeply_nested_field(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1805"));
-        assert_eq!(set_of("bar".to_owned()), ss.selection_set_for_field("Foo".to_owned(), "foo".to_owned()).type_fields.keys);
-    }
-
-    pub fn composite_introspection_fields(&self) {
-        let ss = mk("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1828"));
-        assert_eq!(set_of("__typename".to_owned()), ss.selection_set_for_field("Query".to_owned(), "__type".to_owned()).type_fields.keys);
-    }
-}
-
-pub struct ExecutionSelectionSetTest_SelectionSetForSelection {
-
-}
-
-impl ExecutionSelectionSetTest_SelectionSetForSelection {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn empty(&self) {
-        mk("Query".to_owned(), "__typename @skip(if:true)".to_owned(), "extend type Query { x: Query }".to_owned()).todo!("translate CallExpression at Kotlin line 1844");
-    }
-
-    pub fn invalid(&self) {
-        mk("Query".to_owned(), "x".to_owned(), "extend type Query { x: Int }".to_owned()).todo!("translate CallExpression at Kotlin line 1853");
-    }
-
-    pub fn subselect_field(&self) {
-        let sdl = "extend type Query { x: Int, y: Int, q: Query }".to_owned();
-        mk("Query".to_owned(), "q { x }, u:q { y }".to_owned(), sdl).selection_set_for_selection("Query".to_owned(), "q".to_owned()).todo!("translate CallExpression at Kotlin line 1865");
-    }
-
-    pub fn subselect_alias(&self) {
-        let sdl = "extend type Query { x: Int, y: Int, q: Query }".to_owned();
-        mk("Query".to_owned(), "a:q { x }, b:q { y }".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 1875").todo!("translate CallExpression at Kotlin line 1883");
-    }
-
-    pub fn type_conditions(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 1895").trim_indent();
-        mk("Iface".to_owned(), "a:x { aa:__typename }, ... on Foo { b:y { bb:__typename } }".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 1901");
-        mk("Iface".to_owned(), "x {a: __typename}, ... on Foo { x {b: __typename }}".to_owned(), sdl).todo!("translate CallExpression at Kotlin line 1913");
-    }
-
-    pub fn composite_introspection_fields(&self) {
-        let ss = mk("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1932"));
-        assert_eq!(set_of("__typename".to_owned()), ss.selection_set_for_selection("Query".to_owned(), "a".to_owned()).type_fields.keys);
-    }
-
-    pub fn widening_inline_fragment_keeps_enclosing_type_constraint(&self) {
-        let ss = mk("Foo".to_owned(), "foo { ... on Node { id } }".to_owned()).selection_set_for_selection("Foo".to_owned(), "foo".to_owned());
-        assert!(ss.contains_field("Node".to_owned(), "id".to_owned()));
-        assert!(ss.contains_field("Foo".to_owned(), "id".to_owned()));
-        assert_false(ss.contains_field("Baz".to_owned(), "id".to_owned()));
-    }
-}
-
-pub struct ExecutionSelectionSetTest_SelectionSetForType {
-
-}
-
-impl ExecutionSelectionSetTest_SelectionSetForType {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn simple_object(&self) {
-        let ss = mk("Foo".to_owned(), "int".to_owned()).selection_set_for_type("Foo".to_owned());
-        assert_eq!(set_of("int".to_owned()), ss.type_fields.keys);
-    }
-
-    pub fn narrowing_union(&self) {
-        let ss = mk("FooOrStruct".to_owned(), "__typename ... on Foo { id }".to_owned());
-        assert_eq!(ss, ss.selection_set_for_type("FooOrStruct".to_owned()));
-        assert_eq!(set_of("__typename".to_owned(), "id".to_owned()), ss.selection_set_for_type("Foo".to_owned()).type_fields.keys);
-        assert_eq!(set_of("__typename".to_owned()), ss.selection_set_for_type("Struct".to_owned()).type_fields.keys);
-    }
-
-    pub fn narrowing_interface(&self) {
-        let ss = mk("Node".to_owned(), "id ... on Foo { int }".to_owned());
-        assert_eq!(ss, ss.selection_set_for_type("Node".to_owned()));
-        assert_eq!(set_of("id".to_owned(), "int".to_owned()), ss.selection_set_for_type("Foo".to_owned()).type_fields.keys);
-        assert_eq!(set_of("id".to_owned()), ss.selection_set_for_type("Baz".to_owned()).type_fields.keys);
-    }
-
-    pub fn widening_inline_fragment_keeps_enclosing_type_constraint(&self) {
-        let ss = mk("Node".to_owned(), "... on Baz { ... on Node { id } }".to_owned());
-        assert_eq!(set_of("id".to_owned()), ss.selection_set_for_type("Node".to_owned()).type_fields.keys);
-        assert_eq!(set_of("id".to_owned()), ss.selection_set_for_type("Baz".to_owned()).type_fields.keys);
-        assert_eq!(HashSet::new(), ss.selection_set_for_type("Foo".to_owned()).type_fields.keys);
-    }
-
-    pub fn widening_fragment_spread_keeps_enclosing_type_constraint(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 1999").trim_indent());
-        assert_eq!(set_of("id".to_owned()), ss.selection_set_for_type("Node".to_owned()).type_fields.keys);
-        assert_eq!(set_of("id".to_owned()), ss.selection_set_for_type("Baz".to_owned()).type_fields.keys);
-        assert_eq!(HashSet::new(), ss.selection_set_for_type("Foo".to_owned()).type_fields.keys);
-    }
-
-    pub fn widen_to_interface(&self) {
-        let ss = mk("Foo".to_owned(), "int ... on Node { id }".to_owned());
-        assert_eq!(set_of("id".to_owned()), ss.selection_set_for_type("Node".to_owned()).type_fields.keys);
-    }
-
-    pub fn widen_to_union(&self) {
-        let ss = mk("Foo".to_owned(), "int ... on FooOrStruct { __typename }".to_owned());
-        assert_eq!(set_of("__typename".to_owned()), ss.selection_set_for_type("FooOrStruct".to_owned()).type_fields.keys);
-    }
-
-    pub fn abstract_abstract_interface_spreads(&self) {
-        let ss = mk("Node".to_owned(), "... on AbstractFoo { x }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 2040"));
-        assert_eq!(set_of("x".to_owned()), ss.selection_set_for_type("Foo".to_owned()).type_fields.keys);
-        assert_eq!(set_of("x".to_owned()), ss.selection_set_for_type("AbstractFoo".to_owned()).type_fields.keys);
-    }
-
-    pub fn throws_for_unrelated_type(&self) {
-        let ss = mk("Foo".to_owned(), "__typename".to_owned());
-        todo!("translate CallExpression at Kotlin line 2055");
-    }
-
-    pub fn throws_for_non_composite_type(&self) {
-        let ss = mk("Foo".to_owned(), "__typename".to_owned());
-        todo!("translate CallExpression at Kotlin line 2063");
-    }
-
-    pub fn deeply_nested_type_condition(&self) {
-        let ss = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 2072").trim_indent());
-        assert_eq!(set_of("id".to_owned(), "__typename".to_owned()), ss.selection_set_for_type("Foo".to_owned()).type_fields.keys);
-    }
-
-    pub fn identity_optimization_returns_same_object_for_same_concrete_type(&self) {
-        let ss = mk("Foo".to_owned(), "id".to_owned());
-        assert_same(ss, ss.selection_set_for_type("Foo".to_owned()));
-    }
-}
-
-pub struct ExecutionSelectionSetTest_IsEmpty {
-
-}
-
-impl ExecutionSelectionSetTest_IsEmpty {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn follows_runtime_directives(&self) {
-        let selections = mk("Foo".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 2107"), map_of(todo!("translate BinaryExpression at Kotlin line 2108")));
-        assert!(selections.is_empty());
-    }
-
-    pub fn follows_runtime_directives_inside_inline_fragments(&self) {
-        let selections = mk("Node".to_owned(), format!("... on Node { __typename @skip(if: \{}) }", skip_field), map_of(todo!("translate BinaryExpression at Kotlin line 2119")));
-        assert!(selections.is_empty());
-    }
-
-    pub fn follows_runtime_directives_inside_fragment_definitions(&self) {
-        let selections = mk("Node".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 2129").trim_indent(), map_of(todo!("translate BinaryExpression at Kotlin line 2133")));
-        assert!(selections.is_empty());
-    }
-}
-
-pub struct ExecutionSelectionSetTest_IsTransitivelyEmpty {
-
-}
-
-impl ExecutionSelectionSetTest_IsTransitivelyEmpty {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn follows_nested_runtime_directives(&self) {
-        let selections = todo!("translate StringTemplateExpression at Kotlin line 2144");
-        assert_false(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2146"))).is_transitively_empty());
-        assert!(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2147"))).is_transitively_empty());
-    }
-
-    pub fn follows_runtime_directives_on_nested_inline_fragments(&self) {
-        let selections = todo!("translate StringTemplateExpression at Kotlin line 2152");
-        assert_false(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2154"))).is_transitively_empty());
-        assert!(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2155"))).is_transitively_empty());
-    }
-
-    pub fn follows_runtime_directives_on_nested_fragment_spreads(&self) {
-        let selections = todo!("translate StringTemplateExpression at Kotlin line 2160").trim_indent();
-        assert_false(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2167"))).is_transitively_empty());
-        assert!(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2168"))).is_transitively_empty());
-    }
-
-    pub fn follows_runtime_directives_inside_nested_fragment_definitions(&self) {
-        let selections = todo!("translate StringTemplateExpression at Kotlin line 2173").trim_indent();
-        assert_false(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2178"))).is_transitively_empty());
-        assert!(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2179"))).is_transitively_empty());
-    }
-
-    pub fn follows_runtime_directives_through_widening_and_narrowing_fragments(&self) {
-        let selections = todo!("translate StringTemplateExpression at Kotlin line 2184").trim_indent();
-        assert_false(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2192"))).is_transitively_empty());
-        assert!(mk("Foo".to_owned(), selections, map_of(todo!("translate BinaryExpression at Kotlin line 2193"))).is_transitively_empty());
-    }
-
-    pub fn handles_composite_introspection_fields(&self) {
-        assert_false(mk("Query".to_owned(), "__type(name: \"Foo\") { __typename }".to_owned()).is_transitively_empty());
-        assert!(mk("Query".to_owned(), "__type(name: \"Foo\") { __typename @skip(if: true) }".to_owned()).is_transitively_empty());
-    }
-
-    pub fn handles_non_null_wrapped_composite_fields(&self) {
-        let selections = mk("Node".to_owned(), "... on Container { struct { int @skip(if: true) } }".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 2207").trim_indent());
-        assert!(selections.is_transitively_empty());
-        assert!(selections.selection_set_for_type("Container".to_owned()).is_transitively_empty());
-    }
-}
-
-pub struct ExecutionSelectionSetTest_FieldDirectivesOfSelection {
-
-}
-
-impl ExecutionSelectionSetTest_FieldDirectivesOfSelection {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn detects_directive_and_coerces_arguments(&self) {
-        let sdl = todo!("translate StringTemplateExpression at Kotlin line 2222").trim_indent();
-        let ss = mk("Query".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 2228"), sdl, map_of(todo!("translate BinaryExpression at Kotlin line 2230")));
-        let directives = todo!("translate PostfixExpression at Kotlin line 2233");
-        assert!(directives.has_directive("testDirective".to_owned()));
-        assert!(directives.todo!("translate CallExpression at Kotlin line 2237"));
-        assert_false(directives.has_directive("missingDirective".to_owned()));
-    }
-}
-
-pub struct ExecutionSelectionSetTest_FakeDispatcherRegistry {
-    field_boundaries: HashSet<Coordinate>,
-    node_boundaries: HashSet<String>,
-    field_dispatcher: Inferred,
-    node_dispatcher: Inferred,
-}
-
-impl ExecutionSelectionSetTest_FakeDispatcherRegistry {
-    pub fn new(field_boundaries: HashSet<Coordinate>, node_boundaries: HashSet<String>) -> Self {
-        Self { field_boundaries, node_boundaries, field_dispatcher: mockk(), node_dispatcher: mockk() }
-    }
-
-    pub fn get_field_resolver_dispatcher(&self, type_name: String, field_name: String) -> Option<FieldResolverDispatcher> { self.field_dispatcher.todo!("translate CallExpression at Kotlin line 2294") }
-
-    pub fn get_node_resolver_dispatcher(&self, type_name: String) -> Option<NodeResolverDispatcher> { self.node_dispatcher.todo!("translate CallExpression at Kotlin line 2296") }
+/// Ported from ResolverOwnedSelectionsArbitrarySchemaTest.kt, with a fixed schema. As there, the
+/// selections are on an object type. For others, only text keeps a type with nothing left.
+#[test]
+fn random_selections() {
+    let schema = schema(
+        "interface I { s(n: Int): String i: I u: U } interface J { j: J t: String }
+         type A implements I { s(n: Int): String i: I u: U a: A b: [B!] }
+         type B implements I & J { s(n: Int): String i: I u: U j: J t: String c: C }
+         type C implements J { j: J t: String u: [U] }
+         union U = A | B | C",
+    );
+    let fields = ["A.s", "A.i", "A.u", "A.a", "A.b", "B.s", "B.i", "B.u", "B.j", "B.t", "B.c", "C.j", "C.t", "C.u"];
+    let resolvers: Vec<_> = fields.into_iter().chain(["A", "B", "C"]).collect();
+    let mut generator = Generator { schema: &schema, state: 4711, has_literals: false, fragments: Vec::new() };
+    let mut with_result = 0;
+    for round in 0..400 {
+        generator.fragments.clear();
+        generator.has_literals = round % 2 == 0;
+        let type_name = ["A", "B", "C"][generator.random(3)];
+        // The first mistake that is found should be in a small case.
+        let main = generator.selections(type_name, 1 + round / 100);
+        let mut text = format!("fragment Main on {type_name} {{ {main} }}");
+        for (index, (on, selections)) in generator.fragments.iter().enumerate() {
+            text += &format!(" fragment F{index} on {on} {{ {selections} }}");
+        }
+        let used: Vec<_> = resolvers.iter().copied().filter(|_| generator.random(5) == 0).collect();
+        let both = Both::new(&schema, type_name, &text, json!({ "yes": true, "no": false, "n": 2 }));
+        let registry = registry(&used);
+        let description = format!("{text} with {used:?}");
+        assert_same_paths(&normalized(&*both.from_text), &normalized(&*both.from_plan), &description);
+        for resolver_type in [ResolverType::Field, ResolverType::Node] {
+            let project = |set: &Set| project_owned_selections(set, &registry, resolver_type).unwrap();
+            let owned = project(&both.from_plan);
+            let paths = normalized(&*owned);
+            // If nothing is left below a field, the two disagree, also upstream, on which types
+            // get a `__typename` to keep the field valid.
+            let data = |paths: &[String]| -> Vec<String> {
+                paths.iter().filter(|path| !path.ends_with(".__typename:__typename{}")).cloned().collect()
+            };
+            // Also upstream, a plan forgets what planning dropped in a fragment that a variable
+            // drops. That decides whether a field with nothing left is kept.
+            if !generator.has_literals {
+                assert_same_paths(&data(&normalized(&*project(&both.from_text))), &data(&paths), &description);
+            }
+            assert_same_paths(&paths, &normalized(&*project(&owned)), &description);
+            with_result += usize::from(!paths.is_empty());
+            for (path, resolver) in paths.iter().flat_map(|path| used.iter().map(move |name| (path, name))) {
+                for (depth, step) in path.split('/').enumerate() {
+                    let (on, rest) = step.split_once('.').unwrap();
+                    let field = rest.split([':', '{']).nth(1).unwrap();
+                    let is_node_itself = depth == 0 && resolver_type == ResolverType::Node;
+                    assert!(format!("{on}.{field}") != *resolver, "{path} of {description}");
+                    assert!(on != *resolver || is_node_itself, "{path} of {description}");
+                }
+            }
+            // The result can be sent as text.
+            let fragment = owned.to_fragment().unwrap();
+            if owned.is_empty() {
+                continue;
+            }
+            let parsed = select(&schema, type_name, &fragment.document(), json!({ "yes": true, "no": false, "n": 2 }));
+            assert_same_paths(&paths, &normalized(&parsed), &description);
+        }
+    }
+    assert!(with_result > 400, "only {with_result} cases select something");
 }
