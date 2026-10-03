@@ -203,6 +203,36 @@ async fn for_objects_below_the_root() {
     failure::<IllegalStateException>(try_below(&parameters, &unknown, "B.x"));
 }
 
+/// Only the ID of the node itself is known without its resolver.
+#[tokio::test]
+async fn objects_below_a_node_have_their_own_id() {
+    let setup = Setup::new("type Query { a: A } type A { id: ID }").fetch_value("Query.a", json!({}));
+    let parameters = capture(setup, "A.id", "{ a { id } }").await;
+    let filter = || -> Arc<OutputFilter> { Arc::new(OutputFilter::for_node(Arc::new(|_, _| false))) };
+    let node = LedgerMatSource { mat_filter: filter(), ..source() };
+    let embedded = MatSource::Embedded {
+        parent_type: object_type(&parameters.request.active_schema, "Query"),
+        parent: Arc::new(MatSource::Ledger(node.clone())),
+        segment: segment("A", key("a")),
+        field_resolution_policy: ResolutionPolicy::Standard,
+    };
+    for (source, expected) in [(embedded, "Query.a[A.id]"), (MatSource::Ledger(node), "")] {
+        let object = on_type(&parameters, "A", source);
+        let result = MatParameters::create_if_ready(&object, &parse_tree("A.id"), &parameters).unwrap().unwrap();
+        assert_eq!(parse_tree(expected), result.requested_shape);
+    }
+}
+
+/// A resolver that is run again for these parameters must not wait for a batch with its first run.
+#[tokio::test]
+async fn going_back_to_the_root_keeps_the_depth() {
+    let setup = Setup::new("type Query { a: A } type A { x: Int }").fetch_value("Query.a", json!({}));
+    let parameters = capture(setup, "A.x", "{ a { x } }").await;
+    let deeper = ExecutionParameters { mat_batch_depth: 2, ..ExecutionParameters::clone(&parameters) };
+    let result = below(&Arc::new(deeper), &[segment("A", key("a"))], "A.x");
+    assert_eq!(2, result.parameters.mat_batch_depth);
+}
+
 /// The fields on the way can have other variables with the same names.
 #[tokio::test]
 async fn variables_of_outer_fields_are_inlined() {

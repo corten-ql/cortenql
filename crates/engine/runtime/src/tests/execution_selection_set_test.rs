@@ -223,6 +223,19 @@ fn to_nodelike_selection_set() {
     assert_eq!(vec!["int"], excluded.into_iter().collect::<Vec<_>>());
 }
 
+/// A field that is left out of one type is not left out of the others.
+#[test]
+fn excluded_fields_belong_to_a_type() {
+    let sdl = "type Query { item: Item } interface Item { x: Int } type Foo implements Item { x: Int }
+        type Bar implements Item { x: Int }";
+    for condition in ["true", "$v"] {
+        let text = format!("... on Foo {{ x @skip(if: {condition}) }}");
+        let set = Both::new(&schema(sdl), "Item", &text, json!({ "v": true }));
+        let excluded = |type_name| set.selection_set_for_type(type_name).unwrap().conditionally_excluded_result_keys();
+        assert_eq!((1, 0), (excluded("Foo").len(), excluded("Bar").len()), "{condition}");
+    }
+}
+
 /// Planning removes fragments that are not needed.
 #[test]
 fn missing_fragments() {

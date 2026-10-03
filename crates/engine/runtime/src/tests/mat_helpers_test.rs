@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value as JsonValue};
 use vd_engine_api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
+use vd_engine_api::graph_ql_error::GraphQLError;
 use vd_engine_api::variables_resolver::constant;
 use vd_shared_deferred::job::cancellation;
 use vd_shared_errors::exceptions::{TenantResolverException, TenantUsageException};
@@ -13,6 +14,7 @@ use super::execution_test_helpers::{Setup, TestResolver};
 use super::key_tree_test::parse_tree;
 use super::mat_parameters_test::{capture, object};
 use super::{failure, key, key_with, map, name};
+use crate::data_fetcher::DataFetcherResult;
 use crate::exceptions::{FieldFetchingException, InternalEngineException};
 use crate::execution_parameters::ExecutionParameters;
 use crate::mat::{
@@ -50,6 +52,24 @@ async fn materialized_objects_of_nested_lists() {
     for indices in [&[2][..], &[1], &[1, 1, 0]] {
         failure::<InternalEngineException>(find(indices));
     }
+}
+
+#[tokio::test]
+async fn errors_of_materialized_items_are_kept() {
+    let sdl = "type Query { foos: [Foo] } type Foo { value: String }";
+    let parameters = parameters(sdl, "Query.foos", "{ foos { value } }").await;
+    let item = DataFetcherResult {
+        data: EngineValue::Object(object(&parameters, "Foo", [])),
+        errors: vec![GraphQLError::new("warning")],
+        ..DataFetcherResult::default()
+    };
+    let value = EngineValue::List([EngineValue::Null, item.into()].into());
+    let messages = || -> Vec<_> {
+        parameters.error_accumulator.to_vec().into_iter().map(|error| error.message).collect()
+    };
+    assert!(materialized_object(&parameters, &value, &[0]).unwrap().is_none() && messages().is_empty());
+    assert!(materialized_object(&parameters, &value, &[1]).unwrap().is_some());
+    assert_eq!(vec!["warning"], messages());
 }
 
 #[tokio::test]
