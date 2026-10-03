@@ -20,4 +20,6 @@ vd_shared_utils.workspace = true
 vd_shared_viaductschema.workspace = true
 
 [dev-dependencies]
+metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+vd_shared_deferred.workspace = true

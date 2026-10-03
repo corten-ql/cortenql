@@ -25,8 +25,9 @@ pub struct EngineConfiguration {
     /// Told about fields that are missing from the output of a resolver.
     pub resolver_error_reporter: Arc<dyn ErrorReporter>,
     pub data_fetcher_exception_handler: Arc<dyn DataFetcherExceptionHandler>,
-    /// For the cache of query plans. Without one, its metrics go to the global recorder.
+    /// For the cache of query plans, and for the time that requests, operations and fields take.
     pub meter_registry: Option<MeterRegistry>,
+    /// Several can be combined with `ChainedInstrumentation`.
     pub instrumentation: Arc<dyn Instrumentation>,
     pub resolver_instrumentation: Arc<dyn ViaductResolverInstrumentation>,
     pub global_id_codec: Arc<dyn GlobalIDCodec>,

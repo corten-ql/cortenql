@@ -20,13 +20,13 @@ use vd_shared_graphql::values_resolver::{coerce_variable_values, InvalidVariable
 
 use crate::composite_local_context::CompositeLocalContext;
 use crate::data_fetcher_exception_handler::DataFetcherExceptionHandler;
-use crate::engine_execution_context::RequestState;
+use crate::engine_execution_context::{Release, RequestState};
 use crate::execution_parameters::{Constants, ExecutionOrigin, ExecutionParameters, OperationContext};
 use crate::execution_step_info::ExecutionStepInfo;
 use crate::field_completer::complete_object;
 use crate::field_execution_helpers::illegal_state;
 use crate::field_resolver::{fetch_object, ExecutionMode};
-use crate::instrumentation::Instrumentation;
+use crate::instrumentation::{completed, dispatched, Instrumentation};
 use crate::introspection::check_introspection;
 use crate::legacy_input_interceptor::legacy_input_interceptor;
 use crate::object_engine_result::ObjectEngineResult;
@@ -52,13 +52,6 @@ pub struct OperationRequest {
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
 }
 
-/// Frees the request at the end, also if it is cancelled.
-struct Release(Arc<RequestState>);
-impl Drop for Release {
-    fn drop(&mut self) {
-        self.0.release();
-    }
-}
 
 /// Errors of fields and variables are in the result. An `Err` is a mistake in the engine.
 pub async fn execute(operation: OperationRequest) -> Outcome<ExecutionResult> {
@@ -96,7 +89,11 @@ async fn execute_in(
         OperationType::Query => ExecutionMode::Normal,
         OperationType::Mutation | OperationType::Subscription => ExecutionMode::Serial,
     };
-    execute_root_selection_set(&parameters, mode).await
+    let observation = parameters.constants.instrumentation.begin_execute_operation(&parameters)?;
+    dispatched(&observation)?;
+    let result = execute_root_selection_set(&parameters, mode).await;
+    completed(&observation, result.as_ref())?;
+    result
 }
 
 /// Fetches and completes the fields at the same time. The data is null if a failure reached the root.
@@ -195,6 +192,7 @@ fn root_parameters(
         bypass_checks_during_completion: false,
         resolution_policy: ResolutionPolicy::Standard,
         mat_batch_depth: 0,
+        is_shadow_field_execution: false,
         is_child_plan: false,
         caller_override: None,
     }))

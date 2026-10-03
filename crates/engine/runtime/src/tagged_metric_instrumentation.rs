@@ -1,56 +1,87 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/instrumentation/TaggedMetricInstrumentation.kt
-use std::collections::{HashMap, HashSet};
-use vd_engine_api::i_viaduct_instrumentation::IViaductInstrumentation;
-use vd_engine_api::i_viaduct_instrumentation::ViaductInstrumentationBase;
-use vd_shared_utils::logger_property::logger;
+use std::sync::Arc;
+use std::time::Instant;
 
-// Kotlin line 21
+use apollo_compiler::ast::Type;
+use metrics::{Key, Label, Level, Metadata};
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::ExecutionInput;
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::throwable::Throwable;
+
+use crate::data_fetcher::DataFetchingEnvironment;
+use crate::execution_parameters::ExecutionParameters;
+use crate::instrumentation::{Instrumentation, Observation, Observer};
+use crate::query_plan::cached::MeterRegistry;
+
+pub const EXECUTION_METER_NAME: &str = "viaduct.execution";
+pub const OPERATION_METER_NAME: &str = "viaduct.operation";
+pub const FIELD_METER_NAME: &str = "viaduct.field";
+
+static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, Some(module_path!()));
+
+/// Measures how long requests, operations and fields take, in seconds.
+///
+/// Upstream asks for the percentiles 50, 75, 90 and 95. Here, that is up to the recorder.
 pub struct TaggedMetricInstrumentation {
     pub meter_registry: MeterRegistry,
 }
-
 impl TaggedMetricInstrumentation {
-    pub fn new(meter_registry: MeterRegistry) -> Self {
-        Self { meter_registry }
+    fn start<T: 'static>(
+        &self,
+        name: &'static str,
+        operation_name: Option<&str>,
+        field: Option<String>,
+        is_success: fn(&T) -> bool,
+    ) -> Observation<T> {
+        let operation_name = operation_name.map(|name| Label::new("operation_name", name.to_owned()));
+        let labels = operation_name.into_iter().chain(field.map(|field| Label::new("field", field))).collect();
+        let registry = self.meter_registry.clone();
+        Some(Arc::new(Timer { registry, start: Instant::now(), name, labels, is_success }))
     }
+}
 
-    pub fn begin_execution(&self, parameters: InstrumentationExecutionParameters, state: Option<InstrumentationState>) -> Option<InstrumentationContext<ExecutionResult>> {
-        let timer_sample = Timer::start(self.meter_registry);
-        let timer = Timer::builder(VIADUCT_EXECUTION_METER_NAME);
-        todo!("translate SafeQualifiedExpression at Kotlin line 67");
-        return SimpleInstrumentationContext::todo!("translate CallExpression at Kotlin line 71");
+struct Timer<T> {
+    registry: MeterRegistry,
+    start: Instant,
+    name: &'static str,
+    labels: Vec<Label>,
+    is_success: fn(&T) -> bool,
+}
+impl<T> Observer<T> for Timer<T> {
+    fn on_completed(&self, result: Result<&T, &Throwable>) -> Outcome<()> {
+        let duration = self.start.elapsed();
+        let success = result.is_ok_and(self.is_success);
+        let mut labels = self.labels.clone();
+        labels.push(Label::new("success", success.to_string()));
+        self.registry.register_histogram(&Key::from_parts(self.name, labels), &METADATA).record(duration);
+        Ok(())
     }
+}
 
-    pub fn begin_execute_operation(&self, parameters: InstrumentationExecuteOperationParameters, state: Option<InstrumentationState>) -> Option<InstrumentationContext<ExecutionResult>> {
-        let timer_sample = Timer::start(self.meter_registry);
-        let timer = Timer::builder(VIADUCT_OPERATION_METER_NAME);
-        todo!("translate SafeQualifiedExpression at Kotlin line 88");
-        return SimpleInstrumentationContext::todo!("translate CallExpression at Kotlin line 92");
+fn has_no_errors(result: &ExecutionResult) -> bool {
+    result.errors.is_empty()
+}
+
+impl Instrumentation for TaggedMetricInstrumentation {
+    fn begin_execution(&self, input: &ExecutionInput) -> Outcome<Observation<ExecutionResult>> {
+        Ok(self.start(EXECUTION_METER_NAME, input.operation_name(), None, has_no_errors))
     }
-
-    pub fn begin_field_fetching(&self, parameters: InstrumentationFieldFetchParameters, state: Option<InstrumentationState>) -> Option<FieldFetchingInstrumentationContext> {
-        let timer_sample = Timer::start(self.meter_registry);
-        let timer = Timer::builder(VIADUCT_FIELD_METER_NAME);
-        todo!("translate SafeQualifiedExpression at Kotlin line 108");
-        let parent_type = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 112");
-        if parent_type != None {
-            timer.tag("field".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 114"));
-        } else {
-            timer.tag("field".to_owned(), todo!("translate StringTemplateExpression at Kotlin line 116"));
+    fn begin_execute_operation(&self, parameters: &ExecutionParameters) -> Outcome<Observation<ExecutionResult>> {
+        let operation_name = parameters.constants.operation.operation_name.as_deref();
+        Ok(self.start(OPERATION_METER_NAME, operation_name, None, has_no_errors))
+    }
+    fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
+        let parameters = &environment.parameters;
+        let field_name = environment.field.field_name();
+        // Like upstream, this leaves out the type if the object is in a field that cannot be null.
+        let field = match parameters.step_info.parent.as_ref().map(|parent| &parent.ty) {
+            Some(Type::Named(name)) if parameters.schema().schema().get_object(name).is_some() => {
+                format!("{name}.{field_name}")
+            }
+            _ => field_name.to_string(),
         };
-        return todo!("translate ObjectLiteralExpression at Kotlin line 119");
-    }
-}
-
-pub struct TaggedMetricInstrumentation_Companion {
-    pub viaduct_execution_meter_name: String,
-    pub viaduct_operation_meter_name: String,
-    pub viaduct_field_meter_name: String,
-    pub log: Inferred,
-}
-
-impl TaggedMetricInstrumentation_Companion {
-    pub fn new() -> Self {
-        Self { viaduct_execution_meter_name: "viaduct.execution".to_owned(), viaduct_operation_meter_name: "viaduct.operation".to_owned(), viaduct_field_meter_name: "viaduct.field".to_owned(), log: todo!("derive property at Kotlin line 33") }
+        let operation_name = parameters.constants.operation.operation_name.as_deref();
+        Ok(self.start(FIELD_METER_NAME, operation_name, Some(field), |_| true))
     }
 }

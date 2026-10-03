@@ -21,6 +21,7 @@ use vd_engine_api::query_plan_execution_condition::always_execute;
 use vd_engine_api::required_selection_set::RequiredSelectionSet;
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::{ExecutionInput, JsonMap};
+use vd_engine_runtime::chained_instrumentation::ChainedInstrumentation;
 use vd_engine_runtime::composite_local_context::CompositeLocalContext;
 use vd_engine_runtime::dispatcher::DispatcherRegistry;
 use vd_engine_runtime::engine_execution_context::{RequestState, RuntimeEngine};
@@ -30,11 +31,13 @@ use vd_engine_runtime::field_completer::complete_object;
 use vd_engine_runtime::field_execution_helpers::{collect_fields, VariableSource};
 use vd_engine_runtime::field_resolution_result::EngineResult;
 use vd_engine_runtime::field_resolver::{fetch_object, resolve_shallow_field_result, ExecutionMode};
+use vd_engine_runtime::instrumentation::{completed, dispatched, Instrumentation};
 use vd_engine_runtime::lazy_engine_object_data::as_object_data;
 use vd_engine_runtime::object_engine_result::{Key, ObjectEngineResult};
 use vd_engine_runtime::query_plan::factory::{Parameters, QueryPlanFactory};
 use vd_engine_runtime::select::EngineSelectionSetFactoryImpl;
 use vd_engine_runtime::sync_engine_object_data::Reader;
+use vd_engine_runtime::tagged_metric_instrumentation::TaggedMetricInstrumentation;
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use vd_shared_graphql::parsed_selections::FragmentDefinitions;
 use vd_shared_utils::tools_string_extensions::sha256_hash;
@@ -56,6 +59,7 @@ struct Shared {
     full_schema: FullSchema,
     query_plan_factory: Arc<dyn QueryPlanFactory>,
     selection_set_factory: Arc<dyn EngineSelectionSetFactory>,
+    instrumentation: Arc<dyn Instrumentation>,
 }
 
 impl EngineImpl {
@@ -68,7 +72,14 @@ impl EngineImpl {
         query_plan_factory: Arc<dyn QueryPlanFactory>,
     ) -> Self {
         let selection_set_factory = Arc::new(EngineSelectionSetFactoryImpl::new((*full_schema).clone()));
+        let metrics = config.meter_registry.clone().map(|meter_registry| {
+            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation { meter_registry });
+            metrics
+        });
+        let instrumentations = metrics.into_iter().chain([config.instrumentation.clone()]);
+        let instrumentation = ChainedInstrumentation::of(instrumentations.collect());
         Self(Arc::new(Shared {
+            instrumentation,
             config,
             dispatcher_registry,
             schema,
@@ -80,9 +91,24 @@ impl EngineImpl {
     }
 
     async fn execute_input(&self, input: ExecutionInput) -> Outcome<ExecutionResult> {
+        let shared = &self.0.instrumentation;
+        let instrumentation = shared.for_request(&input)?.unwrap_or_else(|| shared.clone());
+        let input = instrumentation.instrument_execution_input(input)?;
+        let observation = instrumentation.begin_execution(&input)?;
+        dispatched(&observation)?;
+        let result = self.execute_operation(&input, &instrumentation).await;
+        completed(&observation, result.as_ref())?;
+        instrumentation.instrument_execution_result(result?, &input).await
+    }
+
+    async fn execute_operation(
+        &self,
+        input: &ExecutionInput,
+        instrumentation: &Arc<dyn Instrumentation>,
+    ) -> Outcome<ExecutionResult> {
         let shared = &self.0;
-        let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, input.operation_text());
-        let prepared = shared.document_provider.document(&input, &parse);
+        let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, input, &**instrumentation);
+        let prepared = shared.document_provider.document(input, &parse)?;
         let mut errors = prepared.errors.to_vec();
         let Some(document) = prepared.document else { return Ok(ExecutionResult::from_errors(errors)) };
         let (is_introspective, error) = check_introspections(&document, input.operation_name());
@@ -92,7 +118,7 @@ impl EngineImpl {
         }
 
         execute(OperationRequest {
-            request: self.request_state(&input, is_introspective),
+            request: self.request_state(input, is_introspective),
             query: input.operation_text().into(),
             document,
             operation_name: input.operation_name().map(str::to_owned),
@@ -102,7 +128,7 @@ impl EngineImpl {
             is_introspection_disabled: false,
             use_plan_cache: true,
             plan_factory: shared.query_plan_factory.clone(),
-            instrumentation: shared.config.instrumentation.clone(),
+            instrumentation: instrumentation.clone(),
             exception_handler: shared.config.data_fetcher_exception_handler.clone(),
         })
         .await

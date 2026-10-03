@@ -4,6 +4,7 @@
 //! compiled yet: selective resolvers, instrumentation and incremental delivery.
 pub mod access_check_runner;
 pub mod cell;
+pub mod chained_instrumentation;
 pub mod collect_fields;
 pub mod composite_local_context;
 pub mod constraints;
@@ -37,7 +38,9 @@ pub mod query_plan;
 pub mod request_scope;
 pub mod resolver_data_fetcher;
 pub mod select;
+mod shadow_execution;
 pub mod sync_engine_object_data;
+pub mod tagged_metric_instrumentation;
 pub mod tenant_loading;
 pub mod value;
 

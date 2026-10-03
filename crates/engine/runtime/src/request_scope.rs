@@ -34,6 +34,8 @@ struct Inner {
     tasks: Arc<Tasks>,
     /// For a part of a request.
     parent: Option<RequestScope>,
+    /// Whether a panic only cancels this part. Always for a whole request.
+    is_isolated: bool,
     /// The tasks of parts that were cancelled, which may not have stopped yet.
     cancelled_parts: Mutex<Vec<Weak<Tasks>>>,
 }
@@ -52,7 +54,7 @@ struct Running {
 
 impl RequestScope {
     /// Cancelling the job stops the tasks.
-    fn new(job: Job, dispatcher: NextTickDispatcher, parent: Option<RequestScope>) -> Self {
+    fn new(job: Job, dispatcher: NextTickDispatcher, parent: Option<RequestScope>, is_isolated: bool) -> Self {
         let tasks = Arc::new(Tasks { running: Mutex::default(), count: watch::Sender::new(0) });
         let to_abort = Arc::downgrade(&tasks);
         job.on_cancel(move |_| {
@@ -60,7 +62,7 @@ impl RequestScope {
                 tasks.abort_all();
             }
         });
-        Self(Arc::new(Inner { job, dispatcher, tasks, parent, cancelled_parts: Mutex::default() }))
+        Self(Arc::new(Inner { job, dispatcher, tasks, parent, is_isolated, cancelled_parts: Mutex::default() }))
     }
 
     /// Runs `block` as a part of this request. Dropping the future cancels the work that the part
@@ -70,11 +72,23 @@ impl RequestScope {
         F: Future<Output = T>,
     {
         let job = Job::supervisor(Some(&self.0.job));
-        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()));
+        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()), false);
         let mut cancel = CancelPartOnDrop(Some(part.clone()));
         let result = block(part).await;
         cancel.0 = None;
         result
+    }
+
+    /// Runs `block` as a part that cannot cancel the rest of the request. A panic ends in an `Err`.
+    /// Work that is left when the block is done is cancelled.
+    pub async fn run_isolated<T, F>(&self, block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Outcome<T>> + Send + 'static,
+    {
+        let job = Job::supervisor(Some(&self.0.job));
+        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()), true);
+        part.execute(block).await
     }
 
     fn root(&self) -> &Self {
@@ -112,13 +126,21 @@ impl RequestScope {
             exception_handler: Some(Arc::new(log_failure)),
             ..Default::default()
         };
-        let scope = Self::new(job.clone(), NextTickDispatcher::new(options), None);
+        Self::new(job, NextTickDispatcher::new(options), None, true).execute(block).await
+    }
+
+    async fn execute<T, F>(self, block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
+    where
+        T: Send + 'static,
+        F: Future<Output = Outcome<T>> + Send + 'static,
+    {
+        let job = self.0.job.clone();
         // Also when this future is dropped.
         let _cancel = CancelOnDrop(job.clone());
 
         let (send, receive) = tokio::sync::oneshot::channel();
-        let execution = block(scope.clone());
-        scope.start(async move {
+        let execution = block(self.clone());
+        self.start(async move {
             let _ = send.send(execution.await);
         });
         // The sender is dropped without a result if the request was cancelled or panicked.
@@ -126,7 +148,7 @@ impl RequestScope {
             Err(job.cancellation().unwrap_or_else(|| cancellation("The request was cancelled")))
         });
         job.cancel(cancellation("Request complete. Cleaning up request scope."));
-        scope.0.tasks.wait_until_stopped().await;
+        self.0.tasks.wait_until_stopped().await;
         result
     }
 
@@ -160,9 +182,10 @@ impl RequestScope {
         CoroutineContext { job: job.clone(), default_job: job.clone(), request_parent_job: job }
     }
 
-    /// A panic cancels the whole request.
+    /// A panic cancels the whole request, or the isolated part that this is in.
     fn start(&self, future: impl Future<Output = ()> + Send + 'static) -> AbortHandle {
-        let job = self.root().0.job.clone();
+        let isolated = self.lineage().find(|scope| scope.0.is_isolated);
+        let job = isolated.unwrap_or(self).0.job.clone();
         let guarded = async move {
             if let Err(payload) = AssertUnwindSafe(future).catch_unwind().await {
                 job.cancel(fatal_cancellation(&*payload));

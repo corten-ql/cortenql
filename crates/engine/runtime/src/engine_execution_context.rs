@@ -73,6 +73,28 @@ pub struct RequestCaches {
 }
 
 impl RequestState {
+    /// The same request without what it remembers.
+    pub(crate) fn fork(&self) -> Self {
+        Self {
+            full_schema: self.full_schema.clone(),
+            scoped_schema: self.scoped_schema.clone(),
+            active_schema: self.active_schema.clone(),
+            request_context: self.request_context.clone(),
+            selection_set_factory: self.selection_set_factory.clone(),
+            dispatcher_registry: self.dispatcher_registry.clone(),
+            resolver_instrumentation: self.resolver_instrumentation.clone(),
+            tenant_name_resolver: self.tenant_name_resolver.clone(),
+            field_rss_origin_filtering_kill_switch_enabled: self.field_rss_origin_filtering_kill_switch_enabled,
+            bypass_policy_check_directive_enabled: self.bypass_policy_check_directive_enabled,
+            missing_field_reporter: self.missing_field_reporter.clone(),
+            missing_field_errors_enabled: self.missing_field_errors_enabled,
+            mat: self.mat.clone(),
+            engine: self.engine.clone(),
+            global_id_codec: self.global_id_codec.clone(),
+            caches: RequestCaches::default(),
+        }
+    }
+
     /// A resolver that is run again needs another loader, since the first may be waiting for it.
     pub fn field_data_loader(
         &self,
@@ -100,6 +122,14 @@ impl RequestState {
         results.iter().for_each(ObjectEngineResult::clear);
         lock(&self.caches.field_loaders).clear();
         lock(&self.caches.node_loaders).clear();
+    }
+}
+
+/// Frees the request at the end, also if it is cancelled.
+pub(crate) struct Release(pub Arc<RequestState>);
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.release();
     }
 }
 

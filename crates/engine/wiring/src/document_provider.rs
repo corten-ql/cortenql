@@ -8,8 +8,12 @@ use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::graph_ql_error::{ErrorClassification, GraphQLError};
 use vd_engine_api::ExecutionInput;
 use vd_engine_runtime::incremental_directive_validation::validate_incremental_directives;
+use vd_engine_runtime::instrumentation::{completed, dispatched, Instrumentation};
+use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::source_location::SourceLocation;
 use vd_shared_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
+
+type Outcome<T> = Result<T, Throwable>;
 
 /// A parsed document and what is wrong with it. Cheap to clone.
 /// graphql-java: `PreparsedDocumentEntry`.
@@ -24,12 +28,13 @@ pub struct PreparsedDocument {
 /// engine needs its own, since documents are validated against its schema.
 /// graphql-java: `PreparsedDocumentProvider`.
 pub trait PreparsedDocumentProvider: Send + Sync {
-    /// `parse_and_validate` only looks at the text of the operation.
+    /// `parse_and_validate` only looks at the text of the operation. It fails if an instrumentation
+    /// does.
     fn document(
         &self,
         input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
-    ) -> PreparsedDocument;
+        parse_and_validate: &dyn Fn(&ExecutionInput) -> Outcome<PreparsedDocument>,
+    ) -> Outcome<PreparsedDocument>;
 }
 
 /// Parses every time.
@@ -39,36 +44,57 @@ impl PreparsedDocumentProvider for NoOpPreparsedDocumentProvider {
     fn document(
         &self,
         input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
-    ) -> PreparsedDocument {
+        parse_and_validate: &dyn Fn(&ExecutionInput) -> Outcome<PreparsedDocument>,
+    ) -> Outcome<PreparsedDocument> {
         parse_and_validate(input)
     }
 }
 
-pub(crate) fn parse_and_validate(schema: &EngineSchema, text: &str) -> PreparsedDocument {
-    let document = match Document::parse(text, "document.graphql") {
-        Ok(document) if !document.definitions.is_empty() => document,
-        Ok(_) => return invalid_syntax("Invalid syntax : the document is empty".into(), Vec::new()),
+pub(crate) fn parse_and_validate(
+    schema: &EngineSchema,
+    input: &ExecutionInput,
+    instrumentation: &dyn Instrumentation,
+) -> Outcome<PreparsedDocument> {
+    let observation = instrumentation.begin_parse(input)?;
+    dispatched(&observation)?;
+    let document = match parse(input.operation_text()) {
+        Ok(document) => document,
+        Err(error) => {
+            completed(&observation, Err(&Throwable::message(error.message.clone())))?;
+            return Ok(PreparsedDocument { document: None, errors: [error].into() });
+        }
+    };
+    completed(&observation, Ok(&document))?;
+
+    let observation = instrumentation.begin_validation(input, &document)?;
+    dispatched(&observation)?;
+    let errors = validate_document(schema.schema(), &document);
+    let errors = errors.into_iter().chain(validate_incremental_directives(&document, schema));
+    let errors: Vec<_> = errors.map(to_graph_ql_error).collect();
+    completed(&observation, Ok(&errors))?;
+    Ok(PreparsedDocument { errors: errors.into(), document: Some(document) })
+}
+
+fn parse(text: &str) -> Result<Arc<Document>, GraphQLError> {
+    match Document::parse(text, "document.graphql") {
+        Ok(document) if !document.definitions.is_empty() => Ok(Arc::new(document)),
+        Ok(_) => Err(invalid_syntax("Invalid syntax : the document is empty".into(), Vec::new())),
         Err(failure) => {
             let error = failure.errors.iter().next().map(|error| error.to_json());
             let (message, locations) = error.map(|error| (error.message, error.locations)).unwrap_or_default();
             let at = |at: LineColumn| SourceLocation::new(at.line as i32, at.column as i32, None);
             let locations = locations.into_iter().map(at).collect();
-            return invalid_syntax(format!("Invalid syntax : {message}"), locations);
+            Err(invalid_syntax(format!("Invalid syntax : {message}"), locations))
         }
-    };
-    let errors = validate_document(schema.schema(), &document);
-    let errors = errors.into_iter().chain(validate_incremental_directives(&document, schema));
-    PreparsedDocument { errors: errors.map(to_graph_ql_error).collect(), document: Some(Arc::new(document)) }
+    }
 }
 
-fn invalid_syntax(message: String, locations: Vec<SourceLocation>) -> PreparsedDocument {
-    let error = GraphQLError {
+fn invalid_syntax(message: String, locations: Vec<SourceLocation>) -> GraphQLError {
+    GraphQLError {
         locations: Some(locations),
         error_type: ErrorClassification::INVALID_SYNTAX,
         ..GraphQLError::new(message)
-    };
-    PreparsedDocument { document: None, errors: [error].into() }
+    }
 }
 
 fn to_graph_ql_error(error: ValidationError) -> GraphQLError {

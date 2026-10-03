@@ -22,7 +22,7 @@ use crate::data_fetcher::{
     data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
 };
 use crate::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
-use crate::execution_parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
+use crate::execution_parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, ParentFieldValue};
 use crate::field_execution_helpers::{
     collect_fields, engine_selection_set, find_required_plan, illegal_state, result_key, to_fetched_value,
     unwrap_resolution_value, VariableSource,
@@ -38,6 +38,7 @@ use crate::object_engine_result::{
     new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::query_plan::QueryPlan;
+use crate::shadow_execution::start_if_requested;
 use crate::value::Value;
 
 /// Whether the fields of an object wait for each other. Mutations do.
@@ -250,18 +251,32 @@ fn resolve_field(
         setter.set(ACCESS_CHECK_SLOT, check)
     })?;
 
-    let (parameters, field) = (parameters.clone(), field.clone());
-    let nested = result.clone().then_apply(move |outcome| {
-        let outcome = outcome.and_then(raw_result);
-        completed(&observation, outcome.as_ref())?;
-        match outcome {
-            Ok(result) if resolve_nested => {
-                fetch_nested_object(&result, &parameters.step_info.ty.clone(), &field, &parameters)
+    let nested = {
+        let (parameters, field) = (parameters.clone(), field.clone());
+        result.clone().then_apply(move |outcome| {
+            let outcome = outcome.and_then(raw_result);
+            completed(&observation, outcome.as_ref())?;
+            match outcome {
+                Ok(result) if resolve_nested => {
+                    fetch_nested_object(&result, &parameters.step_info.ty.clone(), &field, &parameters)
+                }
+                _ => Ok(Dispatch::done()),
             }
-            _ => Ok(Dispatch::done()),
-        }
-    })?;
-    Ok(Dispatch { shallow: result, deep: nested.flat_map(|nested| Ok(nested.deep))? })
+        })?
+    };
+    let deep = nested.flat_map(|nested| Ok(nested.deep))?;
+    if !parameters.is_shadow_field_execution {
+        start_if_requested(parameters, field, &result)?;
+    }
+    Ok(Dispatch { shallow: result, deep })
+}
+
+/// Fetches a field, but nothing below it.
+pub(crate) fn resolve_shallow_field(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+) -> Outcome<Value<SlotValue>> {
+    Ok(resolve_field(parameters, field, None, false)?.shallow)
 }
 
 pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>> {
@@ -302,6 +317,9 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
     let resolver = parameters.request.dispatcher_registry.field_resolver(object_type, field_name);
     let object_selections = resolver.and_then(|resolver| resolver.object_selection_set()).map(|set| set.id());
     let query_selections = resolver.and_then(|resolver| resolver.query_selection_set()).map(|set| set.id());
+    // The resolver of a compared field runs, even if what it requires is normally not executed.
+    let is_compared = parameters.is_shadow_field_execution
+        && matches!(&parameters.origin, ExecutionOrigin::Field(owner) if !owner.is_shadow_field_execution);
     let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
     for child in field.child_plans() {
         // A field of an abstract type can have plans for other types. Their variables may need an
@@ -320,7 +338,12 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
         } else {
             parameters.target_for_child_plan(&plan)?
         };
-        launch_query_plan(parameters, &plan, None, target, &seen)?;
+        let is_for_resolver = Some(id) == object_selections || Some(id) == query_selections;
+        if is_compared && is_for_resolver {
+            launch_unconditionally(parameters, &plan, None, target, &seen)?;
+        } else {
+            launch_query_plan(parameters, &plan, None, target, &seen)?;
+        }
         seen.push(id);
     }
     Ok(())
@@ -334,11 +357,21 @@ pub fn launch_query_plan(
     target: ChildQueryPlanTarget,
     seen: &[RequiredSelectionSetId],
 ) -> Outcome<()> {
-    let own_id = plan.required_selection_set_id;
-    if own_id.is_some_and(|id| seen.contains(&id)) || !plan.execution_condition.should_execute(condition_environment) {
+    let is_seen = plan.required_selection_set_id.is_some_and(|id| seen.contains(&id));
+    if is_seen || !plan.execution_condition.should_execute(condition_environment) {
         return Ok(());
     }
-    let mut seen_here: Vec<_> = seen.iter().copied().chain(own_id).collect();
+    launch_unconditionally(parameters, plan, condition_environment, target, seen)
+}
+
+fn launch_unconditionally(
+    parameters: &Arc<ExecutionParameters>,
+    plan: &Arc<QueryPlan>,
+    condition_environment: Option<&dyn ViaductDataFetchingEnvironment>,
+    target: ChildQueryPlanTarget,
+    seen: &[RequiredSelectionSetId],
+) -> Outcome<()> {
+    let mut seen_here: Vec<_> = seen.iter().copied().chain(plan.required_selection_set_id).collect();
     for &child_id in &plan.child_plan_ids {
         if seen_here.contains(&child_id) {
             continue;
@@ -446,7 +479,7 @@ fn try_fetch_field(
     Ok((result, check))
 }
 
-fn is_mutation_or_subscription_field(parameters: &ExecutionParameters) -> Outcome<bool> {
+pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters) -> Outcome<bool> {
     let object_type = parameters.step_info.object_type()?;
     let roots = &parameters.schema().schema().schema_definition;
     let is_root = [&roots.mutation, &roots.subscription]
@@ -565,6 +598,10 @@ fn fetch_parent_field(
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<(FieldResult, CheckValue)> {
+    if parameters.is_shadow_field_execution {
+        let failure = illegal_state("@parent fields are not supported during shadow field execution");
+        return Ok((Value::Failed(failure.clone()), Value::Failed(failure)));
+    }
     let check = field_check(parameters, environment)?;
     let value = match parameters.nearest_object_ancestor()? {
         None => EngineValue::Null,

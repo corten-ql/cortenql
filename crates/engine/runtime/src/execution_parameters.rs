@@ -123,6 +123,8 @@ pub struct ExecutionParameters {
     pub attribution: Option<ExecutionAttribution>,
     /// Keeps reruns of a resolver out of the batch that they may be needed for.
     pub mat_batch_depth: usize,
+    /// For everything below a field that is executed a second time, to compare the results.
+    pub is_shadow_field_execution: bool,
     pub is_child_plan: bool,
     /// Replaces the caller that follows from the origin.
     pub caller_override: Option<Caller>,
@@ -259,6 +261,45 @@ impl ExecutionParameters {
             selection_set: plan.selection_set.clone(),
             // An earlier call may wait for this one, so they must not be in the same batch.
             mat_batch_depth: selection.mat_batch_depth + 1,
+            ..self.clone()
+        }))
+    }
+
+    /// The same field for a second execution, which has its own results, errors and data loaders.
+    /// Such an execution cannot use `@parent` fields, because those results are not separate.
+    pub(crate) fn for_shadow_execution(
+        &self,
+        request: Arc<RequestState>,
+        scope: RequestScope,
+    ) -> Result<Arc<Self>, Throwable> {
+        if self.field.is_none() {
+            let message = "Shadow field execution requires execution parameters for a current field";
+            return Err(illegal_state(message.into()));
+        }
+        if self.is_shadow_field_execution {
+            return Err(illegal_state("Shadow field execution cannot be nested".into()));
+        }
+        let mut results: Vec<(&ObjectEngineResult, ObjectEngineResult)> = Vec::new();
+        let mut fork = |result| {
+            if let Some((_, fork)) = results.iter().find(|(original, _)| original.same(result)) {
+                return fork.clone();
+            }
+            let fork = ObjectEngineResult::new(ObjectEngineResult::object_type(result).clone(), None);
+            request.add_root_result(&fork);
+            results.push((result, fork.clone()));
+            fork
+        };
+        let root_engine_result = fork(&self.constants.root_engine_result);
+        let query_engine_result = fork(&self.query_engine_result);
+        let current_object_engine_result = fork(&self.current_object_engine_result);
+        Ok(Arc::new(Self {
+            constants: Constants { root_engine_result, scope, ..self.constants.clone() },
+            request,
+            query_engine_result,
+            current_object_engine_result,
+            error_accumulator: Arc::default(),
+            is_shadow_field_execution: true,
+            mat_batch_depth: 0,
             ..self.clone()
         }))
     }

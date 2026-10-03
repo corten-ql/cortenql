@@ -1,14 +1,19 @@
 //! Hooks into the execution of a request. Upstream: `ViaductModernGJInstrumentation`.
 use std::sync::Arc;
 
-use futures_util::future::BoxFuture;
+use apollo_compiler::ast::Document;
+use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 use vd_engine_api::checker_executor::CheckerType;
 use vd_engine_api::checker_metadata::CheckerMetadata;
 use vd_engine_api::checker_result::CheckerResult;
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_attribution::ExecutionAttribution;
+use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::graph_ql_error::GraphQLError;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
+use vd_engine_api::shadow_field_execution::ShadowFieldExecutionComparison;
+use vd_engine_api::ExecutionInput;
 use vd_shared_deferred::deferred::Outcome;
 use vd_shared_errors::throwable::Throwable;
 
@@ -22,7 +27,7 @@ pub trait Observer<T>: Send + Sync {
     fn on_dispatched(&self) -> Outcome<()> {
         Ok(())
     }
-    /// Called once. A failure fails the step.
+    /// Called once, but not if the request is cancelled. A failure fails the step.
     fn on_completed(&self, _result: Result<&T, &Throwable>) -> Outcome<()> {
         Ok(())
     }
@@ -31,10 +36,10 @@ pub trait Observer<T>: Send + Sync {
 /// `None` does not observe anything.
 pub type Observation<T> = Option<Arc<dyn Observer<T>>>;
 
-pub(crate) fn dispatched<T>(observation: &Observation<T>) -> Outcome<()> {
+pub fn dispatched<T>(observation: &Observation<T>) -> Outcome<()> {
     observation.as_ref().map_or(Ok(()), |observer| observer.on_dispatched())
 }
-pub(crate) fn completed<T>(observation: &Observation<T>, result: Result<&T, &Throwable>) -> Outcome<()> {
+pub fn completed<T>(observation: &Observation<T>, result: Result<&T, &Throwable>) -> Outcome<()> {
     observation.as_ref().map_or(Ok(()), |observer| observer.on_completed(result))
 }
 
@@ -52,9 +57,45 @@ pub struct NodeFetchingParameters {
     pub resolver_metadata: Option<ResolverMetadata>,
 }
 
-/// By default, nothing is observed. Upstream keeps the state of a request apart. Here, an
-/// instrumentation with state is created for each request.
+/// By default, nothing is observed.
 pub trait Instrumentation: Send + Sync {
+    /// The instrumentation for a request, if it is another one than this. Upstream keeps the state of
+    /// a request apart. Here, an instrumentation with state is created for each request.
+    fn for_request(&self, _input: &ExecutionInput) -> Outcome<Option<Arc<dyn Instrumentation>>> {
+        Ok(None)
+    }
+    /// The input that is executed instead of this one.
+    fn instrument_execution_input(&self, input: ExecutionInput) -> Outcome<ExecutionInput> {
+        Ok(input)
+    }
+    /// A request is executed, from its text to its result.
+    fn begin_execution(&self, _input: &ExecutionInput) -> Outcome<Observation<ExecutionResult>> {
+        Ok(None)
+    }
+    /// The text is parsed. Not called if the document is known already.
+    fn begin_parse(&self, _input: &ExecutionInput) -> Outcome<Observation<Arc<Document>>> {
+        Ok(None)
+    }
+    /// A document that could be parsed is validated.
+    fn begin_validation(
+        &self,
+        _input: &ExecutionInput,
+        _document: &Arc<Document>,
+    ) -> Outcome<Observation<Vec<GraphQLError>>> {
+        Ok(None)
+    }
+    /// A valid operation is executed. These are the parameters of its root.
+    fn begin_execute_operation(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<ExecutionResult>> {
+        Ok(None)
+    }
+    /// The result that the client gets instead of this one.
+    fn instrument_execution_result<'a>(
+        &'a self,
+        result: ExecutionResult,
+        _input: &'a ExecutionInput,
+    ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
+        std::future::ready(Ok(result)).boxed()
+    }
     /// All fields of an object are fetched.
     fn begin_fetch_object(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<()>> {
         Ok(None)
@@ -68,6 +109,14 @@ pub trait Instrumentation: Send + Sync {
         &self,
         _parameters: &ExecutionParameters,
     ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
+        Ok(None)
+    }
+    /// With a comparison, the resolver of the field runs a second time, next to the first. This does
+    /// not affect the response. It is ignored for mutations and subscriptions.
+    fn request_shadow_field_execution(
+        &self,
+        _parameters: &ExecutionParameters,
+    ) -> Outcome<Option<Arc<dyn ShadowFieldExecutionComparison>>> {
         Ok(None)
     }
     /// The data fetcher of a field runs, along with its access checks.
