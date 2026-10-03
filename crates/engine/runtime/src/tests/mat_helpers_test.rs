@@ -1,283 +1,192 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/execution/MatHelpersTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_engine_api::engine_schema::EngineSchema;
-use vd_engine_api::parent_managed_value::ParentManagedValue;
-use vd_engine_api::resolved_engine_object_data::ResolvedEngineObjectData;
-use vd_engine_api::standard_resolution_value::StandardResolutionValue;
-use vd_engine_api::variables_resolver::VariablesResolver;
-use vd_engine_api::tests::engine_test_module::EngineTestModule;
-use crate::field_resolution_result::FieldResolutionResult;
-use crate::mat_source::MatSource;
-use crate::object_engine_result_impl::ObjectEngineResultImpl;
-use crate::field_fetching_exception::FieldFetchingException;
-use crate::key_tree::KeyTree;
-use crate::key_tree::KeyTreeFilter;
-use crate::mat::Mat;
-use crate::mat_result::MatResult;
-use crate::tests::key_tree_builder::build;
-use crate::object_engine_result::ObjectEngineResult;
-use vd_shared_errors::exceptions::TenantResolverException;
-use vd_shared_errors::exceptions::TenantUsageException;
+// Ported from MatHelpersTest.kt. Running a resolver again with the materialization plan is tested
+// with the whole engine, in `engine/wiring`.
+use std::sync::Arc;
 
-// Kotlin line 46
-pub struct MatHelpersTest {
+use serde_json::{json, Value as JsonValue};
+use vd_engine_api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
+use vd_engine_api::variables_resolver::constant;
+use vd_shared_deferred::job::cancellation;
+use vd_shared_errors::exceptions::{TenantResolverException, TenantUsageException};
+use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 
+use super::execution_test_helpers::{Setup, TestResolver};
+use super::key_tree_test::parse_tree;
+use super::mat_parameters_test::{capture, object};
+use super::{failure, key, key_with, map, name};
+use crate::exceptions::{FieldFetchingException, InternalEngineException};
+use crate::execution_parameters::ExecutionParameters;
+use crate::mat::{
+    failed_result, key_tree, key_tree_below, materialization_exception, materialization_plan, materialized_object,
+    node_initial_resolution_filter, selected_key_tree, FilterResult, HasResolver, KeepAll, KeyTree, KeyTreeFilter,
+    OutputFilter, PlanContext,
+};
+use crate::query_plan::{QueryPlan, SelectionSet};
+
+async fn parameters(sdl: &str, coordinate: &str, query: &str) -> ExecutionParameters {
+    ExecutionParameters::clone(&*capture(Setup::new(sdl), coordinate, query).await)
+}
+fn with_variables(parameters: &ExecutionParameters, variables: JsonValue) -> ExecutionParameters {
+    ExecutionParameters { coerced_variables: Arc::new(map(variables)), ..parameters.clone() }
+}
+fn below(parameters: &ExecutionParameters) -> KeyTree {
+    key_tree_below(parameters, parameters.field().unwrap(), &KeepAll).unwrap()
 }
 
-impl MatHelpersTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+#[tokio::test]
+async fn materialized_objects_of_nested_lists() {
+    let sdl = "type Query { foos: [[Foo]] } type Foo { value: String }";
+    let parameters = parameters(sdl, "Query.foos", "{ foos { value } }").await;
+    let expected = object(&parameters, "Foo", [("value", json!("selected").into())]);
+    let managed = |value| EngineValue::ParentManaged(ParentManagedValue::new(value).unwrap());
+    let inner = EngineValue::List([EngineValue::Null, managed(EngineValue::Object(expected.clone()))].into());
+    let outer = [EngineValue::Null, EngineValue::StandardResolution(StandardResolutionValue::new(inner).unwrap())];
+    let value = managed(EngineValue::List(outer.into()));
+    let find = |indices: &[usize]| materialized_object(&parameters, &value, indices);
 
-    pub fn materialization_unwraps_nested_list_members(&self) {
-        let parameters = mk_execution_parameters("extend type Query { foos: [[Foo]] } type Foo { value: String }".to_owned(), todo!("translate BinaryExpression at Kotlin line 51"), "{ foos { value } }".to_owned());
-        let expected = ResolvedEngineObjectData::new(parameters.engine_execution_context.active_schema.schema.get_object_type("Foo".to_owned()), map_of(todo!("translate BinaryExpression at Kotlin line 56")));
-        let result = ParentManagedValue::new(vec![None, StandardResolutionValue::new(vec![None, ParentManagedValue::new(expected)])]);
-        assert_same(expected, FieldExecutionHelpers::to_materialized_object_data(parameters, result, vec![1, 1]));
-    }
-}
-
-pub struct MatHelpersTest_QueryPlan_KeyTree {
-
-}
-
-impl MatHelpersTest_QueryPlan_KeyTree {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn empty_selection_set_projects_an_empty_tree(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 74"), "{ x }".to_owned());
-        let query_type = parameters.engine_execution_context.active_schema.schema.query_type;
-        let empty_parameters = parameters.copy(QueryPlan::selection_set::empty(query_type));
-        assert_eq!(KeyTree::empty, empty_parameters.query_plan.key_tree(empty_parameters));
-    }
-
-    pub fn projects_scalar_field(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 89"), "{ x }".to_owned());
-        let shape = KeyTree::todo!("translate CallExpression at Kotlin line 92");
-        assert_eq!(shape, parameters.query_plan.key_tree(parameters));
-    }
-
-    pub fn objects_in_one_execution_share_the_tree_built_for_their_selections(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 103"), "{ x }".to_owned());
-        assert_same(parameters.query_plan.key_tree(parameters), parameters.query_plan.key_tree(parameters));
-    }
-
-    pub fn concrete_projections_reuse_the_tree_built_without_narrowing(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 114"), "{ x }".to_owned());
-        let first = parameters.query_plan.key_tree(parameters, parameters.selection_set);
-        let second = parameters.query_plan.key_tree(parameters, parameters.selection_set, parameters.current_object_engine_result.type_);
-        assert_same(first, second);
-    }
-
-    pub fn trees_are_not_shared_across_variable_bindings(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x(a:Int):Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 131"), format!("query(\{}:Int = 1) { x(a:\{}) }", a, a));
-        let rebound = parameters.copy(CoercedVariables::of(map_of(todo!("translate BinaryExpression at Kotlin line 134"))));
-        assert_eq!(KeyTree::todo!("translate CallExpression at Kotlin line 137"), rebound.query_plan.key_tree(rebound));
-        assert_eq!(KeyTree::todo!("translate CallExpression at Kotlin line 143"), parameters.query_plan.key_tree(parameters));
-    }
-
-    pub fn projects_aliases_and_arguments(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x(n:Int!):Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 154"), "{ alias: x(n: 1) }".to_owned());
-        let shape = KeyTree::todo!("translate CallExpression at Kotlin line 157");
-        assert_eq!(shape, parameters.query_plan.key_tree(parameters));
-    }
-
-    pub fn projects_fields_for_every_possible_concrete_type(&self) {
-        let parameters = mk_execution_parameters(todo!("translate StringTemplateExpression at Kotlin line 167").trim_indent(), todo!("translate BinaryExpression at Kotlin line 173"), "{ item { x } }".to_owned());
-        assert_eq!(KeyTree::todo!("translate CallExpression at Kotlin line 178"), parameters.query_plan.key_tree(parameters, check_not_null(parameters.field)));
-    }
-
-    pub fn projection_type_constrains_an_abstract_selection_set(&self) {
-        let parameters = mk_execution_parameters(todo!("translate StringTemplateExpression at Kotlin line 192").trim_indent(), todo!("translate BinaryExpression at Kotlin line 198"), "{ item { common ... on Foo { foo } ... on Bar { bar } } }".to_owned());
-        let selection_set = check_not_null(todo!("translate SafeQualifiedExpression at Kotlin line 201"));
-        let schema = parameters.engine_execution_context.active_schema.schema;
-        assert_eq!(KeyTree::todo!("translate CallExpression at Kotlin line 205"), parameters.query_plan.key_tree(parameters, selection_set, schema.get_object_type("Foo".to_owned())));
-        assert_eq!(KeyTree::todo!("translate CallExpression at Kotlin line 212"), parameters.query_plan.key_tree(parameters, selection_set, schema.get_object_type("Bar".to_owned())));
-    }
-
-    pub fn current_selection_set_does_not_project_required_selections(&self) {
-        let parameters = todo!("translate CallExpression at Kotlin line 222");
-        assert_eq!(KeyTree::todo!("translate CallExpression at Kotlin line 236"), parameters.query_plan.key_tree(parameters));
-    }
-
-    pub fn field_without_a_selection_set_projects_an_empty_tree(&self) {
-        let parameters = mk_execution_parameters("extend type Query { scalar:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 249"), "{ scalar }".to_owned());
-        assert_eq!(KeyTree::empty, parameters.query_plan.key_tree(parameters, check_not_null(parameters.field)));
-    }
-
-    pub fn projects_scalar_child_field(&self) {
-        let parameters = mk_execution_parameters("extend type Query { foo:Foo } type Foo { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 266"), "{ foo { x } }".to_owned());
-        let shape = KeyTree::todo!("translate CallExpression at Kotlin line 269");
-        assert_eq!(shape, parameters.query_plan.key_tree(parameters, check_not_null(parameters.field)));
-    }
-
-    pub fn collected_field_does_not_project_required_selections(&self) {
-        let parameters = todo!("translate CallExpression at Kotlin line 284");
-        assert_eq!(KeyTree::todo!("translate CallExpression at Kotlin line 298"), parameters.query_plan.key_tree(parameters, check_not_null(parameters.field)));
-    }
-
-    pub fn output_selection_set_projection_does_not_include_required_selections(&self) {
-        let parameters = todo!("translate CallExpression at Kotlin line 310");
-        assert_eq!(KeyTree::empty, parameters.query_plan.key_tree(parameters, check_not_null(parameters.field), todo!("translate CallExpression at Kotlin line 338")));
-    }
-
-    pub fn output_selection_set_projection_rejects_an_unresolved_variable(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x(value:Int!):Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 349"), todo!("translate StringTemplateExpression at Kotlin line 350")).copy(CoercedVariables::empty_variables());
-        todo!("translate CallExpression at Kotlin line 353");
+    let found = find(&[1, 1]).unwrap().unwrap();
+    assert!(std::ptr::addr_eq(Arc::as_ptr(&found), Arc::as_ptr(&expected)));
+    assert!(find(&[0, 1]).unwrap().is_none() && find(&[1, 0]).unwrap().is_none());
+    // Too long, not an object, and not a list.
+    for indices in [&[2][..], &[1], &[1, 1, 0]] {
+        failure::<InternalEngineException>(find(indices));
     }
 }
 
-pub struct MatHelpersTest_MaterializationPlan {
-
-}
-
-impl MatHelpersTest_MaterializationPlan {
-    pub fn new() -> Self {
-        Self {  }
+#[tokio::test]
+async fn selected_trees() {
+    let items = "type Query { item: Item } interface Item { common: Int }
+        type Foo implements Item { common: Int foo: Int } type Bar implements Item { common: Int bar: Int }";
+    let foo = "type Query { x(n: Int): Int foo: Foo } type Foo { x: Int y: Int }";
+    for (sdl, coordinate, query, selected, under) in [
+        (foo, "Query.x", "{ x }", "Query.x", ""),
+        (foo, "Query.x", "{ alias: x(n: 1) }", "Query.alias:x(n=1)", ""),
+        (foo, "Query.foo", "{ foo { x } }", "Query.foo[Foo.x]", "Foo.x"),
+        (items, "Query.item", "{ item { common } }", "Query.item[Foo.common Bar.common]", "Foo.common Bar.common"),
+    ] {
+        let parameters = parameters(sdl, coordinate, query).await;
+        assert_eq!(parse_tree(selected), selected_key_tree(&parameters).unwrap(), "{query}");
+        assert_eq!(parse_tree(under), below(&parameters), "{query}");
+        let selection_set = Arc::new(SelectionSet::new(name("Query"), vec![]));
+        assert!(selected_key_tree(&ExecutionParameters { selection_set, ..parameters }).unwrap().is_empty());
     }
 
-    pub fn materialization_reuses_resolved_variables_instead_of_rerunning_their_resolvers(&self) { todo!("translate CallExpression at Kotlin line 367") }
-
-    pub fn materialization_preserves_coerced_enum_values(&self) { todo!("translate CallExpression at Kotlin line 385") }
-
-    pub fn materialization_uses_operation_variables_from_the_reading_selection(&self) { todo!("translate CallExpression at Kotlin line 414") }
-
-    async fn materialize(&self, parameters: ExecutionParameters, key: Key) -> FieldResolutionResult { DefaultCoroutineInterop::todo!("translate CallExpression at Kotlin line 429")::await_() }
-}
-
-pub struct MatHelpersTest_ResolveField {
-
-}
-
-impl MatHelpersTest_ResolveField {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn resolves_definition_alias_and_coerced_arguments_from_execution_parameters(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x(n:Int!):Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 469"), todo!("translate StringTemplateExpression at Kotlin line 470"));
-        let field = check_not_null(parameters.field);
-        let resolved = field.resolve_field(parameters, parameters.current_object_engine_result.type_);
-        assert_same(parameters.execution_step_info.field_definition, resolved.field_definition);
-        assert_eq!(ObjectEngineResult::Key::new("x".to_owned(), "alias".to_owned(), map_of(todo!("translate BinaryExpression at Kotlin line 480"))), field.oer_key(resolved.arguments));
+    let query = "{ item { common ... on Foo { foo } ... on Bar { bar } } }";
+    let parameters = parameters(items, "Query.item", query).await;
+    let set = parameters.field().unwrap().selection_set().unwrap().unwrap().clone();
+    for (object_type, expected) in [("Foo", "Foo.common Foo.foo"), ("Bar", "Bar.common Bar.bar")] {
+        let tree = key_tree(&parameters.query_plan, &parameters, &set, Some(&name(object_type))).unwrap();
+        assert_eq!(parse_tree(expected), tree);
     }
 }
 
-pub struct MatHelpersTest_FieldOutputSelectionSetFiltering {
-    type_: Inferred,
+#[tokio::test]
+async fn required_selections_are_not_part_of_trees() {
+    let resolver = TestResolver::batching(|fields| fields.iter().map(|_| Ok(EngineValue::Null)).collect());
+    let setup = Setup::new("type Query { foo: Foo } type Foo { x: Int y: Int }");
+    let setup = setup.resolver("Foo.y", resolver.on_object("Foo", "x"));
+    let parameters = capture(setup, "Query.foo", "{ foo { y } }").await;
+    assert_eq!(parse_tree("Query.foo[Foo.y]"), selected_key_tree(&parameters).unwrap());
+    assert_eq!(parse_tree("Foo.y"), below(&parameters));
+    let owned = OutputFilter::for_field(Arc::new(|_, field| field == "y"));
+    assert!(key_tree_below(&parameters, parameters.field().unwrap(), &owned).unwrap().is_empty());
 }
 
-impl MatHelpersTest_FieldOutputSelectionSetFiltering {
-    pub fn new() -> Self {
-        Self { type_: graphql.schema.graph_ql_object_type.new_object().name("Foo".to_owned()).build() }
-    }
+#[tokio::test]
+async fn trees_are_shared_within_an_execution() {
+    let parameters = parameters("type Query { x(a: Int): Int }", "Query.x", "query ($a: Int = 1) { x(a: $a) }").await;
+    let tree = |on| key_tree(&parameters.query_plan, &parameters, &parameters.selection_set, on).unwrap();
+    assert!(tree(None).same(&tree(None)));
+    assert!(tree(None).same(&tree(Some(&name("Query")))));
 
-    pub fn field_filter_drops_introspection_and_resolver_owned_fields(&self) {
-        let filter = todo!("translate CallExpression at Kotlin line 494");
-        assert_eq!(DROP, filter(self.type_, ObjectEngineResult::Key::new("__typename".to_owned()), true));
-        assert_eq!(DROP, filter(self.type_, ObjectEngineResult::Key::new("resolved".to_owned()), true));
-        assert_eq!(KEEP_AND_RECURSE, filter(self.type_, ObjectEngineResult::Key::new("plain".to_owned()), true));
+    let rebound = with_variables(&parameters, json!({ "a": 2 }));
+    assert_eq!(parse_tree("Query.x(a=2)"), selected_key_tree(&rebound).unwrap());
+    assert_eq!(parse_tree("Query.x(a=1)"), selected_key_tree(&parameters).unwrap());
+}
+
+#[tokio::test]
+async fn trees_need_all_variables() {
+    let parameters = parameters("type Query { x(a: Int!): Int }", "Query.x", "query ($a: Int! = 2) { x(a: $a) }").await;
+    assert!(selected_key_tree(&with_variables(&parameters, json!({}))).is_err());
+}
+
+#[tokio::test]
+async fn materialization_plans() {
+    let sdl = "type Query { x(n: Int!): Int y(mode: Mode!): Int z: Int } enum Mode { A }";
+    let query = "query ($n: Int! = 2, $mode: Mode! = A, $yes: Boolean! = true) {
+        x(n: $n) y(mode: $mode) @include(if: $yes) z }";
+    let mut parameters = parameters(sdl, "Query.z", query).await;
+    // The resolvers already ran. Here they would give another value.
+    let mut plan = QueryPlan::clone(&parameters.query_plan);
+    plan.variables_resolvers = vec![constant(map(json!({ "n": 1 })))];
+    parameters.query_plan = Arc::new(plan);
+    for shape in ["Query.x(n=2)", "Query.y(mode=\"A\")", "Query.z"] {
+        let plan = materialization_plan(&parameters, &parse_tree(shape)).unwrap();
+        assert!(plan.variables_resolvers.is_empty() && plan.child_plan_ids.is_empty());
+        assert_eq!(parse_tree(shape), key_tree(&plan, &parameters, &plan.selection_set, None).unwrap());
+    }
+    let error = failure::<IllegalStateException>(materialization_plan(&parameters, &parse_tree("Query.x(n=1)")));
+    assert!((*error).to_string().starts_with("Materialization plan omitted requested selections"));
+}
+
+#[tokio::test]
+async fn fields_are_resolved_with_the_variables() {
+    let query = "query ($n: Int! = 1) { alias: x(n: $n) }";
+    let parameters = parameters("type Query { x(n: Int!): Int }", "Query.x", query).await;
+    let context = PlanContext::new(&parameters);
+    let (definition, key) = context.resolve(&name("Query"), parameters.field().unwrap()).unwrap();
+    assert_eq!("x", definition.name.as_str());
+    assert_eq!(key_with("x", Some("alias"), json!({ "n": 1 })), key);
+}
+
+#[test]
+fn output_filters() {
+    let has_resolver = || -> HasResolver { Arc::new(|_, field| field == "resolved") };
+    let (field, node) = (OutputFilter::for_field(has_resolver()), OutputFilter::for_node(has_resolver()));
+    let unbounded = OutputFilter::unbounded();
+    let filters: [&dyn KeyTreeFilter; 4] = [&field, &node, &node_initial_resolution_filter, &unbounded];
+    for (field_name, top_level, kept) in [
+        ("__typename", true, [false, false, false, false]),
+        ("resolved", true, [false, false, true, true]),
+        ("plain", true, [true, true, true, true]),
+        ("id", true, [true, false, false, true]),
+        ("id", false, [true, true, true, true]),
+    ] {
+        let results = filters.map(|filter| filter.apply(&name("Foo"), &key(field_name), top_level));
+        let expected = kept.map(|kept| if kept { FilterResult::KeepAndRecurse } else { FilterResult::Drop });
+        assert_eq!(expected, results, "{field_name}");
     }
 }
 
-pub struct MatHelpersTest_NodeOutputSelectionSetFiltering {
-    type_: Inferred,
+#[test]
+fn materialization_exceptions() {
+    let exception = materialization_exception("missing value".into(), None, None);
+    assert!(exception.is::<InternalEngineException>());
+    assert_eq!("missing value", (*exception).to_string());
+    assert_eq!(exception, materialization_exception("ignored".into(), None, Some(exception.clone())));
 }
 
-impl MatHelpersTest_NodeOutputSelectionSetFiltering {
-    pub fn new() -> Self {
-        Self { type_: graphql.schema.graph_ql_object_type.new_object().name("Foo".to_owned()).build() }
-    }
+/// Readers see what the resolver failed with, unless the engine itself failed.
+#[tokio::test]
+async fn failed_results() {
+    let parameters = parameters("type Query { x: Int }", "Query.x", "{ x }").await;
+    let shape = parse_tree("Query.x");
+    let result = |failure: &Throwable| {
+        let result = failed_result("Foo", &shape, &parameters, failure.clone());
+        assert_eq!(shape, result.coverage);
+        result.source.err().unwrap()
+    };
+    let tenant: Throwable = TenantUsageException::new("not found", None).into();
+    assert_eq!(tenant, result(&tenant));
+    assert_eq!(tenant, result(&TenantResolverException::new(tenant.clone(), "Foo").into()));
 
-    pub fn node_filter_drops_introspection_resolver_owned_fields_and_top_level_id(&self) {
-        let filter = todo!("translate CallExpression at Kotlin line 510");
-        assert_eq!(DROP, filter(self.type_, ObjectEngineResult::Key::new("__typename".to_owned()), true));
-        assert_eq!(DROP, filter(self.type_, ObjectEngineResult::Key::new("id".to_owned()), true));
-        assert_eq!(DROP, filter(self.type_, ObjectEngineResult::Key::new("resolved".to_owned()), true));
-        assert_eq!(KEEP_AND_RECURSE, filter(self.type_, ObjectEngineResult::Key::new("id".to_owned()), false));
-        assert_eq!(KEEP_AND_RECURSE, filter(self.type_, ObjectEngineResult::Key::new("plain".to_owned()), true));
-    }
+    let broken: Throwable = IllegalStateException("broken".into()).into();
+    let by_tenant: Throwable = TenantResolverException::new(broken.clone(), "Query.x").into();
+    assert_eq!(by_tenant, result(&by_tenant));
+    let by_field = FieldFetchingException::wrap(broken.clone(), parameters.path().clone(), None);
+    assert_eq!(by_field, result(&by_field));
+    assert!(result(&cancellation("stopped")).is::<InternalEngineException>());
 
-    pub fn initial_node_filter_preserves_resolver_owned_fields(&self) {
-        assert_eq!(DROP, node_initial_resolution_filter(self.type_, ObjectEngineResult::Key::new("__typename".to_owned()), true));
-        assert_eq!(DROP, node_initial_resolution_filter(self.type_, ObjectEngineResult::Key::new("id".to_owned()), true));
-        assert_eq!(KEEP_AND_RECURSE, node_initial_resolution_filter(self.type_, ObjectEngineResult::Key::new("id".to_owned()), false));
-        assert_eq!(KEEP_AND_RECURSE, node_initial_resolution_filter(self.type_, ObjectEngineResult::Key::new("plain".to_owned()), true));
-    }
-}
-
-pub struct MatHelpersTest_RequireMaterializedNotNull {
-
-}
-
-impl MatHelpersTest_RequireMaterializedNotNull {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn returns_non_null_value(&self) {
-        assert_same(Unit, todo!("translate CallExpression at Kotlin line 532"));
-    }
-
-    pub fn throws_materialization_exception_for_null(&self) {
-        let thrown = todo!("translate CallExpression at Kotlin line 537");
-        assert_eq!("missing value".to_owned(), thrown.message);
-    }
-}
-
-pub struct MatHelpersTest_MaterializationException {
-
-}
-
-impl MatHelpersTest_MaterializationException {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn wraps_message_in_internal_engine_exception(&self) {
-        let thrown = materialization_exception("missing value".to_owned());
-        assert_eq!("missing value".to_owned(), thrown.message);
-        assert_eq!(todo!("translate ClassLiteralExpression at Kotlin line 552"), todo!("translate ClassLiteralExpression at Kotlin line 552"));
-    }
-
-    pub fn returns_existing_internal_engine_exception(&self) {
-        let existing = materialization_exception("already wrapped".to_owned());
-        assert_same(existing, materialization_exception("ignored".to_owned(), existing));
-    }
-
-    pub fn failed_materialization_preserves_tenant_exception(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 566"), "{ x }".to_owned());
-        let failure = TenantUsageException::new("not found".to_owned());
-        let result = Mat::null::failed_result_for(KeyTree::empty, parameters, failure);
-        assert_same(failure, result.source.exception_or_null());
-    }
-
-    pub fn failed_materialization_preserves_wrapped_tenant_exception(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 580"), "{ x }".to_owned());
-        let failure = TenantUsageException::new("not found".to_owned());
-        let wrapped_failure = TenantResolverException::new(failure, "StaySpecialOffer".to_owned());
-        let result = Mat::null::failed_result_for(KeyTree::empty, parameters, wrapped_failure);
-        assert_same(failure, result.source.exception_or_null());
-    }
-
-    pub fn failed_materialization_preserves_resolver_failures(&self, resolver_type: String, async_: bool) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 599"), "{ x }".to_owned());
-        let failure = NullPointerException::new("resolver failed".to_owned());
-        let attributed_failure = todo!("translate WhenExpression at Kotlin line 603");
-        let cause = if async_ { CompletionException::new(ExecutionException::new(attributed_failure)) } else { attributed_failure };
-        let coverage = KeyTree::todo!("translate CallExpression at Kotlin line 608");
-        let result = Mat::null::failed_result_for(coverage, parameters, cause);
-        assert_same(attributed_failure, result.source.exception_or_null());
-        assert_eq!(coverage, result.coverage);
-    }
-
-    pub fn failed_materialization_wraps_unattributed_failures_as_internal_errors(&self) {
-        let parameters = mk_execution_parameters("extend type Query { x:Int }".to_owned(), todo!("translate BinaryExpression at Kotlin line 620"), "{ x }".to_owned());
-        let failure = IllegalStateException::new("broken materialization".to_owned());
-        let result = Mat::null::failed_result_for(KeyTree::empty, parameters, failure);
-        let internal_error = assert_instance_of(todo!("translate ClassLiteralExpression at Kotlin line 627").java, result.source.exception_or_null());
-        assert_same(failure, todo!("translate PostfixExpression at Kotlin line 628").cause);
-    }
+    let internal = result(&broken);
+    assert!(internal.is::<InternalEngineException>());
+    assert_eq!(Some(&broken), internal.throwable_cause().unwrap().throwable_cause());
 }

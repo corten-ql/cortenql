@@ -22,6 +22,8 @@ pub use field_mat::FieldMat;
 pub use helpers::{
     embedded_mat_source, is_field_mat_backed, is_node_mat_backed, materialization_exception, materialization_plan,
 };
+#[cfg(test)]
+pub(crate) use helpers::{failed_result, materialized_object};
 pub use ledger::{LedgerSource, Mat, MatLedger, MatResult, NullMat};
 pub use ledger_impl::MatLedgerImpl;
 pub use ledger_reader::LedgerReader;

@@ -1,107 +1,182 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/execution/PolymorphicKeyTreeTest.kt
-use std::collections::{HashMap, HashSet};
-use crate::has_resolver::HasResolver;
-use crate::key_tree::KeyTree;
-use crate::key_tree::KeyTreeFilter;
-use crate::object_engine_result::ObjectEngineResult;
+// Ported from PolymorphicKeyTreeTest.kt.
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
-// Kotlin line 14
-pub struct PolymorphicKeyTreeTest {
+use apollo_compiler::Name;
+use serde_json::json;
 
+use super::execution_test_helpers::Setup;
+use super::mat_parameters_test::capture;
+use super::{key, key_with, map};
+use crate::execution_parameters::ExecutionParameters;
+use crate::mat::{filter_plan, key_tree, key_tree_below, FilterResult, KeyTree, OutputFilter, PlanContext};
+use crate::object_engine_result::Key;
+use crate::query_plan::{Selection, SelectionSet};
+
+/// Sections within sections. Every level has the same selections for five types of containers.
+struct Fixture {
+    parameters: Arc<ExecutionParameters>,
+    depth: usize,
+}
+impl Fixture {
+    async fn new(depth: usize, section_types: usize, merged: bool) -> Self {
+        let mut sdl = "type Query { article: Article }
+            type Article { sections: [ISectionDataContainer] }
+            interface ISectionDataContainer { sectionId: String sectionData: SectionV2 }
+            type NestedSection { sections: [ISectionDataContainer] }
+            type TextSection { text(n: Int): String }
+            union SectionV2 = NestedSection | TextSection"
+            .to_owned();
+        let unused = section_types - 2;
+        sdl.extend((0..unused).map(|index| format!(" | UnusedSection{index}")));
+        sdl.extend((0..unused).map(|index| format!(" type UnusedSection{index} {{ unused: String }}")));
+        let container = "implements ISectionDataContainer { sectionId: String sectionData: SectionV2 }";
+        sdl.extend((0..5).map(|index| format!(" type Container{index} {container}")));
+
+        let mut query = "query ($includeText: Boolean! = true, $value: Int! = 7) {
+            article { sections { ...Selection0 } } }"
+            .to_owned();
+        for level in 0..depth {
+            let nested = match level + 1 < depth {
+                true => format!("... on NestedSection {{ sections {{ ...Selection{} }} }}", level + 1),
+                false => String::new(),
+            };
+            let again = if merged { "sectionData { __typename }" } else { "" };
+            query += &format!(
+                " fragment Selection{level} on ISectionDataContainer {{ __typename sectionId sectionData {{
+                    __typename ... on TextSection {{ value: text(n: $value) @include(if: $includeText) }} {nested} }}
+                    {again} }}"
+            );
+        }
+        Self { parameters: capture(Setup::new(&sdl), "Query.article", &query).await, depth }
+    }
+    fn coverage(&self, value: i32, include_text: bool) -> KeyTree {
+        let variables = Arc::new(map(json!({ "value": value, "includeText": include_text })));
+        let parameters =
+            ExecutionParameters { coerced_variables: variables, ..ExecutionParameters::clone(&self.parameters) };
+        key_tree_below(&parameters, parameters.field().unwrap(), &own_fields()).unwrap()
+    }
+    #[track_caller]
+    fn check(&self, tree: &KeyTree, value: i32, include_text: bool, has_ids: bool) {
+        let container_keys = if has_ids { &["sectionId", "sectionData"][..] } else { &["sectionData"] };
+        let mut containers = tree.subtree_for_key("Article", &key("sections"));
+        for level in 0..self.depth {
+            let is_last = level + 1 == self.depth;
+            assert_eq!(5, containers.keys_by_type().len());
+            let section = containers.subtree_for_key("Container0", &key("sectionData"));
+            for index in 0..5 {
+                let type_name = format!("Container{index}");
+                let keys = containers.response_keys_for_type(&type_name);
+                let keys: HashSet<_> = keys.iter().map(Name::as_str).collect();
+                assert_eq!(container_keys.iter().copied().collect::<HashSet<_>>(), keys);
+                let other = containers.subtree_for_key(&type_name, &key("sectionData"));
+                assert!(other.same(&section), "not shared at level {level}");
+            }
+            let text = key_with("text", Some("value"), json!({ "n": value }));
+            assert_eq!(include_text, section.contains_key("TextSection", &text));
+            let expected = [include_text.then_some("TextSection"), (!is_last).then_some("NestedSection")];
+            let types: HashSet<_> = section.keys_by_type().keys().map(Name::as_str).collect();
+            assert_eq!(expected.into_iter().flatten().collect::<HashSet<_>>(), types);
+            containers = section.subtree_for_key("NestedSection", &key("sections"));
+        }
+    }
+}
+/// No field has a resolver.
+fn own_fields() -> OutputFilter {
+    OutputFilter::for_field(Arc::new(|_, _| false))
 }
 
-impl PolymorphicKeyTreeTest {
-    pub fn new() -> Self {
-        Self {  }
+/// The number of different trees in this one.
+fn trees(tree: &KeyTree) -> usize {
+    let mut seen = HashSet::new();
+    let mut to_visit = vec![tree];
+    while let Some(tree) = to_visit.pop() {
+        if seen.insert(tree.address()) {
+            to_visit.extend(tree.keys_by_type().values().flat_map(|fields| fields.values()));
+        }
     }
-
-    pub fn deep_wide_polymorphic_coverage_and_projection_stay_shared(&self) {
-        let fixture = PolymorphicKeyTreeFixture::new(7, 916, true);
-        let first = fixture.coverage();
-        let second = fixture.coverage(9);
-        fixture.assert_coverage(first, 7);
-        assert!(unique_trees(first) <= 24);
-        fixture.assert_coverage(first + first, 7);
-        assert!((first - first).is_empty());
-        let union = first + second;
-        assert!(unique_trees(union) <= 24);
-        fixture.assert_coverage(union - second, 7, false);
-        fixture.assert_coverage(union.intersect(first), 7);
-        assert!(first == fixture.coverage());
-        assert_eq!(first.hash_code(), fixture.coverage().hash_code());
-        assert!(first.to_string().len() < 20000);
-        let parameters = fixture.parameters;
-        let source = check_not_null(todo!("translate SafeQualifiedExpression at Kotlin line 34"));
-        let projected = parameters.query_plan.filter_to(first, QueryPlanFilterCtx::new(parameters), source);
-        let rebuilt = projected.key_tree(parameters, projected.selection_set).filter(FieldOutputSelectionSetFilter::new(HasResolver::never)).without_empty_type_branches();
-        fixture.assert_coverage(rebuilt, 7);
-        assert!(first == rebuilt);
-        assert_eq!(set_of("value".to_owned(), "includeText".to_owned()), projected.variable_definitions.todo!("translate CallExpression at Kotlin line 39").to_set());
-        assert!(unique_selection_sets(projected.selection_set) < 120);
-        let ast = projected.selection_set.to_ast_selection_set();
-        assert!(ast.selections.is_not_empty());
+    seen.len()
+}
+fn selection_sets(set: &Arc<SelectionSet>) -> usize {
+    let mut seen = HashSet::new();
+    let mut to_visit = vec![set];
+    while let Some(set) = to_visit.pop() {
+        if !seen.insert(Arc::as_ptr(set)) {
+            continue;
+        }
+        for selection in &set.selections {
+            match selection {
+                Selection::Field(field) => to_visit.extend(&field.selection_set),
+                Selection::InlineFragment(fragment) => to_visit.push(&fragment.selection_set),
+                Selection::FragmentSpread(_) => panic!("a spread is not expected"),
+            }
+        }
     }
-
-    pub fn filter_visits_shared_descendants_once_and_distinguishes_the_root(&self) {
-        let fixture = PolymorphicKeyTreeFixture::new(7, 8);
-        let tree = fixture.coverage();
-        let mut visits = 0;
-        let filtered = tree.filter(todo!("translate CallExpression at Kotlin line 51")).without_empty_type_branches();
-        assert_eq!(11, visits);
-        assert_eq!(3, unique_trees(filtered));
-    }
-
-    pub fn nested_polymorphic_coverage_shares_equivalent_descendants(&self) {
-        let fixture = PolymorphicKeyTreeFixture::new(3, 24);
-        let tree = fixture.coverage();
-        fixture.assert_coverage(tree, 3);
-        assert!(unique_trees(tree) <= 12, "Coverage size must follow selection depth, not concrete-type ancestry combinations".to_owned());
-    }
-
-    pub fn coverage_construction_does_not_reuse_another_invocation_s_variables(&self) {
-        let fixture = PolymorphicKeyTreeFixture::new(2, 8);
-        let first = fixture.coverage();
-        let second = fixture.coverage(9);
-        let excluded = fixture.coverage(false);
-        fixture.assert_coverage(first, 2, 7);
-        fixture.assert_coverage(second, 2, 9);
-        fixture.assert_coverage(excluded, 2, false);
-    }
-
-    fn unique_trees(&self, root: KeyTree) -> i32 {
-        let seen = Collections::new_set_from_map(IdentityHashMap::new());
-        todo!("translate NamedFunction at Kotlin line 84");
-        visit(root);
-        return seen.len();
-    }
-
-    fn unique_selection_sets(&self, root: SelectionSet) -> i32 {
-        let seen = Collections::new_set_from_map(IdentityHashMap::new());
-        todo!("translate NamedFunction at Kotlin line 95");
-        visit(root);
-        return seen.len();
-    }
+    seen.len()
 }
 
-// Kotlin line 110
-pub struct PolymorphicKeyTreeFixture {
-    pub depth: i32,
-    pub section_types: i32,
-    pub merged: bool,
-    pub parameters: Inferred,
-    schema: Inferred,
-    output_filter: Inferred,
+/// Otherwise the size would grow with every combination of types on the way.
+#[tokio::test]
+async fn deep_and_wide_trees_stay_shared() {
+    let fixture = Fixture::new(7, 916, true).await;
+    let (first, second) = (fixture.coverage(7, true), fixture.coverage(9, true));
+    fixture.check(&first, 7, true, true);
+    assert!(trees(&first) <= 24);
+    fixture.check(&first.plus(&first), 7, true, true);
+    assert!(first.minus(&first).is_empty());
+
+    let union = first.plus(&second);
+    assert!(trees(&union) <= 24);
+    fixture.check(&union.minus(&second), 7, true, false);
+    fixture.check(&union.intersect(&first), 7, true, true);
+    assert_eq!(first, fixture.coverage(7, true));
+    assert!(format!("{first:?}").len() < 20000);
+
+    let parameters = &fixture.parameters;
+    let source = parameters.field().unwrap().selection_set().unwrap().unwrap().clone();
+    let context = PlanContext::new(parameters);
+    let projected = Arc::new(filter_plan(&parameters.query_plan, &first, &context, &source, None).unwrap());
+    let rebuilt = key_tree(&projected, parameters, &projected.selection_set, None).unwrap();
+    let rebuilt = rebuilt.filter(&own_fields()).without_empty_type_branches();
+    fixture.check(&rebuilt, 7, true, true);
+    assert_eq!(first, rebuilt);
+    let variables: HashSet<_> = projected.variable_definitions.iter().map(|variable| variable.name.as_str()).collect();
+    assert_eq!(HashSet::from(["value", "includeText"]), variables);
+    assert!(selection_sets(&projected.selection_set) < 120);
+    assert!(!projected.selection_set.to_ast(parameters.request.active_schema.schema()).is_empty());
 }
 
-impl PolymorphicKeyTreeFixture {
-    pub fn new(depth: i32, section_types: i32, merged: bool) -> Self {
-        Self { depth, section_types, merged, parameters: mk_execution_parameters(todo!("translate CallExpression at Kotlin line 116"), todo!("translate BinaryExpression at Kotlin line 127"), todo!("translate CallExpression at Kotlin line 128")), schema: self.parameters.graph_ql_schema, output_filter: FieldOutputSelectionSetFilter::new(HasResolver::never) }
-    }
+#[tokio::test]
+async fn filters_visit_shared_trees_once() {
+    let tree = Fixture::new(7, 8, false).await.coverage(7, true);
+    let visits = AtomicUsize::new(0);
+    let filter = |_: &Name, _: &Key, top_level: bool| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        if top_level {
+            FilterResult::KeepAndRecurse
+        } else {
+            FilterResult::KeepWithoutChildren
+        }
+    };
+    let filtered = tree.filter(&filter).without_empty_type_branches();
+    assert_eq!(11, visits.load(Ordering::Relaxed));
+    assert_eq!(3, trees(&filtered));
+}
 
-    pub fn coverage(&self, value: i32, include_text: bool) -> KeyTree { self.parameters.query_plan.key_tree(self.parameters.copy(CoercedVariables::of(map_of(todo!("translate BinaryExpression at Kotlin line 153"), todo!("translate BinaryExpression at Kotlin line 153")))), check_not_null(self.parameters.field), self.output_filter) }
+#[tokio::test]
+async fn nested_trees_are_shared() {
+    let fixture = Fixture::new(3, 24, false).await;
+    let tree = fixture.coverage(7, true);
+    fixture.check(&tree, 7, true, true);
+    assert!(trees(&tree) <= 12);
+}
 
-    pub fn assert_coverage(&self, tree: KeyTree, depth: i32, value: i32, include_text: bool, check_containers: bool) {
-        let mut containers = tree.subtree_for_key(self.schema.get_object_type("Article".to_owned()), ObjectEngineResult::Key::new("sections".to_owned()));
-        todo!("translate CallExpression at Kotlin line 166");
+#[tokio::test]
+async fn trees_are_not_reused_for_other_variables() {
+    let fixture = Fixture::new(2, 8, false).await;
+    let trees = [(7, true), (9, true), (7, false)].map(|(value, text)| (fixture.coverage(value, text), value, text));
+    for (tree, value, include_text) in trees {
+        fixture.check(&tree, value, include_text, true);
     }
 }

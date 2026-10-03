@@ -69,7 +69,7 @@ pub fn materialization_exception(
 }
 
 /// Records a failure, which is reported by the fields that read the result.
-pub(super) fn failed_result(
+pub(crate) fn failed_result(
     mat_name: &str,
     requested: &KeyTree,
     parameters: &ExecutionParameters,
@@ -151,7 +151,7 @@ pub fn embedded_mat_source(
 
 /// The object in the value of a field that was resolved again. `indices` tell which one if it is a
 /// list.
-pub(super) fn materialized_object(
+pub(crate) fn materialized_object(
     parameters: &ExecutionParameters,
     value: &EngineValue,
     indices: &[usize],
