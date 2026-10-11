@@ -17,7 +17,7 @@ use vd_engine_api::engine_schema::FullSchema;
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_attribution::ExecutionAttribution;
-use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::execution_result::{EngineExecutionResult, ExecutionResult};
 use vd_engine_api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use vd_engine_api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use vd_engine_api::options::{
@@ -179,6 +179,7 @@ impl Setup {
             bypass_policy_check_directive_enabled: self.bypass_policy_check_directive_enabled,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
+            incremental_execution_enabled: false,
             mat: Default::default(),
             engine: Arc::new(TestEngine(engine)),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
@@ -205,7 +206,11 @@ impl Setup {
             }),
             exception_handler: self.exception_handler.clone(),
         };
-        tokio::time::timeout(Duration::from_secs(10), execute(operation)).await.expect("the execution hangs")
+        let result = tokio::time::timeout(Duration::from_secs(10), execute(operation)).await;
+        match result.expect("the execution hangs")? {
+            EngineExecutionResult::Complete(result) => Ok(result),
+            EngineExecutionResult::Incremental(_) => panic!("expected a complete result"),
+        }
     }
 }
 
@@ -526,7 +531,7 @@ impl Engine for NoEngine {
         &self,
         _input: vd_engine_api::ExecutionInput,
         _incremental_execution: bool,
-    ) -> BoxFuture<'_, Outcome<vd_engine_api::execution_result::EngineExecutionResult>> {
+    ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
         unimplemented!()
     }
     fn resolve_selection_set<'a>(

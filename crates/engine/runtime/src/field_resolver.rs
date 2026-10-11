@@ -21,6 +21,7 @@ use crate::collect_fields::CollectedField;
 use crate::data_fetcher::{
     data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
 };
+use crate::defer::ExecutionPlan;
 use crate::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::execution_parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, ParentFieldValue};
 use crate::field_execution_helpers::{
@@ -57,15 +58,18 @@ struct Dispatch<T> {
     shallow: Value<T>,
     /// Also everything below it.
     deep: Value<()>,
+    /// The same, without what `@defer` leaves for later. The next mutation does not wait for that.
+    non_deferred: Value<()>,
 }
 impl Dispatch<()> {
     fn done() -> Self {
-        Self { shallow: Value::Sync(()), deep: Value::Sync(()) }
+        Self { shallow: Value::Sync(()), deep: Value::Sync(()), non_deferred: Value::Sync(()) }
     }
     fn flatten(dispatch: Value<Self>) -> Outcome<Self> {
         Ok(Self {
             shallow: dispatch.clone().flat_map(|dispatch| Ok(dispatch.shallow))?,
-            deep: dispatch.flat_map(|dispatch| Ok(dispatch.deep))?,
+            deep: dispatch.clone().flat_map(|dispatch| Ok(dispatch.deep))?,
+            non_deferred: dispatch.flat_map(|dispatch| Ok(dispatch.non_deferred))?,
         })
     }
 }
@@ -170,17 +174,29 @@ fn dispatch_fields(
     for field in collected.fields.values() {
         dispatches.push(resolve_field(&parameters.for_field(&object_type, field)?, field, reader, true)?);
     }
-    Ok(wait_for_all(&dispatches))
+    let all = wait_for_all(&dispatches);
+    if !collected.requires_execution_plan(&parameters.defer_usages) {
+        return Ok(all);
+    }
+    let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
+    let dispatches = collected.fields.keys().zip(dispatches).filter(|(name, _)| plan.fields.contains_key(*name));
+    let non_deferred: Vec<_> = dispatches.map(|(_, dispatch)| dispatch.non_deferred).collect();
+    Ok(Dispatch { non_deferred: Value::wait_all(&non_deferred), ..all })
 }
 
 fn wait_for_all<T: Clone + Send + Sync + 'static>(dispatches: &[Dispatch<T>]) -> Dispatch<()> {
     let shallow: Vec<_> = dispatches.iter().map(|dispatch| dispatch.shallow.clone()).collect();
     let deep: Vec<_> = dispatches.iter().map(|dispatch| dispatch.deep.clone()).collect();
-    Dispatch { shallow: Value::wait_all(&shallow), deep: Value::wait_all(&deep) }
+    let non_deferred: Vec<_> = dispatches.iter().map(|dispatch| dispatch.non_deferred.clone()).collect();
+    Dispatch {
+        shallow: Value::wait_all(&shallow),
+        deep: Value::wait_all(&deep),
+        non_deferred: Value::wait_all(&non_deferred),
+    }
 }
 
-/// Each field starts when the one before it is done, with everything below it. If one fails, the
-/// fields after it are not executed.
+/// Each field starts when the one before it is done, with everything below it that is not deferred.
+/// If one fails, the fields after it are not executed.
 fn dispatch_serially(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
@@ -199,9 +215,9 @@ fn serial_step(
 ) -> Outcome<Value<Dispatch<()>>> {
     while let Some(field) = fields.pop_front() {
         let dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
-        let deep = dispatch.deep.clone();
+        let non_deferred = dispatch.non_deferred.clone();
         dispatches.push(dispatch);
-        match deep {
+        match non_deferred {
             Value::Sync(()) => {}
             Value::Failed(failure) => return Ok(Value::Failed(failure)),
             pending => {
@@ -264,11 +280,11 @@ fn resolve_field(
             }
         })?
     };
-    let deep = nested.flat_map(|nested| Ok(nested.deep))?;
+    let nested = Dispatch::flatten(nested)?;
     if !parameters.is_shadow_field_execution {
         start_if_requested(parameters, field, &result)?;
     }
-    Ok(Dispatch { shallow: result, deep })
+    Ok(Dispatch { shallow: result, deep: nested.deep, non_deferred: nested.non_deferred })
 }
 
 /// Fetches a field, but nothing below it.
@@ -918,6 +934,7 @@ fn fetch_nested_object(
                     dispatches.push(Dispatch {
                         shallow: item.shallow.recover(|_| Ok(Value::Sync(())))?,
                         deep: item.deep.recover(|_| Ok(Value::Sync(())))?,
+                        non_deferred: item.non_deferred.recover(|_| Ok(Value::Sync(())))?,
                     });
                 }
                 Ok(wait_for_all(&dispatches))

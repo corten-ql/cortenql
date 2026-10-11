@@ -6,7 +6,7 @@ use apollo_compiler::ast::Document;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 use vd_engine_api::engine_value::EngineValue;
-use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
 use vd_engine_api::graph_ql_error::GraphQLError;
 use vd_engine_api::shadow_field_execution::ShadowFieldExecutionComparison;
 use vd_engine_api::ExecutionInput;
@@ -17,8 +17,8 @@ use crate::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::execution_parameters::ExecutionParameters;
 use crate::field_resolution_result::FieldResolutionResult;
 use crate::instrumentation::{
-    AccessCheck, AccessCheckParameters, Instrumentation, NoInstrumentation, NodeFetchingParameters, Observation,
-    Observer,
+    AccessCheck, AccessCheckParameters, IncrementalObserver, Instrumentation, NoInstrumentation,
+    NodeFetchingParameters, Observation, Observer,
 };
 
 type SharedInstrumentation = Arc<dyn Instrumentation>;
@@ -65,6 +65,19 @@ impl<T> Observer<T> for ChainedObserver<T> {
     }
 }
 
+struct ChainedIncrementalObserver(Vec<Arc<dyn IncrementalObserver>>);
+impl IncrementalObserver for ChainedIncrementalObserver {
+    fn on_initial_result(&self, result: &ExecutionResult, pending: &[PendingEntry]) {
+        self.0.iter().for_each(|observer| observer.on_initial_result(result, pending));
+    }
+    fn on_update(&self, update: &IncrementalUpdate) {
+        self.0.iter().for_each(|observer| observer.on_update(update));
+    }
+    fn on_completed(&self, failure: Option<&Throwable>) {
+        self.0.iter().for_each(|observer| observer.on_completed(failure));
+    }
+}
+
 impl Instrumentation for ChainedInstrumentation {
     fn for_request(&self, input: &ExecutionInput) -> Outcome<Option<SharedInstrumentation>> {
         let for_request: Vec<_> = self.0.iter().map(|each| each.for_request(input)).collect::<Outcome<_>>()?;
@@ -105,6 +118,24 @@ impl Instrumentation for ChainedInstrumentation {
             Ok(result)
         }
         .boxed()
+    }
+    fn begin_incremental_execution(
+        &self,
+        parameters: &ExecutionParameters,
+    ) -> Outcome<Option<Arc<dyn IncrementalObserver>>> {
+        let observers = self.0.iter().map(|each| each.begin_incremental_execution(parameters));
+        let observers: Vec<_> = observers.collect::<Outcome<Vec<_>>>()?.into_iter().flatten().collect();
+        if observers.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(ChainedIncrementalObserver(observers))))
+    }
+    fn instrument_execution_group_result(
+        &self,
+        result: ExecutionResult,
+        parameters: &ExecutionParameters,
+    ) -> Outcome<ExecutionResult> {
+        self.0.iter().try_fold(result, |result, each| each.instrument_execution_group_result(result, parameters))
     }
     fn begin_fetch_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<()>> {
         self.observe(|each| each.begin_fetch_object(parameters))

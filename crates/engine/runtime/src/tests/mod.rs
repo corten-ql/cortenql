@@ -12,6 +12,7 @@ mod execution_selection_set_test;
 mod execution_test;
 mod execution_test_helpers;
 mod field_completer_test;
+mod incremental_delivery_test;
 mod incremental_directive_validation_test;
 mod index_test;
 mod key_tree_test;
@@ -32,6 +33,7 @@ mod returned_coverage_test;
 mod value_test;
 mod variable_inliner_test;
 mod viaduct_execution_strategy_test;
+mod work_graph_test;
 
 use std::fmt;
 

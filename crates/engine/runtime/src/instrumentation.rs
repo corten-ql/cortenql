@@ -9,7 +9,7 @@ use vd_engine_api::checker_metadata::CheckerMetadata;
 use vd_engine_api::checker_result::CheckerResult;
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_attribution::ExecutionAttribution;
-use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
 use vd_engine_api::graph_ql_error::GraphQLError;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
 use vd_engine_api::shadow_field_execution::ShadowFieldExecutionComparison;
@@ -31,6 +31,15 @@ pub trait Observer<T>: Send + Sync {
     fn on_completed(&self, _result: Result<&T, &Throwable>) -> Outcome<()> {
         Ok(())
     }
+}
+
+/// Observes what is delivered to the client of a request that allows incremental delivery.
+pub trait IncrementalObserver: Send + Sync {
+    /// Nothing is pending if the result is complete.
+    fn on_initial_result(&self, _result: &ExecutionResult, _pending: &[PendingEntry]) {}
+    fn on_update(&self, _update: &IncrementalUpdate) {}
+    /// Called once, after all work has stopped. Also if the request is cancelled, with a cancellation.
+    fn on_completed(&self, _failure: Option<&Throwable>) {}
 }
 
 /// `None` does not observe anything.
@@ -95,6 +104,23 @@ pub trait Instrumentation: Send + Sync {
         _input: &'a ExecutionInput,
     ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
         std::future::ready(Ok(result)).boxed()
+    }
+    /// An operation is executed for a client that allows incremental delivery. These are the
+    /// parameters of its root.
+    fn begin_incremental_execution(
+        &self,
+        _parameters: &ExecutionParameters,
+    ) -> Outcome<Option<Arc<dyn IncrementalObserver>>> {
+        Ok(None)
+    }
+    /// What is delivered instead of this part of an incremental result. The first part is called with
+    /// the parameters of the root, the later ones with those of the object that they belong to.
+    fn instrument_execution_group_result(
+        &self,
+        result: ExecutionResult,
+        _parameters: &ExecutionParameters,
+    ) -> Outcome<ExecutionResult> {
+        Ok(result)
     }
     /// All fields of an object are fetched.
     fn begin_fetch_object(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<()>> {

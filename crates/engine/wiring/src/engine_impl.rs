@@ -27,7 +27,7 @@ use vd_engine_runtime::dispatcher::DispatcherRegistry;
 use vd_engine_runtime::engine_execution_context::{RequestState, RuntimeEngine};
 use vd_engine_runtime::execution::{execute, OperationRequest};
 use vd_engine_runtime::execution_parameters::{ChildQueryPlanTarget, ExecutionParameters};
-use vd_engine_runtime::field_completer::complete_object;
+use vd_engine_runtime::field_completer::{complete_object, CompletedValue};
 use vd_engine_runtime::field_execution_helpers::{collect_fields, VariableSource};
 use vd_engine_runtime::field_resolution_result::EngineResult;
 use vd_engine_runtime::field_resolver::{fetch_object, resolve_shallow_field_result, ExecutionMode};
@@ -90,35 +90,46 @@ impl EngineImpl {
         }))
     }
 
-    async fn execute_input(&self, input: ExecutionInput) -> Outcome<ExecutionResult> {
+    async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
         let shared = &self.0.instrumentation;
         let instrumentation = shared.for_request(&input)?.unwrap_or_else(|| shared.clone());
         let input = instrumentation.instrument_execution_input(input)?;
         let observation = instrumentation.begin_execution(&input)?;
         dispatched(&observation)?;
-        let result = self.execute_operation(&input, &instrumentation).await;
-        completed(&observation, result.as_ref())?;
-        instrumentation.instrument_execution_result(result?, &input).await
+        let result = self.execute_operation(&input, &instrumentation, is_incremental).await;
+        completed(&observation, result.as_ref().map(EngineExecutionResult::result))?;
+        Ok(match result? {
+            EngineExecutionResult::Complete(result) => {
+                EngineExecutionResult::Complete(instrumentation.instrument_execution_result(result, &input).await?)
+            }
+            EngineExecutionResult::Incremental(mut result) => {
+                let initial = std::mem::take(&mut result.initial_result);
+                result.initial_result = instrumentation.instrument_execution_result(initial, &input).await?;
+                EngineExecutionResult::Incremental(result)
+            }
+        })
     }
 
     async fn execute_operation(
         &self,
         input: &ExecutionInput,
         instrumentation: &Arc<dyn Instrumentation>,
-    ) -> Outcome<ExecutionResult> {
+        is_incremental: bool,
+    ) -> Outcome<EngineExecutionResult> {
         let shared = &self.0;
         let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, input, &**instrumentation);
         let prepared = shared.document_provider.document(input, &parse)?;
         let mut errors = prepared.errors.to_vec();
-        let Some(document) = prepared.document else { return Ok(ExecutionResult::from_errors(errors)) };
+        let failed = |errors| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(errors)));
+        let Some(document) = prepared.document else { return failed(errors) };
         let (is_introspective, error) = check_introspections(&document, input.operation_name());
         errors.extend(error);
         if !errors.is_empty() {
-            return Ok(ExecutionResult::from_errors(errors));
+            return failed(errors);
         }
 
         execute(OperationRequest {
-            request: self.request_state(input, is_introspective),
+            request: self.request_state(input, is_introspective, is_incremental),
             query: input.operation_text().into(),
             document,
             operation_name: input.operation_name().map(str::to_owned),
@@ -134,7 +145,12 @@ impl EngineImpl {
         .await
     }
 
-    fn request_state(&self, input: &ExecutionInput, is_introspective: bool) -> Arc<RequestState> {
+    fn request_state(
+        &self,
+        input: &ExecutionInput,
+        is_introspective: bool,
+        incremental_execution_enabled: bool,
+    ) -> Arc<RequestState> {
         let Shared { config, dispatcher_registry, schema, full_schema, selection_set_factory, .. } = &*self.0;
         Arc::new(RequestState {
             full_schema: full_schema.clone(),
@@ -150,6 +166,7 @@ impl EngineImpl {
             bypass_policy_check_directive_enabled: config.bypass_policy_check_directive_enabled,
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,
+            incremental_execution_enabled,
             mat: config.mat.clone(),
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             global_id_codec: config.global_id_codec.clone(),
@@ -365,7 +382,7 @@ impl EngineImpl {
 
         let complete = async { complete_object(&child)?.wait().await };
         let data = match complete.await {
-            Ok(JsonValue::Object(data)) => Some(data),
+            Ok(CompletedValue { json: JsonValue::Object(data), .. }) => Some(data),
             _ => None,
         };
         Ok(ExecutionResult::new(data, child.error_accumulator.to_vec()))
@@ -416,13 +433,15 @@ impl Engine for EngineImpl {
     fn schema(&self) -> &EngineSchema {
         &self.0.schema
     }
-    /// Deferred parts are not delivered later yet, so every result is complete.
+    fn supports_incremental_execution(&self) -> bool {
+        true
+    }
     fn execute(
         &self,
         execution_input: ExecutionInput,
-        _incremental_execution: bool,
+        incremental_execution: bool,
     ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
-        async move { self.execute_input(execution_input).await.map(EngineExecutionResult::Complete) }.boxed()
+        self.execute_input(execution_input, incremental_execution).boxed()
     }
     fn resolve_selection_set<'a>(
         &'a self,

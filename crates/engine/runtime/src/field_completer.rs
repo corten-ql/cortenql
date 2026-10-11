@@ -13,12 +13,14 @@ use vd_shared_deferred::deferred::Outcome;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 use vd_shared_graphql::scalars::{java_string, scalar_type, CoercingException, CoercionStage};
 
-use crate::collect_fields::CollectedField;
+use crate::collect_fields::{Collected, CollectedField, CollectedFields};
 use crate::data_fetcher::{field_location, DataFetchingEnvironment};
 use crate::data_fetcher_exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
+use crate::defer::{new_defer_map, ExecutionPlan};
 use crate::exceptions::{unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException};
-use crate::execution_parameters::{ExecutionParameters, ParentFieldValue};
-use crate::field_execution_helpers::{collect_fields, illegal_state, result_key};
+use crate::execution_group::{execution_groups, Work};
+use crate::execution_parameters::{ExecutionOrigin, ExecutionParameters, ParentFieldValue};
+use crate::field_execution_helpers::{collect_fields, illegal_state, is_engine_managed_field, result_key};
 use crate::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::field_resolver::raw_result;
 use crate::incremental_directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
@@ -29,8 +31,23 @@ use crate::object_engine_result::{
 use crate::value::Value;
 
 /// A part of the response. A failure means that the object or list around it becomes null.
-/// Upstream: `FieldCompletionResult`.
-pub type Completed = Value<JsonValue>;
+pub type Completed = Value<CompletedValue>;
+
+/// Upstream: `FieldCompletionResult` and `ExecutionPlanResult`.
+#[derive(Debug, Clone, Default)]
+pub struct CompletedValue {
+    pub json: JsonValue,
+    /// What `@defer` leaves for later.
+    pub work: Work,
+}
+impl From<JsonValue> for CompletedValue {
+    fn from(json: JsonValue) -> Self {
+        Self { json, work: Work::new() }
+    }
+}
+fn completed_null() -> Completed {
+    Value::Sync(CompletedValue::default())
+}
 
 /// A directive for queries that is only there during a migration at Airbnb.
 const BYPASS_POLICY_CHECK_DIRECTIVE: &str = "bypassPolicyCheck";
@@ -41,17 +58,20 @@ fn bypasses_checks(field: &CollectedField, parameters: &ExecutionParameters) -> 
             && field.field().field.directives.has(BYPASS_POLICY_CHECK_DIRECTIVE))
 }
 
-/// Completes the current object, as soon as all of its fields are there.
+/// Completes the current object, as soon as the fields that it needs now are there.
 pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Completed> {
     let observation = parameters.constants.instrumentation.begin_complete_object(parameters)?;
     let object = parameters.current_object_engine_result.clone();
     let collected = collect_fields(object.object_type(), parameters)?;
 
-    let fields_resolved = object.field_resolution_state().deferred();
+    let fields_resolved =
+        waits_for_all_fields(parameters, &collected)?.then(|| object.field_resolution_state().deferred());
     let ready = Value::from_deferred(object.lazy_resolution_state().deferred()).flat_map(move |state| {
-        Ok(match state {
-            LazyResolutionResult::Null => Value::Sync(state),
-            LazyResolutionResult::Value => Value::from_deferred(fields_resolved).map(move |()| Ok(state))?,
+        Ok(match (state, fields_resolved) {
+            (LazyResolutionResult::Value, Some(resolved)) => {
+                Value::from_deferred(resolved).map(move |()| Ok(LazyResolutionResult::Value))?
+            }
+            (state, _) => Value::Sync(state),
         })
     })?;
     let parameters = parameters.clone();
@@ -66,7 +86,7 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
             }
             Ok(LazyResolutionResult::Null) => {
                 completed(&observation, Ok(&JsonValue::Null))?;
-                return Ok(Value::Sync(JsonValue::Null));
+                return Ok(completed_null());
             }
             Ok(LazyResolutionResult::Value) => {}
         }
@@ -84,35 +104,160 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
             return Ok(Value::Failed(failure));
         }
 
-        let mut names = Vec::with_capacity(collected.fields.len());
-        let mut values = Vec::with_capacity(collected.fields.len());
-        for (name, field) in &collected.fields {
-            names.push(name.to_string());
-            values.push(complete_field(&parameters, field)?);
-        }
-        Value::wait_all(&values).map(move |()| {
-            let values = names.into_iter().zip(&values).map(|(name, value)| Ok((name, value.get_completed()?)));
-            let object = JsonValue::Object(values.collect::<Outcome<JsonMap>>()?);
-            completed(&observation, Ok(&object))?;
+        complete_collected(&parameters, &collected)?.map(move |object| {
+            completed(&observation, Ok(&object.json))?;
             Ok(object)
         })
     })
 }
 
-/// Completes a field of the current object.
-fn complete_field(object_parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<Completed> {
-    let object = &object_parameters.current_object_engine_result;
-    let parameters = object_parameters.for_field(object.object_type(), field)?;
-    let key = result_key(&parameters, field)?;
-    let raw = object.get_value(&key, RAW_VALUE_SLOT)?;
-    let check = object.get_value(&key, ACCESS_CHECK_SLOT)?;
-    let result = checked_result(raw, check, bypasses_checks(field, object_parameters))?;
+/// Otherwise, each field is completed when it is there. With incremental delivery, the fields of
+/// another group must not hold up this one.
+fn waits_for_all_fields(parameters: &ExecutionParameters, collected: &Collected) -> Outcome<bool> {
+    if !parameters.request.incremental_execution_enabled {
+        return Ok(true);
+    }
+    // Other plans can select other fields of the same object.
+    let is_shared = !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_));
+    if is_shared || !parameters.defer_usages.is_empty() || !collected.new_defer_usages.is_empty() {
+        return Ok(false);
+    }
+    if parameters.constants.waits_for_fields_without_defer && !parameters.is_child_plan {
+        return Ok(true);
+    }
+    for field in collected.fields.values() {
+        let is_deferred = field.occurrences().iter().any(|occurrence| occurrence.defer_usage.is_some());
+        if is_deferred || is_non_null(parameters, field)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+/// If such a field of the current object fails, the object is null whatever the other fields are.
+fn is_non_null(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
+    let object_type = &parameters.current_object_engine_result.object_type().name;
+    let definition = parameters.schema().schema().type_field(object_type, field.field_name());
+    let definition = definition.map_err(|_| {
+        illegal_state(format!("Unknown field '{}' for type {object_type}", field.field_name()))
+    })?;
+    Ok(definition.ty.is_non_null())
+}
+
+/// Completes the fields of the current group, and prepares tasks for the others (section 6.5 of the
+/// incremental delivery proposal).
+fn complete_collected(parameters: &Arc<ExecutionParameters>, collected: &Collected) -> Outcome<Completed> {
+    if !collected.requires_execution_plan(&parameters.defer_usages) {
+        return complete_fields(parameters, &collected.fields);
+    }
+    let defer_map = new_defer_map(&collected.new_defer_usages, parameters.path(), &parameters.defer_map);
+    let parameters = Arc::new(ExecutionParameters { defer_map, ..ExecutionParameters::clone(parameters) });
+    let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
+    let completed = complete_group(&parameters, &plan.fields)?;
+    if plan.new_groups.is_empty() {
+        return Ok(completed);
+    }
+    completed.map(move |CompletedValue { json, work: below }| {
+        let mut work = execution_groups(&parameters, plan.new_groups)?;
+        work.extend(below);
+        Ok(CompletedValue { json, work })
+    })
+}
+
+fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFields) -> Outcome<Completed> {
+    let mut values = Vec::with_capacity(fields.len());
+    for (name, field) in fields {
+        values.push((name.to_string(), FetchedField::new(parameters, field)?.complete(parameters)?));
+    }
+    to_object(values)
+}
+
+fn to_object(values: Vec<(String, Completed)>) -> Outcome<Completed> {
+    let all: Vec<_> = values.iter().map(|(_, value)| value.clone()).collect();
+    Value::wait_all(&all).map(move |()| {
+        let mut object = JsonMap::new();
+        let mut work = Work::new();
+        for (name, value) in values {
+            let value = value.get_completed()?;
+            object.insert(name, value.json);
+            work.extend(value.work);
+        }
+        Ok(CompletedValue { json: JsonValue::Object(object), work })
+    })
+}
+
+/// Completes the fields that the current object has in one group. It waits for them together if that
+/// makes no difference, after the fields that the engine already knows.
+pub(crate) fn complete_group(parameters: &Arc<ExecutionParameters>, fields: &CollectedFields) -> Outcome<Completed> {
+    let mut can_wait = fields.len() >= 2;
+    for field in fields.values() {
+        can_wait = can_wait && (is_engine_managed_field(parameters, field) || !is_non_null(parameters, field)?);
+    }
+    if !can_wait {
+        return complete_fields(parameters, fields);
+    }
+    let mut prepared = Vec::with_capacity(fields.len());
+    for (name, field) in fields {
+        let fetched = FetchedField::new(parameters, field)?;
+        let early = match is_engine_managed_field(parameters, field) {
+            true => Some(fetched.clone().complete(parameters)?),
+            false => None,
+        };
+        prepared.push((name.to_string(), fetched, early));
+    }
+    let early: Vec<_> = prepared.iter().filter_map(|(_, _, early)| early.clone()).collect();
+    let fetched: Vec<_> = prepared.iter().map(|(_, field, _)| field.raw.clone()).collect();
+    let parameters = parameters.clone();
+    let complete = move || {
+        let mut values = Vec::with_capacity(prepared.len());
+        for (name, field, early) in prepared {
+            values.push((name, early.map_or_else(|| field.complete(&parameters), Ok)?));
+        }
+        to_object(values)
+    };
+    Value::wait_all(&early).then_compose(move |early| match early {
+        // The object may be null already.
+        Err(_) => complete(),
+        Ok(()) => Value::wait_all(&fetched).then_compose(move |_| complete()),
+    })
+}
+
+/// A field of the current object, with the result that it has or will have.
+#[derive(Clone)]
+struct FetchedField {
+    field: Arc<CollectedField>,
+    /// Of the field.
+    parameters: Arc<ExecutionParameters>,
+    raw: Value<SlotValue>,
+    check: Value<SlotValue>,
+}
+impl FetchedField {
+    fn new(object_parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<Self> {
+        let object = &object_parameters.current_object_engine_result;
+        let parameters = object_parameters.for_field(object.object_type(), field)?;
+        let key = result_key(&parameters, field)?;
+        Ok(Self {
+            field: field.clone(),
+            raw: object.get_value(&key, RAW_VALUE_SLOT)?,
+            check: object.get_value(&key, ACCESS_CHECK_SLOT)?,
+            parameters,
+        })
+    }
+    fn complete(self, object_parameters: &ExecutionParameters) -> Outcome<Completed> {
+        let result = checked_result(self.raw, self.check, bypasses_checks(&self.field, object_parameters))?;
+        complete_field(self.field, self.parameters, result)
+    }
+}
+
+fn complete_field(
+    field: Arc<CollectedField>,
+    parameters: Arc<ExecutionParameters>,
+    result: Value<Arc<FieldResolutionResult>>,
+) -> Outcome<Completed> {
 
     let observation = match parameters.constants.instrumentation.begin_field_completion(&parameters) {
         Ok(observation) => observation,
         Err(failure) => return Ok(Value::Failed(failure)),
     };
-    let field = field.clone();
     handle_failures(result, &parameters)?.flat_map(move |(result, fetch_failure)| {
         dispatched(&observation)?;
         let value = complete_value(&field, &parameters, &result)?;
@@ -123,7 +268,7 @@ fn complete_field(object_parameters: &Arc<ExecutionParameters>, field: &Arc<Coll
             let observed = match &fetch_failure {
                 // The observer sees the actual failure, even if the field just becomes null.
                 Some(failure) => Err(failure),
-                None => outcome.as_ref(),
+                None => outcome.as_ref().map(|value| &value.json),
             };
             Ok(match completed(&observation, observed) {
                 Ok(()) => Value::from_outcome(outcome),
@@ -203,9 +348,9 @@ fn complete_value(
 ) -> Outcome<Completed> {
     parameters.error_accumulator.add_all(result.errors.iter().cloned());
     let completed = match &result.engine_result {
-        EngineResult::Null => Value::Sync(JsonValue::Null),
+        EngineResult::Null => completed_null(),
         EngineResult::Leaf(value) => match complete_leaf(parameters, value) {
-            Ok(value) => Value::Sync(value),
+            Ok(value) => Value::Sync(value.into()),
             Err(failure) => Value::Failed(record_failure(failure, parameters, field)),
         },
         EngineResult::List(cells) => complete_list(field, parameters, cells)?,
@@ -217,11 +362,11 @@ fn complete_value(
 /// A failure, or a null that is not allowed, goes on to the next value that can be null.
 fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
     if !parameters.step_info.ty.is_non_null() {
-        return completed.recover(|_| Ok(Value::Sync(JsonValue::Null)));
+        return completed.recover(|_| Ok(completed_null()));
     }
     let parameters = parameters.clone();
     completed.flat_map(move |value| {
-        if !value.is_null() {
+        if !value.json.is_null() {
             return Ok(Value::Sync(value));
         }
         let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
@@ -250,8 +395,17 @@ fn complete_list(
         items.push(item.flat_map(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
     }
     Value::wait_all(&items).then_compose(move |outcome| {
-        let list = outcome.and_then(|()| items.iter().map(Value::get_completed).collect::<Outcome<JsonValue>>());
-        completed(&observation, list.as_ref())?;
+        let list = outcome.and_then(|()| {
+            let mut list = Vec::with_capacity(items.len());
+            let mut work = Work::new();
+            for item in &items {
+                let item = item.get_completed()?;
+                list.push(item.json);
+                work.extend(item.work);
+            }
+            Ok(CompletedValue { json: JsonValue::Array(list), work })
+        });
+        completed(&observation, list.as_ref().map(|list| &list.json))?;
         Ok(Value::from_outcome(list))
     })
 }

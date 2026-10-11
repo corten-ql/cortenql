@@ -18,9 +18,10 @@ use vd_engine_api::JsonMap;
 use vd_service_api::error_reporter::ErrorReporter;
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
-use crate::collect_fields::{CachedCollectFields, CollectedField};
+use crate::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
 use crate::composite_local_context::CompositeLocalContext;
 use crate::data_fetcher_exception_handler::DataFetcherExceptionHandler;
+use crate::defer::{DeferMap, DeferUsageSet, GroupIds};
 use crate::engine_execution_context::{EngineExecutionContextImpl, RequestState};
 use crate::error_accumulator::ErrorAccumulator;
 use crate::execution_step_info::ExecutionStepInfo;
@@ -61,6 +62,11 @@ pub struct Constants {
     pub root_engine_result: ObjectEngineResult,
     pub scope: RequestScope,
     pub collect_fields: Arc<CachedCollectFields>,
+    /// Only used with incremental delivery.
+    pub collect_subfields: Arc<CachedCollectSubfields>,
+    pub group_ids: Arc<GroupIds>,
+    /// Whether an object can wait for all of its fields, because the client deferred none.
+    pub waits_for_fields_without_defer: bool,
     pub key_tree_builders: Arc<KeyTreeBuilders>,
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
     pub instrumentation: Arc<dyn Instrumentation>,
@@ -123,6 +129,10 @@ pub struct ExecutionParameters {
     pub attribution: Option<ExecutionAttribution>,
     /// Keeps reruns of a resolver out of the batch that they may be needed for.
     pub mat_batch_depth: usize,
+    /// The `@defer`s that the current fields are delivered with. Empty for the first result.
+    pub defer_usages: Arc<DeferUsageSet>,
+    /// The groups of the `@defer`s around the current object.
+    pub defer_map: DeferMap,
     /// For everything below a field that is executed a second time, to compare the results.
     pub is_shadow_field_execution: bool,
     pub is_child_plan: bool,
@@ -473,6 +483,8 @@ impl ExecutionParameters {
             origin: ExecutionOrigin::ChildQueryPlan(self.clone(), target),
             attribution: plan.attribution.clone(),
             is_child_plan: true,
+            defer_usages: Arc::default(),
+            defer_map: DeferMap::default(),
             ..Self::clone(self)
         }))
     }

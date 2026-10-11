@@ -16,6 +16,7 @@ pub mod engine_execution_context;
 pub mod error_accumulator;
 pub mod exceptions;
 pub mod execution;
+pub mod execution_group;
 pub mod execution_parameters;
 pub mod execution_step_info;
 pub mod field_completer;
@@ -23,6 +24,7 @@ pub mod field_execution_helpers;
 pub mod field_predicate;
 pub mod field_resolution_result;
 pub mod field_resolver;
+pub mod incremental_delivery;
 pub mod incremental_directive_validation;
 pub mod index;
 pub mod instrumentation;
@@ -43,6 +45,7 @@ pub mod sync_engine_object_data;
 pub mod tagged_metric_instrumentation;
 pub mod tenant_loading;
 pub mod value;
+pub mod work_graph;
 
 #[cfg(test)]
 mod tests;

@@ -472,6 +472,11 @@ struct SubfieldsKey {
     field_rss_origin_filtering_kill_switch_enabled: bool,
     incremental_execution_enabled: bool,
 }
+impl Default for CachedCollectSubfields {
+    fn default() -> Self {
+        Self::new(Arc::new(DefaultCollectSubfields(Arc::new(DefaultCollectFields))))
+    }
+}
 impl CachedCollectSubfields {
     pub fn new(underlying: Arc<dyn CollectSubfields>) -> Self {
         Self { underlying, results: Mutex::default() }

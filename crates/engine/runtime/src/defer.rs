@@ -1,7 +1,7 @@
 //! How `@defer` splits a selection set into parts that are delivered at different times.
 //!
 //! The section numbers are those of the incremental delivery proposal for the GraphQL specification.
-use std::collections::HashMap;
+
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
@@ -62,6 +62,19 @@ pub struct DeliveryGroup {
     pub label: Option<String>,
     pub parent: Option<Arc<DeliveryGroup>>,
 }
+impl PartialEq for DeliveryGroup {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+impl Eq for DeliveryGroup {}
+impl Hash for DeliveryGroup {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::ptr::hash(self, state);
+    }
+}
+
+pub type DeliveryGroups = IndexSet<Arc<DeliveryGroup>>;
 
 /// The groups of the usages in scope (6.5.1). Cheap to clone.
 pub type DeferMap = Arc<IndexMap<Arc<DeferUsage>, Arc<DeliveryGroup>>>;
@@ -120,12 +133,9 @@ impl ExecutionPlan {
 
 /// Gives each group an id for the response (6.4.7).
 #[derive(Default)]
-pub struct GroupIds(Mutex<HashMap<usize, (Arc<DeliveryGroup>, String)>>);
+pub struct GroupIds(Mutex<DeliveryGroups>);
 impl GroupIds {
     pub fn ensure(&self, group: &Arc<DeliveryGroup>) -> String {
-        let mut ids = self.0.lock().unwrap();
-        let next = ids.len().to_string();
-        // The group is kept, so that its address cannot be used for another one.
-        ids.entry(Arc::as_ptr(group) as usize).or_insert_with(|| (group.clone(), next)).1.clone()
+        self.0.lock().unwrap().insert_full(group.clone()).0.to_string()
     }
 }

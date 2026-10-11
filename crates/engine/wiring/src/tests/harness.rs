@@ -726,6 +726,12 @@ impl Runner {
             EngineExecutionResult::Incremental(_) => panic!("expected a complete result"),
         }
     }
+    /// For a client that accepts deferred parts later.
+    pub async fn run_incrementally(&self, query: &str, variables: JsonValue) -> EngineExecutionResult {
+        let input = ExecutionInput::builder().operation_text(query).variables(map(variables)).build().unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, true)).await;
+        result.expect("the execution hangs").unwrap()
+    }
     pub async fn run_for(&self, query: &str, request_context: &'static str) -> ExecutionResult {
         let input = ExecutionInput::builder().operation_text(query).request_context(Arc::new(request_context));
         self.run_input(input.build().unwrap()).await

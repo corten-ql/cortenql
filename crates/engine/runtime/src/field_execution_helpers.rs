@@ -16,22 +16,29 @@ use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 use vd_shared_graphql::parsed_selections::ParsedSelections;
 use vd_shared_graphql::values_resolver::coerce_variable_values;
 
-use crate::collect_fields::{CollectContext, CollectFields, Collected, CollectedField};
+use crate::collect_fields::{CollectContext, CollectFields, CollectSubfields, Collected, CollectedField};
 use crate::data_fetcher::as_fetcher_result;
 use crate::engine_execution_context::EngineExecutionContextImpl;
-use crate::execution_parameters::ExecutionParameters;
+use crate::execution_parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::field_resolution_result::FetchedValue;
+use crate::lazy_engine_object_data::as_node;
 use crate::legacy_input_interceptor::legacy_input_interceptor;
 use crate::object_engine_result::{Key, ObjectEngineResult};
-use crate::mat::PlanContext;
+use crate::mat::{MatSource, PlanContext};
 use crate::query_plan::{QueryPlan, SelectionSet};
 use crate::select::{is_composite, ExecutionSelectionSet};
 use crate::sync_engine_object_data::Reader;
 
 /// The fields to execute on the current object.
 pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionParameters) -> Outcome<Arc<Collected>> {
-    let collect_fields = &parameters.constants.collect_fields;
-    collect_fields.collect(&collect_context(parameters), &parameters.selection_set, &object_type.name, None)
+    let context = collect_context(parameters);
+    if let (true, ExecutionOrigin::ObjectTraversal(_), Some(field)) =
+        (context.incremental_execution_enabled, &parameters.origin, &parameters.field)
+    {
+        // Each occurrence of the field can be in another `@defer`.
+        return parameters.constants.collect_subfields.collect(&context, &object_type.name, field);
+    }
+    parameters.constants.collect_fields.collect(&context, &parameters.selection_set, &object_type.name, None)
 }
 
 /// For the plan of the parameters.
@@ -43,9 +50,28 @@ pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContex
         field_rss_origin_filtering_kill_switch_enabled: parameters
             .request
             .field_rss_origin_filtering_kill_switch_enabled,
-        // Incremental delivery is not ported yet, so `@defer` has no effect.
-        incremental_execution_enabled: false,
+        incremental_execution_enabled: parameters.request.incremental_execution_enabled,
     }
+}
+
+/// Whether the engine already has the value of the field, and nothing can fail or deny it.
+pub(crate) fn is_engine_managed_field(parameters: &ExecutionParameters, field: &CollectedField) -> bool {
+    field.field_name() == "__typename" || (field.field_name() == "id" && knows_node_id(parameters))
+}
+fn knows_node_id(parameters: &ExecutionParameters) -> bool {
+    let object = &parameters.current_object_engine_result;
+    let object_type = object.object_type();
+    if !object_type.implements_interfaces.contains("Node") {
+        return false;
+    }
+    let is_from_ledger = || match object.mat_source().map(|source| &**source) {
+        Some(MatSource::Ledger(source)) => source.root_node_id.is_some(),
+        _ => false,
+    };
+    let registry = &parameters.request.dispatcher_registry;
+    (as_node(&parameters.source).is_some() || is_from_ledger())
+        && registry.field_resolver(&object_type.name, "id").is_none()
+        && registry.field_checker(&object_type.name, "id").is_none()
 }
 
 /// The key of the result of a field.

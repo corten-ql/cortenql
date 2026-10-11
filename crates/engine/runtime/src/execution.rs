@@ -5,27 +5,30 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType};
 use apollo_compiler::Node;
-use futures_util::future::{select, Either};
+use futures_util::future::FutureExt;
 use serde_json::Value as JsonValue;
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_attribution::ExecutionAttribution;
-use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::execution_result::{EngineExecutionResult, ExecutionResult};
 use vd_engine_api::graph_ql_error::{ErrorClassification, GraphQLError};
 use vd_engine_api::resolution_policy::ResolutionPolicy;
 use vd_engine_api::JsonMap;
-use vd_shared_deferred::deferred::Outcome;
+use vd_shared_deferred::deferred::{Deferred, Outcome};
 use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::parsed_selections::FragmentDefinitions;
 use vd_shared_graphql::values_resolver::{coerce_variable_values, InvalidVariableException};
 
 use crate::composite_local_context::CompositeLocalContext;
 use crate::data_fetcher_exception_handler::DataFetcherExceptionHandler;
+use crate::defer::DeferMap;
 use crate::engine_execution_context::{Release, RequestState};
+use crate::execution_group::{ExecutionGroupResult, Work};
 use crate::execution_parameters::{Constants, ExecutionOrigin, ExecutionParameters, OperationContext};
 use crate::execution_step_info::ExecutionStepInfo;
-use crate::field_completer::complete_object;
+use crate::field_completer::{complete_object, CompletedValue};
 use crate::field_execution_helpers::illegal_state;
 use crate::field_resolver::{fetch_object, ExecutionMode};
+use crate::incremental_delivery::{delivery, while_fetching, Delivery, Observing};
 use crate::instrumentation::{completed, dispatched, Instrumentation};
 use crate::introspection::check_introspection;
 use crate::legacy_input_interceptor::legacy_input_interceptor;
@@ -54,11 +57,12 @@ pub struct OperationRequest {
 
 
 /// Errors of fields and variables are in the result. An `Err` is a mistake in the engine.
-pub async fn execute(operation: OperationRequest) -> Outcome<ExecutionResult> {
-    let _release = Release(operation.request.clone());
+pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResult> {
+    let release = Release(operation.request.clone());
+    let failed = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
     let definition = match find_operation(&operation.document, operation.operation_name.as_deref()) {
         Ok(definition) => definition.clone(),
-        Err(error) => return Ok(ExecutionResult::from_errors(vec![error])),
+        Err(error) => return failed(error),
     };
     let schema = operation.request.active_schema.schema();
     let variable_definitions = definition.variables.iter().map(|variable| &**variable);
@@ -67,23 +71,45 @@ pub async fn execute(operation: OperationRequest) -> Outcome<ExecutionResult> {
     let variables = match variables {
         Ok(variables) => variables,
         Err(failure) => {
-            let error = variable_error(&failure, &operation.document, &definition).ok_or(failure)?;
-            return Ok(ExecutionResult::from_errors(vec![error]));
+            return failed(variable_error(&failure, &operation.document, &definition).ok_or(failure)?);
         }
     };
-    RequestScope::run(|scope| async move { execute_in(scope, operation, &definition, variables).await }).await
+    let (delivery, delivered) = delivery();
+    let request = async move {
+        // The request goes on after the first result if parts are deferred.
+        let _release = release;
+        let observing = Observing::default();
+        let to_observe = observing.clone();
+        let result = RequestScope::run(|scope| async move {
+            execute_in(scope, operation, &definition, variables, delivery, &to_observe).await
+        });
+        let result = result.await;
+        observing.completed(result.as_ref().err());
+        result
+    };
+    delivered.from_request(request.boxed()).await
 }
 
+/// Gives the complete result, or `None` if parts of it are delivered.
 async fn execute_in(
     scope: RequestScope,
     operation: OperationRequest,
     definition: &OperationDefinition,
     variables: JsonMap,
-) -> Outcome<ExecutionResult> {
+    delivery: Delivery,
+    observing: &Observing,
+) -> Outcome<Option<ExecutionResult>> {
     let is_introspection_disabled = operation.is_introspection_disabled;
     let parameters = root_parameters(scope, operation, definition, Arc::new(variables))?;
+    if parameters.request.incremental_execution_enabled {
+        // Results are delivered even if they cannot be observed.
+        let observer = parameters.constants.instrumentation.begin_incremental_execution(&parameters);
+        observing.start(observer.unwrap_or_default());
+    }
     if let Some(error) = check_introspection(&parameters, is_introspection_disabled)? {
-        return Ok(ExecutionResult::from_errors(vec![error]));
+        let result = ExecutionResult::from_errors(vec![error]);
+        observing.initial_result(&result, &[]);
+        return Ok(Some(result));
     }
     let mode = match definition.operation_type {
         OperationType::Query => ExecutionMode::Normal,
@@ -91,33 +117,48 @@ async fn execute_in(
     };
     let observation = parameters.constants.instrumentation.begin_execute_operation(&parameters)?;
     dispatched(&observation)?;
-    let result = execute_root_selection_set(&parameters, mode).await;
-    completed(&observation, result.as_ref())?;
-    result
+    let first = execute_root_selection_set(&parameters, mode).await;
+    completed(&observation, first.as_ref().map(|first| &first.result))?;
+    let RootResult { result, work, fetching } = first?;
+    if work.is_empty() {
+        observing.initial_result(&result, &[]);
+        return Ok(Some(result));
+    }
+    let deliver = delivery.deliver(result, work, &parameters.constants.group_ids, observing);
+    while_fetching(fetching.into_future(), deliver).await??;
+    Ok(None)
+}
+
+struct RootResult {
+    result: ExecutionResult,
+    /// Deferred parts that are not in the result.
+    work: Work,
+    /// Done when all fields are fetched, also deferred ones.
+    fetching: Deferred<()>,
 }
 
 /// Fetches and completes the fields at the same time. The data is null if a failure reached the root.
-pub async fn execute_root_selection_set(
+async fn execute_root_selection_set(
     parameters: &Arc<ExecutionParameters>,
     mode: ExecutionMode,
-) -> Outcome<ExecutionResult> {
-    let resolution = {
+) -> Outcome<RootResult> {
+    let fetching = {
         let parameters = parameters.clone();
         let scope = parameters.scope().clone();
         scope.start_deferred(async move { fetch_object(&parameters, mode)?.wait().await })
     };
-    let completion = Box::pin(async { complete_object(parameters)?.wait().await });
-    let data = match select(resolution.into_future(), completion).await {
-        // Completion would wait for ever for fields that were not fetched.
-        Either::Left((Err(failure), _)) => return Err(failure),
-        Either::Left((Ok(()), completion)) => completion.await,
-        Either::Right((completed, _)) => completed,
+    let completion = async { complete_object(parameters)?.wait().await };
+    let completed = while_fetching(fetching.clone().into_future(), completion).await?;
+    let (data, work) = match completed {
+        Ok(CompletedValue { json: JsonValue::Object(data), work }) => (Some(data), work),
+        _ => (None, Work::new()),
     };
-    let data = match data {
-        Ok(JsonValue::Object(data)) => Some(data),
-        _ => None,
-    };
-    Ok(ExecutionResult::new(data, parameters.error_accumulator.to_vec()))
+    let errors = parameters.error_accumulator.to_vec();
+    if work.is_empty() {
+        return Ok(RootResult { result: ExecutionResult::new(data, errors), work, fetching });
+    }
+    let first = ExecutionGroupResult::new(data, errors, work).instrumented(parameters)?;
+    Ok(RootResult { result: ExecutionResult::new(first.data, first.errors), work: first.work, fetching })
 }
 
 fn root_parameters(
@@ -171,6 +212,9 @@ fn root_parameters(
             root_engine_result: root_result.clone(),
             scope,
             collect_fields: Arc::default(),
+            collect_subfields: Arc::default(),
+            group_ids: Arc::default(),
+            waits_for_fields_without_defer: !query_plan.contains_defer_directive(),
             key_tree_builders: Arc::default(),
             exception_handler: operation.exception_handler,
             instrumentation: operation.instrumentation,
@@ -192,6 +236,8 @@ fn root_parameters(
         bypass_checks_during_completion: false,
         resolution_policy: ResolutionPolicy::Standard,
         mat_batch_depth: 0,
+        defer_usages: Arc::default(),
+        defer_map: DeferMap::default(),
         is_shadow_field_execution: false,
         is_child_plan: false,
         caller_override: None,

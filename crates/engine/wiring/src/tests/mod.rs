@@ -2,6 +2,7 @@ mod access_check_test;
 mod basic_execution_test;
 mod batch_field_resolver_test;
 mod batch_node_resolver_test;
+mod defer_execution_test;
 mod document_provider_test;
 mod engine_factory_test;
 mod field_policy_check_test;

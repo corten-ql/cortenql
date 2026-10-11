@@ -57,6 +57,8 @@ pub struct RequestState {
     pub bypass_policy_check_directive_enabled: bool,
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     pub missing_field_errors_enabled: bool,
+    /// Whether the client accepts parts of the result later.
+    pub incremental_execution_enabled: bool,
     pub mat: MatSettings,
     pub engine: Arc<dyn RuntimeEngine>,
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
@@ -88,6 +90,7 @@ impl RequestState {
             bypass_policy_check_directive_enabled: self.bypass_policy_check_directive_enabled,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
+            incremental_execution_enabled: self.incremental_execution_enabled,
             mat: self.mat.clone(),
             engine: self.engine.clone(),
             global_id_codec: self.global_id_codec.clone(),
