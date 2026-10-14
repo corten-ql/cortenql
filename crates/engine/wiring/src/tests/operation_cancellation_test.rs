@@ -12,6 +12,10 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use vd_engine_api::execution_result::ExecutionResult;
 use vd_engine_api::ExecutionInput;
+use vd_engine_runtime::data_fetcher_exception_handler::ViaductDataFetcherExceptionHandler;
+use vd_service_api::error_reporter::Metadata;
+use vd_service_api::resolver_error_builder::NoopResolverErrorBuilder;
+use vd_shared_errors::throwable::Throwable;
 
 use super::harness::*;
 
@@ -377,6 +381,54 @@ async fn a_dropped_mutation_ends_before_the_next_one_starts() {
         .field("Query.outer", outer)
         .engine();
     runner.assert_data("{ outer }", json!({"outer": true})).await;
+}
+
+/// Ported from NestedCancellationReportTest.kt. The fields of a query that nobody waits for anymore stop, and
+/// are not reported as failures.
+#[tokio::test]
+async fn a_resolver_stops_waiting_for_its_query() {
+    let sdl = "extend type Query { outer: Int plain: Int item: Item widget: Widget }
+        type Item { x: Int }
+        type Widget implements Node { id: ID! x: Int }";
+    for (query, work_at) in [("plain", "Query.plain"), ("item { x }", "Item.x"), ("widget { x }", "Widget.x")] {
+        let work = Arc::new(Work::default());
+        let seen = work.clone();
+        let outer = Resolver::new(move |call: Call| {
+            let work = seen.clone();
+            async move {
+                tokio::select! {
+                    _ = call.run_query(query, json!({})) => panic!("the query never ends"),
+                    _ = work.entered.wait() => {}
+                }
+                // The request goes on, so that a failure could still be reported.
+                assert!(work.cancelled.happens().await);
+                tokio::task::yield_now().await;
+                Ok(json!(1))
+            }
+        });
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let reported = reports.clone();
+        let report = move |failure: &Throwable, _: &str, metadata: &Metadata| {
+            reported.lock().unwrap().push(format!("{:?}: {failure}", metadata.field_name));
+        };
+        let handler = ViaductDataFetcherExceptionHandler {
+            error_reporter: Arc::new(report),
+            error_builder: Arc::new(NoopResolverErrorBuilder),
+        };
+        let widget = NodeResolver::new(|_, context| async move {
+            Ok(object(context.full_schema(), "Widget", json!({})))
+        });
+        let runner = module(sdl)
+            .object("Query.item", json!({}))
+            .field("Query.widget", Resolver::new(|call: Call| async move { Ok(call.node("Widget", "1")) }))
+            .node("Widget", widget)
+            .field("Query.outer", outer)
+            .field(work_at, waiting(&work))
+            .config(move |config| config.data_fetcher_exception_handler = Arc::new(handler))
+            .engine();
+        runner.assert_data("{ outer }", json!({"outer": 1})).await;
+        assert!(reports.lock().unwrap().is_empty(), "{query}: {reports:?}");
+    }
 }
 
 #[tokio::test]

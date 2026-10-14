@@ -496,6 +496,23 @@ async fn fields_that_a_resolver_left_out_are_reported() {
 }
 
 #[tokio::test]
+async fn fields_with_their_own_resolver_are_not_missing() {
+    let sdl = "type Query { result: Result } type Result { value: Int }";
+    let objects = plain_schema(sdl);
+    let resolver = TestResolver::new(move |_, _| {
+        let result = ResolvedEngineObjectData::builder(object_type(&objects, "Result")).build();
+        async move { Ok(EngineValue::from(result)) }
+    });
+    let own = TestResolver::new(|_, _| async { Ok(json!(1).into()) });
+    let reports = Arc::new(Reports::default());
+    let mut setup = Setup::new(sdl).resolver("Query.result", resolver).resolver("Result.value", own);
+    setup.missing_field_reporter = reports.clone();
+    setup.missing_field_errors_enabled = true;
+    assert_eq!(json!({"result": {"value": 1}}), setup.data("{ result { value } }").await);
+    assert!(reports.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn failures_of_fields_that_nobody_selected_are_not_in_the_response() {
     let resolver = TestResolver::new(|selector, _| async move {
         // Does not read the field that failed.

@@ -103,3 +103,24 @@ fn implicit_fields() {
     assert!(check("foo { b }", &["b"], &[]));
     assert!(!check("foo { b }", &[], &["b"]));
 }
+
+/// Ported from NodeDataLoaderTest.kt. Every node knows its ID, and every object its type.
+#[test]
+fn fields_that_are_always_known() {
+    let sdl = "type Query { x: Int } type Test { id: ID! foo: Foo } type Foo { id: ID! a: String }";
+    let schema = schema(sdl);
+    let selected = select(&schema, "Test", "foo { a }", json!({}));
+    for (expected, required) in [
+        (true, "id"),
+        (true, "nodeId: id"),
+        (true, "__typename"),
+        (true, "nodeType: __typename"),
+        (true, "foo { __typename }"),
+        (true, "foo { fooType: __typename }"),
+        (false, "foo { id }"),
+        (false, "foo { key: id }"),
+    ] {
+        let selections = select(&schema, "Test", required, json!({}));
+        assert_eq!(expected, covers(&selected, &selections, &["__typename"], &["id"]).unwrap(), "{required}");
+    }
+}
