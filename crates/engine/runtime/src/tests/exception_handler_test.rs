@@ -1,0 +1,153 @@
+// Ported from ViaductDataFetcherExceptionHandlerTest.kt. The exceptions come from a data fetcher, and the
+// errors are those of the response.
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value as JsonValue};
+use vd_engine_api::graph_ql_error::GraphQLError;
+use vd_engine_api::result_path::ResultPath;
+use vd_service_api::error_reporter::{ErrorReporter, Metadata};
+use vd_service_api::graph_ql_error::{GraphQLError as BuiltError, PathSegment};
+use vd_service_api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
+use vd_shared_deferred::deferred::Outcome;
+use vd_shared_errors::exceptions::{
+    ErroneousFieldException, FieldError, FrameworkException, PathSegment as ErrorPathSegment, TenantResolverException,
+};
+use vd_shared_errors::throwable::Throwable;
+
+use super::execution_test_helpers::{error, Setup};
+use crate::data_fetcher::DataFetchingEnvironment;
+use crate::data_fetcher_exception_handler::{DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler};
+use crate::exceptions::FieldFetchingException;
+
+#[derive(Default)]
+struct Reports(Mutex<Vec<(Throwable, String, Metadata)>>);
+impl ErrorReporter for Reports {
+    fn report_resolver_error(&self, exception: &Throwable, message: &str, metadata: &Metadata) {
+        self.0.lock().unwrap().push((exception.clone(), message.into(), metadata.clone()));
+    }
+}
+
+/// Passes on this exception itself. A failure of a data fetcher would be wrapped in a `FieldFetchingException`.
+struct Unwrapped(Throwable, ViaductDataFetcherExceptionHandler);
+impl DataFetcherExceptionHandler for Unwrapped {
+    fn handle(&self, _: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+        self.1.handle(&self.0, environment)
+    }
+}
+
+/// The errors of a field that fails, and what was reported.
+async fn fail(
+    exception: &Throwable,
+    error_builder: Arc<dyn ResolverErrorBuilder>,
+) -> (Vec<GraphQLError>, Throwable, String, Metadata) {
+    let reports = Arc::new(Reports::default());
+    let failure = exception.clone();
+    let mut setup = Setup::new("type Query { field: String }").fetch("Query.field", move |_| Err(failure.clone()));
+    let handler = ViaductDataFetcherExceptionHandler { error_reporter: reports.clone(), error_builder };
+    setup.exception_handler = Arc::new(Unwrapped(exception.clone(), handler));
+    let result = setup.run("query Operation { alias: field }").await;
+    let mut reports = std::mem::take(&mut *reports.0.lock().unwrap());
+    assert_eq!(1, reports.len());
+    let (exception, message, metadata) = reports.remove(0);
+    (result.errors, exception, message, metadata)
+}
+fn paths(errors: &[GraphQLError]) -> Vec<String> {
+    errors.iter().map(|error| error.path.as_ref().unwrap().to_string()).collect()
+}
+
+#[tokio::test]
+async fn ordinary_failures() {
+    for message in ["message", ""] {
+        let exception = error(message);
+        let (errors, reported, report, metadata) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
+        assert!(exception.same(&reported));
+        assert_eq!(format!("{}: {message}", exception.class_name()), errors[0].message);
+        assert_eq!((1, ["/alias"]), (errors.len(), [&*paths(&errors)[0]]));
+        let expected = json!({
+            "fieldName": "field", "parentType": "Query", "operationName": "Operation",
+            "fullyQualifiedErrorClass": exception.class_name(),
+        });
+        assert_eq!(expected, JsonValue::Object(errors[0].extensions.clone().unwrap()));
+        assert!(report.starts_with("Error fetching Operation:/alias of type Query.String: "), "{report}");
+
+        let names = (metadata.field_name.as_deref(), metadata.parent_type.as_deref());
+        assert_eq!((Some("field"), Some("Query")), names);
+        assert_eq!(Some("Operation"), metadata.operation_name.as_deref());
+        assert_eq!((None, None), (metadata.is_framework_error, metadata.resolvers));
+        assert_eq!(Some(vec![PathSegment::from("alias")]), metadata.execution_path);
+        assert!(metadata.request_context.is_none() && metadata.source_location.is_some());
+    }
+}
+
+/// Upstream mocks the exceptions, and so the text of the class names differs.
+#[tokio::test]
+async fn failures_of_resolvers_and_of_the_framework() {
+    let actual = error("foo");
+    let inner = TenantResolverException::new(actual.clone(), "Human.name").into();
+    let outer = TenantResolverException::new(inner, "Starship.pilot").into();
+    let (errors, reported, _, metadata) = fail(&outer, Arc::new(NoopResolverErrorBuilder)).await;
+    assert!(actual.same(&reported));
+    assert_eq!(format!("{}: foo", actual.class_name()), errors[0].message);
+    assert_eq!(Some(vec!["Starship.pilot".into(), "Human.name".into()]), metadata.resolvers);
+    assert_eq!(Some(false), metadata.is_framework_error);
+    let extensions = errors[0].extensions.as_ref().unwrap();
+    assert_eq!(("false", "Starship.pilot > Human.name"), {
+        (extensions["isFrameworkError"].as_str().unwrap(), extensions["resolvers"].as_str().unwrap())
+    });
+
+    // What caused a failure of the framework is not its own message.
+    let framework: Throwable = FrameworkException::new("foo", Some(error("bar"))).into();
+    let (errors, reported, _, metadata) = fail(&framework, Arc::new(NoopResolverErrorBuilder)).await;
+    assert!(framework.same(&reported));
+    assert_eq!(format!("{}: foo", framework.class_name()), errors[0].message);
+    assert_eq!(Some(true), metadata.is_framework_error);
+    assert_eq!("true", errors[0].extensions.as_ref().unwrap()["isFrameworkError"]);
+}
+
+#[tokio::test]
+async fn nested_failures() {
+    let actual = error("actual");
+    let resolver = TenantResolverException::new(actual.clone(), "Test.field").into();
+    let place = || ResultPath::root().segment("elsewhere");
+    let fetching = FieldFetchingException::wrap(resolver, place(), None);
+    let (errors, reported, _, metadata) = fail(&fetching, Arc::new(NoopResolverErrorBuilder)).await;
+    assert!(actual.same(&reported));
+    assert_eq!(format!("{}: actual", actual.class_name()), errors[0].message);
+    // The outermost exception does not say which resolvers were involved.
+    assert_eq!(None, metadata.resolvers);
+}
+
+/// The errors of a field that a resolver has read stay as they are.
+#[tokio::test]
+async fn errors_of_other_fields() {
+    let path = vec![ErrorPathSegment::Key("list".into()), ErrorPathSegment::Index(1)];
+    let extensions = json!({ "code": 1 }).as_object().unwrap().clone();
+    let located = FieldError { path: Some(path), extensions: extensions.clone(), ..FieldError::new("located") };
+    let exception = ErroneousFieldException::new(vec![located, FieldError::new("plain")]).into();
+    let (errors, ..) = fail(&exception, Arc::new(NoopResolverErrorBuilder)).await;
+    // The response has them in the order of their paths.
+    assert_eq!(["plain", "located"], [&*errors[0].message, &*errors[1].message]);
+    assert_eq!(["/alias", "/list[1]"], paths(&errors)[..]);
+    assert_eq!(Some(extensions), errors[1].extensions);
+}
+
+#[tokio::test]
+async fn built_errors() {
+    /// Gives these errors for failures with the message `known`.
+    struct Builder(Vec<BuiltError>);
+    impl ResolverErrorBuilder for Builder {
+        fn exception_to_graph_ql_error(&self, exception: &Throwable, metadata: &Metadata) -> Option<Vec<BuiltError>> {
+            assert_eq!(Some("field"), metadata.field_name.as_deref());
+            (exception.to_string().contains("known")).then(|| self.0.clone())
+        }
+    }
+    let own_path = BuiltError { path: Some(vec!["x".into(), 2.into()]), ..BuiltError::new("one") };
+    let builder = || Arc::new(Builder(vec![own_path.clone(), BuiltError::new("two")]));
+    let (errors, reported, ..) = fail(&error("known"), builder()).await;
+    assert_eq!(["two", "one"], [&*errors[0].message, &*errors[1].message]);
+    assert_eq!(["/alias", "/x[2]"], paths(&errors)[..]);
+    assert!(reported.to_string().contains("known"));
+
+    let (errors, ..) = fail(&error("other"), builder()).await;
+    assert!(errors.len() == 1 && errors[0].message.ends_with("other"));
+}

@@ -1,173 +1,127 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/instrumentation/resolver/InstrumentedEngineObjectDataTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_engine_api::engine_object_data::EngineObjectData;
+// Ported from InstrumentedEngineObjectDataTest.kt
+use std::any::Any;
+use std::sync::{Arc, Mutex};
 
-// Kotlin line 19
-pub struct InstrumentedEngineObjectDataTest {
-    test_graph_ql_object_type: Inferred,
-}
+use serde_json::json;
+use vd_engine_api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::resolved_engine_object_data::ResolvedEngineObjectData;
+use vd_engine_api::viaduct_resolver_instrumentation::{
+    InstrumentFetchSelectionParameters, InstrumentationState, NoState, ResolverInstrumentationContext,
+    SyncFetchFunction, ViaductResolverInstrumentation,
+};
 
-impl InstrumentedEngineObjectDataTest {
-    pub fn new() -> Self {
-        Self { test_graph_ql_object_type: GraphQLObjectType::new_object()::name("TestType".to_owned())::build() }
+use super::execution_test_helpers::error;
+use super::{object_type, plain_schema};
+use crate::instrumented_engine_object_data::InstrumentedEngineObjectData;
+
+/// Writes down the reads, like `Foo.x`. Reading `forbidden` fails.
+#[derive(Default)]
+struct Reads(Mutex<Vec<String>>);
+impl ViaductResolverInstrumentation for Reads {
+    fn instrument_read_selection<'a>(
+        &'a self,
+        fetch: SyncFetchFunction<'a>,
+        parameters: &'a InstrumentFetchSelectionParameters,
+        _: Option<&'a Arc<dyn InstrumentationState>>,
+    ) -> SyncFetchFunction<'a> {
+        let (type_name, selection) = (parameters.parent_type_name.as_deref().unwrap(), &parameters.selection);
+        self.0.lock().unwrap().push(format!("{type_name}.{selection}"));
+        if selection == "forbidden" {
+            return Box::new(|| Err(error("instrumentation failed")));
+        }
+        fetch
     }
 }
-
-pub struct InstrumentedEngineObjectDataTest_SyncTests {
-
+impl Reads {
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
 }
 
-impl InstrumentedEngineObjectDataTest_SyncTests {
-    pub fn new() -> Self {
-        Self {  }
+fn data(type_name: &str, fields: Vec<(&str, EngineValue)>) -> Arc<dyn SyncEngineObjectData> {
+    let schema = plain_schema("type Query { x: Int } type Foo { x: Int } type Bar { y: Int }");
+    let mut builder = ResolvedEngineObjectData::builder(object_type(&schema, type_name));
+    for (name, value) in fields {
+        builder.put(name, value);
     }
+    builder.build()
+}
+fn instrumented(fields: Vec<(&str, EngineValue)>) -> (Arc<Reads>, Arc<dyn SyncEngineObjectData>) {
+    let reads = Arc::new(Reads::default());
+    let context = ResolverInstrumentationContext { instrumentation: reads.clone(), state: Arc::new(NoState) };
+    (reads, InstrumentedEngineObjectData::wrap(data("Foo", fields), &context))
+}
+fn bar() -> EngineValue {
+    EngineValue::from(data("Bar", vec![("y", json!(1).into())]))
+}
+fn is_wrapped(data: &Arc<dyn EngineObjectData>) -> bool {
+    (&**data as &dyn Any).is::<InstrumentedEngineObjectData>()
+}
+fn json_of(value: EngineValue) -> serde_json::Value {
+    value.to_json().unwrap()
+}
 
-    pub fn get_calls_instrumentation_during_execution(&self) {
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        let selection = "testField".to_owned();
-        let expected_result = "testValue".to_owned();
-        todo!("translate BinaryExpression at Kotlin line 34");
-        todo!("translate BinaryExpression at Kotlin line 35");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let result = test_class.get(selection);
-        assert_eq!(expected_result, result);
-        assert_eq!(1, instrumentation.sync_fetch_selection_contexts.len());
-        let context = instrumentation.sync_fetch_selection_contexts.first();
-        assert_eq!(selection, context.parameters.selection);
-        assert_eq!("TestType".to_owned(), context.parameters.parent_type_name);
-        assert_eq!(expected_result, context.result);
-        assert_null(context.error);
+#[tokio::test]
+async fn reads_are_observed() {
+    let (reads, foo) = instrumented(vec![("x", json!(1).into()), ("forbidden", json!(2).into())]);
+    assert_eq!(json!(1), json_of(foo.get("x").unwrap()));
+    assert_eq!(json!(1), json_of(foo.get_or_null("x").unwrap()));
+    assert_eq!(json!(1), json_of(foo.fetch("x").await.unwrap()));
+    assert_eq!(json!(1), json_of(foo.fetch_or_null("x").await.unwrap()));
+    assert_eq!(["Foo.x"; 4], reads.take()[..]);
+
+    assert!(foo.is_present("x") && !foo.is_present("missing"));
+    assert_eq!(["x", "forbidden"], foo.get_selections().unwrap()[..]);
+    assert_eq!("Foo", foo.object_type().name.as_str());
+    assert!(reads.take().is_empty());
+
+    // Also if they fail.
+    assert!(foo.get("missing").unwrap_err().to_string().contains("missing"));
+    assert!(foo.get("forbidden").unwrap_err().to_string().contains("instrumentation failed"));
+    assert_eq!(["Foo.missing", "Foo.forbidden"], reads.take()[..]);
+}
+
+#[tokio::test]
+async fn objects_in_the_data_are_observed() {
+    let list = EngineValue::from(vec![EngineValue::Null, bar(), EngineValue::from(vec![bar()])]);
+    let (reads, foo) = instrumented(vec![("bar", bar()), ("list", list)]);
+    let EngineValue::Object(bar) = foo.get("bar").unwrap() else { panic!("expected an object") };
+    let EngineValue::List(items) = foo.get("list").unwrap() else { panic!("expected a list") };
+    let [EngineValue::Null, EngineValue::Object(item), EngineValue::List(nested)] = &*items else {
+        panic!("expected the same items")
+    };
+    let [EngineValue::Object(nested)] = &**nested else { panic!("expected an object") };
+    reads.take();
+    for object in [&bar, item, nested] {
+        assert_eq!(json!(1), json_of(object.fetch("y").await.unwrap()));
+        assert_eq!(["Bar.y"], reads.take()[..]);
     }
+}
 
-    pub fn get_or_null_calls_instrumentation_during_execution(&self) {
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        let selection = "testField".to_owned();
-        todo!("translate BinaryExpression at Kotlin line 59");
-        todo!("translate BinaryExpression at Kotlin line 60");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let result_or_null = test_class.get_or_null(selection);
-        assert_null(result_or_null);
-        assert_eq!(1, instrumentation.sync_fetch_selection_contexts.len());
-        let context = instrumentation.sync_fetch_selection_contexts.first();
-        assert_eq!(selection, context.parameters.selection);
-        assert_null(context.result);
-        assert_null(context.error);
-    }
+#[test]
+fn nothing_is_wrapped_without_need() {
+    // A list of scalars is not copied.
+    let list: EngineValue = vec![EngineValue::from(json!(1))].into();
+    let EngineValue::List(original) = &list else { unreachable!() };
+    let original = original.clone();
+    let (_, foo) = instrumented(vec![("list", list)]);
+    let EngineValue::List(read) = foo.get("list").unwrap() else { panic!("expected a list") };
+    assert!(Arc::ptr_eq(&original, &read));
 
-    pub fn is_present_delegates_without_instrumenting_a_selection_read(&self) {
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        todo!("translate BinaryExpression at Kotlin line 80");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        assert!(test_class.is_present("testField".to_owned()));
-        assert!(instrumentation.sync_fetch_selection_contexts.is_empty());
-    }
+    // Data is only instrumented once, with the first context.
+    let (first, foo) = instrumented(vec![("x", json!(1).into())]);
+    let second = Arc::new(Reads::default());
+    let context = ResolverInstrumentationContext { instrumentation: second.clone(), state: Arc::new(NoState) };
+    let again = InstrumentedEngineObjectData::wrap(foo.clone(), &context);
+    assert!(Arc::ptr_eq(&foo, &again));
+    again.get("x").unwrap();
+    assert_eq!((1, 0), (first.take().len(), second.take().len()));
 
-    pub fn get_propagates_instrumentation_exceptions(&self) {
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = ThrowingResolverInstrumentation::new(true);
-        let state = instrumentation.create_instrumentation_state(mockk());
-        todo!("translate BinaryExpression at Kotlin line 96");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        todo!("translate CallExpression at Kotlin line 99");
-    }
-
-    pub fn get_propagates_get_exceptions(&self) {
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        let selection = "testField".to_owned();
-        let get_exception = RuntimeException::new("Get failed".to_owned());
-        todo!("translate BinaryExpression at Kotlin line 112");
-        todo!("translate BinaryExpression at Kotlin line 113");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let thrown = todo!("translate CallExpression at Kotlin line 117");
-        assert_same(get_exception, thrown);
-        assert_eq!(1, instrumentation.sync_fetch_selection_contexts.len());
-        let context = instrumentation.sync_fetch_selection_contexts.first();
-        assert_null(context.result);
-        assert_same(get_exception, context.error);
-    }
-
-    pub fn get_wraps_returned_sync_engine_object_data_with_instrumentation(&self) {
-        let nested_engine_object_data: Sync = mockk();
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        todo!("translate BinaryExpression at Kotlin line 135");
-        todo!("translate BinaryExpression at Kotlin line 136");
-        todo!("translate BinaryExpression at Kotlin line 137");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let result = test_class.get("nestedField".to_owned());
-        result.should_be_instance_of();
-        assert_same(nested_engine_object_data, result.engine_object_data);
-    }
-
-    pub fn get_wraps_sync_engine_object_data_values_inside_a_list(&self) {
-        let nested_engine_object_data: Sync = mockk();
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        todo!("translate BinaryExpression at Kotlin line 154");
-        todo!("translate BinaryExpression at Kotlin line 155");
-        todo!("translate BinaryExpression at Kotlin line 156");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let result = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 160");
-        assert_eq!(1, result.len());
-        result[0].should_be_instance_of();
-        assert_same(nested_engine_object_data, (todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 164")).engine_object_data);
-    }
-
-    pub fn get_returns_original_list_unchanged_when_no_elements_need_wrapping(&self) {
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        let scalar_list = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
-        todo!("translate BinaryExpression at Kotlin line 174");
-        todo!("translate BinaryExpression at Kotlin line 175");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let result = test_class.get("scalarListField".to_owned());
-        assert_same(scalar_list, result);
-    }
-
-    pub fn get_does_not_double_wrap_an_already_instrumented_sync_engine_object_data(&self) {
-        let inner_engine_object_data: Sync = mockk();
-        let already_instrumented = InstrumentedEngineObjectData::Sync::new(inner_engine_object_data, RecordingResolverInstrumentation::new(), mockk());
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        todo!("translate BinaryExpression at Kotlin line 192");
-        todo!("translate BinaryExpression at Kotlin line 193");
-        todo!("translate BinaryExpression at Kotlin line 194");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let result = test_class.get("field".to_owned());
-        assert_same(already_instrumented, result);
-    }
-
-    pub fn get_on_wrapped_nested_sync_engine_object_data_also_goes_through_instrumentation(&self) {
-        let nested_engine_object_data: Sync = mockk();
-        let mock_engine_object_data: Sync = mockk();
-        let instrumentation = RecordingResolverInstrumentation::new();
-        let state = instrumentation.create_instrumentation_state(mockk());
-        todo!("translate BinaryExpression at Kotlin line 210");
-        todo!("translate BinaryExpression at Kotlin line 211");
-        todo!("translate BinaryExpression at Kotlin line 212");
-        todo!("translate BinaryExpression at Kotlin line 213");
-        let test_class = InstrumentedEngineObjectData::Sync::new(mock_engine_object_data, instrumentation, state);
-        let nested = todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 217");
-        let leaf_result = nested.get("leafField".to_owned());
-        assert_eq!("leafValue".to_owned(), leaf_result);
-        assert_eq!(2, instrumentation.sync_fetch_selection_contexts.len());
-        let selections = instrumentation.sync_fetch_selection_contexts.todo!("translate CallExpression at Kotlin line 222");
-        assert_eq!(vec!["nestedField".to_owned(), "leafField".to_owned()], selections);
-    }
-
-    pub fn fetch_delegates_to_get_with_instrumentation(&self) { todo!("translate CallExpression at Kotlin line 228") }
-
-    pub fn fetch_or_null_delegates_to_get_or_null_with_instrumentation(&self) { todo!("translate CallExpression at Kotlin line 253") }
+    let (_, outer) = instrumented(vec![("foo", EngineValue::from(foo))]);
+    let EngineValue::Object(inner) = outer.get("foo").unwrap() else { panic!("expected an object") };
+    assert!(is_wrapped(&inner));
+    let reads = |object: &Arc<dyn EngineObjectData>| object.as_sync().unwrap().get("x").map(json_of).unwrap();
+    assert_eq!(json!(1), reads(&inner));
+    assert_eq!(1, first.take().len());
 }
