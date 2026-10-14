@@ -30,6 +30,7 @@ mod projected_engine_selection_set_test;
 mod query_plan_test;
 mod request_scope_test;
 mod returned_coverage_test;
+mod traversal_test;
 mod value_test;
 mod variable_inliner_test;
 mod viaduct_execution_strategy_test;

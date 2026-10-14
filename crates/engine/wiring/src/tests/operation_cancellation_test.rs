@@ -1,6 +1,6 @@
 // Ported from OperationCancellationContract.kt. An operation is cancelled by dropping the future of
-// `execute`. Code can not cancel the task that it runs on, so there are no tests for that. Incremental
-// results are not supported yet.
+// `execute`. Code can not cancel the task that it runs on, so there are no tests for that. The tests with
+// incremental results are in defer_execution_test.rs.
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -325,9 +325,9 @@ async fn a_batch_that_waits_is_never_dispatched_after_cancellation() {
         assert!(blocking.happens().await);
         assert!(!batched.happens_soon().await, "dispatched while other work was running");
         if cancels {
-            execution.abort();
+            // The task is dropped on another thread. The operation is only cancelled after that.
+            cancel(execution).await;
             release.send(()).unwrap();
-            assert!(execution.await.unwrap_err().is_cancelled());
             assert!(!batched.happens_soon().await, "dispatched after the operation was cancelled");
         } else {
             release.send(()).unwrap();

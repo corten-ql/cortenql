@@ -14,6 +14,7 @@ use vd_engine_api::execution_result::{
 use vd_engine_api::graph_ql_error::GraphQLError;
 use vd_engine_api::node_resolver_executor::NodeSelector;
 use vd_engine_api::result_path::ResultPath;
+use vd_engine_api::ExecutionInput;
 use vd_engine_runtime::execution_parameters::ExecutionParameters;
 use vd_engine_runtime::instrumentation::{IncrementalObserver, Instrumentation};
 use vd_service_api::graph_ql_error::PathSegment;
@@ -996,4 +997,29 @@ async fn instrumented_parts() {
         _ => Ok(()),
     });
     assert_parts(&runner, query, initial, &[friends], &["/hero a ! /hero", "/hero c"]).await;
+}
+
+/// Instrumentation also sees the first part, if others follow.
+#[tokio::test]
+async fn instrumented_first_parts() {
+    let engine = |change| Recording { change: Some(change), ..Default::default() }.engine(fixture());
+    let query = "{ a { some } hero { id ... @defer { name } } }";
+    // Nothing is left to deliver later.
+    let runner = engine(|result, _| {
+        result.data.as_mut().unwrap().shift_remove("hero");
+        Ok(())
+    });
+    let result = runner.run_incrementally(query, json!({})).await;
+    let EngineExecutionResult::Complete(result) = result else { panic!("expected a complete result") };
+    assert_eq!(json!({ "a": { "some": "some" } }), data(&result));
+
+    let input = || ExecutionInput::builder().operation_text(query).build().unwrap();
+    let cases: [(fn(&mut ExecutionResult, &ResultPath) -> Outcome<()>, &str); 2] = [
+        (|result, _| Ok(result.data = None), "must contain errors"),
+        (|_, _| Err(failure("broken hook")), "broken hook"),
+    ];
+    for (change, message) in cases {
+        let failure = engine(change).engine.execute(input(), true).await.err().expect("the request fails");
+        assert!(format!("{failure:?}").contains(message), "{failure:?}");
+    }
 }
