@@ -172,7 +172,7 @@ fn objects_are_resolved_once() {
     }
 }
 
-struct Denied;
+pub(super) struct Denied;
 impl CheckerError for Denied {
     fn error(&self) -> Throwable {
         TestException.into()

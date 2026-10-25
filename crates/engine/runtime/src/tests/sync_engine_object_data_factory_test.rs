@@ -1,241 +1,287 @@
-// Draft only. Source core/engine/runtime/src/test/kotlin/viaduct/engine/runtime/execution/SyncEngineObjectDataFactoryTest.kt
-use std::collections::{HashMap, HashSet};
+// Ported from SyncEngineObjectDataFactoryTest.kt. Upstream builds most results from a map, here they are
+// written field by field.
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures_util::poll;
+use serde_json::{json, Value as JsonValue};
 use vd_engine_api::checker_result::CheckerResult;
-use vd_engine_api::checker_result_context::CheckerResultContext;
-use vd_engine_api::engine_object_data::EngineObjectData;
-use vd_engine_api::resolver_instrumentation_context::ResolverInstrumentationContext;
-use vd_engine_api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
-use vd_engine_api::tests::mocks::MockCheckerErrorResult;
-use crate::sync_engine_object_data_factory::FieldErrorsException;
-use crate::field_resolution_result::FieldResolutionResult;
-use crate::object_engine_result_impl::ObjectEngineResultImpl;
-use crate::tests::object_engine_result_test_helper::ObjectEngineResultTestHelper;
-use crate::sync_engine_object_data_factory::SyncEngineObjectDataFactory;
-use crate::sync_proxy_engine_object_data::SyncProxyEngineObjectData;
+use vd_engine_api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use vd_engine_api::engine_selection_set::EngineSelectionSet;
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::graph_ql_error::GraphQLError;
+use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::result_path::ResultPath;
+use vd_engine_api::viaduct_resolver_instrumentation::{
+    FetchSelectionInstrumentation, InstrumentFetchSelectionParameters, InstrumentationState, NoState,
+    ResolverInstrumentationContext, ViaductResolverInstrumentation,
+};
+use vd_shared_deferred::deferred::CompletableDeferred;
+use vd_shared_deferred::job::cancellation;
+use vd_shared_errors::throwable::Throwable;
+
+use super::execution_test_helpers::error;
+use super::object_engine_result_test::Denied;
+use super::{failure, key, key_with, object_type, schema, select, TestException};
+use crate::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
+use crate::object_engine_result::{
+    new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+};
+use crate::sync_engine_object_data::{Reader, SyncProxyEngineObjectData};
 use crate::value::Value;
-use crate::composite_local_context::CompositeLocalContext;
-use crate::tests::schema_utils::create_schema;
-use crate::object_engine_result::ObjectEngineResult;
-use crate::engine_selection_set_factory_impl::EngineSelectionSetFactoryImpl;
 
-// Kotlin line 47
-pub struct SyncEngineObjectDataFactoryTest {
+type Slot = Value<SlotValue>;
 
+const SDL: &str = "directive @bypassPolicyCheck on FIELD
+    type Query { x: Int y: Int many(n: Int, all: Boolean): Int list: [Int] child: Child children: [Child] }
+    type Child { name: String child: Child }";
+
+fn result(engine_result: EngineResult) -> Slot {
+    Value::Sync(SlotValue::Raw(Arc::new(FieldResolutionResult { engine_result, ..Default::default() })))
+}
+fn leaf(value: JsonValue) -> Slot {
+    result(EngineResult::Leaf(value.into()))
+}
+fn allowed() -> Slot {
+    Value::Sync(SlotValue::Checker(CheckerResult::Success))
+}
+fn denied() -> Slot {
+    Value::Sync(SlotValue::Checker(CheckerResult::Error(Arc::new(Denied))))
+}
+fn item(raw: Slot, check: Slot) -> FieldCell {
+    let cell = new_cell_with(|setter| {
+        setter.set(RAW_VALUE_SLOT, raw)?;
+        setter.set(ACCESS_CHECK_SLOT, check)
+    });
+    cell.unwrap()
+}
+fn list(items: Vec<FieldCell>) -> Slot {
+    result(EngineResult::List(items.into()))
+}
+fn object(schema: &EngineSchema, type_name: &str, fields: Vec<(Key, Slot, Slot)>) -> ObjectEngineResult {
+    let object = ObjectEngineResult::new(object_type(schema, type_name), None);
+    for (key, raw, check) in fields {
+        let written = object.compute_if_absent(&key, |setter| {
+            setter.set(RAW_VALUE_SLOT, raw)?;
+            setter.set(ACCESS_CHECK_SLOT, check)
+        });
+        written.unwrap();
+    }
+    object
+}
+fn child(schema: &EngineSchema, name: &str) -> EngineResult {
+    EngineResult::Object(object(schema, "Child", vec![(key("name"), leaf(json!(name)), allowed())]))
 }
 
-impl SyncEngineObjectDataFactoryTest {
-    pub fn new() -> Self {
-        Self {  }
-    }
+const READER: Reader<'static> = Reader { error_message: "error", skip_access_check: false, instrumentation: None };
 
-    async fn resolve_sync_data(&self, object_engine_result: ObjectEngineResult, error_message: String, selection_set: Option<EngineSelectionSet>, parent_path: Option<ResultPath>, instrumentation_context: Option<ResolverInstrumentationContext>) -> SyncProxyEngineObjectData {
-        return SyncEngineObjectDataFactory::resolve(object_engine_result, error_message, selection_set, parent_path, instrumentation_context);
-    }
-
-    fn recording_fetch_selection_instrumentation(&self, record: Box<dyn Fn(InstrumentFetchSelectionParameters) -> ()>) -> ViaductResolverInstrumentation { todo!("translate ObjectLiteralExpression at Kotlin line 71") }
-
-    pub fn resolve_with_null_selection_set_returns_empty_data(&self) {
-        todo!("translate CallExpression at Kotlin line 118");
-    }
-
-    pub fn resolve_simple_scalar_fields(&self) {
-        todo!("translate CallExpression at Kotlin line 129");
-    }
-
-    pub fn resolve_nested_object_returns_sync_proxy_engine_object_data(&self) {
-        todo!("translate CallExpression at Kotlin line 147");
-    }
-
-    pub fn resolve_nested_object(&self) {
-        todo!("translate CallExpression at Kotlin line 176");
-    }
-
-    pub fn resolve_preserves_exact_alias_match_when_lookup_selection_set_contains_ambiguous_candidates(&self) {
-        todo!("translate CallExpression at Kotlin line 215");
-    }
-
-    pub fn resolve_preserves_exact_alias_match_when_visible_selection_is_narrower_than_lookup_selection_set(&self) {
-        todo!("translate CallExpression at Kotlin line 247");
-    }
-
-    pub fn resolve_deeply_nested_objects(&self) {
-        todo!("translate CallExpression at Kotlin line 280");
-    }
-
-    pub fn resolve_nested_object_with_null_value(&self) {
-        todo!("translate CallExpression at Kotlin line 309");
-    }
-
-    pub fn resolve_list_throws_on_first_element_error(&self) {
-        todo!("translate CallExpression at Kotlin line 335");
-    }
-
-    pub fn resolve_with_access_check_failure_stores_exception(&self) {
-        todo!("translate CallExpression at Kotlin line 355");
-    }
-
-    pub fn resolve_with_bypass_policy_check_directive_suppresses_access_check_failure(&self) {
-        todo!("translate CallExpression at Kotlin line 390");
-    }
-
-    pub fn resolve_list_uses_field_directive_context_for_element_access_check_failures(&self) {
-        todo!("translate CallExpression at Kotlin line 424");
-    }
-
-    pub fn resolve_with_successful_access_check_returns_value(&self) {
-        todo!("translate CallExpression at Kotlin line 472");
-    }
-
-    pub fn resolve_with_field_arguments(&self) {
-        todo!("translate CallExpression at Kotlin line 503");
-    }
-
-    pub fn resolve_with_aliased_and_argumented_selection(&self) {
-        todo!("translate CallExpression at Kotlin line 530");
-    }
-
-    pub fn resolve_preserves_exact_alias_and_arguments_match_when_visible_selection_is_narrower_than_lookup_selection_set(&self) {
-        todo!("translate CallExpression at Kotlin line 573");
-    }
-
-    pub fn resolve_nested_proxy_succeeds_when_visible_and_stored_selection_shapes_match(&self) {
-        todo!("translate CallExpression at Kotlin line 605");
-    }
-
-    pub fn resolve_with_variable_arguments(&self) {
-        todo!("translate CallExpression at Kotlin line 658");
-    }
-
-    pub fn resolve_impl_instruments_each_selection_when_context_is_present(&self) {
-        todo!("translate CallExpression at Kotlin line 689");
-    }
-
-    pub fn resolve_impl_finishes_selection_instrumentation_after_slot_values_complete(&self) {
-        todo!("translate CallExpression at Kotlin line 710");
-    }
-
-    pub fn resolve_impl_finishes_selection_instrumentation_with_the_throwable_when_the_slot_completes_exceptionally(&self) {
-        todo!("translate CallExpression at Kotlin line 763");
-    }
-
-    pub fn resolve_impl_finishes_selection_instrumentation_with_a_cancellation_exception_when_the_slot_is_cancelled(&self) {
-        todo!("translate CallExpression at Kotlin line 817");
-    }
-
-    pub fn resolve_impl_works_without_instrumentation_context(&self) {
-        todo!("translate CallExpression at Kotlin line 874");
-    }
-
-    pub fn resolve_impl_instruments_nested_object_selections(&self) {
-        todo!("translate CallExpression at Kotlin line 887");
-    }
-
-    pub fn resolve_impl_passes_result_path_in_instrumentation_parameters_when_parent_path_provided(&self) {
-        todo!("translate CallExpression at Kotlin line 925");
-    }
-
-    pub fn resolve_impl_passes_null_result_path_when_no_parent_path_provided(&self) {
-        todo!("translate CallExpression at Kotlin line 952");
-    }
-
-    pub fn resolve_impl_propagates_result_path_through_nested_object_selections(&self) {
-        todo!("translate CallExpression at Kotlin line 972");
-    }
-
-    pub fn resolve_impl_propagates_result_path_through_field_resolution_result_wrapping_nested_object(&self) {
-        todo!("translate CallExpression at Kotlin line 1013");
-    }
-
-    pub fn resolve_impl_propagates_result_path_through_deeply_nested_field_resolution_result_chain(&self) {
-        todo!("translate CallExpression at Kotlin line 1067");
-    }
-
-    pub fn resolve_with___typename_does_not_throw(&self) {
-        todo!("translate CallExpression at Kotlin line 1190");
-    }
-
-    pub fn resolve_nested_object_with___typename_does_not_throw(&self) {
-        todo!("translate CallExpression at Kotlin line 1210");
-    }
-
-    pub fn resolve_awaits_all_incomplete_cell_values_concurrently_before_assembling_results(&self) {
-        todo!("translate CallExpression at Kotlin line 1241");
-    }
-
-    pub fn resolve_impl_propagates_result_path_with_list_index_segments_through_nested_objects(&self) {
-        todo!("translate CallExpression at Kotlin line 1294");
-    }
-
-    pub fn resolve_does_not_throw_when_both_raw_value_slot_and_access_check_slot_are_exceptional(&self) {
-        todo!("translate CallExpression at Kotlin line 1362");
-    }
-
-    pub fn resolve_does_not_throw_when_raw_value_slot_contains_sync_throw_error_stored_in_backing_map(&self) {
-        todo!("translate CallExpression at Kotlin line 1393");
-    }
-
-    pub fn resolve_with_skip_access_check_true_does_not_wait_for_access_check_slot(&self) { todo!("translate CallExpression at Kotlin line 1425") }
-
-    pub fn resolve_with_skip_access_check_false_waits_for_access_check_slot_and_would_deadlock_if_never_completed(&self) { todo!("translate CallExpression at Kotlin line 1456") }
+async fn read(
+    reader: &Reader<'_>,
+    object: &ObjectEngineResult,
+    schema: &EngineSchema,
+    selections: &str,
+    path: Option<&ResultPath>,
+) -> SyncProxyEngineObjectData {
+    let type_name = object.object_type().name.as_str();
+    let variables = json!({"n": 1});
+    let selections: Arc<dyn EngineSelectionSet> = Arc::new(select(schema, type_name, selections, variables));
+    reader.read(object, Some(&selections), path).await.unwrap()
 }
-
-pub struct SyncEngineObjectDataFactoryTest_BypassAwareCheckerErrorResult {
-    pub error: KotlinError,
+/// Reads one field of `Query`.
+async fn read_x(reader: &Reader<'_>, raw: Slot, check: Slot) -> Result<EngineValue, Throwable> {
+    let schema = schema(SDL);
+    let object = object(&schema, "Query", vec![(key("x"), raw, check)]);
+    read(reader, &object, &schema, "x", None).await.get("x")
 }
-
-impl SyncEngineObjectDataFactoryTest_BypassAwareCheckerErrorResult {
-    pub fn new(error: KotlinError) -> Self {
-        Self { error }
-    }
-
-    pub fn is_error_for_resolver(&self, ctx: CheckerResultContext) -> bool { todo!("translate SafeQualifiedExpression at Kotlin line 49") != true }
-
-    pub fn combine(&self, field_result: Error) -> Error { field_result }
+fn json_of(value: Result<EngineValue, Throwable>) -> JsonValue {
+    value.unwrap().to_json().unwrap()
 }
-
-pub struct SyncEngineObjectDataFactoryTest_Fixture {
-    pub sdl: String,
-    pub test: Inferred,
-    pub schema: Inferred,
-    selection_set_factory: Inferred,
-}
-
-impl SyncEngineObjectDataFactoryTest_Fixture {
-    pub fn new(sdl: String, test: Inferred) -> Self {
-        Self { sdl, test, schema: create_schema(sdl), selection_set_factory: EngineSelectionSetFactoryImpl::new(self.schema) }
-    }
-
-    pub fn mk_selection_set(&self, typename: String, fragment: String, variables: HashMap<String, Option<KotlinAny>>) -> Inferred { self.selection_set_factory.engine_selection_set(typename, fragment, variables) }
-
-    pub fn mk_oer(&self, typename: String, result_map: HashMap<String, Option<KotlinAny>>, errors: Vec<(String, KotlinError)>, variables: HashMap<String, Option<KotlinAny>>, selections: String) -> ObjectEngineResultImpl { ObjectEngineResultTestHelper::new_from_map(self.schema.schema.get_object_type(typename), result_map, errors.to_mutable_list(), vec![], self.schema, create_engine_selection_set(typename, selections, variables, self.schema)) }
-}
-
-pub struct SyncEngineObjectDataFactoryTest_Companion {
-
-}
-
-impl SyncEngineObjectDataFactoryTest_Companion {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn mk_oer_with_list_field_error(&self, query_type: GraphQLObjectType) -> OerWithListFieldError {
-        let oer = ObjectEngineResultImpl::new_for_type(query_type);
-        let err = ValidationError::new_validation_error()::validation_error_type(ValidationErrorType::wrong_type)::description("Test error".to_owned())::build();
-        let list_with_error = vec![todo!("translate CallExpression at Kotlin line 1499"), todo!("translate CallExpression at Kotlin line 1507"), todo!("translate CallExpression at Kotlin line 1515")];
-        oer.todo!("translate CallExpression at Kotlin line 1525");
-        return OerWithListFieldError::new(oer, err);
+fn child_of(data: &dyn SyncEngineObjectData, name: &str) -> Arc<dyn EngineObjectData> {
+    match data.get(name).unwrap() {
+        EngineValue::Object(child) => child,
+        other => panic!("expected an object, got {other:?}"),
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct SyncEngineObjectDataFactoryTest_Companion_OerWithListFieldError {
-    pub oer: ObjectEngineResultImpl,
-    pub error: GraphQLError,
+#[tokio::test]
+async fn fields_of_objects() {
+    let schema = schema(SDL);
+    let nothing = object(&schema, "Query", vec![]);
+    let data = READER.read(&nothing, None, None).await.unwrap();
+    assert!(data.get_selections().unwrap().is_empty());
+    assert!(data.get("x").unwrap_err().to_string().contains("error"));
+
+    let inner = object(&schema, "Child", vec![(key("child"), result(child(&schema, "b")), allowed())]);
+    let fields = vec![
+        (key("x"), leaf(json!(1)), allowed()),
+        (key_with("x", Some("other"), json!({})), leaf(json!(2)), allowed()),
+        (key("y"), result(EngineResult::Null), Value::Sync(SlotValue::Null)),
+        (key_with("many", None, json!({"n": 1})), leaf(json!(3)), allowed()),
+        (key_with("many", Some("more"), json!({"n": 2, "all": true})), leaf(json!(4)), allowed()),
+        (key("child"), result(EngineResult::Object(inner)), allowed()),
+    ];
+    let object = object(&schema, "Query", fields);
+    let selections = "x other: x y many(n: $n) more: many(n: 2, all: true) child { child { name } }";
+    let data = read(&READER, &object, &schema, selections, None).await;
+    let values = ["x", "other", "y", "many", "more"].map(|name| json_of(data.get(name)));
+    assert_eq!([json!(1), json!(2), json!(null), json!(3), json!(4)], values);
+    assert_eq!(["x", "other", "y", "many", "more", "child"], data.get_selections().unwrap()[..]);
+    let inner = child_of(&data, "child");
+    let innermost = child_of(inner.as_sync().unwrap(), "child");
+    assert_eq!(json!("b"), json_of(innermost.as_sync().unwrap().get("name")));
+
+    // Only what is selected can be read, under its own name.
+    let data = read(&READER, &object, &schema, "other: x", None).await;
+    assert_eq!(json!(2), json_of(data.get("other")));
+    assert_eq!(["other"], data.get_selections().unwrap()[..]);
+    assert!(data.get("x").is_err());
 }
 
-impl SyncEngineObjectDataFactoryTest_Companion_OerWithListFieldError {
-    pub fn new(oer: ObjectEngineResultImpl, error: GraphQLError) -> Self {
-        Self { oer, error }
+#[tokio::test]
+async fn failures_are_kept_for_the_one_who_reads_the_field() {
+    let failed = error("field failed");
+    let error = || GraphQLError::new("item failed");
+    let raw = Value::Failed(failed.clone());
+    // The failure of the field comes before that of its check.
+    for check in [allowed(), denied(), Value::Failed(super::execution_test_helpers::error("checker failed"))] {
+        assert!(failed.same(&read_x(&READER, raw.clone(), check).await.unwrap_err()));
+    }
+    failure::<TestException>(read_x(&READER, leaf(json!(1)), denied()).await);
+
+    let schema = schema(SDL);
+    let bad = Value::Sync(SlotValue::Raw(Arc::new(FieldResolutionResult::from_errors(vec![error()]))));
+    let items = vec![item(leaf(json!(1)), allowed()), item(bad, allowed()), item(leaf(json!(3)), allowed())];
+    let fields =
+        vec![(key("list"), list(items), allowed()), (key("x"), leaf(json!(1)), allowed()), (key("y"), raw, allowed())];
+    let object = object(&schema, "Query", fields);
+    let data = read(&READER, &object, &schema, "list x y", None).await;
+    assert_eq!(json!(1), json_of(data.get("x")));
+    assert!(data.get("y").is_err() && data.is_present("y"));
+    let failure = failure::<FieldErrorsException>(data.get("list"));
+    assert_eq!(vec![error()], failure.downcast_ref::<FieldErrorsException>().unwrap().errors);
+}
+
+#[tokio::test]
+async fn a_directive_of_the_field_can_allow_what_was_denied() {
+    let schema = schema(SDL);
+    let fields = vec![
+        (key("x"), leaf(json!(1)), denied()),
+        (key("list"), list(vec![item(leaf(json!(2)), denied())]), allowed()),
+    ];
+    let object = object(&schema, "Query", fields);
+    let data = read(&READER, &object, &schema, "x @bypassPolicyCheck list @bypassPolicyCheck", None).await;
+    assert_eq!((json!(1), json!([2])), (json_of(data.get("x")), json_of(data.get("list"))));
+    let data = read(&READER, &object, &schema, "x list", None).await;
+    failure::<TestException>(data.get("x"));
+    failure::<TestException>(data.get("list"));
+}
+
+#[tokio::test]
+async fn checks_can_be_skipped() {
+    let never = CompletableDeferred::<SlotValue>::new(None);
+    let check = || Value::from_deferred(never.deferred());
+    let skipping = Reader { skip_access_check: true, ..READER };
+    assert_eq!(json!(1), json_of(read_x(&skipping, leaf(json!(1)), check()).await));
+    let waiting = read_x(&READER, leaf(json!(1)), check());
+    assert!(tokio::time::timeout(Duration::from_millis(50), waiting).await.is_err());
+}
+
+#[derive(Default)]
+struct Recorder {
+    started: Mutex<Vec<String>>,
+    finished: Mutex<Vec<(String, Option<Throwable>)>>,
+}
+/// Kept apart because the callbacks need to own the recorder.
+struct Recording(Arc<Recorder>);
+impl ViaductResolverInstrumentation for Recording {
+    fn begin_fetch_selection(
+        &self,
+        parameters: &InstrumentFetchSelectionParameters,
+        _: Option<&Arc<dyn InstrumentationState>>,
+    ) -> FetchSelectionInstrumentation {
+        let InstrumentFetchSelectionParameters { selection, parent_type_name, result_path } = parameters;
+        let path = result_path.as_ref().map(ToString::to_string).unwrap_or_default();
+        let place = format!("{}.{selection} {path}", parent_type_name.as_deref().unwrap());
+        self.0.started.lock().unwrap().push(place);
+        let (recorder, selection) = (self.0.clone(), selection.clone());
+        Box::new(move |failure| recorder.finished.lock().unwrap().push((selection, failure.cloned())))
+    }
+}
+fn recording() -> (Arc<Recorder>, ResolverInstrumentationContext) {
+    let recorder = Arc::new(Recorder::default());
+    let instrumentation = Arc::new(Recording(recorder.clone()));
+    (recorder, ResolverInstrumentationContext { instrumentation, state: Arc::new(NoState) })
+}
+
+#[tokio::test]
+async fn selections_are_observed_with_their_paths() {
+    let schema = schema(SDL);
+    let items = ["a", "b"].map(|name| item(result(child(&schema, name)), allowed()));
+    let inner = object(&schema, "Child", vec![(key("child"), result(child(&schema, "c")), allowed())]);
+    let fields = vec![
+        (key("children"), list(items.into()), allowed()),
+        (key("child"), result(EngineResult::Object(inner)), allowed()),
+    ];
+    let object = object(&schema, "Query", fields);
+    let selections = "children { name } child { child { name } }";
+    let path = ResultPath::root().segment("query");
+    for (path, expected) in [
+        (
+            Some(&path),
+            [
+                "Query.children /query/children",
+                "Query.child /query/child",
+                "Child.name /query/children[0]/name",
+                "Child.name /query/children[1]/name",
+                "Child.child /query/child/child",
+                "Child.name /query/child/child/name",
+            ],
+        ),
+        (None, ["Query.children ", "Query.child ", "Child.name ", "Child.name ", "Child.child ", "Child.name "]),
+    ] {
+        let (recorder, context) = recording();
+        let reader = Reader { instrumentation: Some(&context), ..READER };
+        read(&reader, &object, &schema, selections, path).await;
+        assert_eq!(expected, recorder.started.lock().unwrap()[..]);
+        assert_eq!(6, recorder.finished.lock().unwrap().len());
+    }
+}
+
+#[tokio::test]
+async fn observers_learn_when_the_values_are_there() {
+    let failed = error("slot failed");
+    for outcome in [Ok(json!(1)), Err(failed.clone()), Err(cancellation("slot cancelled"))] {
+        let (recorder, context) = recording();
+        let reader = Reader { instrumentation: Some(&context), ..READER };
+        let raw = CompletableDeferred::<SlotValue>::new(None);
+        let reading = read_x(&reader, Value::from_deferred(raw.deferred()), allowed());
+        let mut reading = std::pin::pin!(reading);
+        assert!(poll!(&mut reading).is_pending());
+        assert_eq!(1, recorder.started.lock().unwrap().len());
+        assert!(recorder.finished.lock().unwrap().is_empty());
+        match &outcome {
+            Ok(value) => {
+                let Value::Sync(value) = leaf(value.clone()) else { unreachable!() };
+                assert!(raw.complete(value));
+            }
+            Err(failure) if failure.is_cancellation() => {
+                raw.deferred().cancel(failure.clone());
+            }
+            Err(failure) => assert!(raw.complete_exceptionally(failure.clone())),
+        }
+        let value = reading.await;
+        let finished = recorder.finished.lock().unwrap();
+        let [(selection, cause)] = &finished[..] else { panic!("expected one call") };
+        assert_eq!("x", selection);
+        match outcome {
+            Ok(expected) => {
+                assert_eq!(expected, json_of(value));
+                assert!(cause.is_none());
+            }
+            Err(failure) if failure.is_cancellation() => {
+                assert!(value.unwrap_err().is_cancellation() && cause.as_ref().unwrap().is_cancellation());
+            }
+            Err(failure) => assert!(failure.same(&value.unwrap_err()) && failure.same(cause.as_ref().unwrap())),
+        }
     }
 }
