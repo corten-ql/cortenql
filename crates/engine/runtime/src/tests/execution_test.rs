@@ -156,10 +156,27 @@ async fn introspection_describes_types() {
     assert_eq!((json!(null), json!("Query")), (data["missing"].clone(), data["__typename"].clone()));
 }
 
+/// Ported from IntrospectionConformanceTest.kt.
+#[tokio::test]
+async fn introspection_knows_the_root_types() {
+    let roots = "{ __schema { queryType { name } mutationType { name } subscriptionType { name } } }";
+    let all = "schema { query: Q mutation: M subscription: S }
+        type Q { a: Int } type M { a: Int } type S { a: Int }";
+    for (sdl, mutation, subscription) in [
+        (all, json!({"name": "M"}), json!({"name": "S"})),
+        // Types with the default names are no root types here.
+        ("schema { query: Q } type Q { a: Int } type Mutation { a: Int }", json!(null), json!(null)),
+    ] {
+        let expected = json!({"queryType": {"name": "Q"}, "mutationType": mutation, "subscriptionType": subscription});
+        assert_eq!(json!({ "__schema": expected }), Setup::new(sdl).data(roots).await);
+    }
+}
+
 #[tokio::test]
 async fn introspection_can_be_disabled() {
     let mut setup = Setup::new("type Query { a: Int }");
     setup.is_introspection_disabled = true;
+    assert_eq!(json!({"alias": "Query"}), setup.data("{ alias: __typename }").await);
     assert_eq!(json!({"__typename": "Query", "a": null}), setup.data("{ __typename a }").await);
     for query in ["{ a ... { x: __schema { types { name } } } }", r#"{ __type(name: "Query") { name } }"#] {
         let result = setup.run(query).await;

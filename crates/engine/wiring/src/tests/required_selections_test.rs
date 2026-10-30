@@ -299,6 +299,53 @@ async fn fragments_on_another_implementation_select_nothing() {
     runner.assert_data("{ foo { __typename } }", json!({"foo": {"__typename": "Foo"}})).await;
 }
 
+/// Ported from ViaductExecutionStrategyChildPlanTest.kt. What a checker requires on one type is not fetched for
+/// objects of another one, whether the interfaces on the way there are wider or narrower.
+#[tokio::test]
+async fn required_fields_are_only_fetched_on_the_type_that_needs_them() {
+    let sdl = "extend type Query { entity(asUser: Boolean!): Entity! }
+        interface Entity { id: ID! name: String }
+        interface Verified implements Entity { id: ID! name: String restricted: String }
+        type User implements Verified & Entity { id: ID! name: String restricted: String }
+        type Admin implements Entity { id: ID! name: String }";
+    let fetched = Arc::new(Mutex::new(Vec::new()));
+    let id = |type_name: &'static str| {
+        let fetched = fetched.clone();
+        Resolver::new(move |_| {
+            fetched.lock().unwrap().push(type_name);
+            async move { Ok(json!(type_name)) }
+        })
+    };
+    let entity = Resolver::new(|call: Call| async move {
+        Ok(match call.args["asUser"] == json!(true) {
+            true => call.new_object("User", json!({"name": "a user", "restricted": "secret"})),
+            false => call.new_object("Admin", json!({"name": "an admin"})),
+        })
+    });
+    let is_user = Checker::new(|_, data| {
+        assert_eq!("User", data["key"].text("id")?);
+        Ok(())
+    });
+    let runner = module(sdl)
+        .field("Query.entity", entity)
+        .field("User.id", id("User"))
+        .field("Admin.id", id("Admin"))
+        .checker("User.restricted", is_user.requiring("key", required("User", "id")))
+        .engine();
+    let narrow = "... on Verified { restricted }";
+    let wide = "... on Verified { ... on Entity { ... on Verified { restricted } } }";
+    for (selections, as_user, expected, expected_fetched) in [
+        (narrow, true, json!({"restricted": "secret"}), &["User"][..]),
+        (narrow, false, json!({}), &[]),
+        (wide, true, json!({"restricted": "secret"}), &["User"]),
+        (wide, false, json!({}), &[]),
+    ] {
+        let query = format!("{{ entity(asUser: {as_user}) {{ {selections} }} }}");
+        runner.assert_data(&query, json!({"entity": expected})).await;
+        assert_eq!(expected_fetched, std::mem::take(&mut *fetched.lock().unwrap()), "{query}");
+    }
+}
+
 /// The selections on `Bar` in `Foo.x` can never apply, so this is not a cycle.
 #[tokio::test]
 async fn impossible_fragments_do_not_make_a_cycle() {

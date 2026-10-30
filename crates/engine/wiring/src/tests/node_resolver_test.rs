@@ -80,6 +80,33 @@ async fn a_failing_node_gives_one_error_even_if_its_fields_have_resolvers() {
     assert_eq!((json!({"baz": null}), vec!["/baz".to_owned()]), (data(&result), error_paths(&result)));
 }
 
+/// Ported from CompleteCollectedFieldsTest.kt. The fields of an object that does not exist are dropped, also if
+/// they never end.
+#[tokio::test]
+async fn an_object_that_fails_does_not_wait_for_its_fields() {
+    let endless = || Resolver::new(|_| std::future::pending::<Outcome<Value>>());
+    let nodes = NodeResolver::new(|_, _| async {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        Err(failure("msg"))
+    });
+    let runner = module(SDL).field("Query.baz", baz_with("1")).field("Baz.y", endless()).node("Baz", nodes).engine();
+    let result = tokio::time::timeout(Duration::from_secs(5), runner.run("{ baz { y } }")).await.unwrap();
+    assert_eq!((json!({"baz": null}), vec!["/baz".to_owned()]), (data(&result), error_paths(&result)));
+
+    let null = Resolver::new(|_| async {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        Ok(Value::Null)
+    });
+    let refer = Resolver::new(|call: Call| async move { Ok(call.root_field("Baz", "target", json!({}))) });
+    let runner = module(&format!("{SDL} extend type Query {{ target: Baz }}"))
+        .field("Query.baz", refer)
+        .field("Query.target", null)
+        .field("Baz.y", endless())
+        .engine();
+    let running = runner.assert_data("{ baz { y } }", json!({"baz": null}));
+    tokio::time::timeout(Duration::from_secs(5), running).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_required_node_is_resolved_before_the_resolver_runs() {
     let nodes = Calls::default().resolver(|id| match id {
