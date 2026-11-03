@@ -5,6 +5,7 @@
 pub mod access_check_runner;
 pub mod cell;
 pub mod chained_instrumentation;
+pub mod chained_resolver_instrumentation;
 pub mod collect_fields;
 pub mod composite_local_context;
 pub mod constraints;

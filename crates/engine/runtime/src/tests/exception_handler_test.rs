@@ -12,12 +12,12 @@ use vd_shared_deferred::deferred::Outcome;
 use vd_shared_errors::exceptions::{
     ErroneousFieldException, FieldError, FrameworkException, PathSegment as ErrorPathSegment, TenantResolverException,
 };
-use vd_shared_errors::throwable::Throwable;
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::execution_test_helpers::{error, Setup};
 use crate::data_fetcher::DataFetchingEnvironment;
 use crate::data_fetcher_exception_handler::{DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler};
-use crate::exceptions::FieldFetchingException;
+use crate::exceptions::{FieldFetchingException, InternalEngineException};
 
 #[derive(Default)]
 struct Reports(Mutex<Vec<(Throwable, String, Metadata)>>);
@@ -150,4 +150,20 @@ async fn built_errors() {
 
     let (errors, ..) = fail(&error("other"), builder()).await;
     assert!(errors.len() == 1 && errors[0].message.ends_with("other"));
+}
+
+/// Ported from FieldFetchingExceptionTest.kt and InternalEngineExceptionTest.kt.
+#[test]
+fn exceptions_are_not_wrapped_twice() {
+    let place = || ResultPath::root().segment("a");
+    let is_mistake = |exception: Throwable| exception.is::<IllegalArgumentException>();
+    let fetching = FieldFetchingException::wrap(error("x"), place(), None);
+    assert!(fetching.is::<FieldFetchingException>() && fetching.is_passthrough());
+    assert!(is_mistake(FieldFetchingException::wrap(fetching.clone(), place(), None)));
+    // Another field can fail because of this one.
+    assert!(FieldFetchingException::wrap(fetching, ResultPath::root(), None).is::<FieldFetchingException>());
+
+    let internal = InternalEngineException::wrap(error("x"), place(), None);
+    assert!(internal.is::<InternalEngineException>());
+    assert!(is_mistake(InternalEngineException::wrap(internal, ResultPath::root(), None)));
 }

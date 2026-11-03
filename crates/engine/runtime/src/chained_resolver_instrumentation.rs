@@ -1,61 +1,77 @@
-// Draft only. Source core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/instrumentation/resolver/ChainedResolverInstrumentation.kt
-use std::collections::{HashMap, HashSet};
-use vd_engine_api::resolver_metadata::ResolverMetadata;
-use vd_engine_api::viaduct_resolver_instrumentation::ResolverFunction;
-use vd_engine_api::viaduct_resolver_instrumentation::SyncFetchFunction;
-use vd_engine_api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
+use std::any::Any;
+use std::sync::Arc;
 
-// Kotlin line 8
+use vd_engine_api::resolver_metadata::ResolverMetadata;
+use vd_engine_api::viaduct_resolver_instrumentation::{
+    FetchSelectionInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
+    InstrumentationState, ResolverFunction, SyncFetchFunction, ViaductResolverInstrumentation,
+};
+
+/// Calls several instrumentations. Each has its own state, and wraps what the next ones make of a function.
 pub struct ChainedResolverInstrumentation {
-    pub instrumentations: Vec<ViaductResolverInstrumentation>,
+    pub instrumentations: Vec<Arc<dyn ViaductResolverInstrumentation>>,
 }
+
+/// The states, in the order of the instrumentations.
+struct ChainedState(Vec<Arc<dyn InstrumentationState>>);
+impl InstrumentationState for ChainedState {}
+
+type State<'a> = Option<&'a Arc<dyn InstrumentationState>>;
 
 impl ChainedResolverInstrumentation {
-    pub fn new(instrumentations: Vec<ViaductResolverInstrumentation>) -> Self {
-        Self { instrumentations }
-    }
-
-    pub fn on_batch_resolver_dispatch(&self, metadata: ResolverMetadata, batch_size: i32, state: Option<InstrumentationState>) {
-        todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 29");
-        self.instrumentations.todo!("translate CallExpression at Kotlin line 30");
-    }
-
-    pub fn on_batch_resolver_invocation(&self, metadata: ResolverMetadata, batch_size: i32, state: Option<InstrumentationState>) {
-        todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 40");
-        self.instrumentations.todo!("translate CallExpression at Kotlin line 41");
-    }
-
-    pub fn create_instrumentation_state(&self, parameters: CreateInstrumentationStateParameters) -> InstrumentationState {
-        let states = self.instrumentations.todo!("translate CallExpression at Kotlin line 56");
-        return ChainedInstrumentationState::new(states.to_map());
-    }
-
-    pub fn instrument_resolver_execution<T>(&self, resolver: ResolverFunction<T>, parameters: InstrumentExecuteResolverParameters, state: Option<InstrumentationState>) -> ResolverFunction<T> {
-        todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 65");
-        return self.instrumentations.todo!("translate CallExpression at Kotlin line 66");
-    }
-
-    pub fn begin_fetch_selection(&self, parameters: InstrumentFetchSelectionParameters, state: Option<InstrumentationState>) -> FetchSelectionInstrumentation {
-        todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 76");
-        let fetch_selection_instrumentations = self.instrumentations.todo!("translate CallExpression at Kotlin line 77");
-        return ViaductResolverInstrumentation::todo!("translate CallExpression at Kotlin line 81");
-    }
-
-    pub fn instrument_read_selection<T>(&self, fetch_fn: SyncFetchFunction<T>, parameters: InstrumentFetchSelectionParameters, state: Option<InstrumentationState>) -> SyncFetchFunction<T> {
-        todo!("translate BinaryExpressionWithTypeRHS at Kotlin line 91");
-        return self.instrumentations.todo!("translate CallExpression at Kotlin line 92");
+    /// Panics if the state is not from `create_instrumentation_state`.
+    fn with_states<'a>(
+        &'a self,
+        state: State<'a>,
+    ) -> impl DoubleEndedIterator<Item = (&'a Arc<dyn ViaductResolverInstrumentation>, State<'a>)> {
+        let state = state.and_then(|state| (&**state as &dyn Any).downcast_ref::<ChainedState>());
+        let states = &state.expect("expected the state of this chain").0;
+        self.instrumentations.iter().zip(states.iter().map(Some))
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct ChainedResolverInstrumentation_ChainedInstrumentationState {
-    pub states: HashMap<ViaductResolverInstrumentation, InstrumentationState>,
-}
-
-impl ChainedResolverInstrumentation_ChainedInstrumentationState {
-    pub fn new(states: HashMap<ViaductResolverInstrumentation, InstrumentationState>) -> Self {
-        Self { states }
+impl ViaductResolverInstrumentation for ChainedResolverInstrumentation {
+    fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
+        let states = self.instrumentations.iter().map(|each| each.create_instrumentation_state());
+        Arc::new(ChainedState(states.collect()))
     }
-
-    pub fn get_state(&self, instrumentation: ViaductResolverInstrumentation) -> Inferred { self.states[instrumentation] }
+    fn on_batch_resolver_dispatch(&self, metadata: &ResolverMetadata, batch_size: usize, state: State<'_>) {
+        for (instrumentation, state) in self.with_states(state) {
+            instrumentation.on_batch_resolver_dispatch(metadata, batch_size, state);
+        }
+    }
+    fn on_batch_resolver_invocation(&self, metadata: &ResolverMetadata, batch_size: usize, state: State<'_>) {
+        for (instrumentation, state) in self.with_states(state) {
+            instrumentation.on_batch_resolver_invocation(metadata, batch_size, state);
+        }
+    }
+    fn instrument_resolver_execution<'a>(
+        &'a self,
+        resolver: ResolverFunction<'a>,
+        parameters: &'a InstrumentExecuteResolverParameters,
+        state: State<'a>,
+    ) -> ResolverFunction<'a> {
+        self.with_states(state).rev().fold(resolver, |next, (instrumentation, state)| {
+            instrumentation.instrument_resolver_execution(next, parameters, state)
+        })
+    }
+    fn begin_fetch_selection(
+        &self,
+        parameters: &InstrumentFetchSelectionParameters,
+        state: State<'_>,
+    ) -> FetchSelectionInstrumentation {
+        let begin = self.with_states(state).map(|(each, state)| each.begin_fetch_selection(parameters, state));
+        let started: Vec<_> = begin.collect();
+        Box::new(move |failure| started.into_iter().rev().for_each(|finish| finish(failure)))
+    }
+    fn instrument_read_selection<'a>(
+        &'a self,
+        fetch: SyncFetchFunction<'a>,
+        parameters: &'a InstrumentFetchSelectionParameters,
+        state: State<'a>,
+    ) -> SyncFetchFunction<'a> {
+        self.with_states(state).rev().fold(fetch, |next, (instrumentation, state)| {
+            instrumentation.instrument_read_selection(next, parameters, state)
+        })
+    }
 }
