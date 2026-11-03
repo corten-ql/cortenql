@@ -471,16 +471,16 @@ fn assert_same_paths(expected: &[String], actual: &[String], description: &str) 
 }
 
 /// Makes random selections that are valid for a schema.
-struct Generator<'a> {
-    schema: &'a EngineSchema,
-    state: u64,
+pub(super) struct Generator<'a> {
+    pub schema: &'a EngineSchema,
+    pub state: u64,
     /// Whether some conditions do not need a variable, so that planning applies them.
-    has_literals: bool,
+    pub has_literals: bool,
     /// The type and the text of each fragment.
-    fragments: Vec<(String, String)>,
+    pub fragments: Vec<(String, String)>,
 }
 impl Generator<'_> {
-    fn random(&mut self, limit: usize) -> usize {
+    pub fn random(&mut self, limit: usize) -> usize {
         self.state = self.state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         (self.state >> 33) as usize % limit
     }
@@ -492,7 +492,7 @@ impl Generator<'_> {
             _ => "",
         }
     }
-    fn selections(&mut self, type_name: &str, depth: usize) -> String {
+    pub fn selections(&mut self, type_name: &str, depth: usize) -> String {
         let count = 1 + self.random(4);
         (0..count).map(|_| self.selection(type_name, depth)).collect::<Vec<_>>().join(" ")
     }

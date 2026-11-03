@@ -1,6 +1,7 @@
 //! Not compiled yet: the drafts in this folder that are not listed here. They test the parts that
 //! are still drafts themselves.
 mod cell_test;
+mod arbitrary_conformance_test;
 mod chained_resolver_instrumentation_test;
 mod collect_fields_test;
 mod constraints_test;
