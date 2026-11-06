@@ -1244,12 +1244,18 @@ dependencies = [
 name = "vd_service_runtime"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
+ "futures-util",
+ "log",
+ "moka",
+ "serde_json",
+ "tokio",
  "vd_engine_api",
  "vd_engine_runtime",
  "vd_engine_wiring",
  "vd_service_api",
- "vd_shared_apiannotations",
  "vd_shared_bootstrap",
+ "vd_shared_errors",
  "vd_shared_graphql",
  "vd_shared_scoping",
  "vd_shared_utils",
@@ -1259,13 +1265,17 @@ dependencies = [
 name = "vd_service_wiring"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
+ "serde_json",
+ "tokio",
  "vd_engine_api",
- "vd_engine_wiring",
+ "vd_engine_runtime",
  "vd_service_api",
  "vd_service_runtime",
- "vd_shared_apiannotations",
  "vd_shared_bootstrap",
+ "vd_shared_errors",
  "vd_shared_scoping",
+ "vd_shared_utils",
 ]
 
 [[package]]

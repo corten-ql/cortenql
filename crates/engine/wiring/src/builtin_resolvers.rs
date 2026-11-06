@@ -23,9 +23,9 @@ use vd_shared_graphql::default_schema_factory::DefaultDirective;
 
 /// The built-in resolvers for the fields that the schema has. Tenants can not have resolvers for the
 /// same fields.
-pub fn builtin_module(schema: &EngineSchema) -> Result<ModuleResolvers, Throwable> {
-    let mut resolvers = FieldExecutors::new();
-    let mut add = |parent: &Name, field: &str, name: &str, resolver_type, kind| {
+pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Throwable> {
+    let (mut query_node, mut namespace_type) = (FieldExecutors::new(), FieldExecutors::new());
+    let add = |resolvers: &mut FieldExecutors, parent: &Name, field: &str, name: &str, resolver_type, kind| {
         let resolver = BuiltinResolver {
             id: format!("{parent}.{field}"),
             metadata: ResolverMetadata::for_modern(name, resolver_type, None),
@@ -35,16 +35,22 @@ pub fn builtin_module(schema: &EngineSchema) -> Result<ModuleResolvers, Throwabl
     };
     if let Some(query) = root_type(schema, OperationType::Query) {
         if query.fields.contains_key("node") {
-            add(&query.name, "node", "query-node-resolver", ResolverType::Node, Kind::Node);
+            add(&mut query_node, &query.name, "node", "query-node-resolver", ResolverType::Node, Kind::Node);
         }
         if query.fields.contains_key("nodes") {
-            add(&query.name, "nodes", "query-nodes-resolver", ResolverType::Field, Kind::Nodes);
+            add(&mut query_node, &query.name, "nodes", "query-nodes-resolver", ResolverType::Field, Kind::Nodes);
         }
     }
     for (parent, field, namespace) in namespace_fields(schema)? {
-        add(&parent, &field, "namespace-type-resolver", ResolverType::Field, Kind::Namespace(namespace));
+        let kind = Kind::Namespace(namespace);
+        add(&mut namespace_type, &parent, &field, "namespace-type-resolver", ResolverType::Field, kind);
     }
-    Ok(ModuleResolvers::of_executors("viaduct/builtin", "builtin", resolvers, Vec::new()))
+    let modules = [("query_node", query_node), ("namespace_type", namespace_type)];
+    let modules = modules.into_iter().filter(|(_, resolvers)| !resolvers.is_empty()).map(|(name, resolvers)| {
+        let (tenant_name, api_name) = (format!("viaduct.builtin.{name}"), format!("builtin_{name}"));
+        ModuleResolvers::of_executors(&tenant_name, &api_name, resolvers, Vec::new())
+    });
+    Ok(modules.collect())
 }
 
 fn root_type(schema: &EngineSchema, operation_type: OperationType) -> Option<&GraphQLObjectType> {

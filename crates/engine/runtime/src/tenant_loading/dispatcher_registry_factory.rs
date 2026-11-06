@@ -13,7 +13,7 @@ use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::node_resolver_executor::NodeResolverExecutor;
 use vd_engine_api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use vd_engine_api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
-use vd_service_api::tenant_module_injector_factory::{SharedTenantModuleInjectorFactory, TenantModuleInjectorFactory};
+use vd_service_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::executor_validator::{ExecutorValidator, ExecutorValidatorContext};
@@ -49,19 +49,17 @@ impl DispatcherRegistryFactory {
         }
     }
 
-    /// Loads the modules from their configs. The built-in ones do not use the injector of the service.
+    /// Loads the modules of the tenants from their configs.
     pub async fn create_from_configs(
         &self,
         schema: &EngineSchema,
         sources: &[ModuleConfigSource],
-        builtin_sources: &[ModuleConfigSource],
+        builtin_modules: &[ModuleResolvers],
         injector_factory: Option<&dyn TenantModuleInjectorFactory>,
         code: &CodeRegistry,
     ) -> Result<Arc<DispatcherRegistry>, Throwable> {
         let modules = bootstrap_modules(sources, injector_factory, code).await?;
-        let naive = SharedTenantModuleInjectorFactory::naive();
-        let builtin_modules = bootstrap_modules(builtin_sources, Some(&naive), code).await?;
-        self.create(schema, &modules, &builtin_modules)
+        self.create(schema, &modules, builtin_modules)
     }
 
     /// Skips modules that fail with a [`TenantModuleException`]. Two resolvers for the same field or

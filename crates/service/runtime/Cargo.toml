@@ -5,12 +5,20 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+apollo-compiler.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+log = "0.4"
+moka = { version = "0.12", features = ["sync"] }
 vd_engine_api.workspace = true
 vd_engine_runtime.workspace = true
 vd_engine_wiring.workspace = true
 vd_service_api.workspace = true
-vd_shared_apiannotations.workspace = true
 vd_shared_bootstrap.workspace = true
+vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true
 vd_shared_scoping.workspace = true
 vd_shared_utils.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

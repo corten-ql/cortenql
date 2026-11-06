@@ -317,12 +317,12 @@ async fn loads_modules_from_configs() {
     let executors = Executors(["Foo.a", "Foo.b", "Foo"].map(|id| (id.to_owned(), TestResolver::new(id))).into());
     let code = CodeRegistry::default()
         .with_executor_factory("Executors", move |_, _| Ok(Arc::new(executors.clone()) as Arc<dyn ExecutorFactory>));
-    let (tenant, builtin) = ([source("test/one", &["Foo.a", "Foo"])], [source("builtin", &["Foo.b"])]);
+    let (tenant, builtin) = ([source("test/one", &["Foo.a", "Foo"])], [module("builtin", resolvers(&["Foo.b"]))]);
     let injectors = SharedTenantModuleInjectorFactory::naive();
     let registry = factory(&schema).create_from_configs(&schema, &tenant, &builtin, Some(&injectors), &code).await;
     let registry = registry.unwrap();
     assert_eq!((2, 1), (registry.field_resolvers.len(), registry.node_resolvers.len()));
-    // Only the built-in modules can do without an injector factory.
+    // The built-in modules do not need an injector factory.
     let factory = factory(&schema);
     failure::<IllegalArgumentException>(factory.create_from_configs(&schema, &tenant, &builtin, None, &code).await);
     factory.create_from_configs(&schema, &[], &builtin, None, &code).await.unwrap();

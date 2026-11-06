@@ -8,6 +8,8 @@ default-members = [
     "crates/engine/runtime",
     "crates/engine/wiring",
     "crates/service/api",
+    "crates/service/runtime",
+    "crates/service/wiring",
     "crates/shared/apiannotations",
     "crates/shared/bootstrap",
     "crates/shared/dataloader",

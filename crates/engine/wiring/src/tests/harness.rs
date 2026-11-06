@@ -40,7 +40,7 @@ use vd_shared_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use vd_shared_graphql::graph_ql_schema::GraphQLSchema;
 use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
 
-use crate::builtin_resolvers::builtin_module;
+use crate::builtin_resolvers::builtin_modules;
 use crate::engine_configuration::EngineConfiguration;
 use crate::engine_factory::EngineFactory;
 
@@ -673,14 +673,14 @@ impl Module {
         self.try_engine_for(schema).err().expect("the module is valid")
     }
     fn try_engine_for(self, schema: EngineSchema) -> Outcome<Runner> {
-        let builtin = self.has_builtin_resolvers.then(|| builtin_module(&self.schema)).transpose()?;
+        let builtin = if self.has_builtin_resolvers { builtin_modules(&self.schema)? } else { vec![] };
         let module = ModuleResolvers::of_executors("test/tenant", "test", self.fields, self.nodes);
         let instrumentation = self.config.resolver_instrumentation.clone();
         let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(self.checkers),
             ..DispatcherRegistryFactory::new(&self.schema, instrumentation)
         };
-        let registry = factory.create(&self.schema, &[module], builtin.as_slice())?;
+        let registry = factory.create(&self.schema, &[module], &builtin)?;
         let factory = EngineFactory::new(FullSchema::from(self.schema), self.config, registry);
         Ok(Runner { engine: factory.create(schema) })
     }

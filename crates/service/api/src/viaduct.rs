@@ -29,6 +29,6 @@ pub trait Viaduct: Send + Sync {
         schema_id: &'a SchemaId,
     ) -> BoxStream<'a, Result<ExecutionResult, Throwable>>;
 
-    /// The scopes applied to a schema, or `None` if it has none configured.
-    fn get_applied_scopes(&self, schema_id: &SchemaId) -> Option<BTreeSet<String>>;
+    /// The scopes applied to a schema. Fails if there is no such schema.
+    fn get_applied_scopes(&self, schema_id: &SchemaId) -> Result<BTreeSet<String>, Throwable>;
 }
