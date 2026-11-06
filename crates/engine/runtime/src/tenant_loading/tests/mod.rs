@@ -1,4 +1,5 @@
 mod dispatcher_registry_factory_test;
+mod execution_registry_config_source_collector_test;
 mod executor_validators_test;
 mod missing_resolver_validator_test;
 mod module_config_bootstrapper_test;

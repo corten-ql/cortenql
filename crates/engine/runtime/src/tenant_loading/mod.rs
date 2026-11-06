@@ -6,6 +6,7 @@ use vd_engine_api::engine_schema::EngineSchema;
 
 pub mod checker_validators;
 pub mod dispatcher_registry_factory;
+pub mod execution_registry_config_source_collector;
 pub mod executor_validator;
 pub mod missing_resolver_validator;
 pub mod module_config_bootstrapper;
