@@ -1,34 +1,41 @@
-// Draft only. Source core/tenant/shared/src/main/kotlin/viaduct/tenant/runtime/jvm/OffsetCursorCodec.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
+//! The cursors of connections that use offsets: URL-safe Base64 of `__viaduct:idx:<offset>`, without
+//! padding. Clients get them, so the format must not change.
+use base64::alphabet::URL_SAFE;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+use base64::Engine;
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
-// Kotlin line 6
-pub struct OffsetCursorCodec {
-    cursor_prefix: String,
-    offset_marker: String,
-    encoder: Inferred,
-    decoder: Inferred,
+const PREFIX: &str = "__viaduct:idx:";
+/// Reads like `java.util.Base64`: padding is optional and unused bits are ignored.
+const BASE64: GeneralPurpose = GeneralPurpose::new(
+    &URL_SAFE,
+    GeneralPurposeConfig::new()
+        .with_encode_padding(false)
+        .with_decode_allow_trailing_bits(true)
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
+
+/// Fails for a negative offset.
+pub fn encode(offset: i32) -> Result<String, Throwable> {
+    if offset < 0 {
+        return Err(IllegalArgumentException(format!("Offset must be non-negative: {offset}")).into());
+    }
+    Ok(BASE64.encode(format!("{PREFIX}{offset}")))
 }
 
-impl OffsetCursorCodec {
-    pub fn new() -> Self {
-        Self { cursor_prefix: "__viaduct".to_owned(), offset_marker: "idx".to_owned(), encoder: Base64::get_url_encoder()::without_padding(), decoder: Base64::get_url_decoder() }
+pub fn decode(cursor: &str) -> Result<i32, Throwable> {
+    let invalid = |message: &str| Throwable::from(IllegalArgumentException(format!("{message}: {cursor}")));
+    let decoded = BASE64.decode(cursor).map_err(|_| invalid("Invalid cursor (bad Base64)"))?;
+    let decoded = String::from_utf8_lossy(&decoded);
+    let offset = decoded.strip_prefix(PREFIX).filter(|offset| !offset.contains(':'));
+    let offset = offset.ok_or_else(|| invalid("Invalid cursor format"))?;
+    let offset: i32 = offset.parse().map_err(|_| invalid("Invalid cursor (non-numeric offset)"))?;
+    if offset < 0 {
+        return Err(invalid("Invalid cursor (negative offset)"));
     }
+    Ok(offset)
+}
 
-    pub fn encode(&self, offset: i32) -> String {
-        todo!("translate CallExpression at Kotlin line 23");
-        let payload = format!("{}:{}:{}", self.cursor_prefix, self.offset_marker, offset);
-        return self.encoder.encode_to_string(payload.to_byte_array(Charsets::utf_8));
-    }
-
-    pub fn decode(&self, cursor: String) -> i32 {
-        let decoded = todo!("translate TryExpression at Kotlin line 35");
-        let parts = decoded.split(":".to_owned());
-        todo!("translate CallExpression at Kotlin line 42");
-        let offset = parts[2].to_int_or_null().unwrap_or_else(|| todo!("map exception to Result at Kotlin line 47"));
-        todo!("translate CallExpression at Kotlin line 49");
-        return offset;
-    }
-
-    pub fn is_valid(&self, cursor: String) -> bool { todo!("translate TryExpression at Kotlin line 56") }
+pub fn is_valid(cursor: &str) -> bool {
+    decode(cursor).is_ok()
 }

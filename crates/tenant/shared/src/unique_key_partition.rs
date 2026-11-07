@@ -1,11 +1,21 @@
-// Draft only. Source core/tenant/shared/src/main/kotlin/viaduct/tenant/runtime/jvm/UniqueKeyPartition.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
+use std::collections::HashMap;
+use std::hash::Hash;
 
-// Kotlin line 5
-pub fn partition_by_unique_key<T, K>(values: Vec<T>, key_selector: Box<dyn Fn(T) -> K>) -> Vec<Vec<T>> {
-    let groups = vec![];
-    let occurrences = HashMap::new();
-    values.todo!("translate CallExpression at Kotlin line 17");
-    return groups;
+/// Splits the values into as few groups as possible, so that no key occurs twice in a group. Keeps
+/// the order within a group.
+pub fn partition_by_unique_key<T, K: Eq + Hash>(
+    values: impl IntoIterator<Item = T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<Vec<T>> {
+    let mut groups: Vec<Vec<T>> = Vec::new();
+    let mut occurrences = HashMap::new();
+    for value in values {
+        let occurrence = occurrences.entry(key(&value)).or_insert(0);
+        if *occurrence == groups.len() {
+            groups.push(Vec::new());
+        }
+        groups[*occurrence].push(value);
+        *occurrence += 1;
+    }
+    groups
 }

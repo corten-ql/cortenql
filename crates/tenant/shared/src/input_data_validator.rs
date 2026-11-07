@@ -1,46 +1,32 @@
-// Draft only. Source core/tenant/shared/src/main/kotlin/viaduct/tenant/runtime/jvm/InputDataValidator.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
+use apollo_compiler::schema::InputObjectType;
+use vd_engine_api::JsonMap;
+use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 
-// Kotlin line 10
-pub struct InputDataValidator {
-
-}
-
-impl InputDataValidator {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn validate_one_of(&self, type_name: String, data: HashMap<String, Option<KotlinAny>>) {
-        todo!("translate CallExpression at Kotlin line 21");
-        let only = data.entries.first();
-        todo!("translate CallExpression at Kotlin line 25");
-    }
-
-    pub fn validate_fields(&self, type_: GraphQLInputObjectType, data: HashMap<String, Option<KotlinAny>>, path: String) {
-        if type_.is_one_of {
-            validate_one_of(path, data.todo!("translate CallExpression at Kotlin line 37"));
+/// Checks that all required fields have a value, and that a `@oneOf` type has exactly one field.
+/// Does not look into nested inputs, since those are validated when they are built.
+pub fn validate_fields(input_type: &InputObjectType, data: &JsonMap) -> Result<(), Throwable> {
+    let type_name = &input_type.name;
+    let invalid = |message: String| Err(IllegalStateException(message).into());
+    if input_type.directives.has("oneOf") {
+        let fields: Vec<_> = data.iter().filter(|(name, _)| input_type.fields.contains_key(name.as_str())).collect();
+        let [(name, value)] = fields[..] else {
+            let names: Vec<_> = fields.iter().map(|(name, _)| name.as_str()).collect();
+            return invalid(format!(
+                "Exactly one field must be set for @oneOf type {type_name}, but {} were: [{}]",
+                names.len(),
+                names.join(", ")
+            ));
         };
-        type_.fields.todo!("translate CallExpression at Kotlin line 39");
+        if value.is_null() {
+            return invalid(format!("Field '{name}' for @oneOf type {type_name} must have a non-null value"));
+        }
     }
-
-    pub fn validate_and_copy(&self, type_: GraphQLInputObjectType, data: HashMap<String, Option<KotlinAny>>, adapter: InputDataAdapter) -> HashMap<String, Option<KotlinAny>> { copy_input(type_, data, type_.name, adapter) }
-
-    fn copy_input(&self, type_: GraphQLInputObjectType, data: HashMap<String, Option<KotlinAny>>, path: String, adapter: InputDataAdapter) -> HashMap<String, Option<KotlinAny>> {
-        validate_fields(type_, data, path);
-        return Collections::unmodifiable_map(data.todo!("translate CallExpression at Kotlin line 66"));
+    for (name, field) in &input_type.fields {
+        // A default value is only for a missing field, not for null.
+        let is_missing = data.get(name.as_str()).map_or(field.default_value.is_none(), |value| value.is_null());
+        if field.ty.is_non_null() && is_missing {
+            return invalid(format!("Field {type_name}.{name} is required"));
+        }
     }
-
-    fn copy_value(&self, type_: GraphQLType, value: Option<KotlinAny>, path: String, adapter: InputDataAdapter) -> Option<KotlinAny> {
-        if value == None {
-            todo!("translate CallExpression at Kotlin line 81");
-            return None;
-        };
-        return todo!("translate WhenExpression at Kotlin line 86");
-    }
-}
-
-pub trait InputDataValidator_InputDataAdapter {
-    fn input_data_or_null(&self, value: KotlinAny) -> Option<HashMap<String, Option<KotlinAny>>>;
+    Ok(())
 }

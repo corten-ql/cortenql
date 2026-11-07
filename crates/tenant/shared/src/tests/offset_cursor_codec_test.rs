@@ -1,50 +1,42 @@
-// Draft only. Source core/tenant/shared/src/test/kotlin/viaduct/tenant/runtime/jvm/OffsetCursorCodecTest.kt
-use std::collections::{HashMap, HashSet};
+// Ported from OffsetCursorCodecTest.kt
+use crate::offset_cursor_codec::{decode, encode, is_valid};
 
-
-// Kotlin line 9
-pub struct OffsetCursorCodecTest {
-
+#[test]
+fn offsets_round_trip() {
+    for offset in [0, 1, 42, 1_000_000, i32::MAX] {
+        assert_eq!(offset, decode(&encode(offset).unwrap()).unwrap());
+    }
+    assert!(encode(-1).is_err());
 }
 
-impl OffsetCursorCodecTest {
-    pub fn new() -> Self {
-        Self {  }
+/// Clients can have these.
+#[test]
+fn the_format_does_not_change() {
+    for (offset, cursor) in [
+        (0, "X192aWFkdWN0OmlkeDow"),
+        (1, "X192aWFkdWN0OmlkeDox"),
+        (7, "X192aWFkdWN0OmlkeDo3"),
+        (42, "X192aWFkdWN0OmlkeDo0Mg"),
+    ] {
+        assert_eq!(cursor, encode(offset).unwrap());
+        assert!(is_valid(cursor));
     }
+    assert_eq!(42, decode("X192aWFkdWN0OmlkeDo0Mg==").unwrap());
+}
 
-    pub fn encode_then_decode_round_trips_for_zero_small_and_large_values(&self) {
-        todo!("translate ForExpression at Kotlin line 17");
-    }
-
-    pub fn encode_produces_the_stable_cursor_string_for_known_offsets(&self) {
-        assert_eq!("X192aWFkdWN0OmlkeDow".to_owned(), OffsetCursorCodec::encode(0));
-        assert_eq!("X192aWFkdWN0OmlkeDox".to_owned(), OffsetCursorCodec::encode(1));
-        assert_eq!("X192aWFkdWN0OmlkeDoy".to_owned(), OffsetCursorCodec::encode(2));
-        assert_eq!("X192aWFkdWN0OmlkeDo3".to_owned(), OffsetCursorCodec::encode(7));
-        assert_eq!("X192aWFkdWN0OmlkeDo5".to_owned(), OffsetCursorCodec::encode(9));
-        assert_eq!("X192aWFkdWN0OmlkeDo0Mg".to_owned(), OffsetCursorCodec::encode(42));
-    }
-
-    pub fn encode_throws_for_a_negative_offset(&self) {
-        todo!("translate CallExpression at Kotlin line 38");
-    }
-
-    pub fn decode_throws_when_the_value_is_not_valid_base64(&self) {
-        todo!("translate CallExpression at Kotlin line 43");
-    }
-
-    pub fn decode_throws_when_the_decoded_payload_has_the_wrong_format(&self) {
-        todo!("translate CallExpression at Kotlin line 49");
-    }
-
-    pub fn decode_throws_when_the_decoded_offset_is_negative(&self) {
-        todo!("translate CallExpression at Kotlin line 55");
-    }
-
-    pub fn is_valid_is_true_for_a_well_formed_cursor_and_false_no_throw_otherwise(&self) {
-        assert!(OffsetCursorCodec::is_valid("X192aWFkdWN0OmlkeDow".to_owned()));
-        assert_false(OffsetCursorCodec::is_valid("not valid base64!!".to_owned()));
-        assert_false(OffsetCursorCodec::is_valid("Z2FyYmFnZQ".to_owned()));
-        assert_false(OffsetCursorCodec::is_valid("X192aWFkdWN0OmlkeDotNQ".to_owned()));
+#[test]
+fn invalid_cursors() {
+    for (cursor, problem) in [
+        ("not valid base64!!", "bad Base64"),
+        // garbage
+        ("Z2FyYmFnZQ", "format"),
+        // __viaduct:idx:-5
+        ("X192aWFkdWN0OmlkeDotNQ", "negative offset"),
+        // __viaduct:idx:x
+        ("X192aWFkdWN0OmlkeDp4", "non-numeric offset"),
+    ] {
+        let error = decode(cursor).unwrap_err().to_string();
+        assert!(error.contains(problem) && error.contains(cursor), "{error}");
+        assert!(!is_valid(cursor));
     }
 }

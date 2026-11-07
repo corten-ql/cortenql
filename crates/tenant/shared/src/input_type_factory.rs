@@ -1,37 +1,50 @@
-// Draft only. Source core/tenant/shared/src/main/kotlin/viaduct/tenant/runtime/jvm/InputTypeFactory.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
+//! Finds the input types behind the inputs and arguments of the tenant API.
+use apollo_compiler::ast::DirectiveLocation;
+use apollo_compiler::schema::{Component, ExtendedType, InputObjectType};
+use apollo_compiler::{Name, Node};
 use vd_engine_api::engine_schema::EngineSchema;
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
-// Kotlin line 13
-pub struct InputTypeFactory {
-
+fn invalid(message: String) -> Throwable {
+    IllegalArgumentException(message).into()
 }
 
-impl InputTypeFactory {
-    pub fn new() -> Self {
-        Self {  }
+/// An input type with the arguments of a field as its fields. It is not part of the schema. Keeps
+/// the directives that can also be on an input field.
+pub fn arguments_input_type(
+    name: &str,
+    type_name: &str,
+    field_name: &str,
+    schema: &EngineSchema,
+) -> Result<Node<InputObjectType>, Throwable> {
+    let schema = schema.schema();
+    let ty = schema.types.get(type_name).ok_or_else(|| invalid(format!("Type {type_name} not in schema.")))?;
+    let object = ty.as_object().ok_or_else(|| invalid(format!("Type {type_name} is not an object type.")))?;
+    let field = object.fields.get(field_name);
+    let field = field.ok_or_else(|| invalid(format!("Field {type_name}.{field_name} not found.")))?;
+    if field.arguments.is_empty() {
+        return Err(invalid(format!("No arguments found for field {field_name} on type.")));
     }
+    let fields = field.arguments.iter().map(|argument| {
+        let mut field = (**argument).clone();
+        field.directives.retain(|directive| {
+            let definition = schema.directive_definitions.get(&directive.name);
+            definition.is_some_and(|it| it.locations.contains(&DirectiveLocation::InputFieldDefinition))
+        });
+        (argument.name.clone(), Component::new(field))
+    });
+    Ok(Node::new(InputObjectType {
+        description: None,
+        name: Name::new(name).map_err(Throwable::from_error)?,
+        directives: Default::default(),
+        fields: fields.collect(),
+    }))
+}
 
-    pub fn arguments_input_type(&self, name: String, type_name: String, field_name: String, schema: EngineSchema) -> GraphQLInputObjectType {
-        let type_ = todo!("translate CallExpression at Kotlin line 37");
-        todo!("translate CallExpression at Kotlin line 40");
-        let field = todo!("translate CallExpression at Kotlin line 43");
-        return build_arguments_input_type(name, type_name, field, schema);
-    }
-
-    fn build_arguments_input_type(&self, name: String, type_name: String, field: GraphQLFieldDefinition, schema: EngineSchema) -> GraphQLInputObjectType {
-        let fields = field.arguments.todo!("translate CallExpression at Kotlin line 55");
-        todo!("translate CallExpression at Kotlin line 70");
-        return GraphQLInputObjectType::Builder::new()::name(name)::fields(fields)::build();
-    }
-
-    pub fn copy_default_value(&self, default_value: InputValueWithState, builder: Builder, argument_name: String) {
-        todo!("translate WhenExpression at Kotlin line 84");
-    }
-
-    pub fn input_object_input_type(&self, name: String, schema: EngineSchema) -> GraphQLInputObjectType {
-        let result = todo!("translate CallExpression at Kotlin line 106");
-        return todo!("translate CallExpression at Kotlin line 109");
+pub fn input_object_type(name: &str, schema: &EngineSchema) -> Result<Node<InputObjectType>, Throwable> {
+    match schema.schema().types.get(name) {
+        Some(ExtendedType::InputObject(ty)) => Ok(ty.clone()),
+        Some(_) => Err(invalid(format!("Type {name} is not an input type."))),
+        None => Err(invalid(format!("Type {name} does not exist in schema."))),
     }
 }

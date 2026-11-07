@@ -1,70 +1,87 @@
-// Draft only. Source core/tenant/shared/src/test/kotlin/viaduct/tenant/runtime/jvm/OverlayEngineObjectDataTest.kt
-use std::collections::{HashMap, HashSet};
-use vd_engine_api::engine_object_data::EngineObjectData;
-use vd_engine_api::resolved_engine_object_data::ResolvedEngineObjectData;
-use vd_engine_api::tests::mocks::MockSchema;
+// Ported from OverlayEngineObjectDataTest.kt
+use std::sync::Arc;
+
+use futures_util::future::{BoxFuture, FutureExt};
+use serde_json::{json, Value};
+use vd_engine_api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::resolved_engine_object_data::EngineObjectDataBuilder;
+use vd_shared_errors::throwable::Throwable;
 use vd_shared_errors::unset_field_exception::UnsetFieldException;
 
-// Kotlin line 12
-pub struct OverlayEngineObjectDataTest {
-    schema: Inferred,
-    test_type: Inferred,
+use super::schema;
+use crate::overlay_engine_object_data::OverlayEngineObjectData;
+
+fn object_type() -> GraphQLObjectType {
+    schema("type Query { a: String  b: Int  c: String }").schema().get_object("Query").unwrap().clone()
+}
+fn object(fields: &[(&str, Value)]) -> Arc<dyn SyncEngineObjectData> {
+    let mut builder = EngineObjectDataBuilder::from(object_type());
+    fields.iter().for_each(|(name, value)| _ = builder.put(*name, value.clone()));
+    builder.build()
 }
 
-impl OverlayEngineObjectDataTest {
-    pub fn new() -> Self {
-        Self { schema: MockSchema::mk(todo!("translate StringTemplateExpression at Kotlin line 15").trim_indent()), test_type: self.schema.schema.get_object_type("TestType".to_owned()) }
+#[tokio::test]
+async fn fields_come_from_the_overlay_first() {
+    let base = object(&[("a", json!("base")), ("b", json!(10))]);
+    let data = OverlayEngineObjectData::new(object(&[("a", json!(null)), ("c", json!("overlay"))]), base);
+    for (field, expected) in [("a", json!(null)), ("b", json!(10)), ("c", json!("overlay"))] {
+        let expected = EngineValue::from(expected);
+        assert!(data.is_present(field));
+        assert_eq!(expected, data.get(field).unwrap());
+        assert_eq!(expected, data.get_or_null(field).unwrap());
+        assert_eq!(expected, data.fetch(field).await.unwrap());
+        assert_eq!(expected, data.fetch_or_null(field).await.unwrap());
     }
-
-    pub fn fetch_returns_overlay_value_when_present(&self) { todo!("translate CallExpression at Kotlin line 39") }
-
-    pub fn fetch_falls_back_to_base_when_not_in_overlay(&self) { todo!("translate CallExpression at Kotlin line 55") }
-
-    pub fn fetch_throws_when_field_not_in_overlay_or_base(&self) { todo!("translate CallExpression at Kotlin line 70") }
-
-    pub fn fetch_overlay_null_overrides_base_non_null_value(&self) { todo!("translate CallExpression at Kotlin line 85") }
-
-    pub fn fetch_or_null_returns_overlay_value_when_present(&self) { todo!("translate CallExpression at Kotlin line 101") }
-
-    pub fn fetch_or_null_falls_back_to_base_when_not_in_overlay(&self) { todo!("translate CallExpression at Kotlin line 117") }
-
-    pub fn fetch_or_null_returns_null_when_not_in_overlay_or_base(&self) { todo!("translate CallExpression at Kotlin line 132") }
-
-    pub fn is_present_combines_overlay_and_base_presence_including_explicit_null(&self) {
-        let base = ResolvedEngineObjectData::Builder::new(self.test_type)::put(FIELD_1, BASE_VALUE)::build();
-        let overlay = ResolvedEngineObjectData::Builder::new(self.test_type)::put(FIELD_2, None)::build();
-        let combined = OverlayEngineObjectData::new(overlay, base);
-        Assertions::assert!(combined.is_present(FIELD_1));
-        Assertions::assert!(combined.is_present(FIELD_2));
-        Assertions::assert_false(combined.is_present(FIELD_3));
-    }
-
-    pub fn present_selection_omitted_from_overlay_enumeration_masks_base_value(&self) {
-        let base = ResolvedEngineObjectData::Builder::new(self.test_type)::put(FIELD_1, BASE_VALUE)::build();
-        let empty_overlay = ResolvedEngineObjectData::Builder::new(self.test_type)::build();
-        let overlay = todo!("translate ObjectLiteralExpression at Kotlin line 166");
-        let combined = OverlayEngineObjectData::new(overlay, base);
-        Assertions::assert_null(combined.get(FIELD_1));
-        Assertions::assert_null(combined.get_or_null(FIELD_1));
-    }
-
-    pub fn fetch_selections_returns_union_of_overlay_and_base_selections(&self) { todo!("translate CallExpression at Kotlin line 182") }
-
-    pub fn multiple_field_overrides_work_correctly(&self) { todo!("translate CallExpression at Kotlin line 201") }
-
-    pub fn construction_and_overrides_never_read_or_enumerate_the_base(&self) { todo!("translate CallExpression at Kotlin line 222") }
+    assert_eq!(["a", "c", "b"], data.fetch_selections().await.unwrap()[..]);
+    assert!(!data.is_present("missing"));
+    assert!(data.get("missing").unwrap_err().is::<UnsetFieldException>());
+    assert!(data.fetch("missing").await.unwrap_err().is::<UnsetFieldException>());
+    assert!(data.get_or_null("missing").unwrap().is_null());
 }
 
-pub struct OverlayEngineObjectDataTest_Companion {
-    overlay_value: String,
-    base_value: String,
-    field_1: String,
-    field_2: String,
-    field_3: String,
+/// Fails if it is read.
+struct Unreadable(GraphQLObjectType);
+impl EngineObject for Unreadable {
+    fn object_type(&self) -> &GraphQLObjectType {
+        &self.0
+    }
+}
+impl EngineObjectData for Unreadable {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        async move { self.get(selection) }.boxed()
+    }
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        self.fetch(selection)
+    }
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+        unreachable!()
+    }
+}
+impl SyncEngineObjectData for Unreadable {
+    fn get(&self, _: &str) -> Result<EngineValue, Throwable> {
+        Err(Throwable::message("unreadable"))
+    }
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+        self.get(selection)
+    }
+    fn is_present(&self, selection: &str) -> bool {
+        selection != "c"
+    }
+    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+        unreachable!()
+    }
 }
 
-impl OverlayEngineObjectDataTest_Companion {
-    pub fn new() -> Self {
-        Self { overlay_value: "overlay_value".to_owned(), base_value: "base_value".to_owned(), field_1: "field1".to_owned(), field_2: "field2".to_owned(), field_3: "field3".to_owned() }
-    }
+#[test]
+fn the_base_is_only_read_for_fields_that_are_not_replaced() {
+    let object_type = object_type();
+    let base = Arc::new(Unreadable(object_type.clone()));
+    let once = OverlayEngineObjectData::new(object(&[("a", json!("first"))]), base);
+    let twice = OverlayEngineObjectData::new(object(&[("a", json!("second"))]), Arc::new(once));
+    assert_eq!(&object_type, twice.object_type());
+    assert_eq!(EngineValue::from(json!("second")), twice.get("a").unwrap());
+    assert!(twice.is_present("b") && !twice.is_present("c"));
+    assert_eq!("unreadable", (*twice.get("b").unwrap_err()).to_string());
+    assert_eq!("unreadable", (*twice.get_or_null("b").unwrap_err()).to_string());
 }

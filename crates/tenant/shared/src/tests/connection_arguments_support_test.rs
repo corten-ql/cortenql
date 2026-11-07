@@ -1,94 +1,65 @@
-// Draft only. Source core/tenant/shared/src/test/kotlin/viaduct/tenant/runtime/jvm/ConnectionArgumentsSupportTest.kt
-use std::collections::{HashMap, HashSet};
+// Ported from ConnectionArgumentsSupportTest.kt
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
+use crate::connection_arguments_support::*;
+use crate::offset_cursor_codec::encode;
 
-// Kotlin line 10
-pub struct ConnectionArgumentsSupportTest {
-    support: Inferred,
+fn bounds(offset: i32, limit: i32) -> OffsetLimit {
+    OffsetLimit { offset, limit }
+}
+#[track_caller]
+fn assert_invalid<T: std::fmt::Debug>(result: Result<T, Throwable>, message: &str) {
+    let error = result.unwrap_err();
+    assert!(error.is::<IllegalArgumentException>());
+    assert_eq!(message, (*error).to_string());
 }
 
-impl ConnectionArgumentsSupportTest {
-    pub fn new() -> Self {
-        Self { support: ConnectionArgumentsSupport }
-    }
+#[test]
+fn forward() {
+    let after = encode(2).unwrap();
+    assert_eq!(bounds(0, 3), forward_offset_limit(Some(3), None, 20).unwrap());
+    assert_eq!(bounds(3, 3), forward_offset_limit(Some(3), Some(&after), 20).unwrap());
+    assert_eq!(bounds(0, 20), forward_offset_limit(None, None, 20).unwrap());
+    assert_invalid(forward_offset_limit(Some(0), None, 20), "first must be positive, got: 0");
+    assert_invalid(validate_forward(Some(3), Some("invalid!!")), "Invalid after cursor: invalid!!");
+    let last = encode(i32::MAX).unwrap();
+    let message = format!("after cursor cannot advance beyond Int.MAX_VALUE: {last}");
+    assert_invalid(forward_offset_limit(Some(3), Some(&last), 20), &message);
+}
 
-    pub fn forward_with_first_and_no_after_starts_at_offset_zero(&self) {
-        assert_eq!(OffsetBounds::new(0, 3), self.support.forward_offset_limit(3, None, 20));
+#[test]
+fn backward() {
+    let before = encode(7).unwrap();
+    assert!(backward_requires_total_count(None));
+    assert!(!backward_requires_total_count(Some(&before)));
+    assert_eq!(bounds(-3, 3), backward_offset_limit(Some(3), None, None, 20).unwrap());
+    assert_eq!(bounds(7, 3), backward_offset_limit(Some(3), None, Some(10), 20).unwrap());
+    assert_eq!(bounds(0, 10), backward_offset_limit(None, None, Some(10), 20).unwrap());
+    // The cursor counts, and not the total.
+    for total_count in [None, Some(100)] {
+        assert_eq!(bounds(4, 3), backward_offset_limit(Some(3), Some(&before), total_count, 20).unwrap());
+        assert_eq!(bounds(0, 7), backward_offset_limit(Some(9), Some(&before), total_count, 20).unwrap());
     }
+    assert_invalid(validate_backward(Some(0), None), "last must be positive, got: 0");
+    assert_invalid(backward_offset_limit(Some(3), Some("invalid!!"), None, 20), "Invalid before cursor: invalid!!");
+    assert_invalid(backward_offset_limit(Some(3), None, Some(-1), 20), "totalCount must be non-negative, got: -1");
+}
 
-    pub fn forward_with_an_after_cursor_offsets_to_cursor_plus_one(&self) {
-        let after = OffsetCursorCodec::encode(2);
-        assert_eq!(OffsetBounds::new(3, 3), self.support.forward_offset_limit(3, after, 20));
-    }
+#[test]
+fn both_directions() {
+    let cursor = encode(7).unwrap();
+    let cursor = Some(&*cursor);
+    let get = |first, last, before| multidirectional_offset_limit(first, None, last, before, None, 20);
+    assert_eq!(bounds(0, 3), get(Some(3), None, None).unwrap());
+    assert_eq!(bounds(4, 3), get(None, Some(3), cursor).unwrap());
+    assert_eq!(bounds(0, 20), get(None, None, None).unwrap());
+    assert_eq!(bounds(7, 3), multidirectional_offset_limit(None, None, Some(3), None, Some(10), 20).unwrap());
+    let message = "Cannot mix forward (first/after) and backward (last/before) pagination";
+    assert_invalid(get(Some(3), Some(3), None), message);
+    assert_invalid(validate_multidirectional(None, cursor, None, cursor), message);
 
-    pub fn forward_without_first_defaults_the_limit_to_the_default_page_size(&self) {
-        assert_eq!(OffsetBounds::new(0, 20), self.support.forward_offset_limit(None, None, 20));
-    }
-
-    pub fn forward_validate_throws_when_first_is_not_positive(&self) {
-        todo!("translate CallExpression at Kotlin line 38");
-    }
-
-    pub fn forward_validate_throws_for_an_invalid_after_cursor(&self) {
-        todo!("translate CallExpression at Kotlin line 43");
-    }
-
-    pub fn forward_rejects_maximum_after_cursor_because_it_cannot_be_advanced(&self) {
-        let after = OffsetCursorCodec::encode(Int::max_value);
-        let exception = todo!("translate CallExpression at Kotlin line 50");
-        assert_eq!(format!("after cursor cannot advance beyond Int.MAX_VALUE: {}", after), exception.message);
-    }
-
-    pub fn backward_without_before_requires_total_count(&self) {
-        assert!(self.support.backward_requires_total_count(None));
-        assert_false(self.support.backward_requires_total_count(OffsetCursorCodec::encode(7)));
-    }
-
-    pub fn backward_without_before_returns_the_negative_offset_tail_signal(&self) {
-        assert_eq!(OffsetBounds::new(-3, 3), self.support.backward_offset_limit(3, None, 20));
-    }
-
-    pub fn backward_without_before_but_known_total_count_computes_offset_from_the_end(&self) {
-        assert_eq!(OffsetBounds::new(7, 3), self.support.backward_offset_limit(3, None, 10, 20));
-    }
-
-    pub fn backward_with_a_before_cursor_clamps_offset_and_limit(&self) {
-        let before = OffsetCursorCodec::encode(7);
-        assert_eq!(OffsetBounds::new(4, 3), self.support.backward_offset_limit(3, before, 20));
-    }
-
-    pub fn backward_validate_throws_when_last_is_not_positive(&self) {
-        todo!("translate CallExpression at Kotlin line 86");
-    }
-
-    pub fn backward_validate_throws_for_an_invalid_before_cursor(&self) {
-        todo!("translate CallExpression at Kotlin line 91");
-    }
-
-    pub fn multidirectional_with_forward_args_uses_forward_math(&self) {
-        assert_eq!(OffsetBounds::new(0, 3), self.support.multidirectional_offset_limit(3, None, None, None, 20));
-    }
-
-    pub fn multidirectional_with_backward_args_only_uses_backward_math(&self) {
-        let before = OffsetCursorCodec::encode(7);
-        assert_eq!(OffsetBounds::new(4, 3), self.support.multidirectional_offset_limit(None, None, 3, before, 20));
-    }
-
-    pub fn multidirectional_with_no_args_returns_the_first_page_at_the_default_size(&self) {
-        assert_eq!(OffsetBounds::new(0, 20), self.support.multidirectional_offset_limit(None, None, None, None, 20));
-    }
-
-    pub fn multidirectional_mixing_forward_and_backward_throws_from_to_offset_limit(&self) {
-        todo!("translate CallExpression at Kotlin line 123");
-    }
-
-    pub fn multidirectional_mixing_forward_and_backward_throws_from_validate(&self) {
-        todo!("translate CallExpression at Kotlin line 130");
-    }
-
-    pub fn multidirectional_requires_total_count_is_true_only_for_backward_without_before(&self) {
-        assert_false(self.support.multidirectional_requires_total_count(3, None, None, None));
-        assert!(self.support.multidirectional_requires_total_count(None, None, 3, None));
-        assert_false(self.support.multidirectional_requires_total_count(None, None, 3, OffsetCursorCodec::encode(7)));
-    }
+    assert!(!multidirectional_requires_total_count(None, None, None, None));
+    assert!(!multidirectional_requires_total_count(Some(3), None, None, None));
+    assert!(multidirectional_requires_total_count(None, None, Some(3), None));
+    assert!(!multidirectional_requires_total_count(None, None, Some(3), cursor));
 }

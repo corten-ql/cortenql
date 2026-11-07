@@ -1,108 +1,116 @@
-// Draft only. Source core/tenant/shared/src/main/kotlin/viaduct/tenant/runtime/jvm/ConnectionArgumentsSupport.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
+//! Turns the arguments of a connection field into an offset and a limit.
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
-// Kotlin line 5
-pub struct ConnectionArgumentsSupport {
+use crate::offset_cursor_codec::{decode, is_valid};
 
-}
-
-impl ConnectionArgumentsSupport {
-    pub fn new() -> Self {
-        Self {  }
-    }
-
-    pub fn validate_forward(&self, first: Option<i32>, after: Option<String>) {
-        todo!("translate SafeQualifiedExpression at Kotlin line 29");
-        todo!("translate SafeQualifiedExpression at Kotlin line 30");
-    }
-
-    pub fn forward_offset_limit(&self, first: Option<i32>, after: Option<String>, default_page_size: i32) -> OffsetBounds {
-        validate_forward(first, after);
-        let after_offset = todo!("translate SafeQualifiedExpression at Kotlin line 44").unwrap_or_else(|| 0);
-        let page_size = first.unwrap_or_else(|| default_page_size);
-        return OffsetBounds::new(after_offset, page_size);
-    }
-
-    pub fn validate_backward(&self, last: Option<i32>, before: Option<String>) {
-        todo!("translate SafeQualifiedExpression at Kotlin line 55");
-        todo!("translate SafeQualifiedExpression at Kotlin line 56");
-    }
-
-    pub fn backward_requires_total_count(&self, before: Option<String>) -> bool { before == None }
-
-    pub fn backward_offset_limit(&self, last: Option<i32>, before: Option<String>, default_page_size: i32) -> OffsetBounds {
-        validate_backward(last, before);
-        let page_size = last.unwrap_or_else(|| default_page_size);
-        let before_offset = todo!("translate SafeQualifiedExpression at Kotlin line 69").unwrap_or_else(|| return OffsetBounds::new(-page_size, page_size));
-        let calculated_offset = max_of(0, before_offset - page_size);
-        let adjusted_limit = min_of(page_size, before_offset);
-        return OffsetBounds::new(calculated_offset, adjusted_limit);
-    }
-
-    pub fn backward_offset_limit(&self, last: Option<i32>, before: Option<String>, total_count: i32, default_page_size: i32) -> OffsetBounds {
-        validate_backward(last, before);
-        todo!("translate CallExpression at Kotlin line 83");
-        let before_offset = todo!("translate SafeQualifiedExpression at Kotlin line 84");
-        if before_offset != None { return backward_offset_limit(last, before, default_page_size) };
-        let page_size = last.unwrap_or_else(|| default_page_size);
-        let calculated_offset = max_of(0, total_count - page_size);
-        let adjusted_limit = min_of(page_size, total_count);
-        return OffsetBounds::new(calculated_offset, adjusted_limit);
-    }
-
-    fn is_forward(&self, first: Option<i32>, after: Option<String>) -> Inferred { first != None || after != None }
-
-    fn is_backward(&self, last: Option<i32>, before: Option<String>) -> Inferred { last != None || before != None }
-
-    pub fn validate_multidirectional(&self, first: Option<i32>, after: Option<String>, last: Option<i32>, before: Option<String>) {
-        validate_forward(first, after);
-        validate_backward(last, before);
-        if is_forward(first, after) && is_backward(last, before) {
-            todo!("map exception to Result at Kotlin line 113");
-        };
-    }
-
-    pub fn multidirectional_requires_total_count(&self, first: Option<i32>, after: Option<String>, last: Option<i32>, before: Option<String>) -> bool { todo!("translate WhenExpression at Kotlin line 125") }
-
-    pub fn multidirectional_offset_limit(&self, first: Option<i32>, after: Option<String>, last: Option<i32>, before: Option<String>, default_page_size: i32) -> OffsetBounds {
-        validate_multidirectional(first, after, last, before);
-        return todo!("translate WhenExpression at Kotlin line 143");
-    }
-
-    pub fn multidirectional_offset_limit(&self, first: Option<i32>, after: Option<String>, last: Option<i32>, before: Option<String>, total_count: i32, default_page_size: i32) -> OffsetBounds {
-        validate_multidirectional(first, after, last, before);
-        todo!("translate CallExpression at Kotlin line 159");
-        return todo!("translate WhenExpression at Kotlin line 160");
-    }
-
-    fn forward_offset_limit_no_validate(&self, first: Option<i32>, after: Option<String>, default_page_size: i32) -> OffsetBounds {
-        let after_offset = todo!("translate SafeQualifiedExpression at Kotlin line 173").unwrap_or_else(|| 0);
-        return OffsetBounds::new(after_offset, first.unwrap_or_else(|| default_page_size));
-    }
-
-    fn backward_offset_limit_no_validate(&self, last: Option<i32>, before: Option<String>, default_page_size: i32) -> OffsetBounds {
-        let page_size = last.unwrap_or_else(|| default_page_size);
-        let before_offset = todo!("translate SafeQualifiedExpression at Kotlin line 183").unwrap_or_else(|| return OffsetBounds::new(-page_size, page_size));
-        return OffsetBounds::new(max_of(0, before_offset - page_size), min_of(page_size, before_offset));
-    }
-
-    fn backward_offset_limit_no_validate(&self, last: Option<i32>, before: Option<String>, total_count: i32, default_page_size: i32) -> OffsetBounds {
-        let before_offset = todo!("translate SafeQualifiedExpression at Kotlin line 194");
-        if before_offset != None { return backward_offset_limit_no_validate(last, before, default_page_size) };
-        let page_size = last.unwrap_or_else(|| default_page_size);
-        return OffsetBounds::new(max_of(0, total_count - page_size), min_of(page_size, total_count));
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ConnectionArgumentsSupport_OffsetBounds {
+/// A negative offset counts from the end, for when the total count is needed but not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OffsetLimit {
     pub offset: i32,
     pub limit: i32,
 }
 
-impl ConnectionArgumentsSupport_OffsetBounds {
-    pub fn new(offset: i32, limit: i32) -> Self {
-        Self { offset, limit }
+fn invalid<T>(message: String) -> Result<T, Throwable> {
+    Err(IllegalArgumentException(message).into())
+}
+
+pub fn validate_forward(first: Option<i32>, after: Option<&str>) -> Result<(), Throwable> {
+    if let Some(first) = first.filter(|first| *first <= 0) {
+        return invalid(format!("first must be positive, got: {first}"));
+    }
+    let Some(after) = after else { return Ok(()) };
+    match decode(after) {
+        Err(_) => invalid(format!("Invalid after cursor: {after}")),
+        Ok(i32::MAX) => invalid(format!("after cursor cannot advance beyond Int.MAX_VALUE: {after}")),
+        Ok(_) => Ok(()),
+    }
+}
+
+pub fn validate_backward(last: Option<i32>, before: Option<&str>) -> Result<(), Throwable> {
+    if let Some(last) = last.filter(|last| *last <= 0) {
+        return invalid(format!("last must be positive, got: {last}"));
+    }
+    match before.filter(|before| !is_valid(before)) {
+        Some(before) => invalid(format!("Invalid before cursor: {before}")),
+        None => Ok(()),
+    }
+}
+
+/// The arguments can not be for both directions.
+pub fn validate_multidirectional(
+    first: Option<i32>,
+    after: Option<&str>,
+    last: Option<i32>,
+    before: Option<&str>,
+) -> Result<(), Throwable> {
+    validate_forward(first, after)?;
+    validate_backward(last, before)?;
+    if (first.is_some() || after.is_some()) && (last.is_some() || before.is_some()) {
+        return invalid("Cannot mix forward (first/after) and backward (last/before) pagination".into());
+    }
+    Ok(())
+}
+
+pub fn backward_requires_total_count(before: Option<&str>) -> bool {
+    before.is_none()
+}
+
+pub fn multidirectional_requires_total_count(
+    first: Option<i32>,
+    after: Option<&str>,
+    last: Option<i32>,
+    before: Option<&str>,
+) -> bool {
+    first.is_none() && after.is_none() && last.is_some() && backward_requires_total_count(before)
+}
+
+fn validate_total_count(total_count: Option<i32>) -> Result<(), Throwable> {
+    match total_count.filter(|count| *count < 0) {
+        Some(count) => invalid(format!("totalCount must be non-negative, got: {count}")),
+        None => Ok(()),
+    }
+}
+
+pub fn forward_offset_limit(
+    first: Option<i32>,
+    after: Option<&str>,
+    default_page_size: i32,
+) -> Result<OffsetLimit, Throwable> {
+    validate_forward(first, after)?;
+    let offset = after.map(decode).transpose()?.map_or(0, |after| after + 1);
+    Ok(OffsetLimit { offset, limit: first.unwrap_or(default_page_size) })
+}
+
+/// Without `before`, the offset can only be known if the total count is.
+pub fn backward_offset_limit(
+    last: Option<i32>,
+    before: Option<&str>,
+    total_count: Option<i32>,
+    default_page_size: i32,
+) -> Result<OffsetLimit, Throwable> {
+    validate_backward(last, before)?;
+    validate_total_count(total_count)?;
+    let limit = last.unwrap_or(default_page_size);
+    Ok(match before.map(decode).transpose()?.or(total_count) {
+        Some(end) => OffsetLimit { offset: (end - limit).max(0), limit: limit.min(end) },
+        None => OffsetLimit { offset: -limit, limit },
+    })
+}
+
+/// Without arguments, this is the first page.
+pub fn multidirectional_offset_limit(
+    first: Option<i32>,
+    after: Option<&str>,
+    last: Option<i32>,
+    before: Option<&str>,
+    total_count: Option<i32>,
+    default_page_size: i32,
+) -> Result<OffsetLimit, Throwable> {
+    validate_multidirectional(first, after, last, before)?;
+    validate_total_count(total_count)?;
+    if last.is_some() || before.is_some() {
+        backward_offset_limit(last, before, total_count, default_page_size)
+    } else {
+        forward_offset_limit(first, after, default_page_size)
     }
 }

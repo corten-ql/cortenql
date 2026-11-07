@@ -1,31 +1,63 @@
-// Draft only. Source core/tenant/shared/src/main/kotlin/viaduct/tenant/runtime/jvm/OverlayEngineObjectData.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::internal_api::InternalApi;
-use vd_engine_api::engine_object_data::EngineObjectData;
+use std::sync::Arc;
 
-// Kotlin line 7
+use futures_util::future::{ready, BoxFuture, FutureExt};
+use vd_engine_api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use vd_engine_api::engine_value::EngineValue;
+use vd_shared_errors::throwable::Throwable;
+
+/// An object with some fields replaced. The other fields are only read when they are needed.
 pub struct OverlayEngineObjectData {
-    overlay: Sync,
-    base: Sync,
-    pub type_: GraphQLObjectType,
+    overlay: Arc<dyn SyncEngineObjectData>,
+    base: Arc<dyn SyncEngineObjectData>,
 }
-
 impl OverlayEngineObjectData {
-    pub fn new(overlay: Sync, base: Sync) -> Self {
-        Self { overlay, base, type_: base.type_ }
+    pub fn new(overlay: Arc<dyn SyncEngineObjectData>, base: Arc<dyn SyncEngineObjectData>) -> Self {
+        Self { overlay, base }
     }
-
-    pub fn get(&self, selection: String) -> Option<KotlinAny> { if self.overlay.is_present(selection) { self.overlay.get(selection) } else { self.base.get(selection) } }
-
-    pub fn get_or_null(&self, selection: String) -> Option<KotlinAny> { if self.overlay.is_present(selection) { self.overlay.get_or_null(selection) } else { self.base.get_or_null(selection) } }
-
-    pub fn is_present(&self, selection: String) -> bool { self.overlay.is_present(selection) || self.base.is_present(selection) }
-
-    pub fn get_selections(&self) -> Vec<String> { todo!("translate CallExpression at Kotlin line 30") }
-
-    pub async fn fetch(&self, selection: String) -> Inferred { get(selection) }
-
-    pub async fn fetch_or_null(&self, selection: String) -> Inferred { get_or_null(selection) }
-
-    pub async fn fetch_selections(&self) -> Vec<String> { get_selections() }
+    fn source(&self, selection: &str) -> &dyn SyncEngineObjectData {
+        if self.overlay.is_present(selection) {
+            &*self.overlay
+        } else {
+            &*self.base
+        }
+    }
+}
+impl EngineObject for OverlayEngineObjectData {
+    fn object_type(&self) -> &GraphQLObjectType {
+        self.base.object_type()
+    }
+}
+impl EngineObjectData for OverlayEngineObjectData {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        ready(self.get(selection)).boxed()
+    }
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        ready(self.get_or_null(selection)).boxed()
+    }
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+        ready(self.get_selections()).boxed()
+    }
+    fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
+        Some(self)
+    }
+}
+impl SyncEngineObjectData for OverlayEngineObjectData {
+    fn get(&self, selection: &str) -> Result<EngineValue, Throwable> {
+        self.source(selection).get(selection)
+    }
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+        self.source(selection).get_or_null(selection)
+    }
+    fn is_present(&self, selection: &str) -> bool {
+        self.overlay.is_present(selection) || self.base.is_present(selection)
+    }
+    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+        let mut selections = self.overlay.get_selections()?;
+        for selection in self.base.get_selections()? {
+            if !selections.contains(&selection) {
+                selections.push(selection);
+            }
+        }
+        Ok(selections)
+    }
 }
