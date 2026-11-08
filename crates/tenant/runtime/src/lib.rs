@@ -1,34 +1,8 @@
-pub mod fake_grt;
-pub mod grt_constructor_extensions;
-pub mod tenant_api_input_value_normalizer;
-pub mod field_api_data;
-pub mod guice_code_injector;
-pub mod node_api_data;
-pub mod base_field_execution_context_impl;
-pub mod base_rss_aware_field_execution_context_impl;
-pub mod connection_field_execution_context_impl;
-pub mod execution_context_impl;
-pub mod field_execution_context_impl;
-pub mod mutation_field_execution_context_impl;
-pub mod node_execution_context_impl;
-pub mod resolver_execution_context_impl;
-pub mod variables_provider_context_impl;
-pub mod field_batch_resolver_executor_impl;
-pub mod field_unbatched_resolver_executor_impl;
-pub mod node_batch_resolver_executor_impl;
-pub mod node_unbatched_resolver_executor_impl;
-pub mod caching_grt_conv_factory;
-pub mod internal_context_impl;
-pub mod node_reference_grt_factory_impl;
-pub mod reflection_loader_impl;
-pub mod variables_provider_info;
-pub mod variables_provider_executor;
-pub mod required_selection_set_factory;
-pub mod viaduct_modern_executor_factory;
-pub mod selection_set_factory_impl;
-pub mod selection_set_impl;
-pub mod engine_execution_context_wrapper;
-pub mod resolver_execution_context_factory;
+//! Makes the resolvers of tenants available to the engine.
+mod field_executor;
+mod node_executor;
+pub mod tenant_module;
+mod variables_provider_executor;
 
 #[cfg(test)]
 mod tests;

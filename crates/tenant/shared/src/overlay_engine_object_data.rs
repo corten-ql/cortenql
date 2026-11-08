@@ -8,17 +8,22 @@ use vd_shared_errors::throwable::Throwable;
 /// An object with some fields replaced. The other fields are only read when they are needed.
 pub struct OverlayEngineObjectData {
     overlay: Arc<dyn SyncEngineObjectData>,
-    base: Arc<dyn SyncEngineObjectData>,
+    base: Arc<dyn EngineObjectData>,
 }
 impl OverlayEngineObjectData {
-    pub fn new(overlay: Arc<dyn SyncEngineObjectData>, base: Arc<dyn SyncEngineObjectData>) -> Self {
+    /// Panics if `base` still has to be resolved.
+    pub fn new(overlay: Arc<dyn SyncEngineObjectData>, base: Arc<dyn EngineObjectData>) -> Self {
+        assert!(base.as_sync().is_some(), "the base of an overlay must be resolved");
         Self { overlay, base }
+    }
+    fn base(&self) -> &dyn SyncEngineObjectData {
+        self.base.as_sync().expect("checked in `new`")
     }
     fn source(&self, selection: &str) -> &dyn SyncEngineObjectData {
         if self.overlay.is_present(selection) {
             &*self.overlay
         } else {
-            &*self.base
+            self.base()
         }
     }
 }
@@ -49,11 +54,11 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
         self.source(selection).get_or_null(selection)
     }
     fn is_present(&self, selection: &str) -> bool {
-        self.overlay.is_present(selection) || self.base.is_present(selection)
+        self.overlay.is_present(selection) || self.base().is_present(selection)
     }
     fn get_selections(&self) -> Result<Vec<String>, Throwable> {
         let mut selections = self.overlay.get_selections()?;
-        for selection in self.base.get_selections()? {
+        for selection in self.base().get_selections()? {
             if !selections.contains(&selection) {
                 selections.push(selection);
             }

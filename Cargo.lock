@@ -148,6 +148,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "chrono"
+version = "0.4.46"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
+dependencies = [
+ "num-traits",
+]
+
+[[package]]
 name = "concolor"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1318,16 +1327,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vd_shared_codegen"
-version = "0.1.0"
-dependencies = [
- "vd_shared_apiannotations",
- "vd_shared_invariants",
- "vd_shared_utils",
- "vd_shared_viaductschema",
-]
-
-[[package]]
 name = "vd_shared_dataloader"
 version = "0.1.0"
 dependencies = [
@@ -1418,15 +1417,16 @@ dependencies = [
 name = "vd_tenant_api"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
+ "chrono",
+ "futures-util",
+ "serde_json",
+ "tokio",
  "vd_engine_api",
- "vd_engine_runtime",
  "vd_engine_wiring",
  "vd_service_api",
- "vd_shared_apiannotations",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_mapping",
- "vd_shared_viaductschema",
  "vd_tenant_shared",
 ]
 
@@ -1434,44 +1434,28 @@ dependencies = [
 name = "vd_tenant_codegen"
 version = "0.1.0"
 dependencies = [
- "vd_engine_api",
- "vd_service_api",
- "vd_shared_apiannotations",
- "vd_shared_bootstrap",
- "vd_shared_codegen",
+ "apollo-compiler",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_invariants",
- "vd_shared_utils",
- "vd_shared_viaductschema",
- "vd_tenant_api",
- "vd_tenant_runtime",
-]
-
-[[package]]
-name = "vd_tenant_ksp"
-version = "0.1.0"
-dependencies = [
- "vd_engine_api",
- "vd_shared_graphql",
- "vd_tenant_validation",
 ]
 
 [[package]]
 name = "vd_tenant_runtime"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
+ "futures-util",
+ "log",
+ "serde_json",
+ "tokio",
  "vd_engine_api",
  "vd_engine_runtime",
- "vd_engine_wiring",
  "vd_service_api",
  "vd_service_runtime",
  "vd_service_wiring",
- "vd_shared_apiannotations",
  "vd_shared_bootstrap",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_mapping",
  "vd_shared_utils",
  "vd_tenant_api",
  "vd_tenant_shared",
@@ -1495,11 +1479,12 @@ dependencies = [
 name = "vd_tenant_tutorials"
 version = "0.1.0"
 dependencies = [
- "vd_engine_api",
+ "serde_json",
+ "tokio",
  "vd_service_api",
- "vd_service_wiring",
- "vd_shared_apiannotations",
+ "vd_service_runtime",
  "vd_tenant_api",
+ "vd_tenant_codegen",
  "vd_tenant_runtime",
 ]
 

@@ -1,4 +1,0 @@
-mod resolver_symbol_extensions_test;
-mod resolver_fragment_spec_test;
-mod resolver_selection_set_processor_test;
-mod validate_resolver_variables_test;

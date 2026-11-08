@@ -1,69 +1,49 @@
+mod connection_test;
 mod input_test;
-mod fetch_utils_test;
-mod field_value_test;
-mod mutation_from_annotation_test;
-mod query_from_annotation_test;
-mod conv_utils_test;
-mod engine_value_conv_test;
-mod grt_conv_factory_test;
-mod input_type_factory_test;
-mod json_conv_test;
-mod key_mapping_test;
-mod object_base_test_helpers_test;
-mod overlay_engine_object_data_test;
-mod arguments_test;
-mod fragment_from_annotation_test;
-mod connection_arguments_test;
-mod enum_test;
-mod type_test;
-mod input_like_base_test;
-mod selection_set_test;
-mod batching_test;
-mod global_id_test;
-mod resolver_execution_context_extensions_test;
-mod dynamic_value_builder_type_checker_test;
-mod eod_builder_wrapper_test;
-mod viaduct_object_builder_test;
-mod default_grt_conv_factory_test;
-mod object_base_test;
-mod wrap_utils_test;
-mod grt_domain_test;
-mod json_domain_test;
-mod root_object_field_impl_test;
-mod offset_cursor_test;
-mod connection_builder_test;
-mod conv_build_benchmark;
-mod exceptions_test;
-mod tenant_resolver_exception_test;
-mod caller_test;
-mod graph_ql_fragment_annotation_test;
-mod graph_ql_operation_annotation_test;
-mod exceptions_for_testing;
-mod utils;
-mod mocks_test;
-mod reference_spy_test;
-mod api_test_schema_contract_test;
-mod query_37aac991;
-mod test_node;
-mod test_type;
-mod test_type_parameterized_field_arguments;
-mod execution_context_mocks;
-mod mock_selection_set_factory;
-mod mocks;
-mod reference_spy_support;
-mod resolver_test_base;
-mod test_schema;
-mod field_batch_resolver_spec;
-mod field_resolver_spec;
-mod mutation_resolver_spec;
-mod node_batch_resolver_spec;
-mod node_resolver_spec;
-mod base_field_spec;
-mod base_node_spec;
-mod base_resolver_spec;
-mod mutation_for_selection;
-mod null_object;
-mod null_query;
-mod query_for_selection;
-mod reference_spy;
-mod api_test_schema;
+mod object_test;
+mod scalars_test;
+
+use std::sync::{Arc, LazyLock};
+
+use serde_json::{json, Value as JsonValue};
+use vd_engine_api::JsonMap;
+use vd_engine_wiring::schema_factory::from_sdl;
+use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
+
+use crate::context::Context;
+use crate::Throwable;
+
+/// The type of `Film.notes`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notes(pub Vec<String>);
+
+/// Generated from `starwars.graphqls`.
+#[allow(dead_code)]
+pub mod starwars {
+    include!("../../../codegen/testdata/starwars.rs");
+}
+
+fn context_for(sdl: &str) -> Context {
+    Context::new(from_sdl(sdl).unwrap(), Arc::new(GlobalIDCodecDefault), None)
+}
+const SDL: &str = include_str!("../../../codegen/testdata/starwars.graphqls");
+fn context() -> Context {
+    static CONTEXT: LazyLock<Context> = LazyLock::new(|| context_for(SDL));
+    CONTEXT.clone()
+}
+fn map(value: JsonValue) -> JsonMap {
+    serde_json::from_value(value).unwrap()
+}
+
+#[track_caller]
+fn assert_error<T>(expected: &str, result: Result<T, Throwable>) {
+    let error = result.err().expect("should fail").to_string();
+    assert!(error.contains(expected), "{error}");
+}
+/// A mistake of the tenant, and not of the framework.
+#[track_caller]
+fn assert_usage_error<T>(expected: &str, result: Result<T, Throwable>) {
+    let error = result.err().expect("should fail");
+    assert!(error.is_tenant_usage(), "{error}");
+    assert_error::<T>(expected, Err(error));
+}

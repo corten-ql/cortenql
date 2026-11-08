@@ -1,0 +1,28 @@
+interface Person {
+  firstname: String!
+  lastname: String!
+}
+
+type User implements Node & Person @resolver {
+  id: ID!
+  firstname: String!
+  lastname: String!
+  fullName: String! @resolver
+}
+
+input UserInput {
+  firstname: String!
+  lastname: String!
+}
+
+extend type Query {
+  user(id: String!): User! @resolver
+  person: Person! @resolver
+  userWithArgs(firstname: String, lastname: String): User! @resolver
+}
+
+extend type Mutation {
+  createUser(input: UserInput!): User! @resolver
+  "Gives null if there is no such user."
+  updateUser(id: String!, input: UserInput!): User @resolver
+}

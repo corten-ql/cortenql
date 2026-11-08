@@ -1,66 +1,115 @@
-// Draft only. Source core/tenant/api/src/main/kotlin/viaduct/api/select/SelectionSet.kt
-use std::collections::{HashMap, HashSet};
-use crate::composite_field::CompositeField;
-use crate::field::Field;
-use crate::type_::Type;
-use crate::composite_output::CompositeOutput;
-use vd_shared_apiannotations::experimental_api::ExperimentalApi;
-use vd_shared_apiannotations::internal_api::InternalApi;
-use vd_shared_apiannotations::stable_api::StableApi;
+use std::collections::BTreeSet;
+use std::marker::PhantomData;
+use std::sync::Arc;
 
-// Kotlin line 14
-pub trait SelectionSet<T> {
-    fn selected_field_coordinates(&self) -> HashSet<FieldCoordinate>;
-    fn contains<U>(&self, field: Field<U>) -> bool;
-    fn requests_type<U>(&self, type_: Type<U>) -> bool;
-    fn selection_set_for<U, R>(&self, field: CompositeField<U, R>) -> SelectionSet<R>;
+use apollo_compiler::schema::ExtendedType;
+use vd_engine_api::engine_selection_set::EngineSelectionSet;
+use vd_shared_errors::throwable::Throwable;
+
+use crate::reflect::{CompositeField, CompositeOutput, Field, GraphQLType};
+
+/// The type and the name of a field.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct FieldCoordinate {
+    pub type_name: String,
+    pub field_name: String,
 }
 
-pub struct SelectionSet_Companion {
-
+/// What was selected on a value of type `T`.
+///
+/// For a batch this covers several selections, and then each question is whether it is true for any
+/// of them. Without any selections, everything is false.
+pub struct SelectionSet<T> {
+    members: Vec<Arc<dyn EngineSelectionSet>>,
+    marker: PhantomData<fn() -> T>,
 }
-
-impl SelectionSet_Companion {
-    pub fn new() -> Self {
-        Self {  }
+impl<T> Clone for SelectionSet<T> {
+    fn clone(&self) -> Self {
+        Self::of(self.members.clone())
     }
-
-    pub fn empty<T>(&self, type_: Type<T>) -> SelectionSet<T> { EmptySelectionSet::new(type_) }
 }
-
-pub struct SelectionSet_NoSelections {
-    pub type_: Inferred,
-}
-
-impl SelectionSet_NoSelections {
-    pub fn new() -> Self {
-        Self { type_: todo!("translate ObjectLiteralExpression at Kotlin line 170") }
+impl<T> Default for SelectionSet<T> {
+    fn default() -> Self {
+        Self::of(vec![])
     }
-
-    pub fn selected_field_coordinates(&self) -> HashSet<FieldCoordinate> { HashSet::new() }
-
-    pub fn contains<U>(&self, field: Field<U>) -> bool { false }
-
-    pub fn requests_type<U>(&self, type_: Type<U>) -> bool { false }
-
-    pub fn selection_set_for<U, R>(&self, field: CompositeField<U, R>) -> SelectionSet<R> { todo!("map exception to Result at Kotlin line 167") }
 }
-
-// Kotlin line 177
-pub struct EmptySelectionSet<T> {
-    pub type_: Type<T>,
-}
-
-impl<T> EmptySelectionSet<T> {
-    pub fn new(type_: Type<T>) -> Self {
-        Self { type_ }
+impl<T> SelectionSet<T> {
+    pub(crate) fn of(members: Vec<Arc<dyn EngineSelectionSet>>) -> Self {
+        Self { members, marker: PhantomData }
     }
+    pub(crate) fn any(sets: impl IntoIterator<Item = Self>) -> Self {
+        Self::of(sets.into_iter().flat_map(|set| set.members).collect())
+    }
+    fn any_member(
+        &self,
+        predicate: impl Fn(&dyn EngineSelectionSet) -> Result<bool, Throwable>,
+    ) -> Result<bool, Throwable> {
+        for member in &self.members {
+            if predicate(&**member)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+impl<T: CompositeOutput> SelectionSet<T> {
+    /// The fields selected directly on the value, also those inside fragments.
+    pub fn selected_field_coordinates(&self) -> BTreeSet<FieldCoordinate> {
+        let selections = self.members.iter().flat_map(|member| member.selections());
+        selections
+            .map(|selection| FieldCoordinate { type_name: selection.type_condition, field_name: selection.field_name })
+            .collect()
+    }
+    /// Whether the field is selected, as in `selections.contains(character::Films)`. The field can be
+    /// that of `T` or of a type that a fragment on `T` can have.
+    pub fn contains<F: Field>(&self, _field: F) -> Result<bool, Throwable> {
+        self.any_member(|member| member.contains_field(F::Parent::NAME, F::NAME))
+    }
+    /// Whether something is selected that objects of type `U` have.
+    pub fn requests_type<U: CompositeOutput>(&self) -> Result<bool, Throwable> {
+        self.any_member(|member| member.requests_type(U::NAME))
+    }
+    pub fn selection_set_for<F: CompositeField>(&self, _field: F) -> Result<SelectionSet<F::Type>, Throwable> {
+        let members = self.members.iter().map(|member| member.selection_set_for_field(F::Parent::NAME, F::NAME));
+        members.collect::<Result<_, _>>().map(SelectionSet::of)
+    }
+    /// Selections that resolve the same fields have an equal structure. It does not include aliases
+    /// and arguments.
+    pub fn structure(&self) -> Result<BTreeSet<SelectionStructure>, Throwable> {
+        self.members.iter().map(|member| structure(&**member)).collect()
+    }
+}
 
-    pub fn selected_field_coordinates(&self) -> HashSet<FieldCoordinate> { HashSet::new() }
+/// See [`SelectionSet::structure`].
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SelectionStructure {
+    type_name: String,
+    requested_types: BTreeSet<String>,
+    fields: BTreeSet<(FieldCoordinate, Option<SelectionStructure>)>,
+}
 
-    pub fn contains<U>(&self, field: Field<U>) -> bool { false }
-
-    pub fn requests_type<U>(&self, type_: Type<U>) -> bool { false }
-
-    pub fn selection_set_for<U, R>(&self, field: CompositeField<U, R>) -> SelectionSet<R> { SelectionSet::empty(field.type_) }
+fn structure(selections: &dyn EngineSelectionSet) -> Result<SelectionStructure, Throwable> {
+    let type_name = selections.type_name();
+    let schema = selections.schema();
+    let mut requested_types = BTreeSet::new();
+    for (name, ty) in &schema.schema().types {
+        let is_composite = matches!(ty, ExtendedType::Object(_) | ExtendedType::Interface(_) | ExtendedType::Union(_));
+        if is_composite && schema.rels().is_spreadable(type_name, name)? && selections.requests_type(name)? {
+            requested_types.insert(name.to_string());
+        }
+    }
+    let traversable = selections.traversable_selections();
+    let mut fields = BTreeSet::new();
+    for selection in selections.selections() {
+        let (type_name, field_name) = (selection.type_condition, selection.field_name);
+        let is_traversable =
+            traversable.iter().any(|it| (&it.type_condition, &it.field_name) == (&type_name, &field_name));
+        let inner = if is_traversable {
+            Some(structure(&*selections.selection_set_for_field(&type_name, &field_name)?)?)
+        } else {
+            None
+        };
+        fields.insert((FieldCoordinate { type_name, field_name }, inner));
+    }
+    Ok(SelectionStructure { type_name: type_name.to_owned(), requested_types, fields })
 }

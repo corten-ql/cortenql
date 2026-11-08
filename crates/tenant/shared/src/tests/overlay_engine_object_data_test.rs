@@ -57,6 +57,9 @@ impl EngineObjectData for Unreadable {
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
         unreachable!()
     }
+    fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
+        Some(self)
+    }
 }
 impl SyncEngineObjectData for Unreadable {
     fn get(&self, _: &str) -> Result<EngineValue, Throwable> {

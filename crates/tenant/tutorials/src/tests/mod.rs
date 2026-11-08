@@ -1,32 +1,29 @@
-mod simple_field_resolver_feature_app_test;
-mod simple_node_resolver_feature_app_test;
-mod simple_resolvers_feature_app_test;
-mod simple_backing_data_feature_app_test;
-mod simple_mutations_feature_app_test;
-mod simple_scopes_feature_app_test;
-mod field_batching_engine_comparison_test;
-mod simple_batch_resolver_feature_app_test;
-mod batch_node_resolver_feature_app_test;
-mod node_batching_engine_comparison_test;
-mod variables_directives_feature_app_test;
-mod variables_for_arguments_feature_app_test;
-mod simple_subqueries_feature_app_test;
-mod connections_feature_app_test;
-mod root_field_ref_feature_app_test;
-mod named_fragments_feature_app_test;
-mod graph_ql_operations_feature_app_test;
-mod simple_field_resolver_contract_test;
-mod simple_node_resolver_contract_test;
-mod simple_resolvers_contract_test;
-mod simple_backing_data_contract_test;
-mod simple_mutations_contract_test;
-mod simple_scopes_contract_test;
-mod simple_batch_resolver_contract_test;
-mod batch_node_resolver_contract_test;
-mod variables_directives_contract_test;
-mod variables_for_arguments_contract_test;
-mod simple_subqueries_contract_test;
-mod connections_contract_test;
-mod root_field_ref_contract_test;
-mod named_fragments_contract_test;
-mod graph_ql_operations_contract_test;
+mod batching_test;
+mod scopes_test;
+mod users_test;
+mod variables_test;
+
+use serde_json::{json, Value};
+use vd_service_api::execution_input::ExecutionInput;
+use vd_service_api::schema_id::SchemaId;
+use vd_service_api::viaduct::Viaduct;
+use vd_service_runtime::schema_configuration::SchemaConfiguration;
+use vd_service_runtime::standard_viaduct::StandardViaduct;
+use vd_tenant_runtime::tenant_module::TenantModule;
+
+async fn start(sdl: &str, module: TenantModule) -> StandardViaduct {
+    let service = crate::start(SchemaConfiguration::from_sdl(sdl), vec![module]).await;
+    service.unwrap_or_else(|error| panic!("{error}"))
+}
+/// The response with only the messages of the errors.
+async fn run_for(service: &StandardViaduct, schema: &SchemaId, query: &str) -> (Value, Vec<String>) {
+    let result = service.execute(ExecutionInput::new(query), schema).await.unwrap();
+    let errors = result.errors().iter().map(|error| error.message.clone()).collect();
+    (result.data().cloned().map_or(Value::Null, Value::Object), errors)
+}
+/// For requests without errors.
+async fn data(service: &StandardViaduct, query: &str) -> Value {
+    let (data, errors) = run_for(service, &SchemaId::Base, query).await;
+    assert!(errors.is_empty(), "{errors:?}");
+    data
+}

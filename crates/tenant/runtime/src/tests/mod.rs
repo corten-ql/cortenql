@@ -1,144 +1,227 @@
-mod fake_grt_test;
-mod grt_constructor_extensions_test;
-mod connection_field_execution_context_impl_test;
-mod execution_context_impl_test;
-mod field_execution_context_impl_test;
-mod mutation_field_execution_context_impl_test;
-mod node_execution_context_impl_test;
-mod field_batch_resolver_executor_impl_test;
-mod caching_grt_conv_factory_test;
-mod internal_context_impl_test;
-mod reflection_loader_impl_test;
-mod variables_provider_executor_test;
-mod required_selection_set_factory_test;
-mod viaduct_modern_executor_factory_test;
-mod selection_set_factory_impl_test;
-mod selection_set_impl_test;
-mod resolver_execution_context_factory_test;
-mod feature_app_test_contract_base_test;
-mod schema_utils;
-mod tenant_api_value_normalizer_test;
-mod requiredselection_set_factory_variables_provider_test;
-mod context_test_base;
-mod engine_execution_context_wrapper_impl_test;
-mod named_operation_selections_test;
-mod resolver_execution_context_factory_base_test;
-mod batch_resolver_executor_test;
-mod batch_resolver_metrics_test;
-mod include_directive_feature_app_test;
-mod unbatched_resolver_interruption_test;
-mod viaduct_tenant_name_resolver_exceptions_test;
-mod kotlin_accessor_forms_contract_test;
-mod kotlin_backing_data_contract_test;
-mod batch_resolver_error_handling_feature_app_test;
-mod field_batch_resolver_feature_app_test;
-mod kotlin_tenant_exception_wrapping_contract_test;
-mod kotlin_builder_type_error_contract_test;
-mod kotlin_connections_contract_test;
-mod kotlin_default_query_node_resolver_contract_test;
-mod kotlin_defaults_contract_test;
-mod kotlin_enum_contract_test;
-mod kotlin_field_batch_resolver_contract_test;
-mod file_based_bootstrap_feature_app_test;
-mod kotlin_id_of_contract_test;
-mod kotlin_include_directive_contract_test;
-mod kotlin_input_type_contract_test;
-mod invalid_object_fragment_feature_app_test;
-mod invalid_query_fragment_feature_app_test;
-mod kotlin_mapping_contract_test;
-mod validation_can_be_disabled_feature_app_test;
-mod missing_field_resolver_feature_app_test;
-mod missing_node_resolver_feature_app_test;
-mod kotlin_named_fragments_contract_test;
-mod kotlin_nested_lists_contract_test;
-mod file_based_node_resolver_contract_test;
-mod kotlin_node_resolver_contract_test;
-mod kotlin_object_contract_test;
-mod kotlin_operation_from_annotation_contract_test;
-mod parent_fields_feature_app_test;
-mod policy_check_feature_app_test;
-mod kotlin_query_selections_contract_test;
-mod kotlin_reflection_contract_test;
-mod kotlin_required_selections_contract_test;
-mod root_types_schema_clause_feature_app_test;
-mod kotlin_scopes_contract_test;
-mod kotlin_recursive_submutation_contract_test;
-mod kotlin_subquery_execution_contract_test;
-mod kotlin_subquery_variables_contract_test;
-mod kotlin_sync_object_value_access_contract_test;
-mod object_feature_app_test;
-mod defaults_feature_app_test;
-mod empty_variables_feature_app_test;
-mod interface_types_feature_app_test;
-mod invalid_syntax_feature_app_test;
-mod non_existent_types_feature_app_test;
-mod null_for_non_nullable_feature_app_test;
-mod object_types_feature_app_test;
-mod temp_one_of_violation_feature_app_test;
-mod invalid_fragment_syntax_feature_app_test;
-mod union_types_feature_app_test;
-mod variables_provider_exception_feature_app_test;
-mod variables_provider_feature_app_test;
-mod kotlin_variables_provider_contract_test;
-mod global_id_feature_app_test;
-mod composite_field_impl_test;
-mod field_impl_test;
-mod node_reference_factory_impl_test;
-mod select_test_feature_app_test;
-mod include_directive_contract_test;
-mod abstract_feature_app_test_contract_base;
-mod kotlin_feature_app_test_contract_base;
-mod accessor_forms_contract_test;
-mod backing_data_contract_test;
-mod batch_resolver_error_handling_contract_test;
-mod field_batch_resolver_contract_test;
-mod tenant_exception_wrapping_contract_test;
-mod builder_type_error_contract_test;
-mod connections_contract_test;
-mod default_query_node_resolver_contract_test;
-mod defaults_contract_test;
-mod enum_contract_test;
-mod field_batch_resolver_contract_test_529de205;
-mod file_based_bootstrap_contract_test;
-mod id_of_contract_test;
-mod include_directive_contract_test_6663f960;
-mod input_type_contract_test;
-mod invalid_object_fragment_contract_test;
-mod invalid_query_fragment_contract_test;
-mod mapping_contract_test;
-mod validation_can_be_disabled_contract_test;
-mod missing_field_resolver_contract_test;
-mod missing_node_resolver_contract_test;
-mod named_fragments_contract_test;
-mod nested_lists_contract_test;
-mod node_resolver_contract_test;
-mod object_contract_test;
-mod operation_from_annotation_contract_test;
-mod parent_fields_contract_test;
-mod policy_check_contract_test;
-mod query_selections_contract_test;
-mod reflection_contract_test;
-mod required_selections_contract_test;
-mod root_types_schema_clause_contract_test;
-mod scopes_contract_test;
-mod recursive_submutation_contract_test;
-mod subquery_execution_contract_test;
-mod subquery_variables_contract_test;
-mod sync_object_value_access_contract_test;
-mod object_contract_test_4fca5155;
-mod defaults_contract_test_05516493;
-mod empty_variables_contract_test;
-mod interface_types_contract_test;
-mod invalid_syntax_contract_test;
-mod non_existent_types_contract_test;
-mod null_for_non_nullable_contract_test;
-mod object_types_contract_test;
-mod temp_one_of_violation_contract_test;
-mod invalid_fragment_syntax_contract_test;
-mod union_types_contract_test;
-mod variables_provider_exception_contract_test;
-mod variables_provider_contract_test;
-mod variables_provider_contract_test_fe7767b1;
-mod execution_context_test_schema;
-mod global_id_test_schema;
-mod input_value_normalizer_test_fixtures;
+mod connection_test;
+mod field_batch_resolver_test;
+mod field_resolver_test;
+mod module_test;
+mod node_resolver_test;
+mod requirements_test;
+mod subquery_test;
+
+use std::future::Future;
+use std::marker::PhantomData;
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value as JsonValue};
+use vd_service_api::execution_input::ExecutionInput;
+use vd_service_api::global_id_codec::GlobalIDCodec;
+use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
+use vd_service_api::schema_id::SchemaId;
+use vd_service_api::viaduct::Viaduct;
+use vd_service_runtime::schema_configuration::SchemaConfiguration;
+use vd_service_runtime::standard_viaduct::StandardViaduct;
+use vd_tenant_api::resolver::*;
+use vd_tenant_api::resolver_context::{FieldContext, NodeContext};
+use vd_tenant_api::{Result, Throwable};
+
+use crate::tenant_module::{load_modules, TenantModule};
+
+/// The type of `Film.notes`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notes(pub Vec<String>);
+
+/// Generated from `starwars.graphqls`.
+#[allow(dead_code)]
+pub mod starwars {
+    include!("../../../codegen/testdata/starwars.rs");
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct TestError(&'static str);
+impl std::fmt::Display for TestError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for TestError {}
+fn failure(message: &'static str) -> Throwable {
+    Throwable::from_error(TestError(message))
+}
+
+/// Resolvers made from functions.
+struct FieldFn<F: ResolverField, R> {
+    requires: Box<dyn Fn() -> Requirements<F::Arguments> + Send + Sync>,
+    resolve: R,
+}
+impl<F: UnbatchedField, R, O> FieldResolver<F> for FieldFn<F, R>
+where
+    R: Fn(FieldContext<F>) -> O + Send + Sync + 'static,
+    O: Future<Output = Result<F::Value>> + Send,
+{
+    fn requires(&self) -> Requirements<F::Arguments> {
+        (self.requires)()
+    }
+    async fn resolve(&self, ctx: FieldContext<F>) -> Result<F::Value> {
+        (self.resolve)(ctx).await
+    }
+}
+impl<F: BatchedField, R, O> BatchFieldResolver<F> for FieldFn<F, R>
+where
+    R: Fn(Vec<FieldContext<F>>) -> O + Send + Sync + 'static,
+    O: Future<Output = Result<Vec<Result<F::Value>>>> + Send,
+{
+    fn requires(&self) -> Requirements<F::Arguments> {
+        (self.requires)()
+    }
+    async fn batch_resolve(&self, contexts: Vec<FieldContext<F>>) -> Result<Vec<Result<F::Value>>> {
+        (self.resolve)(contexts).await
+    }
+}
+struct NodeFn<T, R>(R, PhantomData<fn() -> T>);
+impl<T: UnbatchedNode, R, O> NodeResolver<T> for NodeFn<T, R>
+where
+    R: Fn(NodeContext<T>) -> O + Send + Sync + 'static,
+    O: Future<Output = Result<T>> + Send,
+{
+    async fn resolve(&self, ctx: NodeContext<T>) -> Result<T> {
+        (self.0)(ctx).await
+    }
+}
+impl<T: BatchedNode, R, O> BatchNodeResolver<T> for NodeFn<T, R>
+where
+    R: Fn(Vec<NodeContext<T>>) -> O + Send + Sync + 'static,
+    O: Future<Output = Result<NodeResults<T>>> + Send,
+{
+    async fn batch_resolve(&self, contexts: Vec<NodeContext<T>>) -> Result<NodeResults<T>> {
+        (self.0)(contexts).await
+    }
+}
+
+trait ModuleFns: Sized {
+    fn field<F: UnbatchedField, O>(self, resolve: impl Fn(FieldContext<F>) -> O + Send + Sync + 'static) -> Self
+    where
+        O: Future<Output = Result<F::Value>> + Send + 'static,
+    {
+        self.field_with(Requirements::default, resolve)
+    }
+    fn field_with<F: UnbatchedField, O>(
+        self,
+        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        resolve: impl Fn(FieldContext<F>) -> O + Send + Sync + 'static,
+    ) -> Self
+    where
+        O: Future<Output = Result<F::Value>> + Send + 'static;
+    fn batch_field<F: BatchedField, O>(
+        self,
+        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        resolve: impl Fn(Vec<FieldContext<F>>) -> O + Send + Sync + 'static,
+    ) -> Self
+    where
+        O: Future<Output = Result<Vec<Result<F::Value>>>> + Send + 'static;
+    fn node<T: UnbatchedNode, O>(self, resolve: impl Fn(NodeContext<T>) -> O + Send + Sync + 'static) -> Self
+    where
+        O: Future<Output = Result<T>> + Send + 'static;
+    fn batch_node<T: BatchedNode, O>(
+        self,
+        resolve: impl Fn(Vec<NodeContext<T>>) -> O + Send + Sync + 'static,
+    ) -> Self
+    where
+        O: Future<Output = Result<NodeResults<T>>> + Send + 'static;
+}
+impl ModuleFns for TenantModule {
+    fn field_with<F: UnbatchedField, O>(
+        self,
+        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        resolve: impl Fn(FieldContext<F>) -> O + Send + Sync + 'static,
+    ) -> Self
+    where
+        O: Future<Output = Result<F::Value>> + Send + 'static,
+    {
+        self.with_field::<F, _>(FieldFn { requires: Box::new(requires), resolve })
+    }
+    fn batch_field<F: BatchedField, O>(
+        self,
+        requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
+        resolve: impl Fn(Vec<FieldContext<F>>) -> O + Send + Sync + 'static,
+    ) -> Self
+    where
+        O: Future<Output = Result<Vec<Result<F::Value>>>> + Send + 'static,
+    {
+        self.with_batch_field::<F, _>(FieldFn { requires: Box::new(requires), resolve })
+    }
+    fn node<T: UnbatchedNode, O>(self, resolve: impl Fn(NodeContext<T>) -> O + Send + Sync + 'static) -> Self
+    where
+        O: Future<Output = Result<T>> + Send + 'static,
+    {
+        self.with_node::<T, _>(NodeFn(resolve, PhantomData))
+    }
+    fn batch_node<T: BatchedNode, O>(self, resolve: impl Fn(Vec<NodeContext<T>>) -> O + Send + Sync + 'static) -> Self
+    where
+        O: Future<Output = Result<NodeResults<T>>> + Send + 'static,
+    {
+        self.with_batch_node::<T, _>(NodeFn(resolve, PhantomData))
+    }
+}
+
+fn module() -> TenantModule {
+    TenantModule::new("test")
+}
+async fn service(modules: impl IntoIterator<Item = TenantModule>) -> Result<StandardViaduct> {
+    let (sources, code) = load_modules(modules)?;
+    let sdl = include_str!("../../../codegen/testdata/starwars.graphqls");
+    let builder = StandardViaduct::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
+    // Each test only has the resolvers that it needs.
+    builder.with_code(code).with_module_config_sources(sources).with_lenient_resolver_validation(true).build().await
+}
+
+#[derive(Debug, PartialEq)]
+struct Response {
+    data: JsonValue,
+    /// Each with its path, as in `film.title: message`.
+    errors: Vec<String>,
+}
+async fn execute(modules: impl IntoIterator<Item = TenantModule>, input: ExecutionInput) -> Response {
+    let service = service(modules).await.unwrap_or_else(|error| panic!("{error}"));
+    let result = service.execute(input, &SchemaId::Base).await.unwrap().to_specification();
+    let error = |error: &JsonValue| {
+        let path = error["path"].as_array().into_iter().flatten();
+        let path: Vec<_> = path.map(|it| it.as_str().map_or_else(|| it.to_string(), str::to_owned)).collect();
+        format!("{}: {}", path.join("."), error["message"].as_str().unwrap())
+    };
+    let errors = result.get("errors").and_then(JsonValue::as_array).into_iter().flatten().map(error).collect();
+    Response { data: result.get("data").cloned().unwrap_or_default(), errors }
+}
+async fn run(module: TenantModule, query: &str) -> Response {
+    execute([module], ExecutionInput::new(query)).await
+}
+/// For requests without errors.
+async fn data(module: TenantModule, query: &str) -> JsonValue {
+    let Response { data, errors } = run(module, query).await;
+    assert!(errors.is_empty(), "{errors:?}");
+    data
+}
+
+/// The error and its causes.
+fn causes(error: Throwable) -> String {
+    let chain = std::iter::successors(Some(error), |error| error.throwable_cause().cloned());
+    chain.map(|error| error.to_string()).collect::<Vec<_>>().join("\n")
+}
+
+fn global_id(type_name: &str, id: &str) -> String {
+    GlobalIDCodecDefault.serialize(type_name, id)
+}
+
+/// What resolvers have seen, in order.
+#[derive(Clone)]
+struct Log<T>(Arc<Mutex<Vec<T>>>);
+impl<T> Default for Log<T> {
+    fn default() -> Self {
+        Self(Arc::default())
+    }
+}
+impl<T> Log<T> {
+    fn add(&self, item: T) {
+        self.0.lock().unwrap().push(item);
+    }
+    fn take(&self) -> Vec<T> {
+        std::mem::take(&mut *self.0.lock().unwrap())
+    }
+}

@@ -1,93 +1,49 @@
-pub mod value_mapper_exception;
-pub mod input;
-pub mod interface;
-pub mod fetch_utils;
-pub mod field_value;
-pub mod resolver_base;
-pub mod graph_ql_fragment;
-pub mod graph_ql_operation;
-pub mod mutation_from_annotation;
-pub mod query_from_annotation;
-pub mod selections;
-pub mod conv_utils;
-pub mod dynamic_output_value_builder;
-pub mod engine_selection_set_provider;
-pub mod engine_value_conv;
-pub mod grt_conv_factory;
-pub mod input_type_factory;
-pub mod input_value_builder;
-pub mod json_conv;
-pub mod key_mapping;
-pub mod node_resolver_for;
-pub mod object_base_test_helpers;
-pub mod overlay_engine_object_data;
-pub mod resolver_for;
-pub mod handle_framework_errors;
-pub mod resolver;
-pub mod variable;
-pub mod variables;
-pub mod field_coordinate;
-pub mod arguments;
-pub mod variables_provider_context;
-pub mod variables_provider;
-pub mod backward_connection_arguments;
-pub mod composite_output;
-pub mod fragment_from_annotation;
-pub mod connection;
-pub mod connection_arguments;
-pub mod edge;
-pub mod enum_;
-pub mod forward_connection_arguments;
-pub mod grt;
-pub mod composite_field;
-pub mod type_;
-pub mod composite_field_impl;
-pub mod reflection_loader;
-pub mod input_like;
-pub mod input_like_base;
-pub mod field;
-pub mod field_impl;
-pub mod selection_set;
-pub mod internal_selection_set;
-pub mod selection_set_factory;
-pub mod multidirectional_connection_arguments;
-pub mod mutation;
-pub mod node_object;
-pub mod node_resolver_base;
+//! What tenants write resolvers with.
+//!
+//! The generated code has a Rust type for each GraphQL type and a marker type for each field, such
+//! as `character::FilmCount`. A marker stands for its field wherever upstream uses reflection: to
+//! read a value, to look into selections, and to say which field a resolver is for.
+/// The generated code refers to this crate by name.
+#[cfg(test)]
+extern crate self as vd_tenant_api;
+
 pub mod batching;
-pub mod group;
+pub mod connection;
+pub mod context;
+pub mod enums;
 pub mod global_id;
-pub mod execution_context;
-pub mod internal_context;
-pub mod resolver_execution_context_extensions;
-pub mod dynamic_value_builder_type_checker;
-pub mod eod_builder_wrapper;
-pub mod node_reference_grt_factory;
-pub mod viaduct_object_builder;
+pub mod input;
+pub mod input_value;
 pub mod object;
-pub mod default_grt_conv_factory;
-pub mod object_base;
-pub mod wrap_utils;
-pub mod grt_domain;
-pub mod json_domain;
-pub mod root_object_field;
-pub mod root_field_call;
-pub mod root_object_field_impl;
-pub mod offset_cursor;
-pub mod offset_limit;
-pub mod query;
-pub mod base_field_execution_context;
-pub mod connection_field_execution_context;
-pub mod field_execution_context;
-pub mod mutation_field_execution_context;
-pub mod node_execution_context;
-pub mod resolver_execution_context;
-pub mod connection_resolver_base;
-pub mod field_resolver_base;
-pub mod mutation_resolver_base;
-pub mod base_resolvers;
-pub mod connection_builder;
-pub mod union;
+pub mod object_builder;
+pub mod output_value;
+pub mod reflect;
+pub mod resolver;
+pub mod resolver_context;
+pub mod scalars;
+pub mod selection_set;
+pub mod variables;
+mod macros;
+
+/// Used by the macros.
+#[doc(hidden)]
+pub mod reexports {
+    pub use apollo_compiler::ast::Type;
+    pub use serde_json::Value as JsonValue;
+    pub use vd_engine_api::engine_schema::EngineSchema;
+    pub use vd_engine_api::engine_value::EngineValue;
+    pub use vd_engine_api::JsonMap;
+    pub use vd_tenant_shared::input_type_factory::{arguments_input_type, input_object_type};
+
+    pub type InputObjectType = apollo_compiler::Node<apollo_compiler::schema::InputObjectType>;
+}
+
+/// The failure of a resolver, the counterpart of a Kotlin exception. Any error can become one with
+/// [`Throwable::from_error`].
+pub use vd_shared_errors::throwable::Throwable;
+pub use vd_tenant_shared::connection_arguments_support::OffsetLimit;
+
+pub type Result<T, E = Throwable> = std::result::Result<T, E>;
 
 #[cfg(test)]
 mod tests;

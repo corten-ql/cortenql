@@ -5,13 +5,16 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+apollo-compiler.workspace = true
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+serde_json.workspace = true
 vd_engine_api.workspace = true
-vd_engine_runtime.workspace = true
-vd_engine_wiring.workspace = true
 vd_service_api.workspace = true
-vd_shared_apiannotations.workspace = true
 vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true
-vd_shared_mapping.workspace = true
-vd_shared_viaductschema.workspace = true
 vd_tenant_shared.workspace = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
+vd_engine_wiring.workspace = true

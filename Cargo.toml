@@ -20,7 +20,11 @@ default-members = [
     "crates/shared/scoping",
     "crates/shared/utils",
     "crates/shared/viaductschema",
+    "crates/tenant/api",
+    "crates/tenant/codegen",
+    "crates/tenant/runtime",
     "crates/tenant/shared",
+    "crates/tenant/tutorials",
     "crates/tenant/validation",
 ]
 
@@ -42,7 +46,6 @@ vd_service_wiring = { path = "crates/service/wiring" }
 vd_shared_apiannotations = { path = "crates/shared/apiannotations" }
 vd_shared_arbitrary = { path = "crates/shared/arbitrary" }
 vd_shared_bootstrap = { path = "crates/shared/bootstrap" }
-vd_shared_codegen = { path = "crates/shared/codegen" }
 vd_shared_dataloader = { path = "crates/shared/dataloader" }
 vd_shared_deferred = { path = "crates/shared/deferred" }
 vd_shared_errors = { path = "crates/shared/errors" }
@@ -53,6 +56,6 @@ vd_shared_scoping = { path = "crates/shared/scoping" }
 vd_shared_utils = { path = "crates/shared/utils" }
 vd_shared_viaductschema = { path = "crates/shared/viaductschema" }
 vd_tenant_api = { path = "crates/tenant/api" }
+vd_tenant_codegen = { path = "crates/tenant/codegen" }
 vd_tenant_runtime = { path = "crates/tenant/runtime" }
 vd_tenant_shared = { path = "crates/tenant/shared" }
-vd_tenant_validation = { path = "crates/tenant/validation" }

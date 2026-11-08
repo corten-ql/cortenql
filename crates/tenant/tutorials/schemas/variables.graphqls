@@ -1,0 +1,12 @@
+type User implements Node @resolver {
+  id: ID!
+  anonymousReviews: [String!]! @resolver
+  verifiedReviews: [String!]! @resolver
+  reviews(anonymous: Boolean!): [String!]! @resolver
+}
+
+extend type Query {
+  user(id: String!): User! @resolver
+  posts(userId: String!, status: String!): String @resolver
+  dashboardPosts(userType: String!): String @resolver
+}

@@ -1,0 +1,128 @@
+# The schema that the tests of the tenant crates use.
+extend type Query {
+  film(id: ID! @idOf(type: "Film")): Film @resolver
+  films(first: Int, after: String, last: Int, before: String): FilmConnection @resolver
+  search(filter: SearchFilter!, limit: Int! = 10): [SearchResult!]! @resolver
+  heroes: [Character]! @resolver
+  statistics: Statistics
+  echo(scalars: ScalarsInput): Scalars @resolver
+}
+
+"Is reached through `Query.statistics`."
+type Statistics @namespaceType {
+  latestFilm(episode: Episode): Film @resolver
+  filmCount: Int! @resolver
+}
+
+extend type Mutation {
+  renameFilm(input: RenameFilmInput!): Film @resolver
+}
+
+"""
+A film.
+
+    It can have several characters.
+"""
+type Film implements Node @resolver {
+  id: ID!
+  "Never empty."
+  title: String!
+  episode: Episode
+  directorId: ID @idOf(type: "Human")
+  director: Human
+  characters(limit: Int): [Character!] @resolver(isSelective: true)
+  "The type of the characters."
+  type: String
+  summary: String @resolver
+  rating: Float @resolver(isBatching: true)
+  notes: BackingData @backingData(class: "crate::tests::Notes")
+}
+
+interface Character implements Node {
+  id: ID!
+  name: String
+}
+
+type Human implements Node & Character @resolver(isBatching: true, isSelective: true) {
+  id: ID!
+  name: String
+  friends: [Character!]
+  homeworld: String
+  scores: [[Int!]]
+}
+
+type Droid implements Node & Character @resolver {
+  id: ID!
+  name: String
+  function: String!
+}
+
+union SearchResult = Film | Human | Droid
+
+enum Episode {
+  "Episode four."
+  NEW_HOPE
+  EMPIRE
+  JEDI
+}
+
+input SearchFilter {
+  text: String
+  episode: Episode = JEDI
+  ids: [ID!] @idOf(type: "Character")
+  nested: SearchFilter
+}
+
+input RenameFilmInput @oneOf {
+  byId: RenameById
+  title: String
+}
+
+input RenameById {
+  id: ID! @idOf(type: "Film")
+  title: String!
+}
+
+type FilmConnection @connection {
+  edges: [FilmEdge]
+  pageInfo: PageInfo!
+}
+
+type FilmEdge @edge {
+  node: Film
+  cursor: String!
+}
+
+type Scalars {
+  int: Int
+  short: Short
+  byte: Byte
+  long: Long
+  float: Float
+  boolean: Boolean
+  string: String
+  id: ID
+  date: Date
+  dateTime: DateTime
+  time: Time
+  bigInteger: BigInteger
+  bigDecimal: BigDecimal
+  json: JSON
+}
+
+input ScalarsInput {
+  int: Int
+  short: Short
+  byte: Byte
+  long: Long
+  float: Float
+  boolean: Boolean
+  string: String
+  id: ID
+  date: Date
+  dateTime: DateTime
+  time: Time
+  bigInteger: BigInteger
+  bigDecimal: BigDecimal
+  json: JSON
+}

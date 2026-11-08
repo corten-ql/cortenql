@@ -1,78 +1,88 @@
-// Draft only. Source core/tenant/api/src/main/kotlin/viaduct/api/batch/Batching.kt
-use std::collections::{HashMap, HashSet};
-use crate::field_value::FieldValue;
-use crate::node_execution_context::SelectiveNodeExecutionContext;
-use crate::internal_selection_set::InternalSelectionSet;
-use crate::internal_selection_set::internal_type;
-use crate::field::Field;
-use crate::type_::Type;
-use crate::field_coordinate::FieldCoordinate;
-use crate::selection_set::SelectionSet;
-use crate::composite_output::CompositeOutput;
-use crate::node_object::NodeObject;
-use vd_shared_apiannotations::experimental_api::ExperimentalApi;
-use vd_shared_apiannotations::internal_api::InternalApi;
-use vd_shared_errors::exceptions::result_of_suspend;
+//! Splits a batch of nodes into groups with similar selections, for resolvers that fetch only what
+//! is selected.
+use std::collections::{BTreeSet, HashSet};
+use std::future::Future;
+use std::hash::Hash;
 
-// Kotlin line 22
-pub async fn batch_by_same_selection<T, C>(contexts: Vec<C>, resolve: Box<dyn Fn(Group<T, C, SelectionSet<T>>) -> HashMap<C, FieldValue<T>>>) -> HashMap<C, FieldValue<T>> { batch_by_custom_grouping(contexts, todo!("translate LambdaExpression at Kotlin line 39"), resolve) }
+use apollo_compiler::collections::IndexMap;
+use futures_util::future::join_all;
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
-// Kotlin line 43
-pub async fn batch_by_own_fields<T, C>(contexts: Vec<C>, resolve: Box<dyn Fn(Group<T, C, HashSet<FieldCoordinate>>) -> HashMap<C, FieldValue<T>>>) -> HashMap<C, FieldValue<T>> { batch_by_custom_grouping(contexts, todo!("translate CallableReferenceExpression at Kotlin line 85"), resolve) }
+use crate::resolver::{NodeResults, SelectiveNode};
+use crate::resolver_context::NodeContext;
+use crate::selection_set::{FieldCoordinate, SelectionSet, SelectionStructure};
 
-// Kotlin line 89
-pub async fn batch_by_custom_grouping<T, C, K>(contexts: Vec<C>, group_by: Box<dyn Fn(SelectionSet<T>) -> K>, resolve: Box<dyn Fn(Group<T, C, K>) -> HashMap<C, FieldValue<T>>>) -> HashMap<C, FieldValue<T>> {
-    let groups = contexts.todo!("translate CallExpression at Kotlin line 106");
-    if groups.is_empty() { return HashMap::new() };
-    if groups.len() == 1 {
-        todo!("translate DestructuringDeclaration at Kotlin line 109");
-        return resolve_group(key, group_contexts, resolve);
-    };
-    let group_results = todo!("translate CallExpression at Kotlin line 112");
-    return linked_map_of().todo!("translate CallExpression at Kotlin line 115");
-}
-
-// Kotlin line 118
-async fn resolve_group<T, C, K>(key: K, group_contexts: Vec<C>, resolve: Box<dyn Fn(Group<T, C, K>) -> HashMap<C, FieldValue<T>>>) -> HashMap<C, FieldValue<T>> {
-    let allowed_contexts = group_contexts.to_set();
-    return todo!("translate CallExpression at Kotlin line 125").todo!("translate CallExpression at Kotlin line 131");
-}
-
-// Kotlin line 134
-pub fn selections<T, C>(receiver: Vec<C>) -> SelectionSet<T> {
-    todo!("translate CallExpression at Kotlin line 144");
-    return AnySelections::new(todo!("translate CallExpression at Kotlin line 147"));
-}
-
-// Kotlin line 150
-pub struct GroupImpl<T, C, K> {
-    pub contexts: Vec<C>,
+/// Some contexts of a batch, in the order of the batch.
+pub struct Group<T, K> {
+    pub contexts: Vec<NodeContext<T>>,
     pub key: K,
+    /// Whatever any of the contexts selects.
     pub selections: SelectionSet<T>,
 }
 
-impl<T, C, K> GroupImpl<T, C, K> {
-    pub fn new(contexts: Vec<C>, key: K) -> Self {
-        Self { contexts, key, selections: AnySelections::new(contexts.todo!("translate CallExpression at Kotlin line 158")) }
+/// What any of the contexts selects. Fails if there are none.
+pub fn selections<T: SelectiveNode>(contexts: &[NodeContext<T>]) -> Result<SelectionSet<T>, Throwable> {
+    if contexts.is_empty() {
+        let message = "Cannot construct a batch selection view from an empty context list";
+        return Err(IllegalArgumentException(message.into()).into());
     }
+    Ok(SelectionSet::any(contexts.iter().map(|context| context.selections())))
 }
 
-// Kotlin line 161
-pub struct AnySelections<T> {
-    members: Vec<SelectionSet<T>>,
-    pub type_: Type<T>,
+/// Calls `resolve` once for each set of contexts with equal selections, at all depths. See
+/// [`batch_by_custom_grouping`].
+pub async fn batch_by_same_selection<T: SelectiveNode, F>(
+    contexts: Vec<NodeContext<T>>,
+    resolve: impl Fn(Group<T, BTreeSet<SelectionStructure>>) -> F,
+) -> Result<NodeResults<T>, Throwable>
+where
+    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+{
+    batch_by_custom_grouping(contexts, SelectionSet::structure, resolve).await
 }
 
-impl<T> AnySelections<T> {
-    pub fn new(members: Vec<SelectionSet<T>>) -> Self {
-        Self { members, type_: members.first().internal_type() }
+/// Calls `resolve` once for each set of contexts that select the same fields on the node. What they
+/// select within those fields can differ. See [`batch_by_custom_grouping`].
+pub async fn batch_by_own_fields<T: SelectiveNode, F>(
+    contexts: Vec<NodeContext<T>>,
+    resolve: impl Fn(Group<T, BTreeSet<FieldCoordinate>>) -> F,
+) -> Result<NodeResults<T>, Throwable>
+where
+    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+{
+    batch_by_custom_grouping(contexts, |selections| Ok(selections.selected_field_coordinates()), resolve).await
+}
+
+/// Calls `resolve` once for each set of contexts with the same key, concurrently.
+///
+/// If `resolve` fails for a group, or returns a context that is not in the group, that is the
+/// result for all contexts of the group. Contexts that `resolve` leaves out stay left out.
+pub async fn batch_by_custom_grouping<T: SelectiveNode, K: Clone + Eq + Hash, F>(
+    contexts: Vec<NodeContext<T>>,
+    group_by: impl Fn(&SelectionSet<T>) -> Result<K, Throwable>,
+    resolve: impl Fn(Group<T, K>) -> F,
+) -> Result<NodeResults<T>, Throwable>
+where
+    F: Future<Output = Result<NodeResults<T>, Throwable>>,
+{
+    let mut groups: IndexMap<K, Vec<NodeContext<T>>> = IndexMap::default();
+    for context in contexts {
+        groups.entry(group_by(&context.selections())?).or_default().push(context);
     }
-
-    pub fn selected_field_coordinates(&self) -> HashSet<FieldCoordinate> { self.members.todo!("translate CallExpression at Kotlin line 175") }
-
-    pub fn contains<U>(&self, field: Field<U>) -> bool { self.members.todo!("translate CallExpression at Kotlin line 177") }
-
-    pub fn requests_type<U>(&self, type_: Type<U>) -> bool { self.members.todo!("translate CallExpression at Kotlin line 179") }
-
-    pub fn selection_set_for<U, R>(&self, field: CompositeField<U, R>) -> SelectionSet<R> { AnySelections::new(self.members.todo!("translate CallExpression at Kotlin line 181")) }
+    let resolve = &resolve;
+    let results = groups.into_iter().map(|(key, contexts)| async move {
+        let selections = SelectionSet::any(contexts.iter().map(|context| context.selections()));
+        let results = resolve(Group { contexts: contexts.clone(), key, selections }).await;
+        let allowed: HashSet<_> = contexts.iter().collect();
+        let results = results.and_then(|results| {
+            if results.keys().all(|context| allowed.contains(context)) {
+                Ok(results)
+            } else {
+                let message = "Batch group returned a context that was not a member of that group";
+                Err(IllegalArgumentException(message.into()).into())
+            }
+        });
+        results.unwrap_or_else(|error| contexts.into_iter().map(|context| (context, Err(error.clone()))).collect())
+    });
+    Ok(join_all(results).await.into_iter().flatten().collect())
 }

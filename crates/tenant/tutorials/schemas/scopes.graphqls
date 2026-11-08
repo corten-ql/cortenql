@@ -1,0 +1,7 @@
+extend type Query @scope(to: ["USER"]) {
+  myOrders(userId: String!): [String!]! @resolver
+}
+
+extend type Query @scope(to: ["ADMIN"]) {
+  allUserData: [String!]! @resolver
+}

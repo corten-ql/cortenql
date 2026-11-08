@@ -1,14 +1,32 @@
-// Draft only. Source core/tenant/api/src/main/kotlin/viaduct/api/resolver/Variables.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::stable_api::StableApi;
+use std::fmt;
 
-// Kotlin line 5
-pub struct Variables {
-    pub types: String,
-}
+use serde_json::Value;
+use vd_engine_api::JsonMap;
+use vd_shared_errors::throwable::Throwable;
 
+use crate::context::Context;
+use crate::input_value::InputValue;
+
+type Convert = Box<dyn FnOnce(&Context) -> Result<Value, Throwable> + Send>;
+
+/// The values of the variables of an operation or of required selections. They can be scalars,
+/// enums, global IDs, input objects and lists of those.
+#[derive(Default)]
+pub struct Variables(Vec<(String, Convert)>);
 impl Variables {
-    pub fn new(types: String) -> Self {
-        Self { types }
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn with(mut self, name: impl Into<String>, value: impl InputValue + 'static) -> Self {
+        self.0.push((name.into(), Box::new(move |context| value.to_json(context))));
+        self
+    }
+    pub fn into_data(self, context: &Context) -> Result<JsonMap, Throwable> {
+        self.0.into_iter().map(|(name, convert)| Ok((name.into(), convert(context)?))).collect()
+    }
+}
+impl fmt::Debug for Variables {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.0.iter().map(|(name, _)| name)).finish()
     }
 }

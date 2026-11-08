@@ -1,43 +1,77 @@
-// Draft only. Source core/tenant/runtime/src/main/kotlin/viaduct/tenant/runtime/execution/VariablesProviderExecutor.kt
-use std::collections::{HashMap, HashSet};
-use vd_tenant_api::variables_provider_context::VariablesProviderContext;
-use vd_tenant_api::internal_context::internal;
-use vd_tenant_api::variables_provider::VariablesProvider;
-use vd_tenant_api::arguments::Arguments;
-use vd_shared_apiannotations::attribution::Attribution;
-use vd_shared_apiannotations::attribution_context::AttributionContext;
+use std::sync::Arc;
+
+use apollo_compiler::collections::IndexSet;
+use futures_util::future::{BoxFuture, FutureExt};
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
-use vd_engine_api::engine_object_data::EngineObjectData;
-use vd_engine_api::variables_resolver::VariablesResolver;
+use vd_engine_api::engine_object_data::SyncEngineObjectData;
+use vd_engine_api::required_selection_set_support::parse_variable_type_entries;
 use vd_engine_api::variable_definitions::VariableFromFunctionDefinitions;
+use vd_engine_api::variables_resolver::{ResolveContext, VariablesResolver};
+use vd_engine_api::JsonMap;
 use vd_shared_errors::exceptions::handle_tenant_errors_suspend;
-use crate::resolver_execution_context_factory::VariablesProviderContextFactory;
-use crate::variables_provider_info::VariablesProviderInfo;
+use vd_shared_errors::throwable::{IllegalStateException, Throwable};
+use vd_tenant_api::context::Context;
+use vd_tenant_api::input::Arguments;
+use vd_tenant_api::resolver::VariablesProvider;
+use vd_tenant_api::resolver_context::VariablesContext;
 
-// Kotlin line 18
-pub struct VariablesProviderExecutor {
-    pub variables_provider: VariablesProviderInfo,
-    pub variables_provider_context_factory: VariablesProviderContextFactory,
-    pub variable_names: HashSet<String>,
+/// Computes variables with a function of the tenant.
+pub(crate) struct VariablesProviderExecutor<A> {
+    provider: VariablesProvider<A>,
+    names: IndexSet<String>,
 }
-
-impl VariablesProviderExecutor {
-    pub fn new(variables_provider: VariablesProviderInfo, variables_provider_context_factory: VariablesProviderContextFactory) -> Self {
-        Self { variables_provider, variables_provider_context_factory, variable_names: variables_provider.variables }
+impl<A: Arguments> VariablesProviderExecutor<A> {
+    pub fn new(provider: VariablesProvider<A>) -> Result<Self, Throwable> {
+        let names = parse_variable_type_entries(provider.types())?.into_keys().collect();
+        Ok(Self { provider, names })
     }
 
-    pub async fn provide_variables(&self, object_data: Sync, arguments: HashMap<String, Option<KotlinAny>>, context: EngineExecutionContext) -> HashMap<String, Option<KotlinAny>> {
-        let provider = self.variables_provider.provider.get();
-        let variables_provider_ctx = self.variables_provider_context_factory.create_variables_provider_context(context, context.request_context, arguments);
-        let provided_vars = todo!("translate CallExpression at Kotlin line 37");
-        let normalized = normalize_variables_for_engine(provided_vars, variables_provider_ctx.internal.global_id_codec);
-        todo!("translate CallExpression at Kotlin line 41");
-        return normalized;
+    async fn provide(
+        &self,
+        arguments: &JsonMap,
+        context: &Arc<dyn EngineExecutionContext>,
+    ) -> Result<JsonMap, Throwable> {
+        let context = Context::from_engine(&**context);
+        let provider_context = VariablesContext::new(context.clone(), arguments)?;
+        let variables =
+            handle_tenant_errors_suspend("VariablesProvider", async { self.provider.provide(provider_context).await });
+        let variables = variables.await?.into_data(&context)?;
+        let extra: Vec<_> = variables.keys().filter(|name| !self.names.contains(*name)).map(String::as_str).collect();
+        let missing: Vec<_> =
+            self.names.iter().filter(|name| !variables.contains_key(*name)).map(String::as_str).collect();
+        if !extra.is_empty() || !missing.is_empty() {
+            return Err(IllegalStateException(format!(
+                "VariablesProvider returned invalid variables. Extra keys: {}. Missing keys: {}.",
+                extra.join(","),
+                missing.join(",")
+            ))
+            .into());
+        }
+        Ok(variables)
     }
-
-    pub async fn resolve(&self, ctx: ResolveCtx, context: EngineExecutionContext) -> HashMap<String, Option<KotlinAny>> { provide_variables(ctx.object_data, ctx.arguments, context) }
-
-    async fn provide_variables(&self, provider: VariablesProvider<KotlinAny>, context: VariablesProviderContext<Arguments>) -> HashMap<String, Option<KotlinAny>> {
-        todo!("translate AnnotatedExpression at Kotlin line 59");
+}
+impl<A: Arguments> VariableFromFunctionDefinitions for VariablesProviderExecutor<A> {
+    fn variable_names(&self) -> &IndexSet<String> {
+        &self.names
+    }
+    fn provide_variables<'a>(
+        &'a self,
+        _: &'a Arc<dyn SyncEngineObjectData>,
+        arguments: &'a JsonMap,
+        context: &'a Arc<dyn EngineExecutionContext>,
+    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+        self.provide(arguments, context).boxed()
+    }
+}
+impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
+    fn variable_names(&self) -> IndexSet<String> {
+        self.names.clone()
+    }
+    fn resolve<'a>(
+        &'a self,
+        resolve_context: &'a ResolveContext,
+        context: &'a Arc<dyn EngineExecutionContext>,
+    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
+        self.provide(&resolve_context.arguments, context).boxed()
     }
 }

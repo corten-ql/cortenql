@@ -1,8 +1,167 @@
-// Draft only. Source core/tenant/api/src/main/kotlin/viaduct/api/types/Object.kt
-use std::collections::{HashMap, HashSet};
-use vd_shared_apiannotations::stable_api::StableApi;
+use std::sync::Arc;
 
-// Kotlin line 5
-pub trait Object {
+use vd_engine_api::engine_object_data::{EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference};
+use vd_engine_api::engine_value::EngineValue;
+use vd_shared_errors::exceptions::{
+    handle_accessor_errors, handle_framework_errors, null_on_data_failure, FrameworkException,
+};
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
+use vd_shared_errors::unset_field_exception::UnsetFieldException;
+use vd_engine_api::resolved_engine_object_data::TypeInfo;
 
+use crate::context::Context;
+use crate::output_value::{usage_error, OutputValue};
+use crate::reflect::{CompositeOutput, OutputField};
+
+/// The value behind a generated object type. Kotlin: `EngineObject`.
+#[derive(Clone)]
+pub enum EngineObjectRef {
+    Data(Arc<dyn EngineObjectData>),
+    /// Created with `node_ref`. Only its ID can be read.
+    Node(Arc<dyn NodeReference>),
+    /// Created with `root_field_ref`. Nothing of it can be read.
+    RootField(Arc<dyn RootFieldReference>),
+}
+impl EngineObjectRef {
+    pub fn object_type(&self) -> &GraphQLObjectType {
+        match self {
+            Self::Data(data) => data.object_type(),
+            Self::Node(node) => node.object_type(),
+            Self::RootField(field) => field.object_type(),
+        }
+    }
+    /// Fails if the value is not an object.
+    pub fn from_value(value: &EngineValue) -> Result<Self, Throwable> {
+        match value {
+            EngineValue::Object(data) => Ok(Self::Data(data.clone())),
+            EngineValue::NodeReference(node) => Ok(Self::Node(node.clone())),
+            EngineValue::RootFieldReference(field) => Ok(Self::RootField(field.clone())),
+            _ => Err(usage_error(format!("Expected value to be an instance of EngineObjectData, got {value:?}"))),
+        }
+    }
+}
+impl From<EngineObjectRef> for EngineValue {
+    fn from(object: EngineObjectRef) -> Self {
+        match object {
+            EngineObjectRef::Data(data) => Self::Object(data),
+            EngineObjectRef::Node(node) => Self::NodeReference(node),
+            EngineObjectRef::RootField(field) => Self::RootFieldReference(field),
+        }
+    }
+}
+
+/// What every generated object type consists of.
+///
+/// There are two ways to read a field. The soft one gives `None` if the field is null or failed to
+/// resolve. The strict one, whose methods end in `_or_throw`, gives that failure. Both fail for a
+/// mistake in the tenant's code, such as reading a field that was not selected.
+#[derive(Clone)]
+pub struct ObjectBase {
+    context: Context,
+    object: EngineObjectRef,
+}
+impl ObjectBase {
+    pub fn new(context: Context, object: EngineObjectRef) -> Self {
+        Self { context, object }
+    }
+    pub fn context(&self) -> &Context {
+        &self.context
+    }
+    pub fn engine_object(&self) -> &EngineObjectRef {
+        &self.object
+    }
+    pub fn into_engine_object(self) -> EngineObjectRef {
+        self.object
+    }
+    /// The name of the type of this object, also if it was reached through an interface or a union.
+    pub fn type_name(&self) -> &str {
+        &self.object.object_type().name
+    }
+
+    /// `T` is the type of the field without `Option`.
+    pub fn read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<Option<T>, Throwable> {
+        Ok(null_on_data_failure(|| self.read_or_throw::<Option<T>>(field_name, alias))?.flatten())
+    }
+    pub fn read_or_throw<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Throwable> {
+        handle_accessor_errors(&format!("{}.{field_name}", self.type_name()), || self.get(field_name, alias))
+    }
+
+    fn get<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<T, Throwable> {
+        let selection = alias.unwrap_or(field_name);
+        let object_type = self.object.object_type();
+        let type_name = &object_type.name;
+        let field = object_type.fields.get(field_name);
+        let field = field.ok_or_else(|| {
+            FrameworkException::new(format!("Field {field_name} not found on type {type_name}"), None)
+        })?;
+        let unset = |details| Err(UnsetFieldException::new(selection, &TypeInfo(object_type), Some(details)).into());
+        handle_framework_errors(&format!("{type_name}.{selection}"), || {
+            let value = match &self.object {
+                EngineObjectRef::Node(node) if selection == "id" => EngineValue::Scalar(node.id().into()),
+                EngineObjectRef::Node(_) => {
+                    return unset(
+                        "only id can be accessed on an unresolved Node reference created using Context.node_ref",
+                    )
+                }
+                EngineObjectRef::RootField(_) => {
+                    return unset(
+                        "fields cannot be accessed on an unresolved root field reference created using \
+                         Context.root_field_ref",
+                    )
+                }
+                EngineObjectRef::Data(data) => match data.as_sync() {
+                    Some(data) => data.get(selection)?,
+                    None => {
+                        let message = format!("Expected resolved data for {type_name}.{field_name}");
+                        return Err(FrameworkException::new(message, None).into());
+                    }
+                },
+            };
+            T::read(&self.context, &field.ty, &value)
+        })
+    }
+}
+
+/// An object type. The generated code has a method for each field, so the methods here are only
+/// needed for aliases and in generic code.
+pub trait Object: CompositeOutput + OutputValue + Clone + Sync {
+    /// Does not check the type of the object.
+    fn from_base(base: ObjectBase) -> Self;
+    fn base(&self) -> &ObjectBase;
+
+    fn get<F: OutputField<Parent = Self>>(
+        &self,
+        _field: F,
+    ) -> Result<Option<<F::Value as OutputValue>::NonNull>, Throwable> {
+        self.base().read(F::NAME, None)
+    }
+    fn get_or_throw<F: OutputField<Parent = Self>>(&self, _field: F) -> Result<F::Value, Throwable> {
+        self.base().read_or_throw(F::NAME, None)
+    }
+    /// Reads a field that was selected with an alias.
+    fn get_alias<F: OutputField<Parent = Self>>(
+        &self,
+        _field: F,
+        alias: &str,
+    ) -> Result<Option<<F::Value as OutputValue>::NonNull>, Throwable> {
+        self.base().read(F::NAME, Some(alias))
+    }
+    fn get_alias_or_throw<F: OutputField<Parent = Self>>(&self, _field: F, alias: &str) -> Result<F::Value, Throwable> {
+        self.base().read_or_throw(F::NAME, Some(alias))
+    }
+}
+
+#[doc(hidden)]
+pub fn not_a_subtype(type_name: &str, actual: &str) -> Throwable {
+    IllegalArgumentException(format!("Expected value to be a subtype of {type_name}, got {actual}")).into()
+}
+
+/// Kotlin: `EngineObject.toObjectGRT`.
+pub fn to_object<T: Object>(context: &Context, object: EngineObjectRef) -> Result<T, Throwable> {
+    let actual = &object.object_type().name;
+    if actual != T::NAME {
+        let message = format!("Expected value with GraphQL type {}, got {actual}", T::NAME);
+        return Err(IllegalArgumentException(message).into());
+    }
+    Ok(T::from_base(ObjectBase::new(context.clone(), object)))
 }

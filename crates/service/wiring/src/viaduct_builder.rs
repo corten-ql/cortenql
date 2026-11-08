@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use vd_engine_api::checker_executor::CheckerExecutorFactory;
 use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::proxy_resolver_factory::ProxyResolverFactory;
 use vd_engine_runtime::query_plan::cached::MeterRegistry;
 use vd_engine_runtime::tenant_loading::module_config_bootstrapper::CodeRegistry;
@@ -27,6 +28,10 @@ impl ViaductBuilder {
         Self(StandardViaduct::builder().with_resources(resources).with_code(code))
     }
 
+    /// Uses these modules and not those in the resources.
+    pub fn with_module_config_sources(self, sources: Vec<ModuleConfigSource>) -> Self {
+        Self(self.0.with_module_config_sources(sources))
+    }
     /// Called once at startup for each tenant whose config asks for an injector of the service.
     /// Without it, only modules that need no such injector are loaded.
     pub fn with_tenant_module_injector_factory(self, factory: Arc<dyn TenantModuleInjectorFactory>) -> Self {

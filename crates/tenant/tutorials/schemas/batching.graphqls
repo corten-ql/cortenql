@@ -1,0 +1,10 @@
+type Product implements Node @resolver(isBatching: true, isSelective: true) {
+  id: ID!
+  name: String!
+  price: Float!
+  stock: Int! @resolver(isBatching: true)
+}
+
+extend type Query {
+  products(ids: [String!]!): [Product!]! @resolver
+}
