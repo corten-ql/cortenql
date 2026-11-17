@@ -18,3 +18,4 @@ vd_tenant_shared.workspace = true
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 vd_engine_wiring.workspace = true
+vd_engine_runtime.workspace = true

@@ -14,6 +14,5 @@ vd_shared_apiannotations.workspace = true
 vd_shared_bootstrap.workspace = true
 vd_shared_graphql.workspace = true
 vd_shared_invariants.workspace = true
-vd_shared_mapping.workspace = true
 vd_shared_viaductschema.workspace = true
 vd_tenant_api.workspace = true

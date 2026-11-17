@@ -6,6 +6,7 @@ use apollo_compiler::schema::ExtendedType;
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
 use vd_shared_errors::throwable::Throwable;
 
+use crate::output_value::usage_error;
 use crate::reflect::{CompositeField, CompositeOutput, Field, GraphQLType};
 
 /// The type and the name of a field.
@@ -39,6 +40,13 @@ impl<T> SelectionSet<T> {
     }
     pub(crate) fn any(sets: impl IntoIterator<Item = Self>) -> Self {
         Self::of(sets.into_iter().flat_map(|set| set.members).collect())
+    }
+    /// Fails for the selections of a batch.
+    pub(crate) fn single(&self) -> Result<&dyn EngineSelectionSet, Throwable> {
+        match &self.members[..] {
+            [member] => Ok(&**member),
+            members => Err(usage_error(format!("Expected one selection set, but got {}", members.len()))),
+        }
     }
     fn any_member(
         &self,

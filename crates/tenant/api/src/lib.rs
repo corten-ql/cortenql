@@ -14,6 +14,7 @@ pub mod enums;
 pub mod global_id;
 pub mod input;
 pub mod input_value;
+pub mod json;
 pub mod object;
 pub mod object_builder;
 pub mod output_value;

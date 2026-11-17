@@ -1,5 +1,6 @@
 mod connection_test;
 mod input_test;
+mod json_test;
 mod object_test;
 mod scalars_test;
 

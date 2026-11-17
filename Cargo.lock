@@ -1304,7 +1304,6 @@ dependencies = [
  "vd_shared_bootstrap",
  "vd_shared_graphql",
  "vd_shared_invariants",
- "vd_shared_mapping",
  "vd_shared_viaductschema",
  "vd_tenant_api",
 ]
@@ -1372,14 +1371,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vd_shared_mapping"
-version = "0.1.0"
-dependencies = [
- "vd_engine_api",
- "vd_shared_utils",
-]
-
-[[package]]
 name = "vd_shared_scoping"
 version = "0.1.0"
 dependencies = [
@@ -1423,6 +1414,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "vd_engine_api",
+ "vd_engine_runtime",
  "vd_engine_wiring",
  "vd_service_api",
  "vd_shared_errors",
