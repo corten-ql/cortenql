@@ -22,7 +22,7 @@ use crate::mat::{
     node_initial_resolution_filter, selected_key_tree, FilterResult, HasResolver, KeepAll, KeyTree, KeyTreeFilter,
     OutputFilter, PlanContext,
 };
-use crate::query_plan::{QueryPlan, SelectionSet};
+use crate::query_plan::{QueryPlan, Selection, SelectionSet};
 
 async fn parameters(sdl: &str, coordinate: &str, query: &str) -> ExecutionParameters {
     ExecutionParameters::clone(&*capture(Setup::new(sdl), coordinate, query).await)
@@ -146,6 +146,17 @@ async fn materialization_plans() {
     }
     let error = failure::<IllegalStateException>(materialization_plan(&parameters, &parse_tree("Query.x(n=1)")));
     assert!((*error).to_string().starts_with("Materialization plan omitted requested selections"));
+}
+
+/// The syntax is what data fetchers see.
+#[tokio::test]
+async fn materialization_plans_have_matching_syntax() {
+    let sdl = "type Query { foo: Foo } type Foo { x: Int y: Int }";
+    let parameters = parameters(sdl, "Query.foo", "{ foo { x y } }").await;
+    let plan = materialization_plan(&parameters, &parse_tree("Query.foo[Foo.x]")).unwrap();
+    let [Selection::Field(foo)] = &plan.selection_set.selections[..] else { panic!("one field") };
+    let text = foo.field.to_string();
+    assert!(text.contains("x") && !text.contains("y"), "{text}");
 }
 
 #[tokio::test]

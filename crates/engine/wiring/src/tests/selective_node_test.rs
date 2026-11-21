@@ -409,6 +409,19 @@ async fn fields_with_resolvers_do_not_come_from_the_node() {
     engine.assert_data("{ foo { x y } }", json!({ "foo": { "x": 3, "y": 1 } })).await;
 }
 
+/// The node resolver leaves the ID out, but it is known from the reference.
+#[tokio::test]
+async fn id_of_a_node_is_known() {
+    let y = Resolver::new(|call| async move { Ok(json!(format!("y of {}", call.object.text("id")?))) });
+    let engine = module("extend type Query { foo: Foo } type Foo implements Node { id: ID!, x: Int, y: String }")
+        .field("Query.foo", refer("Foo", "foo"))
+        .field("Foo.y", y.object(required("Foo", "id")))
+        .node("Foo", selective_node("Foo", |_, _| Ok(json!({ "x": 2 }))))
+        .engine();
+    let expected = json!({ "foo": { "x": 2, "id": "foo", "y": "y of foo" } });
+    engine.assert_data("{ foo { x id y } }", expected).await;
+}
+
 #[tokio::test]
 async fn builtin_node_fields() {
     let id = |type_name| GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "id");

@@ -236,6 +236,16 @@ fn excluded_fields_belong_to_a_type() {
     }
 }
 
+#[test]
+fn excluded_fields_of_nodelike_selections_belong_to_a_type() {
+    let sdl = "type Query { node: Node } interface Node { x: Int } type Foo implements Node { x: Int }
+        type Bar implements Node { x: Int }";
+    let set = from_plan(sdl, "Node", "__typename ... on Foo { x @skip(if: true) }", json!({}));
+    let node = set.to_nodelike_selection_set("node", &[]).unwrap().selection_set_for_field("Query", "node").unwrap();
+    let excluded = |type_name| node.selection_set_for_type(type_name).unwrap().conditionally_excluded_result_keys();
+    assert_eq!((1, 0), (excluded("Foo").len(), excluded("Bar").len()));
+}
+
 /// Planning removes fragments that are not needed.
 #[test]
 fn missing_fragments() {
