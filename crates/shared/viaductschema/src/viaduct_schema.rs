@@ -132,7 +132,7 @@ impl fmt::Display for AppliedDirective {
 
 // The data that schemas are made of. References to other types are names.
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SchemaData {
     pub types: IndexMap<String, TypeData>,
     pub directives: IndexMap<String, DirectiveData>,
@@ -140,7 +140,7 @@ pub struct SchemaData {
     pub mutation_type: Option<String>,
     pub subscription_type: Option<String>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TypeData {
     pub name: String,
     pub kind: TypeDefKind,
@@ -148,7 +148,7 @@ pub struct TypeData {
     /// The first one is the definition of the type.
     pub extensions: Vec<ExtensionData>,
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExtensionData {
     pub applied_directives: Vec<AppliedDirective>,
     /// The name of the file.
@@ -159,7 +159,7 @@ pub struct ExtensionData {
     pub enum_values: Vec<EnumValueData>,
     pub union_members: Vec<String>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FieldData {
     pub name: String,
     pub ty: TypeExpr,
@@ -168,7 +168,7 @@ pub struct FieldData {
     pub default_value: Option<Literal>,
     pub args: Vec<ArgData>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ArgData {
     pub name: String,
     pub ty: TypeExpr,
@@ -176,13 +176,13 @@ pub struct ArgData {
     pub applied_directives: Vec<AppliedDirective>,
     pub default_value: Option<Literal>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EnumValueData {
     pub name: String,
     pub description: Option<String>,
     pub applied_directives: Vec<AppliedDirective>,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DirectiveData {
     pub name: String,
     pub description: Option<String>,
@@ -352,7 +352,12 @@ pub trait Definition<'s>: Copy {
 
 /// Handles are equal if they borrow the same data.
 macro_rules! handle {
-    ($name:ident) => {
+    ($name:ident, $data:ident) => {
+        impl<'s> $name<'s> {
+            pub fn data(self) -> &'s $data {
+                self.data
+            }
+        }
         impl PartialEq for $name<'_> {
             fn eq(&self, other: &Self) -> bool {
                 std::ptr::eq(self.data, other.data)
@@ -377,7 +382,7 @@ pub struct TypeDef<'s> {
     schema: &'s ViaductSchema,
     data: &'s TypeData,
 }
-handle!(TypeDef);
+handle!(TypeDef, TypeData);
 impl<'s> TypeDef<'s> {
     pub fn schema(self) -> &'s ViaductSchema {
         self.schema
@@ -550,7 +555,7 @@ pub struct Field<'s> {
     extension: Extension<'s>,
     data: &'s FieldData,
 }
-handle!(Field);
+handle!(Field, FieldData);
 impl<'s> Field<'s> {
     pub fn containing_def(self) -> TypeDef<'s> {
         self.extension.def
@@ -623,7 +628,7 @@ pub struct Arg<'s> {
     owner: ArgOwner<'s>,
     data: &'s ArgData,
 }
-handle!(Arg);
+handle!(Arg, ArgData);
 impl<'s> Arg<'s> {
     pub fn owner(self) -> ArgOwner<'s> {
         self.owner
@@ -673,7 +678,7 @@ pub struct EnumValue<'s> {
     extension: Extension<'s>,
     data: &'s EnumValueData,
 }
-handle!(EnumValue);
+handle!(EnumValue, EnumValueData);
 impl<'s> EnumValue<'s> {
     pub fn containing_def(self) -> TypeDef<'s> {
         self.extension.def
@@ -705,7 +710,7 @@ pub struct Directive<'s> {
     schema: &'s ViaductSchema,
     data: &'s DirectiveData,
 }
-handle!(Directive);
+handle!(Directive, DirectiveData);
 impl<'s> Directive<'s> {
     pub fn schema(self) -> &'s ViaductSchema {
         self.schema

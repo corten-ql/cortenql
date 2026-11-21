@@ -1,0 +1,1410 @@
+# Schemas from TestSchemas.kt. Each starts with a line of its name, and is used together with the first one.
+
+#== base
+# Built-in directives (graphql-java adds these to GraphQLSchema)
+directive @include(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+directive @skip(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+directive @defer(if: Boolean! = true, label: String) on FRAGMENT_SPREAD | INLINE_FRAGMENT
+directive @experimental_disableErrorPropagation on QUERY | MUTATION | SUBSCRIPTION
+
+# Built-in scalars
+scalar Boolean
+scalar Float
+scalar ID
+scalar Int
+scalar String
+
+# Anchor type that uses all built-in scalars to ensure they're included in GraphQLSchema
+type BuiltinScalarsAnchor {
+    _b: Boolean
+    _f: Float
+    _id: ID
+    _i: Int
+    _s: String
+}
+
+#== directive: repeatable with multiple locations
+directive @tag(name: String!) repeatable on FIELD_DEFINITION | OBJECT | INTERFACE
+
+type Query { user: String }
+
+#== directive: multiple arguments with defaults
+directive @cache(maxAge: Int = 3600, scope: String = "PUBLIC") on FIELD_DEFINITION
+
+type Query { field: String }
+
+#== directive: non-repeatable single location
+directive @auth on FIELD_DEFINITION
+
+type Query { field: String }
+
+#== directive: no arguments
+directive @internal on FIELD_DEFINITION
+
+type Query { field: String }
+
+#== directive: deep - four default value patterns on directive args
+directive @scalarArgs(
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "hello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "required"
+) on OBJECT
+
+type Query { field: String }
+
+#== directive: deep - input type argument with nested defaults
+input InputWithDefaults {
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "inputHello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "inputRequired"
+}
+
+directive @inputArg(arg: InputWithDefaults) on OBJECT
+
+type Query { field: String }
+
+#== directive: applied - on type definition
+directive @typeTag(name: String!) on OBJECT
+
+type TaggedUser @typeTag(name: "legacy") {
+    name: String
+}
+
+type Query { user: TaggedUser }
+
+#== directive: applied - on field definition
+type User {
+    oldName: String @deprecated(reason: "Use displayName")
+    displayName: String
+}
+
+type Query { user: User }
+
+#== directive: applied - on enum value
+enum Status {
+    ACTIVE
+    INACTIVE @deprecated(reason: "Use ARCHIVED")
+    ARCHIVED
+}
+
+type Query { status: Status }
+
+#== directive: applied - on input field
+input UserInput {
+    oldEmail: String @deprecated(reason: "Use email field")
+    email: String
+}
+
+type Query { createUser(input: UserInput): String }
+
+#== directive: applied - on field argument
+type Query {
+    user(oldId: ID @deprecated(reason: "Use id parameter"), id: ID): String
+}
+
+#== directive: applied - on scalar type
+directive @scalarTag(format: String!) on SCALAR
+
+scalar MyDateTime @scalarTag(format: "ISO8601")
+
+type Query { created: MyDateTime }
+
+#== directive: applied - on interface field
+interface Node {
+    id: ID!
+    legacyId: String @deprecated(reason: "Use id field")
+}
+
+type User implements Node {
+    id: ID!
+    legacyId: String @deprecated(reason: "Use id field")
+    name: String
+}
+
+type Query { node: Node }
+
+#== directive: definition with list default
+directive @tag(labels: [String!]! = ["default", "untagged"]) on FIELD_DEFINITION
+
+type User {
+    name: String @tag
+    email: String @tag(labels: ["contact", "pii"])
+}
+
+type Query { user: User }
+
+#== directive: definition with input object default
+input CacheConfig {
+    maxAge: Int!
+    scope: String!
+}
+
+directive @cache(config: CacheConfig = {maxAge: 3600, scope: "PUBLIC"}) on FIELD_DEFINITION
+
+type User {
+    name: String @cache
+    email: String @cache(config: {maxAge: 300, scope: "PRIVATE"})
+}
+
+type Query { user: User }
+
+#== directive: definition with nested list default
+directive @matrix(grid: [[Int!]!]! = [[1, 2], [3, 4]]) on FIELD_DEFINITION
+
+type Query {
+    defaultMatrix: String @matrix
+    customMatrix: String @matrix(grid: [[5, 6, 7], [8, 9, 10]])
+}
+
+#== directive: multiple directives on single element
+directive @auth(requires: String!) on FIELD_DEFINITION
+
+type User {
+    secretData: String @auth(requires: "ADMIN") @deprecated(reason: "Moving to new API")
+}
+
+type Query { user: User }
+
+#== directive: deep - applied directive all args provided
+directive @scalarArgs(
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "hello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "required"
+) on OBJECT
+
+type ScalarArgsAllProvided @scalarArgs(
+    nullableNoDefault: "explicit1"
+    nullableWithNonNullDefault: "explicit2"
+    nullableWithNullDefault: "explicit3"
+    nonNullableWithDefault: "explicit4"
+) {
+    stub: String
+}
+
+type Query { obj: ScalarArgsAllProvided }
+
+#== directive: deep - applied directive no args provided
+directive @scalarArgs(
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "hello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "required"
+) on OBJECT
+
+type ScalarArgsNoneProvided @scalarArgs {
+    stub: String
+}
+
+type Query { obj: ScalarArgsNoneProvided }
+
+#== directive: deep - input arg all fields provided
+input InputWithDefaults {
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "inputHello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "inputRequired"
+}
+
+directive @inputArg(arg: InputWithDefaults) on OBJECT
+
+type InputArgAllProvided @inputArg(arg: {
+    nullableNoDefault: "inputExplicit1"
+    nullableWithNonNullDefault: "inputExplicit2"
+    nullableWithNullDefault: "inputExplicit3"
+    nonNullableWithDefault: "inputExplicit4"
+}) {
+    stub: String
+}
+
+type Query { obj: InputArgAllProvided }
+
+#== directive: deep - input arg empty object
+input InputWithDefaults {
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "inputHello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "inputRequired"
+}
+
+directive @inputArg(arg: InputWithDefaults) on OBJECT
+
+type InputArgNoneProvided @inputArg(arg: {}) {
+    stub: String
+}
+
+type Query { obj: InputArgNoneProvided }
+
+#== directive: applied - argument omission matching default
+directive @cache(maxAge: Int = 3600) on FIELD_DEFINITION
+
+type Query {
+    defaultCache: String @cache
+    explicitDefault: String @cache(maxAge: 3600)
+    customCache: String @cache(maxAge: 600)
+}
+
+#== directive: applied - null for nullable no default
+directive @tag(label: String) on FIELD_DEFINITION
+
+type Query {
+    explicitNull: String @tag(label: null)
+    withLabel: String @tag(label: "important")
+}
+
+#== directive: applied - mixed argument scenarios
+directive @config(
+    required: String!
+    withDefault: Int = 100
+    nullable: String
+) on FIELD_DEFINITION
+
+type Query {
+    allExplicit: String @config(required: "must-provide", withDefault: 200, nullable: "value")
+    minimal: String @config(required: "must-provide")
+    partialExplicit: String @config(required: "must-provide", withDefault: 50)
+}
+
+#== directive: null default vs nullable no default
+directive @withNullDefault(value: String = null) on FIELD_DEFINITION
+directive @nullableNoDefault(value: String) on FIELD_DEFINITION
+
+type Query {
+    nullDefault1: String @withNullDefault
+    nullDefault2: String @withNullDefault(value: null)
+    nullDefault3: String @withNullDefault(value: "specified")
+    noDefault1: String @nullableNoDefault(value: null)
+    noDefault2: String @nullableNoDefault(value: "specified")
+}
+
+#== directive: repeatable with argument variations
+directive @tag(name: String!, priority: Int = 0) repeatable on FIELD_DEFINITION
+
+type Query {
+    field: String @tag(name: "first") @tag(name: "second", priority: 10) @tag(name: "third")
+}
+
+#== directive: directive on directive argument
+directive @meta(info: String!) on ARGUMENT_DEFINITION
+directive @validated(min: Int @meta(info: "minimum value")) on FIELD_DEFINITION
+
+type Query { field(value: Int): String @validated(min: 0) }
+
+#== directive: location - query-side executable
+directive @client on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+
+type Query { field: String }
+
+#== directive: location - operation level
+directive @auth on QUERY | MUTATION | SUBSCRIPTION
+
+type Query { field: String }
+
+#== directive: location - fragment definition
+directive @trackFragment on FRAGMENT_DEFINITION
+
+type Query { field: String }
+
+#== directive: location - schema
+directive @schemaVersion(version: String!) on SCHEMA
+
+type Query { field: String }
+
+#== directive: location - variable definition
+directive @validate on VARIABLE_DEFINITION
+
+type Query { field: String }
+
+#== directive: location - argument definition
+directive @constraint(max: Int) on ARGUMENT_DEFINITION
+
+type Query { field(limit: Int @constraint(max: 100)): String }
+
+#== directive: location - input field definition
+directive @sensitive on INPUT_FIELD_DEFINITION
+
+input UserInput { password: String @sensitive }
+
+type Query { createUser(input: UserInput): String }
+
+#== directive: location - enum value
+directive @internal on ENUM_VALUE
+
+enum Status {
+    PUBLIC
+    INTERNAL @internal
+}
+
+type Query { status: Status }
+
+#== enum: simple enum
+enum Status { ACTIVE, INACTIVE, PENDING }
+
+type Query { status: Status }
+
+#== enum: enum with deprecated value
+enum Status {
+    ACTIVE
+    INACTIVE @deprecated(reason: "Use ARCHIVED")
+    ARCHIVED
+}
+
+type Query { status: Status }
+
+#== enum: enum as field type
+enum SortOrder { ASC, DESC }
+
+type Query {
+    users(sortOrder: SortOrder = ASC): [String]
+}
+
+#== enum: enum as input default
+enum Status { ACTIVE, INACTIVE, PENDING }
+
+input UserInput {
+    status: Status = ACTIVE
+    fallbackStatus: Status = INACTIVE
+}
+
+type Query { createUser(input: UserInput): String }
+
+#== enum: enum with custom applied directive
+directive @tag(name: String!) on ENUM
+
+enum Status @tag(name: "core") {
+    ACTIVE
+    INACTIVE
+}
+
+type Query { status: Status }
+
+#== enum: enum with extension
+enum Status { ACTIVE }
+
+extend enum Status { INACTIVE, PENDING }
+extend enum Status { ARCHIVED, DELETED }
+
+type Query { status: Status }
+
+#== enum: enum with empty base and values in extension
+enum Status
+
+extend enum Status { ACTIVE, INACTIVE }
+
+type Query { status: Status }
+
+#== enum: enum with directives on extension values
+enum Status { ACTIVE }
+
+extend enum Status {
+    OLD_INACTIVE @deprecated(reason: "Use INACTIVE")
+    INACTIVE
+}
+
+type Query { status: Status }
+
+#== enum: enum with directives on extension itself
+directive @tag(name: String!) repeatable on ENUM
+
+enum Status @tag(name: "core") { ACTIVE }
+
+extend enum Status @tag(name: "legacy") { INACTIVE }
+
+type Query { status: Status }
+
+#== enum: unused enum
+enum UnusedStatus { A, B, C }
+
+type Query { field: String }
+
+#== input: simple input
+input Simple { i: Int }
+
+type Query { field(input: Simple): String }
+
+#== input: non-null wrapper
+input Simple { i: Int! }
+
+type Query { field(input: Simple): String }
+
+#== input: list wrapper
+input Simple { i: [Int] }
+
+type Query { field(input: Simple): String }
+
+#== input: list wrapper combinations
+input Simple {
+    ll: [[Int]]
+    lbl: [[Int]]!
+    lblb: [[Int]!]!
+    lblbb: [[Int!]!]!
+    lllll: [[[[[Int]]]]]
+}
+
+type Query { field(input: Simple): String }
+
+#== input: list depth 6
+input Simple {
+    depth6: [[[[[[Int]]]]]]
+    depth6NonNull: [[[[[[Int!]!]!]!]!]!]!
+}
+
+type Query { field(input: Simple): String }
+
+#== input: deep - four default value patterns
+input InputWithDefaults {
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "hello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "required"
+}
+
+type Query { field(input: InputWithDefaults): String }
+
+#== input: deep - integral scalars with null defaults
+scalar Long
+scalar Short
+scalar Byte
+
+input TestInputWithIntegrals {
+    nullableLongNoDefault: Long
+    nullableShortNoDefault: Short
+    nullableByteNoDefault: Byte
+    longWithDefault: Long = "1000"
+    shortWithDefault: Short = 100
+    byteWithDefault: Byte = 10
+}
+
+type Query { field(input: TestInputWithIntegrals): String }
+
+#== input: simple scalar defaults
+input UserInput {
+    name: String = "Anonymous"
+    age: Int = 0
+    active: Boolean = true
+    score: Float = 3.14
+    id: ID = "default-id"
+}
+
+type Query { createUser(input: UserInput): String }
+
+#== input: viaduct scalar defaults
+scalar Long
+scalar Date
+scalar DateTime
+scalar Time
+scalar Json
+
+input ScalarDefaults {
+    longVal: Long = "9223372036854775807"
+    dateVal: Date = "2024-01-15"
+    dateTimeVal: DateTime = "2024-01-15T10:30:00Z"
+    timeVal: Time = "10:30:00"
+    jsonVal: Json = "{\"key\": \"value\"}"
+}
+
+type Query { field(input: ScalarDefaults): String }
+
+#== input: list defaults
+input FilterInput {
+    tags: [String!] = ["default", "test"]
+    ids: [Int!]! = [1, 2, 3]
+    scores: [Float] = [1.5, 2.5, 3.5]
+}
+
+type Query { filter(input: FilterInput): String }
+
+#== input: empty list default
+input FilterInput {
+    tags: [String!] = []
+    ids: [Int] = []
+}
+
+type Query { filter(input: FilterInput): String }
+
+#== input: nested list defaults
+input MatrixInput {
+    matrix: [[Int!]!] = [[1, 2], [3, 4]]
+    empty2D: [[String]] = [[]]
+}
+
+type Query { field(input: MatrixInput): String }
+
+#== input: nested input object default
+input PointInput {
+    x: Int!
+    y: Int!
+}
+
+input ShapeInput {
+    center: PointInput = { x: 0, y: 0 }
+    radius: Float = 1.0
+}
+
+type Query { draw(shape: ShapeInput): String }
+
+#== input: empty object default
+input PointInput {
+    x: Int = 0
+    y: Int = 0
+}
+
+input ShapeInput {
+    center: PointInput = {}
+    name: String = "default"
+}
+
+type Query { draw(shape: ShapeInput): String }
+
+#== input: null defaults
+input UserInput {
+    middleName: String = null
+    phone: String = null
+    age: Int = null
+}
+
+type Query { createUser(input: UserInput): String }
+
+#== input: nulls in list defaults
+input FilterInput {
+    tags: [String] = ["tag1", null, "tag3"]
+    ids: [Int] = [1, null, 3]
+}
+
+type Query { filter(input: FilterInput): String }
+
+#== input: nulls in nested object defaults
+input PointInput {
+    x: Int
+    y: Int
+    z: Int
+}
+
+input ShapeInput {
+    center: PointInput = { x: 0, y: null, z: 10 }
+    label: String = null
+}
+
+type Query { draw(shape: ShapeInput): String }
+
+#== input: all empty types
+input PointInput {
+    x: Int = 0
+    y: Int = 0
+}
+
+input AllEmptyTypes {
+    nullValue: String = null
+    emptyString: String = ""
+    emptyList: [String] = []
+    emptyObject: PointInput = {}
+}
+
+type Query { field(input: AllEmptyTypes): String }
+
+#== input: complex nested defaults
+input FilterInput {
+    tags: [String!] = ["tag1", "tag2"]
+    count: Int = 10
+}
+
+input SearchInput {
+    query: String = "default search"
+    filters: [FilterInput!] = [{ tags: ["a"], count: 5 }]
+    limit: Int = 20
+}
+
+type Query { search(input: SearchInput): String }
+
+#== input: input with extension
+input UserInput { id: ID! }
+
+extend input UserInput {
+    name: String!
+    email: String
+}
+
+extend input UserInput {
+    age: Int
+    active: Boolean = true
+}
+
+type Query { createUser(input: UserInput): String }
+
+#== input: input with empty base and fields in extension
+input UserInput
+
+extend input UserInput {
+    name: String!
+    email: String
+}
+
+type Query { createUser(input: UserInput): String }
+
+#== input: input with complex defaults in extensions
+input SearchInput { query: String! }
+
+extend input SearchInput {
+    tags: [String!] = ["default"]
+    limit: Int = 100
+}
+
+type Query { search(input: SearchInput): String }
+
+#== input: negative number defaults
+input Numbers {
+    negativeInt: Int = -42
+    negativeFloat: Float = -3.14
+    zeroInt: Int = 0
+    zeroFloat: Float = 0.0
+}
+
+type Query { field(input: Numbers): String }
+
+#== input: empty string vs non-empty
+input StringInput {
+    emptyValue: String = ""
+    normalValue: String = "hello"
+}
+
+type Query { field(input: StringInput): String }
+
+#== input: special characters in defaults
+input SpecialChars {
+    withUnicode: String = "Hello 世界"
+    withEscapes: String = "line1\nline2"
+    withQuotes: String = "She said \"hello\""
+}
+
+type Query { field(input: SpecialChars): String }
+
+#== input: nulls in list defaults consolidated
+input ListWithNulls {
+    values: [Int] = [1, null, 3]
+    nested: [[Int]] = [[1], null, [2, null]]
+}
+
+type Query { field(input: ListWithNulls): String }
+
+#== input: list of objects with null elements
+input PointInput { x: Int!, y: Int! }
+
+input PathInput {
+    points: [PointInput] = [{ x: 0, y: 0 }, null, { x: 10, y: 10 }]
+}
+
+type Query { field(input: PathInput): String }
+
+#== input: three-level nested defaults
+input Level3 { value: Int! }
+input Level2 { level3: Level3!, name: String }
+input Level1 {
+    level2: Level2 = { level3: { value: 42 }, name: "test" }
+}
+
+type Query { field(input: Level1): String }
+
+#== interface: interface with implementor
+interface Node { id: ID! }
+
+type User implements Node { id: ID!, name: String }
+
+type Query { node: Node }
+
+#== interface: interface with multiple implementors
+interface Node { id: ID! }
+
+type User implements Node { id: ID!, name: String }
+type Post implements Node { id: ID!, title: String }
+
+type Query { node(id: ID!): Node }
+
+#== interface: interface with no implementors
+interface Node { id: ID! }
+
+type Query { node: Node }
+
+#== interface: interface extends interface
+interface Node { id: ID! }
+
+interface NamedNode implements Node { id: ID!, name: String }
+
+type User implements NamedNode & Node { id: ID!, name: String, email: String }
+
+type Query { user: User }
+
+#== interface: interface with field arguments
+interface Node {
+    id: ID!
+    metadata(key: String!): String
+}
+
+type User implements Node {
+    id: ID!
+    metadata(key: String!): String
+    name: String
+}
+
+type Query { user: User }
+
+#== interface: interface with field argument defaults
+interface Paginated {
+    items(first: Int = 10, after: String): [String!]!
+}
+
+type SearchResult implements Paginated {
+    items(first: Int = 10, after: String): [String!]!
+}
+
+type Query { search: SearchResult }
+
+#== interface: interface with applied directive
+directive @tag(name: String!) on INTERFACE
+
+interface Node @tag(name: "core") { id: ID! }
+
+type User implements Node { id: ID!, name: String }
+
+type Query { node: Node }
+
+#== interface: mutually recursive interfaces
+interface A { b: B }
+interface B { a: A }
+
+type ImplA implements A { b: B }
+type ImplB implements B { a: A }
+
+type Query { a: A, b: B }
+
+#== interface: interface with extension
+interface Node { id: ID! }
+
+extend interface Node { createdAt: String }
+extend interface Node { updatedAt: String }
+
+type User implements Node {
+    id: ID!
+    createdAt: String
+    updatedAt: String
+}
+
+type Query { node: Node }
+
+#== interface: interface with empty base and fields in extension
+interface Node
+
+extend interface Node { id: ID! }
+
+type User implements Node { id: ID!, name: String }
+
+type Query { node: Node }
+
+#== interface: interface implementing another via extension
+interface Node { id: ID! }
+interface Named { name: String }
+
+extend interface Named implements Node { id: ID! }
+
+type User implements Named & Node { id: ID!, name: String }
+
+type Query { node: Node }
+
+#== object: simple object
+type Foo { i: Int }
+
+type Query { foo: Foo }
+
+#== object: object with multiple fields
+type User {
+    id: ID!
+    name: String
+    email: String
+    age: Int
+}
+
+type Query { user: User }
+
+#== object: object implementing interface
+interface Node { id: ID! }
+
+type User implements Node { id: ID!, name: String }
+
+type Query { user: User }
+
+#== object: object implementing multiple interfaces
+interface Node { id: ID! }
+interface Timestamped { createdAt: String }
+
+type User implements Node & Timestamped { id: ID!, createdAt: String, name: String }
+
+type Query { user: User }
+
+#== object: object with field arguments
+type User {
+    id: ID!
+    posts(limit: Int = 10, offset: Int = 0): [String!]!
+    comments(filter: String): [String!]
+}
+
+type Query { user: User }
+
+#== object: deep - field with four argument default patterns
+type Test {
+    hello(
+        nullableNoDefault: String
+        nullableWithNonNullDefault: String = "world"
+        nullableWithNullDefault: String = null
+        nonNullableWithDefault: String! = "required"
+    ): String
+}
+
+type Query { test: Test }
+
+#== object: field argument with scalar defaults
+type Query {
+    user(id: ID = "123", limit: Int = 10, includeInactive: Boolean = false): String
+    search(query: String = "default search", maxResults: Float = 100.0): [String]
+}
+
+#== object: field argument with enum default
+enum SortOrder { ASC, DESC }
+
+type Query { users(sortOrder: SortOrder = ASC): [String] }
+
+#== object: field argument with list default
+type Query { search(tags: [String!] = ["all"], ids: [Int] = [1, 2, 3]): String }
+
+#== object: field argument with input object default
+input FilterInput {
+    minValue: Int!
+    maxValue: Int!
+}
+
+type Query { getValues(filter: FilterInput = { minValue: 0, maxValue: 100 }): [Int] }
+
+#== object: field argument with null default
+type Query { user(nickname: String = null, age: Int = null): String }
+
+#== object: object with applied directive
+directive @typeTag(name: String!) on OBJECT
+
+type User @typeTag(name: "entity") {
+    id: ID!
+    name: String
+}
+
+type Query { user: User }
+
+#== object: field with applied directive
+type User {
+    id: ID!
+    oldName: String @deprecated(reason: "Use displayName")
+    displayName: String
+}
+
+type Query { user: User }
+
+#== object: mutually recursive types
+type User {
+    id: ID!
+    posts: [Post]
+}
+
+type Post {
+    id: ID!
+    author: User
+}
+
+type Query { user: User, post: Post }
+
+#== object: object with extension
+type User { id: ID! }
+
+extend type User { name: String, email: String }
+extend type User { age: Int, active: Boolean }
+
+type Query { user: User }
+
+#== object: object with empty base and fields in extension
+type User
+
+extend type User { id: ID!, name: String }
+
+type Query { user: User }
+
+#== object: object with interface added via extension
+interface Node { id: ID! }
+interface Named { name: String }
+
+type User implements Node { id: ID! }
+
+extend type User implements Named { name: String }
+
+type Query { user: User }
+
+#== object: object with directives on extension
+directive @tag(name: String!) repeatable on OBJECT
+
+type User @tag(name: "core") { id: ID! }
+
+extend type User @tag(name: "profile") { name: String }
+extend type User @tag(name: "contact") { email: String }
+
+type Query { user: User }
+
+#== object: self-referential type
+type Node { children: [Node] }
+
+type Query { root: Node }
+
+#== object: unreferenced type
+type Unreferenced { id: ID! }
+
+type Query { field: String }
+
+#== scalar: simple custom scalar
+scalar DateTime
+
+type Query { timestamp: DateTime }
+
+#== scalar: custom scalar with applied directive
+directive @scalarTag(format: String!) on SCALAR
+
+scalar CustomDateTime @scalarTag(format: "RFC3339")
+
+type Query { timestamp: CustomDateTime }
+
+#== scalar: multiple custom scalars
+scalar Date
+scalar DateTime
+scalar Time
+scalar Long
+scalar Json
+
+type Query {
+    date: Date
+    dateTime: DateTime
+    time: Time
+    bigNumber: Long
+    data: Json
+}
+
+#== scalar: integral scalars
+scalar Long
+scalar Short
+scalar Byte
+
+type Query {
+    longField: Long
+    shortField: Short
+    byteField: Byte
+}
+
+#== scalar: scalar used in defaults
+scalar Long
+scalar Date
+
+type Query {
+    getData(
+        longParam: Long = "1000000"
+        dateParam: Date = "2024-12-31"
+    ): String
+}
+
+#== union: union with multiple members
+type Cat { meow: String }
+type Dog { bark: String }
+
+union Pet = Cat | Dog
+
+type Query { pet: Pet }
+
+#== union: union with single member
+type User { name: String }
+
+union SearchResult = User
+
+type Query { search: SearchResult }
+
+#== union: multiple unions
+type Cat { meow: String }
+type Dog { bark: String }
+type Bird { chirp: String }
+
+union Pet = Cat | Dog
+union Animal = Cat | Dog | Bird
+
+type Query { pet: Pet, animal: Animal }
+
+#== union: union with applied directive
+directive @tag(name: String!) on UNION
+
+type Cat { meow: String }
+type Dog { bark: String }
+
+union Pet @tag(name: "animals") = Cat | Dog
+
+type Query { pet: Pet }
+
+#== union: unused union
+type A { a: String }
+type B { b: String }
+
+union UnusedUnion = A | B
+
+type Query { field: String }
+
+#== union: union with extension
+type Cat { meow: String }
+type Dog { bark: String }
+type Bird { chirp: String }
+
+union Pet = Cat
+
+extend union Pet = Dog
+extend union Pet = Bird
+
+type Query { pet: Pet }
+
+#== union: union with empty base and members in extension
+type Cat { meow: String }
+type Dog { bark: String }
+
+union Pet
+
+extend union Pet = Cat | Dog
+
+type Query { pet: Pet }
+
+#== union: union with directives on extension
+directive @tag(name: String!) repeatable on UNION
+
+type Cat { meow: String }
+type Dog { bark: String }
+
+union Pet @tag(name: "animals") = Cat
+
+extend union Pet @tag(name: "extended") = Dog
+
+type Query { pet: Pet }
+
+#== root: standard root names
+type Query { field: String }
+type Mutation { field: String }
+type Subscription { field: String }
+
+#== root: query only
+type Query { field: String }
+
+#== root: custom query name
+schema { query: MyCustomQuery }
+
+type MyCustomQuery { field: String }
+
+#== root: custom query and mutation
+schema {
+    query: MyQuery
+    mutation: MyMutation
+}
+
+type MyQuery { field: String }
+type MyMutation { field: String }
+
+#== root: all custom root names
+schema {
+    query: MyCustomQuery
+    mutation: MyCustomMutation
+    subscription: MyCustomSubscription
+}
+
+type MyCustomQuery { field: String }
+type MyCustomMutation { field: String }
+type MyCustomSubscription { field: String }
+
+#== root: custom query and subscription
+schema {
+    query: QueryRoot
+    subscription: SubscriptionRoot
+}
+
+type QueryRoot { field: String }
+type SubscriptionRoot { field: String }
+
+#== root: complex schema with custom roots
+schema {
+    query: Q
+    mutation: M
+}
+
+type Q {
+    user(id: ID!): User
+    posts: [Post]
+}
+
+type M {
+    createUser(name: String!): User
+    deleteUser(id: ID!): Boolean
+}
+
+type User {
+    id: ID!
+    name: String
+    posts: [Post]
+}
+
+type Post {
+    id: ID!
+    title: String
+    author: User
+}
+
+#== complex: complex hierarchy with interfaces unions objects
+interface Node { id: ID! }
+interface Named { name: String }
+
+type User implements Node & Named { id: ID!, name: String, email: String }
+type Post implements Node { id: ID!, title: String }
+
+union SearchResult = User | Post
+
+type Query { search: SearchResult, node: Node }
+
+#== complex: complex schema with all extensions
+directive @tag(name: String!) repeatable on OBJECT
+
+interface Node { id: ID! }
+extend interface Node { createdAt: String }
+
+type User implements Node @tag(name: "base") { id: ID!, createdAt: String }
+extend type User @tag(name: "profile") { name: String, oldEmail: String @deprecated(reason: "Use email") }
+extend type User @tag(name: "contact") { email: String, phone(format: String = "E164"): String }
+
+enum Status { ACTIVE }
+extend enum Status { INACTIVE, PENDING }
+
+input UserInput { name: String }
+extend input UserInput { email: String, active: Boolean = true }
+
+type Post { id: ID! }
+
+union Content = User
+extend union Content = Post
+
+type Query {
+    user: User
+    status: Status
+    createUser(input: UserInput): User
+    content: Content
+}
+
+#== complex: deep - comprehensive default value patterns
+directive @scalarArgs(
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "hello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "required"
+) on OBJECT
+
+input InputWithDefaults {
+    nullableNoDefault: String
+    nullableWithNonNullDefault: String = "inputHello"
+    nullableWithNullDefault: String = null
+    nonNullableWithDefault: String! = "inputRequired"
+}
+
+directive @inputArg(arg: InputWithDefaults) on OBJECT
+
+type AllArgsProvided @scalarArgs(
+    nullableNoDefault: "explicit1"
+    nullableWithNonNullDefault: "explicit2"
+    nullableWithNullDefault: "explicit3"
+    nonNullableWithDefault: "explicit4"
+) {
+    stub: String
+}
+
+type NoArgsProvided @scalarArgs {
+    stub: String
+}
+
+type InputArgAllFields @inputArg(arg: {
+    nullableNoDefault: "inputExplicit1"
+    nullableWithNonNullDefault: "inputExplicit2"
+    nullableWithNullDefault: "inputExplicit3"
+    nonNullableWithDefault: "inputExplicit4"
+}) {
+    stub: String
+}
+
+type InputArgEmpty @inputArg(arg: {}) {
+    stub: String
+}
+
+type Test {
+    hello(
+        nullableNoDefault: String
+        nullableWithNonNullDefault: String = "world"
+        nullableWithNullDefault: String = null
+        nonNullableWithDefault: String! = "argRequired"
+    ): String
+}
+
+type Query {
+    allArgs: AllArgsProvided
+    noArgs: NoArgsProvided
+    inputAll: InputArgAllFields
+    inputEmpty: InputArgEmpty
+    test: Test
+}
+
+#== complex: deep - custom scalars comprehensive
+# Custom scalars can use any GraphQL value literal syntax.
+# This test verifies that a single custom scalar type can accept
+# all value syntaxes, and that these work in all contexts:
+# input field defaults, field argument defaults, directive argument
+# defaults, and applied directive arguments.
+
+scalar CustomScalar
+
+# Directive with defaults using all value syntaxes for CustomScalar
+directive @customScalarDefaults(
+    intLikeArg: CustomScalar = 42
+    floatLikeArg: CustomScalar = 3.14
+    stringLikeArg: CustomScalar = "default"
+    boolLikeArg: CustomScalar = true
+    enumLikeArg: CustomScalar = DEFAULT_VALUE
+    objectLikeArg: CustomScalar = {nested: {deep: true}, list: [1, 2]}
+    arrayLikeArg: CustomScalar = ["a", "b", "c"]
+) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
+
+# Input type testing all value syntaxes as field defaults
+input CustomScalarInput {
+    intLikeField: CustomScalar = 100
+    floatLikeField: CustomScalar = 2.718
+    stringLikeField: CustomScalar = "input default"
+    boolLikeField: CustomScalar = false
+    enumLikeField: CustomScalar = INPUT_DEFAULT
+    objectLikeField: CustomScalar = {type: "input", active: true}
+    arrayLikeField: CustomScalar = [10, 20, 30]
+}
+
+type Query {
+    # Field arguments with custom scalar defaults
+    withArgDefaults(
+        intLikeArg: CustomScalar = 999
+        floatLikeArg: CustomScalar = 0.5
+        stringLikeArg: CustomScalar = "arg default"
+        boolLikeArg: CustomScalar = true
+        enumLikeArg: CustomScalar = ARG_DEFAULT
+        objectLikeArg: CustomScalar = {source: "argument"}
+        arrayLikeArg: CustomScalar = [{id: 1}, {id: 2}]
+    ): String
+
+    # Field with directive applied using all value syntaxes
+    withAppliedDirective: String @customScalarDefaults(
+        intLikeArg: 123
+        floatLikeArg: 9.99
+        stringLikeArg: "applied"
+        boolLikeArg: false
+        enumLikeArg: APPLIED_VALUE
+        objectLikeArg: {applied: true, count: 5}
+        arrayLikeArg: ["x", "y", "z"]
+    )
+
+    # Test input type with all custom scalar fields
+    processInput(input: CustomScalarInput): String
+}
+
+#== complex: all empty bases content in extensions
+interface Node
+extend interface Node { id: ID! }
+
+type User
+extend type User implements Node { id: ID!, name: String }
+
+enum Status
+extend enum Status { ACTIVE, INACTIVE }
+
+input UserInput
+extend input UserInput { name: String! }
+
+type Post { id: ID! }
+
+union Result
+extend union Result = User | Post
+
+type Query { user: User, status: Status, createUser(input: UserInput): Result, node: Node }
+
+#== complex: multiple types multiple extensions
+directive @tag(name: String!) repeatable on OBJECT | ENUM | INPUT_OBJECT
+
+enum Status @tag(name: "enum-base") { ACTIVE }
+extend enum Status @tag(name: "enum-ext1") { INACTIVE }
+extend enum Status @tag(name: "enum-ext2") { PENDING }
+
+type User @tag(name: "type-base") { id: ID! }
+extend type User @tag(name: "type-ext1") { name: String }
+extend type User @tag(name: "type-ext2") { email: String }
+
+input UserInput @tag(name: "input-base") { name: String }
+extend input UserInput @tag(name: "input-ext1") { email: String }
+extend input UserInput @tag(name: "input-ext2") { age: Int = 0 }
+
+type Query { user: User, status: Status, createUser(input: UserInput): User }
+
+#== complex: three extensions - enum with members and directives
+directive @tag(name: String!) repeatable on ENUM
+
+enum Status @tag(name: "base") { BASE_VALUE }
+extend enum Status @tag(name: "ext1") { EXT1_VALUE }
+extend enum Status @tag(name: "ext2") { EXT2_VALUE }
+
+type Query { status: Status }
+
+#== complex: three extensions - object with fields and directives
+directive @tag(name: String!) repeatable on OBJECT
+
+type User @tag(name: "base") { baseField: String }
+extend type User @tag(name: "ext1") { ext1Field: String }
+extend type User @tag(name: "ext2") { ext2Field: String }
+
+type Query { user: User }
+
+#== complex: three extensions - interface with fields and directives
+directive @tag(name: String!) repeatable on INTERFACE
+
+interface Node @tag(name: "base") { baseField: ID! }
+extend interface Node @tag(name: "ext1") { ext1Field: String }
+extend interface Node @tag(name: "ext2") { ext2Field: String }
+
+type User implements Node {
+    baseField: ID!
+    ext1Field: String
+    ext2Field: String
+}
+
+type Query { node: Node }
+
+#== complex: three extensions - input with fields and directives
+directive @tag(name: String!) repeatable on INPUT_OBJECT
+
+input UserInput @tag(name: "base") { baseField: String }
+extend input UserInput @tag(name: "ext1") { ext1Field: String }
+extend input UserInput @tag(name: "ext2") { ext2Field: String }
+
+type Query { createUser(input: UserInput): String }
+
+#== complex: three extensions - union with members and directives
+directive @tag(name: String!) repeatable on UNION
+
+type BaseType { base: String }
+type Ext1Type { ext1: String }
+type Ext2Type { ext2: String }
+
+union Result @tag(name: "base") = BaseType
+extend union Result @tag(name: "ext1") = Ext1Type
+extend union Result @tag(name: "ext2") = Ext2Type
+
+type Query { result: Result }

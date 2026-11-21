@@ -36,16 +36,19 @@ Inside a crate, code is in `src/` and tests are in `src/tests/`. A few small tes
 
 ## Status
 
-`default-members` in `Cargo.toml` lists the crates that are ported and tested. The others are a mechanical draft full of `todo!()` placeholders, and most do not compile.
+Every crate is ported from the Kotlin source, together with its tests:
 
 ```sh
-cargo test                            # the ported crates
-cargo check --workspace --keep-going  # everything, including the drafts
+cargo test
 ```
 
-To port a crate, rewrite it from the Kotlin source, port its tests, remove its placeholders and add it to `default-members`.
+Left out on purpose:
 
-The Java API, demo apps, Gradle plugins, build logic and experimental `x` modules are left out on purpose.
+- Engine 2, and the flags that choose between engines
+- the Java API, demo apps, Gradle plugins, build logic and experimental `x` modules
+- the bytecode generators and the Kotlin compiler plugin, which the generator in `crates/tenant/codegen` replaces
+- what only those used: the binary schema format, the schema builder and the converters to graphql-java schemas
+- the generators of random schemas and values (`shared/arbitrary`) and the JVM benchmarks
 
 ## Porting reference
 

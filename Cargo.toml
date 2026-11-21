@@ -1,32 +1,6 @@
 [workspace]
 resolver = "2"
 members = ["crates/*/*"]
-# The crates that are ported and tested. Plain `cargo build` and `cargo test` cover only these.
-# Add a crate here once it compiles without placeholders. Use --workspace to see the rest.
-default-members = [
-    "crates/engine/api",
-    "crates/engine/runtime",
-    "crates/engine/wiring",
-    "crates/service/api",
-    "crates/service/runtime",
-    "crates/service/wiring",
-    "crates/shared/apiannotations",
-    "crates/shared/bootstrap",
-    "crates/shared/dataloader",
-    "crates/shared/deferred",
-    "crates/shared/errors",
-    "crates/shared/graphql",
-    "crates/shared/invariants",
-    "crates/shared/scoping",
-    "crates/shared/utils",
-    "crates/shared/viaductschema",
-    "crates/tenant/api",
-    "crates/tenant/codegen",
-    "crates/tenant/runtime",
-    "crates/tenant/shared",
-    "crates/tenant/tutorials",
-    "crates/tenant/validation",
-]
 
 [workspace.package]
 version = "0.1.0"
@@ -43,8 +17,6 @@ vd_engine_wiring = { path = "crates/engine/wiring" }
 vd_service_api = { path = "crates/service/api" }
 vd_service_runtime = { path = "crates/service/runtime" }
 vd_service_wiring = { path = "crates/service/wiring" }
-vd_shared_apiannotations = { path = "crates/shared/apiannotations" }
-vd_shared_arbitrary = { path = "crates/shared/arbitrary" }
 vd_shared_bootstrap = { path = "crates/shared/bootstrap" }
 vd_shared_dataloader = { path = "crates/shared/dataloader" }
 vd_shared_deferred = { path = "crates/shared/deferred" }

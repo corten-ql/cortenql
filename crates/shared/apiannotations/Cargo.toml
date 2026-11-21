@@ -1,7 +1,0 @@
-[package]
-name = "vd_shared_apiannotations"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]

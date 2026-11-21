@@ -1288,36 +1288,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vd_shared_apiannotations"
-version = "0.1.0"
-
-[[package]]
-name = "vd_shared_arbitrary"
-version = "0.1.0"
-dependencies = [
- "vd_engine_api",
- "vd_engine_runtime",
- "vd_engine_wiring",
- "vd_service_api",
- "vd_service_runtime",
- "vd_shared_apiannotations",
- "vd_shared_bootstrap",
- "vd_shared_graphql",
- "vd_shared_invariants",
- "vd_shared_viaductschema",
- "vd_tenant_api",
-]
-
-[[package]]
-name = "vd_shared_arbitrary_cli"
-version = "0.1.0"
-dependencies = [
- "vd_shared_arbitrary",
- "vd_shared_graphql",
- "vd_shared_viaductschema",
-]
-
-[[package]]
 name = "vd_shared_bootstrap"
 version = "0.1.0"
 dependencies = [
