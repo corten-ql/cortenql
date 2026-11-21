@@ -1,0 +1,48 @@
+# From upstream's contract tests for tenants: default values, parent fields, `@oneOf` and subqueries.
+# The root types do not have the usual names.
+schema {
+  query: CustomQuery
+  mutation: CustomMutation
+}
+
+type CustomQuery {
+  greeting(name: String! = "you", mark: String): String @resolver
+  selectedGreeting: String @resolver
+  queriedGreeting: String @resolver
+  inner(inp: InputWithDefaults): Int! @resolver
+  outer(arg: InputWithDefaults! = {}): Int! @resolver
+  choose(choice: Choice!): String @resolver
+  chosen: String @resolver
+  parents(names: [String!]!): [Parent] @resolver
+  items(modes: [String!]!): [Item!] @resolver
+}
+
+type CustomMutation {
+  save(content: String!): String @resolver
+  relay(content: String!): String @resolver
+}
+
+input InputWithDefaults {
+  x: Int! = 1
+}
+
+input Choice @oneOf {
+  text: String
+  number: Int
+}
+
+type Parent {
+  name: String
+  firstChild: Child @resolver
+  secondChild: Child @resolver
+}
+
+type Child {
+  parent: Parent @parent
+  parentName: String @resolver
+}
+
+type Item {
+  mode: String!
+  value: String @resolver(isBatching: true)
+}

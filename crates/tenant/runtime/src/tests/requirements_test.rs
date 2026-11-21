@@ -118,6 +118,85 @@ async fn a_variables_provider_must_give_the_declared_variables() {
     assert_eq!(json!(null), summary(module(|| Variables::new().with("limit", 1))).await);
 }
 
+/// The values can have any type that is allowed for inputs.
+#[tokio::test]
+async fn a_variables_provider_can_give_nested_inputs_and_ids() {
+    let seen = Log::default();
+    let log = seen.clone();
+    let module = module()
+        .field::<query::Film, _>(|ctx| async move { Film::builder(&ctx).title("A").build().map(Some) })
+        .field::<query::Search, _>(move |ctx| {
+            log.add(vd_tenant_api::json::input_to_json(&ctx, &ctx.arguments().filter().unwrap()).unwrap());
+            async { Ok(vec![]) }
+        })
+        .field_with::<film::Summary, _>(
+            || {
+                let types = ["filter: SearchFilter!", "ids: [ID!]", "text: String"];
+                let provider = VariablesProvider::new(&types, |ctx| async move {
+                    let ids = vec![ctx.global_id_for::<Droid>("r2").cast::<Character>()];
+                    let nested = SearchFilter::builder(&ctx).episode(Episode::Empire).ids(ids.clone()).build()?;
+                    let filter = SearchFilter::builder(&ctx).text("a".to_owned()).nested(nested).build()?;
+                    Ok(Variables::new().with("filter", filter).with("ids", ids).with("text", None::<String>))
+                });
+                let query = "a: search(filter: $filter) { __typename }
+                    b: search(filter: { ids: $ids, text: $text }) { __typename }";
+                Requirements::query(query).with_variables_provider(provider)
+            },
+            |ctx| async move {
+                ctx.query_value().await?;
+                Ok(None)
+            },
+        );
+    assert_eq!(json!(null), summary(module).await);
+    let ids = json!([global_id("Droid", "r2")]);
+    let mut seen = seen.take();
+    seen.sort_by_key(|filter| filter.get("nested").is_none());
+    let nested = json!({ "__typename": "SearchFilter", "episode": "EMPIRE", "ids": ids });
+    let a = json!({ "__typename": "SearchFilter", "text": "a", "episode": "JEDI", "nested": nested });
+    let b = json!({ "__typename": "SearchFilter", "text": null, "episode": "JEDI", "ids": ids });
+    assert_eq!([a, b], seen[..]);
+}
+
+#[tokio::test]
+async fn a_failed_variables_provider_only_fails_its_field() {
+    let module = with_search().field_with::<film::Summary, _>(
+        || {
+            let provider = VariablesProvider::new(&["limit: Int!"], |_| async { Err(failure("no limit")) });
+            Requirements::query("search(filter: {}, limit: $limit) { __typename }").with_variables_provider(provider)
+        },
+        |ctx| async move {
+            ctx.query_value().await?;
+            Ok(None)
+        },
+    );
+    let Response { data, errors } = run(module, &film("title summary")).await;
+    assert_eq!(json!({ "film": { "title": "A", "summary": null } }), data);
+    assert_eq!(1, errors.len(), "{errors:?}");
+    assert!(errors[0].starts_with("film.summary: ") && errors[0].contains("no limit"), "{errors:?}");
+}
+
+/// Only the form is checked, not whether the type exists. Upstream's tests for that are disabled.
+#[tokio::test]
+async fn variables_providers_with_malformed_types_are_refused_at_startup() {
+    for (types, expected) in [
+        ("", "limit"),
+        ("limit", "Invalid @Variables entry 'limit'"),
+        ("limit Int! invalid", "Invalid @Variables entry 'limit Int! invalid'"),
+    ] {
+        let module = with_search().field_with::<film::Summary, _>(
+            move || {
+                let provider = VariablesProvider::new(&[types], |_| async { Ok(Variables::new().with("limit", 1)) });
+                let query = "search(filter: {}, limit: $limit) { __typename }";
+                Requirements::query(query).with_variables_provider(provider)
+            },
+            |_| async { Ok(None) },
+        );
+        let Err(error) = service([module]).await else { panic!("{types} was accepted") };
+        let error = causes(error);
+        assert!(error.contains("GraphQLBuildError") && error.contains(expected), "{types}: {error}");
+    }
+}
+
 /// Upstream: "no selections returns empty despite declarations".
 #[tokio::test]
 async fn a_variables_provider_without_selections_is_ignored() {

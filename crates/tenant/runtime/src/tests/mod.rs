@@ -1,5 +1,6 @@
 mod batching_test;
 mod connection_test;
+mod contracts_test;
 mod field_batch_resolver_test;
 mod field_resolver_test;
 mod module_test;
@@ -36,6 +37,12 @@ pub struct Notes(pub Vec<String>);
 pub mod starwars {
     include!("../../../codegen/testdata/starwars.rs");
 }
+/// Generated from `contracts.graphqls`.
+#[allow(dead_code)]
+pub mod contracts {
+    include!("../../../codegen/testdata/contracts.rs");
+}
+const STARWARS: &str = include_str!("../../../codegen/testdata/starwars.graphqls");
 
 #[derive(Debug, Clone, PartialEq)]
 struct TestError(&'static str);
@@ -171,8 +178,10 @@ async fn service(modules: impl IntoIterator<Item = TenantModule>) -> Result<Stan
     builder(modules)?.build().await.map_err(Into::into)
 }
 fn builder(modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
+    builder_for(STARWARS, modules)
+}
+fn builder_for(sdl: &str, modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
     let (sources, code) = load_modules(modules)?;
-    let sdl = include_str!("../../../codegen/testdata/starwars.graphqls");
     let builder = StandardViaduct::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     // Each test only has the resolvers that it needs.
     Ok(builder.with_code(code).with_module_config_sources(sources).with_lenient_resolver_validation(true))
@@ -184,8 +193,18 @@ struct Response {
     /// Each with its path, as in `film.title: message`.
     errors: Vec<String>,
 }
+impl Response {
+    /// For requests without errors.
+    fn into_data(self) -> JsonValue {
+        assert!(self.errors.is_empty(), "{:?}", self.errors);
+        self.data
+    }
+}
 async fn execute(modules: impl IntoIterator<Item = TenantModule>, input: ExecutionInput) -> Response {
-    let service = service(modules).await.unwrap_or_else(|error| panic!("{error}"));
+    run_with(STARWARS, modules, input).await
+}
+async fn run_with(sdl: &str, modules: impl IntoIterator<Item = TenantModule>, input: ExecutionInput) -> Response {
+    let service = builder_for(sdl, modules).unwrap().build().await.unwrap_or_else(|error| panic!("{error}"));
     let result = service.execute(input, &SchemaId::Base).await.unwrap().to_specification();
     let error = |error: &JsonValue| {
         let path = error["path"].as_array().into_iter().flatten();
@@ -200,9 +219,7 @@ async fn run(module: TenantModule, query: &str) -> Response {
 }
 /// For requests without errors.
 async fn data(module: TenantModule, query: &str) -> JsonValue {
-    let Response { data, errors } = run(module, query).await;
-    assert!(errors.is_empty(), "{errors:?}");
-    data
+    run(module, query).await.into_data()
 }
 
 /// The error and its causes.

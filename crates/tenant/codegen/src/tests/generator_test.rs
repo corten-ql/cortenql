@@ -13,17 +13,19 @@ fn error(sdl: &str) -> String {
 #[test]
 fn the_code_for_the_tests_is_up_to_date() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
-    let schema = directory.join("starwars.graphqls");
-    let file = directory.join("starwars.rs");
-    let output = std::env::temp_dir().join(format!("viaduct-codegen-{}.rs", std::process::id()));
-    generate_from_files(&[schema], &output).unwrap();
-    let code = std::fs::read_to_string(&output).unwrap();
-    std::fs::remove_file(&output).unwrap();
-    if std::env::var_os("UPDATE_GENERATED").is_some() {
-        std::fs::write(&file, &code).unwrap();
+    for name in ["starwars", "contracts"] {
+        let schema = directory.join(format!("{name}.graphqls"));
+        let file = directory.join(format!("{name}.rs"));
+        let output = std::env::temp_dir().join(format!("viaduct-codegen-{}.rs", std::process::id()));
+        generate_from_files(&[schema], &output).unwrap();
+        let code = std::fs::read_to_string(&output).unwrap();
+        std::fs::remove_file(&output).unwrap();
+        if std::env::var_os("UPDATE_GENERATED").is_some() {
+            std::fs::write(&file, &code).unwrap();
+        }
+        let current = std::fs::read_to_string(&file).unwrap_or_default();
+        assert!(current == code, "run the test with UPDATE_GENERATED=1 to update the code for {name}");
     }
-    let current = std::fs::read_to_string(&file).unwrap_or_default();
-    assert!(current == code, "run the test with UPDATE_GENERATED=1 to update the code");
 }
 
 #[test]
