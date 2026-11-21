@@ -118,6 +118,19 @@ async fn a_variables_provider_must_give_the_declared_variables() {
     assert_eq!(json!(null), summary(module(|| Variables::new().with("limit", 1))).await);
 }
 
+/// Upstream: "no selections returns empty despite declarations".
+#[tokio::test]
+async fn a_variables_provider_without_selections_is_ignored() {
+    let module = with_search().field_with::<film::Summary, _>(
+        || {
+            let provider = VariablesProvider::new(&["limit: Int!"], |_| async { panic!("is not called") });
+            Requirements::default().with_variables_provider(provider)
+        },
+        |_| async { Ok(Some("a summary".into())) },
+    );
+    assert_eq!(json!("a summary"), summary(module).await);
+}
+
 #[tokio::test]
 async fn variables_without_a_source_or_use_are_refused_at_startup() {
     let build = |requires: fn() -> Requirements<NoArguments>| async move {

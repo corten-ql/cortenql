@@ -1,8 +1,10 @@
+mod batching_test;
 mod connection_test;
 mod field_batch_resolver_test;
 mod field_resolver_test;
 mod module_test;
 mod node_resolver_test;
+mod observability_test;
 mod requirements_test;
 mod subquery_test;
 
@@ -17,6 +19,7 @@ use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
 use vd_service_api::schema_id::SchemaId;
 use vd_service_api::viaduct::Viaduct;
 use vd_service_runtime::schema_configuration::SchemaConfiguration;
+use vd_service_runtime::builder::Builder;
 use vd_service_runtime::standard_viaduct::StandardViaduct;
 use vd_tenant_api::resolver::*;
 use vd_tenant_api::resolver_context::{FieldContext, NodeContext};
@@ -165,11 +168,14 @@ fn module() -> TenantModule {
     TenantModule::new("test")
 }
 async fn service(modules: impl IntoIterator<Item = TenantModule>) -> Result<StandardViaduct> {
+    builder(modules)?.build().await.map_err(Into::into)
+}
+fn builder(modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
     let (sources, code) = load_modules(modules)?;
     let sdl = include_str!("../../../codegen/testdata/starwars.graphqls");
     let builder = StandardViaduct::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     // Each test only has the resolvers that it needs.
-    builder.with_code(code).with_module_config_sources(sources).with_lenient_resolver_validation(true).build().await
+    Ok(builder.with_code(code).with_module_config_sources(sources).with_lenient_resolver_validation(true))
 }
 
 #[derive(Debug, PartialEq)]

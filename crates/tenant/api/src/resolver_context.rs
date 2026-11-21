@@ -183,7 +183,8 @@ impl<F: MutationField> FieldContext<F> {
 }
 
 impl<F: SelectiveField + CompositeField> FieldContext<F> {
-    /// What is selected on the field. Its resolver runs again for other selections.
+    /// What is selected on the field. If the service enables `MatSettings`, the resolver runs again for
+    /// other selections. Otherwise it runs once, for all selections on the same object.
     pub fn selections(&self) -> SelectionSet<F::Type> {
         SelectionSet::of(self.0.selections.iter().cloned().collect())
     }

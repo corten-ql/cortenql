@@ -157,3 +157,12 @@ fn copies_keep_the_other_fields() {
     assert_error("episode", film.episode());
     assert_eq!(read(&film), read(&film.to_builder().build().unwrap()));
 }
+
+#[test]
+fn null_is_a_mistake_for_required_fields_in_both_kinds_of_getters() {
+    let film = engine_film(|film| {
+        film.put("title", EngineValue::Null);
+    });
+    assert_usage_error("Got null value for non-null type String!", film.title());
+    assert_usage_error("Got null value for non-null type String!", film.title_or_throw());
+}

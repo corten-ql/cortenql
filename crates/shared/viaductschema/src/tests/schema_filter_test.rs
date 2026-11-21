@@ -150,3 +150,10 @@ fn root_types_can_be_removed() {
     let filtered = filter(&schema, &Without(&["Mutation"])).unwrap();
     assert!(filtered.query_type().is_some() && filtered.mutation_type().is_none());
 }
+
+#[test]
+fn interfaces_can_be_removed_without_their_objects() {
+    let filtered = filter(&schema(SDL), &Without(&["AKeep"])).unwrap();
+    assert_eq!(["B"][..], names(get(&filtered, "OB").supers()));
+    assert_eq!(0, get(&filtered, "OA").supers().count());
+}
