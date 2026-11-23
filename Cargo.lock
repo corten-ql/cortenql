@@ -579,6 +579,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory"
+version = "0.3.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "is-terminal"
 version = "0.4.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1671,11 +1680,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vd_tenant_macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "vd_tenant_runtime"
 version = "0.1.0"
 dependencies = [
  "apollo-compiler",
  "futures-util",
+ "inventory",
  "log",
  "serde_json",
  "tokio",
@@ -1689,6 +1708,7 @@ dependencies = [
  "vd_shared_graphql",
  "vd_shared_utils",
  "vd_tenant_api",
+ "vd_tenant_macros",
  "vd_tenant_shared",
 ]
 

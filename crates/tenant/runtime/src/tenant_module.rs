@@ -43,9 +43,9 @@ type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Sen
 
 /// The resolvers of one tenant.
 ///
-/// Upstream finds resolvers by annotations and writes a registry config at build time. Here they are
-/// registered in code, and the config is made from that. Dependencies of a resolver are its fields,
-/// so no injector is needed.
+/// Normally made with [`tenant_module!`](crate::tenant_module!), which finds the resolvers that have
+/// `#[resolver]`. They can also be registered one by one, for example in tests. Dependencies of a
+/// resolver are its fields, so no injector is needed.
 ///
 /// ```ignore
 /// TenantModule::new("starwars").with_node(CharacterResolver { database }).with_field(FilmCount)

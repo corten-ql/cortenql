@@ -8,6 +8,7 @@ A build script generates Rust types from the schema, and resolvers implement a t
 
 ```rust
 struct FullName;
+#[resolver]
 impl FieldResolver<user::FullName> for FullName {
     fn requires(&self) -> Requirements<NoArguments> {
         Requirements::object("firstname lastname")
@@ -19,13 +20,15 @@ impl FieldResolver<user::FullName> for FullName {
 }
 ```
 
+`#[resolver]` registers it. `tenant_module!("users")` then makes a module of all resolvers in a Rust module and the ones below it.
+
 `examples/cli-starter` is a small service that you can run, with a GraphQL server:
 
 ```sh
 cargo run -p cli_starter -- serve
 ```
 
-`crates/tenant/tutorials` has more examples with their build script: resolvers, mutations, batching, scopes and variables.
+`crates/tenant/tutorials` has more examples with their build script, which list their resolvers in code instead: resolvers, mutations, batching, scopes and variables.
 
 ## Layout
 

@@ -1,42 +1,17 @@
-use vd_tenant_api::resolver::FieldResolver;
-use vd_tenant_api::resolver_context::FieldContext;
+//! Every `#[resolver]` in here and in the files below is found by itself, so there is no list of them.
+mod books;
+mod hello;
+
+use std::sync::Arc;
+
 use vd_tenant_api::Result;
+use vd_tenant_runtime::registration::Services;
+use vd_tenant_runtime::tenant_module;
 use vd_tenant_runtime::tenant_module::TenantModule;
 
-use crate::schema::{mutation, query};
+use crate::database::Database;
 
-pub fn module() -> TenantModule {
-    TenantModule::new("hello-world")
-        .with_field::<query::Greeting, _>(Greeting)
-        .with_field::<query::Author, _>(Author)
-        .with_field::<query::Greet, _>(Greet)
-        .with_field::<mutation::Echo, _>(Echo)
-}
-
-struct Greeting;
-impl FieldResolver<query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
-        Ok(Some("Hello, World!".into()))
-    }
-}
-
-struct Author;
-impl FieldResolver<query::Author> for Author {
-    async fn resolve(&self, _: FieldContext<query::Author>) -> Result<Option<String>> {
-        Ok(Some("Brian Kernighan".into()))
-    }
-}
-
-struct Greet;
-impl FieldResolver<query::Greet> for Greet {
-    async fn resolve(&self, ctx: FieldContext<query::Greet>) -> Result<Option<String>> {
-        Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
-    }
-}
-
-struct Echo;
-impl FieldResolver<mutation::Echo> for Echo {
-    async fn resolve(&self, ctx: FieldContext<mutation::Echo>) -> Result<Option<String>> {
-        ctx.arguments().message().map(Some)
-    }
+pub fn module() -> Result<TenantModule> {
+    let database = Arc::new(Database::with_examples());
+    tenant_module!("cli-starter", Services::default().with(database))
 }

@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 apollo-compiler.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+inventory = "0.3"
 log = "0.4"
 vd_engine_api.workspace = true
 vd_engine_runtime.workspace = true
@@ -15,6 +16,7 @@ vd_shared_bootstrap.workspace = true
 vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true
 vd_tenant_api.workspace = true
+vd_tenant_macros.workspace = true
 vd_tenant_shared.workspace = true
 
 [dev-dependencies]

@@ -6,6 +6,7 @@ mod field_resolver_test;
 mod module_test;
 mod node_resolver_test;
 mod observability_test;
+mod registration_test;
 mod requirements_test;
 mod subquery_test;
 
@@ -22,6 +23,7 @@ use vd_service_api::viaduct::Viaduct;
 use vd_service_runtime::schema_configuration::SchemaConfiguration;
 use vd_service_runtime::builder::Builder;
 use vd_service_runtime::standard_viaduct::StandardViaduct;
+use vd_tenant_api::global_id::GlobalID;
 use vd_tenant_api::resolver::*;
 use vd_tenant_api::resolver_context::{FieldContext, NodeContext};
 use vd_tenant_api::{Result, Throwable};

@@ -1,5 +1,6 @@
 //! Runs a query and prints the result, or serves GraphQL over HTTP. Upstream: `demoapps/cli-starter`,
 //! which has no server.
+mod database;
 mod resolvers;
 #[allow(dead_code)]
 mod schema {
@@ -23,14 +24,13 @@ use vd_tenant_runtime::tenant_module::load_modules;
 const DEFAULT_PORT: &str = "8080";
 
 async fn create_viaduct() -> Result<StandardViaduct> {
-    let (configs, code) = load_modules([resolvers::module()])?;
+    let (configs, code) = load_modules([resolvers::module()?])?;
     let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
     let builder = StandardViaduct::builder().with_schema_configuration(schema);
     builder.with_code(code).with_module_config_sources(configs).build().await
 }
 
-async fn run(query: &str) -> Result<Map<String, Value>> {
-    let viaduct = create_viaduct().await?;
+async fn run(viaduct: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {
     let result = viaduct.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     Ok(result.to_specification())
 }
@@ -52,7 +52,8 @@ async fn main() -> std::result::Result<(), Box<dyn Error>> {
         ["serve", port] => serve(port).await,
         [] | [_] => {
             let query = arguments.first().map_or("{ greeting }", String::as_str);
-            let result = run(query).await.map_err(|error| error.to_string())?;
+            let viaduct = create_viaduct().await.map_err(|error| error.to_string())?;
+            let result = run(&viaduct, query).await.map_err(|error| error.to_string())?;
             println!("{}", serde_json::to_string_pretty(&result)?);
             Ok(())
         }
