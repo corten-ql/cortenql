@@ -94,6 +94,12 @@ fn defer_is_not_allowed_in_mutation_namespaces() {
         "mutation { admin { ...AdminFields ...AdminFields } }
         fragment AdminFields on Admin { billing { ... @defer { item { value } } } }",
     );
+    // A fragment counts once for each type of namespace.
+    assert_paths(
+        &[&["Fields"], &["Fields"]],
+        "mutation { admin { ...Fields ...Fields } shared { ...Fields } }
+        fragment Fields on Namespace { ... @defer { item { value } } }",
+    );
     let list = "mutation { admins { ...Fields @defer } } fragment Fields on Admin { item { value } }";
     assert_paths(&[&["admins"]], list);
     for query in [
