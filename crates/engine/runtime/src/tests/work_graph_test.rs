@@ -126,6 +126,11 @@ fn shared_results() {
     assert!(!graph.can_discard(0));
     assert_after(&mut graph, vec![(1, done("own", vec![]))], &["a: own", "a done", "end"]);
     assert!(graph.can_discard(0));
+
+    // The first one if the paths are equally long.
+    let mut graph = started(vec![task(&[&group("first", None), &group("second", None)])]);
+    let events = ["first: x", "first done", "second done", "end"];
+    assert_after(&mut graph, vec![(0, done("x", vec![]))], &events);
 }
 
 #[test]

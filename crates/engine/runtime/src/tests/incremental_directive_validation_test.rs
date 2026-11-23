@@ -142,6 +142,29 @@ fn defer_is_not_allowed_below_a_subscription() {
 }
 
 #[test]
+fn defer_below_a_subscription_can_be_turned_off() {
+    for directives in ["@defer(if: false)", "@skip(if: true) @defer", "@include(if: false) @defer"] {
+        assert_paths(&[], &format!("subscription {{ item {{ ... {directives} {{ value }} }} }}"));
+    }
+    for directives in ["@defer(if: true)", "@skip(if: false) @defer", "@include(if: true) @defer"] {
+        assert_paths(&[&["item"]], &format!("subscription {{ item {{ ... {directives} {{ value }} }} }}"));
+    }
+}
+
+/// First the directive, and then the spreads around it, from the inside out.
+#[test]
+fn subscription_errors_point_to_the_spreads() {
+    let query = "subscription { item {\n...Outer } }
+fragment Outer on IncrementalItem { child {
+...Inner } }
+fragment Inner on IncrementalItem {
+... @defer { value } }";
+    let errors = assert_paths(&[&["Inner"]], query);
+    let lines: Vec<_> = errors[0].locations.iter().map(|location| location.line).collect();
+    assert_eq!([6, 4, 2], lines[..]);
+}
+
+#[test]
 fn errors_of_different_kinds_do_not_hide_each_other() {
     let query = "subscription { ... @defer(label: 1) { item { ... @defer { value } } } }";
     let errors = assert_paths(&[&[], &[], &["item"]], query);

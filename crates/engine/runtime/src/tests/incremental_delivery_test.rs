@@ -4,8 +4,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use futures_util::{FutureExt, StreamExt};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::oneshot;
+use vd_engine_api::execution_result::{EngineExecutionResult, ExecutionResult};
 use vd_engine_api::graph_ql_error::GraphQLError;
 use vd_engine_api::result_path::ResultPath;
 use vd_shared_deferred::job::cancellation;
@@ -17,7 +19,7 @@ use crate::defer::{DeliveryGroup, GroupIds};
 use crate::exceptions::FieldCompletionException;
 use crate::execution_group::{retain_for_data, to_result, ExecutionGroupResult, ExecutionGroupTask};
 use crate::field_completer::CompletedValue;
-use crate::incremental_delivery::{pending_entries, to_update, WorkQueue};
+use crate::incremental_delivery::{delivery, pending_entries, to_update, Observing, WorkQueue};
 use crate::work_graph::{GroupValue, WorkEvent};
 
 type Outcome<T> = Result<T, Throwable>;
@@ -147,6 +149,24 @@ async fn engine_failures_and_cancellation() {
     assert!(running.events().await.is_empty() && !finish.is_closed());
     running.queue.abort();
     assert!(running.events().await.is_empty() && finish.is_closed());
+}
+
+/// The client already has the first result, so the failure is the last thing in the stream.
+#[tokio::test]
+async fn engine_failures_after_the_first_result() {
+    let (delivery, delivered) = delivery();
+    let (first, one) = task(&[&group("a", None)]);
+    let request = async move {
+        let result = ExecutionResult::default();
+        delivery.deliver(result, vec![one], &GroupIds::default(), &Observing::default()).await?;
+        Ok(None)
+    };
+    let result = delivered.from_request(request.boxed()).await.unwrap();
+    let EngineExecutionResult::Incremental(result) = result else { panic!("there is more to come") };
+    assert!(first.send(Err(IllegalStateException("broken".into()).into())).is_ok());
+    let updates: Vec<_> = result.into_updates().collect().await;
+    let [Err(failure)] = &updates[..] else { panic!("{} updates", updates.len()) };
+    assert_eq!("broken", (**failure).to_string());
 }
 
 fn path(path: &[&str]) -> ResultPath {

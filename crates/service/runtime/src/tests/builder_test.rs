@@ -14,6 +14,7 @@ use vd_engine_runtime::resolver_data_fetcher::NoTenantNames;
 use vd_engine_runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
 use vd_engine_wiring::document_provider::NoOpPreparsedDocumentProvider;
 use vd_service_api::code_injector::{Class, CodeInjector};
+use vd_service_api::error_builder::ErrorBuilder;
 use vd_service_api::error_reporter::Metadata;
 use vd_service_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_shared_bootstrap::viaduct_resource_indexes::ViaductResourceIndexes;
@@ -291,4 +292,18 @@ async fn the_error_reporter_hears_of_failed_resolvers() {
     let [(field, error)] = &reports[..] else { panic!("{reports:?}") };
     assert_eq!(Some("field"), field.as_deref());
     assert!(error.contains("broken"), "{error}");
+}
+
+#[tokio::test]
+async fn the_error_builder_decides_how_failures_look() {
+    let module = Module::new("test").field("Query.field", |_, _| async { Err(failure("secret")) });
+    let builder = |error: &Throwable, metadata: &Metadata| {
+        let is_expected = error.to_string().contains("secret");
+        is_expected.then(|| vec![ErrorBuilder::from_metadata(metadata).message("Sorry").extension("code", 7).build()])
+    };
+    let viaduct = module.builder(FIELD).with_resolver_error_builder(Arc::new(builder)).build().await.unwrap();
+    let result = run(&viaduct, QUERY).await;
+    let error = &result["errors"][0];
+    assert_eq!((&json!("Sorry"), &json!(["field"])), (&error["message"], &error["path"]));
+    assert_eq!(json!(7), error["extensions"]["code"]);
 }
