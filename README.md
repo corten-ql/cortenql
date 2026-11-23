@@ -19,7 +19,13 @@ impl FieldResolver<user::FullName> for FullName {
 }
 ```
 
-`crates/tenant/tutorials` has complete examples with their build script: resolvers, mutations, batching, scopes and variables.
+`examples/cli-starter` is a small service that you can run, with a GraphQL server:
+
+```sh
+cargo run -p cli_starter -- serve
+```
+
+`crates/tenant/tutorials` has more examples with their build script: resolvers, mutations, batching, scopes and variables.
 
 ## Layout
 
@@ -29,6 +35,7 @@ crates/
   engine/    planning and executing queries
   service/   the public API and its setup
   tenant/    what resolver authors use, and code generation
+examples/    a service that you can run
 tools/port/  translator scripts, for reference
 ```
 
