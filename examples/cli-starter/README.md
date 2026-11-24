@@ -1,6 +1,6 @@
 # Viaduct CLI starter
 
-A small service with ten resolvers: those of the upstream starter, and some for books that share a database. Run these commands from the root of the repository.
+A small service: the four resolvers of the upstream starter, and ten more that say hello. Run these commands from the root of the repository.
 
 Run a query and print the result:
 

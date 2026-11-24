@@ -1,39 +1,87 @@
-//! The resolvers of the upstream starter.
+//! Ten resolvers that say hello.
 use vd_tenant_api::resolver::FieldResolver;
 use vd_tenant_api::resolver_context::FieldContext;
 use vd_tenant_api::Result;
 use vd_tenant_runtime::resolver;
 
-use crate::schema::{mutation, query};
+use crate::schema::query;
 
-struct Greeting;
+struct Hello1;
 #[resolver]
-impl FieldResolver<query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
-        Ok(Some("Hello, World!".into()))
+impl FieldResolver<query::Hello1> for Hello1 {
+    async fn resolve(&self, _: FieldContext<query::Hello1>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
     }
 }
 
-struct Author;
+struct Hello2;
 #[resolver]
-impl FieldResolver<query::Author> for Author {
-    async fn resolve(&self, _: FieldContext<query::Author>) -> Result<Option<String>> {
-        Ok(Some("Brian Kernighan".into()))
+impl FieldResolver<query::Hello2> for Hello2 {
+    async fn resolve(&self, _: FieldContext<query::Hello2>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
     }
 }
 
-struct Greet;
+struct Hello3;
 #[resolver]
-impl FieldResolver<query::Greet> for Greet {
-    async fn resolve(&self, ctx: FieldContext<query::Greet>) -> Result<Option<String>> {
-        Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
+impl FieldResolver<query::Hello3> for Hello3 {
+    async fn resolve(&self, _: FieldContext<query::Hello3>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
     }
 }
 
-struct Echo;
+struct Hello4;
 #[resolver]
-impl FieldResolver<mutation::Echo> for Echo {
-    async fn resolve(&self, ctx: FieldContext<mutation::Echo>) -> Result<Option<String>> {
-        ctx.arguments().message().map(Some)
+impl FieldResolver<query::Hello4> for Hello4 {
+    async fn resolve(&self, _: FieldContext<query::Hello4>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
+    }
+}
+
+struct Hello5;
+#[resolver]
+impl FieldResolver<query::Hello5> for Hello5 {
+    async fn resolve(&self, _: FieldContext<query::Hello5>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
+    }
+}
+
+struct Hello6;
+#[resolver]
+impl FieldResolver<query::Hello6> for Hello6 {
+    async fn resolve(&self, _: FieldContext<query::Hello6>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
+    }
+}
+
+struct Hello7;
+#[resolver]
+impl FieldResolver<query::Hello7> for Hello7 {
+    async fn resolve(&self, _: FieldContext<query::Hello7>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
+    }
+}
+
+struct Hello8;
+#[resolver]
+impl FieldResolver<query::Hello8> for Hello8 {
+    async fn resolve(&self, _: FieldContext<query::Hello8>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
+    }
+}
+
+struct Hello9;
+#[resolver]
+impl FieldResolver<query::Hello9> for Hello9 {
+    async fn resolve(&self, _: FieldContext<query::Hello9>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
+    }
+}
+
+struct Hello10;
+#[resolver]
+impl FieldResolver<query::Hello10> for Hello10 {
+    async fn resolve(&self, _: FieldContext<query::Hello10>) -> Result<Option<String>> {
+        Ok(Some("Hello!".into()))
     }
 }

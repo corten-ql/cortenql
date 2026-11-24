@@ -2,21 +2,18 @@ extend type Query {
   greeting: String @resolver
   author: String @resolver
   greet(name: String!): String @resolver
-  books: [Book!]! @resolver
-  book(id: ID! @idOf(type: "Book")): Book @resolver
+  hello1: String @resolver
+  hello2: String @resolver
+  hello3: String @resolver
+  hello4: String @resolver
+  hello5: String @resolver
+  hello6: String @resolver
+  hello7: String @resolver
+  hello8: String @resolver
+  hello9: String @resolver
+  hello10: String @resolver
 }
 
 extend type Mutation {
   echo(message: String!): String @resolver
-  addBook(title: String!, author: String!, year: Int!): Book! @resolver
-  "Gives false if there is no such book."
-  removeBook(id: ID! @idOf(type: "Book")): Boolean! @resolver
-}
-
-type Book implements Node @resolver {
-  id: ID!
-  title: String!
-  author: String!
-  year: Int!
-  summary: String! @resolver
 }

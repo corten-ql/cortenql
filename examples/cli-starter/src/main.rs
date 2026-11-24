@@ -1,6 +1,5 @@
 //! Runs a query and prints the result, or serves GraphQL over HTTP. Upstream: `demoapps/cli-starter`,
 //! which has no server.
-mod database;
 mod resolvers;
 #[allow(dead_code)]
 mod schema {

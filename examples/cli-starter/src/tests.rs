@@ -37,22 +37,10 @@ async fn invalid_operations() {
 }
 
 #[tokio::test]
-async fn books_can_be_added_and_removed() {
+async fn ten_fields_say_hello() {
     let viaduct = create_viaduct().await.unwrap();
-    let add = "mutation { addBook(title: \"Dune\", author: \"Frank Herbert\", year: 1965) { id summary } }";
-    let book = data(&viaduct, add).await["addBook"].take();
-    assert_eq!("Dune by Frank Herbert (1965)", book["summary"]);
-    let id = &book["id"];
-
-    let find = format!("{{ book(id: {id}) {{ title year }} }}");
-    assert_eq!(json!({ "book": { "title": "Dune", "year": 1965 } }), data(&viaduct, &find).await);
-    let remove = format!("mutation {{ removeBook(id: {id}) }}");
-    assert_eq!(json!({ "removeBook": true }), data(&viaduct, &remove).await);
-    assert_eq!(json!({ "removeBook": false }), data(&viaduct, &remove).await);
-
-    let titles = json!([{ "title": "The C Programming Language" }, { "title": "The Rust Programming Language" }]);
-    assert_eq!(json!({ "books": titles }), data(&viaduct, "{ books { title } }").await);
-    let missing = run(&viaduct, &find).await.unwrap();
-    assert_eq!(json!({ "book": null }), missing["data"]);
-    assert!(missing["errors"][0]["message"].as_str().unwrap().contains("Book not found"), "{missing:?}");
+    for number in 1..=10 {
+        let field = format!("hello{number}");
+        assert_eq!("Hello!", data(&viaduct, &format!("{{ {field} }}")).await[&field]);
+    }
 }
