@@ -1,0 +1,24 @@
+[package]
+name = "starwars"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+vd_engine_runtime.workspace = true
+vd_service_api.workspace = true
+vd_service_runtime.workspace = true
+vd_service_wiring.workspace = true
+vd_shared_errors.workspace = true
+vd_tenant_api.workspace = true
+vd_tenant_runtime.workspace = true
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[build-dependencies]
+vd_tenant_codegen.workspace = true

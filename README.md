@@ -28,6 +28,8 @@ impl FieldResolver<user::FullName> for FullName {
 cargo run -p cli_starter -- serve
 ```
 
+`examples/starwars` is the larger demo of upstream, with two tenant modules, batching, pages, scopes and mutations.
+
 `crates/tenant/tutorials` has more examples with their build script, which list their resolvers in code instead: resolvers, mutations, batching, scopes and variables.
 
 ## Layout
@@ -38,8 +40,7 @@ crates/
   engine/    planning and executing queries
   service/   the public API and its setup
   tenant/    what resolver authors use, and code generation
-examples/    a service that you can run
-tools/port/  translator scripts, for reference
+examples/    services that you can run
 ```
 
 Inside a crate, code is in `src/` and tests are in `src/tests/`. A few small tests sit at the end of the file they cover, as is usual in Rust. A crate at `crates/shared/errors` is named `vd_shared_errors`.
@@ -55,13 +56,13 @@ cargo test
 Left out on purpose:
 
 - Engine 2, and the flags that choose between engines
-- the Java API, demo apps, Gradle plugins, build logic and experimental `x` modules
+- the Java API, the other demo apps, Gradle plugins, build logic and experimental `x` modules
 - the bytecode generators and the Kotlin compiler plugin, which the generator in `crates/tenant/codegen` replaces
 - what only those used: the binary schema format, the schema builder and the converters to graphql-java schemas
 - the generators of random schemas and values (`shared/arbitrary`) and the JVM benchmarks
 
 ## Porting reference
 
-The ignored `.port` folder is local only. It holds the pinned Kotlin source (`upstream`), the untouched draft (`draft/mechanical`) and the crates that were taken out (`removed`). `Translate.cmd packet M020-021` exports the Kotlin and current Rust of one task to `.port/draft/packets`.
+The ignored `.port` folder is local only. It holds the pinned Kotlin source (`upstream`), the untouched draft (`draft/mechanical`) and the crates that were taken out (`removed`).
 
 Licensed under Apache 2.0, like the original. See LICENSE.

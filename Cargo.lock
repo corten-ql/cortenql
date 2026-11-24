@@ -1193,6 +1193,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "starwars"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "serde_json",
+ "tokio",
+ "tower",
+ "vd_engine_runtime",
+ "vd_service_api",
+ "vd_service_runtime",
+ "vd_service_wiring",
+ "vd_shared_errors",
+ "vd_tenant_api",
+ "vd_tenant_codegen",
+ "vd_tenant_runtime",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
