@@ -226,16 +226,19 @@ async fn variables_without_a_source_or_use_are_refused_at_startup() {
 
 #[tokio::test]
 async fn named_fragments_of_the_module() {
-    let module = with_search()
-        .with_named_fragments("fragment Basics on Film { title ...Kind } fragment Kind on Film { type }")
-        .field_with::<film::Summary, _>(
-            || Requirements::object("...Basics"),
-            |ctx| async move {
+    for requires in [
+        || Requirements::object("...Basics"),
+        || Requirements::object("fragment _ on Film { ...Basics }"),
+        || Requirements::object("fragment Main on Film { ...Own } fragment Own on Film { ...Basics }"),
+    ] {
+        let module = with_search()
+            .with_named_fragments("fragment Basics on Film { title ...Kind } fragment Kind on Film { type }")
+            .field_with::<film::Summary, _>(requires, |ctx| async move {
                 let film = ctx.object_value().await?;
                 Ok(Some(format!("{} {}", film.title_or_throw()?, film.type_or_throw()?.unwrap())))
-            },
-        );
-    assert_eq!(json!("A film"), summary(module).await);
+            });
+        assert_eq!(json!("A film"), summary(module).await);
+    }
 }
 
 #[tokio::test]

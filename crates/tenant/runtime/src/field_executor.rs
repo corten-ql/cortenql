@@ -3,8 +3,10 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use apollo_compiler::ast::Definition;
 use futures_util::future::{BoxFuture, FutureExt};
 use vd_engine_api::batch_execution_context::invocation_context_for;
+use vd_engine_api::document_parser::parse_document;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_attribution::ExecutionAttribution;
@@ -26,7 +28,9 @@ use vd_shared_errors::exceptions::{
 };
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 use vd_shared_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
-use vd_shared_graphql::selections_parser_utils::parse_operation_selections;
+use vd_shared_graphql::selections_parser_utils::{
+    find_entry_point_fragment, inline_reachable_fragments, normalize_to_fragment_document, ENTRY_POINT_FRAGMENT_NAME,
+};
 use vd_tenant_api::output_value::OutputValue;
 use vd_tenant_api::reflect::GraphQLType;
 use vd_tenant_api::resolver::{
@@ -134,7 +138,19 @@ fn parse_requirement(
     selections: &str,
     fragments: &FragmentDefinitions,
 ) -> Result<ParsedSelections, Throwable> {
-    parse_operation_selections(type_name, selections, fragments, vd_engine_api::document_parser::parse_document)
+    let mut document = normalize_to_fragment_document(selections, type_name, parse_document)?;
+    // Among several fragments, the one called `Main` counts. The fragments of the module come later, so
+    // the own one gets this name. Upstream does it when it assembles the config of the module.
+    let own = find_entry_point_fragment(document.definitions.iter().filter_map(Definition::as_fragment_definition))?;
+    let own_name = own.name.clone();
+    for definition in &mut document.definitions {
+        if let Definition::FragmentDefinition(fragment) = definition {
+            if fragment.name == own_name {
+                fragment.make_mut().name = ENTRY_POINT_FRAGMENT_NAME;
+            }
+        }
+    }
+    ParsedSelections::from_document(type_name, &inline_reachable_fragments(document, fragments))
 }
 
 impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecutor<F, I> {
