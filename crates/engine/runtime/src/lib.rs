@@ -1,7 +1,5 @@
-//! The engine that executes queries.
-//!
-//! This is being ported from the bottom up. The other files in this folder are drafts that are not
-//! compiled yet: selective resolvers, instrumentation and incremental delivery.
+//! The engine that executes queries: planning, resolving fields, selective resolvers and
+//! incremental delivery.
 pub mod access_check_runner;
 pub mod cell;
 pub mod chained_instrumentation;

@@ -1,7 +1,0 @@
-[package]
-name = "vd_tenant_validation"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]
