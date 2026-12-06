@@ -144,13 +144,6 @@ impl ViaductException for ErroneousFieldException {
     }
 }
 
-/// Returns `value`, or a [`TenantUsageException`] if it is absent.
-pub fn ensure_not_null<T, M: Into<String>>(
-    value: Option<T>,
-    lazy_message: impl FnOnce() -> M,
-) -> Result<T, Throwable> {
-    value.ok_or_else(|| TenantUsageException::new(lazy_message(), None).into())
-}
 
 fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
     if e.is_passthrough() || e.is_tenant() {
@@ -281,13 +274,6 @@ fn attributed_to_tenant(e: Throwable, op_name: &str) -> Throwable {
     }
 }
 
-/// Evaluates `block`, passing any failure through `map_exception`.
-pub async fn result_of_suspend<T>(
-    map_exception: impl FnOnce(Throwable) -> Throwable,
-    block: impl Future<Output = Result<T, Throwable>>,
-) -> Result<T, Throwable> {
-    block.await.map_err(map_exception)
-}
 
 /// Like [`handle_tenant_errors_suspend`], but tenant exceptions also stay unwrapped.
 pub async fn handle_tenant_errors_result_suspend<T>(

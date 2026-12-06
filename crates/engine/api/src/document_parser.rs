@@ -71,7 +71,8 @@ pub fn parse_document_cached(text: &str) -> Result<Arc<Document>, Throwable> {
 }
 
 /// Adds a document that was parsed elsewhere, unless there is already one for the text.
-pub fn add_to_cache(text: &str, document: Arc<Document>) {
+#[cfg(test)]
+pub(crate) fn add_to_cache(text: &str, document: Arc<Document>) {
     with_cache(|cache| cache.get_or_insert(text, document));
 }
 

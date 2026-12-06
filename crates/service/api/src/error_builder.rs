@@ -11,9 +11,6 @@ pub struct ErrorBuilder {
     error: GraphQLError,
 }
 impl ErrorBuilder {
-    pub fn new_error() -> Self {
-        Self::default()
-    }
     /// Takes the path and the location from the metadata.
     pub fn from_metadata(metadata: &Metadata) -> Self {
         let mut builder = Self::default();

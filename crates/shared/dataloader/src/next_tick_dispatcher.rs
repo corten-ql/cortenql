@@ -137,11 +137,13 @@ impl NextTickDispatcher {
     }
 
     /// Always zero unless metrics are enabled.
-    pub fn flush_count(&self) -> u64 {
+    #[cfg(test)]
+    pub(crate) fn flush_count(&self) -> u64 {
         self.0.metrics.flushes.load(SeqCst)
     }
     /// Flushes that had callbacks to run. Always zero unless metrics are enabled.
-    pub fn batch_round_count(&self) -> u64 {
+    #[cfg(test)]
+    pub(crate) fn batch_round_count(&self) -> u64 {
         self.0.metrics.batch_rounds.load(SeqCst)
     }
 
@@ -348,7 +350,8 @@ pub enum CoroutineStart {
 
 /// Inline work must stay inside a poll that the same dispatcher tracks, or a tick could
 /// start before it is done.
-pub fn undispatched_start_if_running(dispatcher: Option<&NextTickDispatcher>) -> CoroutineStart {
+#[cfg(test)]
+pub(crate) fn undispatched_start_if_running(dispatcher: Option<&NextTickDispatcher>) -> CoroutineStart {
     match dispatcher {
         Some(d) if d.is_running_on_current_thread() => CoroutineStart::Undispatched,
         _ => CoroutineStart::Default,

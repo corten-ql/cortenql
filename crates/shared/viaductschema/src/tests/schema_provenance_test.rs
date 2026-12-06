@@ -1,48 +1,5 @@
 use crate::schema_provenance::SchemaProvenance;
 
-fn provenance(scope: &str, owner: Option<&str>, generator: Option<&str>, path: &str) -> SchemaProvenance {
-    SchemaProvenance {
-        scope: scope.into(),
-        owner: owner.map(Into::into),
-        generator: generator.map(Into::into),
-        relative_path: path.into(),
-    }
-}
-
-#[test]
-fn directories_and_paths_agree() {
-    let path = "nested/types.graphqls";
-    let (module, plugin, generator) = (Some("catalog.pricing"), Some("dev.plugin"), Some("dev.generator"));
-    for (directory, expected) in [
-        (SchemaProvenance::module_source_directory("catalog.pricing"), provenance("module", module, None, path)),
-        (
-            SchemaProvenance::module_generated_directory("catalog.pricing", "dev.generator"),
-            provenance("module", module, generator, path),
-        ),
-        (SchemaProvenance::plugin_source_directory("dev.plugin"), provenance("plugin", plugin, None, path)),
-        (
-            SchemaProvenance::plugin_generated_directory("dev.plugin", "dev.generator"),
-            provenance("plugin", plugin, generator, path),
-        ),
-        (
-            SchemaProvenance::application_source_directory("schemabase"),
-            provenance("application", None, None, "schemabase/nested/types.graphqls"),
-        ),
-        (
-            SchemaProvenance::application_source_directory("common"),
-            provenance("application", None, None, "common/nested/types.graphqls"),
-        ),
-    ] {
-        let file = format!("{}/{path}", directory.unwrap());
-        assert_eq!(SchemaProvenance::parse(Some(&file)), Some(expected), "{file}");
-    }
-    assert!(SchemaProvenance::module_source_directory("a/b").is_err());
-    assert_eq!(
-        SchemaProvenance::BUILTIN_SCHEMA_FILE,
-        "viaduct/central-schema/plugin/viaduct.core/generated/viaduct.core/BUILTIN_SCHEMA.graphqls"
-    );
-}
-
 #[test]
 fn owner_and_generator_are_told_apart() {
     let parse = |path: &str| SchemaProvenance::parse(Some(path)).unwrap();

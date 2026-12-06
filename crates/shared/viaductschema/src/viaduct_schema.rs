@@ -26,10 +26,6 @@ pub enum TypeDefKind {
     Union,
 }
 impl TypeDefKind {
-    /// Enums and scalars.
-    pub fn is_simple(self) -> bool {
-        matches!(self, Self::Scalar | Self::Enum)
-    }
     /// Objects, interfaces and unions.
     pub fn is_composite(self) -> bool {
         matches!(self, Self::Object | Self::Interface | Self::Union)
@@ -68,21 +64,6 @@ impl TypeExpr {
     }
     pub fn list_depth(&self) -> usize {
         self.list_nullable.len()
-    }
-    /// The base type with its nullability.
-    pub fn unwrap_lists(&self) -> Self {
-        Self { list_nullable: vec![], ..self.clone() }
-    }
-    /// The type of the items. `None` if this is not a list.
-    pub fn unwrap_list(&self) -> Option<Self> {
-        let (_, inner) = self.list_nullable.split_first()?;
-        Some(Self { list_nullable: inner.to_vec(), ..self.clone() })
-    }
-    pub fn nullable_at_depth(&self, depth: usize) -> Result<bool, IllegalArgumentException> {
-        if depth > self.list_depth() {
-            return Err(IllegalArgumentException::new("Failed requirement."));
-        }
-        Ok(self.list_nullable.get(depth).copied().unwrap_or(self.base_type_nullable))
     }
     /// One character for each list, from the outermost, and one for the base type: `?` if nullable,
     /// `!` if not.
@@ -259,21 +240,6 @@ impl ViaductSchema {
     pub fn subscription_type(&self) -> Option<TypeDef<'_>> {
         self.0.data.subscription_type.as_ref().map(|name| self.known_type(name))
     }
-    /// Whether a root type has another name than the usual one.
-    pub fn has_custom_schema(&self) -> bool {
-        let data = self.data();
-        let is_custom = |name: &Option<String>, usual| name.as_ref().is_some_and(|name| name != usual);
-        is_custom(&data.query_type, "Query")
-            || is_custom(&data.mutation_type, "Mutation")
-            || is_custom(&data.subscription_type, "Subscription")
-    }
-    /// The type with the wrappers of [`TypeExpr::parse`]. Fails if there is no such type.
-    pub fn to_type_expr(&self, wrappers: &str, base_type: &str) -> Result<TypeExpr, IllegalArgumentException> {
-        if self.get_type(base_type).is_none() {
-            return Err(IllegalArgumentException::new(format!("Type not found: {base_type}")));
-        }
-        TypeExpr::parse(wrappers, base_type)
-    }
     /// Whether this is the same schema, and not just one with the same content.
     pub fn is_same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
@@ -403,10 +369,6 @@ impl<'s> TypeDef<'s> {
     pub fn base(self) -> Extension<'s> {
         Extension { def: self, data: &self.data.extensions[0] }
     }
-    /// The type itself, nullable.
-    pub fn as_type_expr(self) -> TypeExpr {
-        TypeExpr::of(self.name())
-    }
     /// The objects that a value of this type can be. Empty for types that are not composite.
     pub fn possible_object_types(self) -> Vec<TypeDef<'s>> {
         if self.is_object() {
@@ -425,28 +387,6 @@ impl<'s> TypeDef<'s> {
     }
     pub fn field(self, name: &str) -> Option<Field<'s>> {
         self.fields().find(|field| field.name() == name)
-    }
-    /// The field at the end of a path through the types of fields.
-    pub fn field_at(self, path: &[&str]) -> Result<Field<'s>, IllegalArgumentException> {
-        let fail = |message: String| Err(IllegalArgumentException::new(message));
-        let Some((first, rest)) = path.split_first() else {
-            return fail("Path must have at least one member.".into());
-        };
-        let shown = format!("[{}]", path.join(", "));
-        let Some(mut field) = self.field(first) else {
-            return fail(format!("Missing path segment ({shown} @ 0)."));
-        };
-        for (i, name) in rest.iter().enumerate() {
-            let record = field.base_type();
-            if !record.kind().is_record() {
-                return fail(format!("Non-record path segment ({shown} @ {i})."));
-            }
-            let Some(next) = record.field(name) else {
-                return fail(format!("Missing path segment ({shown} @ {}).", i + 1));
-            };
-            field = next;
-        }
-        Ok(field)
     }
     pub fn enum_values(self) -> impl Iterator<Item = EnumValue<'s>> {
         self.extensions().flat_map(Extension::enum_values)

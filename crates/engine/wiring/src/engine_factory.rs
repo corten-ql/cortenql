@@ -28,11 +28,6 @@ impl EngineFactory {
         let plan_factory = CachedQueryPlanFactory::new(config.meter_registry.clone(), DEFAULT_MAXIMUM_SIZE);
         Self { full_schema, config, dispatcher_registry, query_plan_factory: Arc::new(plan_factory) }
     }
-    #[must_use]
-    pub fn with_query_plan_factory(mut self, query_plan_factory: Arc<dyn QueryPlanFactory>) -> Self {
-        self.query_plan_factory = query_plan_factory;
-        self
-    }
 
     /// `schema` is the one that clients see. Requests are validated against it, and answers about
     /// the schema come from it.

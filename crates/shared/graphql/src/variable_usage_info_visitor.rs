@@ -47,7 +47,8 @@ pub fn collect_all_variable_usages<'a>(
 }
 
 /// The usages of one variable. See [`collect_all_variable_usages`].
-pub fn collect_variable_usages<'a>(
+#[cfg(test)]
+pub(crate) fn collect_variable_usages<'a>(
     node: impl Into<AstNode<'a>>,
     schema: &'a Schema,
     variable_name: &str,

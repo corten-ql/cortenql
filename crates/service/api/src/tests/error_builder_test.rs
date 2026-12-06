@@ -6,7 +6,7 @@ use crate::error_reporter::Metadata;
 
 #[test]
 fn build_error_with_message_only() {
-    let error = ErrorBuilder::new_error().message("Test error").build();
+    let error = ErrorBuilder::default().message("Test error").build();
     assert_eq!("Test error", error.message);
     assert_eq!(None, error.path);
     assert_eq!(None, error.locations);
@@ -15,7 +15,7 @@ fn build_error_with_message_only() {
 
 #[test]
 fn build_error_with_all_fields() {
-    let error = ErrorBuilder::new_error()
+    let error = ErrorBuilder::default()
         .message("User not found")
         .path(response_path!["user", "profile", 0])
         .location(location(10, 5))
@@ -34,13 +34,13 @@ fn build_error_with_all_fields() {
 #[test]
 fn build_error_with_multiple_locations() {
     let locations = vec![location(1, 1), location(5, 10)];
-    let error = ErrorBuilder::new_error().locations(locations.clone()).build();
+    let error = ErrorBuilder::default().locations(locations.clone()).build();
     assert_eq!(Some(locations), error.locations);
 }
 
 #[test]
 fn build_error_with_combined_extension_methods() {
-    let error = ErrorBuilder::new_error()
+    let error = ErrorBuilder::default()
         .extensions(object(json!({"key1": "value1", "code": 400})))
         .extension("key2", "value2")
         .build();
@@ -69,13 +69,13 @@ fn empty_metadata_populates_nothing() {
 
 #[test]
 fn extension_overwrites_previous_value_for_same_key() {
-    let error = ErrorBuilder::new_error().extension("key", "value1").extension("key", "value2").build();
+    let error = ErrorBuilder::default().extension("key", "value1").extension("key", "value2").build();
     assert_eq!(object(json!({"key": "value2"})), error.extensions);
 }
 
 #[test]
 fn location_overwrites_locations() {
-    let error = ErrorBuilder::new_error()
+    let error = ErrorBuilder::default()
         .locations(vec![location(1, 1), location(2, 2)])
         .location(location(3, 3))
         .build();

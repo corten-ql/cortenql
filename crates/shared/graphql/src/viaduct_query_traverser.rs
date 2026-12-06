@@ -24,12 +24,6 @@ pub struct FieldEnvironment<'a> {
     pub parent: Option<&'a FieldEnvironment<'a>>,
 }
 
-impl FieldEnvironment<'_> {
-    pub fn is_type_name_introspection_field(&self) -> bool {
-        self.field.name == "__typename"
-    }
-}
-
 /// `enter_*` is called before the children of a node, and `leave_*` after them.
 #[allow(unused_variables)]
 pub trait QueryVisitor {

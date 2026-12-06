@@ -188,10 +188,12 @@ impl QueryPlanFactoryStats {
     pub fn miss_count(&self) -> u64 {
         self.misses.load(Ordering::Relaxed)
     }
-    pub fn request_count(&self) -> u64 {
+    #[cfg(test)]
+    pub(crate) fn request_count(&self) -> u64 {
         self.hit_count() + self.miss_count()
     }
-    pub fn eviction_count(&self) -> u64 {
+    #[cfg(test)]
+    pub(crate) fn eviction_count(&self) -> u64 {
         self.evictions.load(Ordering::Relaxed)
     }
 

@@ -14,7 +14,8 @@ enum Predicate {
 }
 
 impl FieldPredicate {
-    pub const NEVER: Self = Self(Predicate::Constant(false));
+    #[cfg(test)]
+    pub(crate) const NEVER: Self = Self(Predicate::Constant(false));
     pub const ALWAYS: Self = Self(Predicate::Constant(true));
 
     /// The function gets the type name and the field name.
@@ -26,7 +27,8 @@ impl FieldPredicate {
         Self::new(move |type_name, field_name| registry.field_resolver(type_name, field_name).is_some())
     }
     /// Whether the field has a resolver whose result depends on what is selected on the field.
-    pub fn is_resolver_selective(registry: Arc<DispatcherRegistry>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn is_resolver_selective(registry: Arc<DispatcherRegistry>) -> Self {
         Self::new(move |type_name, field_name| {
             registry.field_resolver(type_name, field_name).is_some_and(|resolver| resolver.is_selective())
         })

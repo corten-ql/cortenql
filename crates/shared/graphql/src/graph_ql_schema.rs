@@ -85,9 +85,6 @@ impl GraphQLSchema {
         &self.registry
     }
 
-    pub fn valid_schema(&self) -> &Valid<Schema> {
-        &self.schema
-    }
 
     /// Whether both handles point to the same schema.
     pub fn same(&self, other: &Self) -> bool {

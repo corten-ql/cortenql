@@ -6,18 +6,6 @@ pub fn sha256_hash(value: impl AsRef<[u8]>) -> String {
     Sha256::digest(value).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Uppercases a leading ASCII letter. Other first characters are left alone.
-pub fn capitalize(value: &str) -> String {
-    let mut chars = value.chars();
-    chars.next().map_or_else(String::new, |c| c.to_ascii_uppercase().to_string() + chars.as_str())
-}
-
-/// Lowercases the first character. Unlike [`capitalize`], not limited to ASCII.
-pub fn decapitalize(value: &str) -> String {
-    let mut chars = value.chars();
-    chars.next().map_or_else(String::new, |c| c.to_lowercase().to_string() + chars.as_str())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -33,11 +21,5 @@ mod tests {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
             sha256_hash([])
         );
-    }
-
-    #[test]
-    fn changes_only_the_first_character() {
-        assert_eq!(["", "AbC", "éa"], ["", "abC", "éa"].map(|s| capitalize(s)).each_ref().map(|s| s.as_str()));
-        assert_eq!(["", "aBC", "éA"], ["", "ABC", "ÉA"].map(|s| decapitalize(s)).each_ref().map(|s| s.as_str()));
     }
 }

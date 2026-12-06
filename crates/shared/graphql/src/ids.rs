@@ -11,12 +11,14 @@ pub fn is_global_id(field: &FieldDefinition, parent_type: &ObjectType) -> bool {
         || id_of_directive(&field.directives).is_some()
 }
 
-pub fn is_global_id_input(field: &InputValueDefinition) -> bool {
+#[cfg(test)]
+pub(crate) fn is_global_id_input(field: &InputValueDefinition) -> bool {
     id_of_directive(&field.directives).is_some()
 }
 
 /// The type a global ID field refers to. Only call this when [`is_global_id`] holds.
-pub fn global_id_type(field: &FieldDefinition, parent_type: &ObjectType) -> String {
+#[cfg(test)]
+pub(crate) fn global_id_type(field: &FieldDefinition, parent_type: &ObjectType) -> String {
     debug_assert!(is_global_id(field, parent_type), "{} is not a global ID field", field.name);
     id_of_directive(&field.directives).map_or_else(|| parent_type.name.to_string(), type_argument)
 }

@@ -1,9 +1,8 @@
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
-use vd_shared_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use vd_shared_graphql::parsed_selections::ParsedSelections;
 use vd_shared_graphql::selections_parser_utils::{is_shorthand_form, wrap_shorthand_as_fragment};
 
 use crate::document_parser::parse_document_cached;
-use crate::fragment::Fragment;
 use crate::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 
 /// Parses selections on a type. They have one of two forms:
@@ -22,15 +21,6 @@ pub fn parse_selections(type_name: &str, selections: &str) -> Result<ParsedSelec
     ParsedSelections::from_document(type_name, &document)
 }
 
-/// The selections of a fragment, with `__typename` added.
-pub fn parse_fragment(fragment: &Fragment) -> Result<ParsedSelections, Throwable> {
-    let definition = fragment.definition()?;
-    Ok(ParsedSelections {
-        type_name: definition.type_condition.to_string(),
-        selections: definition.selection_set.clone(),
-        fragments: FragmentDefinitions::of_document(&*fragment.parsed_document()?),
-    })
-}
 
 /// The selections below the field that is being fetched, where `type_name` is the type of its value.
 pub fn from_data_fetching_environment(

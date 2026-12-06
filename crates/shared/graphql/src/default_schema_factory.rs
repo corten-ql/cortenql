@@ -1,5 +1,4 @@
 //! The directives, scalars and types that Viaduct adds to every schema.
-use std::path::Path;
 use std::sync::LazyLock;
 
 use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, Type};
@@ -209,7 +208,11 @@ pub fn get_default_sdl(
 }
 
 /// Like [`get_default_sdl`], reading the existing definitions from files.
-pub fn get_default_sdl_for_files<P: AsRef<Path>>(options: DefaultSdlOptions, files: &[P]) -> Result<String, Throwable> {
+#[cfg(test)]
+pub(crate) fn get_default_sdl_for_files<P: AsRef<std::path::Path>>(
+    options: DefaultSdlOptions,
+    files: &[P],
+) -> Result<String, Throwable> {
     if files.is_empty() {
         return get_default_sdl(options, None);
     }

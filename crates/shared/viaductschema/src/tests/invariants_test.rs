@@ -1,12 +1,10 @@
-use vd_shared_invariants::failure_collector::FailureCollector;
-
 use super::try_schema;
-use crate::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions};
+use crate::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
 
 fn labels(sdl: &str, options: SchemaInvariantOptions) -> Vec<String> {
-    let mut check = FailureCollector::new();
+    let mut check = Violations::default();
     check_viaduct_schema_invariants(&try_schema(sdl).unwrap(), &mut check, options);
-    check.iter().map(|failure| failure.label().to_owned()).collect()
+    check.iter().map(|failure| failure.label.clone()).collect()
 }
 
 #[test]

@@ -70,9 +70,3 @@ impl ModuleConfigSource {
     }
 }
 
-/// Generates the config of a built-in module, such as the resolvers of `Query.node`. Configs from
-/// resources are loaded directly.
-pub trait ModuleConfigFactory: Send + Sync {
-    /// `None` if the schema does not need the module.
-    fn module_config_source(&self) -> Result<Option<ModuleConfigSource>, Throwable>;
-}

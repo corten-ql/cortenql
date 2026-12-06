@@ -1631,13 +1631,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vd_shared_invariants"
-version = "0.1.0"
-dependencies = [
- "vd_shared_errors",
-]
-
-[[package]]
 name = "vd_shared_scoping"
 version = "0.1.0"
 dependencies = [
@@ -1651,11 +1644,9 @@ dependencies = [
 name = "vd_shared_utils"
 version = "0.1.0"
 dependencies = [
- "futures-util",
  "indexmap",
  "log",
  "sha2",
- "tokio",
  "unicode-normalization",
  "vd_shared_errors",
 ]
@@ -1667,7 +1658,6 @@ dependencies = [
  "apollo-compiler",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_invariants",
  "vd_shared_utils",
 ]
 

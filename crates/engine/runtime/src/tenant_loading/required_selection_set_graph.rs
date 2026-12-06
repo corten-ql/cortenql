@@ -10,7 +10,7 @@
 //! - a resolver that selects a type has an edge to the checker of the type,
 //! - a checker that selects a field has an edge to the resolver of the field, but not to its checker,
 //! - a checker that selects a type has no edge.
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::fmt;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
@@ -80,7 +80,8 @@ impl RequiredSelectionSetGraph {
     /// What a new node at `coordinate` must not select if the graph is to stay acyclic.
     ///
     /// This treats all nodes of one kind at a coordinate as one, so it may return too much.
-    pub fn blocked_coordinates(&self, coordinate: &TypeOrFieldCoordinate, is_checker: bool) -> Coordinates {
+    #[cfg(test)]
+    pub(crate) fn blocked_coordinates(&self, coordinate: &TypeOrFieldCoordinate, is_checker: bool) -> Coordinates {
         let itself = (!is_checker).then(|| coordinate.clone());
         // Selecting an ancestor closes a cycle if that gives an edge to it.
         let ancestors = self.ancestors(coordinate, is_checker).into_iter();
@@ -89,6 +90,7 @@ impl RequiredSelectionSetGraph {
     }
 
     /// Who leads to this node, or would if the node existed. Leaves out the node itself.
+    #[cfg(test)]
     fn ancestors(
         &self,
         coordinate: &TypeOrFieldCoordinate,
@@ -96,7 +98,7 @@ impl RequiredSelectionSetGraph {
     ) -> IndexSet<(TypeOrFieldCoordinate, bool)> {
         let target = (coordinate.clone(), is_checker);
         let mut ancestors = IndexSet::default();
-        let mut queue = VecDeque::from([target.clone()]);
+        let mut queue = std::collections::VecDeque::from([target.clone()]);
         while let Some((selected, to_checker)) = queue.pop_front() {
             for selector in self.selectors.get(&selected).into_iter().flatten() {
                 let leads_here = *selector != target && has_edge(selector.1, &selected, to_checker);

@@ -34,26 +34,15 @@ fn wrappers_are_read_from_sdl() {
         let ty = get(&schema, "T").field(&format!("f{i}")).unwrap().ty();
         assert_eq!(ty.unparse_wrappers(), *wrappers, "{sdl}");
         assert_eq!(*ty, TypeExpr::parse(wrappers, "T").unwrap(), "{sdl}");
-        assert_eq!(*ty, schema.to_type_expr(wrappers, "T").unwrap(), "{sdl}");
         assert_eq!(ty.list_depth(), wrappers.len() - 1, "{sdl}");
         assert_eq!(ty.is_list(), wrappers.len() > 1, "{sdl}");
         assert_eq!(ty.is_nullable(), wrappers.starts_with('?'), "{sdl}");
-        let expected = (wrappers.len() > 1).then(|| wrappers[1..].to_owned());
-        assert_eq!(ty.unwrap_list().map(|it| it.unparse_wrappers()), expected, "{sdl}");
-        assert_eq!(ty.unwrap_lists().unparse_wrappers(), wrappers[wrappers.len() - 1..], "{sdl}");
-        for (depth, wrapper) in wrappers.chars().enumerate() {
-            assert_eq!(ty.nullable_at_depth(depth).unwrap(), wrapper == '?', "{sdl} at {depth}");
-        }
-        assert!(ty.nullable_at_depth(wrappers.len()).is_err(), "{sdl}");
     }
 }
 
 #[test]
 fn malformed_wrappers_are_rejected() {
-    let schema = schema("type Query { a: Int }");
     for wrappers in ["", "x", "?x", " ?"] {
         assert!(TypeExpr::parse(wrappers, "Int").is_err(), "{wrappers}");
-        assert!(schema.to_type_expr(wrappers, "Int").is_err(), "{wrappers}");
     }
-    assert!(schema.to_type_expr("?", "Missing").is_err());
 }

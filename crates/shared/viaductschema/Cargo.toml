@@ -8,5 +8,4 @@ license.workspace = true
 apollo-compiler.workspace = true
 vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true
-vd_shared_invariants.workspace = true
 vd_shared_utils.workspace = true

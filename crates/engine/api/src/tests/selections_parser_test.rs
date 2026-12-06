@@ -6,9 +6,7 @@ use vd_shared_graphql::parsed_selections::ParsedSelections;
 use super::stubs::{context, StubEnvironment};
 use super::{compact, failure};
 use crate::document_parser::parse_document;
-use crate::fragment::Fragment;
-use crate::selections_parser::{from_data_fetching_environment, parse_fragment, parse_selections};
-use crate::JsonMap;
+use crate::selections_parser::{from_data_fetching_environment, parse_selections};
 
 fn foo(text: &str) -> Result<ParsedSelections, Throwable> {
     parse_selections("Foo", text)
@@ -68,11 +66,3 @@ fn environments() {
     );
 }
 
-#[test]
-fn single_fragments() {
-    let fragment = Fragment::new("fragment TestFragment on User { id profile { bio } }", JsonMap::new());
-    let parsed = parse_fragment(&fragment).unwrap();
-    assert_eq!("User", parsed.type_name);
-    assert_eq!("id profile { bio __typename } __typename", compact(&parsed.selections));
-    assert_eq!(["TestFragment"], *fragments(&parsed));
-}

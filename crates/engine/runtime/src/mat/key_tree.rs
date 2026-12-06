@@ -3,7 +3,7 @@ use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::{Arc, LazyLock, OnceLock};
 
-use apollo_compiler::collections::{IndexMap, IndexSet};
+use apollo_compiler::collections::IndexMap;
 use apollo_compiler::Name;
 
 use super::MatPath;
@@ -230,7 +230,8 @@ impl KeyTree {
     }
 
     /// The response keys on an object of this type, without those of nested objects.
-    pub fn response_keys_for_type(&self, type_name: &str) -> IndexSet<Name> {
+    #[cfg(test)]
+    pub(crate) fn response_keys_for_type(&self, type_name: &str) -> apollo_compiler::collections::IndexSet<Name> {
         let fields = self.0.by_type.get(type_name).into_iter().flat_map(|fields| fields.keys());
         fields.map(|key| key.response_key().clone()).collect()
     }

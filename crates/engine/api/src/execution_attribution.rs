@@ -47,7 +47,8 @@ impl ExecutionAttribution {
     pub fn from_resolver(name: &str) -> Self {
         Self::new(AttributionType::Resolver, name)
     }
-    pub fn from_policy_check(name: &str) -> Self {
+    #[cfg(test)]
+    pub(crate) fn from_policy_check(name: &str) -> Self {
         Self::new(AttributionType::PolicyCheck, name)
     }
     pub fn from_variables_resolver(name: &str) -> Self {

@@ -104,7 +104,8 @@ pub type MappedBatchLoadFn<K, V> = Arc<
 
 /// Adapts a function that returns a map. Keys missing from it have no value, and a failure
 /// applies to every key.
-pub fn generic_batch_load_fn<K: LoaderKey, V: LoaderValue>(
+#[cfg(test)]
+pub(crate) fn generic_batch_load_fn<K: LoaderKey, V: LoaderValue>(
     load: MappedBatchLoadFn<K, V>,
 ) -> GenericBatchLoadFn<K, V> {
     Arc::new(move |keys, env| {

@@ -18,7 +18,8 @@ impl ViaductTenantNameContext {
         Arc::new(Self { tenant_name })
     }
     /// `None` outside of [`scope`](Self::scope).
-    pub fn get_current() -> Option<Arc<Self>> {
+    #[cfg(test)]
+    pub(crate) fn get_current() -> Option<Arc<Self>> {
         CURRENT.with_borrow(Clone::clone)
     }
     /// Keeps this context active while `future` runs, on whichever thread polls it.

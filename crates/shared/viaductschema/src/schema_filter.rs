@@ -1,8 +1,7 @@
 //! Makes a smaller schema out of a schema.
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
-use vd_shared_invariants::failure_collector::FailureCollector;
 
-use crate::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions};
+use crate::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
 use crate::viaduct_schema::{
     Arg, Definition, Directive, EnumValue, ExtensionData, Field, FieldData, SchemaData, TypeData, TypeDef,
     ViaductSchema,
@@ -52,9 +51,9 @@ impl ViaductSchema {
             mutation_type: root(self.mutation_type()),
             subscription_type: root(self.subscription_type()),
         })?;
-        let mut violations = FailureCollector::new();
+        let mut violations = Violations::default();
         check_viaduct_schema_invariants(&schema, &mut violations, options);
-        if violations.has_no_failures() {
+        if violations.is_empty() {
             return Ok(schema);
         }
         let mut message = "FilteredSchema failed the following invariant checks:\n".to_owned();

@@ -10,6 +10,7 @@ use vd_shared_graphql::graph_ql_type_relations::GraphQLTypeRelation;
 use vd_shared_graphql::selections_parser_utils::ENTRY_POINT_FRAGMENT_NAME;
 use vd_shared_utils::tools_string_extensions::sha256_hash;
 
+#[cfg(test)]
 use super::engine_selection_set_impl::{illegal, is_composite};
 
 /// A hash of the selections.
@@ -38,7 +39,8 @@ pub fn to_fragment_definition(selections: &dyn EngineSelectionSet, name: Name) -
 }
 
 /// The coordinates of all selected fields, at any depth. Each is on an object type.
-pub fn all_coords(
+#[cfg(test)]
+pub(crate) fn all_coords(
     selections: &dyn EngineSelectionSet,
     schema: &EngineSchema,
 ) -> Result<IndexSet<Coordinate>, Throwable> {
@@ -51,7 +53,8 @@ pub fn all_coords(
 }
 
 /// The object types that can be reached through the selected fields, at any depth.
-pub fn reachable_objects(
+#[cfg(test)]
+pub(crate) fn reachable_objects(
     selections: &dyn EngineSelectionSet,
     schema: &EngineSchema,
 ) -> Result<IndexSet<String>, Throwable> {
@@ -66,9 +69,11 @@ pub fn reachable_objects(
     Ok(objects)
 }
 
+#[cfg(test)]
 type Visitor<'a> = dyn FnMut(&Name, &str, Option<&dyn EngineSelectionSet>) -> Result<(), Throwable> + 'a;
 
 /// Calls `visit` with every object type and field, and with the selections below the field.
+#[cfg(test)]
 fn visit_fields(
     selections: &dyn EngineSelectionSet,
     schema: &EngineSchema,

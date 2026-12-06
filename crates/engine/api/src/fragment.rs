@@ -1,7 +1,6 @@
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use apollo_compiler::ast::{Argument, Document, Field, FragmentDefinition, Selection};
+use apollo_compiler::ast::{Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
@@ -46,22 +45,6 @@ impl Fragment {
         });
         result.as_ref().map_err(Clone::clone)
     }
-    /// The top-level fields, grouped by field name and arguments.
-    pub fn merged_fields(&self) -> Result<Vec<Vec<Node<Field>>>, Throwable> {
-        let mut groups: Vec<Vec<Node<Field>>> = Vec::new();
-        let mut by_name: HashMap<&Name, Vec<(&[Node<Argument>], usize)>> = HashMap::new();
-        for field in collect_fields(&self.definition()?.selection_set)? {
-            let same_name = by_name.entry(&field.name).or_default();
-            match same_name.iter().find(|(arguments, _)| *arguments == field.arguments) {
-                Some((_, group)) => groups[*group].push(field.clone()),
-                None => {
-                    same_name.push((&field.arguments, groups.len()));
-                    groups.push(vec![field.clone()]);
-                }
-            }
-        }
-        Ok(groups)
-    }
 
     fn find_definition(&self) -> Result<Node<FragmentDefinition>, Throwable> {
         let document = self.parsed_document()?;
@@ -104,20 +87,6 @@ fn argument_variable_references(fragment: &Node<FragmentDefinition>) -> IndexSet
     arguments.collect()
 }
 
-fn collect_fields(selections: &[Selection]) -> Result<Vec<&Node<Field>>, Throwable> {
-    let mut fields = Vec::new();
-    for selection in selections {
-        match selection {
-            Selection::Field(field) => fields.push(field),
-            Selection::InlineFragment(fragment) => fields.extend(collect_fields(&fragment.selection_set)?),
-            Selection::FragmentSpread(_) => {
-                let message = "Named fragments not supported in required selection sets";
-                return Err(IllegalStateException(message.into()).into());
-            }
-        }
-    }
-    Ok(fields)
-}
 
 /// What a [`Fragment`] is made from.
 #[derive(Debug, Clone)]

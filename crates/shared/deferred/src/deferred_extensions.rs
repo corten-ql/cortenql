@@ -49,7 +49,8 @@ pub fn cancelled_deferred<T: Value>(cause: Throwable) -> Deferred<T> {
     settled(Err(cause))
 }
 /// Kotlin: `Result.toDeferred()`.
-pub fn to_deferred<T: Value>(result: Outcome<T>) -> Deferred<T> {
+#[cfg(test)]
+pub(crate) fn to_deferred<T: Value>(result: Outcome<T>) -> Deferred<T> {
     settled(result)
 }
 
@@ -235,7 +236,8 @@ impl<T: Value> Deferred<T> {
 
     /// Combines two values. `other` is only observed after this one succeeds, and neither
     /// cancels the other.
-    pub fn then_combine<U: Value, R: Value>(
+    #[cfg(test)]
+    pub(crate) fn then_combine<U: Value, R: Value>(
         &self,
         other: &Deferred<U>,
         combiner: impl FnOnce(T, U) -> Outcome<R> + Send + 'static,
@@ -266,16 +268,6 @@ fn follow<R: Value>(inner: Outcome<Deferred<R>>, target: &CompletableDeferred<R>
     });
 }
 
-/// Relays a failure from another execution. Kotlin distinguishes cancelling from completing
-/// exceptionally, but both leave the same state.
-pub fn propagate_upstream_failure<T: Value>(
-    target: &CompletableDeferred<T>,
-    failure: Option<&Throwable>,
-) {
-    if let Some(failure) = failure {
-        target.complete_exceptionally(failure.clone());
-    }
-}
 
 /// A value that may already be available.
 pub enum MaybeDeferred<T> {

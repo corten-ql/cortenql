@@ -1,11 +1,8 @@
 //! What the canonical path of a schema file says about its origin.
-use vd_shared_errors::throwable::IllegalArgumentException;
 use vd_shared_graphql::default_schema_factory::is_default_scalar;
 use vd_shared_utils::viaduct_resource_paths::ViaductResourcePaths;
 
 use crate::viaduct_schema::{Definition, TypeDef, TypeDefKind};
-
-type Checked<T> = Result<T, IllegalArgumentException>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SchemaProvenance {
@@ -19,10 +16,6 @@ pub struct SchemaProvenance {
 }
 
 impl SchemaProvenance {
-    pub const PLUGIN_DIRECTORY: &'static str = "viaduct/schema/plugin";
-    pub const BUILTIN_SCHEMA_FILE: &'static str =
-        "viaduct/central-schema/plugin/viaduct.core/generated/viaduct.core/BUILTIN_SCHEMA.graphqls";
-
     /// `None` if this is not a canonical resource path.
     pub fn parse(source_name: Option<&str>) -> Option<Self> {
         let source_name = source_name?;
@@ -51,14 +44,6 @@ impl SchemaProvenance {
         Self::parse(source_name)?.supplying_plugin().map(Into::into)
     }
 
-    pub fn module_id_from_package(tenant_package: &str, tenant_package_prefix: Option<&str>) -> Checked<String> {
-        let package = tenant_package.trim_matches('.');
-        let prefix = tenant_package_prefix.map(|prefix| prefix.trim_matches('.')).filter(|it| !it.trim().is_empty());
-        let within = prefix.and_then(|prefix| package.strip_prefix(prefix)?.strip_prefix('.'));
-        let id = within.unwrap_or(package);
-        ViaductResourcePaths::require_id(id)?;
-        Ok(id.into())
-    }
     pub fn module_name_from_id(module_id: &str) -> String {
         module_id.replace('.', "/")
     }
@@ -74,23 +59,6 @@ impl SchemaProvenance {
         format!("Internal framework/plugin error{from}: {message}")
     }
 
-    pub fn module_source_directory(module_id: &str) -> Checked<String> {
-        directory("module", Some(module_id), None)
-    }
-    pub fn module_generated_directory(module_id: &str, plugin_id: &str) -> Checked<String> {
-        directory("module", Some(module_id), Some(plugin_id))
-    }
-    pub fn plugin_source_directory(plugin_id: &str) -> Checked<String> {
-        directory("plugin", Some(plugin_id), None)
-    }
-    pub fn plugin_generated_directory(plugin_id: &str, generator_id: &str) -> Checked<String> {
-        directory("plugin", Some(plugin_id), Some(generator_id))
-    }
-    pub fn application_source_directory(partition: &str) -> Checked<String> {
-        ViaductResourcePaths::require_id(partition)?;
-        Ok(format!("{}/{partition}", directory("application", None, None)?))
-    }
-
     /// Whether the type is a scalar that a plugin brings along.
     pub fn is_plugin_scalar(def: TypeDef<'_>) -> bool {
         def.kind() == TypeDefKind::Scalar && Self::is_plugin_scalar_name(def.name(), def.source_name())
@@ -100,9 +68,3 @@ impl SchemaProvenance {
     }
 }
 
-fn directory(scope: &str, owner: Option<&str>, generator: Option<&str>) -> Checked<String> {
-    owner.into_iter().chain(generator).try_for_each(ViaductResourcePaths::require_id)?;
-    let owner = owner.map(|owner| format!("/{owner}")).unwrap_or_default();
-    let origin = generator.map_or("/source".into(), |generator| format!("/generated/{generator}"));
-    Ok(format!("viaduct/schema/{scope}{owner}{origin}"))
-}

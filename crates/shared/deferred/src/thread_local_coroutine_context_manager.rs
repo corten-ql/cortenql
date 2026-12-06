@@ -78,16 +78,6 @@ pub fn with_request_parent_job<F: Future>(request_job: Job, future: F) -> Scoped
 pub struct ThreadLocalCoroutineContextManager;
 
 impl ThreadLocalCoroutineContextManager {
-    /// Sets the context for threads that have none, and activates it on this thread.
-    /// A context without a job gets a new one.
-    pub fn set_default_coroutine_context(context: Option<CoroutineContext>) {
-        let context = context.map(|mut c| {
-            c.job.get_or_insert_with(|| Job::supervisor(None));
-            c
-        });
-        *DEFAULT.write().unwrap_or_else(|e| e.into_inner()) = context.clone();
-        CURRENT.set(context);
-    }
 
     fn current_or_default() -> Option<CoroutineContext> {
         CoroutineContext::current()
@@ -103,9 +93,6 @@ impl ThreadLocalCoroutineContextManager {
         })
     }
 
-    pub fn get_current_job_or_null() -> Option<Job> {
-        Self::current_or_default()?.job
-    }
 
     /// Completion handlers of a finished coroutine still see its context, but new work there
     /// belongs to the default job.
@@ -126,7 +113,8 @@ impl ThreadLocalCoroutineContextManager {
 
 /// The current context, with the default job in place of one that is no longer active, so
 /// that work started in it has a live parent.
-pub fn thread_local_coroutine_context() -> Result<CoroutineContext, IllegalStateException> {
+#[cfg(test)]
+pub(crate) fn thread_local_coroutine_context() -> Result<CoroutineContext, IllegalStateException> {
     let mut context = ThreadLocalCoroutineContextManager::get_current_coroutine_context()?;
     if !context.job.as_ref().is_some_and(Job::is_active) {
         context.job = context.default_job.clone();

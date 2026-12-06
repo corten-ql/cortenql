@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResolverType {
@@ -48,9 +47,4 @@ impl ResolverMetadata {
 pub struct TenantModuleMetadata {
     /// The name of the tenant project, such as "viaduct-data-wishlist".
     pub name: Option<String>,
-}
-impl TenantModuleMetadata {
-    pub fn from_map(map: &HashMap<String, String>) -> Self {
-        Self { name: map.get("name").cloned() }
-    }
 }

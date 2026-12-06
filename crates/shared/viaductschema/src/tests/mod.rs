@@ -18,9 +18,8 @@ mod viaduct_schema_test;
 
 use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
-use vd_shared_invariants::failure_collector::FailureCollector;
 
-use crate::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions};
+use crate::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
 use crate::validation::{SchemaValidationError, SchemaValidator, ValidationRule};
 use crate::viaduct_schema::{Definition, TypeDef, ViaductSchema};
 
@@ -30,9 +29,9 @@ fn try_schema(sdl: &str) -> Result<ViaductSchema, Throwable> {
 /// The schema, which has to satisfy the invariants.
 fn schema(sdl: &str) -> ViaductSchema {
     let schema = try_schema(sdl).unwrap();
-    let mut check = FailureCollector::new();
+    let mut check = Violations::default();
     check_viaduct_schema_invariants(&schema, &mut check, SchemaInvariantOptions::default());
-    check.assert_empty("\n");
+    check.assert_empty();
     schema
 }
 /// The schema in files, each with its name and SDL.

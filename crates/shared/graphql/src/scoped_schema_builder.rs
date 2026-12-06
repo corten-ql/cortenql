@@ -89,7 +89,8 @@ impl ScopedSchemaBuilder {
     }
 
     /// A scoped view that keeps the tenant-local fields and internal directives of those scopes.
-    pub fn build_scoped_full<S: Into<String>>(
+    #[cfg(test)]
+    pub(crate) fn build_scoped_full<S: Into<String>>(
         &self,
         scopes: impl IntoIterator<Item = S>,
     ) -> Result<ScopedGraphQLSchema, Throwable> {

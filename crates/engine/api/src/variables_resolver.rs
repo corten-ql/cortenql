@@ -332,7 +332,8 @@ pub fn variable_names(resolvers: &[Arc<dyn VariablesResolver>]) -> IndexSet<Stri
 }
 
 /// Resolves all variables, one resolver after the other.
-pub async fn resolve_all(
+#[cfg(test)]
+pub(crate) async fn resolve_all(
     resolvers: &[Arc<dyn VariablesResolver>],
     resolve_context: &ResolveContext,
     context: &Arc<dyn EngineExecutionContext>,

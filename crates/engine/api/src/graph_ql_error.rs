@@ -17,8 +17,6 @@ impl ErrorClassification {
     pub const VALIDATION_ERROR: Self = Self::of("ValidationError");
     pub const DATA_FETCHING_EXCEPTION: Self = Self::of("DataFetchingException");
     pub const NULL_VALUE_IN_NON_NULLABLE_FIELD: Self = Self::of("NullValueInNonNullableField");
-    pub const OPERATION_NOT_SUPPORTED: Self = Self::of("OperationNotSupported");
-    pub const EXECUTION_ABORTED: Self = Self::of("ExecutionAborted");
 
     pub const fn of(name: &'static str) -> Self {
         Self(Cow::Borrowed(name))

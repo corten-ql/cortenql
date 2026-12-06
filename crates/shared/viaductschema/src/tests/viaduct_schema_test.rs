@@ -22,17 +22,17 @@ const ALL_KINDS: &str = "
 fn kinds_have_input_and_output_roles() {
     let schema = schema(ALL_KINDS);
     use TypeDefKind::*;
-    for (name, kind, is_simple, is_composite, is_output, is_record) in [
-        ("S", Scalar, true, false, true, false),
-        ("E", Enum, true, false, true, false),
-        ("I", Input, false, false, false, true),
-        ("Query", Object, false, true, true, true),
-        ("A", Interface, false, true, true, true),
-        ("U", Union, false, true, true, false),
+    for (name, kind, is_composite, is_output, is_record) in [
+        ("S", Scalar, false, true, false),
+        ("E", Enum, false, true, false),
+        ("I", Input, false, false, true),
+        ("Query", Object, true, true, true),
+        ("A", Interface, true, true, true),
+        ("U", Union, true, true, false),
     ] {
         assert_eq!(get(&schema, name).kind(), kind, "{name}");
-        let actual = (kind.is_simple(), kind.is_composite(), kind.is_output(), kind.is_record());
-        assert_eq!(actual, (is_simple, is_composite, is_output, is_record), "{name}");
+        let actual = (kind.is_composite(), kind.is_output(), kind.is_record());
+        assert_eq!(actual, (is_composite, is_output, is_record), "{name}");
         assert_eq!(kind.is_output_record(), matches!(kind, Object | Interface), "{name}");
     }
 }
@@ -93,25 +93,6 @@ fn only_inputs_have_effective_defaults() {
             assert_eq!(show(field.default_value()).as_deref(), given, "{name}");
             assert_eq!(show(field.effective_default_value()).as_deref(), effective, "{name}");
         }
-    }
-}
-
-#[test]
-fn fields_are_found_by_path() {
-    let schema = schema("type Query { a: A }  interface A { b: B }  interface B { c: C }  type C { d: String }");
-    let query = get(&schema, "Query");
-    for (path, coordinate) in [(&["a", "b"][..], "A.b"), (&["a", "b", "c"], "B.c"), (&["a", "b", "c", "d"], "C.d")] {
-        assert_eq!(query.field_at(path).unwrap(), field(&schema, coordinate));
-        assert_eq!(query.field_at(path).unwrap().coordinate(), coordinate);
-    }
-    for (path, expected) in [
-        (&[][..], "at least one member"),
-        (&["foo"], "Missing path segment ([foo] @ 0)"),
-        (&["a", "foo"], "Missing path segment ([a, foo] @ 1)"),
-        (&["a", "b", "c", "d", "e"], "Non-record path segment ([a, b, c, d, e] @ 3)"),
-    ] {
-        let message = query.field_at(path).unwrap_err().to_string();
-        assert!(message.contains(expected), "{message}");
     }
 }
 
@@ -281,20 +262,15 @@ const ROOTS: &str = "type Query { a: Int }  type Mutation { a: Int }  type Subsc
 
 #[test]
 fn root_types_come_from_the_schema_definition_or_their_usual_names() {
-    for (definition, expected, is_custom) in [
-        ("", ["Query", "Mutation", "Subscription"], false),
-        ("schema { query: Foo }", ["Foo", "Mutation", "Subscription"], true),
-        ("schema { query: Foo mutation: Bar subscription: Baz }", ["Foo", "Bar", "Baz"], true),
-        (
-            "schema { query: Query mutation: Mutation subscription: Subscription }",
-            ["Query", "Mutation", "Subscription"],
-            false,
-        ),
+    for (definition, expected) in [
+        ("", ["Query", "Mutation", "Subscription"]),
+        ("schema { query: Foo }", ["Foo", "Mutation", "Subscription"]),
+        ("schema { query: Foo mutation: Bar subscription: Baz }", ["Foo", "Bar", "Baz"]),
+        ("schema { query: Query mutation: Mutation subscription: Subscription }", ["Query", "Mutation", "Subscription"]),
     ] {
         let schema = schema(&format!("{definition} {ROOTS}"));
         let roots = [schema.query_type(), schema.mutation_type(), schema.subscription_type()];
         assert_eq!(roots.map(|it| it.unwrap().name()), expected, "{definition}");
-        assert_eq!(schema.has_custom_schema(), is_custom, "{definition}");
     }
     let without = schema("type Foo { a: Int }");
     assert_eq!([without.query_type(), without.mutation_type(), without.subscription_type()], [None; 3]);

@@ -17,7 +17,7 @@ use crate::field_selectivity_provider::FieldSelectivityProvider;
 use crate::node_resolver_executor::NodeSelector;
 use crate::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use crate::required_selection_set::RequiredSelectionSet;
-use crate::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
+use crate::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 use crate::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 
@@ -132,10 +132,4 @@ fn resolver_metadata() {
     assert_eq!("modern:User.name", modern.to_tag_string());
     assert!(!modern.is_remote);
     assert_eq!("mock:test", ResolverMetadata::for_mock("test").to_tag_string());
-}
-#[test]
-fn tenant_module_metadata() {
-    let from = |key: &str| TenantModuleMetadata::from_map(&HashMap::from([(key.to_owned(), "wishlist".to_owned())]));
-    assert_eq!(Some("wishlist"), from("name").name.as_deref());
-    assert_eq!(TenantModuleMetadata::default(), from("other"));
 }

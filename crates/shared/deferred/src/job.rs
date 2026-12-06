@@ -113,7 +113,8 @@ impl Job {
     }
 
     /// The number of pending registrations, including child jobs.
-    pub fn child_count(&self) -> usize {
+    #[cfg(test)]
+    pub(crate) fn child_count(&self) -> usize {
         self.state().handlers.len()
     }
 

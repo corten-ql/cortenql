@@ -59,22 +59,6 @@ fn invalid_fragments() {
 }
 
 #[test]
-fn merged_fields() {
-    let merged = |text: &str| {
-        let groups = Fragment::new(text, JsonMap::new()).merged_fields()?;
-        let groups = groups.iter().map(|group| {
-            let keys: Vec<_> = group.iter().map(|field| field.response_name().to_string()).collect();
-            keys.join(",")
-        });
-        Ok::<_, vd_shared_errors::throwable::Throwable>(groups.collect::<Vec<_>>())
-    };
-    assert_eq!(["field1", "field2", "__typename"], *merged(FOO).unwrap());
-    let text = "fragment F on T { a: x(n: 1) ... on T { b: x(n: 1) c: x(n: 2) } x y }";
-    assert_eq!(["a,b", "c", "__typename,__typename", "x", "y"], *merged(text).unwrap());
-    failure::<IllegalStateException>(merged("fragment F on T { ...Other }"));
-}
-
-#[test]
 fn sources() {
     let text = FragmentSource::from(FOO);
     assert_eq!(FOO, text.document_string());

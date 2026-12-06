@@ -22,7 +22,6 @@ vd_shared_dataloader = { path = "crates/shared/dataloader" }
 vd_shared_deferred = { path = "crates/shared/deferred" }
 vd_shared_errors = { path = "crates/shared/errors" }
 vd_shared_graphql = { path = "crates/shared/graphql" }
-vd_shared_invariants = { path = "crates/shared/invariants" }
 vd_shared_scoping = { path = "crates/shared/scoping" }
 vd_shared_utils = { path = "crates/shared/utils" }
 vd_shared_viaductschema = { path = "crates/shared/viaductschema" }

@@ -55,7 +55,10 @@ pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
 }
 
 /// For a registry that already contains Viaduct's own definitions.
-pub fn from_prebuilt_type_definition_registry(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
+#[cfg(test)]
+pub(crate) fn from_prebuilt_type_definition_registry(
+    registry: TypeDefinitionRegistry,
+) -> Result<EngineSchema, Throwable> {
     assemble(registry)
 }
 

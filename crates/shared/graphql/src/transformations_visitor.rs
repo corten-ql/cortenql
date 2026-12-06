@@ -3,20 +3,20 @@ use std::collections::HashSet;
 
 use apollo_compiler::ast::{Definition, InputValueDefinition};
 use apollo_compiler::{Name, Node};
-use vd_shared_errors::throwable::Throwable;
 
-use crate::graph_ql_schema::{ChildKey, GraphQLSchema, SchemaChild};
+use crate::graph_ql_schema::{ChildKey, SchemaChild};
 use crate::scope_directive_parser::members;
 use crate::scope_visitors::SchemaTransformations;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 /// Rebuilds the schema from its filtered definitions. Each member stays in the definition or
 /// extension that declared it. Members that nothing declared go to the definition.
-pub fn transform_schema(
-    schema: &GraphQLSchema,
+#[cfg(test)]
+pub(crate) fn transform_schema(
+    schema: &crate::graph_ql_schema::GraphQLSchema,
     transformations: &SchemaTransformations,
-) -> Result<GraphQLSchema, Throwable> {
-    GraphQLSchema::make_unexecutable_schema(transform_registry(schema.registry(), transformations))
+) -> Result<crate::graph_ql_schema::GraphQLSchema, vd_shared_errors::throwable::Throwable> {
+    crate::graph_ql_schema::GraphQLSchema::make_unexecutable_schema(transform_registry(schema.registry(), transformations))
 }
 
 pub(crate) fn transform_registry(
