@@ -20,7 +20,15 @@ impl FieldResolver<user::FullName> for FullName {
 }
 ```
 
-`#[resolver]` registers it. `tenant_module!("users")` then makes a module of all resolvers in a Rust module and the ones below it.
+`#[resolver]` registers it. `tenant_module!("users")` then makes a module of all resolvers in a Rust module and the ones below it. The service gets the schema and the modules as values:
+
+```rust
+StandardViaduct::builder()
+    .with_schema_configuration(SchemaConfiguration::from_files(["schema.graphqls"]))
+    .with_modules(load_modules([users::module()?])?)
+    .build()
+    .await
+```
 
 `examples/cli-starter` is a small service that you can run, with a GraphQL server:
 
@@ -36,7 +44,7 @@ cargo run -p cli_starter -- serve
 
 ```
 crates/
-  shared/    errors, async results, batching, scopes, GraphQL schema tools
+  shared/    errors, async results, batching, GraphQL schema tools
   engine/    planning and executing queries
   service/   the public API and its setup
   tenant/    what resolver authors use, and code generation
@@ -59,6 +67,7 @@ Left out on purpose:
 - the Java API, the other demo apps, Gradle plugins, build logic and experimental `x` modules
 - the bytecode generators and the Kotlin compiler plugin, which the generator in `crates/tenant/codegen` replaces
 - what only those used: the binary schema format, the schema builder and the converters to graphql-java schemas
+- loading modules, schema files and `scopes.yaml` from class path resources, and the injectors of the JVM: modules are Rust values, and the scopes are those that the schema uses
 - the generators of random schemas and values (`shared/arbitrary`) and the JVM benchmarks
 
 ## Porting reference

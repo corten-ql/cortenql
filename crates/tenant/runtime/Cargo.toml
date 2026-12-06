@@ -11,7 +11,6 @@ inventory = "0.3"
 log = "0.4"
 vd_engine_api.workspace = true
 vd_engine_runtime.workspace = true
-vd_shared_bootstrap.workspace = true
 vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true
 vd_tenant_api.workspace = true
@@ -24,4 +23,3 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 vd_service_api.workspace = true
 vd_service_runtime.workspace = true
 vd_service_wiring.workspace = true
-vd_shared_utils.workspace = true

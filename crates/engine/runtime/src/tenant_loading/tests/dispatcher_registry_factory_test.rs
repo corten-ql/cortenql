@@ -2,23 +2,17 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use serde_json::json;
 use vd_engine_api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::exceptions::TenantModuleException;
-use vd_engine_api::executor_factory::ExecutorFactory;
 use vd_engine_api::field_resolver_executor::FieldResolverExecutor;
-use vd_engine_api::input_stream_source::InputStreamSource;
-use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::node_resolver_executor::NodeResolverExecutor;
 use vd_engine_api::proxy_resolver_factory::ProxyResolverFactory;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
-use vd_engine_api::tenant_module_injector_factory::SharedTenantModuleInjectorFactory;
 use vd_engine_api::viaduct_resolver_instrumentation::DefaultResolverInstrumentation;
-use vd_shared_bootstrap::execution_registry::{ExecutionRegistryConfigFile, FieldEntryConfig, NodeEntryConfig};
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
-use super::{assert_contains, field_entry, node_entry, schema, TestChecker, TestResolver};
+use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::tenant_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
@@ -26,7 +20,6 @@ use crate::tenant_loading::checker_validators::{
 use crate::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::tenant_loading::executor_validator::ExecutorValidator;
 use crate::tenant_loading::missing_resolver_validator::{MissingResolverValidator, MissingResolversException};
-use crate::tenant_loading::module_config_bootstrapper::CodeRegistry;
 use crate::tenant_loading::module_resolvers::ModuleResolvers;
 use crate::tenant_loading::required_selection_set_graph::RequiredSelectionsCycleException;
 use crate::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
@@ -48,42 +41,24 @@ impl Executors {
         }
     }
 }
-impl ExecutorFactory for Executors {
-    fn create_field_resolver_executor(
-        &self,
-        entry: &FieldEntryConfig,
-        _: &EngineSchema,
-    ) -> Result<Arc<dyn FieldResolverExecutor>, Throwable> {
-        Ok(self.find(&entry.attribution)?)
-    }
-    fn create_node_resolver_executor(
-        &self,
-        entry: &NodeEntryConfig,
-        _: &EngineSchema,
-    ) -> Result<Arc<dyn NodeResolverExecutor>, Throwable> {
-        Ok(self.find(&entry.attribution)?)
-    }
-}
-
-fn config(tenant: &str, ids: &[&str]) -> ExecutionRegistryConfigFile {
-    let (fields, nodes): (Vec<&str>, Vec<&str>) = ids.iter().partition(|id| id.contains('.'));
-    let field = |id: &str| {
-        let (type_name, field_name) = id.split_once('.').unwrap();
-        field_entry(type_name, field_name, "")
-    };
-    ExecutionRegistryConfigFile {
-        tenant_name: Some(tenant.into()),
-        api_name: Some("kotlin".into()),
-        fields: fields.into_iter().map(field).collect(),
-        nodes: nodes.into_iter().map(|id| node_entry(id, "")).collect(),
-        ..ExecutionRegistryConfigFile::new("Executors")
-    }
+/// A module of the resolvers with these IDs, which `executors` creates.
+fn module_of(tenant: &str, ids: &[&str], executors: Executors) -> ModuleResolvers {
+    let executors = Arc::new(executors);
+    ids.iter().fold(ModuleResolvers::new(tenant), |module, id| {
+        let (id, executors) = (id.to_string(), executors.clone());
+        match id.split_once('.') {
+            Some((type_name, field_name)) => {
+                let (type_name, field_name) = (type_name.to_owned(), field_name.to_owned());
+                module.with_field(type_name, field_name, Arc::new(move || Ok(executors.find(&id)? as _)))
+            }
+            None => module.with_node(id.clone(), Arc::new(move || Ok(executors.find(&id)? as _))),
+        }
+    })
 }
 fn module(tenant: &str, resolvers: Vec<TestResolver>) -> ModuleResolvers {
     let ids: Vec<&str> = resolvers.iter().map(|resolver| resolver.id.as_str()).collect();
-    let config = Arc::new(config(tenant, &ids));
-    let executors = Executors(resolvers.into_iter().map(|resolver| (resolver.id.clone(), resolver)).collect());
-    ModuleResolvers::new(config, Arc::new(executors))
+    let executors = Executors(resolvers.iter().map(|resolver| (resolver.id.clone(), resolver.clone())).collect());
+    module_of(tenant, &ids, executors)
 }
 fn resolvers(ids: &[&str]) -> Vec<TestResolver> {
     ids.iter().map(|id| TestResolver::new(id)).collect()
@@ -161,13 +136,13 @@ fn registers_resolvers_and_checkers() {
 
 #[test]
 fn modules_that_can_not_be_loaded_are_skipped() {
-    let broken = ModuleResolvers::new(Arc::new(config("broken", &["Foo.a"])), Arc::new(Executors::default()));
+    let broken = module_of("broken", &["Foo.a"], Executors::default());
     let registry = create(&[broken, module("working", resolvers(&["Foo.b"]))]).unwrap();
     assert!(registry.field_resolver("Foo", "a").is_none());
     assert!(registry.field_resolver("Foo", "b").is_some());
 
     let schema = schema("extend type Query { broken: Int }");
-    let broken = ModuleResolvers::new(Arc::new(config("broken", &[BROKEN])), Arc::new(Executors::default()));
+    let broken = module_of("broken", &[BROKEN], Executors::default());
     failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[broken], &[]));
 }
 
@@ -175,8 +150,8 @@ fn modules_that_can_not_be_loaded_are_skipped() {
 fn two_resolvers_for_the_same_coordinate() {
     let modules = |id: &str| [module("test/one", resolvers(&[id])), module("test/two", resolvers(&[id]))];
     let error = failure::<IllegalArgumentException>(create(&modules("Foo.a")));
-    let origins = ["tenant=test/one", "tenant=test/two", "[Foo.a]"];
-    assert_contains(&error, &["Duplicate field resolver for Foo.a: registrations from ModuleResolvers("]);
+    let origins = ["module 'test/one' [Foo.a]", "module 'test/two' [Foo.a]"];
+    assert_contains(&error, &["Duplicate field resolver for Foo.a: registrations from module "]);
     assert_contains(&error, &origins);
     let error = failure::<IllegalArgumentException>(create(&modules("Foo")));
     assert_contains(&error, &["Duplicate node resolver for Foo"]);
@@ -184,7 +159,7 @@ fn two_resolvers_for_the_same_coordinate() {
     let schema = schema(SCHEMA);
     let [tenant, builtin] = modules("Foo.a");
     let error = failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[tenant], &[builtin]));
-    assert_contains(&error, &["Cannot replace built-in field resolver for Foo.a: registration from ModuleResolvers("]);
+    assert_contains(&error, &["Cannot replace built-in field resolver for Foo.a: registration from module "]);
 }
 
 #[test]
@@ -307,23 +282,3 @@ fn missing_resolvers() {
     factory.create(&schema, &[module("test", resolvers(&["Foo.a"]))], &[]).unwrap();
 }
 
-#[tokio::test]
-async fn loads_modules_from_configs() {
-    let schema = schema(SCHEMA);
-    let source = |tenant: &str, ids: &[&str]| {
-        let text = json!(config(tenant, ids)).to_string();
-        ModuleConfigSource::from(InputStreamSource::from_string(text, tenant)).unwrap()
-    };
-    let executors = Executors(["Foo.a", "Foo.b", "Foo"].map(|id| (id.to_owned(), TestResolver::new(id))).into());
-    let code = CodeRegistry::default()
-        .with_executor_factory("Executors", move |_, _| Ok(Arc::new(executors.clone()) as Arc<dyn ExecutorFactory>));
-    let (tenant, builtin) = ([source("test/one", &["Foo.a", "Foo"])], [module("builtin", resolvers(&["Foo.b"]))]);
-    let injectors = SharedTenantModuleInjectorFactory::naive();
-    let registry = factory(&schema).create_from_configs(&schema, &tenant, &builtin, Some(&injectors), &code).await;
-    let registry = registry.unwrap();
-    assert_eq!((2, 1), (registry.field_resolvers.len(), registry.node_resolvers.len()));
-    // The built-in modules do not need an injector factory.
-    let factory = factory(&schema);
-    failure::<IllegalArgumentException>(factory.create_from_configs(&schema, &tenant, &builtin, None, &code).await);
-    factory.create_from_configs(&schema, &[], &builtin, None, &code).await.unwrap();
-}

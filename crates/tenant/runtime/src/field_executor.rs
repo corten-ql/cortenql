@@ -12,9 +12,7 @@ use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_attribution::ExecutionAttribution;
 use vd_engine_api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use vd_engine_api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
-use vd_engine_api::required_selection_set_support::{
-    build_required_selection_sets, build_selection_set_variables, AssemblyInput,
-};
+use vd_engine_api::required_selection_set_support::{build_required_selection_sets, AssemblyInput};
 use vd_engine_api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
 use vd_engine_api::selection_set_variable::SelectionSetVariable;
 use vd_engine_api::variable_definitions::{
@@ -22,7 +20,6 @@ use vd_engine_api::variable_definitions::{
 };
 use vd_engine_api::variables_resolver::VariablesResolver;
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
-use vd_shared_bootstrap::execution_registry::{FieldEntryConfig, SelectionsBlockConfig};
 use vd_shared_errors::exceptions::{
     handle_tenant_errors_suspend, ErroneousFieldException, TenantResolverException, TenantUsageException,
 };
@@ -32,7 +29,7 @@ use vd_shared_graphql::selections_parser_utils::{
     find_entry_point_fragment, inline_reachable_fragments, normalize_to_fragment_document, ENTRY_POINT_FRAGMENT_NAME,
 };
 use vd_tenant_api::output_value::OutputValue;
-use vd_tenant_api::reflect::GraphQLType;
+use vd_tenant_api::reflect::{Field, GraphQLType};
 use vd_tenant_api::resolver::{
     BatchFieldResolver, BatchedField, FieldResolver, ResolverField, UnbatchedField, VariablesProvider,
 };
@@ -73,19 +70,19 @@ pub(crate) struct FieldExecutor<F, I> {
 impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
     pub fn new(
         invoker: I,
-        config: &FieldEntryConfig,
+        object_fragment: Option<&str>,
+        query_fragment: Option<&str>,
+        variables: Vec<SelectionSetVariable>,
         variables_provider: Option<VariablesProvider<F::Arguments>>,
         fragments: Arc<FragmentDefinitions>,
         tenant: TenantModuleMetadata,
     ) -> Result<Self, Throwable> {
         let name = I::resolver_name();
-        let parse = |type_name: &str, block: &Option<SelectionsBlockConfig>| {
-            block.as_ref().map(|block| parse_requirement(type_name, &block.selections, &fragments)).transpose()
+        let parse = |type_name: &str, fragment: Option<&str>| {
+            fragment.map(|fragment| parse_requirement(type_name, fragment, &fragments)).transpose()
         };
-        let object_selections = parse(&config.type_name, &config.object_selections)?;
-        let query_selections = parse(<F::Query as GraphQLType>::NAME, &config.query_selections)?;
-        let variables =
-            build_selection_set_variables(config.object_selections.as_ref(), config.query_selections.as_ref())?;
+        let object_selections = parse(<F::Parent as GraphQLType>::NAME, object_fragment)?;
+        let query_selections = parse(<F::Query as GraphQLType>::NAME, query_fragment)?;
         // Without any selections there is nothing that could use variables.
         let has_selections = object_selections.is_some() || query_selections.is_some();
         let provider = variables_provider.filter(|_| has_selections).map(VariablesProviderExecutor::new);
@@ -111,7 +108,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         })?;
         Ok(Self {
             invoker,
-            id: format!("{}.{}", config.type_name, config.field_name),
+            id: format!("{}.{}", <F::Parent as GraphQLType>::NAME, <F as Field>::NAME),
             metadata: ResolverMetadata::for_modern(name, ResolverType::Field, Some(tenant)),
             fragments,
             required,

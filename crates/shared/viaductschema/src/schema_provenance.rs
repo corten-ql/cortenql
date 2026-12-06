@@ -1,7 +1,7 @@
 //! What the canonical path of a schema file says about its origin.
 use vd_shared_graphql::default_schema_factory::is_default_scalar;
-use vd_shared_utils::viaduct_resource_paths::ViaductResourcePaths;
 
+use crate::resource_paths::ViaductResourcePaths;
 use crate::viaduct_schema::{Definition, TypeDef, TypeDefKind};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

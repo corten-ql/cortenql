@@ -9,16 +9,13 @@ use vd_engine_api::coordinate::Coordinate;
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::exceptions::TenantModuleException;
 use vd_engine_api::field_resolver_executor::FieldResolverExecutor;
-use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::node_resolver_executor::NodeResolverExecutor;
 use vd_engine_api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
-use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_engine_api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::executor_validator::{ExecutorValidator, ExecutorValidatorContext};
 use super::missing_resolver_validator::MissingResolverValidationCtx;
-use super::module_config_bootstrapper::{bootstrap_modules, CodeRegistry};
 use super::module_resolvers::ModuleResolvers;
 use super::validator::{Unvalidated, Validator};
 use crate::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
@@ -47,19 +44,6 @@ impl DispatcherRegistryFactory {
             resolver_instrumentation,
             proxy_resolver_factory: Arc::new(NoOpProxyResolverFactory),
         }
-    }
-
-    /// Loads the modules of the tenants from their configs.
-    pub async fn create_from_configs(
-        &self,
-        schema: &EngineSchema,
-        sources: &[ModuleConfigSource],
-        builtin_modules: &[ModuleResolvers],
-        injector_factory: Option<&dyn TenantModuleInjectorFactory>,
-        code: &CodeRegistry,
-    ) -> Result<Arc<DispatcherRegistry>, Throwable> {
-        let modules = bootstrap_modules(sources, injector_factory, code).await?;
-        self.create(schema, &modules, builtin_modules)
     }
 
     /// Skips modules that fail with a [`TenantModuleException`]. Two resolvers for the same field or

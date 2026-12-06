@@ -1,8 +1,6 @@
 mod dispatcher_registry_factory_test;
-mod execution_registry_config_source_collector_test;
 mod executor_validators_test;
 mod missing_resolver_validator_test;
-mod module_config_bootstrapper_test;
 mod module_resolvers_test;
 mod required_selection_set_graph_test;
 mod required_selections_validators_test;
@@ -13,7 +11,6 @@ mod variable_validators_test;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use serde_json::json;
 use vd_engine_api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
 use vd_engine_api::checker_result::CheckerResult;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
@@ -27,7 +24,6 @@ use vd_engine_api::selections_parser::parse_selections;
 use vd_engine_api::variables_resolver::VariablesResolver;
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::JsonMap;
-use vd_shared_bootstrap::execution_registry::{FieldEntryConfig, NodeEntryConfig};
 use vd_shared_errors::throwable::Throwable;
 
 use super::TypeOrFieldCoordinate;
@@ -155,28 +151,6 @@ impl CheckerExecutor for TestChecker {
 
 fn registry(mock: MockRegistry) -> Arc<dyn RequiredSelectionSetRegistry> {
     Arc::new(mock)
-}
-
-fn field_entry(type_name: &str, field_name: &str, class: &str) -> FieldEntryConfig {
-    FieldEntryConfig {
-        type_name: type_name.into(),
-        field_name: field_name.into(),
-        is_batching: false,
-        is_selective: false,
-        attribution: format!("{type_name}.{field_name}"),
-        object_selections: None,
-        query_selections: None,
-        tenant_api_data: crate::tests::map(json!({ "resolverClass": class })),
-    }
-}
-fn node_entry(type_name: &str, class: &str) -> NodeEntryConfig {
-    NodeEntryConfig {
-        type_name: type_name.into(),
-        is_batching: false,
-        is_selective: false,
-        attribution: type_name.into(),
-        tenant_api_data: crate::tests::map(json!({ "resolverClass": class })),
-    }
 }
 
 #[track_caller]

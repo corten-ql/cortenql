@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 
 use apollo_compiler::collections::IndexSet;
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::schema_id::{SchemaId, ScopedSchemaId};
-use vd_engine_wiring::schema_factory::SchemaFiles;
 use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 
@@ -43,15 +43,12 @@ impl ScopeConfig {
 #[derive(Debug, Clone)]
 pub(crate) enum SchemaSource {
     Sdl(String),
-    Resources(SchemaFiles),
+    Files(Vec<PathBuf>),
     Schema(EngineSchema),
 }
 
 /// Where the full schema comes from, and which schemas clients can use. Only the base schema, unless
-/// [`with_scopes`](Self::with_scopes) says otherwise. The default reads the schema from all resources.
-///
-/// Scoped schemas from resources can only use the scopes that the application declares in its
-/// `scopes.yaml`. Without that file, and for other sources, they can use the scopes that occur in
+/// [`with_scopes`](Self::with_scopes) says otherwise. Scoped schemas can use the scopes that occur in
 /// the schema.
 ///
 /// Upstream also has a deprecated way to add prebuilt schemas later.
@@ -68,8 +65,9 @@ impl SchemaConfiguration {
     pub fn from_sdl(sdl: impl Into<String>) -> Self {
         Self::new(SchemaSource::Sdl(sdl.into()))
     }
-    pub fn from_resources(files: SchemaFiles) -> Self {
-        Self::new(SchemaSource::Resources(files))
+    /// Reads the SDL from these files.
+    pub fn from_files(files: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
+        Self::new(SchemaSource::Files(files.into_iter().map(Into::into).collect()))
     }
     pub fn from_schema(schema: EngineSchema) -> Self {
         Self::new(SchemaSource::Schema(schema))
@@ -85,12 +83,6 @@ impl SchemaConfiguration {
         self
     }
 }
-impl Default for SchemaConfiguration {
-    fn default() -> Self {
-        Self::from_resources(SchemaFiles::default())
-    }
-}
-
 /// The scopes that occur in a schema.
 pub fn scopes_of(schema: &EngineSchema) -> BTreeSet<String> {
     let mut scopes = BTreeSet::new();
@@ -102,13 +94,10 @@ pub fn scopes_of(schema: &EngineSchema) -> BTreeSet<String> {
     scopes
 }
 
-/// The scopes that can be used are the declared ones, or those that occur in the schema if none are
-/// declared. If types only have the scope `*`, none occur, so there can be no scoped schemas.
-pub(crate) fn scoping_mode(
-    full_schema: &EngineSchema,
-    declared_scopes: BTreeSet<String>,
-) -> Result<SchemaScopingMode, Throwable> {
-    let scopes = if declared_scopes.is_empty() { scopes_of(full_schema) } else { declared_scopes };
+/// The scopes that can be used are those that occur in the schema. If types only have the scope `*`,
+/// none occur, so there can be no scoped schemas.
+pub(crate) fn scoping_mode(full_schema: &EngineSchema) -> Result<SchemaScopingMode, Throwable> {
+    let scopes = scopes_of(full_schema);
     if scopes.is_empty() {
         return Ok(SchemaScopingMode::Unscoped);
     }

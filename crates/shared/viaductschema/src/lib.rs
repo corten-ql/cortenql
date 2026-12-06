@@ -1,6 +1,7 @@
 //! A model of GraphQL schemas, and the rules that Viaduct checks them with.
 pub mod invariants;
 pub mod literal;
+mod resource_paths;
 pub mod schema_definition_reconciler;
 pub mod schema_filter;
 pub mod schema_provenance;

@@ -8,6 +8,4 @@ license.workspace = true
 indexmap = "2"
 log = "0.4"
 sha2 = "0.10"
-unicode-normalization = "0.1"
-vd_shared_errors.workspace = true
 

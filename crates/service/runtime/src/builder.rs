@@ -1,15 +1,12 @@
 use std::sync::Arc;
 
-use log::warn;
 use vd_engine_api::checker_executor::{CheckerExecutorFactory, NoOpCheckerExecutorFactory};
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::error_reporter::ErrorReporter;
 use vd_engine_api::exceptions::GraphQLBuildError;
 use vd_engine_api::global_id_codec::GlobalIDCodec;
-use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use vd_engine_api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
-use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_engine_api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
 use vd_engine_runtime::data_fetcher_exception_handler::{
     DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
@@ -20,20 +17,15 @@ use vd_engine_runtime::mat::MatSettings;
 use vd_engine_runtime::query_plan::cached::MeterRegistry;
 use vd_engine_runtime::resolver_data_fetcher::TenantNameResolver;
 use vd_engine_runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use vd_engine_runtime::tenant_loading::execution_registry_config_source_collector::{
-    from_resources, from_resources_if_present,
-};
 use vd_engine_runtime::tenant_loading::missing_resolver_validator::{
     MissingResolverValidator, MissingResolversException,
 };
-use vd_engine_runtime::tenant_loading::module_config_bootstrapper::CodeRegistry;
+use vd_engine_runtime::tenant_loading::module_resolvers::ModuleResolvers;
 use vd_engine_runtime::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use vd_engine_wiring::builtin_resolvers::builtin_modules;
 use vd_engine_wiring::engine_configuration::EngineConfiguration;
 use vd_engine_wiring::engine_factory::EngineFactory;
-use vd_shared_bootstrap::execution_registry::InjectionStrategy;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
-use vd_shared_utils::class_loader::{ClassLoader, EmbeddedClassLoader};
 
 use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory};
 use crate::engine_registry::EngineRegistry;
@@ -44,22 +36,17 @@ use crate::standard_viaduct::StandardViaduct;
 type CheckerExecutorFactoryCreator =
     Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync>;
 
-/// The settings of a service. Upstream reads some of them from a flag manager.
-///
-/// An application needs at least its resources, and the code that the configs of its modules refer
-/// to. The JVM finds both on its class path.
+/// The settings of a service. It needs at least its schema, and normally the resolvers of its tenant
+/// modules. Upstream reads some of the settings from a flag manager.
 #[derive(Clone)]
 pub struct Builder {
     engine_configuration: EngineConfiguration,
     data_fetcher_exception_handler: Option<Arc<dyn DataFetcherExceptionHandler>>,
     resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
     allow_subscriptions: bool,
-    resources: Arc<dyn ClassLoader>,
-    schema_configuration: SchemaConfiguration,
+    schema_configuration: Option<SchemaConfiguration>,
     document_provider_factory: DocumentProviderFactory,
-    code: CodeRegistry,
-    tenant_module_injector_factory: Option<Arc<dyn TenantModuleInjectorFactory>>,
-    module_config_sources: Option<Vec<ModuleConfigSource>>,
+    modules: Vec<ModuleResolvers>,
     has_builtin_resolvers: bool,
     checker_executor_factory_creator: CheckerExecutorFactoryCreator,
     proxy_resolver_factory: Arc<dyn ProxyResolverFactory>,
@@ -72,12 +59,9 @@ impl Default for Builder {
             data_fetcher_exception_handler: None,
             resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
             allow_subscriptions: false,
-            resources: Arc::new(EmbeddedClassLoader::new()),
-            schema_configuration: SchemaConfiguration::default(),
+            schema_configuration: None,
             document_provider_factory: Arc::new(|_, _| Arc::new(CachingPreparsedDocumentProvider::default())),
-            code: CodeRegistry::default(),
-            tenant_module_injector_factory: None,
-            module_config_sources: None,
+            modules: Vec::new(),
             has_builtin_resolvers: true,
             checker_executor_factory_creator: Arc::new(|_| Ok(Arc::new(NoOpCheckerExecutorFactory))),
             proxy_resolver_factory: Arc::new(NoOpProxyResolverFactory),
@@ -87,30 +71,14 @@ impl Default for Builder {
 }
 
 impl Builder {
-    /// Where the schema files, the configs of the modules and their indexes are. Nothing by default.
-    pub fn with_resources(mut self, resources: Arc<dyn ClassLoader>) -> Self {
-        self.resources = resources;
-        self
-    }
-    /// The code that the configs of the modules refer to by name.
-    pub fn with_code(mut self, code: CodeRegistry) -> Self {
-        self.code = code;
-        self
-    }
-    /// By default the schema is read from the resources, and clients can use the base schema.
+    /// The schema, and which schemas clients can use. Required.
     pub fn with_schema_configuration(mut self, schema_configuration: SchemaConfiguration) -> Self {
-        self.schema_configuration = schema_configuration;
+        self.schema_configuration = Some(schema_configuration);
         self
     }
-    /// Called once at startup for each tenant whose config asks for an injector of the service.
-    /// Without it, only modules that need no such injector are loaded from the resources.
-    pub fn with_tenant_module_injector_factory(mut self, factory: Arc<dyn TenantModuleInjectorFactory>) -> Self {
-        self.tenant_module_injector_factory = Some(factory);
-        self
-    }
-    /// Uses these modules and not those in the resources.
-    pub fn with_module_config_sources(mut self, sources: Vec<ModuleConfigSource>) -> Self {
-        self.module_config_sources = Some(sources);
+    /// Adds the resolvers of tenant modules.
+    pub fn with_modules(mut self, modules: impl IntoIterator<Item = ModuleResolvers>) -> Self {
+        self.modules.extend(modules);
         self
     }
     /// Turns off the resolvers for `Query.node`, `Query.nodes` and the fields of namespace types. Not
@@ -207,50 +175,21 @@ impl Builder {
     /// Loads the schema and the modules, and validates them. An invalid module is a
     /// [`GraphQLBuildError`].
     pub async fn build(self) -> Result<StandardViaduct, Throwable> {
-        let sources = self.module_config_sources()?;
-        let schemas = SchemaRegistry::new(&self.schema_configuration, &self.resources)?;
-        self.build_with(sources, Arc::new(schemas)).await
+        let Some(schema_configuration) = &self.schema_configuration else {
+            let message = "A service needs a schema: call with_schema_configuration";
+            return Err(IllegalArgumentException(message.into()).into());
+        };
+        let schemas = SchemaRegistry::new(schema_configuration)?;
+        self.build_with(Arc::new(schemas)).await
     }
 
     /// Uses the schemas of another service, also those that are not built yet. Everything else is new.
     pub async fn build_with_reused_schemas(self, existing: &StandardViaduct) -> Result<StandardViaduct, Throwable> {
-        let sources = self.module_config_sources()?;
-        self.build_with(sources, existing.engine_registry().schemas().clone()).await
-    }
-
-    fn module_config_sources(&self) -> Result<Vec<ModuleConfigSource>, Throwable> {
-        let has_injector_factory = self.tenant_module_injector_factory.is_some();
-        let is_service_defined =
-            |source: &ModuleConfigSource| source.config().injection_strategy == InjectionStrategy::SE_DEFINED;
-        if let Some(sources) = &self.module_config_sources {
-            if let Some(source) = sources.iter().find(|source| !has_injector_factory && is_service_defined(source)) {
-                return Err(IllegalArgumentException(format!(
-                    "Explicit service-defined execution manifest {} from {} requires a TenantModuleInjectorFactory",
-                    source.key(),
-                    source.source()
-                ))
-                .into());
-            }
-            return Ok(sources.clone());
-        }
-        if has_injector_factory {
-            return from_resources(None, self.resources.clone());
-        }
-        let sources = from_resources_if_present(self.resources.clone())?;
-        let (skipped, sources): (Vec<_>, Vec<_>) = sources.into_iter().partition(is_service_defined);
-        if !skipped.is_empty() {
-            let keys: Vec<_> = skipped.iter().map(|source| source.key().to_string()).collect();
-            warn!(
-                "Skipping service-defined execution manifests because no TenantModuleInjectorFactory is configured: {}",
-                keys.join(", ")
-            );
-        }
-        Ok(sources)
+        self.build_with(existing.engine_registry().schemas().clone()).await
     }
 
     async fn build_with(
         self,
-        sources: Vec<ModuleConfigSource>,
         schemas: Arc<SchemaRegistry>,
     ) -> Result<StandardViaduct, Throwable> {
         let full_schema = schemas.full_schema().clone();
@@ -263,7 +202,7 @@ impl Builder {
         if !self.lenient_resolver_validation {
             factory.missing_resolver_validator = Arc::new(MissingResolverValidator::new((*full_schema).clone()));
         }
-        let dispatcher_registry = self.dispatcher_registry(&factory, &full_schema, &sources).await;
+        let dispatcher_registry = self.dispatcher_registry(&factory, &full_schema);
         let dispatcher_registry = dispatcher_registry.map_err(to_build_error)?;
 
         let mut configuration = self.engine_configuration;
@@ -286,15 +225,13 @@ impl Builder {
         Ok(StandardViaduct::new(engines))
     }
 
-    async fn dispatcher_registry(
+    fn dispatcher_registry(
         &self,
         factory: &DispatcherRegistryFactory,
         schema: &EngineSchema,
-        sources: &[ModuleConfigSource],
     ) -> Result<Arc<DispatcherRegistry>, Throwable> {
         let builtin = if self.has_builtin_resolvers { builtin_modules(schema)? } else { Vec::new() };
-        let injector_factory = self.tenant_module_injector_factory.as_deref();
-        factory.create_from_configs(schema, sources, &builtin, injector_factory, &self.code).await
+        factory.create(schema, &self.modules, &builtin)
     }
 }
 

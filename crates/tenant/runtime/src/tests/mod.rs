@@ -183,10 +183,9 @@ fn builder(modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
     builder_for(STARWARS, modules)
 }
 fn builder_for(sdl: &str, modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
-    let (sources, code) = load_modules(modules)?;
     let builder = StandardViaduct::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     // Each test only has the resolvers that it needs.
-    Ok(builder.with_code(code).with_module_config_sources(sources).with_lenient_resolver_validation(true))
+    Ok(builder.with_modules(load_modules(modules)?).with_lenient_resolver_validation(true))
 }
 
 #[derive(Debug, PartialEq)]

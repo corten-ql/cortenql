@@ -10,10 +10,8 @@ base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde_json.workspace = true
 uuid = { version = "1", features = ["v4"] }
-vd_shared_bootstrap.workspace = true
 vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true
-vd_shared_utils.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }

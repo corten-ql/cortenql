@@ -1,12 +1,8 @@
 // Ported from EngineRegistryTest.kt and SchemaConfigurationDeclaredScopesTest.kt
 use std::sync::Mutex;
 
-use vd_engine_wiring::schema_factory::SchemaFiles;
-use vd_shared_bootstrap::viaduct_resource_indexes::ViaductResourceIndexes;
-use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use vd_shared_errors::throwable::IllegalArgumentException;
 use vd_shared_graphql::scoped_schema_builder::SchemaScopingMode;
-use vd_shared_scoping::schema_scoping::SchemaScoping;
-use vd_shared_scoping::schema_scoping_manifest::SchemaScopingManifest;
 
 use super::*;
 use crate::engine_registry::INTERNAL_FULL_SCHEMA;
@@ -93,58 +89,17 @@ fn an_existing_schema_is_used_as_it_is() {
     assert_eq!(**full.full_schema(), schemas.schema(&SchemaId::Base).unwrap());
 }
 
-const SCHEMA_FILE: &str = "META-INF/viaduct/final-schema/module/catalog/source/types.graphqls";
-
-/// Resources with a schema, and with declared scopes in so many places.
-fn declaring(sdl: &str, scopes: &[&str], times: usize) -> Arc<dyn ClassLoader> {
-    let scoping = SchemaScoping::new(scopes.iter().map(|it| it.to_string()).collect(), Default::default());
-    let manifest = SchemaScopingManifest::encode(&scoping);
-    let manifests = vec![(SchemaScopingManifest::RESOURCE_PATH, &*manifest); times];
-    resources(ViaductResourceIndexes::SCHEMA, &[(SCHEMA_FILE, sdl)], &manifests)
-}
-fn from_resources(resources: Arc<dyn ClassLoader>, scopes: Vec<ScopeConfig>) -> Outcome<SchemaRegistry> {
-    let files = SchemaFiles { included: Some(r".*\.graphqls".into()), ..SchemaFiles::default() };
-    SchemaRegistry::new(&SchemaConfiguration::from_resources(files).with_scopes(scopes), &resources)
-}
-
-#[test]
-fn the_declared_scopes_count_for_schemas_from_resources() {
-    let build = |sdl, declared: &[&str], used: &str| {
-        let times = usize::from(!declared.is_empty());
-        let schemas = from_resources(declaring(sdl, declared, times), vec![scoped(used)])?;
-        Ok(fields_of_query(&schemas.schema(&id(used))?))
-    };
-    assert_eq!(["hello"], build(SCOPED, &[], "public").unwrap()[..]);
-    assert_eq!(["hello"], build(SCOPED, &["admin", "public"], "public").unwrap()[..]);
-    assert_eq!(["hello"], build(WILDCARD, &["public"], "public").unwrap()[..]);
-    let error: Throwable = build(WILDCARD, &[], "public").unwrap_err();
-    assert!(error.to_string().contains("unscoped schema"), "{error}");
-    let error = build(WILDCARD, &["public"], "extras").unwrap_err();
-    assert!(error.is::<IllegalArgumentException>());
-    assert!(error.to_string().contains("unknown scopes: [extras]"), "{error}");
-}
-
-#[test]
-fn declared_scopes_are_only_read_for_scoped_schemas() {
-    let ambiguous = declaring(SCOPED, &["admin", "public"], 2);
-    assert!(from_resources(ambiguous.clone(), vec![ScopeConfig::Base]).is_ok());
-    let error = from_resources(ambiguous, vec![ScopeConfig::Base, scoped("public")]).err().unwrap();
-    assert!(error.is::<IllegalStateException>(), "{error}");
-}
-
 #[test]
 fn scopes_that_can_be_used() {
-    let mode = |sdl: &str, declared: &[&str]| {
+    let mode = |sdl: &str| {
         let schemas = schemas(&SchemaConfiguration::from_sdl(sdl)).unwrap();
-        match scoping_mode(schemas.full_schema(), declared.iter().map(|it| it.to_string()).collect()).unwrap() {
+        match scoping_mode(schemas.full_schema()).unwrap() {
             SchemaScopingMode::Unscoped => vec![],
             SchemaScopingMode::ScopeAware(scopes) => scopes.get().iter().cloned().collect(),
         }
     };
-    assert_eq!(["admin", "public"], mode(SCOPED, &[])[..]);
-    assert_eq!(["public", "unused"], mode(SCOPED, &["public", "unused"])[..]);
-    assert!(mode(WILDCARD, &[]).is_empty());
-    assert_eq!(["public"], mode(WILDCARD, &["public"])[..]);
+    assert_eq!(["admin", "public"], mode(SCOPED)[..]);
+    assert!(mode(WILDCARD).is_empty());
 }
 
 #[test]

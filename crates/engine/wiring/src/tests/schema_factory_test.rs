@@ -2,31 +2,21 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value as JsonValue};
 use vd_engine_api::engine_schema::EngineSchema;
-use vd_shared_bootstrap::viaduct_resource_indexes::ViaductResourceIndexes;
-use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
+use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::graph_ql_schema::SchemaProblem;
 use vd_shared_graphql::type_definition_registry::TypeDefinitionRegistry;
-use vd_shared_utils::class_loader::EmbeddedClassLoader;
 
 use super::harness::{Module, Resolver};
 use crate::schema_factory::{
-    from_prebuilt_type_definition_registry, from_resources, from_sdl, SchemaFiles, ViaductSchemaLoadException,
+    from_files, from_prebuilt_type_definition_registry, from_sdl, from_sources, ViaductSchemaLoadException,
 };
 
-const MODULE: &str = "META-INF/viaduct/final-schema/module/catalog/source/types.graphqls";
-const GENERATED: &str = "META-INF/viaduct/final-schema/module/catalog/generated/dev.generator/types.graphqls";
-const PLUGIN: &str = "META-INF/viaduct/final-schema/plugin/dev.plugin/source/types.graphqls";
+const MODULE: &str = "viaduct/final-schema/module/catalog/source/types.graphqls";
+const GENERATED: &str = "viaduct/final-schema/module/catalog/generated/dev.generator/types.graphqls";
+const PLUGIN: &str = "viaduct/final-schema/plugin/dev.plugin/source/types.graphqls";
 
-fn load(files: &[(&str, &str)], filter: &SchemaFiles) -> Result<EngineSchema, Throwable> {
-    let mut paths: Vec<_> = files.iter().map(|(path, _)| *path).collect();
-    paths.sort_unstable();
-    let mut loader = EmbeddedClassLoader::new();
-    loader.add(ViaductResourceIndexes::SCHEMA, paths.join("\n").as_bytes());
-    files.iter().for_each(|(path, content)| _ = loader.add(*path, content.as_bytes()));
-    from_resources(filter, Arc::new(loader))
-}
 fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Throwable> {
-    load(files, &SchemaFiles::default())
+    from_sources(files.iter().map(|(name, content)| (name.to_string(), content.to_string())).collect())
 }
 /// The message of a load error and, if there is one, of its cause.
 fn load_error(result: Result<EngineSchema, Throwable>) -> (String, String) {
@@ -120,42 +110,22 @@ fn an_invalid_schema_is_a_schema_problem() {
 }
 
 #[test]
-fn indexed_files_are_filtered() {
-    let files = [
-        (MODULE, "extend type Query { module: String }"),
-        (PLUGIN, "extend type Query { plugin: String }"),
-        ("META-INF/viaduct/final-schema/module/catalog/source/empty.graphqls", ""),
-    ];
-    let fields = |package_prefix: Option<&str>, included: Option<&str>| {
-        let filter = SchemaFiles {
-            package_prefix: package_prefix.map(Into::into),
-            included: included.map(Into::into),
-        };
-        load(&files, &filter).map(|schema| fields_of_query(&schema))
-    };
-    assert_eq!(fields(None, None).unwrap(), ["module", "plugin"]);
-    assert_eq!(fields(Some("META-INF.viaduct.final-schema"), Some(".*\\.graphqls")).unwrap(), ["module", "plugin"]);
-    assert_eq!(fields(Some("META-INF.viaduct.final-schema.module"), None).unwrap(), ["module"]);
-    assert_eq!(fields(None, Some(".*/plugin/.*")).unwrap(), ["plugin"]);
-    // The pattern has to match the whole path, and the prefix whole directories.
-    for (prefix, pattern) in [(None, Some("plugin")), (Some("META-INF.viaduct.final"), None)] {
-        let error = fields(prefix, pattern).unwrap_err().to_string();
-        assert!(error.contains("No GraphQL schema files found matching pattern"), "{error}");
-        assert!(error.contains("Please ensure your .graphqls files are available in the classpath"), "{error}");
-    }
-    let (message, _) = load_error(load_all(&[(MODULE, " \n")]));
+fn files_are_read() {
+    let directory = std::env::temp_dir().join(format!("vd_schema_factory_{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let [first, second, empty] = ["a", "b", "c"].map(|name| directory.join(format!("{name}.graphqls")));
+    std::fs::write(&first, "extend type Query { a: String }").unwrap();
+    std::fs::write(&second, "extend type Query { b: String }").unwrap();
+    std::fs::write(&empty, " 
+").unwrap();
+    assert_eq!(fields_of_query(&from_files(&[&first, &second, &empty]).unwrap()), ["a", "b"]);
+    let (message, _) = load_error(from_files(&[&empty]));
     assert!(message.starts_with("All GraphQL schema files are empty. Found files: "), "{message}");
-}
-
-#[test]
-fn resources_need_an_index_of_schema_files() {
-    let error = from_resources(&SchemaFiles::default(), Arc::new(EmbeddedClassLoader::new())).unwrap_err();
-    assert!(error.is::<IllegalArgumentException>());
-    for part in ["includeViaductApplication in settings.gradle.kts", "supply schema SDL explicitly"] {
-        assert!(error.to_string().contains(part), "{error}");
-    }
-    let error = load_all(&[("META-INF/viaduct/schema/module/a/source/a.graphqls", "type A { a: Int }")]).unwrap_err();
-    assert!(error.to_string().contains("Invalid indexed final-schema resource"), "{error}");
+    let (message, _) = load_error(from_files(&[directory.join("missing.graphqls")]));
+    assert!(message.starts_with("Could not read GraphQL schema file "), "{message}");
+    let (message, _) = load_error(from_files::<&str>(&[]));
+    assert_eq!("No GraphQL schema files were given.", message);
+    std::fs::remove_dir_all(&directory).unwrap();
 }
 
 #[test]
@@ -179,8 +149,7 @@ async fn scalars_of_plugins_accept_any_value() {
     let schema = load_all(&[(PLUGIN, sdl)]).unwrap();
     let registry = schema.schema().registry();
     let location = registry.source_location(registry.get_type("FieldSet").unwrap().location()).unwrap();
-    let file = PLUGIN.strip_prefix("META-INF/").unwrap();
-    assert_eq!((location.source_name.as_deref(), location.line), (Some(file), 3));
+    assert_eq!((location.source_name.as_deref(), location.line), (Some(PLUGIN), 3));
 
     let seen = Arc::new(Mutex::new(Vec::<JsonValue>::new()));
     let add = seen.clone();

@@ -13,11 +13,8 @@ vd_engine_api.workspace = true
 vd_engine_runtime.workspace = true
 vd_engine_wiring.workspace = true
 vd_service_api.workspace = true
-vd_shared_bootstrap.workspace = true
 vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true
-vd_shared_scoping.workspace = true
-vd_shared_utils.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

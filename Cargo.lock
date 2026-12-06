@@ -1301,12 +1301,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tinyvec"
-version = "1.13.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
-
-[[package]]
 name = "tokio"
 version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1443,15 +1437,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
-name = "unicode-normalization"
-version = "0.1.26"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
-dependencies = [
- "tinyvec",
-]
-
-[[package]]
 name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1484,10 +1469,8 @@ dependencies = [
  "serde_json",
  "tokio",
  "uuid",
- "vd_shared_bootstrap",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_utils",
 ]
 
 [[package]]
@@ -1503,7 +1486,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "vd_engine_api",
- "vd_shared_bootstrap",
  "vd_shared_dataloader",
  "vd_shared_deferred",
  "vd_shared_errors",
@@ -1519,12 +1501,10 @@ dependencies = [
  "futures-util",
  "log",
  "metrics-util",
- "regex",
  "serde_json",
  "tokio",
  "vd_engine_api",
  "vd_engine_runtime",
- "vd_shared_bootstrap",
  "vd_shared_deferred",
  "vd_shared_errors",
  "vd_shared_graphql",
@@ -1557,37 +1537,13 @@ dependencies = [
  "vd_engine_runtime",
  "vd_engine_wiring",
  "vd_service_api",
- "vd_shared_bootstrap",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_scoping",
- "vd_shared_utils",
 ]
 
 [[package]]
 name = "vd_service_wiring"
 version = "0.1.0"
-dependencies = [
- "futures-util",
- "serde_json",
- "tokio",
- "vd_engine_api",
- "vd_engine_runtime",
- "vd_service_api",
- "vd_service_runtime",
- "vd_shared_bootstrap",
- "vd_shared_errors",
- "vd_shared_scoping",
- "vd_shared_utils",
-]
-
-[[package]]
-name = "vd_shared_bootstrap"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "vd_shared_dataloader"
@@ -1628,24 +1584,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "vd_shared_scoping"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "vd_shared_errors",
- "vd_shared_utils",
-]
-
-[[package]]
 name = "vd_shared_utils"
 version = "0.1.0"
 dependencies = [
  "indexmap",
  "log",
  "sha2",
- "unicode-normalization",
- "vd_shared_errors",
 ]
 
 [[package]]
@@ -1655,7 +1599,6 @@ dependencies = [
  "apollo-compiler",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_utils",
 ]
 
 [[package]]
@@ -1708,10 +1651,8 @@ dependencies = [
  "vd_service_api",
  "vd_service_runtime",
  "vd_service_wiring",
- "vd_shared_bootstrap",
  "vd_shared_errors",
  "vd_shared_graphql",
- "vd_shared_utils",
  "vd_tenant_api",
  "vd_tenant_macros",
  "vd_tenant_shared",

@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 
 use futures_util::future::ready;
-use vd_engine_api::code_injector::{Class, CodeInjector};
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::error_builder::ErrorBuilder;
 use vd_engine_api::error_reporter::Metadata;
@@ -12,12 +11,10 @@ use vd_engine_api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
 };
 use vd_engine_api::resolved_engine_object_data::EngineObjectDataBuilder;
-use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_engine_runtime::mat::MatSettings;
 use vd_engine_runtime::resolver_data_fetcher::NoTenantNames;
 use vd_engine_runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
 use vd_engine_wiring::document_provider::NoOpPreparsedDocumentProvider;
-use vd_shared_bootstrap::viaduct_resource_indexes::ViaductResourceIndexes;
 use vd_shared_errors::throwable::IllegalArgumentException;
 
 use super::*;
@@ -75,13 +72,15 @@ async fn builtin_resolvers_can_not_be_replaced() {
     let sdl = "type User implements Node { id: ID! }
         type Listings @namespaceType { name: String }
         extend type Query { listings: Listings }";
-    for (field, api) in
-        [("node", "builtin_query_node"), ("nodes", "builtin_query_node"), ("listings", "builtin_namespace_type")]
-    {
+    for (field, builtin) in [
+        ("node", "viaduct.builtin.query_node"),
+        ("nodes", "viaduct.builtin.query_node"),
+        ("listings", "viaduct.builtin.namespace_type"),
+    ] {
         let module = Module::new("test/conflict").value(&format!("Query.{field}"), json!(null));
         let (message, cause) = build_error(module.builder(sdl).build().await);
         let problem = format!("Cannot replace built-in field resolver for Query.{field}");
-        for part in ["Illegal Argument found : ", &problem, "test/conflict", api] {
+        for part in ["Illegal Argument found : ", &problem, "test/conflict", builtin] {
             assert!(message.contains(part), "{part} in {message}");
         }
         assert!(cause.unwrap().is::<IllegalArgumentException>());
@@ -96,101 +95,23 @@ async fn builtin_resolvers_can_not_be_replaced() {
     assert!(cause.unwrap().to_string().contains("wrapped namespace type"));
 }
 
-#[derive(Default)]
-struct Injectors(Mutex<Vec<String>>);
-impl TenantModuleInjectorFactory for Injectors {
-    fn bootstrap<'a>(
-        &'a self,
-        tenant_name: &'a str,
-        _: Option<&'a Class>,
-    ) -> BoxFuture<'a, Outcome<Arc<dyn CodeInjector>>> {
-        self.0.lock().unwrap().push(tenant_name.into());
-        ready(Ok(<dyn CodeInjector>::naive())).boxed()
-    }
-    fn on_bootstrap_complete(&self) -> BoxFuture<'_, Outcome<()>> {
-        self.0.lock().unwrap().push("complete".into());
-        ready(Ok(())).boxed()
-    }
-}
-
-#[tokio::test]
-async fn the_injector_factory_is_told_when_all_tenants_have_one() {
-    for (sources, expected) in [(vec![], vec!["complete"]), (vec!["test"], vec!["test", "complete"])] {
-        let module = Module::new("test").value("Query.field", json!(1));
-        let sources = sources.iter().map(|_| module.source(InjectionStrategy::SE_DEFINED)).collect();
-        let injectors = Arc::new(Injectors::default());
-        let builder = module.builder("extend type Query { field: Int }").with_module_config_sources(sources);
-        builder.with_tenant_module_injector_factory(injectors.clone()).build().await.unwrap();
-        assert_eq!(expected, *injectors.0.lock().unwrap());
-    }
-}
-
-fn manifest(tenant: &str) -> String {
-    format!(
-        "META-INF/viaduct/execution-manifest/module/{tenant}/generated/com.airbnb.viaduct.module-gradle-plugin/\
-         {tenant}.json"
-    )
-}
-/// A service that finds its modules in the resources.
-fn from_index(module: &Module, indexed: &[(&str, &str)]) -> Builder {
-    StandardViaduct::builder()
-        .with_schema_configuration(SchemaConfiguration::from_sdl(FIELD))
-        .with_code(module.code())
-        .with_resources(resources(ViaductResourceIndexes::EXECUTION_REGISTRY, indexed, &[]))
-}
-
-#[tokio::test]
-async fn modules_are_found_in_the_resources() {
-    let own = Module::new("own").value("Query.field", json!("own injector"));
-    let service = Module::new("service").value("Query.field", json!("injector of the service"));
-    let own_config = own.config(InjectionStrategy::NONE).to_json();
-    let service_config = service.config(InjectionStrategy::SE_DEFINED).to_json();
-    let paths = [manifest("own"), manifest("service")];
-    let both = [(&*paths[0], &*own_config), (&*paths[1], &*service_config)];
-
-    // Without an injector factory, the modules that need one are skipped.
-    let viaduct = from_index(&own, &both).build().await.unwrap();
-    assert_eq!(data(json!({"field": "own injector"})), run(&viaduct, QUERY).await);
-    let injectors = Arc::new(SharedTenantModuleInjectorFactory::naive());
-    let builder = from_index(&service, &both[1..]).with_tenant_module_injector_factory(injectors.clone());
-    assert_eq!(data(json!({"field": "injector of the service"})), run(&builder.build().await.unwrap(), QUERY).await);
-
-    let no_index = StandardViaduct::builder()
-        .with_schema_configuration(SchemaConfiguration::from_sdl("extend type Query { field: String }"));
-    assert!(no_index.clone().build().await.is_ok());
-    let error = no_index.with_tenant_module_injector_factory(injectors).build().await.err().unwrap();
-    assert!(error.to_string().contains("No Viaduct execution-registry resource index found"), "{error}");
-}
-
-#[tokio::test]
-async fn invalid_configs_are_named_also_if_they_would_be_skipped() {
-    let module = Module::new("service").value("Query.field", json!(null));
-    let path = manifest("service");
-    for config in ["{", r#"{"version": "0", "executorFactory": "example.Factory"}"#] {
-        let error = from_index(&module, &[(&path, config)]).build().await.err().unwrap();
-        assert!(error.is::<IllegalArgumentException>() && error.to_string().contains(&path), "{error}");
-    }
-    let (config, copy) = (module.config(InjectionStrategy::SE_DEFINED).to_json(), manifest("copy"));
-    let error = from_index(&module, &[(&path, &config), (&copy, &config)]).build().await.err().unwrap();
-    for part in ["<service, kotlin>", &path, &copy] {
-        assert!(error.to_string().contains(part), "{part} in {error}");
-    }
-}
-
 #[tokio::test]
 async fn modules_that_are_given() {
-    let module = Module::new("given").value("Query.field", json!("value"));
+    let first = Module::new("first").value("Query.field", json!("value"));
+    let second = Module::new("second").value("Query.other", json!(1));
     let builder = StandardViaduct::builder()
-        .with_schema_configuration(SchemaConfiguration::from_sdl(FIELD))
-        .with_code(module.code());
-    let own = builder.clone().with_module_config_sources(vec![module.source(InjectionStrategy::NONE)]);
-    assert_eq!(data(json!({"field": "value"})), run(&own.build().await.unwrap(), QUERY).await);
-    let service = builder.with_module_config_sources(vec![module.source(InjectionStrategy::SE_DEFINED)]);
-    let error = service.build().await.err().unwrap();
+        .with_schema_configuration(SchemaConfiguration::from_sdl(format!("{FIELD} extend type Query {{ other: Int }}")))
+        .with_modules([first.resolvers()])
+        .with_modules([second.resolvers()]);
+    let result = run(&builder.build().await.unwrap(), "{ field other }").await;
+    assert_eq!(data(json!({"field": "value", "other": 1})), result);
+}
+
+#[tokio::test]
+async fn a_service_needs_a_schema() {
+    let error = StandardViaduct::builder().build().await.err().unwrap();
     assert!(error.is::<IllegalArgumentException>());
-    for part in ["<given, kotlin>", "'given'", "TenantModuleInjectorFactory"] {
-        assert!(error.to_string().contains(part), "{part} in {error}");
-    }
+    assert!(error.to_string().contains("with_schema_configuration"), "{error}");
 }
 
 #[tokio::test]

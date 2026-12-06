@@ -17,12 +17,10 @@ vd_engine_wiring = { path = "crates/engine/wiring" }
 vd_service_api = { path = "crates/service/api" }
 vd_service_runtime = { path = "crates/service/runtime" }
 vd_service_wiring = { path = "crates/service/wiring" }
-vd_shared_bootstrap = { path = "crates/shared/bootstrap" }
 vd_shared_dataloader = { path = "crates/shared/dataloader" }
 vd_shared_deferred = { path = "crates/shared/deferred" }
 vd_shared_errors = { path = "crates/shared/errors" }
 vd_shared_graphql = { path = "crates/shared/graphql" }
-vd_shared_scoping = { path = "crates/shared/scoping" }
 vd_shared_utils = { path = "crates/shared/utils" }
 vd_shared_viaductschema = { path = "crates/shared/viaductschema" }
 vd_tenant_api = { path = "crates/tenant/api" }

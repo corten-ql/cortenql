@@ -1,8 +1,7 @@
-use std::collections::BTreeSet;
 use std::fmt;
 use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::Instant;
 
@@ -13,8 +12,6 @@ use vd_engine_api::schema_id::SchemaId;
 use vd_engine_wiring::schema_factory;
 use vd_shared_errors::throwable::{Throwable, ViaductException};
 use vd_shared_graphql::scoped_schema_builder::ScopedSchemaBuilder;
-use vd_shared_scoping::schema_scoping_manifest::SchemaScopingManifest;
-use vd_shared_utils::class_loader::ClassLoader;
 
 use crate::schema_configuration::{scoping_mode, SchemaConfiguration, SchemaSource, ScopeConfig};
 
@@ -54,27 +51,21 @@ impl<T: Clone> Lazy<T> {
 pub struct SchemaRegistry {
     full_schema: FullSchema,
     schemas: IndexMap<SchemaId, (ScopeConfig, Lazy<EngineSchema>)>,
-    /// Has the declared scopes, if they are needed.
-    scope_resources: Option<Arc<dyn ClassLoader>>,
 }
 impl SchemaRegistry {
-    /// The resources are only used if the configuration is for resources.
-    pub fn new(configuration: &SchemaConfiguration, resources: &Arc<dyn ClassLoader>) -> Result<Self, Throwable> {
+    pub fn new(configuration: &SchemaConfiguration) -> Result<Self, Throwable> {
         let start = Instant::now();
         let full_schema = match &configuration.source {
             SchemaSource::Sdl(sdl) => schema_factory::from_sdl(sdl)?,
-            SchemaSource::Resources(files) => schema_factory::from_resources(files, resources.clone())?,
+            SchemaSource::Files(files) => schema_factory::from_files(files)?,
             SchemaSource::Schema(schema) => schema.clone(),
         };
         info!("Full schema built in {} ms.", start.elapsed().as_millis());
 
         let scopes = &configuration.scopes;
-        let has_declared_scopes = matches!(configuration.source, SchemaSource::Resources(_))
-            && scopes.iter().any(|scope| matches!(scope, ScopeConfig::Scoped(_)));
         let registry = Self {
             full_schema: full_schema.into(),
             schemas: scopes.iter().map(|scope| (scope.schema_id(), (scope.clone(), Lazy::default()))).collect(),
-            scope_resources: has_declared_scopes.then(|| resources.clone()),
         };
         if !configuration.are_scopes_lazy {
             registry.build_all()?;
@@ -131,14 +122,9 @@ impl SchemaRegistry {
 
     fn build(&self, scope: &ScopeConfig) -> Result<EngineSchema, Throwable> {
         let full_schema = self.full_schema.schema();
-        let mode = scoping_mode(&self.full_schema, self.declared_scopes()?)?;
+        let mode = scoping_mode(&self.full_schema)?;
         let builder = ScopedSchemaBuilder::new(full_schema.clone(), mode);
         let schema = builder.build(&scope.schema_view()?)?.filtered;
         Ok(if schema.same(full_schema) { (*self.full_schema).clone() } else { EngineSchema::new(schema) })
-    }
-
-    fn declared_scopes(&self) -> Result<BTreeSet<String>, Throwable> {
-        let Some(resources) = &self.scope_resources else { return Ok(BTreeSet::new()) };
-        Ok(SchemaScopingManifest::load(&**resources)?.map(|scoping| scoping.scope_universe).unwrap_or_default())
     }
 }

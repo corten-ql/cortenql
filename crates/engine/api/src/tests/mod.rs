@@ -1,5 +1,4 @@
 mod checker_test;
-mod code_injector_test;
 mod document_parser_test;
 mod engine_data_reader_test;
 mod engine_schema_test;
@@ -13,10 +12,8 @@ mod execution_result_test;
 mod executors_test;
 mod fragment_test;
 mod global_id_codec_default_test;
-mod input_stream_source_test;
 mod input_value_reader_test;
 mod materialized_field_value_reader_test;
-mod module_config_source_test;
 mod required_selection_set_support_test;
 mod required_selection_set_test;
 mod resolved_engine_object_data_test;
@@ -26,7 +23,6 @@ mod resolver_instrumentation_test;
 mod schema_id_test;
 mod selections_parser_test;
 mod stubs;
-mod tenant_module_injector_factory_test;
 mod tenant_name_context_test;
 mod variables_resolver_test;
 

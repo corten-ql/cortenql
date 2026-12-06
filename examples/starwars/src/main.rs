@@ -40,15 +40,13 @@ fn schema_id((id, scopes): ClientSchema) -> Result<SchemaId> {
 }
 
 async fn create_viaduct() -> Result<StandardViaduct> {
-    let (configs, code) = load_modules([filmography::module()?, universe::module()?])?;
     let mut scopes = vec![];
     for (id, names) in [PUBLIC, PUBLIC_WITH_EXTRAS] {
         scopes.push(ScopeConfig::scoped(id, names.iter().copied())?);
     }
     StandardViaduct::builder()
         .with_schema_configuration(SchemaConfiguration::from_sdl(SDL).with_scopes(scopes))
-        .with_code(code)
-        .with_module_config_sources(configs)
+        .with_modules(load_modules([filmography::module()?, universe::module()?])?)
         // Selective resolvers run again if more of their fields are needed.
         .with_mat_settings(MatSettings { is_enabled: true, ..Default::default() })
         .build()

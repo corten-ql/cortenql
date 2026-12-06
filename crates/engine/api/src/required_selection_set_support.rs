@@ -2,8 +2,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use vd_shared_bootstrap::execution_registry::{ProviderVariablesAPIData, SelectionsBlockConfig};
-use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 use vd_shared_graphql::parsed_selections::ParsedSelections;
 
 use crate::execution_attribution::ExecutionAttribution;
@@ -60,33 +59,7 @@ pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSel
     })
 }
 
-/// Decodes the source of one variable from a registry config.
-pub fn to_selection_set_variable(
-    data: &ProviderVariablesAPIData,
-    name: &str,
-) -> Result<SelectionSetVariable, IllegalStateException> {
-    match data.type_.as_str() {
-        "fromArgument" => Ok(SelectionSetVariable::from_argument(name, &data.path)),
-        "fromObjectField" => Ok(SelectionSetVariable::from_object_field(name, &data.path)),
-        "fromQueryField" => Ok(SelectionSetVariable::from_query_field(name, &data.path)),
-        other => Err(IllegalStateException(format!("Unknown variable provider type '{other}' for variable '{name}'"))),
-    }
-}
 
-/// The variables that the selections of a resolver declare, first those of the object selections.
-pub fn build_selection_set_variables(
-    object_selections: Option<&SelectionsBlockConfig>,
-    query_selections: Option<&SelectionsBlockConfig>,
-) -> Result<Vec<SelectionSetVariable>, IllegalStateException> {
-    let blocks = object_selections.into_iter().chain(query_selections);
-    blocks
-        .flat_map(|block| &block.variables_providers)
-        .flat_map(|provider| {
-            let names = provider.provided_variables.keys();
-            names.map(|name| to_selection_set_variable(&provider.provider_variables_api_data, name))
-        })
-        .collect()
-}
 
 /// Parses entries such as `"name: Type"` into types by name. Blank entries are ignored.
 pub fn parse_variable_type_entries<S: AsRef<str>>(

@@ -10,7 +10,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use futures_util::future::{BoxFuture, FutureExt};
-use serde_json::{json, Map, Value as JsonValue};
+use serde_json::{json, Value as JsonValue};
 use vd_engine_api::engine::Engine;
 use vd_engine_api::engine_execution_context::{EngineExecutionContext, ExecutionHandle};
 use vd_engine_api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
@@ -18,26 +18,17 @@ use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
-use vd_engine_api::executor_factory::ExecutorFactory;
 use vd_engine_api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
-use vd_engine_api::module_config_source::ModuleConfigSource;
-use vd_engine_api::node_resolver_executor::NodeResolverExecutor;
 use vd_engine_api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use vd_engine_api::required_selection_set::RequiredSelectionSet;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::JsonMap;
-use vd_engine_runtime::tenant_loading::module_config_bootstrapper::CodeRegistry;
+use vd_engine_runtime::tenant_loading::module_resolvers::ModuleResolvers;
 use vd_engine_api::execution_input::ExecutionInput;
-use vd_engine_api::input_stream_source::InputStreamSource;
 use vd_engine_api::schema_id::SchemaId;
-use vd_engine_api::tenant_module_injector_factory::SharedTenantModuleInjectorFactory;
 use vd_service_api::viaduct::Viaduct;
-use vd_shared_bootstrap::execution_registry::{
-    ExecutionRegistryConfigFile, FieldEntryConfig, InjectionStrategy, NodeEntryConfig,
-};
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
-use vd_shared_utils::class_loader::{ClassLoader, EmbeddedClassLoader};
 
 use crate::builder::Builder;
 use crate::engine_registry::EngineRegistry;
@@ -101,63 +92,28 @@ impl Module {
         })
     }
 
-    fn config(&self, injection_strategy: InjectionStrategy) -> ExecutionRegistryConfigFile {
-        let entry = |(coordinate, is_selective, _): &(String, bool, Resolve)| {
+    /// The resolvers, as the service gets them.
+    fn resolvers(&self) -> ModuleResolvers {
+        self.fields.iter().fold(ModuleResolvers::new(&self.tenant_name), |module, (coordinate, is_selective, resolve)| {
             let (type_name, field_name) = coordinate.split_once('.').unwrap();
-            FieldEntryConfig {
-                type_name: type_name.into(),
-                field_name: field_name.into(),
-                is_batching: false,
-                is_selective: *is_selective,
-                attribution: "test".into(),
-                object_selections: None,
-                query_selections: None,
-                tenant_api_data: Map::new(),
-            }
-        };
-        ExecutionRegistryConfigFile {
-            tenant_name: Some(self.tenant_name.clone()),
-            api_name: Some("kotlin".into()),
-            fields: self.fields.iter().map(entry).collect(),
-            injection_strategy,
-            ..ExecutionRegistryConfigFile::new("example.Executors")
-        }
-    }
-    fn source(&self, injection_strategy: InjectionStrategy) -> ModuleConfigSource {
-        let config = self.config(injection_strategy).to_json();
-        ModuleConfigSource::from(InputStreamSource::from_string(config, &self.tenant_name)).unwrap()
-    }
-    fn code(&self) -> CodeRegistry {
-        let module = self.clone();
-        CodeRegistry::default()
-            .with_executor_factory("example.Executors", move |_, _| Ok(Arc::new(module.clone()) as Arc<_>))
+            let id = coordinate.clone();
+            let (is_selective, resolve) = (*is_selective, resolve.clone());
+            module.with_field(
+                type_name,
+                field_name,
+                Arc::new(move || {
+                    let (id, resolve) = (id.clone(), resolve.clone());
+                    let metadata = ResolverMetadata::for_mock("test-resolver");
+                    Ok(Arc::new(TestResolver { id, metadata, is_selective, resolve }) as _)
+                }),
+            )
+        })
     }
     /// A service with only this module and only the base schema.
     fn builder(&self, sdl: &str) -> Builder {
         StandardViaduct::builder()
             .with_schema_configuration(SchemaConfiguration::from_sdl(sdl))
-            .with_code(self.code())
-            .with_module_config_sources(vec![self.source(InjectionStrategy::SE_DEFINED)])
-            .with_tenant_module_injector_factory(Arc::new(SharedTenantModuleInjectorFactory::naive()))
-    }
-}
-impl ExecutorFactory for Module {
-    fn create_field_resolver_executor(
-        &self,
-        config_data: &FieldEntryConfig,
-        _: &EngineSchema,
-    ) -> Outcome<Arc<dyn FieldResolverExecutor>> {
-        let id = format!("{}.{}", config_data.type_name, config_data.field_name);
-        let (_, is_selective, resolve) = self.fields.iter().find(|(coordinate, ..)| *coordinate == id).unwrap();
-        let metadata = ResolverMetadata::for_mock("test-resolver");
-        Ok(Arc::new(TestResolver { id, metadata, is_selective: *is_selective, resolve: resolve.clone() }))
-    }
-    fn create_node_resolver_executor(
-        &self,
-        _: &NodeEntryConfig,
-        _: &EngineSchema,
-    ) -> Outcome<Arc<dyn NodeResolverExecutor>> {
-        Err(failure("no nodes"))
+            .with_modules([self.resolvers()])
     }
 }
 
@@ -202,19 +158,6 @@ impl FieldResolverExecutor for TestResolver {
         }
         .boxed()
     }
-}
-
-/// Resources with an index that lists some of them.
-fn resources(index: &str, indexed: &[(&str, &str)], others: &[(&str, &str)]) -> Arc<dyn ClassLoader> {
-    let mut paths: Vec<_> = indexed.iter().map(|(path, _)| *path).collect();
-    paths.sort_unstable();
-    let mut loader = EmbeddedClassLoader::new();
-    loader.add(index, paths.join("\n").as_bytes());
-    indexed.iter().chain(others).for_each(|(path, content)| _ = loader.add(*path, content.as_bytes()));
-    Arc::new(loader)
-}
-fn no_resources() -> Arc<dyn ClassLoader> {
-    Arc::new(EmbeddedClassLoader::new())
 }
 
 type Execute = Arc<dyn Fn(ExecutionInput, bool) -> BoxFuture<'static, Outcome<EngineExecutionResult>> + Send + Sync>;
@@ -264,7 +207,7 @@ where
     }))
 }
 fn schemas(configuration: &SchemaConfiguration) -> Outcome<SchemaRegistry> {
-    SchemaRegistry::new(configuration, &no_resources())
+    SchemaRegistry::new(configuration)
 }
 
 fn complete(data: JsonValue) -> EngineExecutionResult {

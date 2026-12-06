@@ -17,9 +17,8 @@ use vd_tenant_runtime::tenant_module::{load_modules, TenantModule};
 
 /// Starts a service. Fails if the schema is invalid, or if a resolver is missing.
 pub async fn start(schema: SchemaConfiguration, modules: Vec<TenantModule>) -> Result<StandardViaduct> {
-    let (configs, code) = load_modules(modules)?;
     let builder = StandardViaduct::builder().with_schema_configuration(schema);
-    builder.with_code(code).with_module_config_sources(configs).build().await
+    builder.with_modules(load_modules(modules)?).build().await
 }
 
 #[cfg(test)]

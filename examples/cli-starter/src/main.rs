@@ -23,10 +23,9 @@ use vd_tenant_runtime::tenant_module::load_modules;
 const DEFAULT_PORT: &str = "8080";
 
 async fn create_viaduct() -> Result<StandardViaduct> {
-    let (configs, code) = load_modules([resolvers::module()?])?;
     let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
     let builder = StandardViaduct::builder().with_schema_configuration(schema);
-    builder.with_code(code).with_module_config_sources(configs).build().await
+    builder.with_modules(load_modules([resolvers::module()?])?).build().await
 }
 
 async fn run(viaduct: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {

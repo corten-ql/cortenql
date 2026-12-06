@@ -47,8 +47,7 @@ pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Th
     }
     let modules = [("query_node", query_node), ("namespace_type", namespace_type)];
     let modules = modules.into_iter().filter(|(_, resolvers)| !resolvers.is_empty()).map(|(name, resolvers)| {
-        let (tenant_name, api_name) = (format!("viaduct.builtin.{name}"), format!("builtin_{name}"));
-        ModuleResolvers::of_executors(&tenant_name, &api_name, resolvers, Vec::new())
+        ModuleResolvers::of_executors(format!("viaduct.builtin.{name}"), resolvers, Vec::new())
     });
     Ok(modules.collect())
 }
