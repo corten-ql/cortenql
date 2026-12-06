@@ -2,7 +2,7 @@ use serde_json::{Map, Value};
 use vd_shared_graphql::source_location::SourceLocation;
 
 use crate::error_reporter::Metadata;
-use crate::graph_ql_error::{GraphQLError, PathSegment};
+use crate::resolver_error::{GraphQLError, PathSegment};
 
 /// Builds a [`GraphQLError`], usually inside a
 /// [`ResolverErrorBuilder`](crate::resolver_error_builder::ResolverErrorBuilder).

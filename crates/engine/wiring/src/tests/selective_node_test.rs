@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value as JsonValue};
 use vd_engine_api::engine_value::EngineValue;
 use vd_engine_api::execution_attribution::AttributionType;
+use vd_engine_api::global_id_codec::GlobalIDCodec;
+use vd_engine_api::global_id_codec_default::GlobalIDCodecDefault;
 use vd_engine_api::viaduct_resolver_instrumentation::{
     InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
 };
-use vd_service_api::global_id_codec::GlobalIDCodec;
-use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
 
 use super::harness::*;
 use super::selective_helpers::*;

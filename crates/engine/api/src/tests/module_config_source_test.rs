@@ -2,12 +2,12 @@ use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
-use vd_service_api::input_stream_source::InputStreamSource;
 use vd_shared_bootstrap::config_key::ConfigKey;
 use vd_shared_bootstrap::execution_registry::ExecutionRegistryConfigFile;
 use vd_shared_errors::throwable::IllegalArgumentException;
 
 use super::failure;
+use crate::input_stream_source::InputStreamSource;
 use crate::module_config_source::ModuleConfigSource;
 
 fn text(tenant: Option<&str>, api: Option<&str>, factory: &str) -> String {

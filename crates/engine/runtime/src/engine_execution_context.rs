@@ -13,10 +13,13 @@ use vd_engine_api::engine_object_data::{
 };
 use vd_engine_api::engine_schema::{EngineSchema, FullSchema};
 use vd_engine_api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
+use vd_engine_api::error_reporter::ErrorReporter;
 use vd_engine_api::exceptions::SubqueryExecutionException;
 use vd_engine_api::execution_attribution::ExecutionAttribution;
+use vd_engine_api::execution_input::RequestContext;
 use vd_engine_api::execution_result::ExecutionResult;
 use vd_engine_api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
+use vd_engine_api::global_id_codec::GlobalIDCodec;
 use vd_engine_api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use vd_engine_api::options::{
     CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
@@ -26,9 +29,6 @@ use vd_engine_api::resolver_metadata::ResolverType;
 use vd_engine_api::result_path::ResultPath;
 use vd_engine_api::viaduct_resolver_instrumentation::{ResolverInstrumentationContext, ViaductResolverInstrumentation};
 use vd_engine_api::JsonMap;
-use vd_service_api::error_reporter::ErrorReporter;
-use vd_service_api::execution_input::RequestContext;
-use vd_service_api::global_id_codec::GlobalIDCodec;
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::dispatcher::DispatcherRegistry;

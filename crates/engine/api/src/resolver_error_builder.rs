@@ -1,7 +1,7 @@
 use vd_shared_errors::throwable::Throwable;
 
 use crate::error_reporter::Metadata;
-use crate::graph_ql_error::GraphQLError;
+use crate::resolver_error::GraphQLError;
 
 /// Turns exceptions from resolvers into GraphQL errors. Closures with this signature implement it.
 pub trait ResolverErrorBuilder: Send + Sync {

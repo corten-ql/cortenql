@@ -4,7 +4,7 @@ use apollo_compiler::collections::IndexMap;
 use log::info;
 use vd_engine_api::engine::Engine;
 use vd_engine_api::engine_schema::EngineSchema;
-use vd_service_api::schema_id::SchemaId;
+use vd_engine_api::schema_id::SchemaId;
 use vd_shared_errors::throwable::Throwable;
 
 use crate::schema_registry::{Lazy, SchemaNotFoundException, SchemaRegistry};

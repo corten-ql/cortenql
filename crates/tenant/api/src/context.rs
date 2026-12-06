@@ -4,7 +4,7 @@ use std::sync::Arc;
 use vd_engine_api::engine_execution_context::EngineExecutionContext;
 use vd_engine_api::engine_object_data::GraphQLObjectType;
 use vd_engine_api::engine_schema::EngineSchema;
-use vd_service_api::global_id_codec::GlobalIDCodec;
+use vd_engine_api::global_id_codec::GlobalIDCodec;
 use vd_shared_errors::exceptions::TenantUsageException;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 

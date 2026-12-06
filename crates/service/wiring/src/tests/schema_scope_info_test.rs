@@ -1,7 +1,7 @@
 // Ported from SchemaScopeInfoFromResourcesTest.kt and BasicViaductFactoryTest.kt
 use std::collections::{BTreeMap, BTreeSet};
 
-use vd_service_api::schema_id::SchemaId;
+use vd_engine_api::schema_id::SchemaId;
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use vd_shared_scoping::schema_scoping::SchemaScoping;
 use vd_shared_scoping::schema_scoping_manifest::SchemaScopingManifest;

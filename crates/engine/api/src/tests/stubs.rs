@@ -4,8 +4,6 @@ use std::sync::Arc;
 use apollo_compiler::ast::{Argument, Field, FieldDefinition, Selection};
 use apollo_compiler::Node;
 use futures_util::future::BoxFuture;
-use vd_service_api::execution_input::RequestContext;
-use vd_service_api::global_id_codec::GlobalIDCodec;
 use vd_shared_errors::throwable::Throwable;
 
 use crate::engine::Engine;
@@ -13,8 +11,10 @@ use crate::engine_execution_context::{EngineExecutionContext, ExecutionHandle, F
 use crate::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
 use crate::engine_schema::{EngineSchema, FullSchema};
 use crate::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
+use crate::execution_input::RequestContext;
 use crate::execution_result::ExecutionResult;
 use crate::fragment::Fragment;
+use crate::global_id_codec::GlobalIDCodec;
 use crate::options::{CompleteSelectionSetOptions, ResolveSelectionSetOptions};
 use crate::required_selection_set::RequiredSelectionSet;
 use crate::result_path::ResultPath;

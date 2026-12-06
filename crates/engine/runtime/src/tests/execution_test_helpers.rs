@@ -16,9 +16,11 @@ use vd_engine_api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use vd_engine_api::engine_schema::FullSchema;
 use vd_engine_api::engine_selection_set::EngineSelectionSet;
 use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::error_reporter::{ErrorReporter, NoopErrorReporter};
 use vd_engine_api::execution_attribution::ExecutionAttribution;
 use vd_engine_api::execution_result::{EngineExecutionResult, ExecutionResult};
 use vd_engine_api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
+use vd_engine_api::global_id_codec_default::GlobalIDCodecDefault;
 use vd_engine_api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use vd_engine_api::options::{
     CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
@@ -29,8 +31,6 @@ use vd_engine_api::resolver_metadata::ResolverMetadata;
 use vd_engine_api::selections_parser::parse_selections;
 use vd_engine_api::viaduct_resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};
 use vd_engine_api::JsonMap;
-use vd_service_api::error_reporter::{ErrorReporter, NoopErrorReporter};
-use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
 use vd_shared_deferred::deferred::{Deferred, Outcome};
 use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 use vd_shared_graphql::parsed_selections::ParsedSelections;

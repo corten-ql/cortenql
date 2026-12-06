@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock};
 use serde_json::{json, Value as JsonValue};
 use vd_engine_api::JsonMap;
 use vd_engine_wiring::schema_factory::from_sdl;
-use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
+use vd_engine_api::global_id_codec_default::GlobalIDCodecDefault;
 
 use crate::context::Context;
 use crate::Throwable;

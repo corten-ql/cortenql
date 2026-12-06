@@ -1,5 +1,5 @@
 use super::{location, response_path};
-use crate::graph_ql_error::GraphQLError;
+use crate::resolver_error::GraphQLError;
 
 #[test]
 fn create_error_with_only_required_fields() {

@@ -3,9 +3,13 @@ use std::sync::Arc;
 use log::warn;
 use vd_engine_api::checker_executor::{CheckerExecutorFactory, NoOpCheckerExecutorFactory};
 use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::error_reporter::ErrorReporter;
 use vd_engine_api::exceptions::GraphQLBuildError;
+use vd_engine_api::global_id_codec::GlobalIDCodec;
 use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
+use vd_engine_api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
+use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_engine_api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
 use vd_engine_runtime::data_fetcher_exception_handler::{
     DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
@@ -27,10 +31,6 @@ use vd_engine_runtime::tenant_loading::required_selections_validators::RequiredS
 use vd_engine_wiring::builtin_resolvers::builtin_modules;
 use vd_engine_wiring::engine_configuration::EngineConfiguration;
 use vd_engine_wiring::engine_factory::EngineFactory;
-use vd_service_api::error_reporter::ErrorReporter;
-use vd_service_api::global_id_codec::GlobalIDCodec;
-use vd_service_api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
-use vd_service_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_shared_bootstrap::execution_registry::InjectionStrategy;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 use vd_shared_utils::class_loader::{ClassLoader, EmbeddedClassLoader};

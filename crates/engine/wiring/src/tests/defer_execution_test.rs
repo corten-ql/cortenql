@@ -13,11 +13,11 @@ use vd_engine_api::execution_result::{
 };
 use vd_engine_api::graph_ql_error::GraphQLError;
 use vd_engine_api::node_resolver_executor::NodeSelector;
+use vd_engine_api::resolver_error::PathSegment;
 use vd_engine_api::result_path::ResultPath;
 use vd_engine_api::ExecutionInput;
 use vd_engine_runtime::execution_parameters::ExecutionParameters;
 use vd_engine_runtime::instrumentation::{IncrementalObserver, Instrumentation};
-use vd_service_api::graph_ql_error::PathSegment;
 use vd_shared_errors::throwable::Throwable;
 
 use super::harness::*;

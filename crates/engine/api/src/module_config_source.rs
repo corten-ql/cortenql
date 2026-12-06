@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use vd_service_api::input_stream_source::InputStreamSource;
 use vd_shared_bootstrap::config_key::ConfigKey;
 use vd_shared_bootstrap::execution_registry::{ExecutionRegistryConfigFile, ExecutionRegistryError};
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
+
+use crate::input_stream_source::InputStreamSource;
 
 /// A parsed registry config, with the source it came from for error messages.
 #[derive(Debug, Clone)]

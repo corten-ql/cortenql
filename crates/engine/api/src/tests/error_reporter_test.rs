@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 use vd_shared_errors::throwable::Throwable;
 
-use super::{location, object, response_path};
+use super::{location, map, response_path};
 use crate::error_reporter::{ErrorReporter, Metadata, NoopErrorReporter};
 
 fn some(text: &str) -> Option<String> {
@@ -27,7 +27,7 @@ fn to_extensions_includes_graphql_error_fields() {
         "isFrameworkError": "true",
         "resolvers": "Resolver1 > Resolver2"
     });
-    assert_eq!(object(expected), metadata.to_extensions());
+    assert_eq!(map(expected), metadata.to_extensions());
 }
 
 #[test]
@@ -40,7 +40,7 @@ fn to_extensions_omits_everything_else() {
         component_name: some("component"),
         ..Metadata::default()
     };
-    assert_eq!(object(json!({"fieldName": "field1"})), metadata.to_extensions());
+    assert_eq!(map(json!({"fieldName": "field1"})), metadata.to_extensions());
 }
 
 #[test]

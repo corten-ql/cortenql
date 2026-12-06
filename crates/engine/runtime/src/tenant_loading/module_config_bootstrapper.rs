@@ -2,10 +2,10 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use vd_engine_api::code_injector::{Class, CodeInjector};
 use vd_engine_api::executor_factory::ExecutorFactory;
 use vd_engine_api::module_config_source::ModuleConfigSource;
-use vd_service_api::code_injector::{Class, CodeInjector};
-use vd_service_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
+use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_shared_bootstrap::execution_registry::{ExecutionRegistryConfigFile, InjectionStrategy};
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
-use super::object;
+use super::map;
 use crate::execution_input::ExecutionInput;
 
 #[test]
@@ -49,7 +49,7 @@ fn builder_with_all_fields() {
         .operation_name("GetUsers")
         .operation_id("operation")
         .execution_id("execution")
-        .variables(object(json!({"userId": 456})))
+        .variables(map(json!({"userId": 456})))
         .request_context(Arc::new("test-context"))
         .build()
         .unwrap();
@@ -57,7 +57,7 @@ fn builder_with_all_fields() {
     assert_eq!(Some("GetUsers"), input.operation_name());
     assert_eq!("operation", input.operation_id());
     assert_eq!("execution", input.execution_id());
-    assert_eq!(&object(json!({"userId": 456})), input.variables());
+    assert_eq!(&map(json!({"userId": 456})), input.variables());
     let context = input.request_context().unwrap().downcast_ref::<&str>();
     assert_eq!(Some(&"test-context"), context);
 }

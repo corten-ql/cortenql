@@ -3,20 +3,20 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 
 use futures_util::future::ready;
+use vd_engine_api::code_injector::{Class, CodeInjector};
 use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::error_builder::ErrorBuilder;
+use vd_engine_api::error_reporter::Metadata;
 use vd_engine_api::exceptions::GraphQLBuildError;
 use vd_engine_api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
 };
 use vd_engine_api::resolved_engine_object_data::EngineObjectDataBuilder;
+use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_engine_runtime::mat::MatSettings;
 use vd_engine_runtime::resolver_data_fetcher::NoTenantNames;
 use vd_engine_runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
 use vd_engine_wiring::document_provider::NoOpPreparsedDocumentProvider;
-use vd_service_api::code_injector::{Class, CodeInjector};
-use vd_service_api::error_builder::ErrorBuilder;
-use vd_service_api::error_reporter::Metadata;
-use vd_service_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_shared_bootstrap::viaduct_resource_indexes::ViaductResourceIndexes;
 use vd_shared_errors::throwable::IllegalArgumentException;
 

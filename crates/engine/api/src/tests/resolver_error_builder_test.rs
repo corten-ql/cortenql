@@ -3,10 +3,10 @@ use std::sync::Arc;
 use serde_json::json;
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
-use super::{location, object, response_path};
+use super::{location, map, response_path};
 use crate::error_builder::ErrorBuilder;
 use crate::error_reporter::Metadata;
-use crate::graph_ql_error::GraphQLError;
+use crate::resolver_error::GraphQLError;
 use crate::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 
 #[test]
@@ -53,7 +53,7 @@ fn works_with_the_error_builder() {
         message: "Error: Database connection failed".into(),
         path: Some(response_path!["user", "userName"]),
         locations: Some(vec![location(5, 10)]),
-        extensions: object(json!({"exceptionClass": "IllegalStateException"})),
+        extensions: map(json!({"exceptionClass": "IllegalStateException"})),
     };
     assert_eq!(vec![expected], errors);
 }

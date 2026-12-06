@@ -1,6 +1,6 @@
 // Ported from InputLikeBaseTest.kt and InputTypeFactoryTest.kt
-use super::starwars::*;
 use super::*;
+use super::starwars::*;
 use crate::global_id::GlobalID;
 use crate::input::{from_data, Arguments, InputObject};
 use crate::input_value::InputValue;
@@ -77,7 +77,7 @@ fn wrong_values_fail_when_they_are_read() {
 #[test]
 fn ids_of_types_that_are_no_nodes() {
     let id = |type_name: &str| {
-        let text = vd_service_api::global_id_codec::GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "1");
+        let text = vd_engine_api::global_id_codec::GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "1");
         context().deserialize_global_id::<Film>(&text)
     };
     assert_eq!(GlobalID::new("1"), id("Film").unwrap());

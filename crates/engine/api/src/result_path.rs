@@ -2,7 +2,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use serde_json::Value;
-use vd_service_api::graph_ql_error::PathSegment;
+
+use crate::resolver_error::PathSegment;
 
 /// Where in the response a value is. Cheap to clone and to extend, since paths share their parents.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]

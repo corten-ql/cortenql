@@ -4,9 +4,9 @@ use vd_engine_api::execution_result::{
     CompletedEntry, IncrementalEntry as EngineEntry, IncrementalExecutionResult, IncrementalUpdate, PendingEntry,
 };
 use vd_engine_api::graph_ql_error::{ErrorClassification, GraphQLError};
+use vd_engine_api::resolver_error::PathSegment;
 use vd_engine_api::result_path::ResultPath;
 use vd_service_api::execution_result::IncrementalEntry;
-use vd_service_api::graph_ql_error::PathSegment;
 use vd_shared_graphql::source_location::SourceLocation;
 
 use super::*;

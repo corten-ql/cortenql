@@ -8,10 +8,10 @@ use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::{json, Value};
 use vd_engine_api::engine_object_data::{EngineObject, EngineObjectData};
 use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::error_reporter::Metadata;
+use vd_engine_api::resolver_error::GraphQLError;
 use vd_engine_api::variables_resolver::FromField;
 use vd_engine_runtime::data_fetcher_exception_handler::ViaductDataFetcherExceptionHandler;
-use vd_service_api::error_reporter::Metadata;
-use vd_service_api::graph_ql_error::GraphQLError;
 use vd_shared_errors::throwable::Throwable;
 
 use super::harness::*;

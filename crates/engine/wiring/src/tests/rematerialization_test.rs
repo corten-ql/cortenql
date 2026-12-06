@@ -9,17 +9,17 @@ use vd_engine_api::caller::Caller;
 use vd_engine_api::engine_object_data::EngineObjectData;
 use vd_engine_api::engine_selection_set::EngineSelection;
 use vd_engine_api::engine_value::{EngineValue, ParentManagedValue, ParentSuppliedValue, StandardResolutionValue};
+use vd_engine_api::error_reporter::Metadata;
+use vd_engine_api::global_id_codec::GlobalIDCodec;
+use vd_engine_api::global_id_codec_default::GlobalIDCodecDefault;
 use vd_engine_api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
 };
 use vd_engine_api::resolved_engine_object_data::EngineObjectDataBuilder;
+use vd_engine_api::resolver_error::GraphQLError;
 use vd_engine_runtime::data_fetcher::DataFetcherResult;
 use vd_engine_runtime::data_fetcher_exception_handler::ViaductDataFetcherExceptionHandler;
 use vd_engine_runtime::exceptions::InternalEngineException;
-use vd_service_api::error_reporter::Metadata;
-use vd_service_api::global_id_codec::GlobalIDCodec;
-use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
-use vd_service_api::graph_ql_error::GraphQLError;
 use vd_shared_errors::exceptions::TenantResolverException;
 use vd_shared_errors::throwable::Throwable;
 

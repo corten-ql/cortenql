@@ -5,14 +5,14 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::json;
+use vd_engine_api::code_injector::{Class, CodeInjector, NaiveCodeInjector};
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::executor_factory::ExecutorFactory;
 use vd_engine_api::field_resolver_executor::FieldResolverExecutor;
+use vd_engine_api::input_stream_source::InputStreamSource;
 use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::node_resolver_executor::NodeResolverExecutor;
-use vd_service_api::code_injector::{Class, CodeInjector, NaiveCodeInjector};
-use vd_service_api::input_stream_source::InputStreamSource;
-use vd_service_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
+use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_shared_bootstrap::execution_registry::{FieldEntryConfig, NodeEntryConfig};
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 

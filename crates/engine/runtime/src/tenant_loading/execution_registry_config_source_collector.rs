@@ -1,8 +1,8 @@
 //! Finds the configs of the modules of an application in its resources.
 use std::sync::Arc;
 
+use vd_engine_api::input_stream_source::InputStreamSource;
 use vd_engine_api::module_config_source::ModuleConfigSource;
-use vd_service_api::input_stream_source::InputStreamSource;
 use vd_shared_bootstrap::viaduct_resource_indexes::ViaductResourceIndexes;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 use vd_shared_utils::class_loader::ClassLoader;

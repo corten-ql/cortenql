@@ -12,7 +12,6 @@ regex = "1"
 serde_json.workspace = true
 vd_engine_api.workspace = true
 vd_engine_runtime.workspace = true
-vd_service_api.workspace = true
 vd_shared_bootstrap.workspace = true
 vd_shared_errors.workspace = true
 vd_shared_graphql.workspace = true

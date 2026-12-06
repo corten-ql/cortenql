@@ -5,8 +5,7 @@
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
-
-use crate::graph_ql_error::{GraphQLError, PathSegment};
+use vd_engine_api::resolver_error::{GraphQLError, PathSegment};
 
 /// One payload of a result. [`StandardResult`] is complete. Incremental results start with an
 /// [`InitialResult`], followed by [`UpdateResult`]s. Errors are sorted by path, then by message.

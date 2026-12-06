@@ -9,13 +9,13 @@ use vd_engine_api::engine_execution_context::{ExecutionHandle, FieldExecutionSco
 use vd_engine_api::engine_object_data::GraphQLObjectType;
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::error_reporter::ErrorReporter;
 use vd_engine_api::exceptions::SubqueryExecutionException;
 use vd_engine_api::execution_attribution::{AttributionType, ExecutionAttribution};
 use vd_engine_api::resolution_policy::ResolutionPolicy;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
 use vd_engine_api::result_path::ResultPath;
 use vd_engine_api::JsonMap;
-use vd_service_api::error_reporter::ErrorReporter;
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};

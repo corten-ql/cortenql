@@ -15,10 +15,10 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value as JsonValue};
-use vd_service_api::execution_input::ExecutionInput;
-use vd_service_api::global_id_codec::GlobalIDCodec;
-use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
-use vd_service_api::schema_id::SchemaId;
+use vd_engine_api::execution_input::ExecutionInput;
+use vd_engine_api::global_id_codec::GlobalIDCodec;
+use vd_engine_api::global_id_codec_default::GlobalIDCodecDefault;
+use vd_engine_api::schema_id::SchemaId;
 use vd_service_api::viaduct::Viaduct;
 use vd_service_runtime::schema_configuration::SchemaConfiguration;
 use vd_service_runtime::builder::Builder;

@@ -1479,13 +1479,15 @@ name = "vd_engine_api"
 version = "0.1.0"
 dependencies = [
  "apollo-compiler",
+ "base64",
  "futures-util",
  "serde_json",
  "tokio",
- "vd_service_api",
+ "uuid",
  "vd_shared_bootstrap",
  "vd_shared_errors",
  "vd_shared_graphql",
+ "vd_shared_utils",
 ]
 
 [[package]]
@@ -1501,7 +1503,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "vd_engine_api",
- "vd_service_api",
  "vd_shared_bootstrap",
  "vd_shared_dataloader",
  "vd_shared_deferred",
@@ -1523,7 +1524,6 @@ dependencies = [
  "tokio",
  "vd_engine_api",
  "vd_engine_runtime",
- "vd_service_api",
  "vd_shared_bootstrap",
  "vd_shared_deferred",
  "vd_shared_errors",
@@ -1536,14 +1536,11 @@ dependencies = [
 name = "vd_service_api"
 version = "0.1.0"
 dependencies = [
- "base64",
  "futures-util",
  "serde_json",
  "tokio",
- "uuid",
+ "vd_engine_api",
  "vd_shared_errors",
- "vd_shared_graphql",
- "vd_shared_utils",
 ]
 
 [[package]]
@@ -1673,7 +1670,6 @@ dependencies = [
  "vd_engine_api",
  "vd_engine_runtime",
  "vd_engine_wiring",
- "vd_service_api",
  "vd_shared_errors",
  "vd_shared_graphql",
  "vd_tenant_shared",

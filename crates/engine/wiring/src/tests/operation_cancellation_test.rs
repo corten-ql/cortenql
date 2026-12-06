@@ -10,11 +10,11 @@ use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
+use vd_engine_api::error_reporter::Metadata;
 use vd_engine_api::execution_result::ExecutionResult;
+use vd_engine_api::resolver_error_builder::NoopResolverErrorBuilder;
 use vd_engine_api::ExecutionInput;
 use vd_engine_runtime::data_fetcher_exception_handler::ViaductDataFetcherExceptionHandler;
-use vd_service_api::error_reporter::Metadata;
-use vd_service_api::resolver_error_builder::NoopResolverErrorBuilder;
 use vd_shared_errors::throwable::Throwable;
 
 use super::harness::*;

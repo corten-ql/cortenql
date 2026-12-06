@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use vd_engine_api::tenant_module_injector_factory::{SharedTenantModuleInjectorFactory, TenantModuleInjectorFactory};
 use vd_engine_runtime::tenant_loading::module_config_bootstrapper::CodeRegistry;
-use vd_service_api::tenant_module_injector_factory::{SharedTenantModuleInjectorFactory, TenantModuleInjectorFactory};
 use vd_service_runtime::standard_viaduct::StandardViaduct;
 use vd_shared_errors::throwable::Throwable;
 use vd_shared_utils::class_loader::ClassLoader;

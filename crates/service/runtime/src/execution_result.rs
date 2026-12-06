@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use vd_engine_api::execution_result as engine;
 use vd_engine_api::graph_ql_error::GraphQLError as EngineError;
+use vd_engine_api::resolver_error::{GraphQLError, PathSegment};
 use vd_engine_api::JsonMap;
 use vd_service_api::execution_result::{
     CompletedEntry, IncrementalEntry, InitialResult, ObjectIncrementalEntry, PendingEntry, StandardResult, UpdateResult,
 };
-use vd_service_api::graph_ql_error::{GraphQLError, PathSegment};
 
 pub(crate) fn standard_result(mut result: engine::ExecutionResult) -> Arc<dyn StandardResult> {
     let errors = sorted(&mut result.errors);

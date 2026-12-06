@@ -2,8 +2,6 @@ use std::any::Any;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
-use vd_service_api::execution_input::RequestContext;
-use vd_service_api::global_id_codec::GlobalIDCodec;
 use vd_shared_errors::throwable::{MessageException, Throwable};
 use vd_shared_graphql::parsed_selections::FragmentDefinitions;
 
@@ -14,7 +12,9 @@ use crate::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldRefer
 use crate::engine_schema::{EngineSchema, FullSchema};
 use crate::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
 use crate::execution_attribution::ExecutionAttribution;
+use crate::execution_input::RequestContext;
 use crate::execution_result::ExecutionResult;
+use crate::global_id_codec::GlobalIDCodec;
 use crate::options::{CompleteSelectionSetOptions, ResolveSelectionSetOptions};
 use crate::required_selection_set::RequiredSelectionSet;
 use crate::resolution_policy::ResolutionPolicy;

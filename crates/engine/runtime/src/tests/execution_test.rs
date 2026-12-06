@@ -8,13 +8,13 @@ use serde_json::{json, Value as JsonValue};
 use vd_engine_api::checker_result::CheckerResult;
 use vd_engine_api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType};
 use vd_engine_api::engine_value::EngineValue;
+use vd_engine_api::error_reporter::{ErrorReporter, Metadata};
 use vd_engine_api::required_selection_set::RequiredSelectionSet;
 use vd_engine_api::resolved_engine_object_data::ResolvedEngineObjectData;
 use vd_engine_api::selection_set_variable::SelectionSetVariable;
 use vd_engine_api::selections_parser::parse_selections;
 use vd_engine_api::variables_resolver::from_selection_set_variables;
 use vd_engine_api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
-use vd_service_api::error_reporter::{ErrorReporter, Metadata};
 use vd_shared_deferred::deferred::Outcome;
 use vd_shared_errors::throwable::Throwable;
 

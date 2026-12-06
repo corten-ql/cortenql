@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use vd_engine_api::graph_ql_error::GraphQLError;
-use vd_service_api::graph_ql_error::PathSegment;
+use vd_engine_api::resolver_error::PathSegment;
 
 /// Collects the errors of an execution. It keeps only the first error for each path.
 #[derive(Default)]

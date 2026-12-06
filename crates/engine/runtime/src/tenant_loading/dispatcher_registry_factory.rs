@@ -12,8 +12,8 @@ use vd_engine_api::field_resolver_executor::FieldResolverExecutor;
 use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::node_resolver_executor::NodeResolverExecutor;
 use vd_engine_api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
+use vd_engine_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_engine_api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
-use vd_service_api::tenant_module_injector_factory::TenantModuleInjectorFactory;
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::executor_validator::{ExecutorValidator, ExecutorValidatorContext};

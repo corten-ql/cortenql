@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use apollo_compiler::collections::IndexSet;
 use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::schema_id::{SchemaId, ScopedSchemaId};
 use vd_engine_wiring::schema_factory::SchemaFiles;
-use vd_service_api::schema_id::{SchemaId, ScopedSchemaId};
 use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use vd_service_api::schema_id::SchemaId;
+use vd_engine_api::schema_id::SchemaId;
 use vd_service_runtime::schema_configuration::ScopeConfig;
 use vd_shared_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use vd_shared_scoping::schema_scope_definitions::SchemaScopeDefinitions;

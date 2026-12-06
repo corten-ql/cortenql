@@ -216,8 +216,8 @@ async fn the_node_resolver_is_the_caller_of_the_resolvers_below_it() {
 
 #[tokio::test]
 async fn builtin_resolvers_find_nodes_by_global_id() {
-    let codec = vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
-    let id = |type_name| vd_service_api::global_id_codec::GlobalIDCodec::serialize(&codec, type_name, "7");
+    let codec = vd_engine_api::global_id_codec_default::GlobalIDCodecDefault;
+    let id = |type_name| vd_engine_api::global_id_codec::GlobalIDCodec::serialize(&codec, type_name, "7");
     let sdl = "type Baz implements Node { id: ID! x: Int } type Other { x: Int }";
     let runner = module(sdl).node("Baz", Calls::default().resolver(|_| Ok(json!({"x": 1})))).engine();
     let baz = id("Baz");

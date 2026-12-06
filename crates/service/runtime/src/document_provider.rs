@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use moka::sync::Cache;
 use vd_engine_api::engine_schema::EngineSchema;
+use vd_engine_api::schema_id::SchemaId;
 use vd_engine_api::ExecutionInput;
 use vd_engine_wiring::document_provider::{PreparsedDocument, PreparsedDocumentProvider};
-use vd_service_api::schema_id::SchemaId;
 use vd_shared_errors::throwable::Throwable;
 
 /// Creates the document provider for the engine of a schema.

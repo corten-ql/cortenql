@@ -3,11 +3,11 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value as JsonValue};
+use vd_engine_api::error_reporter::{ErrorReporter, Metadata};
 use vd_engine_api::graph_ql_error::GraphQLError;
+use vd_engine_api::resolver_error::{GraphQLError as BuiltError, PathSegment};
+use vd_engine_api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use vd_engine_api::result_path::ResultPath;
-use vd_service_api::error_reporter::{ErrorReporter, Metadata};
-use vd_service_api::graph_ql_error::{GraphQLError as BuiltError, PathSegment};
-use vd_service_api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use vd_shared_deferred::deferred::Outcome;
 use vd_shared_errors::exceptions::{
     ErroneousFieldException, FieldError, FrameworkException, PathSegment as ErrorPathSegment, TenantResolverException,

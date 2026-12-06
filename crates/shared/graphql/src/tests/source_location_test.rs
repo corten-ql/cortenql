@@ -21,5 +21,5 @@ fn default_definitions_have_no_real_position() {
     let schema = schema_with_defaults("extend type Query { x: Int }");
     let page_info = schema.registry().get_type("PageInfo").unwrap();
     let location = schema.registry().source_location(page_info.location()).unwrap();
-    assert_eq!(location, SourceLocation::new(-1, -1, Some("@@viaduct_default_schema.graphqls".to_owned())));
+    assert_eq!(location, SourceLocation::new(-1, -1, Some("viaduct_default_schema.graphqls".to_owned())));
 }

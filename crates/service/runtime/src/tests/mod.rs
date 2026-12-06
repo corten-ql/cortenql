@@ -28,10 +28,10 @@ use vd_engine_api::resolver_metadata::ResolverMetadata;
 use vd_engine_api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use vd_engine_api::JsonMap;
 use vd_engine_runtime::tenant_loading::module_config_bootstrapper::CodeRegistry;
-use vd_service_api::execution_input::ExecutionInput;
-use vd_service_api::input_stream_source::InputStreamSource;
-use vd_service_api::schema_id::SchemaId;
-use vd_service_api::tenant_module_injector_factory::SharedTenantModuleInjectorFactory;
+use vd_engine_api::execution_input::ExecutionInput;
+use vd_engine_api::input_stream_source::InputStreamSource;
+use vd_engine_api::schema_id::SchemaId;
+use vd_engine_api::tenant_module_injector_factory::SharedTenantModuleInjectorFactory;
 use vd_service_api::viaduct::Viaduct;
 use vd_shared_bootstrap::execution_registry::{
     ExecutionRegistryConfigFile, FieldEntryConfig, InjectionStrategy, NodeEntryConfig,

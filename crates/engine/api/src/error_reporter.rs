@@ -6,7 +6,7 @@ use vd_shared_errors::throwable::Throwable;
 use vd_shared_graphql::source_location::SourceLocation;
 
 use crate::execution_input::RequestContext;
-use crate::graph_ql_error::PathSegment;
+use crate::resolver_error::PathSegment;
 
 /// Receives errors that occur while resolvers run. Closures with this signature implement it.
 pub trait ErrorReporter: Send + Sync {

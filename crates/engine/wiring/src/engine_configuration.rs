@@ -1,5 +1,9 @@
 use std::sync::Arc;
 
+use vd_engine_api::error_reporter::{ErrorReporter, NoopErrorReporter};
+use vd_engine_api::global_id_codec::GlobalIDCodec;
+use vd_engine_api::global_id_codec_default::GlobalIDCodecDefault;
+use vd_engine_api::resolver_error_builder::NoopResolverErrorBuilder;
 use vd_engine_api::viaduct_resolver_instrumentation::{DefaultResolverInstrumentation, ViaductResolverInstrumentation};
 use vd_engine_runtime::data_fetcher_exception_handler::{
     DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
@@ -8,10 +12,6 @@ use vd_engine_runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use vd_engine_runtime::mat::MatSettings;
 use vd_engine_runtime::query_plan::cached::MeterRegistry;
 use vd_engine_runtime::resolver_data_fetcher::{NoTenantNames, TenantNameResolver};
-use vd_service_api::error_reporter::{ErrorReporter, NoopErrorReporter};
-use vd_service_api::global_id_codec::GlobalIDCodec;
-use vd_service_api::global_id_codec_default::GlobalIDCodecDefault;
-use vd_service_api::resolver_error_builder::NoopResolverErrorBuilder;
 
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
 #[derive(Clone)]

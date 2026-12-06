@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
+use vd_engine_api::execution_input::ExecutionInput;
+use vd_engine_api::schema_id::SchemaId;
 use vd_shared_errors::throwable::Throwable;
 
-use crate::execution_input::ExecutionInput;
 use crate::execution_result::{ExecutionResult, StandardResult};
-use crate::schema_id::SchemaId;
 
 /// The entry point for executing GraphQL operations. A service normally creates one at startup
 /// and sends all requests through it.

@@ -7,22 +7,22 @@ use vd_engine_api::document_parser::parse_document;
 use vd_engine_api::engine_schema::EngineSchema;
 use vd_engine_api::executor_factory::ExecutorFactory;
 use vd_engine_api::field_resolver_executor::FieldResolverExecutor;
+use vd_engine_api::input_stream_source::InputStreamSource;
 use vd_engine_api::module_config_source::ModuleConfigSource;
 use vd_engine_api::node_resolver_executor::NodeResolverExecutor;
 use vd_engine_api::resolver_metadata::TenantModuleMetadata;
 use vd_engine_runtime::tenant_loading::module_config_bootstrapper::CodeRegistry;
-use vd_service_api::input_stream_source::InputStreamSource;
 use vd_shared_bootstrap::execution_registry::{
     ExecutionRegistryConfigFile, FieldEntryConfig, InjectionStrategy, NodeEntryConfig, ProviderVariablesAPIData,
     SelectionsBlockConfig, VariableProviderEntryConfig,
 };
 use vd_shared_errors::throwable::{IllegalArgumentException, Throwable};
 use vd_shared_graphql::parsed_selections::FragmentDefinitions;
+use vd_tenant_api::reflect::{Field, GraphQLType};
 use vd_tenant_api::resolver::{
     BatchFieldResolver, BatchNodeResolver, BatchedField, BatchedNode, FieldResolver, NodeResolver, Requirements,
     ResolverField, ResolverNode, UnbatchedField, UnbatchedNode, Variable, VariableSource, VariablesProvider,
 };
-use vd_tenant_api::reflect::{Field, GraphQLType};
 
 use crate::field_executor::{Batched, FieldExecutor, FieldInvoker, Unbatched};
 use crate::node_executor::{NodeExecutor, NodeInvoker};

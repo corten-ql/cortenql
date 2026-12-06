@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{location, object, response_path};
+use super::{location, map, response_path};
 use crate::error_builder::ErrorBuilder;
 use crate::error_reporter::Metadata;
 
@@ -26,7 +26,7 @@ fn build_error_with_all_fields() {
     assert_eq!(Some(response_path!["user", "profile", 0]), error.path);
     assert_eq!(Some(vec![location(10, 5)]), error.locations);
     assert_eq!(
-        object(json!({"errorType": "NOT_FOUND", "localizedMessage": "User was not found"})),
+        map(json!({"errorType": "NOT_FOUND", "localizedMessage": "User was not found"})),
         error.extensions
     );
 }
@@ -41,10 +41,10 @@ fn build_error_with_multiple_locations() {
 #[test]
 fn build_error_with_combined_extension_methods() {
     let error = ErrorBuilder::default()
-        .extensions(object(json!({"key1": "value1", "code": 400})))
+        .extensions(map(json!({"key1": "value1", "code": 400})))
         .extension("key2", "value2")
         .build();
-    assert_eq!(object(json!({"key1": "value1", "code": 400, "key2": "value2"})), error.extensions);
+    assert_eq!(map(json!({"key1": "value1", "code": 400, "key2": "value2"})), error.extensions);
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn empty_metadata_populates_nothing() {
 #[test]
 fn extension_overwrites_previous_value_for_same_key() {
     let error = ErrorBuilder::default().extension("key", "value1").extension("key", "value2").build();
-    assert_eq!(object(json!({"key": "value2"})), error.extensions);
+    assert_eq!(map(json!({"key": "value2"})), error.extensions);
 }
 
 #[test]

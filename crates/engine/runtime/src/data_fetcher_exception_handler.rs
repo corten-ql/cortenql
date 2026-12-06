@@ -1,14 +1,14 @@
 //! Turns the failures of fields into errors for the client.
 use std::sync::Arc;
 
+use vd_engine_api::error_reporter::{ErrorReporter, Metadata};
 use vd_engine_api::exceptions::TenantModuleException;
 use vd_engine_api::graph_ql_error::GraphQLError;
+use vd_engine_api::resolver_error::PathSegment;
+use vd_engine_api::resolver_error_builder::ResolverErrorBuilder;
 use vd_engine_api::result_path::ResultPath;
 use vd_engine_api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use vd_engine_api::JsonMap;
-use vd_service_api::error_reporter::{ErrorReporter, Metadata};
-use vd_service_api::graph_ql_error::PathSegment;
-use vd_service_api::resolver_error_builder::ResolverErrorBuilder;
 use vd_shared_deferred::deferred::Outcome;
 use vd_shared_errors::exceptions::{ErroneousFieldException, FrameworkException, TenantResolverException};
 use vd_shared_errors::throwable::Throwable;
@@ -60,7 +60,7 @@ impl ViaductDataFetcherExceptionHandler {
             Some(path.unwrap_or_else(|| environment.path().clone()))
         };
         if let Some(errors) = self.error_builder.exception_to_graph_ql_error(exception, metadata) {
-            let to_engine_error = |error: vd_service_api::graph_ql_error::GraphQLError| GraphQLError {
+            let to_engine_error = |error: vd_engine_api::resolver_error::GraphQLError| GraphQLError {
                 path: path_or_own(error.path),
                 locations: Some(error.locations.unwrap_or_default()),
                 extensions: Some(error.extensions),

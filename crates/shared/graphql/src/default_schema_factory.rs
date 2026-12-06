@@ -8,7 +8,7 @@ use vd_shared_errors::throwable::{IllegalStateException, Throwable};
 use crate::type_definition_registry::{TypeDefinitionRegistry, GRAPHQL_SPECIFICATION_SCALARS};
 
 /// The source name of every definition that comes from here.
-pub const SDL_FILENAME: &str = "@@viaduct_default_schema.graphqls";
+pub const SDL_FILENAME: &str = "viaduct_default_schema.graphqls";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefaultDirective {

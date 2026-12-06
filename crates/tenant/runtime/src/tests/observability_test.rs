@@ -1,17 +1,17 @@
 // Ported from BatchResolverMetricsTest.kt, FieldBatchResolverExecutorImplTest.kt and BatchResolverExecutorTest.kt
+use vd_engine_api::error_reporter::Metadata;
 use vd_engine_api::resolver_metadata::ResolverMetadata;
 use vd_engine_api::viaduct_resolver_instrumentation::{
     InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
 };
 use vd_engine_runtime::mat::MatSettings;
-use vd_service_api::error_reporter::Metadata;
 use vd_shared_errors::exceptions::{
     ErroneousFieldException, FrameworkException, TenantResolverException, TenantUsageException,
 };
 use vd_tenant_api::context::Context;
 
-use super::starwars::*;
 use super::*;
+use super::starwars::*;
 
 /// Records the sizes of batches, and the errors of resolvers.
 #[derive(Default)]
