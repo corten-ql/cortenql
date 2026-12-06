@@ -1,0 +1,263 @@
+//! The rules for `@defer` that are checked after the normal validation of a document.
+//! Upstream: `IncrementalDirectiveValidation`.
+use std::collections::{HashMap, HashSet};
+
+use apollo_compiler::ast::{
+    Definition, Directive, DirectiveList, Document, FragmentDefinition, OperationDefinition, OperationType, Selection,
+    Value,
+};
+use apollo_compiler::{Name, Node};
+use viaduct_graphql::ast_node::AstNode;
+use viaduct_graphql::source_location::SourceLocation;
+use viaduct_graphql::validation::{ValidationError, ValidationErrorType, MAX_VALIDATION_ERRORS};
+
+use crate::api::engine_schema::EngineSchema;
+
+const DEFER: &str = "defer";
+pub(crate) const SUBSCRIPTION_DEFER_MESSAGE: &str =
+    "The @defer directive is not supported on subscription operations. Disable it with if: false.";
+
+/// The errors in the use of `@defer`. They depend only on the document, so they can be cached with it.
+pub fn validate_incremental_directives(document: &Document, schema: &EngineSchema) -> Vec<ValidationError> {
+    let mut labels = Labels { document, first_by_label: HashMap::new(), errors: Vec::new(), path: Vec::new() };
+    labels.visit(AstNode::Document(document));
+    let mut errors = labels.errors;
+    let fragments = document.definitions.iter().filter_map(Definition::as_fragment_definition);
+    let fragments = fragments.map(|fragment| (&fragment.name, &**fragment)).collect();
+    validate_root_fields(document, schema, &fragments, &mut errors);
+    validate_subscriptions(document, &fragments, &mut errors);
+    errors
+}
+
+type Fragments<'a> = HashMap<&'a Name, &'a FragmentDefinition>;
+
+fn is_full(errors: &[ValidationError]) -> bool {
+    errors.len() >= MAX_VALIDATION_ERRORS
+}
+
+fn error<'a>(
+    error_type: ValidationErrorType,
+    message: impl Into<String>,
+    at: impl IntoIterator<Item = Option<SourceLocation>>,
+    path: &[&'a Name],
+) -> ValidationError {
+    ValidationError {
+        locations: at.into_iter().flatten().collect(),
+        query_path: path.iter().map(|name| name.to_string()).collect(),
+        ..ValidationError::new(error_type, message)
+    }
+}
+
+fn location<T>(document: &Document, node: &Node<T>) -> Option<SourceLocation> {
+    SourceLocation::from_span(node.location()?, &document.sources)
+}
+
+fn argument<'a>(directive: &'a Directive, name: &str) -> Option<&'a Value> {
+    directive.arguments.iter().find(|argument| argument.name == name).map(|argument| &*argument.value)
+}
+
+fn operations_of(document: &Document, is_wanted: fn(OperationType) -> bool) -> Vec<&OperationDefinition> {
+    let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+    operations.map(|operation| &**operation).filter(|operation| is_wanted(operation.operation_type)).collect()
+}
+
+/// A label must be a string literal that is used once in the document, even if the directive is
+/// turned off. It counts once in a fragment, however often that is used. No label is fine.
+struct Labels<'a> {
+    document: &'a Document,
+    first_by_label: HashMap<&'a str, &'a Node<Directive>>,
+    errors: Vec<ValidationError>,
+    /// Of fields and fragment definitions, like in the normal validation.
+    path: Vec<&'a Name>,
+}
+impl<'a> Labels<'a> {
+    fn visit(&mut self, node: AstNode<'a>) {
+        if is_full(&self.errors) {
+            return;
+        }
+        let name = match node {
+            AstNode::Directive(directive) if directive.name == DEFER => return self.check(directive),
+            AstNode::Field(field) => Some(&field.name),
+            AstNode::Fragment(fragment) => Some(&fragment.name),
+            _ => None,
+        };
+        self.path.extend(name);
+        node.children().into_iter().for_each(|child| self.visit(child));
+        if name.is_some() {
+            self.path.pop();
+        }
+    }
+
+    fn check(&mut self, directive: &'a Node<Directive>) {
+        let mut first = None;
+        let message = match argument(directive, "label") {
+            None | Some(Value::Null) => return,
+            Some(Value::String(label)) => {
+                first = self.first_by_label.get(label.as_str()).copied();
+                if first.is_none() {
+                    self.first_by_label.insert(label, directive);
+                    return;
+                }
+                "Label values on @defer must be unique across the document."
+            }
+            Some(_) => "The label argument on @defer must be a static string.",
+        };
+        let at = [first.and_then(|first| location(self.document, first)), location(self.document, directive)];
+        self.errors.push(error(ValidationErrorType::WrongType, message, at, &self.path));
+    }
+}
+
+struct RootSelection<'a> {
+    selection: &'a Selection,
+    path: Vec<&'a Name>,
+    /// `None` at the root of the operation.
+    namespace_type: Option<&'a Name>,
+}
+
+/// The fragments at the root of a mutation or subscription cannot have `@defer`, not even one that
+/// is turned off. The same goes for the namespaces that group the fields of a mutation, but not for
+/// the objects that the mutations return.
+fn validate_root_fields<'a>(
+    document: &'a Document,
+    schema: &'a EngineSchema,
+    fragments: &Fragments<'a>,
+    errors: &mut Vec<ValidationError>,
+) {
+    for operation in operations_of(document, |operation_type| operation_type != OperationType::Query) {
+        let mutation_type = match operation.operation_type {
+            OperationType::Mutation => schema.schema().root_operation(OperationType::Mutation),
+            _ => None,
+        };
+        let mut visited = HashSet::new();
+        let mut pending: Vec<RootSelection<'a>> = Vec::new();
+        let add = |pending: &mut Vec<_>, selections: &'a [Selection], path: &[&'a Name], namespace_type| {
+            let to_pending = |selection| RootSelection { selection, path: path.to_vec(), namespace_type };
+            pending.extend(selections.iter().rev().map(to_pending));
+        };
+        add(&mut pending, &operation.selection_set, &[], None);
+        while let Some(RootSelection { selection, mut path, namespace_type }) = pending.pop() {
+            if is_full(errors) {
+                return;
+            }
+            let directives = match selection {
+                Selection::Field(field) => {
+                    let parent = namespace_type.or(mutation_type).and_then(|parent| schema.schema().get_object(parent));
+                    let definition = parent.and_then(|parent| parent.fields.get(&field.name));
+                    let field_type = definition.map(|definition| definition.ty.inner_named_type());
+                    if let Some(field_type) = field_type.filter(|name| schema.is_mutation_namespace_type(name)) {
+                        path.push(&field.name);
+                        add(&mut pending, &field.selection_set, &path, Some(field_type));
+                    }
+                    continue;
+                }
+                Selection::InlineFragment(fragment) => &fragment.directives,
+                Selection::FragmentSpread(spread) => &spread.directives,
+            };
+            if let Some(defer) = directives.get(DEFER) {
+                let message = match namespace_type {
+                    None => format!(
+                        "The @defer directive cannot be used on a root {} selection.",
+                        operation.operation_type.name()
+                    ),
+                    Some(name) => format!(
+                        "The @defer directive cannot be used on a selection of mutation namespace type '{name}'."
+                    ),
+                };
+                let at = [location(document, defer)];
+                errors.push(error(ValidationErrorType::MisplacedDirective, message, at, &path));
+            }
+            match selection {
+                Selection::Field(_) => {}
+                Selection::InlineFragment(fragment) => {
+                    add(&mut pending, &fragment.selection_set, &path, namespace_type);
+                }
+                Selection::FragmentSpread(spread) => {
+                    // The directive of every spread is checked, but a fragment only once.
+                    if !visited.insert((&spread.fragment_name, namespace_type)) {
+                        continue;
+                    }
+                    if let Some(fragment) = fragments.get(&spread.fragment_name) {
+                        add(&mut pending, &fragment.selection_set, &[&fragment.name], namespace_type);
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct SubscriptionSelection<'a> {
+    selection: &'a Selection,
+    path: Vec<&'a Name>,
+    /// The spreads that lead here, the innermost first.
+    spreads: Vec<Option<SourceLocation>>,
+    at_root: bool,
+}
+
+/// Subscriptions allow `@defer` only if it can be turned off: by its own condition, or because
+/// `@skip` or `@include` can leave out the selection or one around it. What the conditions really
+/// are is checked during execution.
+fn validate_subscriptions<'a>(
+    document: &'a Document,
+    fragments: &Fragments<'a>,
+    errors: &mut Vec<ValidationError>,
+) {
+    for operation in operations_of(document, |operation_type| operation_type == OperationType::Subscription) {
+        let mut visited = HashSet::new();
+        let at_root = |selection| SubscriptionSelection { selection, path: vec![], spreads: vec![], at_root: true };
+        let mut pending: Vec<_> = operation.selection_set.iter().rev().map(at_root).collect();
+        while let Some(SubscriptionSelection { selection, mut path, mut spreads, at_root }) = pending.pop() {
+            if is_full(errors) {
+                return;
+            }
+            let directives = match selection {
+                Selection::Field(field) => &field.directives,
+                Selection::InlineFragment(fragment) => &fragment.directives,
+                Selection::FragmentSpread(spread) => &spread.directives,
+            };
+            if can_be_excluded(directives) {
+                continue;
+            }
+            let is_field = matches!(selection, Selection::Field(_));
+            let defer = directives.get(DEFER).filter(|defer| {
+                !matches!(argument(defer, "if"), Some(Value::Variable(_) | Value::Boolean(false)))
+            });
+            // At the root the other rule gives an error already.
+            if let Some(defer) = defer.filter(|_| !at_root && !is_field) {
+                let at = std::iter::once(location(document, defer)).chain(spreads.iter().cloned());
+                let error_type = ValidationErrorType::MisplacedDirective;
+                errors.push(error(error_type, SUBSCRIPTION_DEFER_MESSAGE, at, &path));
+            }
+            let children = match selection {
+                Selection::Field(field) => {
+                    path.push(&field.name);
+                    &field.selection_set
+                }
+                Selection::InlineFragment(fragment) => &fragment.selection_set,
+                Selection::FragmentSpread(spread) => {
+                    if !visited.insert((&spread.fragment_name, at_root)) {
+                        continue;
+                    }
+                    let Some(fragment) = fragments.get(&spread.fragment_name) else { continue };
+                    spreads.insert(0, location(document, spread));
+                    path = vec![&fragment.name];
+                    &fragment.selection_set
+                }
+            };
+            pending.extend(children.iter().rev().map(|selection| SubscriptionSelection {
+                selection,
+                path: path.clone(),
+                spreads: spreads.clone(),
+                at_root: at_root && !is_field,
+            }));
+        }
+    }
+}
+
+fn can_be_excluded(directives: &DirectiveList) -> bool {
+    directives.iter().any(|directive| match (directive.name.as_str(), argument(directive, "if")) {
+        ("skip" | "include", Some(Value::Variable(_))) => true,
+        ("skip", Some(Value::Boolean(condition))) => *condition,
+        ("include", Some(Value::Boolean(condition))) => !condition,
+        _ => false,
+    })
+}

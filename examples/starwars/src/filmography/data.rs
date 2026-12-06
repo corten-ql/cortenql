@@ -2,8 +2,8 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use vd_tenant_api::context::Context;
-use vd_tenant_api::Result;
+use viaduct_tenant_api::context::Context;
+use viaduct_tenant_api::Result;
 
 use crate::common::{invalid, now, Catalog};
 use crate::schema;
@@ -100,7 +100,7 @@ impl Characters {
         removed.map(|_| ()).ok_or_else(|| not_found(id))
     }
 }
-fn not_found(id: &str) -> vd_tenant_api::Throwable {
+fn not_found(id: &str) -> viaduct_tenant_api::Throwable {
     invalid(format!("Character with ID {id} not found"))
 }
 

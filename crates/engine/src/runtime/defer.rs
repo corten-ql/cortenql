@@ -1,0 +1,141 @@
+//! How `@defer` splits a selection set into parts that are delivered at different times.
+//!
+//! The section numbers are those of the incremental delivery proposal for the GraphQL specification.
+
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex};
+
+use apollo_compiler::ast::Directive;
+use apollo_compiler::collections::{IndexMap, IndexSet};
+use apollo_compiler::Node;
+
+use crate::api::result_path::ResultPath;
+use crate::runtime::collect_fields::{CollectedFields, FieldDetails};
+
+/// An active `@defer` with the value of its label. Two directives are never equal, even if they
+/// are written the same way.
+#[derive(Debug, Clone)]
+pub struct Defer {
+    pub label: Option<String>,
+    directive: Node<Directive>,
+}
+impl Defer {
+    pub fn new(label: Option<String>, directive: Node<Directive>) -> Self {
+        Self { label, directive }
+    }
+}
+impl PartialEq for Defer {
+    fn eq(&self, other: &Self) -> bool {
+        self.label == other.label && self.directive.ptr_eq(&other.directive)
+    }
+}
+impl Eq for Defer {}
+impl Hash for Defer {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.label.hash(state);
+        std::ptr::from_ref::<Directive>(&self.directive).hash(state);
+    }
+}
+
+/// A `@defer` and the one around it.
+#[derive(Debug, PartialEq, Eq, Hash)]
+pub struct DeferUsage {
+    pub defer: Defer,
+    pub parent: Option<Arc<DeferUsage>>,
+}
+impl DeferUsage {
+    pub fn new(defer: Defer, parent: Option<Arc<DeferUsage>>) -> Arc<Self> {
+        Arc::new(Self { defer, parent })
+    }
+    fn ancestors(&self) -> impl Iterator<Item = &Arc<Self>> {
+        std::iter::successors(self.parent.as_ref(), |usage| usage.parent.as_ref())
+    }
+}
+
+pub type DeferUsageSet = IndexSet<Arc<DeferUsage>>;
+
+/// What a `@defer` delivers at one place in the response. In a list, each item has its own group.
+/// Groups are compared by identity.
+#[derive(Debug)]
+pub struct DeliveryGroup {
+    pub path: ResultPath,
+    pub label: Option<String>,
+    pub parent: Option<Arc<DeliveryGroup>>,
+}
+impl PartialEq for DeliveryGroup {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+    }
+}
+impl Eq for DeliveryGroup {}
+impl Hash for DeliveryGroup {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::ptr::hash(self, state);
+    }
+}
+
+pub type DeliveryGroups = IndexSet<Arc<DeliveryGroup>>;
+
+/// The groups of the usages in scope (6.5.1). Cheap to clone.
+pub type DeferMap = Arc<IndexMap<Arc<DeferUsage>, Arc<DeliveryGroup>>>;
+
+/// Adds groups at this path for the new usages (6.5.1).
+pub fn new_defer_map(new_usages: &[Arc<DeferUsage>], path: &ResultPath, current: &DeferMap) -> DeferMap {
+    if new_usages.is_empty() {
+        return current.clone();
+    }
+    let mut groups = (**current).clone();
+    for usage in new_usages {
+        let parent = usage.parent.as_ref().and_then(|parent| groups.get(parent)).cloned();
+        let group = DeliveryGroup { path: path.clone(), label: usage.defer.label.clone(), parent };
+        groups.insert(usage.clone(), Arc::new(group));
+    }
+    Arc::new(groups)
+}
+
+/// The usages that a response key belongs to (6.4.5). It is empty if one of the fields is not
+/// deferred. A usage inside another one of the set is left out, as the outer one delivers the field.
+pub fn filtered_defer_usages(fields: &[FieldDetails]) -> DeferUsageSet {
+    let usages: Option<DeferUsageSet> = fields.iter().map(|field| field.defer_usage.clone()).collect();
+    let usages = usages.unwrap_or_default();
+    let is_outermost = |usage: &&Arc<DeferUsage>| !usage.ancestors().any(|ancestor| usages.contains(ancestor));
+    usages.iter().filter(is_outermost).cloned().collect()
+}
+
+/// Which fields belong to the current group, and which to others (6.4.5).
+#[derive(Default)]
+pub struct ExecutionPlan {
+    pub fields: CollectedFields,
+    /// No two entries have the same usages.
+    pub new_groups: Vec<(DeferUsageSet, CollectedFields)>,
+}
+impl ExecutionPlan {
+    /// Fields that belong to exactly the parent's usages are in the current group.
+    pub fn new(collected: &CollectedFields, parent_usages: &DeferUsageSet) -> Self {
+        let mut plan = Self::default();
+        for (key, field) in collected {
+            let usages = filtered_defer_usages(field.occurrences());
+            let group = if usages == *parent_usages {
+                &mut plan.fields
+            } else {
+                let known = plan.new_groups.iter().position(|(other, _)| *other == usages);
+                let index = known.unwrap_or_else(|| {
+                    plan.new_groups.push((usages, CollectedFields::default()));
+                    plan.new_groups.len() - 1
+                });
+                &mut plan.new_groups[index].1
+            };
+            group.insert(key.clone(), field.clone());
+        }
+        plan
+    }
+}
+
+/// Gives each group an id for the response (6.4.7).
+#[derive(Default)]
+pub struct GroupIds(Mutex<DeliveryGroups>);
+impl GroupIds {
+    pub fn ensure(&self, group: &Arc<DeliveryGroup>) -> String {
+        self.0.lock().unwrap().insert_full(group.clone()).0.to_string()
+    }
+}

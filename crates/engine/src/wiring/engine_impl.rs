@@ -1,0 +1,512 @@
+use std::sync::Arc;
+
+use apollo_compiler::ast::OperationType as RootType;
+use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::Name;
+use futures_util::future::{BoxFuture, FutureExt};
+use serde_json::Value as JsonValue;
+use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use viaduct_graphql::parsed_selections::FragmentDefinitions;
+
+use crate::api::engine::{Engine, OperationType};
+use crate::api::engine_execution_context::ExecutionHandle;
+use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use crate::api::engine_schema::{EngineSchema, FullSchema};
+use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
+use crate::api::engine_value::EngineValue;
+use crate::api::exceptions::SubqueryExecutionException;
+use crate::api::execution_attribution::ExecutionAttribution;
+use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
+use crate::api::options::{
+    CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
+};
+use crate::api::query_plan_execution_condition::always_execute;
+use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use crate::api::{ExecutionInput, JsonMap};
+use crate::runtime::chained_instrumentation::ChainedInstrumentation;
+use crate::runtime::composite_local_context::CompositeLocalContext;
+use crate::runtime::dispatcher::DispatcherRegistry;
+use crate::runtime::engine_execution_context::{RequestState, RuntimeEngine};
+use crate::runtime::execution::{execute, OperationRequest};
+use crate::runtime::execution_parameters::{ChildQueryPlanTarget, ExecutionParameters};
+use crate::runtime::field_completer::{complete_object, CompletedValue};
+use crate::runtime::field_execution_helpers::{collect_fields, VariableSource};
+use crate::runtime::field_resolution_result::EngineResult;
+use crate::runtime::field_resolver::{fetch_object, resolve_shallow_field_result, ExecutionMode};
+use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
+use crate::runtime::lazy_engine_object_data::as_object_data;
+use crate::runtime::object_engine_result::{Key, ObjectEngineResult};
+use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
+use crate::runtime::select::EngineSelectionSetFactoryImpl;
+use crate::runtime::sync_engine_object_data::Reader;
+use crate::runtime::tagged_metric_instrumentation::TaggedMetricInstrumentation;
+use crate::tools_string_extensions::sha256_hash;
+use crate::wiring::document_provider::{check_introspections, parse_and_validate, PreparsedDocumentProvider};
+use crate::wiring::engine_configuration::EngineConfiguration;
+
+type Outcome<T> = Result<T, Throwable>;
+
+/// Cheap to clone. Create it with an [`EngineFactory`](crate::wiring::engine_factory::EngineFactory).
+#[derive(Clone)]
+pub struct EngineImpl(Arc<Shared>);
+
+struct Shared {
+    config: EngineConfiguration,
+    dispatcher_registry: Arc<DispatcherRegistry>,
+    schema: EngineSchema,
+    document_provider: Arc<dyn PreparsedDocumentProvider>,
+    full_schema: FullSchema,
+    query_plan_factory: Arc<dyn QueryPlanFactory>,
+    selection_set_factory: Arc<dyn EngineSelectionSetFactory>,
+    instrumentation: Arc<dyn Instrumentation>,
+}
+
+impl EngineImpl {
+    pub(crate) fn new(
+        config: EngineConfiguration,
+        dispatcher_registry: Arc<DispatcherRegistry>,
+        schema: EngineSchema,
+        document_provider: Arc<dyn PreparsedDocumentProvider>,
+        full_schema: FullSchema,
+        query_plan_factory: Arc<dyn QueryPlanFactory>,
+    ) -> Self {
+        let selection_set_factory = Arc::new(EngineSelectionSetFactoryImpl::new((*full_schema).clone()));
+        let metrics = config.meter_registry.clone().map(|meter_registry| {
+            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation { meter_registry });
+            metrics
+        });
+        let instrumentations = metrics.into_iter().chain([config.instrumentation.clone()]);
+        let instrumentation = ChainedInstrumentation::of(instrumentations.collect());
+        Self(Arc::new(Shared {
+            instrumentation,
+            config,
+            dispatcher_registry,
+            schema,
+            document_provider,
+            full_schema,
+            query_plan_factory,
+            selection_set_factory,
+        }))
+    }
+
+    async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
+        let shared = &self.0.instrumentation;
+        let instrumentation = shared.for_request(&input)?.unwrap_or_else(|| shared.clone());
+        let input = instrumentation.instrument_execution_input(input)?;
+        let observation = instrumentation.begin_execution(&input)?;
+        dispatched(&observation)?;
+        let result = self.execute_operation(&input, &instrumentation, is_incremental).await;
+        completed(&observation, result.as_ref().map(EngineExecutionResult::result))?;
+        Ok(match result? {
+            EngineExecutionResult::Complete(result) => {
+                EngineExecutionResult::Complete(instrumentation.instrument_execution_result(result, &input).await?)
+            }
+            EngineExecutionResult::Incremental(mut result) => {
+                let initial = std::mem::take(&mut result.initial_result);
+                result.initial_result = instrumentation.instrument_execution_result(initial, &input).await?;
+                EngineExecutionResult::Incremental(result)
+            }
+        })
+    }
+
+    async fn execute_operation(
+        &self,
+        input: &ExecutionInput,
+        instrumentation: &Arc<dyn Instrumentation>,
+        is_incremental: bool,
+    ) -> Outcome<EngineExecutionResult> {
+        let shared = &self.0;
+        let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, input, &**instrumentation);
+        let prepared = shared.document_provider.document(input, &parse)?;
+        let mut errors = prepared.errors.to_vec();
+        let failed = |errors| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(errors)));
+        let Some(document) = prepared.document else { return failed(errors) };
+        let (is_introspective, error) = check_introspections(&document, input.operation_name());
+        errors.extend(error);
+        if !errors.is_empty() {
+            return failed(errors);
+        }
+
+        execute(OperationRequest {
+            request: self.request_state(input, is_introspective, is_incremental),
+            query: input.operation_text().into(),
+            document,
+            operation_name: input.operation_name().map(str::to_owned),
+            variables: input.variables().clone(),
+            root: EngineValue::Null,
+            local_context: CompositeLocalContext::default(),
+            is_introspection_disabled: false,
+            use_plan_cache: true,
+            plan_factory: shared.query_plan_factory.clone(),
+            instrumentation: instrumentation.clone(),
+            exception_handler: shared.config.data_fetcher_exception_handler.clone(),
+        })
+        .await
+    }
+
+    fn request_state(
+        &self,
+        input: &ExecutionInput,
+        is_introspective: bool,
+        incremental_execution_enabled: bool,
+    ) -> Arc<RequestState> {
+        let Shared { config, dispatcher_registry, schema, full_schema, selection_set_factory, .. } = &*self.0;
+        Arc::new(RequestState {
+            full_schema: full_schema.clone(),
+            scoped_schema: schema.clone(),
+            // Questions about the schema get the answers that this client may see.
+            active_schema: if is_introspective { schema.clone() } else { (**full_schema).clone() },
+            request_context: input.request_context().cloned(),
+            selection_set_factory: selection_set_factory.clone(),
+            dispatcher_registry: dispatcher_registry.clone(),
+            resolver_instrumentation: config.resolver_instrumentation.clone(),
+            tenant_name_resolver: config.tenant_name_resolver.clone(),
+            field_rss_origin_filtering_kill_switch_enabled: config.field_rss_origin_filtering_kill_switch_enabled,
+            bypass_policy_check_directive_enabled: config.bypass_policy_check_directive_enabled,
+            missing_field_reporter: config.resolver_error_reporter.clone(),
+            missing_field_errors_enabled: config.missing_field_errors_enabled,
+            incremental_execution_enabled,
+            mat: config.mat.clone(),
+            engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
+            global_id_codec: config.global_id_codec.clone(),
+            caches: Default::default(),
+        })
+    }
+
+    fn root_type(&self, operation_type: OperationType) -> Outcome<&GraphQLObjectType> {
+        let (root, name) = match operation_type {
+            OperationType::Query => (RootType::Query, "query"),
+            OperationType::Mutation => (RootType::Mutation, "mutation"),
+        };
+        let schema = self.0.full_schema.schema();
+        let object_type = schema.root_operation(root).and_then(|root| schema.get_object(root));
+        object_type.ok_or_else(|| subquery_failure(format!("Schema does not have a {name} type")))
+    }
+
+    async fn resolve_selections(
+        &self,
+        parameters: &Arc<ExecutionParameters>,
+        selection_set: &Arc<dyn EngineSelectionSet>,
+        options: ResolveSelectionSetOptions,
+        instrumentation: Option<&ResolverInstrumentationContext>,
+        target: Option<&ObjectEngineResult>,
+    ) -> Outcome<Arc<dyn SyncEngineObjectData>> {
+        let operation_type = options.operation_type;
+        let root_type = self.root_type(operation_type)?;
+        let type_name = selection_set.type_name();
+        if root_type.name != type_name {
+            return Err(subquery_failure(format!(
+                "Cannot execute selections with type {type_name} on schema root type {}",
+                root_type.name
+            )));
+        }
+        let new_result = |object_type: &GraphQLObjectType| {
+            let result = ObjectEngineResult::new(object_type.clone(), None);
+            parameters.request.add_root_result(&result);
+            result
+        };
+        let is_shared = target.is_some();
+        let root_result = target.cloned().unwrap_or_else(|| new_result(root_type));
+        // What the fields of a mutation require of the query type is not shared with the request,
+        // nor with other mutations.
+        let (query_result, mode, name) = match operation_type {
+            OperationType::Query => (root_result.clone(), ExecutionMode::Normal, "query"),
+            OperationType::Mutation => {
+                (new_result(self.root_type(OperationType::Query)?), ExecutionMode::Serial, "mutation")
+            }
+        };
+        let target = ChildQueryPlanTarget::IsolatedRootResults { root_result: root_result.clone(), query_result };
+        let child = self.parameters_for(parameters, selection_set, options.attribution, target)?;
+        let fetch = |child: Arc<ExecutionParameters>| async move { fetch_object(&child, mode)?.wait().await };
+        let fetched = if is_shared {
+            // Others may wait for the same fields.
+            fetch(child).await
+        } else {
+            if operation_type == OperationType::Mutation {
+                child.scope().wait_for_cancelled_parts().await;
+            }
+            let scope = child.scope().clone();
+            scope.run_part(|part| fetch(child.in_scope(part))).await
+        };
+        fetched.map_err(SubqueryExecutionException::field_resolution_failed)?;
+
+        let error_message = format!(
+            "add it to the selection set provided to Context.{name}() in order to access it from the result"
+        );
+        let reader = Reader { error_message: &error_message, skip_access_check: false, instrumentation };
+        Ok(Arc::new(reader.read(&root_result, Some(selection_set), None).await?))
+    }
+
+    /// The parameters to execute selections for a resolver.
+    fn parameters_for(
+        &self,
+        parent: &Arc<ExecutionParameters>,
+        selection_set: &Arc<dyn EngineSelectionSet>,
+        attribution: ExecutionAttribution,
+        target: ChildQueryPlanTarget,
+    ) -> Outcome<Arc<ExecutionParameters>> {
+        let build = || {
+            let plan = self.0.query_plan_factory.build_from_selections(
+                &self.plan_parameters(),
+                &**selection_set,
+                Some(attribution),
+                always_execute(),
+                &FragmentDefinitions::default(),
+            )?;
+            parent.for_child_plan(&plan, Arc::new(selection_set.variables()?), target)
+        };
+        build().map_err(|failure| SubqueryExecutionException::query_plan_build_failed(failure).into())
+    }
+
+    fn plan_parameters(&self) -> Parameters {
+        let registry = self.0.dispatcher_registry.clone();
+        Parameters {
+            dispatcher_registry: registry.clone(),
+            ..Parameters::new("", (*self.0.full_schema).clone(), registry)
+        }
+    }
+
+    async fn resolve_reference(
+        &self,
+        parent: &Arc<ExecutionParameters>,
+        path: &[String],
+        arguments: &JsonMap,
+        selection_set: &Arc<dyn EngineSelectionSet>,
+        options: ResolveRootFieldReferenceOptions,
+    ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
+        let Some((field_name, namespaces)) = path.split_last() else {
+            return Err(IllegalArgumentException("rootFieldPath must not be empty".into()).into());
+        };
+        let caller_override = options.caller.or_else(|| parent.caller_override.clone());
+        let parent = Arc::new(ExecutionParameters { caller_override, ..(**parent).clone() });
+        // In the query result of the request, so that other references in the namespace share it.
+        let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
+
+        let mut variables = selection_set.variables()?;
+        let mut names: Vec<_> = arguments.keys().collect();
+        names.sort();
+        let mut argument_list = Vec::new();
+        for name in names {
+            let mut variable = format!("__rfr_{name}");
+            while variables.contains_key(&variable) {
+                variable.push('_');
+            }
+            argument_list.push(format!("{name}: ${variable}"));
+            variables.insert(variable, arguments[name].clone());
+        }
+        let argument_list = match argument_list.is_empty() {
+            true => String::new(),
+            false => format!("({})", argument_list.join(", ")),
+        };
+        // The resolver may look at the selections, but they are not resolved here.
+        let selections = selection_set.print_as_field_set()?;
+        let alias = format!("_rfr_{}", sha256_hash(&selections));
+        let text = format!("{alias}: {field_name}{argument_list} {{ {selections} }}");
+        let owner_type = owner.object_type().clone();
+        let field = self.0.selection_set_factory.from_text(&owner_type.name, &text, variables)?;
+
+        let target = ChildQueryPlanTarget::ExplicitObjectResult(owner);
+        let object_parameters = self.parameters_for(&parent, &field, options.attribution, target)?;
+        let collected = collect_fields(&owner_type, &object_parameters)?;
+        let mut fields = collected.fields.values();
+        let (Some(field), None) = (fields.next(), fields.next()) else {
+            let message = format!("Expected a single field for the root field reference `{field_name}`");
+            return Err(IllegalArgumentException(message).into());
+        };
+        let field_parameters = object_parameters.for_field(&owner_type, field)?;
+        let result = resolve_shallow_field_result(&field_parameters, field).await?;
+        let source = &result.original_source;
+        if source.is_null() {
+            return Ok(None);
+        }
+        as_object_data(source).map(Some).ok_or_else(|| {
+            let message = format!("Expected object resolver to return EngineObjectData, found {source:?}");
+            IllegalStateException(message).into()
+        })
+    }
+
+    /// Resolves fields that only group other fields, and gives the object at the end of the path.
+    async fn resolve_namespaces(
+        &self,
+        parameters: &Arc<ExecutionParameters>,
+        path: &[String],
+        attribution: &ExecutionAttribution,
+    ) -> Outcome<ObjectEngineResult> {
+        let mut current = parameters.query_engine_result.clone();
+        if path.is_empty() {
+            return Ok(current);
+        }
+        let selections = path.iter().rev().fold("__typename".to_owned(), |below, name| format!("{name} {{ {below} }}"));
+        let query_type = &self.root_type(OperationType::Query)?.name;
+        let selections = self.0.selection_set_factory.from_text(query_type, &selections, JsonMap::new())?;
+        let options = ResolveSelectionSetOptions { attribution: attribution.clone(), ..Default::default() };
+        self.resolve_selections(parameters, &selections, options, None, Some(&current)).await?;
+        for name in path {
+            let key = Name::new(name).map_err(|e| IllegalArgumentException(e.to_string()))?;
+            let result = current.fetch_for_resolver(&Key::new(key, None, JsonMap::new()), None).await?;
+            let EngineResult::Object(namespace) = &result.engine_result else {
+                let message = format!("Root field reference namespace `{name}` did not resolve to an object");
+                return Err(subquery_failure(message));
+            };
+            current = namespace.clone();
+        }
+        Ok(current)
+    }
+
+    async fn complete_selections(
+        &self,
+        parent: &Arc<ExecutionParameters>,
+        selection_set: &RequiredSelectionSet,
+        target: Option<ObjectEngineResult>,
+        arguments: &JsonMap,
+        options: CompleteSelectionSetOptions,
+    ) -> Outcome<ExecutionResult> {
+        if let Some(target) = &target {
+            let type_name = selection_set.selections().type_name.as_str();
+            let target_type = &target.object_type().name;
+            let schema = self.0.full_schema.schema();
+            let is_compatible = match schema.types.get(type_name) {
+                Some(ExtendedType::Object(_)) => target_type == type_name,
+                Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => schema.is_subtype(type_name, target_type),
+                _ => true,
+            };
+            if !is_compatible {
+                return Err(subquery_failure(format!(
+                    "Selection set type '{type_name}' is not compatible with target result type '{target_type}'"
+                )));
+            }
+        }
+        let child = self.completion_parameters(parent, selection_set, target, arguments, options).await;
+        let child = child.map_err(SubqueryExecutionException::query_plan_build_failed)?;
+
+        let complete = async { complete_object(&child)?.wait().await };
+        let data = match complete.await {
+            Ok(CompletedValue { json: JsonValue::Object(data), .. }) => Some(data),
+            _ => None,
+        };
+        Ok(ExecutionResult::new(data, child.error_accumulator.to_vec()))
+    }
+
+    async fn completion_parameters(
+        &self,
+        parent: &Arc<ExecutionParameters>,
+        selection_set: &RequiredSelectionSet,
+        target: Option<ObjectEngineResult>,
+        arguments: &JsonMap,
+        options: CompleteSelectionSetOptions,
+    ) -> Outcome<Arc<ExecutionParameters>> {
+        let plan_parameters = self.plan_parameters();
+        let plan = self.0.query_plan_factory.build_from_required_selection_set(&plan_parameters, selection_set)?;
+        let query_plan_index = parent.query_plan_index.merge(&plan.index());
+        let parent = Arc::new(ExecutionParameters { query_plan_index, ..(**parent).clone() });
+        let source = VariableSource {
+            context: parent.engine_execution_context(),
+            arguments: Arc::new(arguments.clone()),
+            current_result: parent.current_object_engine_result.clone(),
+            query_result: parent.query_engine_result.clone(),
+            instrumentation: None,
+        };
+        let variables = source.resolve(&plan).await?;
+        let target = match (options.is_field_type_plan, target) {
+            (true, Some(object_result)) => {
+                ChildQueryPlanTarget::ResolvedFieldObjectResult { object_result, source: parent.source.clone() }
+            }
+            (true, None) => {
+                let message = "targetResult is required when isFieldTypePlan is true";
+                return Err(IllegalStateException(message.into()).into());
+            }
+            (false, Some(target)) => ChildQueryPlanTarget::ExplicitObjectResult(target),
+            (false, None) => parent.target_for_child_plan(&plan)?,
+        };
+        let child = parent.for_child_plan(&plan, variables, target)?;
+        let bypass_checks_during_completion = options.bypass_access_checks;
+        Ok(Arc::new(ExecutionParameters { bypass_checks_during_completion, ..(*child).clone() }))
+    }
+}
+
+fn subquery_failure(message: impl Into<String>) -> Throwable {
+    SubqueryExecutionException::new(message, None).into()
+}
+
+impl Engine for EngineImpl {
+    fn schema(&self) -> &EngineSchema {
+        &self.0.schema
+    }
+    fn supports_incremental_execution(&self) -> bool {
+        true
+    }
+    fn execute(
+        &self,
+        execution_input: ExecutionInput,
+        incremental_execution: bool,
+    ) -> BoxFuture<'_, Outcome<EngineExecutionResult>> {
+        self.execute_input(execution_input, incremental_execution).boxed()
+    }
+    fn resolve_selection_set<'a>(
+        &'a self,
+        execution_handle: &'a Arc<dyn ExecutionHandle>,
+        selection_set: &'a Arc<dyn EngineSelectionSet>,
+        options: ResolveSelectionSetOptions,
+    ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
+        async move {
+            let parameters = ExecutionParameters::from_handle(execution_handle)?;
+            self.resolve_selections(&parameters, selection_set, options, None, None).await
+        }
+        .boxed()
+    }
+    fn resolve_root_field_reference<'a>(
+        &'a self,
+        execution_handle: &'a Arc<dyn ExecutionHandle>,
+        root_field_path: &'a [String],
+        arguments: &'a JsonMap,
+        selection_set: &'a Arc<dyn EngineSelectionSet>,
+        options: ResolveRootFieldReferenceOptions,
+    ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
+        async move {
+            let parameters = ExecutionParameters::from_handle(execution_handle)?;
+            self.resolve_reference(&parameters, root_field_path, arguments, selection_set, options).await
+        }
+        .boxed()
+    }
+}
+
+/// The engine as the parts of one request see it.
+struct RequestEngine {
+    engine: EngineImpl,
+    as_engine: Arc<dyn Engine>,
+}
+impl RuntimeEngine for RequestEngine {
+    fn as_engine(&self) -> &Arc<dyn Engine> {
+        &self.as_engine
+    }
+    fn resolve_selection_set<'a>(
+        &'a self,
+        parameters: &'a Arc<ExecutionParameters>,
+        selection_set: &'a Arc<dyn EngineSelectionSet>,
+        options: ResolveSelectionSetOptions,
+        instrumentation: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
+        self.engine.resolve_selections(parameters, selection_set, options, instrumentation, None).boxed()
+    }
+    fn resolve_root_field_reference<'a>(
+        &'a self,
+        parameters: &'a Arc<ExecutionParameters>,
+        root_field_path: &'a [String],
+        arguments: &'a JsonMap,
+        selection_set: &'a Arc<dyn EngineSelectionSet>,
+        options: ResolveRootFieldReferenceOptions,
+    ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
+        self.engine.resolve_reference(parameters, root_field_path, arguments, selection_set, options).boxed()
+    }
+    fn complete_selection_set<'a>(
+        &'a self,
+        parameters: &'a Arc<ExecutionParameters>,
+        selection_set: &'a Arc<RequiredSelectionSet>,
+        target: Option<ObjectEngineResult>,
+        arguments: &'a JsonMap,
+        options: CompleteSelectionSetOptions,
+    ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
+        self.engine.complete_selections(parameters, selection_set, target, arguments, options).boxed()
+    }
+}

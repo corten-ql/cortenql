@@ -1,0 +1,24 @@
+[package]
+name = "viaduct_engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+apollo-compiler.workspace = true
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+indexmap = "2"
+log = "0.4"
+metrics = "0.25"
+moka = { version = "0.12", features = ["sync"] }
+serde_json.workspace = true
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "sync"] }
+uuid = { version = "1", features = ["v4"] }
+viaduct_errors.workspace = true
+viaduct_graphql.workspace = true
+
+[dev-dependencies]
+metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

@@ -1,0 +1,160 @@
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use log::info;
+use viaduct_engine::api::document_parser::parse_document;
+use viaduct_engine::api::field_resolver_executor::FieldResolverExecutor;
+use viaduct_engine::api::node_resolver_executor::NodeResolverExecutor;
+use viaduct_engine::api::resolver_metadata::TenantModuleMetadata;
+use viaduct_engine::api::selection_set_variable::SelectionSetVariable;
+use viaduct_engine::runtime::tenant_loading::module_resolvers::{CreateExecutor, ModuleResolvers};
+use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use viaduct_graphql::parsed_selections::FragmentDefinitions;
+use viaduct_tenant_api::reflect::{Field, GraphQLType};
+use viaduct_tenant_api::resolver::{
+    BatchFieldResolver, BatchNodeResolver, BatchedField, BatchedNode, FieldResolver, NodeResolver, Requirements,
+    ResolverField, ResolverNode, UnbatchedField, UnbatchedNode, Variable, VariableSource,
+};
+
+use crate::field_executor::{Batched, FieldExecutor, FieldInvoker, Unbatched};
+use crate::node_executor::{NodeExecutor, NodeInvoker};
+
+/// What executors share with the rest of their module.
+#[derive(Clone)]
+struct ModuleInfo {
+    fragments: Arc<FragmentDefinitions>,
+    metadata: TenantModuleMetadata,
+}
+
+type CreateField = Arc<dyn Fn(&ModuleInfo) -> Result<Arc<dyn FieldResolverExecutor>, Throwable> + Send + Sync>;
+type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Send + Sync>;
+
+/// The resolvers of one tenant.
+///
+/// Normally made with [`tenant_module!`](crate::tenant_module!), which finds the resolvers that have
+/// `#[resolver]`. They can also be registered one by one, for example in tests. Dependencies of a
+/// resolver are its fields, so no injector is needed.
+///
+/// ```ignore
+/// TenantModule::new("starwars").with_node(CharacterResolver { database }).with_field(FilmCount)
+/// ```
+#[derive(Clone)]
+pub struct TenantModule {
+    name: String,
+    fields: Vec<(String, String, CreateField)>,
+    nodes: Vec<(String, CreateNode)>,
+    named_fragments: Vec<String>,
+}
+
+impl TenantModule {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into(), fields: vec![], nodes: vec![], named_fragments: vec![] }
+    }
+    pub fn with_field<F: UnbatchedField, R: FieldResolver<F>>(self, resolver: R) -> Self {
+        let requirements = resolver.requires();
+        self.add_field::<F, _>(requirements, Unbatched(Arc::new(resolver)))
+    }
+    pub fn with_batch_field<F: BatchedField, R: BatchFieldResolver<F>>(self, resolver: R) -> Self {
+        let requirements = resolver.requires();
+        self.add_field::<F, _>(requirements, Batched(Arc::new(resolver)))
+    }
+    pub fn with_node<T: UnbatchedNode, R: NodeResolver<T>>(self, resolver: R) -> Self {
+        self.add_node::<T, _>(Unbatched(Arc::new(resolver)))
+    }
+    pub fn with_batch_node<T: BatchedNode, R: BatchNodeResolver<T>>(self, resolver: R) -> Self {
+        self.add_node::<T, _>(Batched(Arc::new(resolver)))
+    }
+    /// Fragments that all operations and required selections of the module can use.
+    pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
+        self.named_fragments.push(document.into());
+        self
+    }
+
+    fn add_field<F: ResolverField, I: FieldInvoker<F> + Clone>(
+        mut self,
+        requirements: Requirements<F::Arguments>,
+        invoker: I,
+    ) -> Self {
+        let Requirements { object_fragment, query_fragment, variables, variables_provider } = requirements;
+        let (type_name, field_name) = (<F::Parent as GraphQLType>::NAME, <F as Field>::NAME);
+        let object_fragment = non_blank(object_fragment);
+        let query_fragment = non_blank(query_fragment);
+        // Without any selections there is nothing that could use variables.
+        let has_selections = object_fragment.is_some() || query_fragment.is_some();
+        let variables: Vec<_> = variables.into_iter().filter(|_| has_selections).map(selection_set_variable).collect();
+        let create = move |module: &ModuleInfo| -> Result<Arc<dyn FieldResolverExecutor>, Throwable> {
+            info!("- Adding field resolver for '{type_name}.{field_name}'");
+            Ok(Arc::new(FieldExecutor::<F, I>::new(
+                invoker.clone(),
+                object_fragment.as_deref(),
+                query_fragment.as_deref(),
+                variables.clone(),
+                variables_provider.clone(),
+                module.fragments.clone(),
+                module.metadata.clone(),
+            )?))
+        };
+        self.fields.push((type_name.into(), field_name.into(), Arc::new(create)));
+        self
+    }
+    fn add_node<T: ResolverNode, I: NodeInvoker<T> + Clone>(mut self, invoker: I) -> Self {
+        let create = move |module: &ModuleInfo| -> Arc<dyn NodeResolverExecutor> {
+            info!("- Adding node resolver for '{}'", T::NAME);
+            Arc::new(NodeExecutor::<T, I>::new(invoker.clone(), module.fragments.clone(), module.metadata.clone()))
+        };
+        self.nodes.push((T::NAME.into(), Arc::new(create)));
+        self
+    }
+
+    /// The resolvers as the engine takes them. The named fragments must parse, and the module may
+    /// have only one resolver for each field and node. The executors are only created when the
+    /// service is built.
+    pub fn resolvers(self) -> Result<ModuleResolvers, Throwable> {
+        let mut fragments = FragmentDefinitions::default();
+        for document in &self.named_fragments {
+            fragments.extend(&FragmentDefinitions::of_document(&parse_document(document)?));
+        }
+        let module = Arc::new(ModuleInfo {
+            fragments: Arc::new(fragments),
+            metadata: TenantModuleMetadata { name: Some(self.name.clone()) },
+        });
+        let duplicate = |what: String| {
+            IllegalArgumentException(format!("Module '{}' has more than one resolver for {what}", self.name))
+        };
+        let mut resolvers = ModuleResolvers::new(&self.name);
+        let mut seen = HashSet::new();
+        for (type_name, field_name, create) in self.fields {
+            if !seen.insert(format!("{type_name}.{field_name}")) {
+                return Err(duplicate(format!("{type_name}.{field_name}")).into());
+            }
+            let module = module.clone();
+            let create: CreateExecutor<dyn FieldResolverExecutor> = Arc::new(move || create(&module));
+            resolvers = resolvers.with_field(type_name, field_name, create);
+        }
+        for (type_name, create) in self.nodes {
+            if !seen.insert(type_name.clone()) {
+                return Err(duplicate(type_name).into());
+            }
+            let module = module.clone();
+            resolvers = resolvers.with_node(type_name, Arc::new(move || Ok(create(&module))));
+        }
+        Ok(resolvers)
+    }
+}
+
+fn non_blank(fragment: String) -> Option<String> {
+    (!fragment.trim().is_empty()).then_some(fragment)
+}
+
+fn selection_set_variable(variable: Variable) -> SelectionSetVariable {
+    match variable.source {
+        VariableSource::Argument(path) => SelectionSetVariable::from_argument(variable.name, path),
+        VariableSource::ObjectField(path) => SelectionSetVariable::from_object_field(variable.name, path),
+        VariableSource::QueryField(path) => SelectionSetVariable::from_query_field(variable.name, path),
+    }
+}
+
+/// The resolvers of these modules, for `Builder::with_modules` of the service.
+pub fn load_modules(modules: impl IntoIterator<Item = TenantModule>) -> Result<Vec<ModuleResolvers>, Throwable> {
+    modules.into_iter().map(TenantModule::resolvers).collect()
+}

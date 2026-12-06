@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/*/*", "examples/*"]
+members = ["crates/*", "examples/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,20 +11,11 @@ license = "Apache-2.0"
 apollo-compiler = "1.34.0"
 # arbitrary_precision keeps every digit of BigInteger and BigDecimal values.
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
-vd_engine_api = { path = "crates/engine/api" }
-vd_engine_runtime = { path = "crates/engine/runtime" }
-vd_engine_wiring = { path = "crates/engine/wiring" }
-vd_service_api = { path = "crates/service/api" }
-vd_service_runtime = { path = "crates/service/runtime" }
-vd_service_wiring = { path = "crates/service/wiring" }
-vd_shared_dataloader = { path = "crates/shared/dataloader" }
-vd_shared_deferred = { path = "crates/shared/deferred" }
-vd_shared_errors = { path = "crates/shared/errors" }
-vd_shared_graphql = { path = "crates/shared/graphql" }
-vd_shared_utils = { path = "crates/shared/utils" }
-vd_shared_viaductschema = { path = "crates/shared/viaductschema" }
-vd_tenant_api = { path = "crates/tenant/api" }
-vd_tenant_codegen = { path = "crates/tenant/codegen" }
-vd_tenant_macros = { path = "crates/tenant/macros" }
-vd_tenant_runtime = { path = "crates/tenant/runtime" }
-vd_tenant_shared = { path = "crates/tenant/shared" }
+viaduct_codegen = { path = "crates/codegen" }
+viaduct_engine = { path = "crates/engine" }
+viaduct_errors = { path = "crates/errors" }
+viaduct_graphql = { path = "crates/graphql" }
+viaduct_macros = { path = "crates/macros" }
+viaduct_service = { path = "crates/service" }
+viaduct_tenant_api = { path = "crates/tenant_api" }
+viaduct_tenant_runtime = { path = "crates/tenant_runtime" }

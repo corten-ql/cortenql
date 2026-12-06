@@ -1,8 +1,8 @@
 //! The resolvers of the upstream starter.
-use vd_tenant_api::resolver::FieldResolver;
-use vd_tenant_api::resolver_context::FieldContext;
-use vd_tenant_api::Result;
-use vd_tenant_runtime::resolver;
+use viaduct_tenant_api::resolver::FieldResolver;
+use viaduct_tenant_api::resolver_context::FieldContext;
+use viaduct_tenant_api::Result;
+use viaduct_tenant_runtime::resolver;
 
 use crate::schema::{mutation, query};
 

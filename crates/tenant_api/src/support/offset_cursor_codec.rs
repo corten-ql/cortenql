@@ -1,0 +1,41 @@
+//! The cursors of connections that use offsets: URL-safe Base64 of `__viaduct:idx:<offset>`, without
+//! padding. Clients get them, so the format must not change.
+use base64::alphabet::URL_SAFE;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+use base64::Engine;
+use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+
+const PREFIX: &str = "__viaduct:idx:";
+/// Reads like `java.util.Base64`: padding is optional and unused bits are ignored.
+const BASE64: GeneralPurpose = GeneralPurpose::new(
+    &URL_SAFE,
+    GeneralPurposeConfig::new()
+        .with_encode_padding(false)
+        .with_decode_allow_trailing_bits(true)
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+);
+
+/// Fails for a negative offset.
+pub fn encode(offset: i32) -> Result<String, Throwable> {
+    if offset < 0 {
+        return Err(IllegalArgumentException(format!("Offset must be non-negative: {offset}")).into());
+    }
+    Ok(BASE64.encode(format!("{PREFIX}{offset}")))
+}
+
+pub fn decode(cursor: &str) -> Result<i32, Throwable> {
+    let invalid = |message: &str| Throwable::from(IllegalArgumentException(format!("{message}: {cursor}")));
+    let decoded = BASE64.decode(cursor).map_err(|_| invalid("Invalid cursor (bad Base64)"))?;
+    let decoded = String::from_utf8_lossy(&decoded);
+    let offset = decoded.strip_prefix(PREFIX).filter(|offset| !offset.contains(':'));
+    let offset = offset.ok_or_else(|| invalid("Invalid cursor format"))?;
+    let offset: i32 = offset.parse().map_err(|_| invalid("Invalid cursor (non-numeric offset)"))?;
+    if offset < 0 {
+        return Err(invalid("Invalid cursor (negative offset)"));
+    }
+    Ok(offset)
+}
+
+pub fn is_valid(cursor: &str) -> bool {
+    decode(cursor).is_ok()
+}

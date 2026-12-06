@@ -1,0 +1,46 @@
+//! Generates the Rust types of a schema, for use in a build script:
+//!
+//! ```ignore
+//! // build.rs
+//! let out = std::path::Path::new(&std::env::var("OUT_DIR")?).join("schema.rs");
+//! crate::generate_from_files(&["src/schema.graphqls"], &out)?;
+//!
+//! // src/lib.rs
+//! #[allow(dead_code)]
+//! mod schema {
+//!     include!(concat!(env!("OUT_DIR"), "/schema.rs"));
+//! }
+//! ```
+//!
+//! For a type `Film` with a field `director` there is a struct `Film`, a `FilmBuilder` and a marker
+//! `film::Director` for the field. Arguments of `Query.film` are in `QueryFilmArguments`.
+mod generator;
+mod names;
+mod schema_rules;
+
+use std::path::Path;
+
+use viaduct_errors::throwable::Throwable;
+use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
+use viaduct_graphql::graph_ql_schema::GraphQLSchema;
+use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
+
+pub use generator::generate;
+
+/// Reads a schema that does not contain Viaduct's own definitions, and writes the code to `output`.
+pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
+    let code = generate(&with_defaults(TypeDefinitionRegistry::parse_files(schema_files)?)?)?;
+    std::fs::write(output, code).map_err(Throwable::from_error)
+}
+
+pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
+    generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
+}
+
+fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Throwable> {
+    add_defaults(&mut registry, AddDefaults::default())?;
+    Ok(GraphQLSchema::make_unexecutable_schema(registry)?)
+}
+
+#[cfg(test)]
+mod tests;

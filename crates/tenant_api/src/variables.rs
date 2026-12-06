@@ -1,0 +1,32 @@
+use std::fmt;
+
+use serde_json::Value;
+use viaduct_engine::api::JsonMap;
+use viaduct_errors::throwable::Throwable;
+
+use crate::context::Context;
+use crate::input_value::InputValue;
+
+type Convert = Box<dyn FnOnce(&Context) -> Result<Value, Throwable> + Send>;
+
+/// The values of the variables of an operation or of required selections. They can be scalars,
+/// enums, global IDs, input objects and lists of those.
+#[derive(Default)]
+pub struct Variables(Vec<(String, Convert)>);
+impl Variables {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn with(mut self, name: impl Into<String>, value: impl InputValue + 'static) -> Self {
+        self.0.push((name.into(), Box::new(move |context| value.to_json(context))));
+        self
+    }
+    pub fn into_data(self, context: &Context) -> Result<JsonMap, Throwable> {
+        self.0.into_iter().map(|(name, convert)| Ok((name.into(), convert(context)?))).collect()
+    }
+}
+impl fmt::Debug for Variables {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.0.iter().map(|(name, _)| name)).finish()
+    }
+}

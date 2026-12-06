@@ -1,12 +1,12 @@
 //! Finds characters.
 use std::sync::Arc;
 
-use vd_tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
-use vd_tenant_api::resolver::{BatchNodeResolver, FieldResolver, NodeResults};
-use vd_tenant_api::resolver_context::{FieldContext, NodeContext};
-use vd_tenant_api::variables::Variables;
-use vd_tenant_api::Result;
-use vd_tenant_runtime::resolver;
+use viaduct_tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
+use viaduct_tenant_api::resolver::{BatchNodeResolver, FieldResolver, NodeResults};
+use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
+use viaduct_tenant_api::variables::Variables;
+use viaduct_tenant_api::Result;
+use viaduct_tenant_runtime::resolver;
 
 use super::character_fields::summary;
 use super::data::Characters;

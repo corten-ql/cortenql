@@ -6,12 +6,12 @@ use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
-use vd_service_api::execution_input::ExecutionInput;
-use vd_service_api::schema_id::SchemaId;
-use vd_service_api::viaduct::Viaduct;
-use vd_service_runtime::standard_viaduct::StandardViaduct;
-use vd_service_wiring::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
-use vd_tenant_api::Result;
+use viaduct_service::api::execution_input::ExecutionInput;
+use viaduct_service::api::schema_id::SchemaId;
+use viaduct_service::api::viaduct::Viaduct;
+use viaduct_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
+use viaduct_service::standard_viaduct::StandardViaduct;
+use viaduct_tenant_api::Result;
 
 use crate::common::SecurityAccess;
 use crate::{create_viaduct, schema_id, ClientSchema, PUBLIC, PUBLIC_WITH_EXTRAS};

@@ -1,0 +1,180 @@
+//! Hooks into the execution of a request. Upstream: `ViaductModernGJInstrumentation`.
+use std::sync::Arc;
+
+use apollo_compiler::ast::Document;
+use futures_util::future::{BoxFuture, FutureExt};
+use serde_json::Value as JsonValue;
+use viaduct_errors::throwable::Throwable;
+
+use crate::api::checker_executor::CheckerType;
+use crate::api::checker_metadata::CheckerMetadata;
+use crate::api::checker_result::CheckerResult;
+use crate::api::engine_value::EngineValue;
+use crate::api::execution_attribution::ExecutionAttribution;
+use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
+use crate::api::graph_ql_error::GraphQLError;
+use crate::api::resolver_metadata::ResolverMetadata;
+use crate::api::shadow_field_execution::ShadowFieldExecutionComparison;
+use crate::api::ExecutionInput;
+use crate::deferred::deferred::Outcome;
+use crate::runtime::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::field_resolution_result::FieldResolutionResult;
+
+/// Observes one step of the execution. graphql-java: `InstrumentationContext`.
+pub trait Observer<T>: Send + Sync {
+    /// The step has started everything it can. It may still wait for something.
+    fn on_dispatched(&self) -> Outcome<()> {
+        Ok(())
+    }
+    /// Called once, but not if the request is cancelled. A failure fails the step.
+    fn on_completed(&self, _result: Result<&T, &Throwable>) -> Outcome<()> {
+        Ok(())
+    }
+}
+
+/// Observes what is delivered to the client of a request that allows incremental delivery.
+pub trait IncrementalObserver: Send + Sync {
+    /// Nothing is pending if the result is complete.
+    fn on_initial_result(&self, _result: &ExecutionResult, _pending: &[PendingEntry]) {}
+    fn on_update(&self, _update: &IncrementalUpdate) {}
+    /// Called once, after all work has stopped. Also if the request is cancelled, with a cancellation.
+    fn on_completed(&self, _failure: Option<&Throwable>) {}
+}
+
+/// `None` does not observe anything.
+pub type Observation<T> = Option<Arc<dyn Observer<T>>>;
+
+pub fn dispatched<T>(observation: &Observation<T>) -> Outcome<()> {
+    observation.as_ref().map_or(Ok(()), |observer| observer.on_dispatched())
+}
+pub fn completed<T>(observation: &Observation<T>, result: Result<&T, &Throwable>) -> Outcome<()> {
+    observation.as_ref().map_or(Ok(()), |observer| observer.on_completed(result))
+}
+
+/// Runs an access check.
+pub type AccessCheck = Box<dyn FnOnce() -> BoxFuture<'static, Outcome<CheckerResult>> + Send>;
+
+pub struct AccessCheckParameters {
+    pub environment: Arc<DataFetchingEnvironment>,
+    pub checker_type: CheckerType,
+    pub metadata: Option<CheckerMetadata>,
+}
+
+pub struct NodeFetchingParameters {
+    pub required_by: Option<ExecutionAttribution>,
+    pub resolver_metadata: Option<ResolverMetadata>,
+}
+
+/// By default, nothing is observed.
+pub trait Instrumentation: Send + Sync {
+    /// The instrumentation for a request, if it is another one than this. Upstream keeps the state of
+    /// a request apart. Here, an instrumentation with state is created for each request.
+    fn for_request(&self, _input: &ExecutionInput) -> Outcome<Option<Arc<dyn Instrumentation>>> {
+        Ok(None)
+    }
+    /// The input that is executed instead of this one.
+    fn instrument_execution_input(&self, input: ExecutionInput) -> Outcome<ExecutionInput> {
+        Ok(input)
+    }
+    /// A request is executed, from its text to its result.
+    fn begin_execution(&self, _input: &ExecutionInput) -> Outcome<Observation<ExecutionResult>> {
+        Ok(None)
+    }
+    /// The text is parsed. Not called if the document is known already.
+    fn begin_parse(&self, _input: &ExecutionInput) -> Outcome<Observation<Arc<Document>>> {
+        Ok(None)
+    }
+    /// A document that could be parsed is validated.
+    fn begin_validation(
+        &self,
+        _input: &ExecutionInput,
+        _document: &Arc<Document>,
+    ) -> Outcome<Observation<Vec<GraphQLError>>> {
+        Ok(None)
+    }
+    /// A valid operation is executed. These are the parameters of its root.
+    fn begin_execute_operation(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<ExecutionResult>> {
+        Ok(None)
+    }
+    /// The result that the client gets instead of this one.
+    fn instrument_execution_result<'a>(
+        &'a self,
+        result: ExecutionResult,
+        _input: &'a ExecutionInput,
+    ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
+        std::future::ready(Ok(result)).boxed()
+    }
+    /// An operation is executed for a client that allows incremental delivery. These are the
+    /// parameters of its root.
+    fn begin_incremental_execution(
+        &self,
+        _parameters: &ExecutionParameters,
+    ) -> Outcome<Option<Arc<dyn IncrementalObserver>>> {
+        Ok(None)
+    }
+    /// What is delivered instead of this part of an incremental result. The first part is called with
+    /// the parameters of the root, the later ones with those of the object that they belong to.
+    fn instrument_execution_group_result(
+        &self,
+        result: ExecutionResult,
+        _parameters: &ExecutionParameters,
+    ) -> Outcome<ExecutionResult> {
+        Ok(result)
+    }
+    /// All fields of an object are fetched.
+    fn begin_fetch_object(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<()>> {
+        Ok(None)
+    }
+    /// The response for an object is made.
+    fn begin_complete_object(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
+        Ok(None)
+    }
+    /// A field is fetched, or its result is taken from an earlier fetch.
+    fn begin_field_execution(
+        &self,
+        _parameters: &ExecutionParameters,
+    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
+        Ok(None)
+    }
+    /// With a comparison, the resolver of the field runs a second time, next to the first. This does
+    /// not affect the response. It is ignored for mutations and subscriptions.
+    fn request_shadow_field_execution(
+        &self,
+        _parameters: &ExecutionParameters,
+    ) -> Outcome<Option<Arc<dyn ShadowFieldExecutionComparison>>> {
+        Ok(None)
+    }
+    /// The data fetcher of a field runs, along with its access checks.
+    fn begin_field_fetching(&self, _environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
+        Ok(None)
+    }
+    /// The response for a field is made.
+    fn begin_field_completion(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
+        Ok(None)
+    }
+    fn begin_field_list_completion(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
+        Ok(None)
+    }
+    /// A node or another lazy object is resolved.
+    fn begin_node_fetching(&self, _parameters: &NodeFetchingParameters) -> Outcome<Observation<()>> {
+        Ok(None)
+    }
+    fn instrument_data_fetcher(
+        &self,
+        fetcher: Arc<dyn DataFetcher>,
+        _environment: &Arc<DataFetchingEnvironment>,
+    ) -> Outcome<Arc<dyn DataFetcher>> {
+        Ok(fetcher)
+    }
+    fn instrument_access_check(
+        &self,
+        check: AccessCheck,
+        _parameters: &AccessCheckParameters,
+    ) -> Outcome<AccessCheck> {
+        Ok(check)
+    }
+}
+
+pub struct NoInstrumentation;
+impl Instrumentation for NoInstrumentation {}

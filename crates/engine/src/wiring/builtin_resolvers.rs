@@ -1,0 +1,166 @@
+//! Resolvers that every service gets: `Query.node`, `Query.nodes` and the fields that lead to a
+//! `@namespaceType`. Upstream these go through module configuration files, in `service/runtime`.
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use apollo_compiler::ast::{OperationType, Type};
+use apollo_compiler::Name;
+use futures_util::future::{ready, BoxFuture, FutureExt};
+use serde_json::Value as JsonValue;
+use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use viaduct_graphql::default_schema_factory::DefaultDirective;
+
+use crate::api::engine_execution_context::EngineExecutionContext;
+use crate::api::engine_object_data::GraphQLObjectType;
+use crate::api::engine_schema::EngineSchema;
+use crate::api::engine_value::EngineValue;
+use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
+use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
+use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
+use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use crate::api::JsonMap;
+use crate::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
+
+/// The built-in resolvers for the fields that the schema has. Tenants can not have resolvers for the
+/// same fields.
+pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Throwable> {
+    let (mut query_node, mut namespace_type) = (FieldExecutors::new(), FieldExecutors::new());
+    let add = |resolvers: &mut FieldExecutors, parent: &Name, field: &str, name: &str, resolver_type, kind| {
+        let resolver = BuiltinResolver {
+            id: format!("{parent}.{field}"),
+            metadata: ResolverMetadata::for_modern(name, resolver_type, None),
+            kind,
+        };
+        resolvers.push(((parent.to_string(), field.to_owned()), Arc::new(resolver)));
+    };
+    if let Some(query) = root_type(schema, OperationType::Query) {
+        if query.fields.contains_key("node") {
+            add(&mut query_node, &query.name, "node", "query-node-resolver", ResolverType::Node, Kind::Node);
+        }
+        if query.fields.contains_key("nodes") {
+            add(&mut query_node, &query.name, "nodes", "query-nodes-resolver", ResolverType::Field, Kind::Nodes);
+        }
+    }
+    for (parent, field, namespace) in namespace_fields(schema)? {
+        let kind = Kind::Namespace(namespace);
+        add(&mut namespace_type, &parent, &field, "namespace-type-resolver", ResolverType::Field, kind);
+    }
+    let modules = [("query_node", query_node), ("namespace_type", namespace_type)];
+    let modules = modules.into_iter().filter(|(_, resolvers)| !resolvers.is_empty()).map(|(name, resolvers)| {
+        ModuleResolvers::of_executors(format!("viaduct.builtin.{name}"), resolvers, Vec::new())
+    });
+    Ok(modules.collect())
+}
+
+fn root_type(schema: &EngineSchema, operation_type: OperationType) -> Option<&GraphQLObjectType> {
+    schema.schema().get_object(schema.schema().root_operation(operation_type)?)
+}
+
+/// The fields that lead from the query and mutation types to namespaces, with the types of these.
+fn namespace_fields(schema: &EngineSchema) -> Result<Vec<(Name, Name, GraphQLObjectType)>, Throwable> {
+    let directive = DefaultDirective::NamespaceType.directive_name();
+    let roots = [OperationType::Mutation, OperationType::Query];
+    let mut pending: Vec<_> = roots.into_iter().filter_map(|root| root_type(schema, root)).collect();
+    let mut visited = HashSet::new();
+    let mut found = Vec::new();
+    while let Some(parent) = pending.pop() {
+        for (name, field) in &parent.fields {
+            let namespace = schema.schema().get_object(field.ty.inner_named_type());
+            let Some(namespace) = namespace.filter(|object| object.directives.has(directive)) else { continue };
+            if !matches!(field.ty, Type::Named(_)) {
+                let message = format!("Field '{}.{name}' has wrapped namespace type {}", parent.name, namespace.name);
+                return Err(IllegalStateException(message).into());
+            }
+            found.push((parent.name.clone(), name.clone(), namespace.clone()));
+            if visited.insert(&namespace.name) {
+                pending.push(namespace);
+            }
+        }
+    }
+    Ok(found)
+}
+
+enum Kind {
+    Node,
+    Nodes,
+    /// Namespaces have no data of their own.
+    Namespace(GraphQLObjectType),
+}
+struct BuiltinResolver {
+    id: String,
+    metadata: ResolverMetadata,
+    kind: Kind,
+}
+impl BuiltinResolver {
+    fn resolve(
+        &self,
+        arguments: &JsonMap,
+        context: &Arc<dyn EngineExecutionContext>,
+    ) -> Result<EngineValue, Throwable> {
+        match &self.kind {
+            Kind::Node => node_reference(arguments.get("id"), context),
+            Kind::Nodes => {
+                let Some(JsonValue::Array(ids)) = arguments.get("ids") else {
+                    let message = "Expected 'ids' argument to be a list. This should never occur.";
+                    return Err(IllegalArgumentException(message.into()).into());
+                };
+                let nodes = ids.iter().map(|id| node_reference(Some(id), context));
+                Ok(nodes.collect::<Result<Vec<_>, _>>()?.into())
+            }
+            Kind::Namespace(object_type) => {
+                let data = ResolvedEngineObjectData::new(object_type.clone(), Default::default());
+                Ok(EngineValue::Object(Arc::new(data)))
+            }
+        }
+    }
+}
+
+fn node_reference(
+    id: Option<&JsonValue>,
+    context: &Arc<dyn EngineExecutionContext>,
+) -> Result<EngineValue, Throwable> {
+    let failure = |message: String| Throwable::from(IllegalArgumentException(message));
+    let Some(JsonValue::String(id)) = id else {
+        let id = id.map_or("null".to_owned(), JsonValue::to_string);
+        return Err(failure(format!("Expected GlobalID \"{id}\" to be a string. This should never occur.")));
+    };
+    let type_name = context.global_id_codec().deserialize(id)?.type_name;
+    let found = format!("Expected GlobalId \"{id}\" with type name '{type_name}' to match a named object type");
+    let object_type = context.full_schema().schema().get_object(&type_name);
+    let object_type = object_type.ok_or_else(|| failure(format!("{found} in the schema")))?;
+    if !object_type.implements_interfaces.iter().any(|interface| interface.name == "Node") {
+        return Err(failure(format!("{found} that extends the Node interface")));
+    }
+    Ok(EngineValue::NodeReference(context.create_node_reference(id, object_type)))
+}
+
+impl FieldResolverExecutor for BuiltinResolver {
+    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        None
+    }
+    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        None
+    }
+    fn is_selective(&self) -> bool {
+        false
+    }
+    fn resolver_id(&self) -> &str {
+        &self.id
+    }
+    fn metadata(&self) -> &ResolverMetadata {
+        &self.metadata
+    }
+    fn is_batching(&self) -> bool {
+        false
+    }
+    fn batch_resolve<'a>(
+        &'a self,
+        selectors: &'a [Arc<FieldSelector>],
+        context: &'a Arc<dyn EngineExecutionContext>,
+        _instrumentation_context: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+        let results = selectors.iter().map(|selector| (selector.clone(), self.resolve(&selector.arguments, context)));
+        ready(Ok(results.collect())).boxed()
+    }
+}

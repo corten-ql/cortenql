@@ -1,11 +1,11 @@
 //! Changes characters and films. Only admins can do that.
 use std::sync::Arc;
 
-use vd_tenant_api::resolver::FieldResolver;
-use vd_tenant_api::resolver_context::FieldContext;
-use vd_tenant_api::variables::Variables;
-use vd_tenant_api::Result;
-use vd_tenant_runtime::resolver;
+use viaduct_tenant_api::resolver::FieldResolver;
+use viaduct_tenant_api::resolver_context::FieldContext;
+use viaduct_tenant_api::variables::Variables;
+use viaduct_tenant_api::Result;
+use viaduct_tenant_runtime::resolver;
 
 use super::character_fields::summary;
 use super::data::{self, Cast, Characters};

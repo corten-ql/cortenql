@@ -1,0 +1,10 @@
+[package]
+name = "viaduct_codegen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+apollo-compiler.workspace = true
+viaduct_errors.workspace = true
+viaduct_graphql.workspace = true

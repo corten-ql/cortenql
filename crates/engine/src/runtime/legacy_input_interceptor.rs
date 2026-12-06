@@ -1,0 +1,22 @@
+use apollo_compiler::ast::Type;
+use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::Schema;
+use serde_json::Value;
+use viaduct_errors::throwable::Throwable;
+use viaduct_graphql::scalars::{java_string, scalar_type, DATE_TIME, LONG};
+
+/// Accepts the looser values that clients and tenants rely on, such as `"true"` for a boolean.
+/// For use with [`coerce_variable_values`](viaduct_graphql::values_resolver::coerce_variable_values).
+///
+/// Tenants also pass values that were coerced before. The types whose uncoerced form is a string
+/// are therefore turned back into strings.
+pub fn legacy_input_interceptor(schema: &Schema, ty: &Type, value: &Value) -> Result<Value, Throwable> {
+    let (Type::Named(name) | Type::NonNullNamed(name)) = ty else { return Ok(value.clone()) };
+    match schema.types.get(name) {
+        Some(ExtendedType::Enum(_)) => Ok(java_string(value).into()),
+        Some(ExtendedType::Scalar(_)) if name == LONG.name => Ok(java_string(value).into()),
+        Some(ExtendedType::Scalar(_)) if name == DATE_TIME.name => DATE_TIME.serialize(value),
+        Some(ExtendedType::Scalar(_)) => Ok(scalar_type(name).migrate_legacy_value(value)),
+        _ => Ok(value.clone()),
+    }
+}

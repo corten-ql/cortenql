@@ -3,9 +3,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::SystemTime;
 
-use vd_shared_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
-use vd_tenant_api::context::Context;
-use vd_tenant_api::Result;
+use viaduct_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use viaduct_tenant_api::context::Context;
+use viaduct_tenant_api::Result;
 
 /// Another system. Each tenant module has its own implementation.
 pub trait ExternalDataClient: Send + Sync {

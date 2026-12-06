@@ -1,5 +1,0 @@
-[package]
-name = "vd_service_wiring"
-version.workspace = true
-edition.workspace = true
-license.workspace = true

@@ -38,20 +38,24 @@ cargo run -p cli_starter -- serve
 
 `examples/starwars` is the larger demo of upstream, with two tenant modules, batching, pages, scopes and mutations.
 
-`crates/tenant/tutorials` has more examples with their build script, which list their resolvers in code instead: resolvers, mutations, batching, scopes and variables.
+`examples/tutorials` has more examples with their build script, which list their resolvers in code instead: resolvers, mutations, batching, scopes and variables.
 
 ## Layout
 
 ```
 crates/
-  shared/    errors, async results, batching, GraphQL schema tools
-  engine/    planning and executing queries
-  service/   the public API and its setup
-  tenant/    what resolver authors use, and code generation
-examples/    services that you can run
+  errors/          the errors that the other crates share
+  graphql/         GraphQL documents and schemas, and the checks of Viaduct's schemas
+  engine/          planning and executing operations, with its async results and batching
+  service/         the public API of a service and its setup
+  tenant_api/      what resolver authors use
+  tenant_runtime/  runs the resolvers of tenant modules on the engine
+  codegen/         generates Rust types from a schema, for build scripts
+  macros/          the #[resolver] attribute
+examples/          services that you can run, and the tutorials
 ```
 
-Inside a crate, code is in `src/` and tests are in `src/tests/`. A few small tests sit at the end of the file they cover, as is usual in Rust. A crate at `crates/shared/errors` is named `vd_shared_errors`.
+Inside a crate, code is in `src/` and tests are in `src/tests/` next to the code they cover. A few small tests sit at the end of the file they cover, as is usual in Rust. A crate at `crates/errors` is named `viaduct_errors`.
 
 ## Status
 
@@ -65,7 +69,7 @@ Left out on purpose:
 
 - Engine 2, and the flags that choose between engines
 - the Java API, the other demo apps, Gradle plugins, build logic and experimental `x` modules
-- the bytecode generators and the Kotlin compiler plugin, which the generator in `crates/tenant/codegen` replaces
+- the bytecode generators and the Kotlin compiler plugin, which the generator in `crates/codegen` replaces
 - what only those used: the binary schema format, the schema builder and the converters to graphql-java schemas
 - loading modules, schema files and `scopes.yaml` from class path resources, and the injectors of the JVM: modules are Rust values, and the scopes are those that the schema uses
 - the generators of random schemas and values (`shared/arbitrary`) and the JVM benchmarks

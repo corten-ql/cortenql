@@ -1,0 +1,139 @@
+//! What the directives of the schema mean for the generated code.
+use std::collections::HashSet;
+
+use apollo_compiler::ast::{DirectiveList, FieldDefinition, InputValueDefinition};
+use apollo_compiler::schema::{ComponentName, ExtendedType, ObjectType};
+use apollo_compiler::Name;
+use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use viaduct_graphql::default_schema_factory::DefaultDirective;
+use viaduct_graphql::graph_ql_schema::GraphQLSchema;
+use viaduct_graphql::ids::{global_id_type_input, id_of_directive};
+
+pub fn invalid(message: String) -> Throwable {
+    IllegalArgumentException(message).into()
+}
+
+pub fn implements<'a>(interfaces: impl IntoIterator<Item = &'a ComponentName>, name: &str) -> bool {
+    interfaces.into_iter().any(|interface| interface.name == name)
+}
+
+/// Whether this is `Node` or a type that implements it.
+pub fn is_node(ty: &ExtendedType) -> bool {
+    match ty {
+        ExtendedType::Object(object) => implements(&object.implements_interfaces, "Node"),
+        ExtendedType::Interface(interface) => {
+            interface.name == "Node" || implements(&interface.implements_interfaces, "Node")
+        }
+        _ => false,
+    }
+}
+
+/// The arguments of `@resolver`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolverConfig {
+    pub is_selective: bool,
+    pub is_batching: bool,
+}
+impl ResolverConfig {
+    pub fn of<D: AsRef<apollo_compiler::ast::Directive>>(directives: impl IntoIterator<Item = D>) -> Option<Self> {
+        let is_resolver = |directive: &D| directive.as_ref().name == DefaultDirective::Resolver.directive_name();
+        let directive = directives.into_iter().find(is_resolver)?;
+        let is_true = |name| {
+            directive.as_ref().specified_argument_by_name(name).and_then(|value| value.to_bool()).unwrap_or(false)
+        };
+        Some(Self { is_selective: is_true("isSelective") || is_true("selective"), is_batching: is_true("isBatching") })
+    }
+}
+
+fn has_directive(object: &ObjectType, directive: DefaultDirective) -> bool {
+    object.directives.has(directive.directive_name())
+}
+pub fn is_connection(object: &ObjectType) -> bool {
+    has_directive(object, DefaultDirective::Connection)
+}
+pub fn is_edge(object: &ObjectType) -> bool {
+    has_directive(object, DefaultDirective::Edge)
+}
+
+/// The type of the nodes whose IDs an output field has, or `None` if it has no global IDs.
+pub fn global_id_target(
+    schema: &GraphQLSchema,
+    parent: &ExtendedType,
+    field: &FieldDefinition,
+) -> Result<Option<Name>, Throwable> {
+    if field.name == "id" && is_node(parent) {
+        return Ok(Some(parent.name().clone()));
+    }
+    id_of(schema, &field.directives)
+}
+pub fn global_id_target_of_input(
+    schema: &GraphQLSchema,
+    field: &InputValueDefinition,
+) -> Result<Option<Name>, Throwable> {
+    if id_of_directive(&field.directives).is_none() {
+        return Ok(None);
+    }
+    node_type(schema, &global_id_type_input(field)).map(Some)
+}
+fn id_of(schema: &GraphQLSchema, directives: &DirectiveList) -> Result<Option<Name>, Throwable> {
+    let Some(directive) = id_of_directive(directives) else { return Ok(None) };
+    let name = directive.specified_argument_by_name("type").and_then(|name| name.as_str()).unwrap_or_default();
+    node_type(schema, name).map(Some)
+}
+fn node_type(schema: &GraphQLSchema, name: &str) -> Result<Name, Throwable> {
+    let Some(ty) = schema.types.get(name) else {
+        return Err(invalid(format!("@idOf(type: \"{name}\") references undefined type `{name}`")));
+    };
+    if !is_node(ty) {
+        let message = format!("@idOf(type: \"{name}\") references type `{name}` which does not implement Node.");
+        return Err(invalid(message));
+    }
+    Ok(ty.name().clone())
+}
+
+/// The names of the fields that lead from the query type to this one, through types with
+/// `@namespaceType`. `None` if the type cannot be reached that way.
+pub fn path_from_query_root(schema: &GraphQLSchema, object: &ObjectType) -> Result<Option<Vec<Name>>, Throwable> {
+    let Some(query) = &schema.schema_definition.query else { return Ok(None) };
+    let mut path = vec![];
+    let mut current = object;
+    while current.name != query.name {
+        if !has_directive(current, DefaultDirective::NamespaceType) {
+            return Ok(None);
+        }
+        let objects = schema.types.values().filter_map(ExtendedType::as_object);
+        let fields = objects.flat_map(|object| object.fields.values().map(move |field| (object, field)));
+        let inbound: Vec<_> = fields.filter(|(_, field)| *field.ty.inner_named_type() == current.name).collect();
+        let [(parent, field)] = inbound[..] else {
+            return Err(IllegalStateException(format!(
+                "Expected exactly one inbound field for namespace type '{}', found {}",
+                current.name,
+                inbound.len()
+            ))
+            .into());
+        };
+        path.push(field.name.clone());
+        current = parent;
+    }
+    path.reverse();
+    Ok(Some(path))
+}
+
+/// The mutation type and the types with `@namespaceType` within it, whose fields run as mutations.
+pub fn mutation_types(schema: &GraphQLSchema) -> HashSet<Name> {
+    let mut found = HashSet::new();
+    let mut to_visit: Vec<_> = schema.schema_definition.mutation.iter().map(|root| root.name.clone()).collect();
+    while let Some(name) = to_visit.pop() {
+        let Some(object) = schema.get_object(&name) else { continue };
+        if !found.insert(name) {
+            continue;
+        }
+        for field in object.fields.values() {
+            let name = field.ty.inner_named_type();
+            if schema.get_object(name).is_some_and(|object| has_directive(object, DefaultDirective::NamespaceType)) {
+                to_visit.push(name.clone());
+            }
+        }
+    }
+    found
+}

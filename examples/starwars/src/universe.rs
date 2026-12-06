@@ -6,10 +6,10 @@ mod vehicles;
 
 use std::sync::Arc;
 
-use vd_tenant_api::Result;
-use vd_tenant_runtime::registration::Services;
-use vd_tenant_runtime::tenant_module;
-use vd_tenant_runtime::tenant_module::TenantModule;
+use viaduct_tenant_api::Result;
+use viaduct_tenant_runtime::registration::Services;
+use viaduct_tenant_runtime::tenant_module;
+use viaduct_tenant_runtime::tenant_module::TenantModule;
 
 use crate::common::ExternalDataClient;
 

@@ -1,0 +1,266 @@
+//! Gets the values of fields.
+use std::any::Any;
+use std::fmt;
+use std::sync::{Arc, LazyLock, OnceLock};
+
+use apollo_compiler::ast::{Field, FieldDefinition};
+use apollo_compiler::{Name, Node};
+use serde_json::Value as JsonValue;
+use viaduct_errors::throwable::{Throwable, ViaductException};
+use viaduct_graphql::source_location::SourceLocation;
+
+use crate::api::engine_execution_context::EngineExecutionContext;
+use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
+use crate::api::engine_value::EngineValue;
+use crate::api::error_reporter::Metadata;
+use crate::api::graph_ql_error::GraphQLError;
+use crate::api::materialized_field_value_reader::ReadResult;
+use crate::api::resolution_policy::ResolutionPolicy;
+use crate::api::resolver_metadata::ResolverMetadata;
+use crate::api::result_path::ResultPath;
+use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::JsonMap;
+use crate::deferred::deferred::Outcome;
+use crate::runtime::collect_fields::CollectedField;
+use crate::runtime::composite_local_context::CompositeLocalContext;
+use crate::runtime::engine_execution_context::EngineExecutionContextImpl;
+use crate::runtime::execution_parameters::{ExecutionParameters, ResolverOutputContext};
+use crate::runtime::introspection;
+use crate::runtime::lazy_engine_object_data::as_object_data;
+use crate::runtime::mat::LedgerReader;
+use crate::runtime::object_engine_result::Key;
+use crate::runtime::resolver_data_fetcher::ResolverDataFetcher;
+use crate::runtime::value::Value;
+
+/// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
+pub trait DataFetcher: Send + Sync {
+    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>>;
+}
+
+/// A value with errors and context. Items of a list can be such results too.
+#[derive(Debug, Clone, Default)]
+pub struct DataFetcherResult {
+    pub data: EngineValue,
+    pub errors: Vec<GraphQLError>,
+    /// `None` keeps the context of the parent.
+    pub local_context: Option<CompositeLocalContext>,
+    pub extensions: JsonMap,
+}
+impl From<DataFetcherResult> for EngineValue {
+    fn from(result: DataFetcherResult) -> Self {
+        Self::Opaque(Arc::new(result))
+    }
+}
+
+/// What a data fetcher knows about its field.
+pub struct DataFetchingEnvironment {
+    pub parameters: Arc<ExecutionParameters>,
+    pub field: Arc<CollectedField>,
+    definition: Node<FieldDefinition>,
+    arguments: Arc<JsonMap>,
+    merged_field: OnceLock<Vec<Node<Field>>>,
+    context: OnceLock<Arc<dyn EngineExecutionContext>>,
+}
+impl DataFetchingEnvironment {
+    /// Fails if the parameters are not for a field, or if its arguments are invalid.
+    pub fn new(parameters: &Arc<ExecutionParameters>) -> Outcome<Arc<Self>> {
+        Ok(Arc::new(Self {
+            field: parameters.field()?.clone(),
+            definition: parameters.step_info.field_definition()?.clone(),
+            arguments: parameters.step_info.arguments()?,
+            parameters: parameters.clone(),
+            merged_field: OnceLock::new(),
+            context: OnceLock::new(),
+        }))
+    }
+    pub fn shared_arguments(&self) -> &Arc<JsonMap> {
+        &self.arguments
+    }
+    /// The engine execution context of this field.
+    pub fn context_impl(&self) -> EngineExecutionContextImpl {
+        let mut context = self.parameters.engine_execution_context();
+        context.field_path = Some(self.path().clone());
+        context
+    }
+    pub fn location(&self) -> Option<SourceLocation> {
+        field_location(&self.parameters, &self.field)
+    }
+    /// The resolver that resolves this field, possibly as part of an object above it.
+    pub fn resolver_metadata(&self) -> Option<&ResolverMetadata> {
+        let (type_name, field_name) = self.field.field().resolved_by_coordinate.as_ref()?;
+        let resolver = self.parameters.request.dispatcher_registry.field_resolver(type_name, field_name)?;
+        Some(resolver.resolver_metadata())
+    }
+    /// An error at this field. graphql-java: `GraphqlErrorBuilder.newError(environment)`.
+    pub fn error(&self, message: impl Into<String>) -> GraphQLError {
+        GraphQLError {
+            locations: Some(self.location().into_iter().collect()),
+            path: Some(self.path().clone()),
+            ..GraphQLError::new(message)
+        }
+    }
+}
+impl ViaductDataFetchingEnvironment for DataFetchingEnvironment {
+    fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext> {
+        self.context.get_or_init(|| Arc::new(self.context_impl()))
+    }
+    fn merged_field(&self) -> &[Node<Field>] {
+        let fields = || self.field.occurrences().iter().map(|occurrence| occurrence.field.field.clone()).collect();
+        self.merged_field.get_or_init(fields)
+    }
+    fn field_definition(&self) -> &Node<FieldDefinition> {
+        &self.definition
+    }
+    fn parent_type(&self) -> &GraphQLObjectType {
+        self.parameters.current_object_engine_result.object_type()
+    }
+    fn arguments(&self) -> &JsonMap {
+        &self.arguments
+    }
+    fn path(&self) -> &ResultPath {
+        self.parameters.path()
+    }
+}
+
+/// Where the field is in the document. Required selections have their own document.
+pub fn field_location(parameters: &ExecutionParameters, field: &CollectedField) -> Option<SourceLocation> {
+    parameters.query_plan.fragments.source.source_location(field.field().field.location())
+}
+
+/// The data fetcher of a field, before other instrumentation. Upstream finds it in the code registry
+/// of the schema, and `ResolverDataFetcherInstrumentation` replaces it if there is a resolver.
+pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> Arc<dyn DataFetcher> {
+    static PROPERTY: LazyLock<Arc<dyn DataFetcher>> = LazyLock::new(|| Arc::new(PropertyDataFetcher));
+    static INTROSPECTION: LazyLock<Arc<dyn DataFetcher>> =
+        LazyLock::new(|| Arc::new(introspection::IntrospectionDataFetcher));
+
+    let object = &parameters.current_object_engine_result;
+    let object_type = object.object_type();
+    if field_name.starts_with("__") || object_type.name.starts_with("__") {
+        return INTROSPECTION.clone();
+    }
+    let is_supplied_by_parent = parameters.resolution_policy == ResolutionPolicy::ParentManaged
+        || object.mat_source().is_some_and(|source| source.supplies_field(object_type, field_name));
+    if !is_supplied_by_parent {
+        if let Some(resolver) = parameters.request.dispatcher_registry.field_resolver(&object_type.name, field_name) {
+            return Arc::new(ResolverDataFetcher::new(&object_type.name, field_name, resolver.clone(), parameters));
+        }
+    }
+    PROPERTY.clone()
+}
+
+/// Reads the field from the source. Upstream: `ViaductWiringFactory.getDefaultDataFetcher`.
+struct PropertyDataFetcher;
+impl DataFetcher for PropertyDataFetcher {
+    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
+        let source = &environment.parameters.source;
+        let field_name = environment.field.field_name();
+        if let EngineValue::Scalar(JsonValue::Object(properties)) = source {
+            return Ok(Value::Sync(properties.get(field_name.as_str()).cloned().unwrap_or_default().into()));
+        }
+        let Some(data) = as_object_data(source) else { return Ok(Value::Sync(EngineValue::Null)) };
+        if let Some(sync) = data.as_sync() {
+            let value = sync.get_or_null(field_name)?;
+            if !value.is_null() || sync.is_present(field_name) {
+                return Ok(Value::Sync(value));
+            }
+            return Ok(Value::Sync(report_missing_field(environment, &sync.object_type().name).unwrap_or(value)));
+        }
+        let environment = environment.clone();
+        let scope = environment.parameters.scope().clone();
+        Ok(Value::from_deferred(scope.start_deferred(async move {
+            let value = data.fetch_or_null(environment.field.field_name()).await?;
+            if !value.is_null() || !is_missing(&data, &environment).await? {
+                return Ok(value);
+            }
+            Ok(report_missing_field(&environment, &data.object_type().name).unwrap_or(value))
+        })))
+    }
+}
+
+/// Reads the field from a materialization.
+pub(crate) struct LedgerDataFetcher {
+    pub reader: LedgerReader,
+    pub key: Key,
+}
+impl DataFetcher for LedgerDataFetcher {
+    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
+        let to_value = |read: ReadResult, environment: &DataFetchingEnvironment| {
+            let report = || report_missing_field(environment, &environment.parent_type().name);
+            read.field_is_missing.then(report).flatten().unwrap_or(read.value)
+        };
+        if let Some(read) = self.reader.read_if_ready(&self.key)? {
+            return Ok(Value::Sync(to_value(read, environment)));
+        }
+        let (reader, key, environment) = (self.reader.clone(), self.key.clone(), environment.clone());
+        let scope = environment.parameters.scope().clone();
+        Ok(Value::from_deferred(
+            scope.start_deferred(async move { Ok(to_value(reader.read(&key).await?, &environment)) }),
+        ))
+    }
+}
+
+/// `false` if this cannot be found out.
+async fn is_missing(data: &Arc<dyn EngineObjectData>, environment: &DataFetchingEnvironment) -> Outcome<bool> {
+    if environment.parameters.local_context.get::<ResolverOutputContext>().is_none() {
+        return Ok(false);
+    }
+    match data.fetch_selections().await {
+        Ok(selections) => Ok(!selections.iter().any(|selection| selection == environment.field.field_name().as_str())),
+        Err(failure) if failure.is_cancellation() => Err(failure),
+        Err(_) => Ok(false),
+    }
+}
+
+/// A resolver returned an object without a field that was selected.
+#[derive(Debug)]
+pub struct ResolverOutputMissingFieldException {
+    object_type: String,
+    field_name: String,
+}
+impl ResolverOutputMissingFieldException {
+    pub const GRAPHQL_ERROR_CODE: &'static str = "VIADUCT_RESOLVER_OUTPUT_MISSING_FIELD";
+}
+impl fmt::Display for ResolverOutputMissingFieldException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Resolver output did not contain requested field `{}.{}`", self.object_type, self.field_name)
+    }
+}
+impl std::error::Error for ResolverOutputMissingFieldException {}
+impl ViaductException for ResolverOutputMissingFieldException {}
+
+/// Reports the field if a resolver is responsible for the object. Gives a value that has an error, if
+/// the request wants that.
+fn report_missing_field(environment: &DataFetchingEnvironment, object_type: &Name) -> Option<EngineValue> {
+    let output = environment.parameters.local_context.get::<ResolverOutputContext>()?;
+    let field_name = environment.field.field_name().to_string();
+    let exception: Throwable =
+        ResolverOutputMissingFieldException { object_type: object_type.to_string(), field_name: field_name.clone() }
+            .into();
+    let message = (*exception).to_string();
+    let metadata = Metadata {
+        field_name: Some(field_name),
+        parent_type: Some(object_type.to_string()),
+        is_framework_error: Some(false),
+        request_context: environment.parameters.request.request_context.clone(),
+        ..Metadata::default()
+    };
+    output.error_reporter.report_resolver_error(&exception, &message, &metadata);
+    output.missing_field_errors_enabled.then(|| {
+        let code = JsonValue::from(ResolverOutputMissingFieldException::GRAPHQL_ERROR_CODE);
+        let extensions = Some(JsonMap::from_iter([("code".to_owned(), code)]));
+        let error = GraphQLError { extensions, ..environment.error(message) };
+        DataFetcherResult { errors: vec![error], ..DataFetcherResult::default() }.into()
+    })
+}
+
+/// The result that an opaque value is, if any.
+pub(crate) fn as_fetcher_result(value: &EngineValue) -> Option<&DataFetcherResult> {
+    match value {
+        EngineValue::Opaque(value) => {
+            let value: &(dyn Any + Send + Sync) = &**value;
+            value.downcast_ref()
+        }
+        _ => None,
+    }
+}

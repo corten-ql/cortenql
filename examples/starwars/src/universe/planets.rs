@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use vd_tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
-use vd_tenant_api::context::Context;
-use vd_tenant_api::input::NoArguments;
-use vd_tenant_api::resolver::{BatchNodeResolver, FieldResolver, NodeResults, Requirements};
-use vd_tenant_api::resolver_context::{FieldContext, NodeContext};
-use vd_tenant_api::Result;
-use vd_tenant_runtime::resolver;
+use viaduct_tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
+use viaduct_tenant_api::context::Context;
+use viaduct_tenant_api::input::NoArguments;
+use viaduct_tenant_api::resolver::{BatchNodeResolver, FieldResolver, NodeResults, Requirements};
+use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
+use viaduct_tenant_api::Result;
+use viaduct_tenant_runtime::resolver;
 
 use crate::common::{invalid, now, page_size, strings, Catalog, ExternalDataClient};
 use crate::schema::{

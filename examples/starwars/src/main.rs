@@ -13,12 +13,12 @@ mod universe;
 
 use std::error::Error;
 
-use vd_engine_runtime::mat::MatSettings;
-use vd_service_api::schema_id::SchemaId;
-use vd_service_runtime::schema_configuration::{SchemaConfiguration, ScopeConfig};
-use vd_service_runtime::standard_viaduct::StandardViaduct;
-use vd_tenant_api::Result;
-use vd_tenant_runtime::tenant_module::load_modules;
+use viaduct_engine::runtime::mat::MatSettings;
+use viaduct_service::api::schema_id::SchemaId;
+use viaduct_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
+use viaduct_service::standard_viaduct::StandardViaduct;
+use viaduct_tenant_api::Result;
+use viaduct_tenant_runtime::tenant_module::load_modules;
 
 const SDL: &str = concat!(
     include_str!("../schema/Character.graphqls"),

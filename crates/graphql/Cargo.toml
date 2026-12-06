@@ -1,0 +1,11 @@
+[package]
+name = "viaduct_graphql"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+apollo-compiler.workspace = true
+indexmap = "2"
+serde_json.workspace = true
+viaduct_errors.workspace = true
