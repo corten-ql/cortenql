@@ -11,7 +11,7 @@ use crate::api::viaduct_resolver_instrumentation::{
     FetchSelectionInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
     InstrumentationState, ResolverFunction, SyncFetchFunction, ViaductResolverInstrumentation,
 };
-use crate::runtime::chained_resolver_instrumentation::ChainedResolverInstrumentation;
+use crate::runtime::instrumentation::chained_resolver::ChainedResolverInstrumentation;
 
 type Events = Arc<Mutex<Vec<String>>>;
 type State<'a> = Option<&'a Arc<dyn InstrumentationState>>;

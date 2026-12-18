@@ -14,10 +14,10 @@ use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::resolver_metadata::ResolverType;
-use crate::runtime::dispatcher::DispatcherRegistry;
+use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::mat::{filter_plan, typename_syntax, Fields, KeyTree, KeyTreeBuilder, PlanContext};
-use crate::runtime::object_engine_result::Key;
 use crate::runtime::query_plan::{QueryPlan, SelectionSet};
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// The selections that the current resolver is responsible for.
 pub fn project_owned_selections(

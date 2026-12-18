@@ -29,7 +29,6 @@ use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironmen
 use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
-use crate::runtime::dispatcher::{DispatcherRegistry, EngineObjectDataFactory, FieldResolverDispatcher};
 use crate::runtime::field_predicate::FieldPredicate;
 use crate::runtime::query_plan::cached::{
     CachedQueryPlanFactory, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
@@ -40,6 +39,7 @@ use crate::runtime::query_plan::{
     flatten_index, Field, FragmentSpread, InlineFragment, NoChildPlans, QueryPlan, QueryPlanIndex, Selection,
     SelectionSet, SelectionVariableReference, VariableUse,
 };
+use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, EngineObjectDataFactory, FieldResolverDispatcher};
 
 /// Such as `Query{x<Query.x:Query{y}> q{z}}`. The plans for a field's resolver and checker are in
 /// angle brackets. `needs[..]` has the plans for the variables, `is[..]` those for type checkers, and

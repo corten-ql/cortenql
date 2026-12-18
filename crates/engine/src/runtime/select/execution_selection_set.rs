@@ -19,9 +19,9 @@ use crate::api::fragment::Fragment;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
-use crate::runtime::dispatcher::DispatcherRegistry;
 use crate::runtime::mat::PlanContext;
 use crate::runtime::query_plan::{Field, InlineFragment, QueryPlan, Selection, SelectionSet};
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// The selections of a query plan, as a selection set for resolvers. Cheap to clone.
 ///

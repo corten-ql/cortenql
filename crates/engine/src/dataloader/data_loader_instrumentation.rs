@@ -21,9 +21,11 @@ pub type OnCompleteLoad =
 /// Observes the loads and batches of a data loader, for as long as the loader lives.
 pub trait DataLoaderInstrumentation: Send + Sync {
     /// Called with distinct batch-resolver descriptors before grouping or deduplication.
+    #[cfg(test)]
     fn on_batch_resolver_dispatch(&self, _resolver_type: &str, _batch_size: usize) {}
 
     /// Called when a tenant batch resolver is entered, after grouping and deduplication.
+    #[cfg(test)]
     fn on_batch_resolver_invocation(&self, _resolver_type: &str, _batch_size: usize) {}
 
     /// Creates the state for a new batch.

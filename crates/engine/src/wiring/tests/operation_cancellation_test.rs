@@ -17,7 +17,7 @@ use crate::api::error_reporter::Metadata;
 use crate::api::execution_result::ExecutionResult;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::api::ExecutionInput;
-use crate::runtime::data_fetcher_exception_handler::ViaductDataFetcherExceptionHandler;
+use crate::runtime::resolvers::exception_handler::ViaductDataFetcherExceptionHandler;
 
 /// Something that happens once, and can be waited for.
 struct Event(Semaphore);

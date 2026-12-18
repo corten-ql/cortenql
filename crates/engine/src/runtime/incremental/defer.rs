@@ -10,7 +10,7 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Node;
 
 use crate::api::result_path::ResultPath;
-use crate::runtime::collect_fields::{CollectedFields, FieldDetails};
+use crate::runtime::execution::collect_fields::{CollectedFields, FieldDetails};
 
 /// An active `@defer` with the value of its label. Two directives are never equal, even if they
 /// are written the same way.

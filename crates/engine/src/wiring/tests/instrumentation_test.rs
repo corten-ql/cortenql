@@ -20,13 +20,13 @@ use crate::api::viaduct_resolver_instrumentation::{
     InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
 };
 use crate::api::ExecutionInput;
-use crate::runtime::chained_instrumentation::{ChainedInstrumentation, ConditionalInstrumentation};
-use crate::runtime::data_fetcher::{DataFetcher, DataFetchingEnvironment};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::instrumentation::chained::{ChainedInstrumentation, ConditionalInstrumentation};
 use crate::runtime::instrumentation::{
     AccessCheck, AccessCheckParameters, Instrumentation, NodeFetchingParameters, Observation, Observer,
 };
+use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 
 type Log = Arc<Mutex<Vec<String>>>;
 

@@ -11,7 +11,7 @@ use viaduct_graphql::validation::{validate_document, ValidationError, Validation
 use crate::api::engine_schema::EngineSchema;
 use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
 use crate::api::ExecutionInput;
-use crate::runtime::incremental_directive_validation::validate_incremental_directives;
+use crate::runtime::incremental::directive_validation::validate_incremental_directives;
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
 
 type Outcome<T> = Result<T, Throwable>;

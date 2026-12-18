@@ -4,8 +4,8 @@ use std::sync::Arc;
 use viaduct_errors::throwable::Throwable;
 
 use super::{assert_contains, schema, TestResolver};
-use crate::runtime::dispatcher::DispatcherRegistry;
-use crate::runtime::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 use crate::runtime::tenant_loading::missing_resolver_validator::{
     MissingResolverValidationCtx, MissingResolverValidator, MissingResolversException,
 };

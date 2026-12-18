@@ -21,15 +21,15 @@ use crate::api::result_path::ResultPath;
 use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::CollectedField;
-use crate::runtime::composite_local_context::CompositeLocalContext;
-use crate::runtime::engine_execution_context::EngineExecutionContextImpl;
-use crate::runtime::execution_parameters::{ExecutionParameters, ResolverOutputContext};
-use crate::runtime::introspection;
-use crate::runtime::lazy_engine_object_data::as_object_data;
+use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::composite_local_context::CompositeLocalContext;
+use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::introspection;
+use crate::runtime::execution::object_engine_result::Key;
+use crate::runtime::execution::parameters::{ExecutionParameters, ResolverOutputContext};
 use crate::runtime::mat::LedgerReader;
-use crate::runtime::object_engine_result::Key;
-use crate::runtime::resolver_data_fetcher::ResolverDataFetcher;
+use crate::runtime::object_data::lazy::as_object_data;
+use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
 use crate::runtime::value::Value;
 
 /// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.

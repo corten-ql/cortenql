@@ -10,13 +10,13 @@ use crate::api::shadow_field_execution::{
 use crate::deferred::deferred::Outcome;
 use crate::deferred::deferred_extensions::FatalCompletionCancellationException;
 use crate::logger_property::logger;
-use crate::runtime::collect_fields::CollectedField;
-use crate::runtime::engine_execution_context::{Release, RequestState};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_execution_helpers::illegal_state;
-use crate::runtime::field_resolver::{is_mutation_or_subscription_field, raw_result, resolve_shallow_field};
-use crate::runtime::object_engine_result::SlotValue;
-use crate::runtime::request_scope::RequestScope;
+use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::context::{Release, RequestState};
+use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_resolver::{is_mutation_or_subscription_field, raw_result, resolve_shallow_field};
+use crate::runtime::execution::object_engine_result::SlotValue;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::value::Value;
 
 struct ShadowExecution;

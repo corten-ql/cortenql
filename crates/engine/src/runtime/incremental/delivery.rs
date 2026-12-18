@@ -18,9 +18,9 @@ use crate::api::execution_result::{
 use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::Outcome;
 use crate::deferred::job::cancellation;
-use crate::runtime::defer::{DeliveryGroup, GroupIds};
-use crate::runtime::execution_group::Work;
-use crate::runtime::field_execution_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::group::Work;
+use crate::runtime::incremental::defer::{DeliveryGroup, GroupIds};
 use crate::runtime::instrumentation::IncrementalObserver;
 use crate::runtime::work_graph::{GroupValue, WorkEvent, WorkGraph};
 

@@ -14,8 +14,8 @@ use super::key_tree_builder::PlanContext;
 use super::{Fields, KeyTree};
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::CollectedField;
 use crate::runtime::constraints::Constraints;
+use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::query_plan::{Field, InlineFragment, NoChildPlans, QueryPlan, Selection, SelectionSet};
 
 /// The plan with only the fields that `shape` has.

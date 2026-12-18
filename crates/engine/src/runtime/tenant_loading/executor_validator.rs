@@ -23,7 +23,7 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::runtime::dispatcher::RequiredSelectionSetRegistry;
+use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
 
 pub struct ExecutorValidatorContext {
     pub field_resolver_executors: IndexMap<Coordinate, Arc<dyn FieldResolverExecutor>>,

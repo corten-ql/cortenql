@@ -15,9 +15,9 @@ use crate::api::engine_value::EngineValue;
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::JsonMap;
 use crate::runtime::cell::CellComputeException;
-use crate::runtime::composite_local_context::CompositeLocalContext;
-use crate::runtime::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
-use crate::runtime::object_engine_result::{
+use crate::runtime::execution::composite_local_context::CompositeLocalContext;
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
+use crate::runtime::execution::object_engine_result::{
     AlreadyResolvedException, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::value::Value;

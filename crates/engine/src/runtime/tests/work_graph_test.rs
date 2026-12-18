@@ -6,8 +6,8 @@ use serde_json::json;
 use super::map;
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
-use crate::runtime::defer::DeliveryGroup;
-use crate::runtime::execution_group::{ExecutionGroupResult, ExecutionGroupTask, Work};
+use crate::runtime::execution::group::{ExecutionGroupResult, ExecutionGroupTask, Work};
+use crate::runtime::incremental::defer::DeliveryGroup;
 use crate::runtime::work_graph::{TaskId, WorkEvent, WorkGraph};
 
 pub(super) fn group(label: &str, parent: Option<&Arc<DeliveryGroup>>) -> Arc<DeliveryGroup> {

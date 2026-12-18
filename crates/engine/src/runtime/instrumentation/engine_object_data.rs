@@ -101,6 +101,7 @@ impl SyncEngineObjectData for InstrumentedEngineObjectData {
 pub struct SharedSync(Arc<dyn EngineObjectData>);
 impl SharedSync {
     /// `None` if the data can't be read without waiting.
+    #[cfg(test)]
     pub fn new(data: Arc<dyn EngineObjectData>) -> Option<Self> {
         data.as_sync().is_some().then(|| Self(data))
     }

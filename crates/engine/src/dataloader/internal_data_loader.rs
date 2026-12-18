@@ -96,6 +96,7 @@ impl<K: LoaderKey> CacheKeys<K, K> {
     }
 }
 
+#[cfg(test)]
 pub type MappedBatchLoadFn<K, V> = Arc<
     dyn Fn(Vec<K>, BatchLoaderEnvironment<K>) -> BoxFuture<'static, Result<HashMap<K, Option<V>>, Throwable>>
         + Send

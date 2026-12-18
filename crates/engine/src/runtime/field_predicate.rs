@@ -1,7 +1,7 @@
 //! Kotlin: `HasResolver` and `IsResolverSelective`.
 use std::sync::Arc;
 
-use crate::runtime::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// A yes or no question about a field of an object type. Cheap to clone.
 #[derive(Clone)]

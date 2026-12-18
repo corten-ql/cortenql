@@ -31,14 +31,14 @@ use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::viaduct_resolver_instrumentation::{ResolverInstrumentationContext, ViaductResolverInstrumentation};
 use crate::api::JsonMap;
-use crate::runtime::dispatcher::DispatcherRegistry;
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::instrumented_engine_object_data::InstrumentedEngineObjectData;
-use crate::runtime::lazy_engine_object_data::{NodeEngineObjectDataImpl, ObjectRootFieldReference};
-use crate::runtime::loaders::{FieldDataLoader, NodeDataLoader};
+use crate::runtime::execution::object_engine_result::ObjectEngineResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::instrumentation::engine_object_data::InstrumentedEngineObjectData;
 use crate::runtime::mat::MatSettings;
-use crate::runtime::object_engine_result::ObjectEngineResult;
-use crate::runtime::resolver_data_fetcher::TenantNameResolver;
+use crate::runtime::object_data::lazy::{NodeEngineObjectDataImpl, ObjectRootFieldReference};
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::loaders::{FieldDataLoader, NodeDataLoader};
+use crate::runtime::resolvers::resolver_data_fetcher::TenantNameResolver;
 use crate::runtime::select::project_owned_selections;
 
 /// What all parts of a request share.

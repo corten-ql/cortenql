@@ -23,11 +23,11 @@ use crate::api::viaduct_resolver_instrumentation::{
 };
 use crate::deferred::deferred::CompletableDeferred;
 use crate::deferred::job::cancellation;
-use crate::runtime::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
-use crate::runtime::object_engine_result::{
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
+use crate::runtime::execution::object_engine_result::{
     new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
-use crate::runtime::sync_engine_object_data::{Reader, SyncProxyEngineObjectData};
+use crate::runtime::object_data::sync::{Reader, SyncProxyEngineObjectData};
 use crate::runtime::value::Value;
 
 type Slot = Value<SlotValue>;

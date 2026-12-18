@@ -67,6 +67,7 @@ pub trait BatchLoader: Send + Sync + 'static {
 
 /// A [`BatchLoader`] with caching and batching.
 pub struct DataLoader<L: BatchLoader> {
+    #[cfg(test)]
     loader: Arc<L>,
     internal: InternalDataLoader<L::Key, L::Value, L::CacheKey>,
 }
@@ -102,9 +103,14 @@ impl<L: BatchLoader> DataLoader<L> {
             )
         };
         let internal = InternalDataLoader::new(strategy, loader.cache_keys(), caching_enabled);
-        Self { loader, internal }
+        Self {
+            #[cfg(test)]
+            loader,
+            internal,
+        }
     }
 
+    #[cfg(test)]
     pub fn loader(&self) -> &L {
         &self.loader
     }
@@ -112,18 +118,13 @@ impl<L: BatchLoader> DataLoader<L> {
     pub async fn load(&self, key: L::Key, key_context: Option<KeyContext>) -> Try<L::Value> {
         self.internal.load(key, key_context).await
     }
+    #[cfg(test)]
     pub async fn load_many(
         &self,
         keys: Vec<L::Key>,
         key_contexts: Vec<Option<KeyContext>>,
     ) -> Result<Vec<Option<L::Value>>, Throwable> {
         self.internal.load_many(keys, key_contexts).await
-    }
-    pub fn clear(&self, key: &L::Key) {
-        self.internal.clear(key);
-    }
-    pub fn clear_all(&self) {
-        self.internal.clear_all();
     }
 
     fn load_fn(

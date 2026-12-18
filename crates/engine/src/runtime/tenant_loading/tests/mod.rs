@@ -27,7 +27,7 @@ use crate::api::JsonMap;
 use viaduct_errors::throwable::Throwable;
 
 use super::TypeOrFieldCoordinate;
-use crate::runtime::dispatcher::RequiredSelectionSetRegistry;
+use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
 use crate::runtime::tests::mock_registry::MockRegistry;
 
 type Variables = Vec<Arc<dyn VariablesResolver>>;

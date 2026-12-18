@@ -12,7 +12,7 @@ use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
 use crate::runtime::cell::{Cell, SlotSetter};
-use crate::runtime::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::runtime::mat::MatSource;
 use crate::runtime::value::Value;
 

@@ -14,16 +14,16 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::dispatcher::{CheckerDispatcher, EngineObjectDataFactory};
-use crate::runtime::execution_parameters::{ChildQueryPlanTarget, ExecutionParameters};
-use crate::runtime::field_execution_helpers::{illegal_state, VariableSource};
-use crate::runtime::field_resolution_result::{EngineResult, FieldResolutionResult};
-use crate::runtime::field_resolver::launch_query_plan;
+use crate::runtime::execution::field_helpers::{illegal_state, VariableSource};
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
+use crate::runtime::execution::field_resolver::launch_query_plan;
+use crate::runtime::execution::object_engine_result::{ObjectEngineResult, SlotValue};
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters};
 use crate::runtime::instrumentation::{AccessCheck, AccessCheckParameters};
-use crate::runtime::object_engine_result::{ObjectEngineResult, SlotValue};
+use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::flatten_index;
-use crate::runtime::sync_engine_object_data::Reader;
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
+use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, EngineObjectDataFactory};
 use crate::runtime::value::Value;
 
 /// The result of a check, or null if there is nothing to check.

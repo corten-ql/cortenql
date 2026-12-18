@@ -18,7 +18,7 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::JsonMap;
-use crate::runtime::dispatcher::RequiredSelectionSetRegistry;
+use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
 use crate::runtime::select::EngineSelectionSetFactoryImpl;
 
 /// They must be available synchronously. Also checks the fragments that they use.

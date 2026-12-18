@@ -13,7 +13,7 @@ use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::proxy_resolver_factory::ProxyResolverFactory;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::viaduct_resolver_instrumentation::DefaultResolverInstrumentation;
-use crate::runtime::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
+use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tenant_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
 };

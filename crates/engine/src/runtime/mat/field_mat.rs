@@ -12,11 +12,11 @@ use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::{CollectedField, FieldDetails};
-use crate::runtime::data_fetcher::as_fetcher_result;
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_resolver::{fetch_again, prepare_plan_launch};
+use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
+use crate::runtime::execution::field_resolver::{fetch_again, prepare_plan_launch};
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::{Field, SelectionSet};
+use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
 
 type ObjectData = Arc<dyn EngineObjectData>;
 

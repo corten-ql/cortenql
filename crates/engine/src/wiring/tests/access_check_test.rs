@@ -14,7 +14,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::resolver_error::GraphQLError;
 use crate::api::variables_resolver::FromField;
-use crate::runtime::data_fetcher_exception_handler::ViaductDataFetcherExceptionHandler;
+use crate::runtime::resolvers::exception_handler::ViaductDataFetcherExceptionHandler;
 
 const SDL: &str = "extend type Query {
         string1: String string2: String boo: Boo baz: Baz bazList: [Baz] nonNullBaz: Baz!

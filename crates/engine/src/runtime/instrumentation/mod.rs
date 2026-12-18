@@ -1,4 +1,10 @@
 //! Hooks into the execution of a request. Upstream: `ViaductModernGJInstrumentation`.
+pub mod chained;
+pub mod chained_resolver;
+pub(crate) mod dispatchers;
+pub(crate) mod engine_object_data;
+pub(crate) mod tagged_metric;
+
 use std::sync::Arc;
 
 use apollo_compiler::ast::Document;
@@ -17,9 +23,9 @@ use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::shadow_field_execution::ShadowFieldExecutionComparison;
 use crate::api::ExecutionInput;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::{DataFetcher, DataFetchingEnvironment};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_resolution_result::FieldResolutionResult;
+use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 
 /// Observes one step of the execution. graphql-java: `InstrumentationContext`.
 pub trait Observer<T>: Send + Sync {

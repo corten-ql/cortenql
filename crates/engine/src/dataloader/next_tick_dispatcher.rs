@@ -93,6 +93,7 @@ impl NextTickDispatcher {
     }
 
     /// An independent queue over the same runtime, sharing the metrics.
+    #[cfg(test)]
     pub fn for_request(&self, parent_job: Job, exception_handler: ExceptionHandler) -> Self {
         let (runtime, metrics) = (self.0.runtime.clone(), self.0.metrics.clone());
         Self::create(runtime, Some(exception_handler), metrics, Some(parent_job))
@@ -342,6 +343,7 @@ impl<F> Drop for Tracked<F> {
 }
 
 /// Whether work can start inline, within the poll that is already being counted.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoroutineStart {
     Default,
@@ -378,6 +380,7 @@ pub fn next_tick(block: NextTickBlock) -> Result<(), Throwable> {
 /// Use this in tracked tasks instead of `tokio::task::yield_now`, which postpones its
 /// wake-up until the poll has ended. The task then looks suspended for a moment, so a tick
 /// can start early and split a batch. The loaded values are the same either way.
+#[cfg(test)]
 pub async fn yield_now() {
     let mut yielded = false;
     std::future::poll_fn(|cx| {

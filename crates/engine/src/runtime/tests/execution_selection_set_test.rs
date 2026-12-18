@@ -19,11 +19,11 @@ use crate::api::fragment::Fragment;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
-use crate::runtime::collect_fields::CollectContext;
-use crate::runtime::dispatcher::DispatcherRegistry;
+use crate::runtime::execution::collect_fields::CollectContext;
 use crate::runtime::mat::PlanContext;
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::{Fragments, QueryPlan};
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::{project_owned_selections, ExecutionSelectionSet};
 
 type Set = Arc<dyn EngineSelectionSet>;

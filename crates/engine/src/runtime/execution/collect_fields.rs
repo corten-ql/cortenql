@@ -13,7 +13,7 @@ use viaduct_graphql::masked_set::MaskedSet;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx, Resolution};
-use crate::runtime::defer::{Defer, DeferUsage, DeferUsageSet};
+use crate::runtime::incremental::defer::{Defer, DeferUsage, DeferUsageSet};
 use crate::runtime::query_plan::{
     Field, FieldChildPlan, FragmentDefinition, Fragments, Selection, SelectionSet, SelectionVariableReference,
     VariableUse,

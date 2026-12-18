@@ -20,9 +20,9 @@ use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::from_selection_set_variables;
 use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::DataFetcherResult;
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation};
+use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
 
 #[tokio::test]
 async fn finds_the_operation() {

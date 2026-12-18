@@ -5,8 +5,8 @@ use apollo_compiler::Name;
 
 use super::{FilterResult, KeyTreeFilter};
 use crate::api::resolution_policy::ResolutionPolicy;
-use crate::runtime::dispatcher::DispatcherRegistry;
-use crate::runtime::object_engine_result::Key;
+use crate::runtime::execution::object_engine_result::Key;
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// Whether a field has its own resolver, by its object type and name.
 pub type HasResolver = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;

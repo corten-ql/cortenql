@@ -15,9 +15,9 @@ use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::data_fetcher_exception_handler::{DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler};
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
+use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler};
 
 #[derive(Default)]
 struct Reports(Mutex<Vec<(Throwable, String, Metadata)>>);

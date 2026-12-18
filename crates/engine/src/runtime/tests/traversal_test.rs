@@ -10,10 +10,10 @@ use viaduct_errors::throwable::Throwable;
 use super::execution_test_helpers::{data, error, later, value, Fetched, Setup};
 use crate::api::engine_value::EngineValue;
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
-use crate::runtime::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
+use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
 use crate::runtime::value::Value;
 
 struct Place(&'static str);

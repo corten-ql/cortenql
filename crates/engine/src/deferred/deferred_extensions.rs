@@ -269,12 +269,14 @@ fn follow<R: Value>(inner: Outcome<Deferred<R>>, target: &CompletableDeferred<R>
 }
 
 
+#[cfg(test)]
 /// A value that may already be available.
 pub enum MaybeDeferred<T> {
     Value(T),
     Deferred(Deferred<T>),
 }
 
+#[cfg(test)]
 /// Runs `block` and handles its outcome, waiting only if it returned a deferred.
 /// Kotlin: the top-level `handle`.
 pub fn handle<T: Value, U: Value>(
@@ -288,6 +290,7 @@ pub fn handle<T: Value, U: Value>(
     }
 }
 
+#[cfg(test)]
 /// Runs a future as a deferred owned by the current request. Kotlin: `asDeferred` on a
 /// `CompletionStage`.
 ///

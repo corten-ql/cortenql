@@ -10,10 +10,12 @@ use viaduct_graphql::values_resolver::argument_values;
 use super::{Fields, KeyTree, KeyTreeFilter};
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::{CachedCollectFields, CollectContext, CollectFields, Collected, CollectedField};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_execution_helpers::collect_context;
-use crate::runtime::object_engine_result::Key;
+use crate::runtime::execution::collect_fields::{
+    CachedCollectFields, CollectContext, CollectFields, Collected, CollectedField,
+};
+use crate::runtime::execution::field_helpers::collect_context;
+use crate::runtime::execution::object_engine_result::Key;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::{QueryPlan, SelectionSet};
 use crate::runtime::select::ExecutionSelectionSet;
 

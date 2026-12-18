@@ -12,7 +12,7 @@ use viaduct_engine::api::materialized_field_value_reader::{
 };
 use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use viaduct_engine::runtime::mat::MatSettings;
-use viaduct_engine::runtime::resolver_data_fetcher::NoTenantNames;
+use viaduct_engine::runtime::resolvers::resolver_data_fetcher::NoTenantNames;
 use viaduct_engine::runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
 use viaduct_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use viaduct_errors::throwable::IllegalArgumentException;

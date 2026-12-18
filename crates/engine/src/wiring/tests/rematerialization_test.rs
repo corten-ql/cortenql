@@ -22,9 +22,9 @@ use crate::api::materialized_field_value_reader::{
 };
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_error::GraphQLError;
-use crate::runtime::data_fetcher::DataFetcherResult;
-use crate::runtime::data_fetcher_exception_handler::ViaductDataFetcherExceptionHandler;
 use crate::runtime::exceptions::InternalEngineException;
+use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
+use crate::runtime::resolvers::exception_handler::ViaductDataFetcherExceptionHandler;
 
 const XY: &str = "extend type Query { foo: Foo } type Foo { x: Int, y: Int }";
 

@@ -56,7 +56,7 @@ use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use viaduct_graphql::graph_ql_schema::GraphQLSchema;
 use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
-use crate::runtime::object_engine_result::Key;
+use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::select::EngineSelectionSetImpl;
 
 /// A schema with the default definitions, such as `Query`, `Node` and the built-in directives.

@@ -13,23 +13,23 @@ use crate::api::engine_value::EngineValue;
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::{Collected, CollectedField, CollectedFields};
-use crate::runtime::data_fetcher::{field_location, DataFetchingEnvironment};
-use crate::runtime::data_fetcher_exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
-use crate::runtime::defer::{new_defer_map, ExecutionPlan};
 use crate::runtime::exceptions::{
     unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException,
 };
-use crate::runtime::execution_group::{execution_groups, Work};
-use crate::runtime::execution_parameters::{ExecutionOrigin, ExecutionParameters, ParentFieldValue};
-use crate::runtime::field_execution_helpers::{collect_fields, illegal_state, is_engine_managed_field, result_key};
-use crate::runtime::field_resolution_result::{EngineResult, FieldResolutionResult};
-use crate::runtime::field_resolver::raw_result;
-use crate::runtime::incremental_directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
-use crate::runtime::instrumentation::{completed, dispatched};
-use crate::runtime::object_engine_result::{
+use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
+use crate::runtime::execution::field_helpers::{collect_fields, illegal_state, is_engine_managed_field, result_key};
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
+use crate::runtime::execution::field_resolver::raw_result;
+use crate::runtime::execution::group::{execution_groups, Work};
+use crate::runtime::execution::object_engine_result::{
     FieldCell, LazyResolutionResult, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
+use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters, ParentFieldValue};
+use crate::runtime::incremental::defer::{new_defer_map, ExecutionPlan};
+use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
+use crate::runtime::instrumentation::{completed, dispatched};
+use crate::runtime::resolvers::data_fetcher::{field_location, DataFetchingEnvironment};
+use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::value::Value;
 
 /// A part of the response. A failure means that the object or list around it becomes null.

@@ -14,15 +14,15 @@ use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResoluti
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::variables_resolver::constant;
 use crate::deferred::job::cancellation;
-use crate::runtime::data_fetcher::DataFetcherResult;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::mat::{
     failed_result, key_tree, key_tree_below, materialization_exception, materialization_plan, materialized_object,
     node_initial_resolution_filter, selected_key_tree, FilterResult, HasResolver, KeepAll, KeyTree, KeyTreeFilter,
     OutputFilter, PlanContext,
 };
 use crate::runtime::query_plan::{QueryPlan, Selection, SelectionSet};
+use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
 
 async fn parameters(sdl: &str, coordinate: &str, query: &str) -> ExecutionParameters {
     ExecutionParameters::clone(&*capture(Setup::new(sdl), coordinate, query).await)

@@ -16,18 +16,20 @@ use crate::api::variables_resolver::ResolveContext;
 use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::{CollectContext, CollectFields, CollectSubfields, Collected, CollectedField};
-use crate::runtime::data_fetcher::as_fetcher_result;
-use crate::runtime::engine_execution_context::EngineExecutionContextImpl;
-use crate::runtime::execution_parameters::{ExecutionOrigin, ExecutionParameters};
-use crate::runtime::field_resolution_result::FetchedValue;
-use crate::runtime::lazy_engine_object_data::as_node;
-use crate::runtime::legacy_input_interceptor::legacy_input_interceptor;
+use crate::runtime::execution::collect_fields::{
+    CollectContext, CollectFields, CollectSubfields, Collected, CollectedField,
+};
+use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::field_resolution_result::FetchedValue;
+use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;
+use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
+use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::runtime::mat::{MatSource, PlanContext};
-use crate::runtime::object_engine_result::{Key, ObjectEngineResult};
+use crate::runtime::object_data::lazy::as_node;
+use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::{QueryPlan, SelectionSet};
+use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
 use crate::runtime::select::{is_composite, ExecutionSelectionSet};
-use crate::runtime::sync_engine_object_data::Reader;
 
 /// The fields to execute on the current object.
 pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionParameters) -> Outcome<Arc<Collected>> {

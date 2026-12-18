@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use crate::api::engine::Engine;
 use crate::api::engine_schema::{EngineSchema, FullSchema};
-use crate::runtime::dispatcher::DispatcherRegistry;
 use crate::runtime::query_plan::cached::{CachedQueryPlanFactory, DEFAULT_MAXIMUM_SIZE};
 use crate::runtime::query_plan::factory::QueryPlanFactory;
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::wiring::document_provider::{NoOpPreparsedDocumentProvider, PreparsedDocumentProvider};
 use crate::wiring::engine_configuration::EngineConfiguration;
 use crate::wiring::engine_impl::EngineImpl;

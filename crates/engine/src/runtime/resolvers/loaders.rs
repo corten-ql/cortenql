@@ -22,8 +22,8 @@ use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext
 use crate::api::JsonMap;
 use crate::dataloader::data_loader::{BatchLoader, DataLoader, LoadResult};
 use crate::dataloader::internal_data_loader::{BatchLoaderEnvironment, CacheKeys};
-use crate::runtime::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
-use crate::runtime::engine_execution_context::{BatchContexts, EngineExecutionContextImpl};
+use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
+use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::select::covers;
 
 type Context = Arc<dyn EngineExecutionContext>;

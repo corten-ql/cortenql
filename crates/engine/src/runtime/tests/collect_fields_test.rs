@@ -11,11 +11,11 @@ use super::defer_usage_test::usage;
 use super::mock_registry::MockRegistry;
 use super::{failure, map, name, plain_schema};
 use crate::api::engine_schema::EngineSchema;
-use crate::runtime::collect_fields::{
+use crate::runtime::execution::collect_fields::{
     CachedCollectFields, CachedCollectSubfields, CollectContext, CollectFields, CollectSubfields, Collected,
     CollectedField, DefaultCollectFields, DefaultCollectSubfields, FieldDetails,
 };
-use crate::runtime::defer::{DeferUsage, DeferUsageSet, ExecutionPlan};
+use crate::runtime::incremental::defer::{DeferUsage, DeferUsageSet, ExecutionPlan};
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::{Field, QueryPlan, Selection, SelectionSet};
 

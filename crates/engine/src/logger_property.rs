@@ -23,10 +23,4 @@ macro_rules! levels {
         }
     };
 }
-levels!(error Error, warn Warn, info Info, debug Debug, trace Trace);
-
-impl Logger {
-    pub fn is_debug_enabled(&self) -> bool {
-        log::log_enabled!(target: self.name, Level::Debug)
-    }
-}
+levels!(error Error, warn Warn);

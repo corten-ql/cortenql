@@ -4,7 +4,7 @@ use crate::api::field_selectivity_provider::FieldSelectivityProvider;
 use crate::api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader,
 };
-use crate::runtime::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// Which resolvers can be run again when more of their fields are needed. Upstream reads the first
 /// two from a flag manager.

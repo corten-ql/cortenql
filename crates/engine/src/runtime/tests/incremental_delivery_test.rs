@@ -15,11 +15,11 @@ use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::deferred::job::cancellation;
-use crate::runtime::defer::{DeliveryGroup, GroupIds};
 use crate::runtime::exceptions::FieldCompletionException;
-use crate::runtime::execution_group::{retain_for_data, to_result, ExecutionGroupResult, ExecutionGroupTask};
-use crate::runtime::field_completer::CompletedValue;
-use crate::runtime::incremental_delivery::{delivery, pending_entries, to_update, Observing, WorkQueue};
+use crate::runtime::execution::field_completer::CompletedValue;
+use crate::runtime::execution::group::{retain_for_data, to_result, ExecutionGroupResult, ExecutionGroupTask};
+use crate::runtime::incremental::defer::{DeliveryGroup, DeliveryGroups, GroupIds};
+use crate::runtime::incremental::delivery::{delivery, pending_entries, to_update, Observing, WorkQueue};
 use crate::runtime::work_graph::{GroupValue, WorkEvent};
 
 type Outcome<T> = Result<T, Throwable>;
@@ -29,7 +29,7 @@ type Finish = oneshot::Sender<Outcome<ExecutionGroupResult>>;
 fn task(groups: &[&Arc<DeliveryGroup>]) -> (Finish, Arc<ExecutionGroupTask>) {
     let (send, receive) = oneshot::channel();
     let receive = Mutex::new(Some(receive));
-    let groups: crate::runtime::defer::DeliveryGroups = groups.iter().map(|group| (*group).clone()).collect();
+    let groups: DeliveryGroups = groups.iter().map(|group| (*group).clone()).collect();
     let path = groups[0].path.clone();
     let run = move || {
         let receive = receive.lock().unwrap().take().expect("a task runs once");

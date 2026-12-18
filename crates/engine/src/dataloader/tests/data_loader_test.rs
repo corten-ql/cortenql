@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::data_loader::*;
-use crate::dataloader::data_loader_stats_collector::{DataLoaderStatsCollector, InstrumentationDebugFn};
+use crate::dataloader::data_loader_stats_collector::DataLoaderStatsCollector;
 use crate::dataloader::internal_data_loader::*;
 use crate::dataloader::next_tick_dispatcher::{NextTickDispatcher, NextTickDispatchingContext};
 
@@ -35,7 +35,6 @@ impl DataLoaderStatsCollector for Stats {
         assert!(latency >= delay);
         self.push(info, "done".into());
     }
-    fn register_instrumentation_debug(&self, _: &str, _: &DataLoaderInfo, _: InstrumentationDebugFn) {}
 }
 
 /// Loads the length of a string. Keys are cached without regard to case.

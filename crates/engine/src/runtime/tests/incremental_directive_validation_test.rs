@@ -3,7 +3,7 @@ use viaduct_graphql::validation::{ValidationError, ValidationErrorType};
 
 use super::plain_schema;
 use crate::api::engine_schema::EngineSchema;
-use crate::runtime::incremental_directive_validation::validate_incremental_directives;
+use crate::runtime::incremental::directive_validation::validate_incremental_directives;
 
 fn schema() -> EngineSchema {
     plain_schema(

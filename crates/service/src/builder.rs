@@ -8,14 +8,14 @@ use viaduct_engine::api::global_id_codec::GlobalIDCodec;
 use viaduct_engine::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use viaduct_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use viaduct_engine::api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
-use viaduct_engine::runtime::data_fetcher_exception_handler::{
-    DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
-};
-use viaduct_engine::runtime::dispatcher::DispatcherRegistry;
 use viaduct_engine::runtime::instrumentation::Instrumentation;
 use viaduct_engine::runtime::mat::MatSettings;
 use viaduct_engine::runtime::query_plan::cached::MeterRegistry;
-use viaduct_engine::runtime::resolver_data_fetcher::TenantNameResolver;
+use viaduct_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
+use viaduct_engine::runtime::resolvers::exception_handler::{
+    DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
+};
+use viaduct_engine::runtime::resolvers::resolver_data_fetcher::TenantNameResolver;
 use viaduct_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use viaduct_engine::runtime::tenant_loading::missing_resolver_validator::{
     MissingResolverValidator, MissingResolversException,

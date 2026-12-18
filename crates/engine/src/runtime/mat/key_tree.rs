@@ -7,7 +7,7 @@ use apollo_compiler::collections::IndexMap;
 use apollo_compiler::Name;
 
 use super::MatPath;
-use crate::runtime::object_engine_result::Key;
+use crate::runtime::execution::object_engine_result::Key;
 
 /// The fields of one object type, each with what is selected below it.
 pub type Fields = IndexMap<Key, KeyTree>;

@@ -8,6 +8,7 @@ use std::pin::Pin;
 use std::sync::RwLock;
 use std::task::{Context, Poll};
 
+#[cfg(test)]
 use viaduct_errors::throwable::IllegalStateException;
 
 use crate::deferred::job::Job;
@@ -69,6 +70,7 @@ impl<F: Future> Future for Scoped<F> {
 
 /// Runs `future` with `request_job` as the request parent, keeping the rest of the current
 /// context. Kotlin: `withContext(RequestParentJobContextElement(requestJob))`.
+#[cfg(test)]
 pub fn with_request_parent_job<F: Future>(request_job: Job, future: F) -> Scoped<F> {
     let mut context = CoroutineContext::current().unwrap_or_default();
     context.request_parent_job = Some(request_job);
@@ -84,6 +86,7 @@ impl ThreadLocalCoroutineContextManager {
             .or_else(|| DEFAULT.read().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
+    #[cfg(test)]
     pub fn get_current_coroutine_context() -> Result<CoroutineContext, IllegalStateException> {
         Self::current_or_default().ok_or_else(|| {
             IllegalStateException::new(

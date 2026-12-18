@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::VariablesResolver;
-use crate::runtime::dispatcher::RequiredSelectionSetRegistry;
+use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
 
 type Variables = Vec<Arc<dyn VariablesResolver>>;
 

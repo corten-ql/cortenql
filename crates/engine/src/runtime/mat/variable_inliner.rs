@@ -13,8 +13,8 @@ use viaduct_graphql::values_resolver::argument_values;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::{CollectedField, FieldDetails};
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan;
 
 /// Replaces the variables in the arguments and directives of a field with their values.

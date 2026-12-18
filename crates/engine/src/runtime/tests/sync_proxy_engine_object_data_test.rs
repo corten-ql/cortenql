@@ -7,7 +7,7 @@ use super::execution_test_helpers::error;
 use super::{object_type, plain_schema};
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
-use crate::runtime::sync_engine_object_data::SyncProxyEngineObjectData;
+use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
 
 /// `x` is 1, `empty` is null, reading `failed` fails, and `excluded` was not selected because of a directive.
 fn data(failure: &Throwable, message: Option<&str>) -> SyncProxyEngineObjectData {

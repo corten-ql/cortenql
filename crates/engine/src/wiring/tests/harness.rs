@@ -36,7 +36,7 @@ use crate::api::variables_resolver::{from_selection_set_variables, ResolveContex
 use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::{ExecutionInput, JsonMap};
-use crate::runtime::instrumented_engine_object_data::SharedSync;
+use crate::runtime::instrumentation::engine_object_data::SharedSync;
 use crate::runtime::mat::MatSettings;
 use crate::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};

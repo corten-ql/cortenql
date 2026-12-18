@@ -19,12 +19,12 @@ use crate::api::viaduct_resolver_instrumentation::{
     InstrumentExecuteResolverParameters, ResolverInstrumentationContext, ViaductResolverInstrumentation,
 };
 use crate::api::JsonMap;
-use crate::runtime::dispatcher::{
+use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::instrumentation::engine_object_data::InstrumentedEngineObjectData;
+use crate::runtime::resolvers::dispatcher::{
     CheckerDispatcher, EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher,
 };
-use crate::runtime::engine_execution_context::EngineExecutionContextImpl;
-use crate::runtime::field_execution_helpers::illegal_state;
-use crate::runtime::instrumented_engine_object_data::InstrumentedEngineObjectData;
 
 type Instrumentation = Arc<dyn ViaductResolverInstrumentation>;
 

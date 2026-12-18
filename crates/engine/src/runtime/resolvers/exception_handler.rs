@@ -14,8 +14,8 @@ use crate::api::result_path::ResultPath;
 use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::exceptions::{unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 /// graphql-java: `DataFetcherExceptionHandler`.
 pub trait DataFetcherExceptionHandler: Send + Sync {

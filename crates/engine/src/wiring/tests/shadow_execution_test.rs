@@ -13,10 +13,10 @@ use crate::api::graph_ql_error::GraphQLError;
 use crate::api::shadow_field_execution::{
     ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome,
 };
-use crate::runtime::chained_instrumentation::ChainedInstrumentation;
-use crate::runtime::data_fetcher::DataFetcherResult;
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::instrumentation::chained::ChainedInstrumentation;
 use crate::runtime::instrumentation::Instrumentation;
+use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
 
 /// Asks for a second execution of one field.
 struct Comparing<F> {

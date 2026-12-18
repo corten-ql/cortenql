@@ -16,8 +16,8 @@ use crate::api::result_path::ResultPath;
 use crate::api::viaduct_resolver_instrumentation::{
     InstrumentFetchSelectionParameters, ResolverInstrumentationContext,
 };
-use crate::runtime::field_resolution_result::{EngineResult, FieldErrorsException};
-use crate::runtime::object_engine_result::{
+use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
+use crate::runtime::execution::object_engine_result::{
     resolver_checker_failure, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::select::is_composite;

@@ -1,6 +1,6 @@
 use apollo_compiler::Name;
 
-use crate::runtime::object_engine_result::Key;
+use crate::runtime::execution::object_engine_result::Key;
 
 /// The way from an object that was materialized directly to an object below it.
 #[derive(Debug, Clone, PartialEq, Eq)]

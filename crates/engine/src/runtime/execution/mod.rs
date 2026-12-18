@@ -1,5 +1,22 @@
 //! Executes an operation. Upstream: `ViaductExecutionStrategy` and `ExecuteRootSelectionSet`, with
 //! what graphql-java does before them.
+pub(crate) mod collect_fields;
+pub(crate) mod composite_local_context;
+pub(crate) mod context;
+pub(crate) mod error_accumulator;
+pub(crate) mod field_completer;
+pub(crate) mod field_helpers;
+pub(crate) mod field_resolution_result;
+pub(crate) mod field_resolver;
+pub(crate) mod group;
+pub(crate) mod introspection;
+pub(crate) mod legacy_input_interceptor;
+pub(crate) mod object_engine_result;
+pub(crate) mod parameters;
+pub(crate) mod request_scope;
+mod shadow;
+pub(crate) mod step_info;
+
 use std::future::IntoFuture;
 use std::sync::Arc;
 
@@ -18,23 +35,23 @@ use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::deferred::deferred::{Deferred, Outcome};
-use crate::runtime::composite_local_context::CompositeLocalContext;
-use crate::runtime::data_fetcher_exception_handler::DataFetcherExceptionHandler;
-use crate::runtime::defer::DeferMap;
-use crate::runtime::engine_execution_context::{Release, RequestState};
-use crate::runtime::execution_group::{ExecutionGroupResult, Work};
-use crate::runtime::execution_parameters::{Constants, ExecutionOrigin, ExecutionParameters, OperationContext};
-use crate::runtime::execution_step_info::ExecutionStepInfo;
-use crate::runtime::field_completer::{complete_object, CompletedValue};
-use crate::runtime::field_execution_helpers::illegal_state;
-use crate::runtime::field_resolver::{fetch_object, ExecutionMode};
-use crate::runtime::incremental_delivery::{delivery, while_fetching, Delivery, Observing};
+use crate::runtime::execution::composite_local_context::CompositeLocalContext;
+use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
+use crate::runtime::incremental::defer::DeferMap;
+use crate::runtime::execution::context::{Release, RequestState};
+use crate::runtime::execution::group::{ExecutionGroupResult, Work};
+use crate::runtime::execution::parameters::{Constants, ExecutionOrigin, ExecutionParameters, OperationContext};
+use crate::runtime::execution::step_info::ExecutionStepInfo;
+use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
+use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
+use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery, Observing};
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
-use crate::runtime::introspection::check_introspection;
-use crate::runtime::legacy_input_interceptor::legacy_input_interceptor;
-use crate::runtime::object_engine_result::ObjectEngineResult;
+use crate::runtime::execution::introspection::check_introspection;
+use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;
+use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
-use crate::runtime::request_scope::RequestScope;
+use crate::runtime::execution::request_scope::RequestScope;
 
 /// An operation that is valid for the active schema of the request.
 pub struct OperationRequest {

@@ -9,7 +9,7 @@ use viaduct_graphql::source_location::SourceLocation;
 
 use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
 use crate::api::result_path::ResultPath;
-use crate::runtime::execution_step_info::ExecutionStepInfo;
+use crate::runtime::execution::step_info::ExecutionStepInfo;
 
 macro_rules! exception_at_path {
     ($(#[$doc:meta])* $name:ident, $classification:literal, passthrough: $passthrough:literal) => {

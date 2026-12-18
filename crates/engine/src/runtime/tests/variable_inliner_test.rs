@@ -11,7 +11,7 @@ use viaduct_graphql::values_resolver::argument_values;
 
 use super::defer_usage_test::usage;
 use super::{failure, map, plain_schema};
-use crate::runtime::collect_fields::{CollectedField, FieldDetails};
+use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::mat::VariableInliner;
 use crate::runtime::query_plan;
 

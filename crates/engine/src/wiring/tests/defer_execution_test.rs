@@ -19,7 +19,7 @@ use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::resolver_error::PathSegment;
 use crate::api::result_path::ResultPath;
 use crate::api::ExecutionInput;
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{IncrementalObserver, Instrumentation};
 
 const SDL: &str = "extend type Query { hero: Hero a: A g: G }

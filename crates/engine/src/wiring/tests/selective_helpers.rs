@@ -8,8 +8,8 @@ use viaduct_errors::throwable::Throwable;
 use super::harness::*;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::runtime::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::instrumentation::{Instrumentation, NodeFetchingParameters, Observation, Observer};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 pub type Selections = Arc<dyn EngineSelectionSet>;
 

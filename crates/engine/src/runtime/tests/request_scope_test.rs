@@ -9,7 +9,7 @@ use viaduct_errors::throwable::{CancellationException, IllegalStateException, Th
 
 use super::failure;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::request_scope::RequestScope;
+use crate::runtime::execution::request_scope::RequestScope;
 
 /// Work that never ends by itself.
 #[derive(Clone, Default)]

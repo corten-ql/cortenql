@@ -18,19 +18,19 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::runtime::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
-use crate::runtime::composite_local_context::CompositeLocalContext;
-use crate::runtime::data_fetcher_exception_handler::DataFetcherExceptionHandler;
-use crate::runtime::defer::{DeferMap, DeferUsageSet, GroupIds};
-use crate::runtime::engine_execution_context::{EngineExecutionContextImpl, RequestState};
-use crate::runtime::error_accumulator::ErrorAccumulator;
-use crate::runtime::execution_step_info::ExecutionStepInfo;
+use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
+use crate::runtime::execution::composite_local_context::CompositeLocalContext;
+use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
+use crate::runtime::execution::error_accumulator::ErrorAccumulator;
+use crate::runtime::execution::object_engine_result::ObjectEngineResult;
+use crate::runtime::execution::request_scope::RequestScope;
+use crate::runtime::execution::step_info::ExecutionStepInfo;
+use crate::runtime::incremental::defer::{DeferMap, DeferUsageSet, GroupIds};
 use crate::runtime::instrumentation::Instrumentation;
-use crate::runtime::lazy_engine_object_data::as_node;
 use crate::runtime::mat::KeyTreeBuilders;
-use crate::runtime::object_engine_result::ObjectEngineResult;
+use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
-use crate::runtime::request_scope::RequestScope;
+use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 
 /// Where a child plan puts its results.
 #[derive(Clone)]

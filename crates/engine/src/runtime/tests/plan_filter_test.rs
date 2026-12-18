@@ -16,7 +16,7 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
-use crate::runtime::collect_fields::{CollectContext, CollectFields, DefaultCollectFields};
+use crate::runtime::execution::collect_fields::{CollectContext, CollectFields, DefaultCollectFields};
 use crate::runtime::mat::{filter_plan, PlanContext};
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::{Field, QueryPlan, Selection, SelectionSet};

@@ -16,32 +16,32 @@ use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
-use crate::runtime::collect_fields::CollectedField;
-use crate::runtime::data_fetcher::{
-    data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
-};
-use crate::runtime::defer::ExecutionPlan;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
-use crate::runtime::execution_parameters::{
-    ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, ParentFieldValue,
-};
-use crate::runtime::field_execution_helpers::{
+use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::field_helpers::{
     collect_fields, engine_selection_set, find_required_plan, illegal_state, result_key, to_fetched_value,
     unwrap_resolution_value, VariableSource,
 };
-use crate::runtime::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
+use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
+use crate::runtime::execution::object_engine_result::{
+    new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+};
+use crate::runtime::execution::parameters::{
+    ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, ParentFieldValue,
+};
+use crate::runtime::execution::shadow::start_if_requested;
+use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
-use crate::runtime::lazy_engine_object_data::{as_object_data, LazyEngineObjectData, NodeEngineObjectDataImpl};
 use crate::runtime::mat::{
     embedded_mat_source, is_field_mat_backed, is_node_mat_backed, node_initial_resolution_filter, selected_key_tree,
     FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat, SuppliedFields,
 };
-use crate::runtime::object_engine_result::{
-    new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
-};
+use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData, NodeEngineObjectDataImpl};
 use crate::runtime::query_plan::QueryPlan;
-use crate::runtime::shadow_execution::start_if_requested;
+use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
+use crate::runtime::resolvers::data_fetcher::{
+    data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
+};
 use crate::runtime::value::Value;
 
 /// Whether the fields of an object wait for each other. Mutations do.

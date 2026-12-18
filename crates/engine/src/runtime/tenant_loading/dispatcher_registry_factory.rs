@@ -18,9 +18,9 @@ use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use crate::api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
-use crate::runtime::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
-use crate::runtime::instrumented_dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
-use crate::runtime::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
+use crate::runtime::instrumentation::dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
+use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 
 type FieldCheckers = IndexMap<Coordinate, Arc<dyn CheckerExecutor>>;
 type TypeCheckers = IndexMap<String, Arc<dyn CheckerExecutor>>;

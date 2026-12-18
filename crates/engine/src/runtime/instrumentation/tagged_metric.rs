@@ -9,10 +9,10 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;
 use crate::api::ExecutionInput;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::query_plan::cached::MeterRegistry;
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 pub const EXECUTION_METER_NAME: &str = "viaduct.execution";
 pub const OPERATION_METER_NAME: &str = "viaduct.operation";

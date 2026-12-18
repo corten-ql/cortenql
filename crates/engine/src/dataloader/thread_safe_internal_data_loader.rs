@@ -3,8 +3,10 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
+#[cfg(test)]
 use futures_util::future::try_join_all;
 use indexmap::IndexMap;
+#[cfg(test)]
 use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::data_loader_instrumentation::KeyContext;
@@ -87,6 +89,7 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K,
     }
 
     /// Loads several keys at once, in order. Fails with the first error.
+    #[cfg(test)]
     pub async fn load_many(
         &self,
         keys: Vec<K>,
@@ -119,10 +122,12 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K,
         result
     }
 
+    #[cfg(test)]
     pub fn clear(&self, key: &K) {
         self.0.clear(key);
     }
 
+    #[cfg(test)]
     pub fn clear_all(&self) {
         self.0.cache().clear();
     }

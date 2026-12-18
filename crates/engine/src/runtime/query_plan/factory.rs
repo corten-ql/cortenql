@@ -25,7 +25,7 @@ use crate::api::query_plan_execution_condition::{always_execute, QueryPlanExecut
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::VariablesResolver;
 use crate::runtime::constraints::{conditional_directive_variable_name, is_conditional_directive, Constraints, Ctx};
-use crate::runtime::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
+use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 
 /// What plans are built for. Cheap to clone.
 #[derive(Clone)]

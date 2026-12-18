@@ -5,11 +5,11 @@ use serde_json::json;
 
 use super::harness::*;
 use crate::api::engine_value::EngineValue;
-use crate::runtime::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::execution_step_info::ExecutionStepInfo;
-use crate::runtime::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::instrumentation::{Instrumentation, Observation};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 /// Reads a field through the objects at the path.
 fn read(selections: &str, path: &'static str) -> Resolver {

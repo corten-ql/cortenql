@@ -18,9 +18,9 @@ use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::dispatcher::{DispatcherRegistry, NodeResolverDispatcher};
-use crate::runtime::engine_execution_context::EngineExecutionContextImpl;
-use crate::runtime::lazy_engine_object_data::NodeEngineObjectDataImpl;
+use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
+use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, NodeResolverDispatcher};
 
 type ObjectData = Arc<dyn EngineObjectData>;
 type Resolve = Box<dyn Fn(String) -> BoxFuture<'static, Outcome<ObjectData>> + Send + Sync>;

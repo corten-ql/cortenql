@@ -9,11 +9,11 @@ use super::collect_fields_test::{describe_groups, field_in};
 use super::plain_schema;
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
-use crate::runtime::collect_fields::Collected;
-use crate::runtime::defer::{
+use crate::runtime::execution::collect_fields::Collected;
+use crate::runtime::execution::error_accumulator::ErrorAccumulator;
+use crate::runtime::incremental::defer::{
     filtered_defer_usages, new_defer_map, Defer, DeferMap, DeferUsage, DeferUsageSet, DeliveryGroup, GroupIds,
 };
-use crate::runtime::error_accumulator::ErrorAccumulator;
 
 /// The usage of a new directive.
 pub fn usage(label: Option<&str>, parent: Option<&Arc<DeferUsage>>) -> Arc<DeferUsage> {

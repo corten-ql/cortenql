@@ -6,7 +6,7 @@ use viaduct_graphql::default_schema_factory::DefaultDirective;
 
 use super::validator::Validator;
 use crate::api::engine_schema::EngineSchema;
-use crate::runtime::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 pub struct MissingResolverValidationCtx {
     pub dispatcher_registry: Arc<DispatcherRegistry>,

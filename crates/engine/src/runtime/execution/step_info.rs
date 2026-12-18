@@ -10,8 +10,8 @@ use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::runtime::collect_fields::CollectedField;
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::parameters::ExecutionParameters;
 
 /// Where an execution is: at a field, an item of its list, or the object of a field.
 ///

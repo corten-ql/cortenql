@@ -11,8 +11,8 @@ use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::{MaterializedFieldValueReader, ReadResult};
 use crate::deferred::deferred::{CompletableDeferred, Deferred, Outcome};
 use crate::deferred::job::cancellation;
-use crate::runtime::lazy_engine_object_data::as_object_data;
-use crate::runtime::object_engine_result::Key;
+use crate::runtime::execution::object_engine_result::Key;
+use crate::runtime::object_data::lazy::as_object_data;
 
 type ObjectData = Arc<dyn EngineObjectData>;
 

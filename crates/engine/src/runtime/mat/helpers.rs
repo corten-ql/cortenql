@@ -10,14 +10,14 @@ use crate::api::engine_value::EngineValue;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::collect_fields::CollectedField;
-use crate::runtime::data_fetcher::field_location;
 use crate::runtime::exceptions::{
     unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException, InternalEngineException,
 };
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_execution_helpers::{illegal_state, result_key};
+use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::field_helpers::{illegal_state, result_key};
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::QueryPlan;
+use crate::runtime::resolvers::data_fetcher::field_location;
 
 /// The plan to materialize these fields of the current object.
 pub fn materialization_plan(parameters: &ExecutionParameters, shape: &KeyTree) -> Outcome<Arc<QueryPlan>> {
@@ -156,8 +156,8 @@ pub(crate) fn materialized_object(
     value: &EngineValue,
     indices: &[usize],
 ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
-    use crate::runtime::field_execution_helpers::{to_fetched_value, unwrap_resolution_value};
-    use crate::runtime::field_resolver::kind_of;
+    use crate::runtime::execution::field_helpers::{to_fetched_value, unwrap_resolution_value};
+    use crate::runtime::execution::field_resolver::kind_of;
 
     let coordinate = format!("{}.{}", parameters.step_info.object_type()?.name, parameters.field()?.field_name());
     let fail = |what: String| {
@@ -182,7 +182,7 @@ pub(crate) fn materialized_object(
     if current.is_null() {
         return Ok(None);
     }
-    match crate::runtime::lazy_engine_object_data::as_object_data(&current) {
+    match crate::runtime::object_data::lazy::as_object_data(&current) {
         Some(data) => Ok(Some(data)),
         None => fail(format!("{} instead of EngineObjectData", kind_of(&current))),
     }

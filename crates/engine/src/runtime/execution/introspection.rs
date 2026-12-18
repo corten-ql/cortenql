@@ -11,9 +11,9 @@ use crate::api::engine_value::EngineValue;
 use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
 use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::{field_location, DataFetcher, DataFetchingEnvironment};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_execution_helpers::{collect_fields, illegal_state};
+use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::resolvers::data_fetcher::{field_location, DataFetcher, DataFetchingEnvironment};
 use crate::runtime::value::Value;
 
 /// The error if the operation asks about the schema although it may not.

@@ -4,7 +4,7 @@ use viaduct_graphql::ast_node::parse_document;
 use viaduct_graphql::values_resolver::coerce_variable_values;
 
 use super::schema;
-use crate::runtime::legacy_input_interceptor::legacy_input_interceptor;
+use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;
 
 const SDL: &str = "enum Enum { A B } input In { flag: Boolean } type Query { x(f: Float, s: String, b: Boolean): Int }";
 

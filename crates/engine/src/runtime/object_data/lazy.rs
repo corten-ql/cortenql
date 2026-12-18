@@ -16,8 +16,8 @@ use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::deferred::deferred::CompletableDeferred;
 use crate::deferred::job::cancellation;
-use crate::runtime::dispatcher::DispatcherRegistry;
-use crate::runtime::engine_execution_context::EngineExecutionContextImpl;
+use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 type ObjectData = Arc<dyn EngineObjectData>;
 

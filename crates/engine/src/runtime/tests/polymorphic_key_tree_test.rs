@@ -9,9 +9,9 @@ use serde_json::json;
 use super::execution_test_helpers::Setup;
 use super::mat_parameters_test::capture;
 use super::{key, key_with, map};
-use crate::runtime::execution_parameters::ExecutionParameters;
+use crate::runtime::execution::object_engine_result::Key;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::mat::{filter_plan, key_tree, key_tree_below, FilterResult, KeyTree, OutputFilter, PlanContext};
-use crate::runtime::object_engine_result::Key;
 use crate::runtime::query_plan::{Selection, SelectionSet};
 
 /// Sections within sections. Every level has the same selections for five types of containers.

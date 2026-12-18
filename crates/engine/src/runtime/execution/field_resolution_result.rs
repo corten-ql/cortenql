@@ -7,8 +7,8 @@ use crate::api::engine_value::EngineValue;
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
-use crate::runtime::composite_local_context::CompositeLocalContext;
-use crate::runtime::object_engine_result::{FieldCell, ObjectEngineResult};
+use crate::runtime::execution::composite_local_context::CompositeLocalContext;
+use crate::runtime::execution::object_engine_result::{FieldCell, ObjectEngineResult};
 
 /// What the engine makes of a fetched value.
 #[derive(Clone, Default)]

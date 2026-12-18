@@ -14,10 +14,10 @@ use crate::api::engine_value::EngineValue;
 use crate::api::graph_ql_error::GraphQLError;
 use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::deferred::deferred::{CompletableDeferred, Deferred, Outcome};
-use crate::runtime::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
+use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
 use crate::runtime::value::Value;
 
 /// Something that a test waits for, or completes.

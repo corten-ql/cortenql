@@ -13,7 +13,7 @@ use crate::api::viaduct_resolver_instrumentation::{
     InstrumentFetchSelectionParameters, InstrumentationState, NoState, ResolverInstrumentationContext,
     SyncFetchFunction, ViaductResolverInstrumentation,
 };
-use crate::runtime::instrumented_engine_object_data::InstrumentedEngineObjectData;
+use crate::runtime::instrumentation::engine_object_data::InstrumentedEngineObjectData;
 
 /// Writes down the reads, like `Foo.x`. Reading `forbidden` fails.
 #[derive(Default)]

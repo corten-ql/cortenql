@@ -5,13 +5,13 @@ use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::api::viaduct_resolver_instrumentation::{DefaultResolverInstrumentation, ViaductResolverInstrumentation};
-use crate::runtime::data_fetcher_exception_handler::{
-    DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
-};
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::mat::MatSettings;
 use crate::runtime::query_plan::cached::MeterRegistry;
-use crate::runtime::resolver_data_fetcher::{NoTenantNames, TenantNameResolver};
+use crate::runtime::resolvers::exception_handler::{
+    DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
+};
+use crate::runtime::resolvers::resolver_data_fetcher::{NoTenantNames, TenantNameResolver};
 
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
 #[derive(Clone)]

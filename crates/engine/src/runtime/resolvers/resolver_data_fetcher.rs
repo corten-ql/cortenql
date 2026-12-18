@@ -15,13 +15,13 @@ use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironmen
 use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::viaduct_tenant_name_context::ViaductTenantNameContext;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::data_fetcher::{DataFetcher, DataFetchingEnvironment};
-use crate::runtime::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher};
-use crate::runtime::execution_parameters::ExecutionParameters;
-use crate::runtime::field_execution_helpers::{engine_selection_set, VariableSource};
-use crate::runtime::instrumented_dispatchers::InstrumentedFieldResolverDispatcher;
-use crate::runtime::object_engine_result::ObjectEngineResult;
-use crate::runtime::sync_engine_object_data::Reader;
+use crate::runtime::execution::field_helpers::{engine_selection_set, VariableSource};
+use crate::runtime::execution::object_engine_result::ObjectEngineResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::instrumentation::dispatchers::InstrumentedFieldResolverDispatcher;
+use crate::runtime::object_data::sync::Reader;
+use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher};
 use crate::runtime::value::Value;
 
 /// Runs the resolver of a field, with the objects that it requires.
