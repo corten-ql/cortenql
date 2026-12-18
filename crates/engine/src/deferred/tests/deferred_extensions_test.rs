@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use viaduct_errors::throwable::{MessageException, Throwable};
 
+use crate::deferred::coroutine_context::CoroutineContext;
 use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
 use crate::deferred::deferred_extensions::*;
 use crate::deferred::job::{cancellation, Job};
-use crate::deferred::thread_local_coroutine_context_manager::CoroutineContext;
 
 fn boom() -> Throwable {
     Throwable::message("boom")

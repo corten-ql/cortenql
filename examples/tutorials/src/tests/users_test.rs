@@ -9,7 +9,7 @@ async fn service() -> StandardViaduct {
     let database = Database::default();
     database.add("John", "Doe");
     database.add("Jane", "Roe");
-    start(SCHEMA, module(Arc::new(database))).await
+    start(SCHEMA, module(Arc::new(database)).unwrap()).await
 }
 
 #[tokio::test]

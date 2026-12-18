@@ -12,11 +12,11 @@ use serde_json::{json, Map, Value as JsonValue};
 use super::execution_selection_set_test::Generator;
 use super::execution_test_helpers::{data, error, later, Setup};
 use super::{object_type, plain_schema};
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::result_path::ResultPath;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::deferred::deferred::CompletableDeferred;
 
 const SDL: &str = "type Query { s(n: Int = 7): String a: A b: B! c: C i: I u: [U] j: [J!] l: [[I!]!] }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::json;
 use viaduct_errors::throwable::IllegalArgumentException;
 
-use super::engine_selection_set_impl_test::SDL;
+use super::selection_set_test::SDL;
 use super::{failure, map, schema, select, selection};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::runtime::select::{EngineSelectionSetImpl, ProjectedEngineSelectionSet};

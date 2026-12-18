@@ -15,12 +15,12 @@ use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::api::graph_ql_error::GraphQLError;
-use crate::api::result_path::ResultPath;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::graphql_error::GraphQLError;
+use crate::api::resolver_instrumentation::{
     FetchSelectionInstrumentation, InstrumentFetchSelectionParameters, InstrumentationState, NoState,
     ResolverInstrumentationContext, ViaductResolverInstrumentation,
 };
+use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::CompletableDeferred;
 use crate::deferred::job::cancellation;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};

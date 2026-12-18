@@ -14,7 +14,7 @@ use crate::api::engine_object_data::EngineObjectData;
 use crate::api::execution_result::{
     EngineExecutionResult, ExecutionResult, IncrementalEntry, IncrementalUpdate, PendingEntry, UpdateStream,
 };
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::resolver_error::PathSegment;
 use crate::api::result_path::ResultPath;

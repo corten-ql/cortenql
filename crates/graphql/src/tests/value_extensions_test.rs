@@ -4,7 +4,7 @@ use serde_json::{json, Value as JsonValue};
 use viaduct_errors::throwable::IllegalStateException;
 
 use crate::ast_node::{parse_document, AstNode};
-use crate::graph_ql_oss_extensions::is_parent_field;
+use crate::extensions::is_parent_field;
 use crate::parsed_selections::FragmentDefinitions;
 use crate::tests::{schema, schema_with_defaults};
 use crate::value_extensions::{

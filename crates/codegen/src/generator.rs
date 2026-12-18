@@ -5,7 +5,7 @@ use apollo_compiler::ast::{FieldDefinition, InputValueDefinition, Type};
 use apollo_compiler::schema::{EnumType, ExtendedType, InputObjectType, ObjectType};
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graph_ql_schema::GraphQLSchema;
+use viaduct_graphql::graphql_schema::GraphQLSchema;
 
 use crate::names::{enum_value_name, pascal_case, snake_case, Scope};
 use crate::schema_rules::{

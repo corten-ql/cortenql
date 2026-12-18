@@ -7,7 +7,7 @@ use crate::api::execution_result::{
     CompletedEntry, EngineExecutionResult, ExecutionResult, IncrementalEntry, IncrementalExecutionResult,
     IncrementalUpdate, PendingEntry,
 };
-use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
+use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::result_path::ResultPath;
 
 fn pending(path: ResultPath, label: Option<&str>) -> PendingEntry {

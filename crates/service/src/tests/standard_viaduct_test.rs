@@ -7,7 +7,7 @@ use tokio::sync::Semaphore;
 use viaduct_engine::api::execution_result::{
     CompletedEntry, IncrementalEntry, IncrementalExecutionResult, IncrementalUpdate, PendingEntry,
 };
-use viaduct_engine::api::graph_ql_error::GraphQLError;
+use viaduct_engine::api::graphql_error::GraphQLError;
 use viaduct_engine::api::result_path::ResultPath;
 
 use super::*;

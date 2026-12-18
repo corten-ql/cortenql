@@ -5,7 +5,7 @@ use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
 use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::graph_ql_oss_extensions::add_type_name;
+use viaduct_graphql::extensions::add_type_name;
 
 use crate::api::document_parser::parse_document_cached;
 use crate::api::JsonMap;

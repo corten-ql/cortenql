@@ -5,15 +5,15 @@ use futures_util::future::{BoxFuture, FutureExt};
 use viaduct_errors::throwable::Throwable;
 
 use crate::api::caller::Caller;
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::result_path::ResultPath;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
-use crate::api::viaduct_tenant_name_context::ViaductTenantNameContext;
+use crate::api::tenant_name_context::ViaductTenantNameContext;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_helpers::{engine_selection_set, VariableSource};
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;

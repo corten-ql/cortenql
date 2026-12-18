@@ -4,7 +4,7 @@ use std::sync::Arc;
 use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 
 pub struct ShadowFieldExecutionResults {
     pub production: ShadowOutcome,

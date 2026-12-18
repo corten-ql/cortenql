@@ -14,10 +14,10 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     InstrumentExecuteResolverParameters, ResolverInstrumentationContext, ViaductResolverInstrumentation,
 };
+use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::JsonMap;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_helpers::illegal_state;

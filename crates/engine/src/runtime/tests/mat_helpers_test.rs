@@ -11,7 +11,7 @@ use super::key_tree_test::parse_tree;
 use super::mat_parameters_test::{capture, object};
 use super::{failure, key, key_with, map, name};
 use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::variables_resolver::constant;
 use crate::deferred::job::cancellation;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};

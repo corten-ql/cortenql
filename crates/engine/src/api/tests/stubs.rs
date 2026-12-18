@@ -6,6 +6,7 @@ use apollo_compiler::Node;
 use futures_util::future::BoxFuture;
 use viaduct_errors::throwable::Throwable;
 
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle, FieldExecutionScope};
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
@@ -18,7 +19,6 @@ use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::options::{CompleteSelectionSetOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::result_path::ResultPath;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::JsonMap;
 
 type Batch = Box<dyn Fn(&str) -> Result<Arc<dyn EngineExecutionContext>, Throwable> + Send + Sync>;

@@ -31,7 +31,7 @@ use viaduct_graphql::values_resolver::{coerce_variable_values, InvalidVariableEx
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
-use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
+use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::deferred::deferred::{Deferred, Outcome};

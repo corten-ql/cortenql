@@ -12,8 +12,8 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::resolution_policy::ResolutionPolicy;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::variables_resolver::ResolveContext;
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::{

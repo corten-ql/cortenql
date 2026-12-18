@@ -13,19 +13,19 @@ use viaduct_engine::api::execution_attribution::ExecutionAttribution;
 use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use viaduct_engine::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
 use viaduct_engine::api::required_selection_set_support::{build_required_selection_sets, AssemblyInput};
+use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use viaduct_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
 use viaduct_engine::api::selection_set_variable::SelectionSetVariable;
 use viaduct_engine::api::variable_definitions::{
     VariableFromArgumentDefinitions, VariableFromFieldDefinitions, VariableFromFunctionDefinitions,
 };
 use viaduct_engine::api::variables_resolver::VariablesResolver;
-use viaduct_engine::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use viaduct_errors::exceptions::{
     handle_tenant_errors_suspend, ErroneousFieldException, TenantResolverException, TenantUsageException,
 };
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
-use viaduct_graphql::selections_parser_utils::{
+use viaduct_graphql::selections_parser::{
     find_entry_point_fragment, inline_reachable_fragments, normalize_to_fragment_document, ENTRY_POINT_FRAGMENT_NAME,
 };
 use viaduct_tenant_api::output_value::OutputValue;

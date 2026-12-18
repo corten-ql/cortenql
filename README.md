@@ -38,7 +38,7 @@ cargo run -p cli_starter -- serve
 
 `examples/starwars` is the larger demo of upstream, with two tenant modules, batching, pages, scopes and mutations.
 
-`examples/tutorials` has more examples with their build script, which list their resolvers in code instead: resolvers, mutations, batching, scopes and variables.
+`examples/tutorials` has more examples with their build script: resolvers, mutations, batching, scopes and variables. Resolvers that need something, like a database, get it from the services of their module with `#[resolver(database)]`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
 
 ## Layout
 

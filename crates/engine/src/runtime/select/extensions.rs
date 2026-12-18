@@ -3,16 +3,16 @@ use apollo_compiler::ast::{Definition, Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graph_ql_type_relations::GraphQLTypeRelation;
-use viaduct_graphql::selections_parser_utils::ENTRY_POINT_FRAGMENT_NAME;
+use viaduct_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
+use viaduct_graphql::type_relations::GraphQLTypeRelation;
 
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
-use crate::tools_string_extensions::sha256_hash;
+use crate::hashing::sha256_hash;
 
 #[cfg(test)]
-use super::engine_selection_set_impl::{illegal, is_composite};
+use super::selection_set::{illegal, is_composite};
 
 /// A hash of the selections.
 pub fn hash(selections: &dyn EngineSelectionSet) -> Result<String, Throwable> {

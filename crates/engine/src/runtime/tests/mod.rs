@@ -1,15 +1,12 @@
 //! Not compiled yet: the drafts in this folder that are not listed here. They test the parts that
 //! are still drafts themselves.
-mod cell_test;
 mod arbitrary_conformance_test;
+mod cell_test;
 mod chained_resolver_instrumentation_test;
 mod collect_fields_test;
 mod constraints_test;
 mod covers_test;
 mod defer_usage_test;
-mod engine_selection_set_factory_impl_test;
-mod engine_selection_set_impl_extensions_oss_test;
-mod engine_selection_set_impl_test;
 mod exception_handler_test;
 mod execution_selection_set_test;
 mod execution_test;
@@ -22,10 +19,10 @@ mod instrumented_engine_object_data_test;
 mod key_tree_test;
 mod ledger_reader_test;
 mod legacy_input_interceptor_test;
-pub(crate) mod mock_registry;
 mod mat_helpers_test;
 mod mat_ledger_impl_test;
 mod mat_parameters_test;
+pub(crate) mod mock_registry;
 mod node_engine_object_data_impl_test;
 mod object_engine_result_test;
 mod plan_filter_test;
@@ -34,6 +31,9 @@ mod projected_engine_selection_set_test;
 mod query_plan_test;
 mod request_scope_test;
 mod returned_coverage_test;
+mod selection_set_extensions_test;
+mod selection_set_factory_test;
+mod selection_set_test;
 mod sync_engine_object_data_factory_test;
 mod sync_proxy_engine_object_data_test;
 mod traversal_test;
@@ -45,15 +45,15 @@ mod work_graph_test;
 use std::fmt;
 
 use apollo_compiler::Name;
-use serde_json::{json, Value as JsonValue};
+use crate::api::JsonMap;
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::selections_parser::parse_selections;
-use crate::api::JsonMap;
+use serde_json::{json, Value as JsonValue};
 use viaduct_errors::throwable::{Throwable, ViaductException};
 use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use viaduct_graphql::graph_ql_schema::GraphQLSchema;
+use viaduct_graphql::graphql_schema::GraphQLSchema;
 use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::runtime::execution::object_engine_result::Key;

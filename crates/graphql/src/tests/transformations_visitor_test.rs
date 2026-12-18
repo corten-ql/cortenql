@@ -2,7 +2,7 @@ use apollo_compiler::ast::Definition;
 use apollo_compiler::Name;
 use viaduct_errors::throwable::Throwable;
 
-use crate::graph_ql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::scope_directive_parser::members;
 use crate::scope_visitors::{traverse, SchemaTransformations, SchemaVisitor, TypeRemovalVisitor, VisitedType};
 use crate::tests::{interfaces, member_names, names, schema};

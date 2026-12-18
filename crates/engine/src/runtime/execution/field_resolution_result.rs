@@ -4,7 +4,7 @@ use std::sync::Arc;
 use viaduct_errors::throwable::ViaductException;
 
 use crate::api::engine_value::EngineValue;
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;

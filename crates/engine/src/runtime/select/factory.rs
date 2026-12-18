@@ -3,11 +3,11 @@ use std::sync::Arc;
 use viaduct_errors::throwable::Throwable;
 use viaduct_graphql::parsed_selections::ParsedSelections;
 
-use super::engine_selection_set_impl::{is_composite, EngineSelectionSetImpl};
+use super::selection_set::{is_composite, EngineSelectionSetImpl};
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
 use crate::api::selections_parser::{from_data_fetching_environment, parse_selections};
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::JsonMap;
 
 pub struct EngineSelectionSetFactoryImpl {

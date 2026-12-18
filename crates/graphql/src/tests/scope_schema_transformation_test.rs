@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use apollo_compiler::ast::DirectiveDefinition;
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
-use crate::graph_ql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
+use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::ScopeDirectiveParser;
 use crate::scoped_schema_builder::{SchemaScopingMode, SchemaView, ScopedSchemaBuilder};

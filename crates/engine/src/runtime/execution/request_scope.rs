@@ -10,13 +10,13 @@ use tokio::task::AbortHandle;
 use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::next_tick_dispatcher::{NextTickDispatcher, NextTickOptions};
+use crate::deferred::coroutine_context::{
+    current_request_parent_job_or_null, CoroutineContext,
+};
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::deferred::deferred_extensions::{as_deferred_with, fatal_cancellation, Value};
 use crate::deferred::job::{cancellation, Job};
-use crate::deferred::thread_local_coroutine_context_manager::{
-    current_request_parent_job_or_null, CoroutineContext,
-};
-use crate::logger_property::logger;
+use crate::logging::logger;
 
 /// Starts the asynchronous work of a request. Cheap to clone.
 ///

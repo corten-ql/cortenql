@@ -3,7 +3,7 @@ use std::sync::Arc;
 use apollo_compiler::Name;
 use viaduct_errors::throwable::Throwable;
 
-use super::engine_selection_set_impl::{illegal, is_composite};
+use super::selection_set::{illegal, is_composite};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 

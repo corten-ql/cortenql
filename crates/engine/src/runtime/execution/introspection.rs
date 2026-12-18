@@ -7,9 +7,9 @@ use apollo_compiler::{Name, Node, Schema};
 use serde_json::Value as JsonValue;
 use viaduct_graphql::source_location::SourceLocation;
 
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
-use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
 use crate::runtime::execution::parameters::ExecutionParameters;

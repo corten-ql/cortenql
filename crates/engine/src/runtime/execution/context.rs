@@ -27,9 +27,9 @@ use crate::api::options::{
     CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
 };
 use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::resolver_instrumentation::{ResolverInstrumentationContext, ViaductResolverInstrumentation};
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
-use crate::api::viaduct_resolver_instrumentation::{ResolverInstrumentationContext, ViaductResolverInstrumentation};
 use crate::api::JsonMap;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;

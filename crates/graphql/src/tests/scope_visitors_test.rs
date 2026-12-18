@@ -4,7 +4,7 @@ use std::rc::Rc;
 use apollo_compiler::Name;
 use viaduct_errors::throwable::Throwable;
 
-use crate::graph_ql_schema::ChildKey;
+use crate::graphql_schema::ChildKey;
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::{ElementScopeMetadata, ScopeDirectiveParser};
 use crate::scope_visitors::{

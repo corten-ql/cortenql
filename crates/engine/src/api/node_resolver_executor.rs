@@ -8,8 +8,8 @@ use viaduct_errors::throwable::Throwable;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 
 /// One input of a node resolver. Kotlin: `NodeResolverExecutor.Selector`.
 #[derive(Clone)]

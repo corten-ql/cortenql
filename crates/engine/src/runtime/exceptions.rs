@@ -7,7 +7,7 @@ use viaduct_errors::throwable::{IllegalArgumentException, Throwable, ViaductExce
 use viaduct_graphql::scalars::{CoercingException, CoercionStage};
 use viaduct_graphql::source_location::SourceLocation;
 
-use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
+use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::result_path::ResultPath;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 

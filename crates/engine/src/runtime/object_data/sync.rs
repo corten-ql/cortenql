@@ -12,10 +12,10 @@ use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObje
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::TypeInfo;
-use crate::api::result_path::ResultPath;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     InstrumentFetchSelectionParameters, ResolverInstrumentationContext,
 };
+use crate::api::result_path::ResultPath;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
 use crate::runtime::execution::object_engine_result::{
     resolver_checker_failure, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,

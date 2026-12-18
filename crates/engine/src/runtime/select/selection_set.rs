@@ -8,11 +8,11 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::graph_ql_type_relations::GraphQLTypeRelation;
 use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use viaduct_graphql::type_relations::GraphQLTypeRelation;
 use viaduct_graphql::values_resolver::argument_values;
 
-use super::engine_selection_set_extensions_oss::to_document;
+use super::extensions::to_document;
 use super::field_selection_directives::FieldSelectionDirectives;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
 use crate::api::engine_schema::EngineSchema;

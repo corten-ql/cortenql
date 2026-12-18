@@ -17,7 +17,7 @@ use crate::api::exceptions::TenantModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
-use crate::api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
+use crate::api::resolver_instrumentation::ViaductResolverInstrumentation;
 use crate::runtime::instrumentation::dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};

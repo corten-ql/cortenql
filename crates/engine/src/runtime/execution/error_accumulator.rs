@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 
 /// Collects the errors of an execution. It keeps only the first error for each path.

@@ -4,11 +4,11 @@ use serde_json::json;
 use viaduct_errors::throwable::Throwable;
 
 use super::{failure, map};
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets, UnboundVariablesException};
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::constant;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 
 fn required(selections: &str, variable: Option<&str>) -> Result<RequiredSelectionSet, Throwable> {
     let resolvers = variable.map(|name| constant(map(json!({ name: 1 }))));

@@ -1,6 +1,6 @@
 use std::sync::{Arc, LazyLock};
 
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 
 /// Decides right before a query plan runs whether it should. This allows plans to be switched on
 /// and off without giving up the cached ones. Closures implement it.

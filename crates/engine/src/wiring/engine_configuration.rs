@@ -4,7 +4,7 @@ use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
-use crate::api::viaduct_resolver_instrumentation::{DefaultResolverInstrumentation, ViaductResolverInstrumentation};
+use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, ViaductResolverInstrumentation};
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::mat::MatSettings;
 use crate::runtime::query_plan::cached::MeterRegistry;

@@ -10,7 +10,7 @@ use viaduct_graphql::scalars::{java_string, scalar_type, CoercingException, Coer
 
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{

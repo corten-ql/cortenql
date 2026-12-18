@@ -9,12 +9,12 @@ use serde_json::Value as JsonValue;
 use viaduct_errors::throwable::Throwable;
 
 use crate::api::execution_result::ExecutionResult;
-use crate::api::graph_ql_error::{ErrorClassification, GraphQLError};
+use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::resolver_error::PathSegment;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::logger_property::logger;
+use crate::logging::logger;
 use crate::runtime::exceptions::{
     unwrap_concurrency_wrappers, FieldCompletionException, NonNullableFieldWasNullException,
 };

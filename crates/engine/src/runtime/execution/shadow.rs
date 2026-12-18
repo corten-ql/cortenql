@@ -9,7 +9,7 @@ use crate::api::shadow_field_execution::{
 };
 use crate::deferred::deferred::Outcome;
 use crate::deferred::deferred_extensions::FatalCompletionCancellationException;
-use crate::logger_property::logger;
+use crate::logging::logger;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_helpers::illegal_state;

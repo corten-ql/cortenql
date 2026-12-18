@@ -6,6 +6,7 @@ use viaduct_tenant_api::resolver::FieldResolver;
 use viaduct_tenant_api::resolver_context::FieldContext;
 use viaduct_tenant_api::Result;
 use viaduct_tenant_runtime::tenant_module::TenantModule;
+use viaduct_tenant_runtime::{resolver, tenant_module};
 
 pub const SCHEMA: &str = include_str!("../schemas/scopes.graphqls");
 pub mod schema {
@@ -21,13 +22,12 @@ pub fn schemas() -> Result<SchemaConfiguration> {
     ]))
 }
 
-pub fn module() -> TenantModule {
-    TenantModule::new("orders")
-        .with_field::<query::MyOrders, _>(MyOrders)
-        .with_field::<query::AllUserData, _>(AllUserData)
+pub fn module() -> Result<TenantModule> {
+    tenant_module!("orders")
 }
 
 struct MyOrders;
+#[resolver]
 impl FieldResolver<query::MyOrders> for MyOrders {
     async fn resolve(&self, ctx: FieldContext<query::MyOrders>) -> Result<Vec<String>> {
         let orders: &[&str] = match &*ctx.arguments().user_id()? {
@@ -40,6 +40,7 @@ impl FieldResolver<query::MyOrders> for MyOrders {
 }
 
 struct AllUserData;
+#[resolver]
 impl FieldResolver<query::AllUserData> for AllUserData {
     async fn resolve(&self, _: FieldContext<query::AllUserData>) -> Result<Vec<String>> {
         Ok(vec!["User: john".into(), "User: jane".into()])

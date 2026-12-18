@@ -22,8 +22,9 @@ use crate::api::options::{
 };
 use crate::api::query_plan_execution_condition::always_execute;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::{ExecutionInput, JsonMap};
+use crate::hashing::sha256_hash;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
@@ -41,7 +42,6 @@ use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::select::EngineSelectionSetFactoryImpl;
-use crate::tools_string_extensions::sha256_hash;
 use crate::wiring::document_provider::{check_introspections, parse_and_validate, PreparsedDocumentProvider};
 use crate::wiring::engine_configuration::EngineConfiguration;
 

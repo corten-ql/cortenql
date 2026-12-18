@@ -23,7 +23,7 @@ use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldR
 use viaduct_engine::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use viaduct_engine::api::required_selection_set::RequiredSelectionSet;
 use viaduct_engine::api::resolver_metadata::ResolverMetadata;
-use viaduct_engine::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use viaduct_engine::api::JsonMap;
 use viaduct_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
 use viaduct_engine::api::execution_input::ExecutionInput;

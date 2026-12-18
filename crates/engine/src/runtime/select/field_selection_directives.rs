@@ -5,7 +5,7 @@ use apollo_compiler::Node;
 use viaduct_errors::throwable::Throwable;
 use viaduct_graphql::values_resolver::argument_values;
 
-use super::engine_selection_set_impl::Context;
+use super::selection_set::Context;
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
 

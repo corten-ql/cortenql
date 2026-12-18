@@ -10,11 +10,12 @@ use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 use viaduct_errors::throwable::{IllegalStateException, Throwable};
 use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use viaduct_graphql::graph_ql_schema::GraphQLSchema;
+use viaduct_graphql::graphql_schema::GraphQLSchema;
 use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, RootFieldReference, SyncEngineObjectData};
@@ -28,13 +29,12 @@ use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, Node
 use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::{ExecutionInput, JsonMap};
 use crate::runtime::instrumentation::engine_object_data::SharedSync;
 use crate::runtime::mat::MatSettings;

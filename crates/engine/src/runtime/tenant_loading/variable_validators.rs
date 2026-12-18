@@ -9,8 +9,8 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Name;
 use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
 use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::graph_ql_type_relations::GraphQLTypeRelation;
 use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use viaduct_graphql::type_relations::GraphQLTypeRelation;
 use viaduct_graphql::variable_usage_info_visitor::{collect_all_variable_usages, VariableUsageInfo, VariableUsages};
 
 use super::executor_validator::RequiredSelectionsValidationCtx;

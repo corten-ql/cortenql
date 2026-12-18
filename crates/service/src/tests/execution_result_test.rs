@@ -3,7 +3,7 @@ use futures_util::stream::{self, StreamExt};
 use viaduct_engine::api::execution_result::{
     CompletedEntry, IncrementalEntry as EngineEntry, IncrementalExecutionResult, IncrementalUpdate, PendingEntry,
 };
-use viaduct_engine::api::graph_ql_error::{ErrorClassification, GraphQLError};
+use viaduct_engine::api::graphql_error::{ErrorClassification, GraphQLError};
 use viaduct_engine::api::resolver_error::PathSegment;
 use viaduct_engine::api::result_path::ResultPath;
 use viaduct_graphql::source_location::SourceLocation;

@@ -17,9 +17,9 @@ use crate::api::field_selectivity_provider::FieldSelectivityProvider;
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 
 fn hash(value: &impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();

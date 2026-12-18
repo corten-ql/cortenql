@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use serde_json::{json, Value as JsonValue};
 use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graph_ql_schema::SchemaProblem;
+use viaduct_graphql::graphql_schema::SchemaProblem;
 use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use super::harness::{Module, Resolver};

@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use apollo_compiler::ast::{Definition, InputValueDefinition};
 use apollo_compiler::{Name, Node};
 
-use crate::graph_ql_schema::{ChildKey, SchemaChild};
+use crate::graphql_schema::{ChildKey, SchemaChild};
 use crate::scope_directive_parser::members;
 use crate::scope_visitors::SchemaTransformations;
 use crate::type_definition_registry::TypeDefinitionRegistry;
@@ -13,10 +13,11 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 /// extension that declared it. Members that nothing declared go to the definition.
 #[cfg(test)]
 pub(crate) fn transform_schema(
-    schema: &crate::graph_ql_schema::GraphQLSchema,
+    schema: &crate::graphql_schema::GraphQLSchema,
     transformations: &SchemaTransformations,
-) -> Result<crate::graph_ql_schema::GraphQLSchema, viaduct_errors::throwable::Throwable> {
-    crate::graph_ql_schema::GraphQLSchema::make_unexecutable_schema(transform_registry(schema.registry(), transformations))
+) -> Result<crate::graphql_schema::GraphQLSchema, viaduct_errors::throwable::Throwable> {
+    let registry = transform_registry(schema.registry(), transformations);
+    crate::graphql_schema::GraphQLSchema::make_unexecutable_schema(registry)
 }
 
 pub(crate) fn transform_registry(

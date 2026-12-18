@@ -11,7 +11,7 @@ use crate::api::checker_executor::CheckerType;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_helpers::{illegal_state, VariableSource};

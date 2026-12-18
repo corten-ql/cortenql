@@ -7,7 +7,9 @@ use viaduct_tenant_api::global_id::GlobalID;
 use viaduct_tenant_api::resolver::{FieldResolver, NodeResolver, Requirements};
 use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
 use viaduct_tenant_api::{Result, Throwable};
+use viaduct_tenant_runtime::registration::Services;
 use viaduct_tenant_runtime::tenant_module::TenantModule;
+use viaduct_tenant_runtime::{resolver, tenant_module};
 
 pub const SCHEMA: &str = include_str!("../schemas/users.graphqls");
 pub mod schema {
@@ -28,21 +30,15 @@ impl Database {
     }
 }
 
-pub fn module(database: Arc<Database>) -> TenantModule {
-    TenantModule::new("users")
-        .with_node::<User, _>(UserNode { database: database.clone() })
-        .with_field::<query::User, _>(UserById)
-        .with_field::<query::Person, _>(FirstPerson)
-        .with_field::<query::UserWithArgs, _>(UserFromArguments)
-        .with_field::<user::FullName, _>(FullName)
-        .with_field::<mutation::CreateUser, _>(CreateUser { database: database.clone() })
-        .with_field::<mutation::UpdateUser, _>(UpdateUser { database })
+pub fn module(database: Arc<Database>) -> Result<TenantModule> {
+    tenant_module!("users", Services::default().with(database))
 }
 
 /// Called for every reference to a user.
 struct UserNode {
     database: Arc<Database>,
 }
+#[resolver(database)]
 impl NodeResolver<User> for UserNode {
     async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
         let id = ctx.id().internal_id();
@@ -53,6 +49,7 @@ impl NodeResolver<User> for UserNode {
 }
 
 struct UserById;
+#[resolver]
 impl FieldResolver<query::User> for UserById {
     async fn resolve(&self, ctx: FieldContext<query::User>) -> Result<User> {
         ctx.node_ref(&GlobalID::new(ctx.arguments().id()?))
@@ -61,6 +58,7 @@ impl FieldResolver<query::User> for UserById {
 
 /// The field has an interface type, and gets one of the types that implement it.
 struct FirstPerson;
+#[resolver]
 impl FieldResolver<query::Person> for FirstPerson {
     async fn resolve(&self, ctx: FieldContext<query::Person>) -> Result<Person> {
         Ok(ctx.node_ref::<User>(&GlobalID::new("user-1"))?.into())
@@ -69,6 +67,7 @@ impl FieldResolver<query::Person> for FirstPerson {
 
 /// Arguments that can be null are an `Option`.
 struct UserFromArguments;
+#[resolver]
 impl FieldResolver<query::UserWithArgs> for UserFromArguments {
     async fn resolve(&self, ctx: FieldContext<query::UserWithArgs>) -> Result<User> {
         User::builder(&ctx)
@@ -80,6 +79,7 @@ impl FieldResolver<query::UserWithArgs> for UserFromArguments {
 
 /// Needs other fields of the user, whether or not the client selects them.
 struct FullName;
+#[resolver]
 impl FieldResolver<user::FullName> for FullName {
     fn requires(&self) -> Requirements<viaduct_tenant_api::input::NoArguments> {
         Requirements::object("firstname lastname")
@@ -93,6 +93,7 @@ impl FieldResolver<user::FullName> for FullName {
 struct CreateUser {
     database: Arc<Database>,
 }
+#[resolver(database)]
 impl FieldResolver<mutation::CreateUser> for CreateUser {
     async fn resolve(&self, ctx: FieldContext<mutation::CreateUser>) -> Result<User> {
         let input = ctx.arguments().input()?;
@@ -104,6 +105,7 @@ impl FieldResolver<mutation::CreateUser> for CreateUser {
 struct UpdateUser {
     database: Arc<Database>,
 }
+#[resolver(database)]
 impl FieldResolver<mutation::UpdateUser> for UpdateUser {
     async fn resolve(&self, ctx: FieldContext<mutation::UpdateUser>) -> Result<Option<User>> {
         let (id, input) = (ctx.arguments().id()?, ctx.arguments().input()?);

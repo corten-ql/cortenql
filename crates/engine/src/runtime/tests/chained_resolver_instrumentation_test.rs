@@ -6,11 +6,11 @@ use futures_util::future::FutureExt;
 use serde_json::json;
 
 use super::execution_test_helpers::error;
-use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     FetchSelectionInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
     InstrumentationState, ResolverFunction, SyncFetchFunction, ViaductResolverInstrumentation,
 };
+use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::instrumentation::chained_resolver::ChainedResolverInstrumentation;
 
 type Events = Arc<Mutex<Vec<String>>>;

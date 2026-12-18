@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex};
 use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use super::{failure, TestException};
+use crate::deferred::coroutine_context::with_request_parent_job;
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
 use crate::deferred::deferred_extensions::completed_deferred;
 use crate::deferred::job::{cancellation, Job};
-use crate::deferred::thread_local_coroutine_context_manager::with_request_parent_job;
 use crate::runtime::value::Value::{self, Async, Failed, Sync};
 
 fn test_failure() -> Throwable {

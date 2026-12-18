@@ -1,7 +1,7 @@
 use viaduct_errors::throwable::IllegalArgumentException;
 
-use crate::graph_ql_type_relations::{GraphQLTypeRelation, GraphQLTypeRelations};
 use crate::tests::schema;
+use crate::type_relations::{GraphQLTypeRelation, GraphQLTypeRelations};
 
 struct Fixture(GraphQLTypeRelations);
 

@@ -6,7 +6,7 @@ use crate::default_schema_factory::{
     add_defaults, get_default_sdl, get_default_sdl_for_files, is_default_scalar, AddDefaults, DefaultDirective,
     DefaultSdlOptions, IncludeNodeSchema, DEFAULT_SCALARS,
 };
-use crate::graph_ql_schema::GraphQLSchema;
+use crate::graphql_schema::GraphQLSchema;
 use crate::tests::registry;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 

@@ -6,7 +6,7 @@ use apollo_compiler::collections::IndexSet;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graph_ql_oss_extensions::is_parent_field;
+use viaduct_graphql::extensions::is_parent_field;
 use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 
 use super::executor_validator::CheckerExecutorValidationCtx;

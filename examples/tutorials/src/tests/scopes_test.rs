@@ -4,7 +4,8 @@ use crate::scopes::{module, schemas};
 
 #[tokio::test]
 async fn each_client_has_its_own_schema() {
-    let service = crate::start(schemas().unwrap(), vec![module()]).await.unwrap_or_else(|error| panic!("{error}"));
+    let service = crate::start(schemas().unwrap(), vec![module().unwrap()]).await;
+    let service = service.unwrap_or_else(|error| panic!("{error}"));
     let [customer, admin, internal] =
         [("CUSTOMER_API", vec!["USER"]), ("ADMIN_API", vec!["ADMIN"]), ("INTERNAL_API", vec!["USER", "ADMIN"])]
             .map(|(id, scopes)| SchemaId::scoped(id, scopes).unwrap());

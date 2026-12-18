@@ -5,13 +5,13 @@ use viaduct_errors::exceptions::{ErroneousFieldException, FrameworkException, Te
 use viaduct_errors::throwable::Throwable;
 use viaduct_graphql::source_location::SourceLocation;
 
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::error_reporter::{ErrorReporter, Metadata};
 use crate::api::exceptions::TenantModuleException;
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 use crate::api::resolver_error_builder::ResolverErrorBuilder;
 use crate::api::result_path::ResultPath;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException};

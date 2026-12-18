@@ -12,7 +12,7 @@ use viaduct_errors::throwable::{IllegalStateException, Throwable};
 use super::map;
 use super::work_graph_test::{describe, done, failed, group, group_at, labels};
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::deferred::job::cancellation;
 use crate::runtime::exceptions::FieldCompletionException;

@@ -14,8 +14,8 @@ use viaduct_errors::throwable::Throwable;
 use super::harness::*;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;
-use crate::api::graph_ql_error::GraphQLError;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::graphql_error::GraphQLError;
+use crate::api::resolver_instrumentation::{
     FetchSelectionInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
     InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
 };

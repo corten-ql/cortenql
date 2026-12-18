@@ -10,7 +10,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::AttributionType;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
 };
 

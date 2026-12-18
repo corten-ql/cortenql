@@ -9,7 +9,7 @@ use super::{object_type, plain_schema};
 use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     InstrumentFetchSelectionParameters, InstrumentationState, NoState, ResolverInstrumentationContext,
     SyncFetchFunction, ViaductResolverInstrumentation,
 };

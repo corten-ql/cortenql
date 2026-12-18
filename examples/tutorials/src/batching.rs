@@ -9,7 +9,9 @@ use viaduct_tenant_api::input::NoArguments;
 use viaduct_tenant_api::resolver::{BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResults, Requirements};
 use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
 use viaduct_tenant_api::{Result, Throwable};
+use viaduct_tenant_runtime::registration::Services;
 use viaduct_tenant_runtime::tenant_module::TenantModule;
+use viaduct_tenant_runtime::{resolver, tenant_module};
 
 pub const SCHEMA: &str = include_str!("../schemas/batching.graphqls");
 pub mod schema {
@@ -24,14 +26,12 @@ pub struct Catalog {
     pub stock_calls: AtomicUsize,
 }
 
-pub fn module(catalog: Arc<Catalog>) -> TenantModule {
-    TenantModule::new("products")
-        .with_field::<query::Products, _>(Products)
-        .with_batch_node::<Product, _>(ProductNode { catalog: catalog.clone() })
-        .with_batch_field::<product::Stock, _>(Stock { catalog })
+pub fn module(catalog: Arc<Catalog>) -> Result<TenantModule> {
+    tenant_module!("products", Services::default().with(catalog))
 }
 
 struct Products;
+#[resolver]
 impl FieldResolver<query::Products> for Products {
     async fn resolve(&self, ctx: FieldContext<query::Products>) -> Result<Vec<Product>> {
         ctx.arguments().ids()?.into_iter().map(|id| ctx.node_ref(&GlobalID::new(id))).collect()
@@ -42,6 +42,7 @@ impl FieldResolver<query::Products> for Products {
 struct ProductNode {
     catalog: Arc<Catalog>,
 }
+#[resolver(catalog)]
 impl BatchNodeResolver<Product> for ProductNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Product>>) -> Result<NodeResults<Product>> {
         self.catalog.product_calls.fetch_add(1, Ordering::Relaxed);
@@ -65,6 +66,7 @@ impl BatchNodeResolver<Product> for ProductNode {
 struct Stock {
     catalog: Arc<Catalog>,
 }
+#[resolver(catalog)]
 impl BatchFieldResolver<product::Stock> for Stock {
     fn requires(&self) -> Requirements<NoArguments> {
         Requirements::object("id")

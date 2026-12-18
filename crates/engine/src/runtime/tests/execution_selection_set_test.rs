@@ -9,9 +9,9 @@ use apollo_compiler::Node;
 use serde_json::{json, Value as JsonValue};
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
-use super::engine_selection_set_impl_test::SDL;
 use super::execution_test_helpers::{Setup, TestNodeResolver, TestResolver};
 use super::mock_registry::MockRegistry;
+use super::selection_set_test::SDL;
 use super::{failure, map, schema, select};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, FieldDirectives};

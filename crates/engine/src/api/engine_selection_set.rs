@@ -7,9 +7,9 @@ use apollo_compiler::Node;
 use viaduct_errors::throwable::Throwable;
 use viaduct_graphql::parsed_selections::ParsedSelections;
 
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::fragment::Fragment;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::JsonMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

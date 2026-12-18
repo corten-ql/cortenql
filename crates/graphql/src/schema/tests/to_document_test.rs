@@ -1,6 +1,6 @@
 // Ported from BlackBoxToRegistryTest.kt
 use super::*;
-use crate::graph_ql_schema::GraphQLSchema;
+use crate::graphql_schema::GraphQLSchema;
 use crate::schema::to_document::DocumentOptions;
 use crate::schema::viaduct_schema::SchemaData;
 

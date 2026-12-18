@@ -16,7 +16,7 @@ use viaduct_engine::api::JsonMap;
 use viaduct_errors::exceptions::{handle_framework_errors, handle_framework_errors_suspend};
 use viaduct_errors::throwable::Throwable;
 use viaduct_graphql::parsed_selections::FragmentDefinitions;
-use viaduct_graphql::selections_parser_utils::parse_operation_selections;
+use viaduct_graphql::selections_parser::parse_operation_selections;
 
 use crate::context::Context;
 use crate::global_id::GlobalID;

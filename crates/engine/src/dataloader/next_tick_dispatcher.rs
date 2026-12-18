@@ -21,7 +21,7 @@ use viaduct_errors::throwable::{IllegalStateException, Throwable};
 use crate::dataloader::next_tick_batch_queue::NextTickBatchQueue;
 use crate::dataloader::next_tick_debug::NextTickDebug;
 use crate::deferred::job::Job;
-use crate::logger_property::logger;
+use crate::logging::logger;
 
 pub type NextTickBlock =
     Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;

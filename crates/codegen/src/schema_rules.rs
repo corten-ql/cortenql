@@ -6,7 +6,7 @@ use apollo_compiler::schema::{ComponentName, ExtendedType, ObjectType};
 use apollo_compiler::Name;
 use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use viaduct_graphql::default_schema_factory::DefaultDirective;
-use viaduct_graphql::graph_ql_schema::GraphQLSchema;
+use viaduct_graphql::graphql_schema::GraphQLSchema;
 use viaduct_graphql::ids::{global_id_type_input, id_of_directive};
 
 pub fn invalid(message: String) -> Throwable {

@@ -8,9 +8,9 @@ use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
-use super::engine_selection_set_impl::{is_composite, EngineSelectionSetImpl, FieldSelection};
 use super::execution_selection_set::ExecutionSelectionSet;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
+use super::selection_set::{is_composite, EngineSelectionSetImpl, FieldSelection};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::resolver_metadata::ResolverType;

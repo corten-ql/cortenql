@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use viaduct_engine::api::execution_result as engine;
-use viaduct_engine::api::graph_ql_error::GraphQLError as EngineError;
+use viaduct_engine::api::graphql_error::GraphQLError as EngineError;
 use viaduct_engine::api::resolver_error::{GraphQLError, PathSegment};
 use viaduct_engine::api::JsonMap;
 

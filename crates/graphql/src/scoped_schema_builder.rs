@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
-use crate::graph_ql_schema::{get_children_for_type, GraphQLSchema};
+use crate::graphql_schema::{get_children_for_type, GraphQLSchema};
 use crate::scope_directive_parser::{is_tenant_local_child, ScopeDirectiveParser};
 use crate::scope_visitors::{
     traverse, FilterChildrenVisitor, FilterTenantLocalFieldsVisitor, SchemaTransformations, TypeRemovalVisitor,

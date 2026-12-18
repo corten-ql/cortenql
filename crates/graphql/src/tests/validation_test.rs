@@ -2,7 +2,7 @@
 //! them: type, query path, locations and message. A `¶` stands for a line break.
 
 use crate::ast_node::parse_document;
-use crate::graph_ql_schema::GraphQLSchema;
+use crate::graphql_schema::GraphQLSchema;
 use crate::validation::{validate_document, ValidationError};
 
 const SCHEMA: &str = include_str!("fixtures/validation/schema.graphqls");

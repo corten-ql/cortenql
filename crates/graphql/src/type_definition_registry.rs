@@ -15,7 +15,7 @@ use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::Throwable;
 
-use crate::graph_ql_schema::SchemaProblem;
+use crate::graphql_schema::SchemaProblem;
 use crate::source_location::SourceLocation;
 
 /// The scalars every registry knows without a definition.

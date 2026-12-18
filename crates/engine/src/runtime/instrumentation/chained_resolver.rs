@@ -1,11 +1,11 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     FetchSelectionInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
     InstrumentationState, ResolverFunction, SyncFetchFunction, ViaductResolverInstrumentation,
 };
+use crate::api::resolver_metadata::ResolverMetadata;
 
 /// Calls several instrumentations. Each has its own state, and wraps what the next ones make of a function.
 pub struct ChainedResolverInstrumentation {

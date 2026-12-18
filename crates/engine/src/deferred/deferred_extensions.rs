@@ -18,11 +18,11 @@ use futures_util::future::BoxFuture;
 use tokio::task::AbortHandle;
 use viaduct_errors::throwable::{Throwable, ViaductException};
 
-use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
-use crate::deferred::job::Job;
-use crate::deferred::thread_local_coroutine_context_manager::{
+use crate::deferred::coroutine_context::{
     current_request_parent_job_or_null, thread_local_owning_job_or_null, CoroutineContext,
 };
+use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
+use crate::deferred::job::Job;
 
 pub trait Value: Clone + Send + 'static {}
 impl<T: Clone + Send + 'static> Value for T {}

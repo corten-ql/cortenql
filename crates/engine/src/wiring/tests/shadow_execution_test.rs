@@ -9,7 +9,7 @@ use viaduct_errors::throwable::Throwable;
 
 use super::harness::*;
 use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::shadow_field_execution::{
     ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome,
 };

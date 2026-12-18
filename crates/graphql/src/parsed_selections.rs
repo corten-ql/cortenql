@@ -8,7 +8,7 @@ use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::ast_node::AstNode;
-use crate::selections_parser_utils::{find_entry_point_fragment, ENTRY_POINT_FRAGMENT_NAME};
+use crate::selections_parser::{find_entry_point_fragment, ENTRY_POINT_FRAGMENT_NAME};
 use crate::source_location::SourceLocation;
 
 /// Fragment definitions by name, with the sources needed to locate them.

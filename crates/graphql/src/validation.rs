@@ -19,7 +19,7 @@ use apollo_compiler::{Name, Node};
 use serde_json::Map;
 use viaduct_errors::throwable::Throwable;
 
-use crate::graph_ql_schema::GraphQLSchema;
+use crate::graphql_schema::GraphQLSchema;
 use crate::scalars::{literal_text, parse_enum_literal, scalar_type};
 use crate::source_location::SourceLocation;
 

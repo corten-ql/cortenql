@@ -10,7 +10,7 @@ use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::execution_test_helpers::{error, Setup};
 use crate::api::error_reporter::{ErrorReporter, Metadata};
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;

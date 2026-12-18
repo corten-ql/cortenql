@@ -22,7 +22,7 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::VariablesResolver;
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use viaduct_errors::throwable::Throwable;
 

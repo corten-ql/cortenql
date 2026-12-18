@@ -1,4 +1,4 @@
-use crate::graph_ql_schema::GraphQLSchema;
+use crate::graphql_schema::GraphQLSchema;
 use crate::scoped_schema_builder::{SchemaScopingMode, SchemaView, ScopedSchemaBuilder};
 use crate::tests::schema;
 

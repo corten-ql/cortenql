@@ -13,7 +13,7 @@ fn documents_are_prepared_once_for_each_text() {
         if calls.fetch_add(1, SeqCst) == 0 {
             return Err(failure("failed"));
         }
-        let error = viaduct_engine::api::graph_ql_error::GraphQLError::new(input.operation_text());
+        let error = viaduct_engine::api::graphql_error::GraphQLError::new(input.operation_text());
         Ok(PreparsedDocument { document: None, errors: [error].into() })
     };
     let get = |text: &str| {

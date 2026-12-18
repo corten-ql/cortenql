@@ -4,9 +4,9 @@ use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException,
 
 use crate::ast_node::{parse_document, InvalidSyntaxException};
 use crate::defer_usage::find_defer_usages;
-use crate::graph_ql_oss_extensions::add_type_name;
+use crate::extensions::add_type_name;
 use crate::parsed_selections::{FragmentDefinitions, ParsedSelections};
-use crate::selections_parser_utils::{
+use crate::selections_parser::{
     classify, find_entry_point_fragment, inline_reachable_fragments, is_shorthand_form, normalize_to_fragment_document,
     parse_operation_selections, wrap_shorthand_as_fragment, SelectionsForm,
 };

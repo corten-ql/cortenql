@@ -4,8 +4,8 @@ use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException,
 
 use crate::ast_node::{parse_document, AstNode};
 use crate::parsed_selections::FragmentDefinitions;
+use crate::query_traverser::{traverse_query, FieldEnvironment, QueryVisitor};
 use crate::tests::schema;
-use crate::viaduct_query_traverser::{traverse_query, FieldEnvironment, QueryVisitor};
 
 /// Records every call. `/` marks leaving a node.
 #[derive(Default)]

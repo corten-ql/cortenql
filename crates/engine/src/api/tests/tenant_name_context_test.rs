@@ -2,7 +2,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use futures_util::future::{join, poll_immediate, FutureExt};
 
-use crate::api::viaduct_tenant_name_context::ViaductTenantNameContext;
+use crate::api::tenant_name_context::ViaductTenantNameContext;
 
 fn current() -> Option<String> {
     ViaductTenantNameContext::get_current().map(|context| context.tenant_name.clone().unwrap_or("none".into()))

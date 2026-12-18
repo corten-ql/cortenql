@@ -5,14 +5,14 @@ use apollo_compiler::ast::{self, Argument};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graph_ql_type_relations::GraphQLTypeRelation;
 use viaduct_graphql::masked_set::MaskedSet;
+use viaduct_graphql::type_relations::GraphQLTypeRelation;
 use viaduct_graphql::values_resolver::argument_values;
 
-use super::engine_selection_set_extensions_oss::to_document;
-use super::engine_selection_set_impl::{illegal, no_selection, Context};
+use super::extensions::to_document;
 use super::field_selection_directives::FieldSelectionDirectives;
 use super::owned_selections::project_owned_plan;
+use super::selection_set::{illegal, no_selection, Context};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, FieldDirectives};
 use crate::api::fragment::Fragment;

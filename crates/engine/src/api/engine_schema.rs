@@ -6,8 +6,8 @@ use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::Name;
 use viaduct_graphql::default_schema_factory::DefaultDirective;
-use viaduct_graphql::graph_ql_schema::GraphQLSchema;
-use viaduct_graphql::graph_ql_type_relations::GraphQLTypeRelations;
+use viaduct_graphql::graphql_schema::GraphQLSchema;
+use viaduct_graphql::type_relations::GraphQLTypeRelations;
 
 /// A schema and the relations between its types. Cheap to clone, but expensive to create, so create
 /// one per schema and not one per request.

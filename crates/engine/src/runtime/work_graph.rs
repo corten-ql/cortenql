@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
 
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::group::{ExecutionGroupResult, ExecutionGroupTask, Work};

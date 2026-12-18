@@ -2,11 +2,11 @@ use futures_util::future::{ready, FutureExt};
 use serde_json::json;
 
 use crate::api::engine_value::EngineValue;
-use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     DefaultResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
     NoState, ViaductResolverInstrumentation,
 };
+use crate::api::resolver_metadata::ResolverMetadata;
 
 #[tokio::test]
 async fn the_default_changes_nothing() {

@@ -11,8 +11,8 @@ use crate::api::exceptions::TenantModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::proxy_resolver_factory::ProxyResolverFactory;
+use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::viaduct_resolver_instrumentation::DefaultResolverInstrumentation;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tenant_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,

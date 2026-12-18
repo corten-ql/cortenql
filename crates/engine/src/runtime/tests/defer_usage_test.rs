@@ -7,7 +7,7 @@ use apollo_compiler::Node;
 
 use super::collect_fields_test::{describe_groups, field_in};
 use super::plain_schema;
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::runtime::execution::collect_fields::Collected;
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;

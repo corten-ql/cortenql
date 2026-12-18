@@ -32,7 +32,7 @@ use apollo_compiler::ast::Selection;
 use serde_json::Value;
 use viaduct_errors::throwable::{Throwable, ViaductException};
 use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use viaduct_graphql::graph_ql_schema::GraphQLSchema;
+use viaduct_graphql::graphql_schema::GraphQLSchema;
 use viaduct_graphql::source_location::SourceLocation;
 use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 

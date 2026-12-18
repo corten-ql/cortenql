@@ -4,7 +4,7 @@ use futures_util::stream::BoxStream;
 use serde_json::Value;
 use viaduct_errors::throwable::Throwable;
 
-use crate::api::graph_ql_error::{errors_to_json, GraphQLError};
+use crate::api::graphql_error::{errors_to_json, GraphQLError};
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 

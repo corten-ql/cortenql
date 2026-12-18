@@ -7,7 +7,7 @@ use viaduct_engine::api::exceptions::GraphQLBuildError;
 use viaduct_engine::api::global_id_codec::GlobalIDCodec;
 use viaduct_engine::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use viaduct_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
-use viaduct_engine::api::viaduct_resolver_instrumentation::ViaductResolverInstrumentation;
+use viaduct_engine::api::resolver_instrumentation::ViaductResolverInstrumentation;
 use viaduct_engine::runtime::instrumentation::Instrumentation;
 use viaduct_engine::runtime::mat::MatSettings;
 use viaduct_engine::runtime::query_plan::cached::MeterRegistry;

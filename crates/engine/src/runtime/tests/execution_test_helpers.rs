@@ -32,9 +32,9 @@ use crate::api::options::{
 };
 use crate::api::query_plan_execution_condition::QueryPlanExecutionCondition;
 use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
-use crate::api::viaduct_resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};
 use crate::api::JsonMap;
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};

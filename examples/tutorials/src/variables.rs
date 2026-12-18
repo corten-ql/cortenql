@@ -8,30 +8,26 @@ use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext, VariablesC
 use viaduct_tenant_api::variables::Variables;
 use viaduct_tenant_api::Result;
 use viaduct_tenant_runtime::tenant_module::TenantModule;
+use viaduct_tenant_runtime::{resolver, tenant_module};
 
 pub const SCHEMA: &str = include_str!("../schemas/variables.graphqls");
 pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/variables.rs"));
 }
 
-pub fn module() -> TenantModule {
-    TenantModule::new("reviews")
-        .with_node::<User, _>(UserNode)
-        .with_field::<query::User, _>(UserById)
-        .with_field::<user::AnonymousReviews, _>(AnonymousReviews)
-        .with_field::<user::VerifiedReviews, _>(VerifiedReviews)
-        .with_field::<user::Reviews, _>(Reviews)
-        .with_field::<query::Posts, _>(Posts)
-        .with_field::<query::DashboardPosts, _>(DashboardPosts)
+pub fn module() -> Result<TenantModule> {
+    tenant_module!("reviews")
 }
 
 struct UserNode;
+#[resolver]
 impl NodeResolver<User> for UserNode {
     async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
         User::builder(&ctx).id(ctx.id().clone()).build()
     }
 }
 struct UserById;
+#[resolver]
 impl FieldResolver<query::User> for UserById {
     async fn resolve(&self, ctx: FieldContext<query::User>) -> Result<User> {
         ctx.node_ref(&GlobalID::new(ctx.arguments().id()?))
@@ -39,6 +35,7 @@ impl FieldResolver<query::User> for UserById {
 }
 
 struct AnonymousReviews;
+#[resolver]
 impl FieldResolver<user::AnonymousReviews> for AnonymousReviews {
     fn requires(&self) -> Requirements<NoArguments> {
         Requirements::object("id")
@@ -49,6 +46,7 @@ impl FieldResolver<user::AnonymousReviews> for AnonymousReviews {
     }
 }
 struct VerifiedReviews;
+#[resolver]
 impl FieldResolver<user::VerifiedReviews> for VerifiedReviews {
     async fn resolve(&self, _: FieldContext<user::VerifiedReviews>) -> Result<Vec<String>> {
         Ok(vec!["Great product!".into()])
@@ -57,6 +55,7 @@ impl FieldResolver<user::VerifiedReviews> for VerifiedReviews {
 
 /// A variable with the value of an argument. Anonymous reviews are only resolved if needed.
 struct Reviews;
+#[resolver]
 impl FieldResolver<user::Reviews> for Reviews {
     fn requires(&self) -> Requirements<UserReviewsArguments> {
         Requirements::object("anonymousReviews @include(if: $anonymous) verifiedReviews")
@@ -74,6 +73,7 @@ impl FieldResolver<user::Reviews> for Reviews {
 }
 
 struct Posts;
+#[resolver]
 impl FieldResolver<query::Posts> for Posts {
     async fn resolve(&self, ctx: FieldContext<query::Posts>) -> Result<Option<String>> {
         let arguments = ctx.arguments();
@@ -83,6 +83,7 @@ impl FieldResolver<query::Posts> for Posts {
 
 /// Variables that a function computes from the arguments.
 struct DashboardPosts;
+#[resolver]
 impl FieldResolver<query::DashboardPosts> for DashboardPosts {
     fn requires(&self) -> Requirements<QueryDashboardPostsArguments> {
         let types = ["user: String!", "status: String!"];

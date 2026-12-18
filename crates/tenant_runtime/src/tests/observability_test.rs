@@ -1,9 +1,9 @@
 // Ported from BatchResolverMetricsTest.kt, FieldBatchResolverExecutorImplTest.kt and BatchResolverExecutorTest.kt
 use viaduct_engine::api::error_reporter::Metadata;
-use viaduct_engine::api::resolver_metadata::ResolverMetadata;
-use viaduct_engine::api::viaduct_resolver_instrumentation::{
+use viaduct_engine::api::resolver_instrumentation::{
     InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
 };
+use viaduct_engine::api::resolver_metadata::ResolverMetadata;
 use viaduct_engine::runtime::mat::MatSettings;
 use viaduct_errors::exceptions::{
     ErroneousFieldException, FrameworkException, TenantResolverException, TenantUsageException,

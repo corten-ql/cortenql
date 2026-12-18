@@ -6,8 +6,8 @@ use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::Throwable;
 
-use super::engine_selection_set_impl::{no_selection, EngineSelectionSetImpl, FieldSelection};
 use super::field_selection_directives::FieldSelectionDirectives;
+use super::selection_set::{no_selection, EngineSelectionSetImpl, FieldSelection};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, FieldDirectives};
 use crate::api::fragment::Fragment;

@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
+use crate::deferred::coroutine_context::current_request_parent_job_or_null;
 use crate::deferred::deferred::{AnyDeferred, Deferred, Outcome};
 use crate::deferred::deferred_extensions::{
     completed_deferred, exceptional_deferred, wait_all_deferreds, CompletionCaller, Value as DeferredValue,
 };
 use crate::deferred::job::Job;
-use crate::deferred::thread_local_coroutine_context_manager::current_request_parent_job_or_null;
 
 /// Transforming a value gives a synchronous result where possible.
 ///

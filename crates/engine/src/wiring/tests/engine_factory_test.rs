@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::harness::*;
+use crate::api::resolver_instrumentation::{InstrumentationState, ViaductResolverInstrumentation};
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::viaduct_resolver_instrumentation::{InstrumentationState, ViaductResolverInstrumentation};
 
 struct ExpectedState;
 impl InstrumentationState for ExpectedState {}

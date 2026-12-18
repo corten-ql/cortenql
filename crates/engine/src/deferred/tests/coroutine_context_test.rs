@@ -1,6 +1,6 @@
 // Ported from core/shared/deferred/src/test/kotlin/viaduct/deferred/ThreadLocalCoroutineContextManagerTest.kt
+use crate::deferred::coroutine_context::*;
 use crate::deferred::job::{cancellation, Job};
-use crate::deferred::thread_local_coroutine_context_manager::*;
 
 fn is_current(job: &Job) -> bool {
     current_request_parent_job_or_null().is_some_and(|j| j.same(job))

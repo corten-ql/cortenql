@@ -6,15 +6,15 @@ use std::sync::Arc;
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
 use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graph_ql_oss_extensions::is_parent_field;
+use viaduct_graphql::extensions::is_parent_field;
 
 use crate::api::checker_result::CheckerResult;
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::resolution_policy::ResolutionPolicy;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::runtime::execution::collect_fields::CollectedField;
@@ -606,7 +606,7 @@ fn observe_fetching(
 }
 fn log_observer_failure(failure: &Throwable) {
     struct FieldResolver;
-    crate::logger_property::logger::<FieldResolver>()
+    crate::logging::logger::<FieldResolver>()
         .error(format!("An instrumentation failed after a field was fetched: {failure}"));
 }
 

@@ -17,8 +17,8 @@ use crate::api::engine_value::EngineValue;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
-use crate::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use crate::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 

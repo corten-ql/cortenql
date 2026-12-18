@@ -8,7 +8,7 @@ use viaduct_engine::api::engine::Engine;
 use viaduct_engine::api::engine_schema::EngineSchema;
 use viaduct_engine::api::execution_input::ExecutionInput;
 use viaduct_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
-use viaduct_engine::api::graph_ql_error::GraphQLError;
+use viaduct_engine::api::graphql_error::GraphQLError;
 use viaduct_engine::api::schema_id::SchemaId;
 use viaduct_errors::throwable::{IllegalStateException, Throwable};
 

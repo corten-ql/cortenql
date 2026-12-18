@@ -9,16 +9,16 @@ use serde_json::Value as JsonValue;
 use viaduct_errors::throwable::{Throwable, ViaductException};
 use viaduct_graphql::source_location::SourceLocation;
 
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::materialized_field_value_reader::ReadResult;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::CollectedField;

@@ -6,7 +6,7 @@ use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
-use crate::api::viaduct_resolver_instrumentation::{
+use crate::api::resolver_instrumentation::{
     InstrumentFetchSelectionParameters, ResolverInstrumentationContext,
 };
 

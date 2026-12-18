@@ -1,4 +1,4 @@
-use crate::graph_ql_schema::GraphQLSchema;
+use crate::graphql_schema::GraphQLSchema;
 use crate::ids::{global_id_type, global_id_type_input, id_of_directive, is_global_id, is_global_id_input};
 use crate::tests::schema_with_defaults;
 

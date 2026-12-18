@@ -9,7 +9,7 @@ use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
-use crate::api::graph_ql_error::GraphQLError;
+use crate::api::graphql_error::GraphQLError;
 use crate::api::shadow_field_execution::ShadowFieldExecutionComparison;
 use crate::api::ExecutionInput;
 use crate::deferred::deferred::Outcome;

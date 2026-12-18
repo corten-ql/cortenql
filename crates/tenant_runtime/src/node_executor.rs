@@ -8,8 +8,8 @@ use viaduct_engine::api::batch_execution_context::invocation_context_for;
 use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
 use viaduct_engine::api::engine_object_data::EngineObjectData;
 use viaduct_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
+use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use viaduct_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
-use viaduct_engine::api::viaduct_resolver_instrumentation::ResolverInstrumentationContext;
 use viaduct_errors::exceptions::{
     handle_tenant_errors_suspend, FrameworkException, TenantResolverException, TenantUsageException,
 };

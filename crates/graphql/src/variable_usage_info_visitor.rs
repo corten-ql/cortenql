@@ -10,7 +10,7 @@ use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException,
 
 use crate::ast_node::AstNode;
 use crate::parsed_selections::FragmentDefinitions;
-use crate::viaduct_query_traverser::{traverse_query, FieldEnvironment, QueryVisitor};
+use crate::query_traverser::{traverse_query, FieldEnvironment, QueryVisitor};
 
 /// How a variable is used in one place.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

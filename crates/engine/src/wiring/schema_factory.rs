@@ -5,7 +5,7 @@ use std::path::Path;
 use apollo_compiler::ast::Definition;
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
 use viaduct_graphql::default_schema_factory::{add_defaults, is_default_scalar, AddDefaults};
-use viaduct_graphql::graph_ql_schema::{GraphQLSchema, SchemaProblem};
+use viaduct_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
 use viaduct_graphql::schema::schema_definition_reconciler;
 use viaduct_graphql::schema::schema_provenance::SchemaProvenance;
 use viaduct_graphql::schema::validation::type_rules::PluginScalarReferencesRule;

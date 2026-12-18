@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use serde_json::json;
 use viaduct_errors::throwable::IllegalArgumentException;
 use viaduct_graphql::ast_node::parse_document;
-use viaduct_graphql::graph_ql_type_relations::GraphQLTypeRelation;
+use viaduct_graphql::type_relations::GraphQLTypeRelation;
 
 use super::{failure, plain_schema, select, selection};
 use crate::api::engine_selection_set::EngineSelectionSet;

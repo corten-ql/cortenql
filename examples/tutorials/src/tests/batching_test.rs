@@ -8,7 +8,7 @@ use crate::batching::{module, Catalog, SCHEMA};
 #[tokio::test]
 async fn one_call_for_all_products() {
     let catalog = Arc::new(Catalog::default());
-    let service = start(SCHEMA, module(catalog.clone())).await;
+    let service = start(SCHEMA, module(catalog.clone()).unwrap()).await;
     let calls = || {
         let counters = [&catalog.product_calls, &catalog.price_calls, &catalog.stock_calls];
         counters.map(|calls| calls.swap(0, Ordering::Relaxed))
@@ -23,7 +23,7 @@ async fn one_call_for_all_products() {
 
 #[tokio::test]
 async fn a_product_that_is_missing() {
-    let service = start(SCHEMA, module(Arc::default())).await;
+    let service = start(SCHEMA, module(Arc::default()).unwrap()).await;
     let query = r#"{ products(ids: ["a", "x"]) { name } }"#;
     let (data, errors) = run_for(&service, &SchemaId::Base, query).await;
     assert_eq!(Value::Null, data, "the items of the list cannot be null");

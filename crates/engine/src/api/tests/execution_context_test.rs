@@ -8,12 +8,12 @@ use viaduct_graphql::parsed_selections::FragmentDefinitions;
 use super::stubs::{context, selections, StubContext, StubEnvironment};
 use super::{failure, map};
 use crate::api::batch_execution_context::invocation_context_for;
+use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::document_parser::parse_document;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::query_plan_execution_condition::{AlwaysExecute, QueryPlanExecutionCondition};
 use crate::api::resolver_metadata::ResolverType;
-use crate::api::viaduct_data_fetching_environment::ViaductDataFetchingEnvironment;
 
 fn node(id: &str) -> NodeSelector {
     NodeSelector { id: id.into(), selections: selections("id") }
