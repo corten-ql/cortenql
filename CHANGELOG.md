@@ -1,0 +1,22 @@
+# Changelog
+
+## Unreleased
+
+### Added
+- The `viaduct` crate, which re-exports what a service needs and has a prelude.
+- `#[resolver]` and `tenant_module!`, which register resolvers without a list.
+- The examples `cli-starter`, `starwars` and `tutorials`.
+- Benchmarks of the engine in `examples/tutorials/benches`.
+- CI, `rustfmt` and `clippy` settings, and the documents in `docs/`.
+
+### Changed
+- The workspace has nine crates in place of one for each module of upstream.
+- Tenant modules are Rust values that a service passes to its builder. Loading modules, schema files and `scopes.yaml` from resources is gone.
+- The modules of the engine are grouped by what they do, and most of them are private.
+
+### Fixed
+- Required selections that define their own fragment can use the named fragments of their module.
+
+## 0.1.0
+
+The port of the current engine of Airbnb Viaduct: schema handling, planning, execution, batching, selective resolvers, incremental delivery, scopes, the tenant API and code generation, with the tests of upstream.
