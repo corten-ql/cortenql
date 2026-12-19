@@ -1,12 +1,7 @@
 //! One service with different schemas for different clients. Types and fields with `@scope` are only
 //! in the schemas that have this scope.
 use schema::*;
-use viaduct::service::schema_configuration::{SchemaConfiguration, ScopeConfig};
-use viaduct::tenant_api::resolver::FieldResolver;
-use viaduct::tenant_api::resolver_context::FieldContext;
-use viaduct::tenant_api::Result;
-use viaduct::tenant_runtime::tenant_module::TenantModule;
-use viaduct::tenant_runtime::{resolver, tenant_module};
+use viaduct::prelude::*;
 
 /// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/scopes.graphqls");

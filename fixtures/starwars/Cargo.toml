@@ -1,0 +1,21 @@
+[workspace]
+members = ["characters", "planets"]
+resolver = "2"
+
+[workspace.dependencies]
+viaduct = { package = "viaduct-rs", path = "../../crates/viaduct" }
+
+[package]
+name = "starwars-consumer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+viaduct.workspace = true
+characters = { path = "characters" }
+planets = { path = "planets" }
+tokio = { version = "1", features = ["macros", "rt"] }
+
+[dev-dependencies]
+serde_json = "1"

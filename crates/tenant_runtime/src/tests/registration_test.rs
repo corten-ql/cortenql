@@ -116,3 +116,14 @@ fn services_of_the_same_type_replace_each_other() {
     let services = Services::default().with(Arc::new(1)).with(Arc::new(2));
     assert_eq!((Some(2), None), (services.get::<i32>().as_deref().copied(), services.get::<str>().as_deref()));
 }
+
+#[test]
+fn a_module_is_matched_as_a_whole_path() {
+    use crate::registration::is_inside;
+    assert!(is_inside("app::films", "app::films"));
+    assert!(is_inside("app::films", "app::films::resolvers::nodes"));
+    assert!(!is_inside("app::films", "app::films_extra"));
+    assert!(!is_inside("app::films", "app::film"));
+    assert!(!is_inside("app::films", "other::app::films"));
+    assert!(!is_inside("app::films", "app"));
+}

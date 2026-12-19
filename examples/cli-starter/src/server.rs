@@ -1,5 +1,7 @@
 //! GraphQL over HTTP, and the GraphiQL IDE.
 use std::sync::Arc;
+use viaduct::prelude::*;
+use viaduct::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 
 use axum::extract::State;
 use axum::http::{header, StatusCode, Uri};
@@ -8,11 +10,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use viaduct::service::api::execution_input::ExecutionInput;
-use viaduct::service::api::schema_id::SchemaId;
-use viaduct::service::api::viaduct::Viaduct;
-use viaduct::service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
-use viaduct::service::standard_viaduct::StandardViaduct;
 
 /// The body of a GraphQL request over HTTP.
 #[derive(Deserialize)]

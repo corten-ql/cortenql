@@ -23,13 +23,38 @@ use crate::schema_rules::{
 const STANDARD_TYPES: [(&str, &str); 3] =
     [("Option", "::std::option::Option"), ("Vec", "::std::vec::Vec"), ("String", "::std::string::String")];
 
+/// Where the generated code finds the API of Viaduct.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ApiPath {
+    /// `::viaduct::tenant_api`: for services, which depend on the `viaduct` crate alone.
+    Facade,
+    /// `::viaduct_tenant_api`: for the tests of the framework crates, which cannot depend on `viaduct`.
+    Internal,
+}
+impl ApiPath {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Facade => "::viaduct::tenant_api",
+            Self::Internal => "::viaduct_tenant_api",
+        }
+    }
+}
+
+/// Generates the code for all types of a schema, as one string that refers to `viaduct_tenant_api` directly.
+///
+/// The schema must already include Viaduct's defaults. For application code, use
+/// [`generate_from_sources`](crate::generate_from_sources) or [`generate_from_files`](crate::generate_from_files).
+pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
+    generate_with(schema, ApiPath::Internal)
+}
+
 /// Generates the code for all types of a schema, as one string.
 ///
 /// The schema must already have Viaduct's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
 /// them. Fails if a directive is used in a way that no code can be generated for, such as `@idOf` with a type
 /// that is not a node.
-pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
-    let mut generator = Generator::new(schema);
+pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath) -> Result<String, Throwable> {
+    let mut generator = Generator::new(schema, api.text());
     for ty in generator.types.clone() {
         match ty {
             ExtendedType::Object(object) => generator.object(ty, object)?,
@@ -65,6 +90,8 @@ struct Generator<'a> {
     shadowed: HashSet<&'static str>,
     /// The types whose fields run as mutations.
     mutation_types: HashSet<Name>,
+    /// The path of the API crate. Only the generator writes it, so texts of the schema are never changed.
+    api: &'static str,
     /// The code so far.
     code: String,
 }
@@ -108,7 +135,7 @@ macro_rules! emit {
 }
 
 impl<'a> Generator<'a> {
-    fn new(schema: &'a GraphQLSchema) -> Self {
+    fn new(schema: &'a GraphQLSchema, api: &'static str) -> Self {
         let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
         let types: Vec<_> = schema.types.values().filter(is_generated).collect();
         let mut scope = Scope::default();
@@ -118,7 +145,7 @@ impl<'a> Generator<'a> {
         let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
         let shadowed = STANDARD_TYPES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
-        Self { schema, types, names, scope, shadowed, mutation_types: mutation_types(schema), code }
+        Self { schema, types, names, scope, shadowed, mutation_types: mutation_types(schema), api, code }
     }
 
     /// The name of a standard type, with its path if a type of the schema hides it.
@@ -133,6 +160,7 @@ impl<'a> Generator<'a> {
 
     /// The Rust text of a base type, as seen from `place`.
     fn base_text(&self, base: &Base, place: Place) -> String {
+        let api = self.api;
         let prefix = match place {
             Place::TopLevel => "",
             Place::FieldModule => "super::",
@@ -140,7 +168,7 @@ impl<'a> Generator<'a> {
         match base {
             Base::Fixed(text) => text.clone(),
             Base::Generated(name) => format!("{prefix}{name}"),
-            Base::GlobalID(node) => format!("::viaduct_tenant_api::global_id::GlobalID<{prefix}{node}>"),
+            Base::GlobalID(node) => format!("{api}::global_id::GlobalID<{prefix}{node}>"),
         }
     }
     /// The Rust type of a value.
@@ -163,11 +191,12 @@ impl<'a> Generator<'a> {
 
     /// The Rust type for a scalar, or the generated type with that name. Unknown scalars are JSON values.
     fn scalar_or_generated(&self, ty: &Type) -> Base {
+        let api = self.api;
         let name = ty.inner_named_type();
         if let Some(name) = self.names.get(name) {
             return Base::Generated(name.clone());
         }
-        let scalar = |name: &str| format!("::viaduct_tenant_api::scalars::{name}");
+        let scalar = |name: &str| format!("{api}::scalars::{name}");
         Base::Fixed(match name.as_str() {
             "Int" => "i32".into(),
             "Short" => "i16".into(),
@@ -186,6 +215,7 @@ impl<'a> Generator<'a> {
     }
     /// The base type of an output field: global IDs and backing data have their own.
     fn output_base(&self, parent: &ExtendedType, field: &FieldDefinition) -> Result<Base, Throwable> {
+        let api = self.api;
         match field.ty.inner_named_type().as_str() {
             "ID" => {
                 if let Some(target) = global_id_target(self.schema, parent, field)? {
@@ -199,7 +229,7 @@ impl<'a> Generator<'a> {
                     let name = &field.name;
                     invalid(format!("Backing data field {name} must have @backingData directive defined in schema."))
                 })?;
-                return Ok(Base::Fixed(format!("::viaduct_tenant_api::scalars::BackingData<{class}>")));
+                return Ok(Base::Fixed(format!("{api}::scalars::BackingData<{class}>")));
             }
             _ => {}
         }
@@ -269,7 +299,8 @@ impl<'a> Generator<'a> {
 
     /// An enum with its values in PascalCase.
     fn enum_type(&mut self, definition: &EnumType) {
-        emit!(self, "\n::viaduct_tenant_api::graphql_enum! {{");
+        let api = self.api;
+        emit!(self, "\n{api}::graphql_enum! {{");
         self.docs("    ", definition.description.as_deref(), &format!("The enum `{}` of the schema.", definition.name));
         emit!(self, "    pub enum {} = \"{}\" {{", self.names[&definition.name], definition.name);
         let mut scope = Scope::default();
@@ -282,10 +313,11 @@ impl<'a> Generator<'a> {
 
     /// A setter on the builder for each field.
     fn builder_setters(&mut self, builder: &str, accessors: &[Accessor]) {
+        let api = self.api;
         emit!(self, "impl {builder} {{");
         for Accessor { name, function, ty, base, .. } in accessors {
             let ty = self.type_text(ty, base, Place::TopLevel);
-            let value = format!("impl ::viaduct_tenant_api::output_value::IntoField<{ty}>");
+            let value = format!("impl {api}::output_value::IntoField<{ty}>");
             emit!(self, "    /// Sets the field `{name}`.");
             emit!(self, "    pub fn {function}(mut self, value: {value}) -> Self {{");
             emit!(self, "        self.0.put(\"{name}\", value.into_field());\n        self\n    }}");
@@ -295,6 +327,7 @@ impl<'a> Generator<'a> {
 
     /// Two getters for each field: one that gives `None` for a failed field, and one that gives the failure.
     fn output_getters(&mut self, name: &str, base: &str, accessors: &[Accessor]) {
+        let api = self.api;
         emit!(self, "impl {name} {{");
         for Accessor { name, description, function, strict_function, ty, base: base_type } in accessors {
             self.docs("    ", *description, &format!("The field `{name}`."));
@@ -302,10 +335,10 @@ impl<'a> Generator<'a> {
             emit!(self, "    /// Fails if the field is not there, as when it was not selected.");
             let soft = format!("{}<{}>", self.standard("Option"), self.non_null_text(ty, base_type, Place::TopLevel));
             let strict = self.type_text(ty, base_type, Place::TopLevel);
-            emit!(self, "    pub fn {function}(&self) -> ::viaduct_tenant_api::Result<{soft}> {{");
+            emit!(self, "    pub fn {function}(&self) -> {api}::Result<{soft}> {{");
             emit!(self, "        {base}.read(\"{name}\", None)\n    }}");
             emit!(self, "    /// Like [`{function}`](Self::{function}), but gives the failure if there was one.");
-            emit!(self, "    pub fn {strict_function}(&self) -> ::viaduct_tenant_api::Result<{strict}> {{");
+            emit!(self, "    pub fn {strict_function}(&self) -> {api}::Result<{strict}> {{");
             emit!(self, "        {base}.read_or_throw(\"{name}\", None)\n    }}");
         }
         emit!(self, "}}");
@@ -314,11 +347,12 @@ impl<'a> Generator<'a> {
     /// Opens the module with the markers for the fields of a type. Gives its name, and the names of
     /// the markers.
     fn field_module(&mut self, parent: &str, accessors: &[Accessor], is_output: bool) -> (String, Vec<String>) {
+        let api = self.api;
         let module = self.scope.add(snake_case(parent));
         emit!(
             self,
             "/// Markers for the fields of [`{parent}`], which name a field in resolvers and selections.\n\
-             pub mod {module} {{\n    ::viaduct_tenant_api::graphql_fields! {{"
+             pub mod {module} {{\n    {api}::graphql_fields! {{"
         );
         let mut scope = Scope::default();
         let mut markers = vec![];
@@ -350,8 +384,9 @@ impl<'a> Generator<'a> {
 
     /// An implementation of a trait of `viaduct_tenant_api` with this body.
     fn implement(&mut self, trait_name: &str, name: &str, body: &str) {
+        let api = self.api;
         let body = if body.is_empty() { "{}".to_owned() } else { format!("{{\n{body}\n}}") };
-        emit!(self, "impl ::viaduct_tenant_api::{trait_name} for {name} {body}");
+        emit!(self, "impl {api}::{trait_name} for {name} {body}");
     }
 
     /// An interface or union: an enum of its object types, with getters for the fields of an interface.
@@ -361,9 +396,10 @@ impl<'a> Generator<'a> {
         members: Vec<Name>,
         fields: Vec<&FieldDefinition>,
     ) -> Result<(), Throwable> {
+        let api = self.api;
         let name = self.names[ty.name()].clone();
         let accessors = self.output_accessors(ty, fields)?;
-        emit!(self, "\n::viaduct_tenant_api::graphql_abstract! {{");
+        emit!(self, "\n{api}::graphql_abstract! {{");
         let kind = if matches!(ty, ExtendedType::Union(_)) { "union" } else { "interface" };
         self.docs("    ", ty.description().map(|it| &**it), &format!("The {kind} `{}` of the schema.", ty.name()));
         let members: Vec<_> = members.iter().map(|member| &*self.names[member]).collect();
@@ -381,10 +417,11 @@ impl<'a> Generator<'a> {
 
     /// An object type: the struct, its builder, the field markers, and what its resolvers need.
     fn object(&mut self, ty: &ExtendedType, object: &ObjectType) -> Result<(), Throwable> {
+        let api = self.api;
         let name = self.names[&object.name].clone();
         let builder = self.scope.add(format!("{name}Builder"));
         let accessors = self.output_accessors(ty, object.fields.values().map(|field| &***field))?;
-        emit!(self, "\n::viaduct_tenant_api::graphql_object! {{");
+        emit!(self, "\n{api}::graphql_object! {{");
         self.docs("    ", object.description.as_deref(), &format!("The type `{}` of the schema.", object.name));
         emit!(self, "    pub struct {name} = \"{}\", {builder};\n}}", object.name);
         self.output_getters(&name, "self.0", &accessors);
@@ -398,7 +435,7 @@ impl<'a> Generator<'a> {
             let root_path = path.as_ref().filter(|_| is_object && !field.ty.is_list());
             let resolver = ResolverConfig::of(&field.directives);
             let arguments = if field.arguments.is_empty() {
-                "::viaduct_tenant_api::input::NoArguments".to_owned()
+                format!("{api}::input::NoArguments")
             } else {
                 self.arguments(object, &name, field)?
             };
@@ -426,6 +463,7 @@ impl<'a> Generator<'a> {
         builder: &str,
         accessors: &[Accessor],
     ) -> Result<(), Throwable> {
+        let api = self.api;
         if is_node(ty) {
             self.implement("reflect::NodeOutput", name, "");
             self.implement("reflect::NodeObject", name, "");
@@ -463,7 +501,7 @@ impl<'a> Generator<'a> {
             })?;
             let edge = self.base_text(&edges.base, Place::TopLevel);
             self.implement("reflect::Connection", name, &format!("    type Edge = {edge};"));
-            let object_builder = format!("::viaduct_tenant_api::object_builder::ObjectBuilder<{name}>");
+            let object_builder = format!("{api}::object_builder::ObjectBuilder<{name}>");
             let body = format!(
                 "    type Connection = {name};\n    \
                  fn object_builder(&mut self) -> &mut {object_builder} {{\n        \
@@ -516,11 +554,12 @@ impl<'a> Generator<'a> {
 
     /// A getter for each field of an input.
     fn input_getters(&mut self, name: &str, accessors: &[Accessor]) {
+        let api = self.api;
         emit!(self, "impl {name} {{");
         for Accessor { name, description, function, ty, base, .. } in accessors {
             self.docs("    ", *description, &format!("The value of `{name}`."));
             let ty = self.type_text(ty, base, Place::TopLevel);
-            emit!(self, "    pub fn {function}(&self) -> ::viaduct_tenant_api::Result<{ty}> {{");
+            emit!(self, "    pub fn {function}(&self) -> {api}::Result<{ty}> {{");
             emit!(self, "        self.0.read(\"{name}\")\n    }}");
         }
         emit!(self, "}}");
@@ -543,8 +582,9 @@ impl<'a> Generator<'a> {
         accessors: &[Accessor],
         arguments_of: &str,
     ) {
+        let api = self.api;
         let builder = self.scope.add(format!("{name}Builder"));
-        emit!(self, "\n::viaduct_tenant_api::graphql_input! {{");
+        emit!(self, "\n{api}::graphql_input! {{");
         self.docs("    ", description, &format!("The input type `{}` of the schema.", schema_name.trim_matches('"')));
         emit!(self, "    pub struct {name} = {schema_name}, {builder}{arguments_of};\n}}");
         self.input_getters(name, accessors);
@@ -575,6 +615,7 @@ impl<'a> Generator<'a> {
 
     /// Only if the field has arguments for pages.
     fn connection_arguments(&mut self, name: &str, accessors: &[Accessor]) {
+        let api = self.api;
         let find = |argument: &str| accessors.iter().find(|accessor| accessor.name == argument);
         let is_forward = find("first").or(find("after")).is_some();
         let is_backward = find("last").or(find("before")).is_some();
@@ -590,8 +631,8 @@ impl<'a> Generator<'a> {
             None => format!("            {argument}: None,\n"),
         });
         let body = format!(
-            "    fn paging(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::input::Paging> {{\n        \
-             Ok(::viaduct_tenant_api::input::Paging::{kind} {{\n{}        }})\n    }}",
+            "    fn paging(&self) -> {api}::Result<{api}::input::Paging> {{\n        \
+             Ok({api}::input::Paging::{kind} {{\n{}        }})\n    }}",
             arguments.collect::<String>()
         );
         self.implement("input::ConnectionArguments", name, &body);

@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- The `viaduct-rs` package exposes the `viaduct` library on Rust 1.89 and newer.
+- `schema!`, `Tenant` and `compose` support independent tenants without consumer build scripts.
 - The `viaduct` crate, which re-exports what a service needs and has a prelude.
 - `#[resolver]` and `tenant_module!`, which register resolvers without a list.
 - The examples `cli-starter`, `starwars` and `tutorials`.
@@ -15,6 +17,7 @@
 - The modules of the engine are grouped by what they do, and most of them are private.
 
 ### Fixed
+- Linking multiple versions of the same tenant keeps their registrations separate.
 - Required selections that define their own fragment can use the named fragments of their module.
 
 ## 0.1.0

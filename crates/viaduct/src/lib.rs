@@ -3,16 +3,24 @@
 //! Each team writes a *tenant module*: a part of the schema and the resolvers for it. Viaduct plans
 //! each operation, runs the resolvers that it needs, batches them and puts the response together.
 //!
+//! Install the `viaduct-rs` package and import the library as `viaduct`. If you rename the dependency
+//! to `graph`, put `extern crate graph as viaduct;` at your crate root so generated code can find it.
+//!
 //! # A service in four steps
 //!
 //! 1. Write the schema, with `@resolver` on the fields and node types that have code.
-//! 2. Generate the Rust types in `build.rs` with `viaduct_codegen::generate_from_files`.
+//! 2. Generate the Rust types and SDL with [`schema!`].
 //! 3. Implement [`FieldResolver`](prelude::FieldResolver) or one of its siblings, with
 //!    [`#[resolver]`](macro@resolver) on the `impl`.
 //! 4. Build the service and execute operations:
 //!
 //! ```ignore
 //! use viaduct::prelude::*;
+//!
+//! mod generated {
+//!     viaduct::schema!("schema/query.graphqls");
+//! }
+//! use generated::query;
 //!
 //! struct Greeting;
 //! #[resolver]
@@ -22,11 +30,8 @@
 //!     }
 //! }
 //!
-//! let viaduct = StandardViaduct::builder()
-//!     .with_schema_configuration(SchemaConfiguration::from_sdl(SDL))
-//!     .with_modules(load_modules([tenant_module!("hello")?])?)
-//!     .build()
-//!     .await?;
+//! let tenant = Tenant::new(generated::SDL, tenant_module!("hello")?);
+//! let viaduct = compose([tenant])?.build().await?;
 //! let result = viaduct.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
 //! ```
 //!
@@ -37,6 +42,10 @@
 //! - [`Viaduct`]: the trait with `execute` and `reactive_execute`. A request is an [`ExecutionInput`] and the
 //!   [`SchemaId`] of the schema it runs against.
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
+//! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`.
+//! - [`Tenant`] and [`compose`]: a tenant with its schema and its resolvers, and the service made of the
+//!   tenants that a host selects. For types that tenants share, one crate generates the schema and the host
+//!   uses the builder directly.
 //! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the resolvers of a tenant and
 //!   what they share.
 //! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
@@ -63,7 +72,11 @@ pub use viaduct_tenant_api as tenant_api;
 /// Tenant modules and the registration of resolvers. `#[resolver]` refers to this.
 pub use viaduct_tenant_runtime as tenant_runtime;
 
+mod tenant;
+
+pub use tenant::{compose, Tenant};
 pub use viaduct_engine::runtime::mat::MatSettings;
+pub use viaduct_macros::schema;
 pub use viaduct_service::api::execution_input::ExecutionInput;
 pub use viaduct_service::api::schema_id::SchemaId;
 pub use viaduct_service::api::viaduct::Viaduct;
@@ -92,7 +105,7 @@ pub mod prelude {
     pub use viaduct_tenant_api::variables::Variables;
 
     pub use crate::{
-        load_modules, resolver, tenant_module, ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId,
-        ScopeConfig, Services, StandardViaduct, TenantModule, Throwable, Viaduct,
+        compose, load_modules, resolver, tenant_module, ExecutionInput, MatSettings, Result, SchemaConfiguration,
+        SchemaId, ScopeConfig, Services, StandardViaduct, Tenant, TenantModule, Throwable, Viaduct,
     };
 }

@@ -1,17 +1,16 @@
 # Getting started
 
-This builds a service with one field. `examples/cli-starter` is the finished version with an HTTP server.
+Build a service with two greeting fields in a new binary package. The [CLI starter](../examples/cli-starter) also shows how to serve queries over HTTP.
 
 ## 1. Dependencies
 
 ```toml
 [dependencies]
-viaduct = { git = "https://github.com/kristileka/viaduct-rs" }
+viaduct = { package = "viaduct-rs", path = "../viaduct-rs/crates/viaduct" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-
-[build-dependencies]
-viaduct_codegen = { git = "https://github.com/kristileka/viaduct-rs" }
 ```
+
+Use Rust 1.89 or newer. Adjust the path to your checkout. After publication, replace the path dependency with `viaduct-rs = "0.1"`. Both forms expose `viaduct` in Rust. Tokio runs the async code.
 
 ## 2. The schema
 
@@ -26,34 +25,26 @@ extend type Query {
 
 ## 3. Generate the types
 
-`build.rs`:
+In `src/main.rs`, declare the schema once. Paths are relative to the package's `Cargo.toml`. Cargo tracks edits to each listed file. Add new paths to the macro when you add files.
 
 ```rust
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    println!("cargo::rerun-if-changed=schema.graphqls");
-    let code = std::path::PathBuf::from(std::env::var("OUT_DIR")?).join("schema.rs");
-    viaduct_codegen::generate_from_files(&["schema.graphqls"], &code).map_err(|error| error.to_string())?;
-    Ok(())
+mod schema {
+    viaduct::schema!("schema.graphqls");
 }
 ```
 
-For each type there is a struct and a builder, and for each field a marker such as `query::Greeting`.
+The macro emits Rust types, field markers such as `query::Greeting`, and `schema::SDL` in memory. No build script or checked-in generated files are required.
 
 ## 4. Resolvers
 
 ```rust
-#[allow(dead_code)]
-mod schema {
-    include!(concat!(env!("OUT_DIR"), "/schema.rs"));
-}
-
 mod resolvers {
     use viaduct::prelude::*;
 
     use crate::schema::query;
 
-    pub fn module() -> Result<TenantModule> {
-        tenant_module!("hello")
+    pub fn module() -> Result<Tenant> {
+        Ok(Tenant::new(crate::schema::SDL, tenant_module!("hello")?))
     }
 
     struct Greeting;
@@ -83,11 +74,7 @@ use viaduct::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let viaduct = StandardViaduct::builder()
-        .with_schema_configuration(SchemaConfiguration::from_sdl(include_str!("../schema.graphqls")))
-        .with_modules(load_modules([resolvers::module()?])?)
-        .build()
-        .await?;
+    let viaduct = compose([resolvers::module()?])?.build().await?;
     let result = viaduct.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
     println!("{:?}", result.to_specification());
     Ok(())
@@ -95,6 +82,42 @@ async fn main() -> Result<()> {
 ```
 
 `to_specification()` gives the response as the GraphQL specification describes it, ready to send as JSON.
+
+## 6. Split the service into tenants
+
+A tenant is a library crate with its schema files, a module for the generated types and its resolvers. Its entry point gives both to the host:
+
+```rust
+pub fn module() -> viaduct::Result<viaduct::Tenant> {
+    Ok(viaduct::Tenant::new(generated::SDL, viaduct::tenant_module!("characters")?))
+}
+```
+
+The host lists the tenants and nothing else: no schema files and no resolvers.
+
+```rust
+let service = compose([characters::module()?, planets::module()?])?.build().await?;
+```
+
+The [standalone Star Wars workspace](../fixtures/starwars/README.md) is this layout, ready to copy. To add a third tenant to it:
+
+| Step | File |
+| --- | --- |
+| Create the library with `viaduct.workspace = true` | `films/Cargo.toml` |
+| Write its part of the schema | `films/schema/query.graphqls` |
+| Declare the generated module: `viaduct::schema!("schema/query.graphqls");` | `films/src/generated/mod.rs` |
+| Write the resolvers and `pub fn module()` | `films/src/lib.rs` |
+| Add the member and the dependency | the root `Cargo.toml` |
+| Add `films::module()?` to `compose` | `src/main.rs` |
+
+No file of the framework and no file of another tenant changes. `compose` refuses two tenants with one name, and the service does not start if two tenants define the same field or resolve the same field.
+
+If the types of tenants refer to each other, they cannot be generated tenant by tenant. One crate then generates the whole schema and the host installs it once; see the [shared contract example](../examples/starwars/README.md).
+
+## Where the generated code is
+
+- **`schema!`** generates the types inside the compiler. Only the macro call is in your sources. Cargo rebuilds when a listed file changes; a new file has to be added to the call.
+- **A build script** with `viaduct_codegen::generate_from_files` writes the same code to a file in `OUT_DIR`, which you `include!`. Use it if you want to read the generated file or generate from files that are found at build time. [`examples/tutorials`](../examples/tutorials) does this.
 
 ## What to read next
 
@@ -104,7 +127,7 @@ async fn main() -> Result<()> {
 | Give resolvers a database or a client | `#[resolver(database)]` in `examples/tutorials/src/users.rs` |
 | Load objects by ID | `NodeResolver` in `examples/tutorials/src/users.rs` |
 | Fetch many objects with one call | `examples/tutorials/src/batching.rs` |
-| Compute a field from other fields | `Requirements::object(..)` in `examples/starwars/src/filmography/character_fields.rs` |
-| Page through a list | `ConnectionBuilder` in `examples/starwars/src/universe/` |
+| Compute a field from other fields | `Requirements::object(..)` in `examples/starwars/modules/filmography/src/character_fields.rs` |
+| Page through a list | `ConnectionBuilder` in `examples/starwars/modules/universe/src/` |
 | Give clients different schemas | `examples/tutorials/src/scopes.rs` |
-| Check who the caller is | `require_admin` in `examples/starwars/src/common.rs` |
+| Check who the caller is | `require_admin` in `examples/starwars/modules/contract/src/common.rs` |

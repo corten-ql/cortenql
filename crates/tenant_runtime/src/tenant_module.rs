@@ -67,6 +67,11 @@ impl TenantModule {
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into(), fields: vec![], nodes: vec![], named_fragments: vec![] }
     }
+    /// The name that the module was created with. It identifies the tenant in errors and in metrics.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Adds the resolver of the field `F`. Calls its `requires()` now.
     pub fn with_field<F: UnbatchedField, R: FieldResolver<F>>(self, resolver: R) -> Self {
         let requirements = resolver.requires();

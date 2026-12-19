@@ -1,6 +1,8 @@
 use std::path::Path;
 
-use crate::{generate_from_files, generate_from_sdl};
+use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
+
+use crate::{generate_from_files, generate_from_sdl, generate_from_sources};
 
 fn generate(sdl: &str) -> String {
     generate_from_sdl(sdl).unwrap()
@@ -16,12 +18,9 @@ fn the_code_for_the_tests_is_up_to_date() {
     for name in ["starwars", "contracts"] {
         let schema = directory.join(format!("{name}.graphqls"));
         let file = directory.join(format!("{name}.rs"));
-        let output = std::env::temp_dir().join(format!("viaduct-codegen-{}.rs", std::process::id()));
-        generate_from_files(&[schema], &output).unwrap();
         // The tenant crates cannot depend on `viaduct`, so their copy names the API crate itself.
-        let code =
-            std::fs::read_to_string(&output).unwrap().replace("::viaduct::tenant_api::", "::viaduct_tenant_api::");
-        std::fs::remove_file(&output).unwrap();
+        let registry = TypeDefinitionRegistry::parse_files(&[schema]).unwrap();
+        let code = crate::generate(&crate::with_defaults(registry).unwrap()).unwrap();
         if std::env::var_os("UPDATE_GENERATED").is_some() {
             std::fs::write(&file, &code).unwrap();
         }
@@ -96,4 +95,40 @@ fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
         .contains("Paging::Forward {\n            first: Some(self.first()?),\n            after: None,\n        })"));
     assert!(code("(before: String)")
         .contains("Paging::Backward {\n            last: None,\n            before: self.before()?,"));
+}
+
+#[test]
+fn services_get_the_path_of_the_facade_and_texts_of_the_schema_stay_as_they_are() {
+    let sdl = r#"extend type Query {
+        "Not ::viaduct_tenant_api::scalars but a text"
+        cast: BackingData @backingData(class: "crate::viaduct_tenant_api::Cast")
+    }"#;
+    let code = generate_from_sources(&[("query.graphqls", sdl)]).unwrap();
+    assert!(code.contains("/// Not ::viaduct_tenant_api::scalars but a text"), "{code}");
+    assert!(code.contains("::viaduct::tenant_api::scalars::BackingData<crate::viaduct_tenant_api::Cast>"), "{code}");
+    let from_the_schema =
+        code.matches("Not ::viaduct_tenant_api").count() + code.matches("crate::viaduct_tenant_api").count();
+    assert_eq!(from_the_schema, code.matches("viaduct_tenant_api").count());
+    assert!(!generate(sdl).contains("::viaduct::"));
+}
+
+#[test]
+fn files_for_a_build_script_refer_to_the_facade() {
+    let directory = std::env::temp_dir().join(format!("viaduct-codegen-files-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let (schema, output) = (directory.join("schema.graphqls"), directory.join("schema.rs"));
+    std::fs::write(&schema, "extend type Query { a: Int }").unwrap();
+    generate_from_files(&[&schema], &output).unwrap();
+    let code = std::fs::read_to_string(&output).unwrap();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert!(code.contains("::viaduct::tenant_api::graphql_object!") && !code.contains("viaduct_tenant_api"));
+}
+
+#[test]
+fn problems_name_the_file_and_several_files_make_one_schema() {
+    let first = "extend type Query { film: Film }\n# ends with a comment";
+    let code = generate_from_sources(&[("a.graphqls", first), ("b.graphqls", "type Film { title: String }")]).unwrap();
+    assert!(code.contains("pub struct Film ="));
+    let error = generate_from_sources(&[("a.graphqls", first), ("broken.graphqls", "type Film {")]).unwrap_err();
+    assert!(error.to_string().contains("broken.graphqls"), "{error}");
 }

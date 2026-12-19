@@ -2,19 +2,38 @@
 
 ## Crates
 
-```
-viaduct            what a service depends on: re-exports and a prelude
-  viaduct_service         builder, schema registry with scopes, executing operations, GraphiQL
-  viaduct_tenant_runtime  tenant modules, #[resolver] registration, adapters from resolvers to the engine
-    viaduct_tenant_api    resolver traits, contexts, global IDs, connections, generated-type support
-    viaduct_macros        the #[resolver] attribute (proc macro)
-  viaduct_engine          planning and execution
-    viaduct_graphql       documents, schemas, validation, the schema model
-      viaduct_errors      Throwable and the error classes
-viaduct_codegen    Rust types from a schema; used in build scripts only
-```
+Framework packages live directly under `crates/`. A directory `x` holds the package `viaduct_x`, except for the facade in `crates/viaduct`. Its package is `viaduct-rs` and its library is `viaduct`.
 
-A crate depends only on crates below it. The engine knows nothing about services or tenants: it sees resolvers as executors behind traits in `viaduct_engine::api`.
+| Directory | Owns | Direct dependencies within the framework |
+| --- | --- | --- |
+| `viaduct` | what consumers import: the prelude, tenants and their composition | engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
+| `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
+| `tenant_runtime` | registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros, tenant_api |
+| `tenant_api` | resolver traits, contexts, support for generated types | engine, errors, graphql |
+| `engine` | planning, execution, batching, wiring | errors, graphql |
+| `graphql` | SDL, the schema model, coercion, validation, scopes | errors |
+| `errors` | the shared errors | none |
+| `macros` | `schema!` and `#[resolver]`, which run in the compiler | codegen |
+| `codegen` | the generator of Rust types, for the macros and for build scripts | errors, graphql |
+
+These are the normal dependencies; tests may use more. `python3 .github/scripts/check_boundaries.py` compares the table with `cargo metadata`, and CI runs it.
+
+What follows from the table:
+
+- The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `viaduct_engine::api`.
+- The service does not depend on the crates that tenants are written with.
+- Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time.
+- No framework package depends on an example or a fixture.
+
+## Composing a service
+
+There are two patterns, and `crates/viaduct/src/tenant.rs` documents both.
+
+**Independent tenants.** Each tenant crate calls `schema!` for its own files, so its generated types are private to it. Its entry point returns a `Tenant`: the SDL and the module of resolvers together. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `fixtures/starwars` is this pattern, as a workspace of its own so that it only works if a consumer really needs nothing but `viaduct`.
+
+**A shared schema.** When types of different tenants refer to each other, a tenant cannot generate types from its own incomplete part. One contract crate lists the schema files of all tenants in one `schema!` call and exports the types. The tenants depend on the contract and not on each other. The host sets the contract's `SDL` on the builder once and loads the modules. `examples/starwars` is this pattern; its tenants cannot be removed one by one.
+
+In both, the generated types exist at compile time and the service builds and validates the schema when it starts.
 
 ## What happens to a request
 
@@ -47,7 +66,9 @@ A crate depends only on crates below it. The engine knows nothing about services
 
 A `TenantModule` is a list of resolvers with what the engine has to know about each: the field or node type, whether it batches, whether it is selective, and its required selections. `#[resolver]` adds an entry to a list that the linker collects (`inventory`), and `tenant_module!` takes the entries of its Rust module. `load_modules` turns modules into the executors that the engine calls.
 
-Resolvers are ordinary values. What they share, such as a database, comes from the `Services` of their module by type.
+Resolvers are ordinary values. What they share, such as a database, comes from the `Services` of their module by type, so two tenants can each have a service of the same type.
+
+Both macros use the caller's Cargo package name, version and Rust module path. The collector selects the exact module and its descendants, so `app::films_extra` is outside `app::films`. Two versions of the same tenant can coexist. Two sources with identical package name, version and module path still share the same key. Only selected tenants contribute resolvers.
 
 ## Errors
 

@@ -1,5 +1,5 @@
 [package]
-name = "viaduct"
+name = "viaduct-rs"
 description = "A GraphQL framework for services that many teams contribute to, ported from Airbnb Viaduct"
 version.workspace = true
 edition.workspace = true
@@ -8,15 +8,24 @@ repository.workspace = true
 rust-version.workspace = true
 keywords = ["graphql", "server", "framework", "async"]
 categories = ["web-programming", "asynchronous"]
-readme = "../../README.md"
+readme = "README.md"
+documentation = "https://docs.rs/viaduct-rs"
+
+[lib]
+name = "viaduct"
 
 [dependencies]
+viaduct_macros.workspace = true
 viaduct_engine.workspace = true
 viaduct_errors.workspace = true
 viaduct_graphql.workspace = true
 viaduct_service.workspace = true
 viaduct_tenant_api.workspace = true
 viaduct_tenant_runtime.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tokio = { version = "1", features = ["macros", "rt"] }
 
 [lints]
 workspace = true

@@ -1,36 +1,95 @@
 # Viaduct in Rust
 
-A port of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463) to Rust, covering its current engine only. A service with resolvers works from schema to response, but it has not been used in production.
+Viaduct lets several teams build one GraphQL service. Each team owns a Rust library with its schema and resolvers. The host selects the libraries to serve.
+
+This project ports the original engine from [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It has not been used in production.
+
+## Try it
+
+Run the [standalone Star Wars app](fixtures/starwars/README.md) from the repository root.
+
+```sh
+cargo run --manifest-path fixtures/starwars/Cargo.toml --locked
+```
+
+The host queries `{ hero planet }`. Two independent libraries supply the response.
+
+```json
+{"hero":"Leia","planet":"Alderaan"}
+```
+
+Follow [Getting started](docs/getting-started.md) to build your own service. For a graph where types reference each other across libraries, see the [full Star Wars demo](examples/starwars/README.md).
 
 ## Writing a service
 
-A service depends on the `viaduct` crate. A build script generates Rust types from the schema, and resolvers implement a trait for a field or a node type:
+Start the characters tenant with a field in `schema/query.graphqls`.
+
+```graphql
+extend type Query {
+  hero: String! @resolver
+}
+```
+
+`src/lib.rs`:
 
 ```rust
 use viaduct::prelude::*;
 
-struct FullName;
+mod generated {
+    viaduct::schema!("schema/query.graphqls");
+}
+
+struct Lookup;
+
 #[resolver]
-impl FieldResolver<user::FullName> for FullName {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("firstname lastname")
+impl FieldResolver<generated::query::Hero> for Lookup {
+    async fn resolve(&self, _: FieldContext<generated::query::Hero>) -> Result<String> {
+        Ok("Leia".into())
     }
-    async fn resolve(&self, ctx: FieldContext<user::FullName>) -> Result<String> {
-        let user = ctx.object_value().await?;
-        Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
-    }
+}
+
+pub fn module() -> Result<Tenant> {
+    Ok(Tenant::new(generated::SDL, tenant_module!("characters")?))
 }
 ```
 
-`#[resolver]` registers it. `tenant_module!("users")` then makes a module of all resolvers in a Rust module and the ones below it. The service gets the schema and the modules as values:
+The host composes the tenants that it wants, and runs operations:
 
 ```rust
-StandardViaduct::builder()
-    .with_schema_configuration(SchemaConfiguration::from_files(["schema.graphqls"]))
-    .with_modules(load_modules([users::module()?])?)
-    .build()
-    .await
+use viaduct::prelude::*;
+
+let service = compose([characters::module()?, planets::module()?])?.build().await?;
+let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId::Base).await?;
 ```
+
+`schema!` generates the Rust types at compile time and keeps the schema text as `SDL`. `#[resolver]` registers a resolver, and `tenant_module!` collects the resolvers of its Rust module and the modules below it. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.
+
+### Installation
+
+The public package is **`viaduct-rs`** and its Rust library is **`viaduct`**. The crates.io package named `viaduct` belongs to another project. Use Rust 1.89 or newer for consumers and current stable Rust for development.
+
+After the first release, add `viaduct-rs = "0.1"` under `[dependencies]` or run `cargo add viaduct-rs`. The [package quickstart](crates/viaduct/README.md) includes a complete application.
+
+- **One framework dependency.** Import the library with `use viaduct::prelude::*;`. Generated code uses `::viaduct`. If your manifest uses another alias such as `graph`, add `extern crate graph as viaduct;` at your crate root.
+- **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every tenant have `viaduct.workspace = true`.
+- **Application dependencies.** The host starts an async runtime such as Tokio. Add an HTTP server such as Axum to serve requests over the network.
+
+```toml
+[workspace.dependencies]
+viaduct = { package = "viaduct-rs", path = "../viaduct-rs/crates/viaduct" }
+```
+
+Until publication, use the checkout path above. See the [release checks](docs/release.md) for local verification.
+
+### Two ways to compose
+
+| | Independent tenants | A shared schema |
+| --- | --- | --- |
+| When | tenants do not refer to each other's types | types of tenants refer to each other |
+| Types are generated | in each tenant, from its own files | once, in a contract crate that lists all files |
+| The host calls | `compose([a::module()?, b::module()?])` | `StandardViaduct::builder()` with the contract's `SDL` and `load_modules` |
+| Leaving a tenant out | removes its fields and resolvers | is not possible: the graph needs all of it |
+| Example | [fixtures/starwars](fixtures/starwars/README.md) | [examples/starwars](examples/starwars/README.md) |
 
 [Getting started](docs/getting-started.md) goes through a first service step by step.
 
@@ -42,7 +101,7 @@ cargo run -p cli_starter -- serve
 
 `examples/starwars` is the larger demo of upstream, with two tenant modules, batching, pages, scopes and mutations.
 
-`examples/tutorials` has more examples with their build script: resolvers, mutations, batching, scopes and variables. Resolvers that need something, like a database, get it from the services of their module with `#[resolver(database)]`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
+`examples/tutorials` has the advanced topics, and generates its types in a build script with `viaduct_codegen` for services that want the generated files on disk: resolvers, mutations, batching, scopes and variables. Resolvers that need something, like a database, get it from the services of their module with `#[resolver(database)]`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
 
 ## Layout
 
@@ -55,15 +114,16 @@ crates/
   service/         the public API of a service and its setup
   tenant_api/      what resolver authors use
   tenant_runtime/  runs the resolvers of tenant modules on the engine
-  codegen/         generates Rust types from a schema, for build scripts
-  macros/          the #[resolver] attribute
+  codegen/         generates Rust types for schema! and build scripts
+  macros/          schema! and the #[resolver] attribute
+fixtures/          a consumer workspace of its own with two tenant crates, and the checks that copy it
 examples/          services that you can run, the tutorials and the benchmarks
 docs/              getting started, the architecture, and the differences from upstream
 ```
 
-[The architecture](docs/architecture.md) describes what each crate does and how a request runs.
+[The architecture](docs/architecture.md) describes what each crate does, which crate may depend on which, and how a request runs.
 
-Inside a crate, code is in `src/` and tests are in `src/tests/` next to the code they cover. A few small tests sit at the end of the file they cover, as is usual in Rust. A crate at `crates/errors` is named `viaduct_errors`.
+Most unit tests live under `src/tests/` or beside the code they cover. [Facade integration tests](crates/viaduct/tests/compose.rs) exercise the public API from a separate crate.
 
 ## Status
 

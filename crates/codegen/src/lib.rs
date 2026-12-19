@@ -26,16 +26,29 @@ use viaduct_graphql::graphql_schema::GraphQLSchema;
 use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 pub use generator::generate;
+use generator::{generate_with, ApiPath};
 
 /// Reads a schema that does not contain Viaduct's own definitions, and writes the code to `output`.
+///
+/// For build scripts. The code refers to the `viaduct` crate, like the code of `viaduct::schema!`.
 pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
-    let code = generate(&with_defaults(TypeDefinitionRegistry::parse_files(schema_files)?)?)?;
-    // Services depend on the `viaduct` crate, which has the API under this path.
-    let code = code.replace("::viaduct_tenant_api::", "::viaduct::tenant_api::");
+    let code = generate_with(&with_defaults(TypeDefinitionRegistry::parse_files(schema_files)?)?, ApiPath::Facade)?;
     std::fs::write(output, code).map_err(Throwable::from_error)
 }
 
-/// The code as a string. It refers to `viaduct_tenant_api` directly, as the tests of the crates need it.
+/// Generates the code for schema texts that are already read, each with the name of its file.
+///
+/// This is what `viaduct::schema!` runs. The texts are parsed one by one, in order, so a problem is reported
+/// with the name and the line of its file. The code refers to the `viaduct` crate.
+pub fn generate_from_sources<N: AsRef<Path>>(sources: &[(N, &str)]) -> Result<String, Throwable> {
+    let mut registry = TypeDefinitionRegistry::new();
+    for (name, sdl) in sources {
+        registry.parse_more(sdl, name)?;
+    }
+    generate_with(&with_defaults(registry)?, ApiPath::Facade)
+}
+
+/// The code for one schema text. It refers to `viaduct_tenant_api` directly, as the tests of the crates need it.
 pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
     generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
 }

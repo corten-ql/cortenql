@@ -41,7 +41,7 @@ fn hash(parts: impl Hash) -> u64 {
 }
 /// One of `limit` cases. The salt makes independent decisions.
 fn chance(hash_of_field: u64, salt: &str, limit: u64) -> bool {
-    hash((hash_of_field, salt)) % limit == 0
+    hash((hash_of_field, salt)).is_multiple_of(limit)
 }
 fn make(schema: &EngineSchema, ty: &Type, hash_of_field: u64) -> Made {
     if chance(hash_of_field, "null", 15) {

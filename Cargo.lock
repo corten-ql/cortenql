@@ -292,8 +292,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "viaduct",
- "viaduct_codegen",
+ "viaduct-rs",
 ]
 
 [[package]]
@@ -437,6 +436,14 @@ name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "filmography"
+version = "0.1.0"
+dependencies = [
+ "starwars_contract",
+ "viaduct-rs",
+]
 
 [[package]]
 name = "find-msvc-tools"
@@ -1346,12 +1353,21 @@ name = "starwars"
 version = "0.1.0"
 dependencies = [
  "axum",
- "chrono",
+ "filmography",
  "serde_json",
+ "starwars_contract",
  "tokio",
  "tower",
- "viaduct",
- "viaduct_codegen",
+ "universe",
+ "viaduct-rs",
+]
+
+[[package]]
+name = "starwars_contract"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "viaduct-rs",
 ]
 
 [[package]]
@@ -1572,7 +1588,7 @@ dependencies = [
  "criterion",
  "serde_json",
  "tokio",
- "viaduct",
+ "viaduct-rs",
  "viaduct_codegen",
 ]
 
@@ -1607,6 +1623,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "universe"
+version = "0.1.0"
+dependencies = [
+ "starwars_contract",
+ "viaduct-rs",
+]
+
+[[package]]
 name = "uuid"
 version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1630,12 +1654,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
-name = "viaduct"
+name = "viaduct-rs"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "tokio",
  "viaduct_engine",
  "viaduct_errors",
  "viaduct_graphql",
+ "viaduct_macros",
  "viaduct_service",
  "viaduct_tenant_api",
  "viaduct_tenant_runtime",
@@ -1694,6 +1721,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+ "viaduct_codegen",
 ]
 
 [[package]]

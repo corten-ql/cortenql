@@ -255,6 +255,39 @@ async fn objects_of_both_modules() {
     assert_eq!(expected, app.data(query).await["allPlanets"]);
 }
 
+/// Starts in the other module: a film, its planets, their films, and the characters of those with their planet.
+#[tokio::test]
+async fn from_films_to_planets_and_back() {
+    let app = App::new().await;
+    let query = "{ allFilms(limit: 1) { title planets(limit: 1) { name films(limit: 1) {
+        title characters(limit: 1) { name homeworld { name } }
+    } } } }";
+    let characters = json!([{ "name": "Luke Skywalker", "homeworld": { "name": "Tatooine" } }]);
+    let expected = json!([{
+        "title": "A New Hope",
+        "planets": [{ "name": "Tatooine", "films": [{ "title": "A New Hope", "characters": characters }] }],
+    }]);
+    assert_eq!(expected, app.data(query).await["allFilms"]);
+}
+
+/// Resolvers share the cast of a film through a field that is in no schema of a client.
+#[tokio::test]
+async fn backing_data_is_not_for_clients() {
+    let app = App::new().await;
+    for path in ["/graphql", "/extras/graphql"] {
+        let result = app.result(path, Some("admin"), "{ allFilms(limit: 1) { castData } }").await;
+        let message = result["errors"][0]["message"].as_str().unwrap_or_else(|| panic!("{path}: {result}"));
+        assert!(message.contains("castData") && message.contains("Film"), "{message}");
+        let fields = app.data_with(path, None, r#"{ __type(name: "Film") { fields { name } } }"#).await;
+        let fields = fields["__type"]["fields"].as_array().unwrap().clone();
+        assert!(fields.iter().any(|field| field["name"] == "characterCountSummary"), "{fields:?}");
+        assert!(fields.iter().all(|field| field["name"] != "castData"), "{fields:?}");
+    }
+    // The field that is computed from it works.
+    let summary = app.data("{ allFilms(limit: 1) { characterCountSummary } }").await;
+    assert!(summary["allFilms"][0]["characterCountSummary"].is_string(), "{summary}");
+}
+
 /// The first field of each node, whether there are a next and a previous page, and the outer cursors.
 async fn page(app: &App, field: &str, arguments: &str, name: &str) -> (Vec<String>, bool, bool, [String; 2]) {
     let query = format!(

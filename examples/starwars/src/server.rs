@@ -1,20 +1,16 @@
 //! GraphQL over HTTP with a route for each schema, and the GraphiQL IDE.
 use std::sync::Arc;
+use viaduct::prelude::*;
+use viaduct::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
-use viaduct::service::api::execution_input::ExecutionInput;
-use viaduct::service::api::schema_id::SchemaId;
-use viaduct::service::api::viaduct::Viaduct;
-use viaduct::service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
-use viaduct::service::standard_viaduct::StandardViaduct;
-use viaduct::tenant_api::Result;
 
-use crate::common::SecurityAccess;
 use crate::{create_viaduct, schema_id, ClientSchema, PUBLIC, PUBLIC_WITH_EXTRAS};
+use starwars_contract::common::SecurityAccess;
 
 /// What GraphiQL shows at first.
 const DEFAULT_QUERY: &str = "query StarWarsCharacters {

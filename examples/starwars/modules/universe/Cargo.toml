@@ -1,0 +1,13 @@
+[package]
+name = "universe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+starwars_contract = { path = "../contract" }
+viaduct.workspace = true
+
+[lints]
+workspace = true

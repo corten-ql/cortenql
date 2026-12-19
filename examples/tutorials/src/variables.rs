@@ -1,14 +1,7 @@
 //! The selections that a resolver requires can have variables, for arguments and for `@include` and
 //! `@skip`.
 use schema::*;
-use viaduct::tenant_api::global_id::GlobalID;
-use viaduct::tenant_api::input::NoArguments;
-use viaduct::tenant_api::resolver::{FieldResolver, NodeResolver, Requirements, Variable, VariablesProvider};
-use viaduct::tenant_api::resolver_context::{FieldContext, NodeContext, VariablesContext};
-use viaduct::tenant_api::variables::Variables;
-use viaduct::tenant_api::Result;
-use viaduct::tenant_runtime::tenant_module::TenantModule;
-use viaduct::tenant_runtime::{resolver, tenant_module};
+use viaduct::prelude::*;
 
 /// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/variables.graphqls");

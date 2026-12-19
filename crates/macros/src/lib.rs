@@ -1,12 +1,44 @@
-//! The `#[resolver]` attribute, which registers a resolver so that `tenant_module!` finds it.
+//! The macros of Viaduct that run in the compiler: [`schema!`] and [`#[resolver]`](macro@resolver).
 //!
-//! Use it from the `viaduct` crate: the code it generates refers to `::viaduct::tenant_runtime`, so a crate
-//! that uses the attribute needs `viaduct` as a dependency.
+//! Use them from the `viaduct` crate: the code they generate refers to `::viaduct::tenant_api` and
+//! `::viaduct::tenant_runtime`. The `viaduct-rs` package provides this library name by default. If you rename
+//! the dependency to `graph`, add `extern crate graph as viaduct;` at your crate root.
+mod resolver;
+mod schema;
+
 use proc_macro::TokenStream;
-use proc_macro2::TokenStream as Tokens;
 use quote::quote;
 use syn::punctuated::Punctuated;
-use syn::{parse_macro_input, Error, GenericArgument, Ident, ItemImpl, PathArguments, Result, Token};
+use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
+
+/// Generates the Rust types of a schema, and its text as the constant `SDL`, in the module where it is called.
+///
+/// The arguments are one or more files with SDL, as string literals, in the order of the schema. A comma at
+/// the end is allowed. Paths are relative to the `Cargo.toml` of the package that calls the macro, and they may
+/// lead out of it with `..`; absolute paths are refused. Every file must be listed: the macro reads no
+/// directories. The files must be UTF-8, and they do not contain Viaduct's own definitions.
+///
+/// The code exists only in the compiler: nothing is written to the sources. Cargo builds the crate again when
+/// one of the listed files changes. `SDL` is the text of the files in their order, each followed by a newline,
+/// and it is what a `Tenant` gives to the service.
+///
+/// It is a compile error if a file cannot be read or the schema is not valid; the message names the file. Call
+/// the macro once in a module, since each call defines `SDL`.
+///
+/// ```ignore
+/// mod generated {
+///     viaduct::schema!("schema/query.graphqls", "schema/film.graphqls");
+/// }
+/// ```
+#[proc_macro]
+pub fn schema(input: TokenStream) -> TokenStream {
+    let paths = parse_macro_input!(input with Punctuated::<LitStr, Token![,]>::parse_terminated);
+    let expanded = match std::env::var_os("CARGO_MANIFEST_DIR") {
+        Some(manifest_dir) => schema::expand(paths, std::path::Path::new(&manifest_dir)),
+        None => Err(Error::new(proc_macro2::Span::call_site(), "schema! needs Cargo: CARGO_MANIFEST_DIR is not set")),
+    };
+    expanded.unwrap_or_else(Error::into_compile_error).into()
+}
 
 /// Registers a resolver, so that `tenant_module!` finds it. Goes on the `impl` of `FieldResolver`,
 /// `BatchFieldResolver`, `NodeResolver` or `BatchNodeResolver`.
@@ -52,80 +84,6 @@ use syn::{parse_macro_input, Error, GenericArgument, Ident, ItemImpl, PathArgume
 pub fn resolver(services: TokenStream, item: TokenStream) -> TokenStream {
     let services = parse_macro_input!(services with Punctuated::<Ident, Token![,]>::parse_terminated);
     let item = parse_macro_input!(item as ItemImpl);
-    let registration = registration(services, &item).unwrap_or_else(Error::into_compile_error);
+    let registration = resolver::registration(services, &item).unwrap_or_else(Error::into_compile_error);
     quote!(#item #registration).into()
-}
-
-/// The code that registers the resolver of `item`: an `inventory` entry that adds it to a module with
-/// `with_field`, `with_batch_field`, `with_node` or `with_batch_node`, depending on the trait.
-///
-/// `services` are the fields of the resolver to fill. Fails with a compile error for other `impl`s.
-fn registration(services: Punctuated<Ident, Token![,]>, item: &ItemImpl) -> Result<Tokens> {
-    let usage = "#[resolver] needs an impl of FieldResolver, BatchFieldResolver, NodeResolver or BatchNodeResolver";
-    let Some(resolver_trait) = item.trait_.as_ref().and_then(|(_, path, _)| path.segments.last()) else {
-        return Err(Error::new_spanned(&item.self_ty, usage));
-    };
-    let register = match resolver_trait.ident.to_string().as_str() {
-        "FieldResolver" => quote!(with_field),
-        "BatchFieldResolver" => quote!(with_batch_field),
-        "NodeResolver" => quote!(with_node),
-        "BatchNodeResolver" => quote!(with_batch_node),
-        _ => return Err(Error::new_spanned(resolver_trait, usage)),
-    };
-    let target = match &resolver_trait.arguments {
-        PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
-            Some(GenericArgument::Type(target)) if arguments.args.len() == 1 => target,
-            _ => return Err(Error::new_spanned(resolver_trait, usage)),
-        },
-        _ => return Err(Error::new_spanned(resolver_trait, usage)),
-    };
-    if !item.generics.params.is_empty() {
-        let message = "a generic resolver cannot be registered by #[resolver], use TenantModule instead";
-        return Err(Error::new_spanned(&item.generics, message));
-    }
-    let resolver = &item.self_ty;
-    let (parameter, value) = if services.is_empty() {
-        (quote!(_), quote!(#resolver))
-    } else {
-        let names = services.iter();
-        (quote!(services), quote!(#resolver { #(#names: services.require(stringify!(#resolver))?),* }))
-    };
-    Ok(quote! {
-        ::viaduct::tenant_runtime::registration::inventory::submit! {
-            ::viaduct::tenant_runtime::registration::Registration::new(module_path!(), |module, #parameter| {
-                Ok(module.#register::<#target, _>(#value))
-            })
-        }
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use syn::parse_quote;
-
-    use super::*;
-
-    fn registered(services: Punctuated<Ident, Token![,]>, item: ItemImpl) -> String {
-        registration(services, &item).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
-    }
-    #[test]
-    fn each_trait_has_its_kind_of_registration() {
-        let names = ["FieldResolver", "BatchFieldResolver", "NodeResolver", "BatchNodeResolver"];
-        for (name, method) in names.iter().zip(["with_field", "with_batch_field", "with_node", "with_batch_node"]) {
-            let name = Ident::new(name, proc_macro2::Span::call_site());
-            let code = registered(parse_quote!(), parse_quote!(impl api::#name<query::Books> for Books {}));
-            assert!(code.contains(&format!("module . {method} :: < query :: Books , _ > (Books)")), "{code}");
-        }
-    }
-    #[test]
-    fn other_impls_are_refused() {
-        let error = |item| registered(parse_quote!(), item);
-        assert!(error(parse_quote!(impl Books {})).starts_with("#[resolver] needs an impl of"));
-        assert!(error(parse_quote!(impl Clone for Books {})).starts_with("#[resolver] needs an impl of"));
-        assert!(error(parse_quote!(impl FieldResolver for Books {})).starts_with("#[resolver] needs an impl of"));
-        let generic = error(parse_quote!(
-            impl<T> FieldResolver<T> for Books {}
-        ));
-        assert!(generic.starts_with("a generic resolver"), "{generic}");
-    }
 }

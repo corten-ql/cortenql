@@ -35,7 +35,7 @@ impl GlobalIDCodec for GlobalIDCodecDefault {
 /// Decodes a global ID, or says why it is malformed.
 fn decode(global_id: &str) -> Result<DecodedGlobalID, String> {
     // Java rejects padding that is there but incomplete.
-    if global_id.ends_with('=') && global_id.len() % 4 != 0 {
+    if global_id.ends_with('=') && !global_id.len().is_multiple_of(4) {
         return Err("Input byte array has wrong 4-byte ending unit".to_owned());
     }
     let bytes = BASE64.decode(global_id).map_err(|e| e.to_string())?;

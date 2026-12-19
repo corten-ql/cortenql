@@ -91,6 +91,10 @@ impl Services {
 /// Rust modules are not part of the module, so one crate can have several tenant modules. That every field
 /// with `@resolver` has a resolver is checked later, when the service is built.
 ///
+/// Registration is scoped to the calling Cargo package, version and Rust module. For example,
+/// `app::films_extra` is outside `app::films`, and linking two versions of a tenant keeps their
+/// resolvers separate.
+///
 /// ```ignore
 /// // Without services:
 /// pub fn module() -> Result<TenantModule> {
@@ -108,16 +112,34 @@ macro_rules! tenant_module {
         $crate::tenant_module!($name, $crate::registration::Services::default())
     };
     ($name:expr, $services:expr $(,)?) => {
-        $crate::registration::collect($name, module_path!(), &$services)
+        $crate::registration::collect($name, $crate::__viaduct_registration_path!(), &$services)
     };
+}
+
+/// Shared by the resolver attribute and tenant_module! so both use the caller's package identity.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __viaduct_registration_path {
+    () => {
+        ::core::concat!(
+            ::core::env!("CARGO_PKG_NAME"),
+            "@",
+            ::core::env!("CARGO_PKG_VERSION"),
+            "::",
+            ::core::module_path!()
+        )
+    };
+}
+
+/// Whether the Rust module `path` is `rust_module` or below it. `app::films_extra` is not inside `app::films`.
+pub(crate) fn is_inside(rust_module: &str, path: &str) -> bool {
+    path.strip_prefix(rust_module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
 /// Makes the module `name` of the registrations whose Rust module is `rust_module` or inside it. Used by
 /// [`tenant_module!`].
 #[doc(hidden)]
 pub fn collect(name: &str, rust_module: &str, services: &Services) -> Result<TenantModule, Throwable> {
-    let is_inside =
-        |path: &str| path.strip_prefix(rust_module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"));
-    let registrations = inventory::iter::<Registration>().filter(|it| is_inside(it.rust_module));
+    let registrations = inventory::iter::<Registration>().filter(|it| is_inside(rust_module, it.rust_module));
     registrations.into_iter().try_fold(TenantModule::new(name), |module, it| (it.register)(module, services))
 }

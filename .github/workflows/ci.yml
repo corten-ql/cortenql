@@ -9,10 +9,25 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
+  packages:
+    name: Verify release archives and minimum Rust
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install 1.89.0 --profile minimal --no-self-update
+      - run: python3 .github/scripts/check_release.py --consumer-toolchain 1.89.0
+
+  windows:
+    name: Windows consumer and schema paths
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked -p viaduct_macros -p viaduct-rs
+      - run: cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
+
   check:
     name: Format, lint and test
     runs-on: ubuntu-latest
@@ -28,6 +43,16 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - name: Package boundaries
+        run: python3 .github/scripts/check_boundaries.py
+      - name: Standalone consumer, format
+        run: cargo fmt --manifest-path fixtures/starwars/Cargo.toml --all -- --check
+      - name: Standalone consumer, lint
+        run: cargo clippy --manifest-path fixtures/starwars/Cargo.toml --workspace --all-targets --locked -- -D warnings
+      - name: Standalone consumer, test
+        run: cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
+      - name: Consumer outside of the workspace, incremental builds and compile errors
+        run: bash fixtures/consumer-checks.sh
       - name: Docs
         run: cargo doc --workspace --no-deps --locked
         env:

@@ -10,13 +10,22 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo bench -p tutorials   # the benchmarks
 ```
 
-CI runs the format check, clippy, the tests and the docs on every push.
+The consumer in `fixtures/starwars` is a workspace of its own and not a member of the root one, so that it fails if a consumer would need more than the `viaduct` crate. Check it separately:
+
+```sh
+cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
+bash fixtures/consumer-checks.sh               # a copy outside the repository, incremental builds, compile errors
+python3 .github/scripts/check_boundaries.py    # which package may depend on which
+```
+
+CI runs the format check, clippy, the tests, the docs and these three on every push.
 
 ## Where things go
 
 - A change of behaviour belongs in the crate that owns it. `docs/architecture.md` says which crate does what.
-- Tests are in `src/tests/` of the crate, in a file named after what they cover.
+- Put unit tests in `src/tests/` or beside the code they cover. Use `crates/viaduct/tests/` for public API integration tests and `fixtures/starwars/` for independent consumer checks.
 - Something a service needs to call should be exported from `crates/viaduct`, and from its prelude if most services need it.
+- A new dependency between framework packages needs a reason, and a change of the table in `docs/architecture.md` and in `.github/scripts/check_boundaries.py`.
 - The examples must keep running. `examples/starwars` has tests that send HTTP requests to its router.
 
 ## Generated code in the tests

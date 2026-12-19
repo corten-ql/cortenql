@@ -1,0 +1,12 @@
+viaduct-rs
+Copyright 2026 Kristi Leka
+
+This product is a port to Rust of Airbnb Viaduct (https://github.com/airbnb/viaduct),
+Copyright Airbnb, Inc., licensed under the Apache License, Version 2.0.
+It is based on commit d5f17d42d3683b207a495b6b54f209517aafe463 of that project.
+
+The schemas, data and tests of the examples, the GraphiQL page in
+crates/service/resources/graphiql and many tests of the crates are derived from
+the corresponding files of Airbnb Viaduct.
+
+This project is not affiliated with or endorsed by Airbnb.

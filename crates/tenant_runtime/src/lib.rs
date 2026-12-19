@@ -25,6 +25,7 @@
 extern crate self as viaduct;
 #[cfg(test)]
 mod tenant_runtime {
+    pub use crate::__viaduct_registration_path;
     pub use crate::registration;
 }
 

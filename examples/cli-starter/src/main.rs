@@ -3,7 +3,7 @@
 mod resolvers;
 #[allow(dead_code)]
 mod schema {
-    include!(concat!(env!("OUT_DIR"), "/schema.rs"));
+    viaduct::schema!("schema.graphqls");
 }
 mod server;
 #[cfg(test)]
@@ -12,22 +12,14 @@ mod tests;
 use std::error::Error;
 
 use serde_json::{Map, Value};
-use viaduct::service::api::execution_input::ExecutionInput;
-use viaduct::service::api::schema_id::SchemaId;
-use viaduct::service::api::viaduct::Viaduct;
-use viaduct::service::schema_configuration::SchemaConfiguration;
-use viaduct::service::standard_viaduct::StandardViaduct;
-use viaduct::tenant_api::Result;
-use viaduct::tenant_runtime::tenant_module::load_modules;
+use viaduct::prelude::*;
 
 /// The port of `serve` without a port argument.
 const DEFAULT_PORT: &str = "8080";
 
 /// Builds the service from the schema file and the resolvers of this crate.
 async fn create_viaduct() -> Result<StandardViaduct> {
-    let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
-    let builder = StandardViaduct::builder().with_schema_configuration(schema);
-    builder.with_modules(load_modules([resolvers::module()?])?).build().await
+    compose([resolvers::module()?])?.build().await
 }
 
 /// Executes a query against the base schema and gives the response as JSON.

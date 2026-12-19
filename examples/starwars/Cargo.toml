@@ -7,16 +7,15 @@ publish = false
 
 [dependencies]
 axum = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+filmography = { path = "modules/filmography" }
+starwars_contract = { path = "modules/contract" }
+universe = { path = "modules/universe" }
 serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 viaduct.workspace = true
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
-
-[build-dependencies]
-viaduct_codegen.workspace = true
 
 [lints]
 workspace = true

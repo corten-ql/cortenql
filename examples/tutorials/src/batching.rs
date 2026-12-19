@@ -1,17 +1,10 @@
 //! Resolvers that get several objects or nodes at once, to fetch them with one call.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use viaduct::prelude::*;
 
 use schema::*;
 use viaduct::tenant_api::batching::selections;
-use viaduct::tenant_api::global_id::GlobalID;
-use viaduct::tenant_api::input::NoArguments;
-use viaduct::tenant_api::resolver::{BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResults, Requirements};
-use viaduct::tenant_api::resolver_context::{FieldContext, NodeContext};
-use viaduct::tenant_api::{Result, Throwable};
-use viaduct::tenant_runtime::registration::Services;
-use viaduct::tenant_runtime::tenant_module::TenantModule;
-use viaduct::tenant_runtime::{resolver, tenant_module};
 
 /// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/batching.graphqls");
