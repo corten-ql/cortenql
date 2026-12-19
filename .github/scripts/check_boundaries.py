@@ -20,6 +20,9 @@ FRAMEWORK = {
     "viaduct_errors": set(),
     "viaduct_macros": {"codegen"},
     "viaduct_codegen": {"errors", "graphql"},
+    # The oracles must not share code with what they judge.
+    "viaduct_conformance_model": set(),
+    "viaduct_conformance": {"conformance_model", "engine", "errors", "graphql"},
 }
 # Example and fixture packages -> the local packages they may depend on directly.
 EXAMPLES = {

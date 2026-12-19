@@ -1,0 +1,13 @@
+# The findings that are not fixed. `src/corpus.rs` says what the entries mean.
+
+[[finding]]
+id = "001-null-condition"
+title = "A null variable in @skip or @include fails the whole request without a response"
+cases = ["001-skip.json"]
+excludes = ["null_variable_in_condition"]
+
+[[finding]]
+id = "002-null-argument"
+title = "A null variable for a non-null argument fails the whole request without a response"
+cases = ["002-argument.json", "002-null-default.json", "002-input-field.json"]
+excludes = ["null_variable_in_non_null_position"]
