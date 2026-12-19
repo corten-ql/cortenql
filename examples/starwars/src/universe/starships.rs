@@ -1,3 +1,4 @@
+//! Starships, with a connection that fetches only the page it needs.
 use std::sync::Arc;
 
 use viaduct::tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
@@ -11,6 +12,7 @@ use viaduct::tenant_runtime::resolver;
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, Starship, StarshipsConnection};
 
+/// A starship as the database has it.
 pub struct StarshipData {
     name: &'static str,
     model: &'static str,
@@ -28,6 +30,7 @@ pub struct StarshipData {
     created: String,
 }
 
+/// The starships by ID.
 pub fn data() -> Catalog<StarshipData> {
     [
         (
@@ -72,6 +75,7 @@ pub fn data() -> Catalog<StarshipData> {
     .into()
 }
 
+/// The starship as the type of the schema.
 fn to_graphql(ctx: &Context, id: &str, data: &StarshipData) -> Result<Starship> {
     Starship::builder(ctx)
         .id(ctx.global_id_for(id))

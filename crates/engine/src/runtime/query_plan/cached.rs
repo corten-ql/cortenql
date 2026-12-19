@@ -1,4 +1,10 @@
 //! Keeps query plans for the next request.
+//!
+//! [`CachedQueryPlanFactory`] is the `QueryPlanFactory` that an engine normally uses. Plans of
+//! documents and subqueries are cached by their text, the definition they are for and the schema,
+//! up to a maximum number. Plans of required selection sets are kept without a limit and are
+//! shared by all plans of the factory. [`QueryPlanFactoryStats`] counts hits, misses and
+//! evictions and reports them, with load times and the size of the cache, as metrics.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
@@ -23,6 +29,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
 use crate::api::required_selection_set::RequiredSelectionSet;
 
+/// How many plans the default `CachedQueryPlanFactory` keeps.
 pub const DEFAULT_MAXIMUM_SIZE: u64 = 5_000;
 
 /// Where metrics go. Kotlin: `MeterRegistry`.
@@ -32,19 +39,25 @@ pub type MeterRegistry = Arc<dyn Recorder + Send + Sync>;
 ///
 /// If several requests need the same new plan, one builds it while the others wait.
 pub struct CachedQueryPlanFactory {
+    /// The plans of documents and subqueries. The least used ones are evicted when it is full.
     cache: Cache<CacheKey, Arc<QueryPlan>>,
     /// Unlike the cache this has no limit, since an engine has a fixed number of these.
     required_plans: Arc<RequiredPlans>,
+    /// Shared with the eviction listener of the cache.
     stats: Arc<QueryPlanFactoryStats>,
 }
 
+/// What identifies a cached plan.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct CacheKey {
+    /// The text of the document, or the printed selections and fragments of a subquery.
     text: Arc<str>,
+    /// The definition of the document that the plan is for. For a subquery, the type it is on.
     document_key: DocumentKey,
     schema: EngineSchema,
 }
 
+/// A factory without metrics that keeps [`DEFAULT_MAXIMUM_SIZE`] plans.
 impl Default for CachedQueryPlanFactory {
     fn default() -> Self {
         Self::new(None, DEFAULT_MAXIMUM_SIZE)
@@ -52,6 +65,8 @@ impl Default for CachedQueryPlanFactory {
 }
 
 impl CachedQueryPlanFactory {
+    /// A factory that keeps at most `maximum_size` plans of documents and subqueries, and reports
+    /// metrics to `meter_registry` if there is one.
     pub fn new(meter_registry: Option<MeterRegistry>, maximum_size: u64) -> Self {
         let stats = Arc::new(QueryPlanFactoryStats { meter_registry, ..Default::default() });
         let listener_stats = stats.clone();
@@ -62,11 +77,17 @@ impl CachedQueryPlanFactory {
         Self { cache, required_plans: Arc::default(), stats }
     }
 
+    /// The counts so far. Runs the pending housekeeping of the cache first, so that evictions that
+    /// are due are counted.
     pub fn stats(&self) -> &QueryPlanFactoryStats {
         self.cache.run_pending_tasks();
         &self.stats
     }
 
+    /// The cached plan for the key, or the one that `build` gives, which is then cached.
+    ///
+    /// Records a hit or a miss, and after a miss the size of the cache. A failed build is not cached,
+    /// and callers that waited for it get the same error.
     fn get_or_build(
         &self,
         key: CacheKey,
@@ -137,6 +158,9 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
     }
 }
 
+/// The text that identifies these selections in the cache: the selections, then every fragment
+/// that they spread directly or through other fragments.
+///
 /// Upstream leaves out the fragments. Different fragments with one name could then get the same plan.
 fn print_with_fragments(selections: &ParsedSelections) -> String {
     fn add_spreads<'a>(selections: &'a [ast::Selection], spreads: &mut IndexSet<&'a Name>) {
@@ -161,30 +185,43 @@ fn print_with_fragments(selections: &ParsedSelections) -> String {
     printed.join("\n")
 }
 
+/// The label of the request and load metrics that tells how it went: `hit` or `miss` for a
+/// request, `success` or `failure` for a load.
 pub const RESULT_TAG_NAME: &str = "result";
+/// Counter of lookups in the cache, labelled `hit` or `miss`.
 pub const CACHE_REQUESTS_METRIC_NAME: &str = "viaduct.query_plan.cache.requests";
+/// Counter of plans built after a miss, labelled `success` or `failure`.
 pub const CACHE_LOADS_METRIC_NAME: &str = "viaduct.query_plan.cache.loads";
+/// Histogram of the time it took to build a plan after a miss, with the same label as the loads.
 /// In seconds.
 pub const CACHE_LOAD_DURATION_METRIC_NAME: &str = "viaduct.query_plan.cache.load_duration";
+/// Counter of plans that were removed to make room.
 pub const CACHE_EVICTIONS_METRIC_NAME: &str = "viaduct.query_plan.cache.evictions";
+/// Counter of the weight of the evicted plans. Every plan weighs 1, so this equals the evictions.
 pub const CACHE_EVICTION_WEIGHT_METRIC_NAME: &str = "viaduct.query_plan.cache.eviction_weight";
+/// Gauge of the number of cached plans, set after each miss.
 pub const CACHE_SIZE_METRIC_NAME: &str = "viaduct.query_plan.cache.size";
 
 /// Counts what happens in the cache, for callers and as metrics.
 #[derive(Default)]
 pub struct QueryPlanFactoryStats {
+    /// Where the metrics go. Without it only the counts below are kept.
     meter_registry: Option<MeterRegistry>,
     hits: AtomicU64,
     misses: AtomicU64,
     evictions: AtomicU64,
 }
 
+/// The metadata of every metric of this module.
 static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, Some(module_path!()));
 
 impl QueryPlanFactoryStats {
+    /// How many lookups found a cached plan.
     pub fn hit_count(&self) -> u64 {
         self.hits.load(Ordering::Relaxed)
     }
+    /// How many lookups built the plan, also if the build failed. A caller that waited for the build
+    /// of another one counts as a hit.
     pub fn miss_count(&self) -> u64 {
         self.misses.load(Ordering::Relaxed)
     }
@@ -197,16 +234,19 @@ impl QueryPlanFactoryStats {
         self.evictions.load(Ordering::Relaxed)
     }
 
+    /// Adds one to this counter metric, if there is a registry.
     fn increment(&self, key: Key) {
         if let Some(registry) = &self.meter_registry {
             registry.register_counter(&key, &METADATA).increment(1);
         }
     }
+    /// Counts a lookup as a hit or a miss.
     fn record_request(&self, is_hit: bool) {
         let (count, result) = if is_hit { (&self.hits, "hit") } else { (&self.misses, "miss") };
         count.fetch_add(1, Ordering::Relaxed);
         self.increment(with_result(CACHE_REQUESTS_METRIC_NAME, result));
     }
+    /// Runs `load` and reports whether it succeeded and how long it took.
     fn record_load<T>(&self, load: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
         let start = Instant::now();
         let loaded = load();
@@ -219,6 +259,7 @@ impl QueryPlanFactoryStats {
         }
         loaded
     }
+    /// Counts the removal of a plan if the cache evicted it. Other removals are not counted.
     fn record_removal(&self, cause: RemovalCause) {
         if cause.was_evicted() {
             self.evictions.fetch_add(1, Ordering::Relaxed);
@@ -227,6 +268,7 @@ impl QueryPlanFactoryStats {
             self.increment(Key::from_static_name(CACHE_EVICTION_WEIGHT_METRIC_NAME));
         }
     }
+    /// Reports the number of cached plans.
     fn record_size(&self, size: u64) {
         if let Some(registry) = &self.meter_registry {
             let key = Key::from_static_name(CACHE_SIZE_METRIC_NAME);
@@ -235,6 +277,7 @@ impl QueryPlanFactoryStats {
     }
 }
 
+/// The key of the metric `name` with the label [`RESULT_TAG_NAME`] set to `result`.
 fn with_result(name: &'static str, result: &'static str) -> Key {
     Key::from_parts(name, vec![Label::from_static_parts(RESULT_TAG_NAME, result)])
 }

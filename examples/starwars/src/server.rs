@@ -16,6 +16,7 @@ use viaduct::tenant_api::Result;
 use crate::common::SecurityAccess;
 use crate::{create_viaduct, schema_id, ClientSchema, PUBLIC, PUBLIC_WITH_EXTRAS};
 
+/// What GraphiQL shows at first.
 const DEFAULT_QUERY: &str = "query StarWarsCharacters {
   allCharacters(limit: 5) {
     id
@@ -26,6 +27,7 @@ const DEFAULT_QUERY: &str = "query StarWarsCharacters {
   }
 }";
 
+/// Builds the service and the routes: one for each client schema, `/graphiql`, and the files of the IDE.
 pub async fn router() -> Result<Router> {
     let viaduct = Arc::new(create_viaduct().await?);
     let graphql = |schema: ClientSchema| -> Result<_> {
@@ -41,6 +43,8 @@ pub async fn router() -> Result<Router> {
         .fallback(resource))
 }
 
+/// Executes the operation of a request against one schema, with the `security-access` header as the request
+/// context. The response has the status 400 without a query and 500 if the engine fails.
 async fn execute(
     viaduct: &StandardViaduct,
     schema_id: &SchemaId,
@@ -75,6 +79,7 @@ async fn execute(
     }
 }
 
+/// The GraphiQL page.
 async fn graphiql() -> Html<String> {
     Html(graphiql_html(&GraphiQLHtmlConfig {
         title: "GraphiQL - Star Wars".into(),

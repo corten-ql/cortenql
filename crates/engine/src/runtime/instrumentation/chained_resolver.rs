@@ -1,3 +1,8 @@
+//! Combines resolver instrumentations.
+//!
+//! [`ChainedResolverInstrumentation`] implements `ViaductResolverInstrumentation` over a list. Its state is the
+//! list of the states of its parts. Notifications go to all parts in order, and wrapping hooks are applied so
+//! that the first instrumentation is the outermost wrapper.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -9,6 +14,7 @@ use crate::api::resolver_metadata::ResolverMetadata;
 
 /// Calls several instrumentations. Each has its own state, and wraps what the next ones make of a function.
 pub struct ChainedResolverInstrumentation {
+    /// The parts, outermost first.
     pub instrumentations: Vec<Arc<dyn ViaductResolverInstrumentation>>,
 }
 
@@ -16,10 +22,13 @@ pub struct ChainedResolverInstrumentation {
 struct ChainedState(Vec<Arc<dyn InstrumentationState>>);
 impl InstrumentationState for ChainedState {}
 
+/// The state that the engine passes to a hook.
 type State<'a> = Option<&'a Arc<dyn InstrumentationState>>;
 
 impl ChainedResolverInstrumentation {
-    /// Panics if the state is not from `create_instrumentation_state`.
+    /// Pairs each instrumentation with its own state.
+    ///
+    /// Panics if the state is not from `create_instrumentation_state` of this chain.
     fn with_states<'a>(
         &'a self,
         state: State<'a>,
@@ -55,6 +64,7 @@ impl ViaductResolverInstrumentation for ChainedResolverInstrumentation {
             instrumentation.instrument_resolver_execution(next, parameters, state)
         })
     }
+    /// Begins in order, and finishes in reverse order.
     fn begin_fetch_selection(
         &self,
         parameters: &InstrumentFetchSelectionParameters,

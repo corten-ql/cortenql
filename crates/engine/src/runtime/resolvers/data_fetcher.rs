@@ -1,4 +1,9 @@
 //! Gets the values of fields.
+//!
+//! [`DataFetcher`] is what execution calls for one field, with a [`DataFetchingEnvironment`] that describes it.
+//! [`data_fetcher_for`] picks the fetcher: the resolver of the field, introspection, or a fetcher that reads the
+//! field from the value of the parent. The fetchers that read from the parent also notice when a resolver returned
+//! an object without a selected field, and report it as a [`ResolverOutputMissingFieldException`].
 use std::any::Any;
 use std::fmt;
 use std::sync::{Arc, LazyLock, OnceLock};
@@ -34,16 +39,22 @@ use crate::runtime::value::Value;
 
 /// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
 pub trait DataFetcher: Send + Sync {
+    /// Starts fetching the value. The result is either ready or pending.
+    ///
+    /// `Err` is for failures before the fetch starts; a failure of the fetch itself is in the pending value.
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>>;
 }
 
 /// A value with errors and context. Items of a list can be such results too.
 #[derive(Debug, Clone, Default)]
 pub struct DataFetcherResult {
+    /// The value of the field.
     pub data: EngineValue,
+    /// Errors to add to the response for this field.
     pub errors: Vec<GraphQLError>,
     /// `None` keeps the context of the parent.
     pub local_context: Option<CompositeLocalContext>,
+    /// Entries to add to the extensions of the response.
     pub extensions: JsonMap,
 }
 impl From<DataFetcherResult> for EngineValue {
@@ -54,11 +65,17 @@ impl From<DataFetcherResult> for EngineValue {
 
 /// What a data fetcher knows about its field.
 pub struct DataFetchingEnvironment {
+    /// The execution parameters of the field: its path, parent object, plan and request.
     pub parameters: Arc<ExecutionParameters>,
+    /// The field as collected from the plan, with all its occurrences.
     pub field: Arc<CollectedField>,
+    /// The definition of the field in the schema.
     definition: Node<FieldDefinition>,
+    /// The argument values, with variables and defaults applied.
     arguments: Arc<JsonMap>,
+    /// The AST nodes of all occurrences, built on first use.
     merged_field: OnceLock<Vec<Node<Field>>>,
+    /// The context of this field, built on first use.
     context: OnceLock<Arc<dyn EngineExecutionContext>>,
 }
 impl DataFetchingEnvironment {
@@ -73,6 +90,7 @@ impl DataFetchingEnvironment {
             context: OnceLock::new(),
         }))
     }
+    /// The argument values, shared so that they can be passed on without a copy.
     pub fn shared_arguments(&self) -> &Arc<JsonMap> {
         &self.arguments
     }
@@ -82,6 +100,7 @@ impl DataFetchingEnvironment {
         context.field_path = Some(self.path().clone());
         context
     }
+    /// Where the first occurrence of the field is in its document, if that is known.
     pub fn location(&self) -> Option<SourceLocation> {
         field_location(&self.parameters, &self.field)
     }
@@ -180,7 +199,9 @@ impl DataFetcher for PropertyDataFetcher {
 
 /// Reads the field from a materialization.
 pub(crate) struct LedgerDataFetcher {
+    /// Reads values out of the materialization that the parent object came from.
     pub reader: LedgerReader,
+    /// The key of the field in that materialization.
     pub key: Key,
 }
 impl DataFetcher for LedgerDataFetcher {
@@ -200,7 +221,10 @@ impl DataFetcher for LedgerDataFetcher {
     }
 }
 
-/// `false` if this cannot be found out.
+/// Whether the object did not contain the field, as opposed to containing a null.
+///
+/// `false` if this cannot be found out: the object is not the output of a resolver, or its selections cannot be
+/// read. A cancellation is passed on as `Err`.
 async fn is_missing(data: &Arc<dyn EngineObjectData>, environment: &DataFetchingEnvironment) -> Outcome<bool> {
     if environment.parameters.local_context.get::<ResolverOutputContext>().is_none() {
         return Ok(false);
@@ -215,10 +239,13 @@ async fn is_missing(data: &Arc<dyn EngineObjectData>, environment: &DataFetching
 /// A resolver returned an object without a field that was selected.
 #[derive(Debug)]
 pub struct ResolverOutputMissingFieldException {
+    /// The type of the object that the resolver returned.
     object_type: String,
+    /// The selected field that the object did not have.
     field_name: String,
 }
 impl ResolverOutputMissingFieldException {
+    /// The `code` extension of the error that the client sees.
     pub const GRAPHQL_ERROR_CODE: &'static str = "VIADUCT_RESOLVER_OUTPUT_MISSING_FIELD";
 }
 impl fmt::Display for ResolverOutputMissingFieldException {

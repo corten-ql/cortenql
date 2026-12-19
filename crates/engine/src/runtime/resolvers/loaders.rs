@@ -1,4 +1,10 @@
 //! Calls resolvers in batches, and the dispatchers that use them.
+//!
+//! There is one [`FieldDataLoader`] per field resolver and one [`NodeDataLoader`] per node resolver in a request.
+//! [`FieldResolverDispatcherImpl`] and [`NodeResolverDispatcherImpl`] find the loader in the execution context and
+//! load one key from it. The loader collects the keys of a tick, calls the executor once for all of them, and
+//! caches results by key. Each load carries its execution context along, so that a batch knows the context of
+//! every key.
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -26,16 +32,24 @@ use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextIm
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::select::covers;
 
+/// The execution context of one call.
 type Context = Arc<dyn EngineExecutionContext>;
+/// A resolved node.
 type ObjectData = Arc<dyn EngineObjectData>;
 
-/// Where a load came from.
+/// Where a load came from. It travels with the key as its key context.
 struct Invocation {
+    /// The execution context of the field that asked for the load.
     context: Context,
+    /// Present if the call of the resolver should be instrumented.
     instrumentation: Option<ResolverInstrumentationContext>,
 }
 
-/// The context of the first key. For more than one key, it also knows the context of each.
+/// The invocation to call the executor with for a batch of `keys`.
+///
+/// It has the context and the instrumentation of the first key. For more than one key, the context is a copy that
+/// also knows the context of each key; `batch_contexts` puts them into the right map. Fails if the batch is empty
+/// or a key has no `Invocation` as its key context.
 fn batch_invocation<K: Clone + Eq + Hash>(
     keys: &[K],
     environment: &BatchLoaderEnvironment<K>,
@@ -67,6 +81,7 @@ impl fmt::Debug for FieldKey {
     }
 }
 
+/// Calls `batch_resolve` of a field resolver for the selectors of one batch.
 struct FieldBatchLoader(Arc<dyn FieldResolverExecutor>);
 impl BatchLoader for FieldBatchLoader {
     type Key = FieldKey;
@@ -91,9 +106,11 @@ impl BatchLoader for FieldBatchLoader {
         }
         .boxed()
     }
+    /// Selectors are their own cache keys: equal selectors share one call.
     fn cache_keys(&self) -> CacheKeys<FieldKey, FieldKey> {
         CacheKeys::identity()
     }
+    /// A resolver that does not batch is called for each selector right away.
     fn should_use_immediate_dispatch(&self) -> bool {
         !self.0.is_batching()
     }
@@ -101,13 +118,20 @@ impl BatchLoader for FieldBatchLoader {
 
 /// Loads the values of one field, for all objects of the request that have it.
 pub struct FieldDataLoader {
+    /// Batches and caches the calls.
     loader: DataLoader<FieldBatchLoader>,
+    /// The id of the resolver, for error messages.
     resolver_id: String,
 }
 impl FieldDataLoader {
+    /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
     pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Self {
         Self { resolver_id: resolver.resolver_id().to_owned(), loader: DataLoader::new(FieldBatchLoader(resolver)) }
     }
+    /// Resolves the field for one selector, in a batch with the other loads of the same tick.
+    ///
+    /// `Err` is the failure of the resolver, or of the batch that the selector was in. Fails with an illegal state
+    /// if the resolver returned no result for the selector.
     pub async fn load(
         &self,
         selector: Arc<FieldSelector>,
@@ -122,6 +146,7 @@ impl FieldDataLoader {
     }
 }
 
+/// A node selector as a key. Its parts are not shown, since they may be private data.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct NodeKey(NodeSelector);
 impl fmt::Debug for NodeKey {
@@ -132,7 +157,9 @@ impl fmt::Debug for NodeKey {
 /// Without selections if they make no difference to the resolver.
 #[derive(Clone, PartialEq, Eq)]
 pub struct NodeCacheKey {
+    /// The global id of the node.
     id: String,
+    /// What was selected on the node, if the resolver is selective.
     selections: Option<Arc<dyn EngineSelectionSet>>,
 }
 impl Hash for NodeCacheKey {
@@ -146,6 +173,7 @@ impl fmt::Debug for NodeCacheKey {
     }
 }
 
+/// Calls a node resolver for the selectors of one batch.
 struct NodeBatchLoader(Arc<dyn NodeResolverExecutor>);
 impl BatchLoader for NodeBatchLoader {
     type Key = NodeKey;
@@ -169,6 +197,10 @@ impl BatchLoader for NodeBatchLoader {
         }
         .boxed()
     }
+    /// A resolver that is not selective is cached by id alone.
+    ///
+    /// A selective one is cached by id and selections, and a new load can use a cached result with the same id whose
+    /// selections cover the new ones (`__typename` and a top-level `id` are always covered).
     fn cache_keys(&self) -> CacheKeys<NodeKey, NodeCacheKey> {
         if !self.0.is_selective() {
             let cache_key = |key: &NodeKey| NodeCacheKey { id: key.0.id.clone(), selections: None };
@@ -191,6 +223,7 @@ impl BatchLoader for NodeBatchLoader {
             })),
         }
     }
+    /// A resolver that does not batch is called for each node right away.
     fn should_use_immediate_dispatch(&self) -> bool {
         !self.0.is_batching()
     }
@@ -200,9 +233,14 @@ impl BatchLoader for NodeBatchLoader {
 /// earlier call covers.
 pub struct NodeDataLoader(DataLoader<NodeBatchLoader>);
 impl NodeDataLoader {
+    /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
         Self(DataLoader::new(NodeBatchLoader(resolver)))
     }
+    /// Resolves one node, in a batch with the other loads of the same tick.
+    ///
+    /// `Err` is the failure of the resolver, or of the batch that the node was in. Fails with an illegal state if the
+    /// resolver returned no result for the selector.
     pub async fn load(
         &self,
         selector: NodeSelector,
@@ -218,11 +256,16 @@ impl NodeDataLoader {
 
 /// Runs the resolver of a field through the loader of the request.
 pub struct FieldResolverDispatcherImpl {
+    /// The executor of the tenant module.
     resolver: Arc<dyn FieldResolverExecutor>,
+    /// What the resolver requires on its parent, with variables from arguments added.
     object_selection_set: Option<Arc<RequiredSelectionSet>>,
+    /// What the resolver requires on the query type, with variables from arguments added.
     query_selection_set: Option<Arc<RequiredSelectionSet>>,
 }
 impl FieldResolverDispatcherImpl {
+    /// Wraps `resolver`, and binds the variables that it takes from arguments into its required selection sets.
+    ///
     /// Fails if a variable from an argument is not declared correctly.
     pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Result<Self, Throwable> {
         let arguments = resolver.argument_variables();
@@ -237,7 +280,10 @@ impl FieldResolverDispatcherImpl {
     }
 }
 
-/// Variables that are bound to an argument replace resolvers for the same variables.
+/// A copy of `required` whose variables in `arguments` are resolved from the arguments of the field.
+///
+/// Variables that are bound to an argument replace resolvers for the same variables. The set is returned as it is
+/// if no variable comes from an argument.
 fn with_argument_variables(
     required: &Arc<RequiredSelectionSet>,
     arguments: &VariableFromArgumentDefinitions,
@@ -298,6 +344,7 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
         .boxed()
     }
 }
+/// Wraps a factory as the getter that a selector carries. The data is created without instrumentation.
 fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
     Arc::new(move || {
         let factory = factory.clone();
@@ -307,9 +354,11 @@ fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
 
 /// Runs the resolver of a node type through the loader of the request.
 pub struct NodeResolverDispatcherImpl {
+    /// The executor of the tenant module.
     resolver: Arc<dyn NodeResolverExecutor>,
 }
 impl NodeResolverDispatcherImpl {
+    /// Wraps `resolver`.
     pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
         Self { resolver }
     }
@@ -339,6 +388,7 @@ impl NodeResolverDispatcher for NodeResolverDispatcherImpl {
     }
 }
 
+/// An `IllegalStateException` with this message.
 fn illegal_state(message: String) -> Throwable {
     IllegalStateException(message).into()
 }

@@ -1,3 +1,7 @@
+//! Prepares the request that a read makes to a ledger.
+//!
+//! The execution knows which fields are selected on the object it is at. A ledger wants a key tree from its
+//! own root, and execution parameters for that root. `MatParameters` translates one into the other.
 use std::sync::Arc;
 
 use apollo_compiler::Name;
@@ -16,6 +20,7 @@ use crate::runtime::query_plan::{Field, Selection, SelectionSet};
 
 /// What a ledger has to materialize, so that the selected fields of an object can be read.
 pub struct MatParameters {
+    /// The ledger of the object, or of the object that it came with.
     pub ledger: Arc<dyn MatLedger>,
     /// From the root of the ledger to the object.
     pub path: MatPath,
@@ -23,11 +28,15 @@ pub struct MatParameters {
     pub requested_shape: KeyTree,
     /// For the object at the root, with selections that lead to the object at the path.
     pub parameters: Arc<ExecutionParameters>,
+    /// The global ID, if the object at the root of the ledger is a reference to a node.
     pub root_node_id: Option<String>,
 }
 
 impl MatParameters {
-    /// `shape` has the selected fields of the object, which the parameters are for.
+    /// The request for the fields of `object`.
+    ///
+    /// `shape` has the selected fields of the object, which the parameters are for. For a parent-managed object
+    /// this first asks the ledger what it has at the object, which may wait. Fails if the object has no source.
     pub async fn create(
         object: &ObjectEngineResult,
         shape: &KeyTree,
@@ -38,7 +47,8 @@ impl MatParameters {
         Self::for_source(source, path, covered, shape, parameters)
     }
 
-    /// `None` if [`create`](Self::create) has to be used, because it must wait.
+    /// `None` if [`create`](Self::create) has to be used, because it must wait. For a parent-managed object that
+    /// is the case unless its ledger is parent managed too and already covers the fields.
     pub fn create_if_ready(
         object: &ObjectEngineResult,
         shape: &KeyTree,
@@ -52,6 +62,14 @@ impl MatParameters {
         Ok(Some(prepared).filter(|prepared| !is_parent_managed || prepared.ledger.covers(&prepared.requested_shape)))
     }
 
+    /// Builds the request from the route of the object.
+    ///
+    /// First the shape is filtered. With `covered`, which is what the ledger has at a parent-managed object,
+    /// introspection fields are dropped and nothing is requested below a top-level field that is covered.
+    /// Without it the filter of the source applies, which treats only the root of the ledger as the top level.
+    ///
+    /// Then the shape and the selections are wrapped in the field of each segment, from the object back to the
+    /// root of the ledger. The parameters are those of the object around each field.
     fn for_source(
         source: &LedgerMatSource,
         path: MatPath,
@@ -106,6 +124,7 @@ impl MatParameters {
         })
     }
 
+    /// A reader for the fields of the object. It is used once the ledger covers `requested_shape`.
     pub fn reader(&self) -> LedgerReader {
         let reader = self.parameters.request.mat.field_value_reader.clone();
         LedgerReader::new(
@@ -129,6 +148,8 @@ fn route(object: &ObjectEngineResult) -> Outcome<(&LedgerMatSource, MatPath, boo
 }
 
 /// The parameters of the field that the segment is for, and those of the object around it.
+///
+/// Walks up the origins of the parameters. Fails if no field on the way has the key of the segment.
 fn route_to(
     parameters: &Arc<ExecutionParameters>,
     segment: &Segment,

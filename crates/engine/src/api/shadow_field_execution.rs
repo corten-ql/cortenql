@@ -6,14 +6,18 @@ use viaduct_errors::throwable::Throwable;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 
+/// The two outcomes of a field that was executed twice.
 pub struct ShadowFieldExecutionResults {
+    /// The outcome that the client gets.
     pub production: ShadowOutcome,
+    /// The outcome of the second execution, which is only compared.
     pub shadow: ShadowOutcome,
 }
 
 /// What the resolver gave, before the field is completed.
 #[derive(Debug, Clone)]
 pub struct ShadowOutcome {
+    /// What the resolver returned, or the failure.
     pub raw_value: Result<EngineValue, Throwable>,
     /// The errors that the resolver returned along with the value.
     pub graphql_errors: Vec<GraphQLError>,

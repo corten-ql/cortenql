@@ -26,6 +26,7 @@ impl Default for NamespaceTypeConstraintsRule {
         Self { conflicting_field_directives: vec!["resolver".into()] }
     }
 }
+/// Whether the type has `@namespaceType`.
 fn is_namespace(def: TypeDef<'_>) -> bool {
     def.has_applied_directive("namespaceType")
 }

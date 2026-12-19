@@ -1,5 +1,9 @@
 //! Combines instrumentations. Upstream: `OptimizedChainedInstrumentation` and
 //! `ConditionallyEnabledInstrumentation`.
+//!
+//! [`ChainedInstrumentation`] calls a list of instrumentations in order: observers are notified in that order,
+//! and each `instrument_*` hook gets what the one before it returned. [`ConditionalInstrumentation`] switches one
+//! instrumentation on or off for each request.
 use std::sync::Arc;
 
 use apollo_compiler::ast::Document;
@@ -21,11 +25,15 @@ use crate::runtime::instrumentation::{
 };
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 
+/// An instrumentation that can be shared between requests.
 type SharedInstrumentation = Arc<dyn Instrumentation>;
 
 /// Calls all instrumentations, in their order.
 pub struct ChainedInstrumentation(Vec<SharedInstrumentation>);
 impl ChainedInstrumentation {
+    /// One instrumentation that stands for all of them.
+    ///
+    /// An empty list gives one that does nothing, and a single instrumentation is returned as it is.
     pub fn of(mut instrumentations: Vec<SharedInstrumentation>) -> SharedInstrumentation {
         match instrumentations.len() {
             0 => Arc::new(NoInstrumentation),
@@ -34,6 +42,10 @@ impl ChainedInstrumentation {
         }
     }
 
+    /// Calls `begin` on each instrumentation and combines the observers that they return.
+    ///
+    /// `None` if none observes, the observer itself if there is exactly one, and a chain otherwise. Stops at the
+    /// first instrumentation that fails.
     fn observe<T: 'static>(
         &self,
         begin: impl Fn(&dyn Instrumentation) -> Outcome<Observation<T>>,
@@ -54,7 +66,7 @@ impl ChainedInstrumentation {
     }
 }
 
-/// A failure of one keeps the next ones from being called.
+/// Notifies several observers in order. A failure of one keeps the next ones from being called.
 struct ChainedObserver<T>(Vec<Arc<dyn Observer<T>>>);
 impl<T> Observer<T> for ChainedObserver<T> {
     fn on_dispatched(&self) -> Outcome<()> {
@@ -65,6 +77,7 @@ impl<T> Observer<T> for ChainedObserver<T> {
     }
 }
 
+/// Notifies several incremental observers in order.
 struct ChainedIncrementalObserver(Vec<Arc<dyn IncrementalObserver>>);
 impl IncrementalObserver for ChainedIncrementalObserver {
     fn on_initial_result(&self, result: &ExecutionResult, pending: &[PendingEntry]) {
@@ -79,6 +92,10 @@ impl IncrementalObserver for ChainedIncrementalObserver {
 }
 
 impl Instrumentation for ChainedInstrumentation {
+    /// Asks each instrumentation for its instance for the request.
+    ///
+    /// `None` if all of them are used as they are. Otherwise a new chain of the instances, with the shared
+    /// instrumentation in the place of each one that returned `None`.
     fn for_request(&self, input: &ExecutionInput) -> Outcome<Option<SharedInstrumentation>> {
         let for_request: Vec<_> = self.0.iter().map(|each| each.for_request(input)).collect::<Outcome<_>>()?;
         if for_request.iter().all(Option::is_none) {
@@ -149,6 +166,7 @@ impl Instrumentation for ChainedInstrumentation {
     ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
         self.observe(|each| each.begin_field_execution(parameters))
     }
+    /// Combines the comparisons that the instrumentations ask for into one.
     fn request_shadow_field_execution(
         &self,
         parameters: &ExecutionParameters,
@@ -183,10 +201,15 @@ impl Instrumentation for ChainedInstrumentation {
 
 /// Uses the instrumentation only for some requests, which is decided once for each.
 pub struct ConditionalInstrumentation<F> {
+    /// The instrumentation to use for the requests that are enabled.
     pub instrumentation: SharedInstrumentation,
+    /// Decides for a request. A failure fails the request.
     pub is_enabled: F,
 }
 impl<F: Fn(&ExecutionInput) -> Outcome<bool> + Send + Sync> Instrumentation for ConditionalInstrumentation<F> {
+    /// The wrapped instrumentation (or its own instance for the request) if the request is enabled.
+    ///
+    /// `None` otherwise, which leaves this one in place: it has no hooks of its own, so nothing is observed.
     fn for_request(&self, input: &ExecutionInput) -> Outcome<Option<SharedInstrumentation>> {
         if !(self.is_enabled)(input)? {
             return Ok(None);

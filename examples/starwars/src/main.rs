@@ -20,6 +20,7 @@ use viaduct::service::standard_viaduct::StandardViaduct;
 use viaduct::tenant_api::Result;
 use viaduct::tenant_runtime::tenant_module::load_modules;
 
+/// The schema of the service: the files of both tenant modules together.
 const SDL: &str = concat!(
     include_str!("../schema/Character.graphqls"),
     include_str!("../schema/Film.graphqls"),
@@ -32,13 +33,17 @@ const SDL: &str = concat!(
 
 /// A schema that clients can use, by its ID and scopes.
 type ClientSchema = (&'static str, &'static [&'static str]);
+/// The schema with the scope `default`, served at `/graphql`.
 const PUBLIC: ClientSchema = ("publicSchema", &["default"]);
+/// The schema that also has the scope `extras`, served at `/extras/graphql`.
 const PUBLIC_WITH_EXTRAS: ClientSchema = ("publicSchemaWithExtras", &["default", "extras"]);
 
+/// The ID that a request for this schema uses.
 fn schema_id((id, scopes): ClientSchema) -> Result<SchemaId> {
     Ok(ScopeConfig::scoped(id, scopes.iter().copied())?.schema_id())
 }
 
+/// Builds the service with both client schemas and both tenant modules.
 async fn create_viaduct() -> Result<StandardViaduct> {
     let mut scopes = vec![];
     for (id, names) in [PUBLIC, PUBLIC_WITH_EXTRAS] {

@@ -1,40 +1,60 @@
-//! The Rust counterpart of `java.lang.Throwable` as Viaduct uses it.
+//! [`Throwable`], the error value of Viaduct, and [`ViaductException`], the trait of the errors behind it.
 //!
-//! Upstream classifies failures with marker interfaces (`PassthroughException`,
-//! `TenantException`, `DataFailureException`) and walks `cause` chains with `is`
-//! checks. [`ViaductException`] carries the same classification, and [`Throwable`]
-//! is the cheaply clonable value stored in results, cells and error lists.
+//! The framework decides what to do with a failure from its class: whether it was already attributed
+//! (passthrough), whether tenant code is to blame, whether it is a failure of data, or a cancellation.
+//! [`ViaductException`] carries this classification as `is_*` methods, and errors form chains through
+//! [`ViaductException::throwable_cause`]. [`Throwable`] is the cheaply clonable value stored in results, cells
+//! and error lists.
 use std::any::Any;
 use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-/// An exception type. The `is_*` methods replace Kotlin's marker interfaces.
+/// An error type that can be held by a [`Throwable`].
+///
+/// The `is_*` methods classify the error, and all default to `false`. Implement the trait for your own error
+/// types to give them a class name in messages; most tenant errors need no overrides.
+///
+/// ```ignore
+/// #[derive(Debug)]
+/// struct SecurityException;
+/// impl fmt::Display for SecurityException {
+///     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+///         f.write_str("Insufficient permissions!")
+///     }
+/// }
+/// impl std::error::Error for SecurityException {}
+/// impl ViaductException for SecurityException {}
+///
+/// return Err(Throwable::new(SecurityException));
+/// ```
 pub trait ViaductException: Error + Any + Send + Sync {
-    /// Kotlin: `is PassthroughException`. Already classified, must not be re-wrapped.
+    /// Whether the error is already classified. The `handle_*` wrappers never wrap such an error again.
     fn is_passthrough(&self) -> bool {
         false
     }
-    /// Kotlin: `is TenantException`. Attributed to tenant code.
+    /// Whether the error is attributed to tenant code.
     fn is_tenant(&self) -> bool {
         false
     }
-    /// Kotlin: `is DataFailureException`. Produced while resolving field data.
+    /// Whether the error was produced while resolving the data of a field, as opposed to a bug.
     fn is_data_failure(&self) -> bool {
         false
     }
-    /// Kotlin: `is TenantUsageException`, including subclasses.
+    /// Whether tenant code used the tenant API in an invalid way. Such an error is never turned into a null.
     fn is_tenant_usage(&self) -> bool {
         false
     }
-    /// Kotlin: `is CancellationException`.
+    /// Whether the error means that the work was cancelled.
     fn is_cancellation(&self) -> bool {
         false
     }
+    /// The error that led to this one, if there is one. `None` by default.
     fn throwable_cause(&self) -> Option<&Throwable> {
         None
     }
-    /// Kotlin: `javaClass.simpleName`.
+    /// The name of the Rust type, without its module path and type parameters. [`Throwable`] shows it before the
+    /// message.
     fn class_name(&self) -> &'static str {
         let full = std::any::type_name::<Self>();
         let base = full.split('<').next().unwrap_or(full);
@@ -42,34 +62,63 @@ pub trait ViaductException: Error + Any + Send + Sync {
     }
 }
 
+/// The error value of Viaduct: a shared, cheaply clonable [`ViaductException`].
+///
+/// Every fallible call of the framework and every resolver returns `Result<T, Throwable>`. Any type that
+/// implements [`ViaductException`] converts with `into()` or `?`. Use [`Throwable::message`] for a plain message
+/// and [`Throwable::from_error`] for an error of another library. A `Throwable` dereferences to its
+/// `ViaductException`, so the classification methods can be called on it directly.
+///
+/// `Display` shows the class name and then the message, such as `IllegalArgumentException: bad limit`, or only
+/// the class name if the message is empty. `Debug` also shows the chain of causes. Two values are equal only if
+/// they are the same error, not if they look the same.
+///
+/// A resolver that fails with a `Throwable` fails its field, not the request:
+///
+/// ```ignore
+/// async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
+///     let id = ctx.id().internal_id();
+///     let user = self.database.users.lock().unwrap().get(id).cloned();
+///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
+///     ...
+/// }
+///
+/// // An error of another library:
+/// let age = text.parse::<f64>().map_err(Throwable::from_error)?;
+/// // A typed error:
+/// return Err(IllegalArgumentException(message).into());
+/// ```
 #[derive(Clone)]
 pub struct Throwable(Arc<dyn ViaductException>);
 
 impl Throwable {
+    /// Wraps an error type. The same as `exception.into()`.
     pub fn new(exception: impl ViaductException) -> Self {
         Self(Arc::new(exception))
     }
 
-    /// Wraps any standard error that carries no Viaduct classification.
+    /// Wraps any standard error. It has no classification, and its class name is `ForeignException`.
     pub fn from_error(error: impl Error + Send + Sync + 'static) -> Self {
         Self::new(ForeignException(Box::new(error)))
     }
 
+    /// An error with only a message. Its class name is `MessageException`.
     pub fn message(message: impl Into<String>) -> Self {
         Self::new(MessageException(message.into()))
     }
 
-    /// Kotlin: `this as? T`.
+    /// The error as the type `T`, or `None` if it has another type. Does not look at causes.
     pub fn downcast_ref<T: ViaductException>(&self) -> Option<&T> {
         let any: &dyn Any = &*self.0;
         any.downcast_ref::<T>()
     }
 
+    /// Whether the error has the type `T`. Does not look at causes.
     pub fn is<T: ViaductException>(&self) -> bool {
         self.downcast_ref::<T>().is_some()
     }
 
-    /// Referential equality, Kotlin's `===`.
+    /// Whether both values are the same error, that is, clones of one `Throwable`.
     pub fn same(&self, other: &Throwable) -> bool {
         std::ptr::addr_eq(Arc::as_ptr(&self.0), Arc::as_ptr(&other.0))
     }
@@ -82,8 +131,7 @@ impl std::ops::Deref for Throwable {
     }
 }
 
-/// Like `Throwable.toString()`: the class name followed by the message, if any.
-/// The class name is the simple Rust name, not a JVM qualified name.
+/// The class name followed by the message, or only the class name if the message is empty.
 impl fmt::Display for Throwable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = self.0.to_string();
@@ -95,6 +143,7 @@ impl fmt::Display for Throwable {
     }
 }
 
+/// Like `Display`, followed by ` caused by ` and each cause in turn.
 impl fmt::Debug for Throwable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{self}")?;
@@ -105,7 +154,7 @@ impl fmt::Debug for Throwable {
     }
 }
 
-/// Exceptions compare by identity on the JVM.
+/// Errors compare by identity, see [`Throwable::same`].
 impl PartialEq for Throwable {
     fn eq(&self, other: &Self) -> bool {
         self.same(other)
@@ -119,7 +168,7 @@ impl<T: ViaductException> From<T> for Throwable {
     }
 }
 
-/// A plain exception with a message, such as `IllegalStateException`.
+/// A plain error with a message and no classification. Created by [`Throwable::message`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageException(pub String);
 impl fmt::Display for MessageException {
@@ -130,10 +179,11 @@ impl fmt::Display for MessageException {
 impl Error for MessageException {}
 impl ViaductException for MessageException {}
 
-/// A panic raised by tenant code, the counterpart of a thrown `java.lang.Error`.
+/// A panic in tenant code, caught by the wrappers for tenant calls. Holds the message of the panic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanicException(pub String);
 impl PanicException {
+    /// Turns the payload of a caught panic into an error. A payload that is not a string gets a fixed message.
     pub(crate) fn from_payload(payload: Box<dyn Any + Send>) -> Throwable {
         let message = payload
             .downcast_ref::<&'static str>()
@@ -151,13 +201,16 @@ impl fmt::Display for PanicException {
 impl Error for PanicException {}
 impl ViaductException for PanicException {}
 
-/// Kotlin: `kotlinx.coroutines.CancellationException`.
+/// The work was cancelled. The wrappers keep it apart from failures where cancellation must stay visible.
 #[derive(Debug, Clone)]
 pub struct CancellationException {
+    /// Why the work was cancelled.
     pub message: String,
+    /// The failure that led to the cancellation, if there is one.
     pub cause: Option<Throwable>,
 }
 impl CancellationException {
+    /// A cancellation with a message and no cause.
     pub fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), cause: None }
     }
@@ -177,6 +230,7 @@ impl ViaductException for CancellationException {
     }
 }
 
+/// A standard error without a Viaduct classification. Created by [`Throwable::from_error`].
 #[derive(Debug)]
 struct ForeignException(Box<dyn Error + Send + Sync>);
 impl fmt::Display for ForeignException {
@@ -197,6 +251,7 @@ macro_rules! jvm_exception {
         #[derive(Debug, Clone, PartialEq, Eq)]
         pub struct $name(pub String);
         impl $name {
+            /// Creates the error from its message.
             pub fn new(message: impl Into<String>) -> Self {
                 Self(message.into())
             }
@@ -211,8 +266,8 @@ macro_rules! jvm_exception {
     };
 }
 jvm_exception! {
-    /// Kotlin: a failed `require`.
+    /// An argument or input is invalid.
     IllegalArgumentException,
-    /// Kotlin: a failed `check`.
+    /// A value is not in the state that the call needs.
     IllegalStateException,
 }

@@ -1,3 +1,4 @@
+//! The standard format of global IDs, which is compatible with the IDs of upstream Viaduct.
 use base64::alphabet::STANDARD;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::Engine;
@@ -31,6 +32,7 @@ impl GlobalIDCodec for GlobalIDCodecDefault {
     }
 }
 
+/// Decodes a global ID, or says why it is malformed.
 fn decode(global_id: &str) -> Result<DecodedGlobalID, String> {
     // Java rejects padding that is there but incomplete.
     if global_id.ends_with('=') && global_id.len() % 4 != 0 {

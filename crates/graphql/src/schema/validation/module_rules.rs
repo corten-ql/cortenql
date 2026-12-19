@@ -10,6 +10,8 @@ pub const MODULE_PATH_PREFIX: &str = "partition/";
 fn with_slashes(source_name: Option<&str>) -> Option<String> {
     Some(source_name?.replace('\\', "/"))
 }
+/// Whether a file belongs to a tenant module: its canonical path has the owner `module`, or, for any other
+/// name, it contains `module_path_prefix`.
 pub(crate) fn is_in_module(source_name: Option<&str>, module_path_prefix: &str) -> bool {
     let Some(source_name) = with_slashes(source_name) else { return false };
     match SchemaProvenance::parse(Some(&source_name)) {
@@ -17,6 +19,8 @@ pub(crate) fn is_in_module(source_name: Option<&str>, module_path_prefix: &str) 
         None => source_name.contains(module_path_prefix),
     }
 }
+/// The name of the module a file belongs to: from its canonical path, or else the path component that
+/// follows `module_path_prefix`. `None` when the file is in no module.
 pub(crate) fn module_of(source_name: Option<&str>, module_path_prefix: &str) -> Option<String> {
     let source_name = with_slashes(source_name)?;
     if let Some(provenance) = SchemaProvenance::parse(Some(&source_name)) {
@@ -28,9 +32,11 @@ pub(crate) fn module_of(source_name: Option<&str>, module_path_prefix: &str) -> 
 
 /// A module may not define directives and scalars, unless a plugin supplies them.
 pub struct ApplicationOnlyDefinitionsRule {
+    /// What precedes the module name in the names of files that do not have a canonical resource path.
     pub module_path_prefix: String,
 }
 impl ApplicationOnlyDefinitionsRule {
+    /// Whether a file is in a module and no plugin supplied it.
     fn is_wrong(&self, source_name: Option<&str>) -> bool {
         is_in_module(source_name, &self.module_path_prefix)
             && SchemaProvenance::supplying_plugin_of(source_name).is_none()
@@ -74,6 +80,7 @@ fn module_extensions<'s>(def: TypeDef<'s>, prefix: &str) -> Vec<(Extension<'s>, 
 /// A field that a module adds to an object of another module needs `@resolver`, since nothing else
 /// would resolve it.
 pub struct CrossModuleExtensionFieldsResolverRule {
+    /// What precedes the module name in the names of files that do not have a canonical resource path.
     pub module_path_prefix: String,
 }
 impl ValidationRule for CrossModuleExtensionFieldsResolverRule {
@@ -102,9 +109,12 @@ impl ValidationRule for CrossModuleExtensionFieldsResolverRule {
 
 /// A module may only extend its own enums and inputs.
 pub struct NoCrossModuleInputExtensionsRule {
+    /// What precedes the module name in the names of files that do not have a canonical resource path.
     pub module_path_prefix: String,
 }
 impl NoCrossModuleInputExtensionsRule {
+    /// Reports each extension of `def` in a module when the definition is in the application or in another
+    /// module. `keyword` is `enum` or `input`, for the message.
     fn check(&self, context: &mut ValidationContext<'_>, def: TypeDef<'_>, keyword: &str) {
         let name = def.name();
         let owner = module_of(def.source_name(), &self.module_path_prefix);
@@ -147,6 +157,7 @@ impl ValidationRule for NoCrossModuleInputExtensionsRule {
 
 /// `PageInfo` belongs to the application, since all modules use it.
 pub struct PageInfoLocationRule {
+    /// What precedes the module name in the names of files that do not have a canonical resource path.
     pub module_path_prefix: String,
 }
 impl ValidationRule for PageInfoLocationRule {

@@ -16,7 +16,9 @@ use crate::parsed_selections::FragmentDefinitions;
 /// A field and its place in the schema.
 #[derive(Debug, Clone, Copy)]
 pub struct FieldEnvironment<'a> {
+    /// The field selection in the document.
     pub field: &'a Node<Field>,
+    /// The definition of the field in the schema.
     pub field_definition: &'a FieldDefinition,
     /// The type the field is selected on.
     pub parent_type: &'a Name,
@@ -25,29 +27,40 @@ pub struct FieldEnvironment<'a> {
 }
 
 /// `enter_*` is called before the children of a node, and `leave_*` after them.
+///
+/// Every method does nothing by default. An `Err` from any of them stops the traversal and is returned by
+/// [`traverse_query`].
 #[allow(unused_variables)]
 pub trait QueryVisitor {
+    /// Called for a field before its selections are visited.
     fn enter_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
         Ok(())
     }
+    /// Called for a field after its selections have been visited.
     fn leave_field(&mut self, env: &FieldEnvironment) -> Result<(), Throwable> {
         Ok(())
     }
+    /// Called for an inline fragment before its selections.
     fn enter_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
         Ok(())
     }
+    /// Called for an inline fragment after its selections.
     fn leave_inline_fragment(&mut self, fragment: &Node<InlineFragment>) -> Result<(), Throwable> {
         Ok(())
     }
+    /// Called for every spread, before the fragment it names. The fragment itself is only entered the first time.
     fn enter_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
         Ok(())
     }
+    /// Called for every spread, after the fragment it names.
     fn leave_fragment_spread(&mut self, spread: &Node<FragmentSpread>) -> Result<(), Throwable> {
         Ok(())
     }
+    /// Called the first time a fragment is reached, before its selections.
     fn enter_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
         Ok(())
     }
+    /// Called after the selections of a fragment, once per fragment.
     fn leave_fragment_definition(&mut self, fragment: &Node<FragmentDefinition>) -> Result<(), Throwable> {
         Ok(())
     }
@@ -55,6 +68,10 @@ pub trait QueryVisitor {
 
 /// Visits the selections in `root`, a document, operation, fragment definition, selection set or selection.
 /// Unless a fragment says otherwise, they are selected on `parent_type`.
+///
+/// Fails with an `IllegalArgumentException` when `parent_type` is not in the schema, and with an
+/// `IllegalStateException` when a field is not defined on its type or a spread names a fragment that is not
+/// in `fragments`.
 pub fn traverse_query<'a>(
     schema: &'a Schema,
     root: impl Into<AstNode<'a>>,
@@ -70,6 +87,7 @@ pub fn traverse_query<'a>(
     traverser.visit(root.into(), parent_type, None)
 }
 
+/// The state of one traversal: the fragments entered so far and the visitor to call.
 struct Traverser<'a, 'v> {
     schema: &'a Schema,
     fragments: &'a FragmentDefinitions,
@@ -78,6 +96,8 @@ struct Traverser<'a, 'v> {
 }
 
 impl<'a> Traverser<'a, '_> {
+    /// Visits `node` and what is below it. `parent_type` is the type its fields are selected on, and `parent`
+    /// the field whose selections contain it.
     fn visit(
         &mut self,
         node: AstNode<'a>,
@@ -126,6 +146,7 @@ impl<'a> Traverser<'a, '_> {
         }
     }
 
+    /// Visits the children of `node` with the given parent type and field.
     fn visit_children(
         &mut self,
         node: AstNode<'a>,

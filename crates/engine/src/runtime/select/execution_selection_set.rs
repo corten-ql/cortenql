@@ -1,3 +1,9 @@
+//! The selection set that is a view of a query plan.
+//!
+//! During execution the selections below a field are already planned. `ExecutionSelectionSet`
+//! shows them to resolvers as an `EngineSelectionSet` without going back to text. It collects the
+//! fields of one level of the plan through fragments, as `EngineSelectionSetImpl` does for syntax,
+//! and keeps the plan so that `project_owned` can cut it down to what a resolver owns.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -32,14 +38,22 @@ pub struct ExecutionSelectionSet {
     ctx: Arc<Ctx>,
     /// The type that the selections are narrowed to.
     type_name: Name,
+    /// The selections of the plan that this is a view of. Their parent type can be wider than
+    /// `type_name`.
     source: Arc<SelectionSet>,
+    /// Whether the parent type of `source` counts as requested for `requests_type`. `false` if
+    /// nothing selects it, as for the selections below a field that is not selected.
     requests_base_type: bool,
+    /// The fields of `source` for all types. Shared by the views of the same selections that are
+    /// narrowed to different types.
     collected: Arc<Collected>,
     /// The collected fields that apply to the type.
     fields: Arc<Vec<PlanField>>,
 }
 
+/// What all levels of one `ExecutionSelectionSet` share.
 struct Ctx {
+    /// The fragments of the plan and what its selections are collected with.
     plan_context: PlanContext,
     /// The variables and the schema. Fragments are found in the plan.
     names: Arc<Context>,
@@ -47,16 +61,21 @@ struct Ctx {
     plan: Option<Arc<QueryPlan>>,
 }
 
+/// A field of the plan with the type condition it was selected under.
 #[derive(Clone)]
 struct PlanField {
+    /// The parent type of the selection set or fragment that the field is directly in.
     type_condition: Name,
     field: Arc<Field>,
+    /// The constraints of the field and of the fragment spreads around it.
     constraints: Constraints,
 }
 impl PlanField {
+    /// The name of the field in the schema.
     fn name(&self) -> &Name {
         &self.field.field.name
     }
+    /// The names that identify this selection to resolvers.
     fn to_engine_selection(&self) -> EngineSelection {
         EngineSelection {
             type_condition: self.type_condition.to_string(),
@@ -69,12 +88,15 @@ impl PlanField {
 /// The selections without fragments.
 #[derive(Default)]
 struct Collected {
+    /// All fields that the variables do not rule out, in order, for any type.
     fields: Vec<PlanField>,
+    /// The parent types of the selection sets and fragments that were gone through.
     requested_types: IndexSet<Name>,
     /// The result keys that were dropped, with the object types that they were dropped for.
     excluded: IndexMap<Name, IndexSet<Name>>,
 }
 impl Collected {
+    /// Records that the key was dropped for these object types.
     fn exclude(&mut self, key: &Name, types: &MaskedSet<Name>) {
         self.excluded.entry(key.clone()).or_default().extend(types.iter().cloned());
     }
@@ -82,6 +104,10 @@ impl Collected {
 
 impl ExecutionSelectionSet {
     /// Selections of a plan, narrowed to a type that they can be spread on.
+    ///
+    /// `plan` is the plan that the selections belong to. Without it `project_owned` fails. Fails if
+    /// `type_name` is not a composite type or no object can have both it and the parent type of
+    /// the selections.
     pub fn create(
         plan_context: &PlanContext,
         type_name: &str,
@@ -103,6 +129,7 @@ impl ExecutionSelectionSet {
         Self::new(Arc::new(ctx), type_name, selection_set, true)
     }
 
+    /// Collects the fields of `source` and narrows them to `type_name`.
     fn new(
         ctx: Arc<Ctx>,
         type_name: Name,
@@ -115,6 +142,7 @@ impl ExecutionSelectionSet {
         ctx.collect(&source, place, requests_base_type, &mut Vec::new(), &mut collected)?;
         Self::with_collected(ctx, type_name, source, requests_base_type, Arc::new(collected))
     }
+    /// A view of fields that were collected already, narrowed to `type_name`.
     fn with_collected(
         ctx: Arc<Ctx>,
         type_name: Name,
@@ -131,19 +159,24 @@ impl ExecutionSelectionSet {
         Ok(Self { ctx, type_name, source, requests_base_type, collected, fields: Arc::new(fields) })
     }
 
+    /// Whether some object can have both types.
     fn is_spreadable(&self, a: &str, b: &str) -> Result<bool, Throwable> {
         self.ctx.names.schema.rels().is_spreadable(a, b)
     }
 
+    /// Whether `@skip` or `@include` dropped a selection of this level that applies to the type.
     pub(crate) fn has_conditionally_excluded(&self) -> bool {
         self.excluded_keys().next().is_some()
     }
+    /// The result keys that were dropped for an object type that the type of this view can have.
     fn excluded_keys(&self) -> impl Iterator<Item = &Name> {
         let applies = |name: &Name| self.is_spreadable(name, &self.type_name).unwrap_or(false);
         self.collected.excluded.iter().filter(move |(_, types)| types.iter().any(applies)).map(|(key, _)| key)
     }
 
-    /// The part that the current resolver is responsible for.
+    /// The part that the current resolver is responsible for, see `project_owned_selections`.
+    ///
+    /// Fails if this was created without its plan.
     pub fn project_owned(&self, registry: &DispatcherRegistry, resolver_type: ResolverType) -> Result<Self, Throwable> {
         let plan = self.ctx.plan.as_ref().ok_or_else(|| {
             illegal("Execution-backed selections require their source query plan for ownership projection".into())
@@ -157,6 +190,7 @@ impl ExecutionSelectionSet {
         Self::new(Arc::new(ctx), self.type_name.clone(), plan.selection_set.clone(), self.requests_base_type)
     }
 
+    /// The first field that `matches` and is selected for every value of this type.
     fn find(&self, type_name: &str, matches: impl Fn(&PlanField) -> bool) -> Result<Option<&PlanField>, Throwable> {
         let type_name = self.ctx.names.composite_type(type_name)?;
         for field in self.fields.iter().filter(|field| matches(field)) {
@@ -166,6 +200,7 @@ impl ExecutionSelectionSet {
         }
         Ok(None)
     }
+    /// The first field with this result key that is selected for every value of this type.
     fn find_by_result_key(&self, type_name: &str, key: &str) -> Result<Option<&PlanField>, Throwable> {
         self.find(type_name, |field| field.field.result_key == key)
     }
@@ -200,10 +235,12 @@ impl ExecutionSelectionSet {
         }
         Self::new(self.ctx.clone(), subselection_type.clone(), Arc::new(merged), is_selected)
     }
+    /// The error for a type that no object of this selection set can have.
     fn not_spreadable(&self, type_name: &str) -> Throwable {
         illegal(format!("Selections of type {type_name} are not spreadable in type {}", self.type_name))
     }
 
+    /// The fields grouped by their type condition, in the order in which the types first occur.
     fn by_type_condition(&self) -> IndexMap<&Name, Vec<&PlanField>> {
         let mut by_type: IndexMap<&Name, Vec<&PlanField>> = IndexMap::default();
         for field in self.fields.iter() {
@@ -212,7 +249,8 @@ impl ExecutionSelectionSet {
         by_type
     }
 
-    /// `None` for a field with selections of which nothing is left.
+    /// The field as syntax, with what is left of the selections below it. `None` for a field with
+    /// selections of which nothing is left.
     fn to_ast_field(&self, field: &PlanField) -> Result<Option<Node<ast::Field>>, Throwable> {
         let Some(below) = &field.field.selection_set else { return Ok(Some(field.field.field.clone())) };
         let below_type = self.ctx.names.subselection_type(&field.type_condition, field.name())?.clone();
@@ -225,7 +263,8 @@ impl ExecutionSelectionSet {
         Ok(Some(syntax))
     }
 
-    /// For use below a field of another plan.
+    /// The fields as plan selections, in one inline fragment for each type condition. For use below
+    /// a field of another plan.
     fn to_plan_selections(&self) -> Result<Arc<SelectionSet>, Throwable> {
         let mut selections = Vec::new();
         for (type_name, fields) in self.by_type_condition() {
@@ -246,6 +285,7 @@ impl ExecutionSelectionSet {
     }
 }
 
+/// `... on type_name { selection_set }`
 fn inline_fragment(type_name: &Name, selection_set: Vec<ast::Selection>) -> Node<ast::InlineFragment> {
     let type_condition = Some(type_name.clone());
     Node::new(ast::InlineFragment { type_condition, directives: Default::default(), selection_set })
@@ -253,9 +293,11 @@ fn inline_fragment(type_name: &Name, selection_set: Vec<ast::Selection>) -> Node
 
 /// Where the collection of fields is.
 struct Place<'a> {
+    /// The parent type of the selections that are collected.
     current_type: &'a Name,
     /// The object types that get here through all fragments around it.
     possible: MaskedSet<Name>,
+    /// The constraints of the fragment spreads around it.
     constraints: Constraints,
 }
 
@@ -272,11 +314,17 @@ impl Ctx {
             && !field.constraints.solve(self.names.constraints_ctx_for(type_name)?).is_drop())
     }
 
+    /// Those of `possible` that are also object types of `type_name`.
     fn narrow(&self, possible: &MaskedSet<Name>, type_name: &str) -> Result<MaskedSet<Name>, Throwable> {
         Ok(possible.intersect(self.names.schema.rels().possible_object_types(type_name)?))
     }
 
-    /// `spreads` are the fragments that the selections are within.
+    /// Adds the fields of `selection_set` to `into`, going into fragments. `spreads` are the
+    /// fragments that the selections are within, and a spread of one of them is skipped.
+    ///
+    /// A selection that the variables rule out is not added. The result keys in it are recorded as
+    /// excluded, as are those that the plan left out. Fails for a spread of a fragment that the plan
+    /// does not have.
     fn collect<'a>(
         &'a self,
         selection_set: &'a SelectionSet,
@@ -332,6 +380,7 @@ impl Ctx {
         Ok(())
     }
 
+    /// The type condition of the inline fragment, or `current` if it has none.
     fn fragment_type<'a>(&'a self, fragment: &InlineFragment, current: &'a Name) -> Result<&'a Name, Throwable> {
         let condition = fragment.inline_fragment.as_ref().and_then(|fragment| fragment.type_condition.as_ref());
         condition.map_or(Ok(current), |name| self.names.composite_type(name))
@@ -384,6 +433,7 @@ impl PartialEq for ExecutionSelectionSet {
             && (Arc::ptr_eq(&self.ctx, &other.ctx) || *self.ctx == *other.ctx)
     }
 }
+/// Equal if they have the same plan and fragments, and equal schemas and variables.
 impl PartialEq for Ctx {
     fn eq(&self, other: &Self) -> bool {
         let (a, b) = (&self.plan_context.collect, &other.plan_context.collect);
@@ -392,12 +442,15 @@ impl PartialEq for Ctx {
         same_plan && same_fragments && a.schema == b.schema && a.variables == b.variables
     }
 }
+/// Whether both are `None`, or both are `Some` with values that are the `same`.
 fn same_optional<T>(a: &Option<T>, b: &Option<T>, same: impl Fn(&T, &T) -> bool) -> bool {
     match (a, b) {
         (Some(a), Some(b)) => same(a, b),
         (a, b) => a.is_none() && b.is_none(),
     }
 }
+/// Whether two selection sets of plans come from the same syntax and have the same constraints and
+/// child plans.
 fn same_selections(a: &Arc<SelectionSet>, b: &Arc<SelectionSet>) -> bool {
     let same_selection = |(a, b): (&Selection, &Selection)| match (a, b) {
         (Selection::Field(a), Selection::Field(b)) => {

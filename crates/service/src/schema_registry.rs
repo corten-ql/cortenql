@@ -1,3 +1,4 @@
+//! [`SchemaRegistry`]: the full schema of a service and the schemas for clients that are derived from it.
 use std::fmt;
 use std::panic::resume_unwind;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,6 +16,7 @@ use viaduct_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 
 use crate::schema_configuration::{scoping_mode, SchemaConfiguration, SchemaSource, ScopeConfig};
 
+/// How many threads build the schemas for clients at startup.
 const WORKERS: usize = 4;
 
 /// The request is for a schema that the service does not have.
@@ -36,6 +38,7 @@ impl<T> Default for Lazy<T> {
     }
 }
 impl<T: Clone> Lazy<T> {
+    /// The value, created by `create` at the first call. Callers at the same time wait, so it is created once.
     pub(crate) fn get_or_create(&self, create: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
         // After a panic there is no value, so it is tried again too.
         let mut value = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -49,10 +52,15 @@ impl<T: Clone> Lazy<T> {
 /// The schemas of a service. They are expensive to create, so a service that only has new code can
 /// reuse those of the old one.
 pub struct SchemaRegistry {
+    /// The schema with everything, which resolvers use.
     full_schema: FullSchema,
+    /// The schemas for clients by ID, each built at most once.
     schemas: IndexMap<SchemaId, (ScopeConfig, Lazy<EngineSchema>)>,
 }
 impl SchemaRegistry {
+    /// Reads and builds the full schema, and the schemas for clients unless they are lazy.
+    ///
+    /// Fails if the SDL can not be read or is invalid, or if a schema for clients can not be built.
     pub fn new(configuration: &SchemaConfiguration) -> Result<Self, Throwable> {
         let start = Instant::now();
         let full_schema = match &configuration.source {
@@ -79,6 +87,8 @@ impl SchemaRegistry {
         Ok(registry)
     }
 
+    /// Builds every schema for clients on a few threads. Returns the first error; a panic of a worker continues
+    /// on the caller.
     fn build_all(&self) -> Result<(), Throwable> {
         let next = AtomicUsize::new(0);
         let build = || {
@@ -97,11 +107,14 @@ impl SchemaRegistry {
     pub fn full_schema(&self) -> &FullSchema {
         &self.full_schema
     }
+    /// The IDs of the schemas that clients can use, in the order they were configured.
     pub fn schema_ids(&self) -> impl Iterator<Item = &SchemaId> {
         self.schemas.keys()
     }
 
-    /// Fails with a [`SchemaNotFoundException`] if there is no such schema.
+    /// The schema with this ID, built at the first call if it is lazy.
+    ///
+    /// Fails with a [`SchemaNotFoundException`] if there is no such schema, and with the error of building it.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Throwable> {
         let (scope, schema) = self.schemas.get(id).ok_or_else(|| SchemaNotFoundException(id.clone()))?;
         schema.get_or_create(|| {
@@ -120,6 +133,7 @@ impl SchemaRegistry {
         }
     }
 
+    /// Derives the schema of a scope from the full schema. If nothing is left out, it is the full schema itself.
     fn build(&self, scope: &ScopeConfig) -> Result<EngineSchema, Throwable> {
         let full_schema = self.full_schema.schema();
         let mode = scoping_mode(&self.full_schema)?;

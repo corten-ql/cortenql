@@ -23,6 +23,8 @@ pub fn encode(offset: i32) -> Result<String, Throwable> {
     Ok(BASE64.encode(format!("{PREFIX}{offset}")))
 }
 
+/// The offset of a cursor. Fails with an `IllegalArgumentException` if the text is not Base64, does not have
+/// the format, or has a negative offset.
 pub fn decode(cursor: &str) -> Result<i32, Throwable> {
     let invalid = |message: &str| Throwable::from(IllegalArgumentException(format!("{message}: {cursor}")));
     let decoded = BASE64.decode(cursor).map_err(|_| invalid("Invalid cursor (bad Base64)"))?;
@@ -36,6 +38,7 @@ pub fn decode(cursor: &str) -> Result<i32, Throwable> {
     Ok(offset)
 }
 
+/// Whether [`decode`] accepts the cursor.
 pub fn is_valid(cursor: &str) -> bool {
     decode(cursor).is_ok()
 }

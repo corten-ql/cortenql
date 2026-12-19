@@ -1,3 +1,4 @@
+//! Splits values into groups without duplicate keys, for batches that must not have an ID twice.
 use std::collections::HashMap;
 use std::hash::Hash;
 

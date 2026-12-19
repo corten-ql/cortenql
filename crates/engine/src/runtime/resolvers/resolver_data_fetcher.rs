@@ -1,3 +1,8 @@
+//! The fetcher of a field that has a resolver.
+//!
+//! [`ResolverDataFetcher`] is created by `data_fetcher_for` for each field with a resolver. It resolves the
+//! variables of the required selection sets, wraps the parent and query results as lazily read data, and calls the
+//! dispatcher of the resolver in the request scope, under the tenant name of the field.
 use std::sync::Arc;
 
 use apollo_compiler::Name;
@@ -26,12 +31,17 @@ use crate::runtime::value::Value;
 
 /// Runs the resolver of a field, with the objects that it requires.
 pub struct ResolverDataFetcher {
+    /// The type that declares the field.
     type_name: Name,
+    /// The field that the resolver is for.
     field_name: Name,
+    /// The tenant that owns the field, if the request can tell.
     tenant_name: Option<String>,
+    /// The dispatcher of the resolver, wrapped with the resolver instrumentation of the request.
     dispatcher: Arc<InstrumentedFieldResolverDispatcher>,
 }
 impl ResolverDataFetcher {
+    /// Creates the fetcher of `type_name.field_name`, with the instrumentation and tenant names of the request.
     pub fn new(
         type_name: &Name,
         field_name: &Name,
@@ -53,10 +63,12 @@ impl ResolverDataFetcher {
 
 /// Finds the tenant that a field belongs to. By default, none is known.
 pub trait TenantNameResolver: Send + Sync {
+    /// The name of the tenant that owns the field, or `None` if it is unknown.
     fn resolve(&self, _type_name: &str, _field_name: &str) -> Option<String> {
         None
     }
 }
+/// Knows no tenant names.
 pub struct NoTenantNames;
 impl TenantNameResolver for NoTenantNames {}
 
@@ -75,6 +87,10 @@ impl DataFetcher for ResolverDataFetcher {
     }
 }
 
+/// Calls the resolver of the field of `environment`.
+///
+/// The variables of both required selection sets are resolved before the call, so a failure there fails the
+/// field. The selections themselves are only waited for when the resolver reads `object_value` or `query_value`.
 async fn resolve(
     dispatcher: Arc<InstrumentedFieldResolverDispatcher>,
     environment: Arc<DataFetchingEnvironment>,
@@ -107,6 +123,7 @@ async fn resolve(
     dispatcher.resolve(arguments, object_value, query_value, selected, &context, None).await
 }
 
+/// The required selections with the values of their variables, or `None` if nothing is required.
 async fn selections(
     source: &VariableSource,
     required: Option<&Arc<RequiredSelectionSet>>,
@@ -119,9 +136,13 @@ async fn selections(
 
 /// The selections that a resolver requires. They are only waited for if the resolver wants them.
 struct RequiredData {
+    /// The object result that the selections are read from.
     result: ObjectEngineResult,
+    /// `None` if the resolver requires nothing: reading any field then fails.
     selections: Option<Arc<dyn EngineSelectionSet>>,
+    /// Tells the author of the resolver how to fix a read of a field that was not required.
     error_message: &'static str,
+    /// The path of the object in the response, for errors.
     path: Option<ResultPath>,
 }
 impl EngineObjectDataFactory for RequiredData {

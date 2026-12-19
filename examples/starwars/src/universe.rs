@@ -13,6 +13,7 @@ use viaduct::tenant_runtime::tenant_module::TenantModule;
 
 use crate::common::ExternalDataClient;
 
+/// The other system of this module.
 struct UniverseCatalog;
 impl ExternalDataClient for UniverseCatalog {
     fn fetch_data(&self, key: &str) -> String {
@@ -20,6 +21,7 @@ impl ExternalDataClient for UniverseCatalog {
     }
 }
 
+/// The tenant module with the resolvers below and their data.
 pub fn module() -> Result<TenantModule> {
     let client: Arc<dyn ExternalDataClient> = Arc::new(UniverseCatalog);
     let services = Services::default()

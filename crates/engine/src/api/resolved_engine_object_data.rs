@@ -1,3 +1,6 @@
+//! An object whose values are all known, and the builder for it.
+//!
+//! Used wherever all values of an object are at hand, such as for objects that resolvers build.
 use std::fmt;
 use std::sync::Arc;
 
@@ -19,6 +22,7 @@ impl ResolvedEngineObjectData {
     pub fn new(object_type: GraphQLObjectType, data: IndexMap<String, EngineValue>) -> Self {
         Self { object_type, data }
     }
+    /// A builder for an object of this type.
     pub fn builder(object_type: GraphQLObjectType) -> EngineObjectDataBuilder {
         EngineObjectDataBuilder::from(object_type)
     }
@@ -84,9 +88,11 @@ pub struct EngineObjectDataBuilder {
     data: IndexMap<String, EngineValue>,
 }
 impl EngineObjectDataBuilder {
+    /// A builder for an object of this type, without values.
     pub fn from(object_type: GraphQLObjectType) -> Self {
         Self { object_type, data: IndexMap::default() }
     }
+    /// The type of the object that is being built.
     pub fn object_type(&self) -> &GraphQLObjectType {
         &self.object_type
     }
@@ -95,6 +101,7 @@ impl EngineObjectDataBuilder {
         self.data.insert(selection.into(), value.into());
         self
     }
+    /// An object with the values set so far. Later changes to the builder do not affect it.
     pub fn build(&self) -> Arc<dyn SyncEngineObjectData> {
         Arc::new(ResolvedEngineObjectData::new(self.object_type.clone(), self.data.clone()))
     }

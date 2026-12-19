@@ -1,3 +1,7 @@
+//! The executor of a field resolver: the engine's view of a resolver function written by a tenant.
+//!
+//! The tenant runtime implements [`FieldResolverExecutor`]. The engine plans its required selections,
+//! collects calls into batches and passes each one as a [`FieldSelector`].
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 
@@ -23,6 +27,7 @@ pub type SyncValueGetter =
 
 /// One input of a field resolver. Kotlin: `FieldResolverExecutor.Selector`.
 pub struct FieldSelector {
+    /// The coerced arguments of the field.
     pub arguments: JsonMap,
     /// What is selected on the field, or `None` if its type cannot have selections.
     pub selections: Option<Arc<dyn EngineSelectionSet>>,
@@ -54,6 +59,7 @@ impl Hash for FieldSelector {
     }
 }
 
+/// The result of a batch: one entry for every selector.
 pub type FieldResults = IndexMap<Arc<FieldSelector>, Result<EngineValue, Throwable>>;
 
 /// Runs a resolver function written by a tenant.
@@ -62,18 +68,23 @@ pub trait FieldResolverExecutor: Send + Sync {
     fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
     /// The selections that the resolver requires on the query type.
     fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
+    /// The variables of the required selections that come from arguments of the field. The engine provides
+    /// them itself, in place of any resolver that the required selections have for the same variable.
     fn argument_variables(&self) -> &VariableFromArgumentDefinitions {
         static EMPTY: LazyLock<VariableFromArgumentDefinitions> = LazyLock::new(Default::default);
         &EMPTY
     }
+    /// The variables of the required selections that come from fields of the parent object.
     fn object_field_variables(&self) -> &VariableFromFieldDefinitions {
         static EMPTY: LazyLock<VariableFromFieldDefinitions> = LazyLock::new(Default::default);
         &EMPTY
     }
+    /// The variables of the required selections that come from fields of the query type.
     fn query_field_variables(&self) -> &VariableFromFieldDefinitions {
         static EMPTY: LazyLock<VariableFromFieldDefinitions> = LazyLock::new(Default::default);
         &EMPTY
     }
+    /// The function of the tenant that computes variables, if the resolver has one.
     fn variables_from_function_provider(&self) -> Option<&Arc<dyn VariableFromFunctionDefinitions>> {
         None
     }
@@ -81,9 +92,11 @@ pub trait FieldResolverExecutor: Send + Sync {
     fn is_selective(&self) -> bool;
     /// Unique for each resolver function. The same as the coordinate of the field.
     fn resolver_id(&self) -> &str;
+    /// Describes the resolver to instrumentation and error reporting.
     fn metadata(&self) -> &ResolverMetadata;
     /// Whether [`batch_resolve`](Self::batch_resolve) accepts more than one selector.
     fn is_batching(&self) -> bool;
+    /// Whether the resolver requires selections on its parent object or on the query type.
     fn has_required_selection_sets(&self) -> bool {
         self.object_selection_set().is_some() || self.query_selection_set().is_some()
     }

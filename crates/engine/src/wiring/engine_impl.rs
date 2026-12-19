@@ -1,3 +1,8 @@
+//! The engine: it takes an operation through parsing, validation and execution, and executes
+//! selections for resolvers.
+//!
+//! The work itself is in `runtime`. This module prepares the state of a request and the parameters of
+//! each execution, and implements the `Engine` trait of `api` on top of that.
 use std::sync::Arc;
 
 use apollo_compiler::ast::OperationType as RootType;
@@ -43,24 +48,36 @@ use crate::runtime::select::EngineSelectionSetFactoryImpl;
 use crate::wiring::document_provider::{check_introspections, parse_and_validate, PreparsedDocumentProvider};
 use crate::wiring::engine_configuration::EngineConfiguration;
 
+/// The result of an engine operation.
 type Outcome<T> = Result<T, Throwable>;
 
 /// Cheap to clone. Create it with an [`EngineFactory`](crate::wiring::engine_factory::EngineFactory).
 #[derive(Clone)]
 pub struct EngineImpl(Arc<Shared>);
 
+/// What the clones of an engine share.
 struct Shared {
+    /// The settings and hooks.
     config: EngineConfiguration,
+    /// The resolvers and checkers of all modules.
     dispatcher_registry: Arc<DispatcherRegistry>,
+    /// The schema that clients see. Operations are validated against it.
     schema: EngineSchema,
+    /// Parses and validates documents, and may cache them.
     document_provider: Arc<dyn PreparsedDocumentProvider>,
+    /// The schema that operations are executed against.
     full_schema: FullSchema,
+    /// Builds query plans, and may cache them.
     query_plan_factory: Arc<dyn QueryPlanFactory>,
+    /// Creates selection sets on the full schema.
     selection_set_factory: Arc<dyn EngineSelectionSetFactory>,
+    /// The configured instrumentation, after the one for metrics if there is a meter registry.
     instrumentation: Arc<dyn Instrumentation>,
 }
 
 impl EngineImpl {
+    /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for
+    /// metrics runs before the configured one.
     pub(crate) fn new(
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
@@ -88,6 +105,8 @@ impl EngineImpl {
         }))
     }
 
+    /// Executes an operation inside the instrumentation, which can replace the input and the result.
+    /// Of an incremental result, only the initial part goes through the instrumentation here.
     async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
         let shared = &self.0.instrumentation;
         let instrumentation = shared.for_request(&input)?.unwrap_or_else(|| shared.clone());
@@ -108,6 +127,8 @@ impl EngineImpl {
         })
     }
 
+    /// Gets the validated document from the provider and executes it. Syntax errors, validation errors
+    /// and introspection that is not allowed give a result without `data`.
     async fn execute_operation(
         &self,
         input: &ExecutionInput,
@@ -143,6 +164,8 @@ impl EngineImpl {
         .await
     }
 
+    /// The state that all parts of one request share. An introspective operation runs against the
+    /// schema of the client, and any other against the full schema.
     fn request_state(
         &self,
         input: &ExecutionInput,
@@ -172,6 +195,8 @@ impl EngineImpl {
         })
     }
 
+    /// The query or mutation type of the full schema. Fails with a `SubqueryExecutionException` if the
+    /// schema has none.
     fn root_type(&self, operation_type: OperationType) -> Outcome<&GraphQLObjectType> {
         let (root, name) = match operation_type {
             OperationType::Query => (RootType::Query, "query"),
@@ -182,6 +207,14 @@ impl EngineImpl {
         object_type.ok_or_else(|| subquery_failure(format!("Schema does not have a {name} type")))
     }
 
+    /// Executes selections on a root type for a resolver and reads the result.
+    ///
+    /// With `target`, the fields are resolved into that result, where others may wait for the same
+    /// fields. Without it they get a new result. The fields of a mutation run one after the other, and
+    /// what they require of the query type goes into a query result of their own.
+    ///
+    /// Fails with a `SubqueryExecutionException` if the selections are not on the root type, or if the
+    /// plan or a field fails.
     async fn resolve_selections(
         &self,
         parameters: &Arc<ExecutionParameters>,
@@ -256,6 +289,7 @@ impl EngineImpl {
         build().map_err(|failure| SubqueryExecutionException::query_plan_build_failed(failure).into())
     }
 
+    /// The parameters for planning the selections of resolvers, against the full schema.
     fn plan_parameters(&self) -> Parameters {
         let registry = self.0.dispatcher_registry.clone();
         Parameters {
@@ -264,6 +298,11 @@ impl EngineImpl {
         }
     }
 
+    /// Resolves a root field reference: first the namespaces on the path, then the field itself, with
+    /// the arguments passed as variables. Returns what the resolver of the field returned, or `None`
+    /// for null. The selections are printed into the field for the resolver to look at.
+    ///
+    /// Fails for an empty path, and if the resolver returned something that is not an object.
     async fn resolve_reference(
         &self,
         parent: &Arc<ExecutionParameters>,
@@ -351,6 +390,11 @@ impl EngineImpl {
         Ok(current)
     }
 
+    /// Completes required selections into a result, on `target` if there is one.
+    ///
+    /// Fails with a `SubqueryExecutionException` if the type of the selections does not fit the type
+    /// of `target`, or if the plan cannot be built. If completion itself fails, the result has no
+    /// data, only the errors collected so far.
     async fn complete_selections(
         &self,
         parent: &Arc<ExecutionParameters>,
@@ -385,6 +429,8 @@ impl EngineImpl {
         Ok(ExecutionResult::new(data, child.error_accumulator.to_vec()))
     }
 
+    /// The parameters to complete a required selection set: its plan, the values of its variables and
+    /// the object to complete. A field type plan needs `target`.
     async fn completion_parameters(
         &self,
         parent: &Arc<ExecutionParameters>,
@@ -422,6 +468,7 @@ impl EngineImpl {
     }
 }
 
+/// A `SubqueryExecutionException` without a cause.
 fn subquery_failure(message: impl Into<String>) -> Throwable {
     SubqueryExecutionException::new(message, None).into()
 }
@@ -470,7 +517,9 @@ impl Engine for EngineImpl {
 
 /// The engine as the parts of one request see it.
 struct RequestEngine {
+    /// The engine, for the methods that take execution parameters.
     engine: EngineImpl,
+    /// The same engine as a trait object, which execution contexts hand out.
     as_engine: Arc<dyn Engine>,
 }
 impl RuntimeEngine for RequestEngine {

@@ -8,6 +8,7 @@ use viaduct::tenant_api::Result;
 use crate::common::{invalid, now, Catalog};
 use crate::schema;
 
+/// A character as the database has it.
 #[derive(Clone, Default)]
 pub struct Character {
     pub name: String,
@@ -22,6 +23,7 @@ pub struct Character {
     pub created: String,
 }
 impl Character {
+    /// The character as the type of the schema, with the fields that have no resolver.
     pub fn to_graphql(&self, ctx: &Context, id: &str) -> Result<schema::Character> {
         schema::Character::builder(ctx)
             .id(ctx.global_id_for(id))
@@ -68,6 +70,7 @@ impl Default for Characters {
     }
 }
 impl Characters {
+    /// The character with this ID.
     pub fn get(&self, id: &str) -> Option<Character> {
         self.0.lock().unwrap().get(&id.parse().ok()?).cloned()
     }
@@ -75,9 +78,11 @@ impl Characters {
     pub fn require(&self, id: &str) -> Result<Character> {
         self.get(id).ok_or_else(|| not_found(id))
     }
+    /// All characters with their IDs, in the order of the IDs.
     pub fn all(&self) -> Vec<(String, Character)> {
         self.0.lock().unwrap().iter().map(|(id, character)| (id.to_string(), character.clone())).collect()
     }
+    /// The first character that matches, with its ID.
     pub fn find(&self, matches: impl Fn(&Character) -> bool) -> Option<(String, Character)> {
         self.all().into_iter().find(|(_, character)| matches(character))
     }
@@ -95,11 +100,13 @@ impl Characters {
         character.name = name;
         Ok(character.clone())
     }
+    /// Fails if there is no such character.
     pub fn remove(&self, id: &str) -> Result<()> {
         let removed = id.parse().ok().and_then(|id| self.0.lock().unwrap().remove(&id));
         removed.map(|_| ()).ok_or_else(|| not_found(id))
     }
 }
+/// The error for a character that does not exist.
 fn not_found(id: &str) -> viaduct::tenant_api::Throwable {
     invalid(format!("Character with ID {id} not found"))
 }
@@ -114,13 +121,16 @@ impl Default for Cast {
     }
 }
 impl Cast {
+    /// The IDs of the characters of a film.
     pub fn characters_of(&self, film_id: &str) -> Vec<String> {
         let cast = self.0.lock().unwrap();
         cast.iter().filter(|(film, _)| film == film_id).map(|(_, character)| character.clone()).collect()
     }
+    /// In how many films a character is.
     pub fn film_count(&self, character_id: &str) -> i32 {
         self.0.lock().unwrap().iter().filter(|(_, character)| character == character_id).count() as i32
     }
+    /// Fails if the character is already in the film.
     pub fn add(&self, film_id: &str, character_id: &str) -> Result<()> {
         let mut cast = self.0.lock().unwrap();
         let entry = (film_id.to_owned(), character_id.to_owned());
@@ -131,11 +141,13 @@ impl Cast {
         cast.push(entry);
         Ok(())
     }
+    /// Takes a character out of all films.
     pub fn remove_character(&self, character_id: &str) {
         self.0.lock().unwrap().retain(|(_, character)| character != character_id);
     }
 }
 
+/// A film as the database has it.
 pub struct Film {
     pub title: &'static str,
     pub episode_id: i32,
@@ -145,6 +157,7 @@ pub struct Film {
     pub release_date: &'static str,
     pub created: String,
 }
+/// The films by ID.
 pub fn films() -> Catalog<Film> {
     [
         (

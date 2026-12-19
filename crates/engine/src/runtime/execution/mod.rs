@@ -1,5 +1,38 @@
-//! Executes an operation. Upstream: `ViaductExecutionStrategy` and `ExecuteRootSelectionSet`, with
-//! what graphql-java does before them.
+//! Executes an operation: finds the plan, fetches the fields, and completes them into the response.
+//!
+//! Upstream: `ViaductExecutionStrategy` and `ExecuteRootSelectionSet`, with what graphql-java does before them.
+//!
+//! # Flow
+//!
+//! 1. `execute` takes an `OperationRequest`, picks the operation of the document and coerces its
+//!    variables (`legacy_input_interceptor` accepts the looser values of older clients). It then opens a
+//!    `RequestScope` (`request_scope`), which owns all background work of the request.
+//! 2. The plan of the operation comes from the `QueryPlanFactory`. Together with the request state
+//!    (`context::RequestState`) it makes the root `ExecutionParameters` (`parameters`): an immutable value that
+//!    says where the execution is. Going to a field, a list item or an object makes new parameters, and
+//!    `step_info::ExecutionStepInfo` holds the path and type of that place.
+//! 3. `collect_fields` finds the fields to execute on an object, from the selections of the plan, the
+//!    variables and the `@defer` directives. Results are cached per execution.
+//! 4. `field_resolver::fetch_object` fetches these fields: it calls the data fetcher of each one, starts the
+//!    child plans that resolvers and checkers require, and stores every result in the `ObjectEngineResult`
+//!    of the object (`object_engine_result`), one cell per field with a slot for the raw value and one for
+//!    the access check. A fetched value becomes a `FieldResolutionResult` (`field_resolution_result`): a leaf,
+//!    a list of cells, or a nested object result that is fetched in turn. Queries start the fields of an
+//!    object together, mutations run them one after the other.
+//! 5. `field_completer::complete_object` runs at the same time and reads the same cells. It checks values
+//!    against the schema, applies access checks, records errors in the `ErrorAccumulator`
+//!    (`error_accumulator`) and moves nulls up to the nearest nullable field. The outcome is the JSON of
+//!    the response.
+//! 6. With `@defer`, completion leaves `group::ExecutionGroupTask`s for the fields of other delivery
+//!    groups. `runtime::incremental` runs them and delivers their results after the first one.
+//!
+//! # Other parts
+//!
+//! - `context` has the state of a request and the `EngineExecutionContextImpl` that tenant code sees.
+//! - `composite_local_context` carries context from a field to the fields below it.
+//! - `field_helpers` has steps that fetching and completing share, and the variables of child plans.
+//! - `introspection` answers `__schema`, `__type` and `__typename`.
+//! - `shadow` runs a field a second time for comparison, without any effect on the response.
 pub(crate) mod collect_fields;
 pub(crate) mod composite_local_context;
 pub(crate) mod context;
@@ -55,24 +88,39 @@ use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 
 /// An operation that is valid for the active schema of the request.
 pub struct OperationRequest {
+    /// The request that this operation is a part of. `execute` releases what it remembers at the end.
     pub request: Arc<RequestState>,
     /// The text of the document. Finds cached plans.
     pub query: Arc<str>,
+    /// The parsed and validated document. It can have several operations.
     pub document: Arc<Document>,
+    /// Which operation of the document to execute. `None` or empty if the document has only one.
     pub operation_name: Option<String>,
-    /// Not coerced yet.
+    /// The variables as the client sent them, not coerced yet.
     pub variables: JsonMap,
     /// What the fields of the root type are read from if they have no resolver.
     pub root: EngineValue,
+    /// The local context that the root fields start with.
     pub local_context: CompositeLocalContext,
+    /// Whether `__schema` and `__type` at the root are refused with an error.
     pub is_introspection_disabled: bool,
+    /// Whether the plan may come from, and go into, the cache of the plan factory.
     pub use_plan_cache: bool,
+    /// Builds the plan of the operation.
     pub plan_factory: Arc<dyn QueryPlanFactory>,
+    /// Observes the operation, its fields and its incremental results.
     pub instrumentation: Arc<dyn Instrumentation>,
+    /// Turns the failures of data fetchers into errors of the response.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
 }
 
-/// Errors of fields and variables are in the result. An `Err` is a mistake in the engine.
+/// Executes an operation and gives its result, which is complete or incremental.
+///
+/// A missing or ambiguous operation and wrong variables give a complete result with one validation error and
+/// no data. Errors of fields are in the result too. An `Err` is a mistake in the engine.
+///
+/// The work runs in its own `RequestScope` and must be called on a Tokio runtime. With `@defer`, the request
+/// goes on after the first result. Its state is released when it ends, also if it is cancelled.
 pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResult> {
     let release = Release(operation.request.clone());
     let failed = |error| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(vec![error])));
@@ -106,7 +154,10 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
     delivered.from_request(request.boxed()).await
 }
 
-/// Gives the complete result, or `None` if parts of it are delivered.
+/// Executes the operation in `scope`. Gives the complete result, or `None` if parts of it are deferred:
+/// then `delivery` got the first result and the later ones, and this returns when all are delivered.
+///
+/// Queries run their root fields together, mutations and subscriptions one after the other.
 async fn execute_in(
     scope: RequestScope,
     operation: OperationRequest,
@@ -145,7 +196,9 @@ async fn execute_in(
     Ok(None)
 }
 
+/// What executing the root selections gives.
 struct RootResult {
+    /// The first result, already instrumented if there is deferred work.
     result: ExecutionResult,
     /// Deferred parts that are not in the result.
     work: Work,
@@ -174,6 +227,10 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
     Ok(RootResult { result: ExecutionResult::new(first.data, first.errors), work: first.work, fetching })
 }
 
+/// Builds the parameters that the execution starts with: the plan of the operation, the result objects of
+/// the root type and of the query type (the same for a query), and the constants of the operation.
+///
+/// Fails if the schema lacks the root type, or if the plan cannot be built.
 fn root_parameters(
     scope: RequestScope,
     operation: OperationRequest,
@@ -257,6 +314,9 @@ fn root_parameters(
     }))
 }
 
+/// The operation with this name, or the only one of the document if `name` is `None` or empty.
+///
+/// The `Err` is a validation error: no such operation, or no name although there are several.
 /// graphql-java: `NodeUtil.getOperation`.
 fn find_operation<'a>(
     document: &'a Document,
@@ -282,7 +342,8 @@ fn find_operation<'a>(
     found.ok_or_else(|| error(format!("Unknown operation named '{}'.", name.unwrap_or("null"))))
 }
 
-/// The error for the client if a variable is wrong, which is the client's mistake.
+/// The error for the client if a variable is wrong, which is the client's mistake. It points at the
+/// definition of the variable. `None` for any other failure.
 fn variable_error(failure: &Throwable, document: &Document, definition: &OperationDefinition) -> Option<GraphQLError> {
     let invalid = failure.downcast_ref::<InvalidVariableException>()?;
     let variable = definition.variables.iter().find(|variable| variable.name == invalid.variable);

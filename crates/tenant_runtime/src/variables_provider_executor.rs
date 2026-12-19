@@ -1,3 +1,4 @@
+//! Runs the variables provider of a resolver and checks what it returns.
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexSet;
@@ -17,15 +18,20 @@ use viaduct_tenant_api::resolver_context::VariablesContext;
 
 /// Computes variables with a function of the tenant.
 pub(crate) struct VariablesProviderExecutor<A> {
+    /// The function of the tenant with the types of its variables.
     provider: VariablesProvider<A>,
+    /// The names of the variables that the provider declares.
     names: IndexSet<String>,
 }
 impl<A: Arguments> VariablesProviderExecutor<A> {
+    /// Fails if a declared type, such as `"first: Int"`, does not parse.
     pub fn new(provider: VariablesProvider<A>) -> Result<Self, Throwable> {
         let names = parse_variable_type_entries(provider.types())?.into_keys().collect();
         Ok(Self { provider, names })
     }
 
+    /// Calls the provider with the arguments of the field. Fails if it fails, and with an `IllegalStateException`
+    /// if it does not return exactly the declared variables.
     async fn provide(
         &self,
         arguments: &JsonMap,

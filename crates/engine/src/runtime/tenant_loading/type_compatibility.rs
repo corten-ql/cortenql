@@ -1,11 +1,16 @@
 //! Whether the value of a variable can be used at some place. Kotlin: `Utils.kt`.
+//!
+//! `variable_validators` uses this to compare the type that a variable gets its value from with the type of each
+//! argument or input field where the variable is used.
 use std::fmt;
 
 use apollo_compiler::ast::Type;
 use viaduct_graphql::variable_usage_info_visitor::VariableUsageInfo;
 
+/// A type, with what else decides whether null can occur or is acceptable.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct TypeInfo {
+    /// The declared type.
     pub ty: Type,
     /// Whether the value is reached through a path that may contain null.
     pub nullable_traversal_path: bool,
@@ -13,15 +18,19 @@ pub(super) struct TypeInfo {
     pub has_default: bool,
 }
 impl TypeInfo {
+    /// The type alone: not reached through a nullable path, and without a default.
     pub fn new(ty: Type) -> Self {
         Self { ty, nullable_traversal_path: false, has_default: false }
     }
+    /// Whether the value can be null, by its type or by the path to it.
     pub fn effectively_nullable(&self) -> bool {
         !self.ty.is_non_null() || self.nullable_traversal_path
     }
+    /// The same without the outer non-null.
     fn unwrap_non_null(self) -> Self {
         Self { ty: self.ty.nullable(), ..self }
     }
+    /// The same for an item of the list.
     fn into_item(self) -> Self {
         Self { ty: self.ty.item_type().clone(), ..self }
     }
@@ -39,8 +48,11 @@ impl fmt::Display for TypeInfo {
     }
 }
 
-/// Whether `variable` can be coerced to `location`. May be false for some cases where coercion
+/// Whether a value of `variable` can be used at `location`. May be false for some cases where coercion
 /// would succeed.
+///
+/// The types are compared layer by layer. A null is acceptable where the location is nullable or has a default.
+/// A single value is accepted where a list is expected. The named types at the bottom must be equal.
 pub(super) fn are_types_compatible(mut location: TypeInfo, mut variable: TypeInfo) -> bool {
     loop {
         if location.has_default && variable.effectively_nullable() {

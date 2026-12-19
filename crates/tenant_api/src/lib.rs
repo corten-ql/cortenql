@@ -3,6 +3,27 @@
 //! The generated code has a Rust type for each GraphQL type and a marker type for each field, such
 //! as `character::FilmCount`. A marker stands for its field wherever upstream uses reflection: to
 //! read a value, to look into selections, and to say which field a resolver is for.
+//!
+//! The main entry points:
+//!
+//! - [`resolver`]: the traits to implement, [`FieldResolver`](resolver::FieldResolver),
+//!   [`BatchFieldResolver`](resolver::BatchFieldResolver), [`NodeResolver`](resolver::NodeResolver) and
+//!   [`BatchNodeResolver`](resolver::BatchNodeResolver), and [`Requirements`](resolver::Requirements) for the
+//!   fields that a resolver needs before it runs.
+//! - [`resolver_context`]: what a resolver gets, [`FieldContext`](resolver_context::FieldContext) and
+//!   [`NodeContext`](resolver_context::NodeContext): arguments, required values, selections, and references to
+//!   nodes.
+//! - [`global_id`]: [`GlobalID`](global_id::GlobalID), the ID of a node.
+//! - [`connection`]: [`ConnectionBuilder`](connection::ConnectionBuilder), which fills in the pages of a
+//!   connection.
+//! - [`selection_set`] and [`batching`]: what a selective resolver can ask about the selections.
+//! - [`variables`]: values for the variables of operations and of required selections.
+//! - [`scalars`]: the Rust types of the scalars.
+//! - [`Throwable`] and [`Result`]: the error of a resolver.
+//!
+//! The other modules ([`object`], [`object_builder`], [`input`], [`input_value`], [`output_value`],
+//! [`reflect`], [`enums`], [`json`], [`support`]) hold what the generated types are made of. Resolvers use them
+//! through the generated types.
 /// The generated code refers to this crate by name.
 #[cfg(test)]
 extern crate self as viaduct_tenant_api;
@@ -41,10 +62,11 @@ pub mod reexports {
 }
 
 pub use crate::support::connection_arguments_support::OffsetLimit;
-/// The failure of a resolver, the counterpart of a Kotlin exception. Any error can become one with
-/// [`Throwable::from_error`].
+/// The failure of a resolver. Any error can become one with [`Throwable::from_error`], and a message with
+/// [`Throwable::message`].
 pub use viaduct_errors::throwable::Throwable;
 
+/// The result of a resolver and of most calls of the tenant API: `Result<T>` fails with a [`Throwable`].
 pub type Result<T, E = Throwable> = std::result::Result<T, E>;
 
 #[cfg(test)]

@@ -1,3 +1,8 @@
+//! An insertion-ordered set whose intersections share one backing set.
+//!
+//! [`MaskedSet`] pairs a shared set of values with a [`BitVector`] of the values that are masked out, so
+//! intersecting two sets allocates a mask and no new values. `type_relations` keeps the possible object types
+//! of each composite type in this form, and the engine narrows them as it enters type conditions.
 // Ported from core/shared/utils/src/main/kotlin/viaduct/utils/collections/MaskedSet.kt
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -12,11 +17,14 @@ use crate::bit_vector::BitVector;
 pub struct MaskedSet<T> {
     /// A value's position is its index into `exclude`.
     values: Arc<IndexSet<T>>,
+    /// Bit `i` is set when the value at position `i` is not a member.
     exclude: Arc<BitVector>,
+    /// The number of members, which is the number of clear bits in `exclude`.
     size: usize,
 }
 
 impl<T: Eq + Hash> MaskedSet<T> {
+    /// A set of `values` in the order given, without duplicates. Panics when there are more than `i32::MAX` values.
     pub fn new(values: impl IntoIterator<Item = T>) -> Self {
         let values: IndexSet<T> = values.into_iter().collect();
         let size = values.len();
@@ -24,18 +32,22 @@ impl<T: Eq + Hash> MaskedSet<T> {
         Self { values: Arc::new(values), exclude: Arc::new(exclude), size }
     }
 
+    /// A set with no members.
     pub fn empty() -> Self {
         Self::new([])
     }
 
+    /// The number of members.
     pub fn size(&self) -> usize {
         self.size
     }
 
+    /// Whether the set has no members.
     pub fn is_empty(&self) -> bool {
         self.size == 0
     }
 
+    /// Whether `value` is a member, in constant time.
     pub fn contains(&self, value: &T) -> bool {
         self.values.get_index_of(value).is_some_and(|i| !self.exclude.get(i))
     }
@@ -46,6 +58,9 @@ impl<T: Eq + Hash> MaskedSet<T> {
     }
 
     /// The logical intersection, in the order of `self`.
+    ///
+    /// The result shares the backing values of `self`, so it can be intersected again cheaply. Two sets built
+    /// separately can still be intersected; only the cost differs.
     pub fn intersect(&self, other: &Self) -> Self {
         if Arc::ptr_eq(&self.values, &other.values) && self.exclude == other.exclude {
             return self.clone();
@@ -68,6 +83,7 @@ impl<T: Eq + Hash> MaskedSet<T> {
     }
 }
 
+/// Cloning shares the values and the mask.
 impl<T> Clone for MaskedSet<T> {
     fn clone(&self) -> Self {
         Self { values: self.values.clone(), exclude: self.exclude.clone(), size: self.size }

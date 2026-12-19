@@ -2,6 +2,10 @@
 //!
 //! Kotlin coerces to Java objects. Here coerced values stay [`serde_json::Value`]s: `Date`, `DateTime` and
 //! `Time` are checked strings, and numbers keep all their digits.
+//!
+//! Each scalar is a [`ScalarType`] static, found by name with [`scalar_type`]. `values_resolver` calls the
+//! conversions when it coerces arguments and variables, and `temporal` parses the date and time formats.
+//! Failures are [`CoercingException`]s whose messages follow graphql-java.
 use std::fmt;
 
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
@@ -15,17 +19,23 @@ use crate::temporal::{format_date_time, parse_date_time, Date, OffsetTime};
 /// What was being done when a value did not fit its scalar type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoercionStage {
+    /// Converting an internal value for a response, or to a literal.
     /// graphql-java: `CoercingSerializeException`.
     Serialize,
+    /// Converting a value from outside the document, such as that of a variable.
     /// graphql-java: `CoercingParseValueException`.
     ParseValue,
+    /// Converting a literal written in a document.
     /// graphql-java: `CoercingParseLiteralException`.
     ParseLiteral,
 }
 
+/// A value that does not fit its scalar or enum type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoercingException {
+    /// Which conversion failed.
     pub stage: CoercionStage,
+    /// The message, worded as graphql-java words it.
     pub message: String,
 }
 impl fmt::Display for CoercingException {
@@ -36,10 +46,12 @@ impl fmt::Display for CoercingException {
 impl std::error::Error for CoercingException {}
 impl ViaductException for CoercingException {}
 
+/// An `Err` holding a [`CoercingException`].
 fn fail<T>(stage: CoercionStage, message: String) -> Result<T, Throwable> {
     Err(CoercingException { stage, message }.into())
 }
 
+/// The conversion rules a [`ScalarType`] follows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Int,
@@ -59,13 +71,20 @@ enum Kind {
     BackingData,
 }
 
+/// A scalar type with its conversions between literals, external values, internal values and responses.
+///
+/// The only instances are the statics of this module; [`scalar_type`] finds one by name.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ScalarType {
+    /// The name of the scalar in a schema.
     pub name: &'static str,
+    /// The description that the default schema gives the scalar.
     pub description: &'static str,
+    /// Selects the conversion rules.
     kind: Kind,
 }
 
+/// Declares one `pub static` [`ScalarType`] per line, with any doc comment written above it.
 macro_rules! scalars {
     ($($(#[$doc:meta])* $constant:ident = $name:literal, $kind:ident, $description:literal;)*) => {
         $($(#[$doc])*
@@ -73,20 +92,33 @@ macro_rules! scalars {
     };
 }
 scalars! {
+    /// `Int`: a signed 32-bit integer.
     INT = "Int", Int, "Built-in Int";
+    /// `Float`: a double-precision number. Integer literals are accepted.
     FLOAT = "Float", Float, "Built-in Float";
+    /// `String`.
     STRING = "String", String, "Built-in String";
+    /// `Boolean`.
     BOOLEAN = "Boolean", Boolean, "Built-in Boolean";
+    /// `ID`: a string internally. Integer literals and values are accepted and become their text.
     ID = "ID", Id, "Built-in ID";
+    /// `Date`: a string of the form `yyyy-MM-dd`.
     DATE = "Date", Date, "An RFC-3339 compliant Full Date Scalar";
+    /// `DateTime`: a string with date, time and offset. Responses always have three decimals of seconds.
     DATE_TIME = "DateTime", DateTime, "A slightly refined version of RFC-3339 compliant DateTime Scalar";
+    /// `Time`: a string with a time of day and an offset.
     TIME = "Time", Time, "An RFC-3339 compliant Full Time Scalar";
     /// A number within Viaduct but a string in responses, since JavaScript loses precision above 2^53.
     LONG = "Long", Long, "Long type that serializes/deserializes to/from a string.";
+    /// `Short`: a signed 16-bit integer.
     SHORT = "Short", Short, "A 16-bit signed integer";
+    /// `Byte`: a signed 8-bit integer.
     BYTE = "Byte", Byte, "An 8-bit signed integer";
+    /// `BigInteger`: a whole number of any size, given as a number or a string.
     BIG_INTEGER = "BigInteger", BigInteger, "An arbitrary precision signed integer";
+    /// `BigDecimal`: a decimal number of any size, given as a number or a string.
     BIG_DECIMAL = "BigDecimal", BigDecimal, "An arbitrary precision signed decimal";
+    /// `JSON`: any JSON value, passed through unchanged. A literal may contain variables.
     JSON = "JSON", Json, "A JSON scalar";
     /// For private fields, whose values are never coerced.
     BACKING_DATA = "BackingData", BackingData, "Custom scalar type for private fields";
@@ -96,6 +128,7 @@ scalars! {
 pub static VIADUCT_STANDARD_SCALARS: [&ScalarType; 10] =
     [&DATE, &BIG_DECIMAL, &BIG_INTEGER, &BYTE, &SHORT, &JSON, &TIME, &BACKING_DATA, &DATE_TIME, &LONG];
 
+/// The scalars of the GraphQL specification.
 static BUILT_IN_SCALARS: [&ScalarType; 5] = [&INT, &FLOAT, &STRING, &BOOLEAN, &ID];
 
 /// The scalar with this name. Scalars that only a schema knows about accept any value, like `JSON`.
@@ -104,7 +137,10 @@ pub fn scalar_type(name: &str) -> &'static ScalarType {
     known.copied().find(|scalar| scalar.name == name).unwrap_or(&JSON)
 }
 
-/// graphql-java: `GraphQLEnumType.parseLiteral`. The internal value of an enum value is its name.
+/// The internal value of an enum literal, which is the name of the enum value as a string.
+///
+/// Fails with a [`CoercingException`] at the `ParseLiteral` stage when `input` is not an enum literal or
+/// names a value the enum does not have. graphql-java: `GraphQLEnumType.parseLiteral`.
 pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonValue, Throwable> {
     let stage = CoercionStage::ParseLiteral;
     let Value::Enum(value) = input else {
@@ -121,7 +157,11 @@ pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonVa
     Ok(value.as_str().into())
 }
 
-/// graphql-java: `GraphQLEnumType.parseValue`. Not for null.
+/// The internal value of an enum value from outside, such as that of a variable. Not for null.
+///
+/// The input is taken as text, so a number or boolean is looked up by how it prints. Fails with a
+/// [`CoercingException`] at the `ParseValue` stage when the enum has no value of that name.
+/// graphql-java: `GraphQLEnumType.parseValue`.
 pub fn parse_enum_value(definition: &EnumType, input: &JsonValue) -> Result<JsonValue, Throwable> {
     let value = java_string(input);
     if !definition.values.contains_key(value.as_str()) {
@@ -133,6 +173,11 @@ pub fn parse_enum_value(definition: &EnumType, input: &JsonValue) -> Result<Json
 
 impl ScalarType {
     /// Converts an internal value to the form it has in a response. Not for null.
+    ///
+    /// `String` and `ID` print whatever they get. Numbers and booleans are converted leniently, also from
+    /// strings, and `Long` becomes a string. Dates and times are checked and written in their standard form.
+    /// Fails with a [`CoercingException`] at the `Serialize` stage when the value does not fit, and always
+    /// for `BackingData`.
     pub fn serialize(&self, input: &JsonValue) -> Result<JsonValue, Throwable> {
         let stage = CoercionStage::Serialize;
         match self.kind {
@@ -147,6 +192,10 @@ impl ScalarType {
     }
 
     /// Converts the value of a variable to its internal form. Not for null.
+    ///
+    /// The built-in scalars are strict about the JSON type: `Int` and `Float` need a number, `String` a string
+    /// and `Boolean` a boolean. `ID` takes anything and makes it text. Fails with a [`CoercingException`] at
+    /// the `ParseValue` stage when the value does not fit, and always for `BackingData`.
     pub fn parse_value(&self, input: &JsonValue) -> Result<JsonValue, Throwable> {
         let stage = CoercionStage::ParseValue;
         let expected =
@@ -200,6 +249,10 @@ impl ScalarType {
     }
 
     /// Converts a literal in a document to its internal form. Only `JSON` may contain variables.
+    ///
+    /// `variables` is used for the variables inside a `JSON` literal, where an unset one becomes null. Fails
+    /// with a [`CoercingException`] at the `ParseLiteral` stage when the literal is of the wrong kind or out
+    /// of range, and always for `BackingData`.
     pub fn parse_literal(&self, input: &Value, variables: &Map<String, JsonValue>) -> Result<JsonValue, Throwable> {
         let stage = CoercionStage::ParseLiteral;
         let actual = ast_type_name(input);
@@ -271,6 +324,9 @@ impl ScalarType {
     }
 
     /// Converts an internal value to a literal. Not for null, except for `JSON`.
+    ///
+    /// Fails with a [`CoercingException`] at the `Serialize` stage when the value does not fit, and always
+    /// for `BackingData`.
     pub fn value_to_literal(&self, input: &JsonValue) -> Result<Node<Value>, Throwable> {
         let stage = CoercionStage::Serialize;
         Ok(Node::new(match self.kind {
@@ -322,6 +378,7 @@ impl ScalarType {
         converted.map_or_else(|| self.mismatch(input, stage), Ok)
     }
 
+    /// The smallest and largest value of an integer scalar. Other kinds get the range of `Long`.
     fn integer_range(&self) -> (i64, i64) {
         match self.kind {
             Kind::Byte => (i8::MIN.into(), i8::MAX.into()),
@@ -331,6 +388,7 @@ impl ScalarType {
         }
     }
 
+    /// The error for an input of the wrong type, worded differently for built-in and Viaduct scalars.
     fn mismatch<T>(&self, input: &JsonValue, stage: CoercionStage) -> Result<T, Throwable> {
         let (name, actual) = (self.name, type_name(input));
         fail(
@@ -343,18 +401,21 @@ impl ScalarType {
         )
     }
 
+    /// The error for a conversion that `BackingData` does not have.
     fn unsupported<T>(&self, operation: &str, stage: CoercionStage) -> Result<T, Throwable> {
         let name = self.name;
         fail(stage, format!("{operation} should not be called for {name} scalar type. This is a no-op."))
     }
 }
 
+/// The message for an integer that does not fit in 32 bits.
 fn out_of_int_range(value: &str) -> String {
     format!("Expected value to be in the integer range, but it was a '{value}'")
 }
 
 // ---- JSON ----
 
+/// The JSON value of a literal for the `JSON` scalar. Enum values become strings and unset variables null.
 fn json_literal(input: &Value, variables: &Map<String, JsonValue>) -> JsonValue {
     match input {
         Value::Null => JsonValue::Null,
@@ -371,6 +432,7 @@ fn json_literal(input: &Value, variables: &Map<String, JsonValue>) -> JsonValue 
     }
 }
 
+/// The literal for a JSON value. Numbers with a point or exponent become float literals.
 fn json_to_literal(input: &JsonValue) -> Node<Value> {
     Node::new(match input {
         JsonValue::Null => Value::Null,
@@ -394,10 +456,12 @@ fn json_to_literal(input: &JsonValue) -> Node<Value> {
 
 // ---- Numbers ----
 
+/// `text` as a JSON number, if it is one.
 fn parse_number(text: &str) -> Option<JsonValue> {
     text.parse::<Number>().ok().map(JsonValue::from)
 }
 
+/// A float literal for `text`, with `.0` appended when it has neither a point nor an exponent.
 fn float_literal(text: &str) -> Value {
     let suffix = if text.contains(['.', 'e', 'E']) { "" } else { ".0" };
     Value::Float(FloatValue::new_parsed(&format!("{text}{suffix}")))
@@ -412,6 +476,7 @@ fn number_text(input: &JsonValue) -> Option<String> {
     }
 }
 
+/// The parts of a decimal number as written: `[sign]integer[.fraction][e exponent]`.
 struct Decimal<'a> {
     negative: bool,
     integer: &'a str,
@@ -438,6 +503,7 @@ impl<'a> Decimal<'a> {
     }
 }
 
+/// Whether `text` is a decimal number other than zero.
 fn is_nonzero(text: &str) -> bool {
     let has_nonzero_digit = |digits: &str| digits.bytes().any(|digit| digit != b'0');
     Decimal::parse(text).is_some_and(|d| has_nonzero_digit(d.integer) || has_nonzero_digit(d.fraction))
@@ -472,16 +538,20 @@ fn exact_integer(text: &str) -> Option<String> {
 
 // ---- Dates and times ----
 
+/// The date in a string value, or the error of the `Date` scalar.
 fn date(input: &JsonValue, stage: CoercionStage) -> Result<Date, Throwable> {
     let Some(text) = input.as_str() else { return not_temporal(input, stage) };
     Date::parse(text).map_or_else(|| invalid("RFC3339 full date", text, stage), Ok)
 }
 
+/// The time in a string value, or the error of the `Time` scalar.
 fn time(input: &JsonValue, stage: CoercionStage) -> Result<OffsetTime, Throwable> {
     let Some(text) = input.as_str() else { return not_temporal(input, stage) };
     OffsetTime::parse(text).map_or_else(|| invalid("RFC3339 full time", text, stage), Ok)
 }
 
+/// The date and time in a string value, or the error of the `DateTime` scalar. An offset of `-00:00` is
+/// rejected.
 fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<(Date, OffsetTime), Throwable> {
     let Some(text) = input.as_str() else {
         let actual = type_name(input);
@@ -503,11 +573,13 @@ fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<(Date, OffsetTim
     }
 }
 
+/// The error for a `Date` or `Time` value that is not a string.
 fn not_temporal<T>(input: &JsonValue, stage: CoercionStage) -> Result<T, Throwable> {
     let actual = type_name(input);
     fail(stage, format!("Expected a 'String' or 'java.time.temporal.TemporalAccessor' but was '{actual}'."))
 }
 
+/// The error for text that is not in the expected date or time format.
 fn invalid<T>(what: &str, text: &str, stage: CoercionStage) -> Result<T, Throwable> {
     fail(stage, format!("Invalid {what} value : '{text}'. because of : 'Text '{text}' could not be parsed'"))
 }
@@ -537,6 +609,7 @@ pub(crate) fn type_name(input: &JsonValue) -> &'static str {
     }
 }
 
+/// The name graphql-java has for this kind of literal, for messages.
 fn ast_type_name(input: &Value) -> &'static str {
     match input {
         Value::Null => "NullValue",
@@ -551,7 +624,10 @@ fn ast_type_name(input: &Value) -> &'static str {
     }
 }
 
-/// Java: `input.toString()`.
+/// The text of a value as error messages and the `String` and `ID` scalars show it.
+///
+/// Strings are not quoted, lists print as `[a, b]`, objects as `{key=value}`, and very small or large
+/// doubles in the form `1.0E7`. This is what Java's `toString()` gives for the same value.
 pub fn java_string(input: &JsonValue) -> String {
     let join = |parts: Vec<String>| parts.join(", ");
     match input {

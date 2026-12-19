@@ -104,6 +104,7 @@ impl ValidationRule for ParentFieldConstraintsRule {
     }
 }
 
+/// The type itself, followed by the objects it can be if it is an interface or union.
 fn with_possible_objects(def: TypeDef<'_>) -> Vec<TypeDef<'_>> {
     let others = def.possible_object_types().into_iter().filter(|it| *it != def);
     std::iter::once(def).chain(others).collect()
@@ -145,6 +146,7 @@ fn nearest_selective_field<'s>(
         nearest_selective_field(reverse, parent, visited)
     })
 }
+/// Whether the part has `@resolver(isSelective: true)`.
 fn is_selective<'s>(part: impl Definition<'s>) -> bool {
     part.applied_directive("resolver").is_some_and(|resolver| {
         let is_true = |name| resolver.arguments.get(name).and_then(|value| value.as_bool()) == Some(true);

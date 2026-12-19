@@ -1,4 +1,8 @@
 //! Conditions under which a selection is executed. They tell early that a selection can be skipped.
+//!
+//! A [`Constraints`] value collects the `@skip` and `@include` directives and the type conditions on the way
+//! from the root of a selection set to a selection. Building plans (`query_plan`) and reading selection sets
+//! (`select`) attach one to each selection, and solve it with a [`Ctx`] once variables or parent types are known.
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Directive, Value};
@@ -9,6 +13,7 @@ use viaduct_graphql::masked_set::MaskedSet;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 
+/// The answer of [`Constraints::solve`]: whether a selection is executed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolution {
     /// The selection is never executed, for example because of `@skip(if: true)`.
@@ -19,6 +24,7 @@ pub enum Resolution {
     Unsolved,
 }
 impl Resolution {
+    /// Whether the selection is known to be left out.
     pub fn is_drop(self) -> bool {
         self == Self::Drop
     }
@@ -35,25 +41,35 @@ impl Resolution {
 /// What is known when constraints are solved. `None` means unknown.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Ctx<'a> {
+    /// The values of the variables of the operation.
     pub variables: Option<&'a JsonMap>,
     /// The object types that the parent object may have.
     pub parent_types: Option<&'a MaskedSet<Name>>,
 }
 
+/// The conditions on one selection. Values are immutable; the methods return narrowed copies.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Constraints {
+    /// No condition: the selection is always executed.
     Unconstrained,
+    /// The conditions contradict each other or are false, so the selection is never executed.
     Drop,
+    /// All of the directives and the type condition have to be met.
     Conditions {
+        /// The `@skip` and `@include` directives found so far.
         directives: Vec<ConditionalDirective>,
         /// The object types the selection applies to. `None` means all.
         possible_types: Option<MaskedSet<Name>>,
     },
+    /// Both constraints have to be met. Built by `and` when neither side is trivial.
     And(Arc<(Constraints, Constraints)>),
 }
 
 impl Constraints {
-    /// Directives other than `@skip` and `@include` are ignored.
+    /// Constraints from the directives of a selection and the types it applies to.
+    ///
+    /// Directives other than `@skip` and `@include` are ignored. Fails if a condition is neither a boolean
+    /// nor a variable.
     pub fn new(directives: &[Node<Directive>], possible_types: Option<MaskedSet<Name>>) -> Result<Self, Throwable> {
         if possible_types.is_none() && !directives.iter().any(|directive| is_conditional_directive(directive)) {
             return Ok(Self::Unconstrained);
@@ -61,6 +77,10 @@ impl Constraints {
         Self::Conditions { directives: Vec::new(), possible_types }.with_directives(directives)
     }
 
+    /// Decides whether the selection is executed, given what is known in `ctx`.
+    ///
+    /// The type condition is `Collect` if all parent types are possible types, `Drop` if none is, and `Unsolved`
+    /// if only some are. Unknown or empty parent types and unknown variables do not drop anything.
     pub fn solve(&self, ctx: Ctx<'_>) -> Resolution {
         match self {
             Self::Unconstrained => Resolution::Collect,
@@ -73,7 +93,7 @@ impl Constraints {
         }
     }
 
-    /// Also requires one of these types.
+    /// Also requires one of these types. Gives `Drop` if no type is left that meets the earlier type condition.
     pub fn narrow_types(&self, types: &MaskedSet<Name>) -> Self {
         match self {
             Self::Unconstrained => Self::Conditions { directives: Vec::new(), possible_types: Some(types.clone()) },
@@ -92,7 +112,8 @@ impl Constraints {
         }
     }
 
-    /// Also requires an implementation of this type.
+    /// Also requires an object type that is, implements or is a member of `type_name`. Fails if the schema does
+    /// not know the type.
     pub fn narrow_to_impls(&self, type_name: &str, schema: &EngineSchema) -> Result<Self, Throwable> {
         Ok(self.narrow_types(schema.rels().possible_object_types(type_name)?))
     }
@@ -109,7 +130,11 @@ impl Constraints {
         }
     }
 
-    /// Fails if the condition of the directive is neither a boolean nor a variable.
+    /// Adds a `@skip` or `@include`; other directives change nothing.
+    ///
+    /// Gives `Drop` if the directive has a literal condition that is never met, or if the same variable is
+    /// already used by a directive of the other kind. Fails if the condition of the directive is neither a
+    /// boolean nor a variable.
     pub fn with_directive(&self, directive: &Directive) -> Result<Self, Throwable> {
         let (directives, possible_types) = match self {
             Self::Drop => return Ok(Self::Drop),
@@ -131,11 +156,12 @@ impl Constraints {
         Ok(Self::Conditions { directives, possible_types: possible_types.clone() })
     }
 
+    /// Adds each directive with `with_directive`. Fails at the first one that is invalid.
     pub fn with_directives(&self, directives: &[Node<Directive>]) -> Result<Self, Throwable> {
         directives.iter().try_fold(self.clone(), |constraints, directive| constraints.with_directive(directive))
     }
 
-    /// Both constraints apply.
+    /// Both constraints apply. `Drop` wins, and `Unconstrained` leaves the other side as it is.
     pub fn and(self, other: Self) -> Self {
         match (self, other) {
             (Self::Drop, _) | (_, Self::Drop) => Self::Drop,
@@ -145,6 +171,8 @@ impl Constraints {
     }
 }
 
+/// Compares the types a selection applies to with the types the parent may have. Without either, or with no
+/// parent types, nothing is ruled out.
 fn solve_types(possible: Option<&MaskedSet<Name>>, parents: Option<&MaskedSet<Name>>) -> Resolution {
     let (Some(possible), Some(parents)) = (possible, parents) else { return Resolution::Collect };
     if parents.is_empty() {
@@ -162,7 +190,8 @@ pub fn is_conditional_directive(directive: &Directive) -> bool {
     directive.name == "skip" || directive.name == "include"
 }
 
-/// The variable that a `@skip` or `@include` depends on, if any.
+/// The variable that a `@skip` or `@include` depends on, if any. `None` for other directives and for literal
+/// conditions. Fails if the condition is neither a boolean nor a variable.
 pub fn conditional_directive_variable_name(directive: &Directive) -> Result<Option<Name>, Throwable> {
     let directive = ConditionalDirective::from_directive(directive)?;
     Ok(directive.and_then(|directive| directive.variable_name().cloned()))
@@ -171,16 +200,23 @@ pub fn conditional_directive_variable_name(directive: &Directive) -> Result<Opti
 /// A `@skip` or `@include`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConditionalDirective {
+    /// The `if` argument.
     condition: Condition,
+    /// `true` for `@skip`, `false` for `@include`.
     is_skip: bool,
 }
+/// The `if` argument of a conditional directive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Condition {
+    /// A boolean written in the document.
     Literal(bool),
+    /// The name of a variable of the operation.
     Variable(Name),
 }
 
 impl ConditionalDirective {
+    /// Reads a `@skip` or `@include`. `None` for other directives. Fails if `if` is missing, or is neither a
+    /// boolean nor a variable.
     fn from_directive(directive: &Directive) -> Result<Option<Self>, Throwable> {
         if !is_conditional_directive(directive) {
             return Ok(None);
@@ -196,6 +232,7 @@ impl ConditionalDirective {
         Ok(Some(Self { condition, is_skip: directive.name == "skip" }))
     }
 
+    /// The variable in the condition, if it is not a literal.
     fn variable_name(&self) -> Option<&Name> {
         match &self.condition {
             Condition::Variable(name) => Some(name),
@@ -203,6 +240,7 @@ impl ConditionalDirective {
         }
     }
 
+    /// `Unsolved` if the condition is a variable without a boolean value in `variables`.
     fn solve(&self, variables: Option<&JsonMap>) -> Resolution {
         let condition = match &self.condition {
             Condition::Literal(value) => Some(*value),

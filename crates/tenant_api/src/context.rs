@@ -1,3 +1,4 @@
+//! [`Context`]: what generated types and builders need from the request they belong to.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -11,11 +12,15 @@ use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 use crate::global_id::GlobalID;
 use crate::reflect::{NodeObject, NodeOutput};
 
-/// What generated types need to convert values: the schema and the ID codec. Cheap to clone.
-/// Kotlin: `ExecutionContext` and `InternalContext`.
+/// What generated types need to convert values: the full schema, the codec of global IDs, and the context of
+/// the request. Cheap to clone.
+///
+/// Resolvers rarely create one. Every resolver context dereferences to it, so a `&FieldContext` or a
+/// `&NodeContext` can be passed wherever a `&Context` is needed, such as to the builder of a type.
 #[derive(Clone)]
 pub struct Context(Arc<Inner>);
 
+/// The shared content of a [`Context`].
 struct Inner {
     schema: EngineSchema,
     codec: Arc<dyn GlobalIDCodec>,
@@ -23,6 +28,7 @@ struct Inner {
 }
 
 impl Context {
+    /// A context from its parts. `request_context` is what the service attached to the request, if anything.
     pub fn new(
         schema: EngineSchema,
         codec: Arc<dyn GlobalIDCodec>,
@@ -30,28 +36,46 @@ impl Context {
     ) -> Self {
         Self(Arc::new(Inner { schema, codec, request_context }))
     }
+    /// The context of an execution of the engine: its full schema, ID codec and request context.
     pub fn from_engine(engine: &dyn EngineExecutionContext) -> Self {
         let schema: &EngineSchema = engine.full_schema();
         Self::new(schema.clone(), engine.global_id_codec().clone(), engine.request_context().cloned())
     }
+    /// The full schema, which resolvers work on whatever schema the client uses.
     pub fn schema(&self) -> &EngineSchema {
         &self.0.schema
     }
-    /// What the caller of the request passed along, if it has this type.
+    /// What the service attached to the request with `ExecutionInput`, if there is something and it has the type
+    /// `T`. `None` otherwise.
+    ///
+    /// ```ignore
+    /// pub fn require_admin(ctx: &Context) -> Result<()> {
+    ///     match ctx.request_context() {
+    ///         Some(SecurityAccess(Some(access))) if access == "admin" => Ok(()),
+    ///         _ => Err(Throwable::new(SecurityException)),
+    ///     }
+    /// }
+    /// ```
     pub fn request_context<T: Any>(&self) -> Option<&T> {
         self.0.request_context.as_deref()?.downcast_ref()
     }
+    /// The global ID of the node of type `T` with this internal ID. The same as `GlobalID::new`, with the type
+    /// inferred from where the ID is used.
     pub fn global_id_for<T: NodeObject>(&self, internal_id: impl Into<String>) -> GlobalID<T> {
         GlobalID::new(internal_id)
     }
+    /// The text that clients see for the ID of the node of type `T` with this internal ID.
     pub fn global_id_string_for<T: NodeObject>(&self, internal_id: &str) -> String {
         self.0.codec.serialize(T::NAME, internal_id)
     }
+    /// The text that clients see for a global ID, made by the codec of the service.
     pub fn serialize_global_id<T: NodeOutput>(&self, id: &GlobalID<T>) -> String {
         self.0.codec.serialize(id.type_name(), id.internal_id())
     }
-    /// Fails if the text is not a global ID or if its type is not a node type. Does not check that
-    /// the type is `T`, as upstream.
+    /// Reads the text of a global ID.
+    ///
+    /// Fails with a `TenantUsageException` if the text is not a global ID, and with an `IllegalArgumentException`
+    /// if its type is not an object type that implements `Node`. Does not check that the type is `T`, as upstream.
     pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalID<T>, Throwable> {
         let decoded = self.0.codec.deserialize(text).map_err(|e| {
             if e.is::<IllegalArgumentException>() {
@@ -67,6 +91,7 @@ impl Context {
         }
         Ok(GlobalID::of_type(decoded.type_name, decoded.local_id))
     }
+    /// The object type with this name in the full schema. Fails if there is none.
     pub(crate) fn object_type(&self, name: &str) -> Result<GraphQLObjectType, Throwable> {
         let ty = self.schema().schema().get_object(name);
         Ok(ty.ok_or_else(|| IllegalArgumentException(format!("Type {name} does not exist in schema.")))?.clone())

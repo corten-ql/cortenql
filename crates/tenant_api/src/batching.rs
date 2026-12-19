@@ -12,15 +12,26 @@ use crate::resolver::{NodeResults, SelectiveNode};
 use crate::resolver_context::NodeContext;
 use crate::selection_set::{FieldCoordinate, SelectionSet, SelectionStructure};
 
-/// Some contexts of a batch, in the order of the batch.
+/// Some contexts of a batch that have the same key, in the order of the batch.
 pub struct Group<T, K> {
+    /// The contexts of the group. `resolve` may only return results for these.
     pub contexts: Vec<NodeContext<T>>,
+    /// What `group_by` returned for every context of the group.
     pub key: K,
     /// Whatever any of the contexts selects.
     pub selections: SelectionSet<T>,
 }
 
-/// What any of the contexts selects. Fails if there are none.
+/// What any of the contexts selects, for a batch resolver that fetches the same fields for all of its nodes.
+/// Fails with an `IllegalArgumentException` if there are no contexts.
+///
+/// ```ignore
+/// async fn batch_resolve(&self, contexts: Vec<NodeContext<Product>>) -> Result<NodeResults<Product>> {
+///     // The type has `isSelective: true`, so the resolver can leave out what nobody selects.
+///     let needs_prices = selections(&contexts)?.contains(product::Price)?;
+///     ...
+/// }
+/// ```
 pub fn selections<T: SelectiveNode>(contexts: &[NodeContext<T>]) -> Result<SelectionSet<T>, Throwable> {
     if contexts.is_empty() {
         let message = "Cannot construct a batch selection view from an empty context list";

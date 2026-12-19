@@ -1,4 +1,8 @@
 //! How the composite types of a schema relate to each other. Types are identified by name.
+//!
+//! [`GraphQLTypeRelations`] answers which types may be spread in which, which object types an abstract type
+//! can turn out to be, and whether one type is wider or narrower than another. The possible object types are
+//! `MaskedSet`s, so the engine can narrow them cheaply while it collects fields.
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::{ComponentName, ExtendedType};
 use apollo_compiler::{Name, Schema};
@@ -6,13 +10,14 @@ use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::masked_set::MaskedSet;
 
+/// How one type relates to another, as [`GraphQLTypeRelations::relation`] reports it for a pair `(a, b)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphQLTypeRelation {
     /// The same type.
     Same,
-    /// An interface with an implementation of, or a union whose member types include.
+    /// `a` is an interface that `b` implements, or a union that has `b` as a member.
     WiderThan,
-    /// An implementation of an interface, or a member of a union.
+    /// `a` implements the interface `b`, or is a member of the union `b`.
     NarrowerThan,
     /// Related through a common type that is narrower than both.
     ///
@@ -22,23 +27,34 @@ pub enum GraphQLTypeRelation {
     None,
 }
 
+/// The relations between all composite types of one schema, looked up by type name.
+///
 /// Everything is computed up front, which takes less time than doing it per request
-/// but might use a lot of memory for large schemas.
+/// but might use a lot of memory for large schemas. Lookups fail with an `IllegalArgumentException`
+/// for a name that is not an object, interface or union type of the schema.
 #[derive(Debug, Clone)]
 pub struct GraphQLTypeRelations {
     /// Every composite type to itself and the object and interface types below it.
     possible_types: Relation,
+    /// Every composite type to the object types among its possible types.
     possible_object_types: IndexMap<Name, MaskedSet<Name>>,
+    /// Every composite type to the types that may be spread in it, itself included.
     spreadable_types: Relation,
 }
 
+/// A set of related type names for each type name.
 type Relation = IndexMap<Name, IndexSet<Name>>;
 
+/// Records that `key` is related to `value`.
 fn add(relation: &mut Relation, key: &Name, value: &Name) {
     relation.entry(key.clone()).or_default().insert(value.clone());
 }
 
 impl GraphQLTypeRelations {
+    /// Computes the relations of every object, interface and union type of `schema`.
+    ///
+    /// Types are processed in name order, which fixes the order of the sets whatever the order of the schema.
+    /// A union member or interface called `VIADUCT_IGNORE` is skipped.
     pub fn new(schema: &Schema) -> Self {
         let mut possible_types = Relation::default();
         let mut spreadable_types = Relation::default();
@@ -138,6 +154,7 @@ impl GraphQLTypeRelations {
     }
 }
 
+/// The entry of `type_name`, or an `IllegalArgumentException` when the map has none.
 fn lookup<'a, T>(map: &'a IndexMap<Name, T>, type_name: &str) -> Result<&'a T, Throwable> {
     map.get(type_name).ok_or_else(|| IllegalArgumentException(format!("Unknown type: {type_name}")).into())
 }

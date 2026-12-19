@@ -1,3 +1,4 @@
+//! Species and their fields that have a resolver. Some fields are only in the scope `extras`.
 use std::sync::Arc;
 
 use viaduct::tenant_api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
@@ -11,6 +12,7 @@ use viaduct::tenant_runtime::resolver;
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, species, Planet, Species, SpeciesConnection, SpeciesEdge};
 
+/// A species as the database has it.
 pub struct SpeciesData {
     name: &'static str,
     average_height: f64,
@@ -31,6 +33,7 @@ struct Extras {
     technological_level: Option<&'static str>,
 }
 
+/// The species by ID.
 pub fn data() -> Catalog<SpeciesData> {
     [
         (
@@ -70,6 +73,7 @@ pub fn data() -> Catalog<SpeciesData> {
     .into()
 }
 
+/// The species as the type of the schema, with the fields that have no resolver.
 fn to_graphql(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
     Species::builder(ctx)
         .id(ctx.global_id_for(id))

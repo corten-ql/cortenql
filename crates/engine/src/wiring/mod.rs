@@ -1,4 +1,8 @@
 //! Puts an engine together.
+//!
+//! `schema_factory` loads the schema, `builtin_resolvers` adds the resolvers that every service has, and
+//! `engine_factory` creates an engine (`engine_impl`) for each schema that clients see, configured by
+//! `engine_configuration`. `document_provider` parses and validates the documents of clients.
 pub mod builtin_resolvers;
 pub mod document_provider;
 pub mod engine_configuration;

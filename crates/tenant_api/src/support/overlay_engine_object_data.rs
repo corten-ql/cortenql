@@ -1,3 +1,4 @@
+//! An object that is a changed copy of another one, for builders that start from an object.
 use std::sync::Arc;
 
 use futures_util::future::{ready, BoxFuture, FutureExt};
@@ -21,6 +22,7 @@ impl OverlayEngineObjectData {
     fn base(&self) -> &dyn SyncEngineObjectData {
         self.base.as_sync().expect("checked in `new`")
     }
+    /// Where the selection is read from: the overlay if it has the selection, and otherwise the base.
     fn source(&self, selection: &str) -> &dyn SyncEngineObjectData {
         if self.overlay.is_present(selection) {
             &*self.overlay

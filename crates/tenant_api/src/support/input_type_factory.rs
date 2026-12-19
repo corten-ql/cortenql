@@ -41,6 +41,8 @@ pub fn arguments_input_type(
     }))
 }
 
+/// The input type with this name in the schema. Fails with an `IllegalArgumentException` if there is no such
+/// type or if it is not an input type.
 pub fn input_object_type(name: &str, schema: &EngineSchema) -> Result<Node<InputObjectType>, Throwable> {
     match schema.schema().types.get(name) {
         Some(ExtendedType::InputObject(ty)) => Ok(ty.clone()),

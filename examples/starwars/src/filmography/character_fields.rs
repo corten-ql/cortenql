@@ -18,6 +18,7 @@ pub fn summary(character: &Character) -> Result<String> {
     let birth_year = character.birth_year_or_throw()?.unwrap_or("Unknown birth year".into());
     Ok(format!("{} ({birth_year})", name(character)?))
 }
+/// The name of the character, which must be among the fields that were required.
 fn name(character: &Character) -> Result<String> {
     Ok(character.name_or_throw()?.unwrap_or("Unknown".into()))
 }

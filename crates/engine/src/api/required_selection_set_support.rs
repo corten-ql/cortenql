@@ -10,15 +10,23 @@ use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelection
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::variables_resolver::{check_disjoint, from_selection_set_variables, validated, VariablesResolver};
 
+/// What a resolver declares about its required selections.
 #[derive(Default)]
 pub struct AssemblyInput {
+    /// The selections on the parent object of the field.
     pub object_selections: Option<ParsedSelections>,
+    /// The selections on the query type.
     pub query_selections: Option<ParsedSelections>,
+    /// The variables of the selections that come from arguments or fields.
     pub variables: Vec<SelectionSetVariable>,
+    /// Resolvers that provide further variables, such as those that a function of the tenant computes.
     pub provider_resolvers: Vec<Arc<dyn VariablesResolver>>,
+    /// What the query plans for the selections are attributed to.
     pub attribution: Option<ExecutionAttribution>,
 }
 
+/// Builds the required selection sets of a resolver. Both share the same variables resolvers.
+///
 /// Fails if a variable is unused, is provided twice or has no value. Without any selections the
 /// result is empty, and the variables are not checked.
 pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSelectionSets, Throwable> {

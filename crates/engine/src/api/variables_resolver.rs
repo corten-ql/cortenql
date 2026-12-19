@@ -1,3 +1,8 @@
+//! Variables resolvers: they produce the values of the variables that required selections use.
+//!
+//! A value comes from an argument of the field ([`FromArgument`]), from a field that is itself
+//! required ([`FromField`]), from a constant, or from a function of the tenant. A
+//! `RequiredSelectionSet` holds the resolvers for its variables.
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -20,6 +25,7 @@ use crate::api::JsonMap;
 
 /// Produces the values of a fixed set of variables.
 pub trait VariablesResolver: Any + Send + Sync {
+    /// The variables that this resolver provides.
     fn variable_names(&self) -> IndexSet<String>;
 
     /// What [`resolve`](Self::resolve) needs to find in the object data.
@@ -60,6 +66,7 @@ impl VariablesResolver for Empty {
     }
 }
 
+/// Resolves fixed values.
 struct Const(JsonMap);
 impl VariablesResolver for Const {
     fn variable_names(&self) -> IndexSet<String> {
@@ -85,6 +92,7 @@ pub fn constant(variables: JsonMap) -> Arc<dyn VariablesResolver> {
 
 /// Fails if the resolver returns other variables than it declares.
 pub struct Validated {
+    /// The resolver that is checked.
     pub delegate: Arc<dyn VariablesResolver>,
 }
 impl VariablesResolver for Validated {
@@ -136,6 +144,7 @@ pub struct FromArgument {
     reader: InputValueReader,
 }
 impl FromArgument {
+    /// Fails for an empty path.
     pub fn new(name: impl Into<String>, path: Vec<String>) -> Result<Self, IllegalArgumentException> {
         let name = name.into();
         if path.is_empty() {
@@ -143,6 +152,7 @@ impl FromArgument {
         }
         Ok(Self { name, reader: InputValueReader::new(path)? })
     }
+    /// The name of the variable.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -173,6 +183,7 @@ pub struct FromField {
     required_selection_set: Arc<RequiredSelectionSet>,
 }
 impl FromField {
+    /// Fails for an empty path, or one with an empty element.
     pub fn new(
         name: impl Into<String>,
         path: Vec<String>,
@@ -184,6 +195,7 @@ impl FromField {
         }
         Ok(Self { name, reader: EngineDataReader::new(path)?, required_selection_set })
     }
+    /// The name of the variable.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -191,6 +203,7 @@ impl FromField {
     pub fn path(&self) -> &[String] {
         self.reader.path()
     }
+    /// Reads the value. Fails if it is not an input value, such as an object.
     fn read(&self, data: &Arc<dyn SyncEngineObjectData>) -> Result<JsonMap, Throwable> {
         let value = self.reader.read(data)?;
         // Upstream passes an object on, and it fails later when the argument is coerced.
@@ -216,6 +229,7 @@ impl VariablesResolver for FromField {
     }
 }
 
+/// The error for a variable from a field whose path is empty.
 fn empty_path(name: &str) -> IllegalArgumentException {
     IllegalArgumentException(format!("Path for variable `{name}` is empty"))
 }
@@ -254,17 +268,25 @@ pub fn from_selection_set_variables(
     Ok(builder.bindings.into_values().collect())
 }
 
+/// Builds the resolvers of [`from_selection_set_variables`], and those of nested variables first.
 struct Builder<'a> {
+    /// Where variables from object fields are looked up.
     object_selections: Option<&'a ParsedSelections>,
+    /// Where variables from query fields are looked up.
     query_selections: Option<&'a ParsedSelections>,
+    /// The declarations by variable name.
     by_name: HashMap<&'a str, &'a SelectionSetVariable>,
+    /// Passed on to the required selection sets that are created.
     for_checker: bool,
+    /// The attribution of the required selection sets that are created.
     attribution: Option<ExecutionAttribution>,
+    /// The resolvers built so far, in the order in which they were finished.
     bindings: IndexMap<&'a str, Arc<dyn VariablesResolver>>,
     /// The variables that depend on the one being built right now.
     building: Vec<&'a str>,
 }
 impl<'a> Builder<'a> {
+    /// The resolver for a variable. Each variable is built once.
     fn build(&mut self, variable: &'a SelectionSetVariable) -> Result<Arc<dyn VariablesResolver>, Throwable> {
         let name = variable.name();
         if let Some(resolver) = self.bindings.get(name) {
@@ -291,6 +313,8 @@ impl<'a> Builder<'a> {
         Ok(resolver)
     }
 
+    /// A resolver for a variable from a field. Its required selection set is the part of `selections` on
+    /// the path, and the variables used there are built first. Fails for a cycle.
     fn from_field(&mut self, name: &'a str, path: &str, selections: &ParsedSelections) -> Result<FromField, Throwable> {
         if path.trim().is_empty() {
             return Err(empty_path(name).into());
@@ -322,6 +346,7 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// Splits a path at its dots.
 fn split(path: &str) -> Vec<String> {
     path.split('.').map(str::to_owned).collect()
 }
@@ -361,7 +386,9 @@ pub fn check_disjoint(resolvers: &[Arc<dyn VariablesResolver>]) -> Result<(), Il
 /// The value of a variable depends on the variable itself, directly or through others.
 #[derive(Debug, Clone)]
 pub struct VariableCycleException {
+    /// The variable whose value depends on itself.
     pub var_name: String,
+    /// The selections in which the cycle was found.
     pub selections: ParsedSelections,
 }
 impl fmt::Display for VariableCycleException {

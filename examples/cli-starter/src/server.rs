@@ -14,6 +14,7 @@ use viaduct::service::api::viaduct::Viaduct;
 use viaduct::service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 use viaduct::service::standard_viaduct::StandardViaduct;
 
+/// The body of a GraphQL request over HTTP.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Request {
@@ -22,6 +23,7 @@ struct Request {
     variables: Option<Map<String, Value>>,
 }
 
+/// The routes: `/graphql` for operations, `/graphiql` for the IDE, and the files that the IDE loads.
 pub fn router(viaduct: StandardViaduct) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/graphiql") }))
@@ -31,6 +33,8 @@ pub fn router(viaduct: StandardViaduct) -> Router {
         .with_state(Arc::new(viaduct))
 }
 
+/// Executes the operation of a request against the base schema. The response has the status 500 only if the
+/// engine fails.
 async fn graphql(State(viaduct): State<Arc<StandardViaduct>>, Json(request): Json<Request>) -> Response {
     let mut input =
         ExecutionInput::builder().operation_text(request.query).variables(request.variables.unwrap_or_default());

@@ -1,3 +1,7 @@
+//! Reads a value at a path out of coerced arguments.
+//!
+//! Variables that come from an argument use it, see `variables_resolver::FromArgument`. The counterpart
+//! for object data is `engine_data_reader`.
 use serde_json::Value;
 use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
@@ -10,12 +14,14 @@ pub(crate) struct InputValueReader {
     path: Vec<String>,
 }
 impl InputValueReader {
+    /// Fails for an empty path.
     pub fn new(path: Vec<String>) -> Result<Self, IllegalArgumentException> {
         if path.is_empty() {
             return Err(IllegalArgumentException("path may not be empty".into()));
         }
         Ok(Self { path })
     }
+    /// The name of the argument, followed by the names of input fields.
     pub fn path(&self) -> &[String] {
         &self.path
     }

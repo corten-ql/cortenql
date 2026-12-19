@@ -1,4 +1,6 @@
 //! How long the engine takes for whole operations: `cargo bench -p tutorials`.
+// `criterion_group!` makes a public function without documentation.
+#![allow(missing_docs)]
 use std::sync::Arc;
 
 use criterion::{criterion_group, criterion_main, Criterion};

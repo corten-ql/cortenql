@@ -1,3 +1,7 @@
+//! Reporting of resolver errors, and the metadata that describes where an error occurred.
+//!
+//! The engine calls the [`ErrorReporter`] for every resolver failure, before a `ResolverErrorBuilder`
+//! turns the failure into GraphQL errors.
 use std::fmt;
 use std::sync::Arc;
 
@@ -10,6 +14,7 @@ use crate::api::resolver_error::PathSegment;
 
 /// Receives errors that occur while resolvers run. Closures with this signature implement it.
 pub trait ErrorReporter: Send + Sync {
+    /// Called with the failure, a message that describes it, and where it occurred.
     fn report_resolver_error(&self, exception: &Throwable, error_message: &str, metadata: &Metadata);
 }
 impl<F> ErrorReporter for F
@@ -31,14 +36,17 @@ impl ErrorReporter for NoopErrorReporter {
 /// Where and how a resolver error occurred.
 #[derive(Clone, Default)]
 pub struct Metadata {
+    /// The name of the field whose resolution failed.
     pub field_name: Option<String>,
     /// The type that the field belongs to.
     pub parent_type: Option<String>,
+    /// The name of the operation, if it has one.
     pub operation_name: Option<String>,
     /// Whether the framework caused the error, rather than a tenant.
     pub is_framework_error: Option<bool>,
     /// The names of the resolvers involved.
     pub resolvers: Option<Vec<String>>,
+    /// The path of the field in the response.
     pub execution_path: Option<Vec<PathSegment>>,
     /// Where in the query the field was requested.
     pub source_location: Option<SourceLocation>,

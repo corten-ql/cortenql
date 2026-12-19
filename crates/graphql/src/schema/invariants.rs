@@ -4,12 +4,19 @@ use std::fmt;
 
 use crate::schema::viaduct_schema::{Definition, TypeDef, TypeDefKind, ViaductSchema};
 
+/// Options of [`check_viaduct_schema_invariants`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SchemaInvariantOptions {
     /// Whether objects, interfaces, inputs and unions may have no members.
     pub allow_empty_types: bool,
 }
 
+/// Checks every type and directive of `schema` and adds what fails to `check`.
+///
+/// A type must not have two members, interfaces or field arguments with the same name, an enum must have
+/// values, and unless `allow_empty_types` is set the other kinds except scalars must have members. A
+/// directive must allow at least one location.
+///
 /// Upstream also checks that the parts of a schema refer to each other consistently. Here they cannot
 /// do otherwise: a [`ViaductSchema`] with dangling names does not exist, and it derives the rest.
 pub fn check_viaduct_schema_invariants(
@@ -31,6 +38,7 @@ pub fn check_viaduct_schema_invariants(
     }
 }
 
+/// Checks one type: no duplicate members, interfaces or arguments, and that it is not empty.
 fn check_type(def: TypeDef<'_>, check: &mut Violations, options: SchemaInvariantOptions) {
     let members: Vec<_> = def.extensions().flat_map(|extension| extension.member_names()).collect();
     let supers: Vec<_> = def.supers().map(TypeDef::name).collect();
@@ -57,16 +65,21 @@ fn check_type(def: TypeDef<'_>, check: &mut Violations, options: SchemaInvariant
 /// Collects failed checks instead of stopping at the first one.
 #[derive(Debug, Default)]
 pub struct Violations {
+    /// The names of the type and field being checked, outermost first.
     context: Vec<String>,
+    /// The failed checks, in the order they were found.
     failures: Vec<Violation>,
 }
 impl Violations {
+    /// Whether every check passed.
     pub fn is_empty(&self) -> bool {
         self.failures.is_empty()
     }
+    /// The failed checks, in the order they were found.
     pub fn iter(&self) -> std::slice::Iter<'_, Violation> {
         self.failures.iter()
     }
+    /// Appends every failure to `dst`: its label on one line, then its context and details indented.
     pub fn to_multiline_string(&self, dst: &mut String) {
         self.failures.iter().for_each(|failure| failure.to_multiline_string(dst));
     }
@@ -78,24 +91,29 @@ impl Violations {
         assert!(all.is_empty(), "{}", all.join("\n"));
     }
 
+    /// Runs `body` with `context` added to the path that failures are reported under.
     fn with_context(&mut self, context: &str, body: impl FnOnce(&mut Self)) {
         self.context.push(context.to_owned());
         body(self);
         self.context.pop();
     }
+    /// Records a failure under `label` unless `passed`. `details` is only called for a failure.
     fn check(&mut self, passed: bool, details: impl FnOnce() -> Option<String>, label: &str) {
         if !passed {
             let context = self.context.join(".");
             self.failures.push(Violation { context, label: label.to_owned(), details: details() });
         }
     }
+    /// Fails when `actual` is true.
     fn is_false(&mut self, actual: bool, label: &str) {
         self.check(!actual, || None, label);
     }
+    /// Fails when the two strings differ.
     fn is_equal_to(&mut self, expected: &str, actual: &str, label: &str) {
         let details = || Some(format!("{expected} (expected) is not equal to {actual} (actual)"));
         self.check(expected == actual, details, label);
     }
+    /// Fails when a name occurs more than once, listing the repeated names.
     fn contains_no_duplicates(&mut self, actual: &[&str], label: &str) {
         let mut found = HashSet::new();
         let duplicates: Vec<&str> = actual.iter().copied().filter(|it| !found.insert(*it)).collect();
@@ -104,13 +122,18 @@ impl Violations {
     }
 }
 
+/// One failed check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
+    /// The path of names where the check failed, joined with dots. Empty at the top level.
     pub context: String,
+    /// The name of the check, such as `OBJECT_FIELDS_NOT_EMPTY`.
     pub label: String,
+    /// What was found, for checks that can say.
     pub details: Option<String>,
 }
 impl Violation {
+    /// Appends this failure to `dst` in the multi-line form of [`Violations::to_multiline_string`].
     fn to_multiline_string(&self, dst: &mut String) {
         dst.push_str(&self.label);
         if !self.context.is_empty() {

@@ -1,3 +1,7 @@
+//! An instrumentation that records how long things take.
+//!
+//! [`TaggedMetricInstrumentation`] starts a timer at the beginning of a request, of an operation and of each field
+//! fetch, and records the duration as a histogram when the step completes. A cancelled step is not recorded.
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -14,19 +18,28 @@ use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::query_plan::cached::MeterRegistry;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
+/// The histogram of whole requests, from the text to the result.
 pub const EXECUTION_METER_NAME: &str = "viaduct.execution";
+/// The histogram of the execution of valid operations.
 pub const OPERATION_METER_NAME: &str = "viaduct.operation";
+/// The histogram of field fetches.
 pub const FIELD_METER_NAME: &str = "viaduct.field";
 
+/// The metadata of all three histograms: this module, at info level.
 static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, Some(module_path!()));
 
 /// Measures how long requests, operations and fields take, in seconds.
 ///
 /// Upstream asks for the percentiles 50, 75, 90 and 95. Here, that is up to the recorder.
 pub struct TaggedMetricInstrumentation {
+    /// The recorder that the histograms are registered with.
     pub meter_registry: MeterRegistry,
 }
 impl TaggedMetricInstrumentation {
+    /// Starts a timer for the histogram `name`.
+    ///
+    /// The labels are `operation_name` and `field`, where they are known. `is_success` decides the `success` label of
+    /// a step that did not fail.
     fn start<T: 'static>(
         &self,
         name: &'static str,
@@ -41,6 +54,9 @@ impl TaggedMetricInstrumentation {
     }
 }
 
+/// Records the time since it was created, when the step completes.
+///
+/// The `success` label is `true` only if the step returned a value that `is_success` accepts.
 struct Timer<T> {
     registry: MeterRegistry,
     start: Instant,
@@ -59,18 +75,25 @@ impl<T> Observer<T> for Timer<T> {
     }
 }
 
+/// A result counts as a success if it has no errors.
 fn has_no_errors(result: &ExecutionResult) -> bool {
     result.errors.is_empty()
 }
 
 impl Instrumentation for TaggedMetricInstrumentation {
+    /// Times the request. It succeeds if the result has no errors.
     fn begin_execution(&self, input: &ExecutionInput) -> Outcome<Observation<ExecutionResult>> {
         Ok(self.start(EXECUTION_METER_NAME, input.operation_name(), None, has_no_errors))
     }
+    /// Times the operation. It succeeds if the result has no errors.
     fn begin_execute_operation(&self, parameters: &ExecutionParameters) -> Outcome<Observation<ExecutionResult>> {
         let operation_name = parameters.constants.operation.operation_name.as_deref();
         Ok(self.start(OPERATION_METER_NAME, operation_name, None, has_no_errors))
     }
+    /// Times the fetch of a field. It succeeds unless the fetch fails.
+    ///
+    /// The `field` label is `Type.field` if the type of the parent step is a nullable object type, and the field
+    /// name alone otherwise, for example below a field that cannot be null.
     fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
         let parameters = &environment.parameters;
         let field_name = environment.field.field_name();

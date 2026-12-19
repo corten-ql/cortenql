@@ -1,4 +1,7 @@
-//! Writes a schema as GraphQL syntax. Kotlin: `ToRegistry.kt`.
+//! Writes a schema as GraphQL syntax.
+//!
+//! This is the way back from a `ViaductSchema` to a document or SDL text, the inverse of
+//! `type_definition_registry_decoder`. It adds `to_document` and `to_sdl` to the schema.
 use apollo_compiler::ast::{
     self, Definition as Syntax, Document, FloatValue, InputValueDefinition, IntValue, OperationType, Type, Value,
 };
@@ -10,6 +13,7 @@ use crate::schema::viaduct_schema::{
     ViaductSchema, VIADUCT_IGNORE_SYMBOL,
 };
 
+/// Options of [`ViaductSchema::to_document`] and [`ViaductSchema::to_sdl`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DocumentOptions {
     /// Gives objects, interfaces and unions a member named `VIADUCT_IGNORE`. GraphQL does not allow
@@ -22,6 +26,9 @@ pub struct DocumentOptions {
 impl ViaductSchema {
     /// Has a `schema` definition only if the root types do not follow from the names of the types.
     /// The names of the source files are lost.
+    ///
+    /// After the `schema` definition come the types, in the order of the schema, each followed by its
+    /// non-empty extensions. Directive definitions come last.
     pub fn to_document(&self, options: DocumentOptions) -> Document {
         let mut document = Document::new();
         document.definitions.extend(self.schema_definition());
@@ -50,6 +57,7 @@ impl ViaductSchema {
         document.definitions.extend(self.directives().map(directive));
         document
     }
+    /// The schema as SDL text. See [`ViaductSchema::to_document`].
     pub fn to_sdl(&self, options: DocumentOptions) -> String {
         self.to_document(options).to_string()
     }

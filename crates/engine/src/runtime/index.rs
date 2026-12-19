@@ -1,14 +1,21 @@
 //! A map that is cheap to combine.
+//!
+//! Used where many small maps are merged again and again, and most of the results are never read.
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{Arc, OnceLock};
 
+/// An immutable map from `K` to `V`.
+///
 /// Merging takes constant time, because the result only refers to both parts. The first lookup after
-/// a merge goes through all entries. Cheap to clone.
+/// a merge goes through all entries. Cheap to clone. The default is the empty index.
 pub struct Index<K, V>(Option<Arc<Entries<K, V>>>);
 
+/// What a non-empty index holds.
 enum Entries<K, V> {
+    /// One entry.
     Single(K, V),
+    /// Two indexes, where `overrides` wins. `flattened` is the merged map, built by the first lookup.
     Composite { base: Index<K, V>, overrides: Index<K, V>, flattened: OnceLock<HashMap<K, V>> },
 }
 
@@ -24,10 +31,12 @@ impl<K, V> Default for Index<K, V> {
 }
 
 impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
+    /// An index with one entry.
     pub fn single(key: K, value: V) -> Self {
         Self(Some(Arc::new(Entries::Single(key, value))))
     }
 
+    /// The value for a key. On a merged index the first call builds a hash map of all entries and keeps it.
     pub fn get(&self, key: &K) -> Option<&V> {
         match self.0.as_deref()? {
             Entries::Single(own, value) => (own == key).then_some(value),
@@ -49,10 +58,13 @@ impl<K: Eq + Hash + Clone, V: Clone> Index<K, V> {
         }
     }
 
+    /// Merges `overrides` into this index in place.
     pub fn add(&mut self, overrides: &Self) {
         *self = self.merge(overrides);
     }
 
+    /// All entries as one map, where overrides replace the entries of their base.
+    ///
     /// Uses its own stack, because an index built entry by entry is as deep as it has entries.
     fn flatten(&self) -> HashMap<K, V> {
         let mut result = HashMap::new();

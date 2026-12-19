@@ -1,3 +1,8 @@
+//! Finding the `@defer` directives of a document.
+//!
+//! The search walks [`AstNode`]s and follows fragment spreads through the [`FragmentDefinitions`] of the
+//! selections. The engine uses the result at startup to reject `@defer` in the required selections of a
+//! resolver, and each [`DeferUsage`] prints as the place to report.
 use std::collections::HashSet;
 use std::fmt;
 
@@ -10,7 +15,9 @@ use crate::source_location::SourceLocation;
 /// An `@defer` directive and where it appeared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeferUsage {
+    /// The fragment definition that contains the directive, or `None` when it is outside any named fragment.
     pub fragment_name: Option<Name>,
+    /// Where the directive is written, when its source is known.
     pub source_location: Option<SourceLocation>,
 }
 
@@ -42,6 +49,7 @@ pub fn find_defer_usages<'a>(root: impl Into<AstNode<'a>>, fragments: &'a Fragme
     finder.usages
 }
 
+/// The state of one search: the usages found so far and the fragments already entered.
 struct Finder<'a> {
     fragments: &'a FragmentDefinitions,
     visited: HashSet<&'a Name>,
@@ -49,6 +57,8 @@ struct Finder<'a> {
 }
 
 impl<'a> Finder<'a> {
+    /// Records `node` if it is an `@defer` directive, then visits its children and any fragment it spreads.
+    /// `fragment_name` is the innermost named fragment that contains `node`.
     fn visit(&mut self, node: AstNode<'a>, mut fragment_name: Option<&'a Name>) {
         match node {
             AstNode::Fragment(fragment) => {

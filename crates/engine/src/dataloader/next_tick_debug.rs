@@ -1,3 +1,4 @@
+//! Measurements of one tick, which travel with the batches that the tick dispatches.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/NextTickDebug.kt
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
@@ -8,10 +9,12 @@ use crate::dataloader::next_tick_dispatcher::NextTickMetadata;
 #[derive(Debug)]
 pub struct NextTickDebug {
     next_tick_dispatcher_name: String,
+    /// When the first run of the tick was dispatched, and the number of runs since the last reset.
     tick: Mutex<(Option<Instant>, u64)>,
 }
 
 impl NextTickDebug {
+    /// `next_tick_dispatcher_name` appears in the metadata.
     pub fn new(next_tick_dispatcher_name: impl Into<String>) -> Self {
         Self { next_tick_dispatcher_name: next_tick_dispatcher_name.into(), tick: Mutex::new((None, 0)) }
     }
@@ -20,12 +23,14 @@ impl NextTickDebug {
         self.tick.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Counts a run, and starts the clock if it is the first of a tick.
     pub fn on_runnable_dispatch(&self) {
         let mut tick = self.tick();
         tick.0.get_or_insert_with(Instant::now);
         tick.1 += 1;
     }
 
+    /// The measurements since the last call. Resets them for the next tick.
     /// A delay of -1 means that nothing was dispatched since the last call.
     pub fn get_next_tick_metadata_and_reset(&self) -> NextTickMetadata {
         let (start, runs) = std::mem::take(&mut *self.tick());

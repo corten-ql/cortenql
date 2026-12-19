@@ -1,3 +1,7 @@
+//! Connections: lists that clients read page by page, with a cursor for each item.
+//!
+//! [`ConnectionBuilder`] fills in the `edges` and the `pageInfo` of a connection type. [`OffsetCursor`] is the
+//! cursor that it gives to items: their position in the list.
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use viaduct_errors::exceptions::handle_framework_errors;
@@ -12,23 +16,30 @@ use crate::reflect::{Connection, Edge};
 use crate::support::connection_arguments_support::OffsetLimit;
 use crate::support::offset_cursor_codec;
 
+/// How many items a page has if the arguments do not say. Used by [`ConnectionBuilder::from_slice`].
 pub const DEFAULT_PAGE_SIZE: i32 = 20;
 
-/// A cursor that stands for a position in a list.
+/// A cursor that stands for a position in a list, counted from 0. The text is opaque to clients: URL-safe
+/// Base64 of `__viaduct:idx:` and the position.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OffsetCursor(pub String);
 impl OffsetCursor {
+    /// The cursor for the item at this position. Fails with an `IllegalArgumentException` if it is negative.
     pub fn from_offset(offset: i32) -> Result<Self, Throwable> {
         offset_cursor_codec::encode(offset).map(Self)
     }
+    /// The position that this cursor stands for. Fails with an `IllegalArgumentException` if the text is not a
+    /// cursor of this kind.
     pub fn to_offset(&self) -> Result<i32, Throwable> {
         offset_cursor_codec::decode(&self.0)
     }
+    /// Whether the text is a cursor of this kind.
     pub fn is_valid(cursor: &str) -> bool {
         offset_cursor_codec::is_valid(cursor)
     }
 }
 
+/// The type of the `node` field of the edges of the connection `C`.
 type Node<C> = <<C as Connection>::Edge as Edge>::Node;
 
 fn invalid(message: String) -> Throwable {
@@ -36,16 +47,40 @@ fn invalid(message: String) -> Throwable {
 }
 
 /// Fills in the edges and the page info of a connection. The generated builders of types with
-/// `@connection` implement this.
+/// `@connection` implement this, so import the trait to call its methods on them.
+///
+/// There is one method for each way a resolver gets its items:
+///
+/// - [`from_list`](Self::from_list): the resolver has all items, and the builder takes the page out of them.
+/// - [`from_slice`](Self::from_slice): the resolver fetched only the page, for the offset and limit of the
+///   arguments.
+/// - [`from_edges`](Self::from_edges): the resolver made the edges and their cursors itself.
 ///
 /// The functions that take items leave out those for which `build_node` gives `None`. The other
-/// items keep the cursor of their position.
+/// items keep the cursor of their position. None of the methods fails: as with other builders, an error is
+/// kept and `build()` returns it.
+///
+/// ```ignore
+/// async fn resolve(&self, ctx: FieldContext<query::AllCharactersConnection>) -> Result<Option<CharactersConnection>> {
+///     CharactersConnection::builder(&ctx)
+///         .from_list(ctx.arguments(), self.characters.all(), DEFAULT_PAGE_SIZE, |(id, character)| {
+///             character.to_graphql(&ctx, &id).map(Some)
+///         })
+///         .build()
+///         .map(Some)
+/// }
+/// ```
 pub trait ConnectionBuilder: Sized {
+    /// The connection type that this builder builds.
     type Connection: Connection;
 
+    /// The builder of the connection object, which the methods of this trait write to.
     fn object_builder(&mut self) -> &mut ObjectBuilder<Self::Connection>;
 
-    /// Uses edges that already have a cursor.
+    /// Uses edges that already have a cursor. The start and end cursor of the page info are those of the first
+    /// and last edge.
+    ///
+    /// `build()` fails if an edge has no cursor.
     fn from_edges(
         mut self,
         edges: Vec<<Self::Connection as Connection>::Edge>,
@@ -66,11 +101,12 @@ pub trait ConnectionBuilder: Sized {
         self
     }
 
-    /// Uses one page of items that was fetched for the offset and limit of the arguments. Items
-    /// after the limit are ignored.
+    /// Uses one page of items that was fetched for the offset and limit of the arguments, with a default page
+    /// size of [`DEFAULT_PAGE_SIZE`]. Items after the limit are ignored. There is a previous page if the offset is
+    /// not 0.
     ///
-    /// Fails if the arguments only have `last`, because the offset then depends on the number of
-    /// items. Use [`from_slice_at`](Self::from_slice_at) for that.
+    /// `build()` fails if the arguments are invalid, or if they only have `last`, because the offset then depends
+    /// on the number of items. Use [`from_slice_at`](Self::from_slice_at) for that.
     fn from_slice<I>(
         mut self,
         arguments: &impl ConnectionArguments,
@@ -98,7 +134,8 @@ pub trait ConnectionBuilder: Sized {
         }
     }
 
-    /// Like [`from_slice`](Self::from_slice), for an offset that was already determined.
+    /// Like [`from_slice`](Self::from_slice), for an offset that was already determined, for example with
+    /// `to_offset_limit_with_total` of the arguments. `build()` fails if the offset is negative.
     fn from_slice_at<I>(
         mut self,
         offset_limit: OffsetLimit,
@@ -135,8 +172,10 @@ pub trait ConnectionBuilder: Sized {
         }
     }
 
-    /// Takes the page that the arguments ask for out of the list of all items. Without a size in the
-    /// arguments, a page has `default_page_size` items.
+    /// Takes the page that the arguments ask for out of the list of all items, and works out whether there is a
+    /// next and a previous page. Without a size in the arguments, a page has `default_page_size` items.
+    ///
+    /// `build()` fails if the arguments are invalid or if `default_page_size` is not positive.
     fn from_list<I>(
         mut self,
         arguments: &impl ConnectionArguments,
@@ -165,6 +204,7 @@ pub trait ConnectionBuilder: Sized {
     }
 }
 
+/// The cursor of an edge that was built. Fails if the edge has none.
 fn cursor(edge: &ObjectBase) -> Result<String, Throwable> {
     let cursor = match edge.engine_object() {
         EngineObjectRef::Data(data) => data.as_sync().map(|data| data.get_or_null("cursor")).transpose()?,
@@ -187,6 +227,7 @@ impl OutputValue for PageInfo {
     }
 }
 
+/// A `PageInfo` object with these values. The cursors are the start and the end cursor.
 fn page_info(
     context: &Context,
     has_next_page: bool,

@@ -1,4 +1,8 @@
 //! Remembers the values of a field while a query runs.
+//!
+//! A [`Cell`] is a group of write-once slots. The result store of an object (`execution::object_engine_result`)
+//! keeps one cell per field, with a slot for the raw value and one for the result of the access check. Whoever
+//! claims the cell first resolves the field; everybody else reads the slots as [`Value`]s and waits if needed.
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -8,21 +12,30 @@ use crate::deferred::deferred::{CompletableDeferred, Outcome};
 use crate::deferred::deferred_extensions::Value as DeferredValue;
 use crate::runtime::value::Value;
 
+/// The largest number of slots that a [`Cell`] can have.
 pub const MAX_SLOTS: usize = 32;
 
 /// One or more slots that each hold a [`Value`]. The first writer sets all of them, and later writers
 /// do nothing. A slot can be read before it is written, and the reader then waits for it.
+///
+/// Clones share the same slots.
 pub struct Cell<T>(Arc<Mutex<State<T>>>);
 
+/// The shared state of a cell.
 struct State<T> {
+    /// Whether a writer has taken the cell. It is set before the writer's block runs and never reset.
     claimed: bool,
+    /// One entry per slot.
     slots: Vec<Slot<T>>,
 }
 
+/// One slot of a cell.
 enum Slot<T> {
+    /// Neither written nor read yet.
     Empty,
     /// Read before it was written.
     Awaited(CompletableDeferred<Value<T>>),
+    /// Written. It does not change any more.
     Set(Value<T>),
 }
 
@@ -33,6 +46,8 @@ impl<T> Clone for Cell<T> {
 }
 
 impl<T: DeferredValue> Cell<T> {
+    /// An unclaimed cell with empty slots. Fails with an `IllegalArgumentException` unless `slot_count` is
+    /// between 1 and [`MAX_SLOTS`].
     pub fn new(slot_count: usize) -> Outcome<Self> {
         if !(1..=MAX_SLOTS).contains(&slot_count) {
             return Err(IllegalArgumentException(format!("Cells must have 1 - {MAX_SLOTS} slots.")).into());
@@ -41,18 +56,20 @@ impl<T: DeferredValue> Cell<T> {
         Ok(Self(Arc::new(Mutex::new(State { claimed: false, slots }))))
     }
 
-    /// A cell whose slots are set by `block`.
+    /// A cell whose slots are set by `block` right away. Fails if `slot_count` is invalid or `block` fails.
     pub fn with_values(slot_count: usize, block: impl FnOnce(&mut SlotSetter<T>) -> Outcome<()>) -> Outcome<Self> {
         let cell = Self::new(slot_count)?;
         cell.compute_if_unclaimed("Newly created cell should be unclaimed", block)?;
         Ok(cell)
     }
 
-    /// Waits for the value in a slot.
+    /// Waits for the value in a slot. Fails if the slot does not exist, or with the failure it was set to.
     pub async fn fetch(&self, slot: usize) -> Outcome<T> {
         self.get_value(slot)?.wait().await
     }
 
+    /// The value in a slot, without waiting. If the slot is not written yet, the value is asynchronous and
+    /// completes when the slot is written. Fails with an `IndexOutOfBoundsException` if the slot does not exist.
     pub fn get_value(&self, slot: usize) -> Outcome<Value<T>> {
         let awaited = {
             let mut state = self.lock();
@@ -89,7 +106,9 @@ impl<T: DeferredValue> Cell<T> {
         Ok(self)
     }
 
-    /// Whether the cell was claimed and written here.
+    /// Claims the cell and runs `block`, unless it is claimed already. Returns whether the cell was claimed here.
+    ///
+    /// `block` runs without the lock held. If it fails, or panics, every slot becomes a `CellComputeException`.
     fn compute(&self, block: impl FnOnce(&mut SlotSetter<T>) -> Outcome<()>) -> Outcome<bool> {
         let slot_count = {
             let mut state = self.lock();
@@ -115,12 +134,14 @@ impl<T: DeferredValue> Cell<T> {
         }
     }
 
+    /// Sets every slot to a `CellComputeException` with this cause.
     fn fail(&self, cause: Throwable) {
         let failure = Throwable::new(CellComputeException(cause));
         let slot_count = self.lock().slots.len();
         self.complete(vec![Value::Failed(failure); slot_count]);
     }
 
+    /// Stores the values of all slots, and then completes the readers that were waiting for them.
     fn complete(&self, values: Vec<Value<T>>) {
         let written = values.iter().cloned().map(Slot::Set).collect();
         let previous = std::mem::replace(&mut self.lock().slots, written);
@@ -132,11 +153,13 @@ impl<T: DeferredValue> Cell<T> {
         }
     }
 
+    /// Locks the state. A poisoned lock is used as it is.
     fn lock(&self) -> MutexGuard<'_, State<T>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
+/// Fails the cell when dropped while armed, which happens only if the writer's block panics.
 struct FailOnDrop<'a, T: DeferredValue> {
     cell: &'a Cell<T>,
     armed: bool,
@@ -154,7 +177,7 @@ pub struct SlotSetter<T> {
     values: Vec<Option<Value<T>>>,
 }
 impl<T> SlotSetter<T> {
-    /// Fails if the slot has been set before.
+    /// Sets one slot. Fails if the slot does not exist or has been set before.
     pub fn set(&mut self, slot: usize, value: Value<T>) -> Outcome<()> {
         check_bounds(slot, self.values.len())?;
         if self.values[slot].replace(value).is_some() {
@@ -163,6 +186,7 @@ impl<T> SlotSetter<T> {
         Ok(())
     }
 
+    /// The values of all slots in order. Fails with an `IllegalStateException` if a slot was not set.
     fn finish(self) -> Outcome<Vec<Value<T>>> {
         let count = self.values.len();
         let set_slots = self.values.iter().enumerate().filter(|(_, value)| value.is_some());
@@ -174,6 +198,7 @@ impl<T> SlotSetter<T> {
     }
 }
 
+/// Fails with an `IndexOutOfBoundsException` unless `slot` is below `size`.
 fn check_bounds(slot: usize, size: usize) -> Outcome<()> {
     if slot < size {
         return Ok(());
@@ -181,6 +206,7 @@ fn check_bounds(slot: usize, size: usize) -> Outcome<()> {
     Err(IndexOutOfBoundsException(format!("Invalid slotNo {slot} provided for cell with {size} slots")).into())
 }
 
+/// A slot number that the cell does not have. The text is the message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexOutOfBoundsException(pub String);
 impl fmt::Display for IndexOutOfBoundsException {
@@ -191,7 +217,7 @@ impl fmt::Display for IndexOutOfBoundsException {
 impl std::error::Error for IndexOutOfBoundsException {}
 impl ViaductException for IndexOutOfBoundsException {}
 
-/// What readers of a cell get if it could not be written. Upstream: a `RuntimeException` with a cause.
+/// What readers of a cell get if it could not be written. The failure of the writer is its cause.
 #[derive(Debug, Clone)]
 pub struct CellComputeException(Throwable);
 impl fmt::Display for CellComputeException {

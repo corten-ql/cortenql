@@ -8,13 +8,21 @@ use viaduct_errors::throwable::IllegalArgumentException;
 /// Numbers keep their text, so that no precision is lost.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Literal {
+    /// `null`.
     Null,
+    /// `true` or `false`.
     Boolean(bool),
+    /// A string, held without quotes or escapes.
     String(String),
+    /// An integer, as text.
     Int(IntLiteral),
+    /// A number with a fraction or exponent, as text.
     Float(FloatLiteral),
+    /// An enum value, by name.
     Enum(EnumLiteral),
+    /// A list of literals.
     List(Vec<Literal>),
+    /// An input object: field names to literals, in the order written.
     Object(IndexMap<String, Literal>),
 }
 
@@ -33,6 +41,7 @@ fn after_integer(text: &str) -> Option<&str> {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     unsigned.strip_prefix('0').or_else(|| after_digits(unsigned))
 }
+/// The text after one or more digits, or `None` when `text` does not start with a digit.
 fn after_digits(text: &str) -> Option<&str> {
     let rest = text.trim_start_matches(|c: char| c.is_ascii_digit());
     (rest.len() < text.len()).then_some(rest)
@@ -50,17 +59,22 @@ fn after_number(text: &str) -> Option<&str> {
 }
 
 impl IntLiteral {
+    /// Checks that `text` is an integer: an optional `-`, then `0` or digits without a leading zero. Fails
+    /// with an `IllegalArgumentException` otherwise.
     pub fn new(text: &str) -> Result<Self, IllegalArgumentException> {
         match after_integer(text) {
             Some("") => Ok(Self(text.into())),
             _ => Err(IllegalArgumentException::new(format!("Invalid GraphQL IntValue literal: '{text}'"))),
         }
     }
+    /// The number as written.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 impl FloatLiteral {
+    /// Checks that `text` is a number with a fraction, an exponent or both. Fails with an
+    /// `IllegalArgumentException` otherwise, also for a plain integer.
     pub fn new(text: &str) -> Result<Self, IllegalArgumentException> {
         if after_number(text) != Some("") {
             return Err(IllegalArgumentException::new(format!("Invalid GraphQL FloatValue literal: '{text}'")));
@@ -71,11 +85,14 @@ impl FloatLiteral {
         }
         Ok(Self(text.into()))
     }
+    /// The number as written.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 impl EnumLiteral {
+    /// Checks that `text` is a valid name other than `true`, `false` and `null`. Fails with an
+    /// `IllegalArgumentException` otherwise.
     pub fn new(text: &str) -> Result<Self, IllegalArgumentException> {
         let invalid = |why| {
             let message = format!("Invalid GraphQL EnumValue literal: '{text}' ({why})");
@@ -89,24 +106,28 @@ impl EnumLiteral {
         }
         Ok(Self(text.into()))
     }
+    /// The name of the enum value.
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
 impl Literal {
+    /// The text of a string literal. `None` for every other kind, enum values included.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Self::String(text) => Some(text),
             _ => None,
         }
     }
+    /// The value of a boolean literal.
     pub fn as_bool(&self) -> Option<bool> {
         match self {
             Self::Boolean(value) => Some(*value),
             _ => None,
         }
     }
+    /// The items of a list literal.
     pub fn as_list(&self) -> Option<&[Literal]> {
         match self {
             Self::List(items) => Some(items),
@@ -161,6 +182,7 @@ impl fmt::Display for Literal {
         }
     }
 }
+/// Writes `text` as a GraphQL string, with quotes and escapes.
 fn write_quoted(f: &mut fmt::Formatter<'_>, text: &str) -> fmt::Result {
     f.write_str("\"")?;
     for c in text.chars() {

@@ -1,3 +1,8 @@
+//! The context of the code that a thread is running: its job and the job of the request.
+//!
+//! [`Scoped`] makes a context current around every poll of a future. Code deep inside an execution
+//! then finds the job that owns new work without having it passed along, which is how
+//! `deferred_extensions` gives new deferreds an owner.
 // Ported from core/shared/deferred/src/main/kotlin/viaduct/deferred/ThreadLocalCoroutineContextManager.kt
 //
 // A `ThreadContextElement` installs its thread-local whenever a coroutine resumes and restores
@@ -25,8 +30,10 @@ pub struct CoroutineContext {
 }
 
 thread_local! {
+    /// The context that is current on this thread.
     static CURRENT: RefCell<Option<CoroutineContext>> = const { RefCell::new(None) };
 }
+/// The context for threads that have none. Nothing sets it at the moment, so it is always `None`.
 static DEFAULT: RwLock<Option<CoroutineContext>> = RwLock::new(None);
 
 /// Restores the previous context, also when a poll panics.
@@ -55,6 +62,7 @@ impl CoroutineContext {
     }
 }
 
+/// A future that runs with a [`CoroutineContext`] current. See [`CoroutineContext::scope`].
 pub struct Scoped<F> {
     context: CoroutineContext,
     future: Pin<Box<F>>,
@@ -77,13 +85,16 @@ pub fn with_request_parent_job<F: Future>(request_job: Job, future: F) -> Scoped
     context.scope(future)
 }
 
+/// Answers questions about the context that is current on this thread.
 pub struct ThreadLocalCoroutineContextManager;
 
 impl ThreadLocalCoroutineContextManager {
+    /// The context of this thread, or else the default one.
     fn current_or_default() -> Option<CoroutineContext> {
         CoroutineContext::current().or_else(|| DEFAULT.read().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
+    /// The context of this thread, or else the default one. Fails if there is neither.
     #[cfg(test)]
     pub fn get_current_coroutine_context() -> Result<CoroutineContext, IllegalStateException> {
         Self::current_or_default().ok_or_else(|| {
@@ -104,6 +115,7 @@ impl ThreadLocalCoroutineContextManager {
         }
     }
 
+    /// The job of the incoming request, if the current context has one.
     pub fn get_current_request_parent_job_or_null() -> Option<Job> {
         Self::current_or_default()?.request_parent_job
     }
@@ -120,10 +132,13 @@ pub(crate) fn thread_local_coroutine_context() -> Result<CoroutineContext, Illeg
     Ok(context)
 }
 
+/// The job that owns work started on this thread right now, if there is a context.
+/// See [`ThreadLocalCoroutineContextManager::get_current_owning_job_or_null`].
 pub fn thread_local_owning_job_or_null() -> Option<Job> {
     ThreadLocalCoroutineContextManager::get_current_owning_job_or_null()
 }
 
+/// The job of the incoming request, if the current context has one.
 pub fn current_request_parent_job_or_null() -> Option<Job> {
     ThreadLocalCoroutineContextManager::get_current_request_parent_job_or_null()
 }

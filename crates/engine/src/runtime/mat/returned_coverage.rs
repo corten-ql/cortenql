@@ -1,4 +1,7 @@
 //! Finds out which fields the data of a resolver contains.
+//!
+//! A resolver may return more than it was asked for. `FieldMat` and `NodeMat` use a `CoverageFinder` to add
+//! that to the coverage of their results, so that a later read does not run the resolver again.
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -19,6 +22,7 @@ use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::select::is_composite;
 
+/// An object as a resolver returned it.
 type ObjectData = Arc<dyn EngineObjectData>;
 
 /// The fields that the data of a resolver contains, so that later reads can use them.
@@ -26,16 +30,21 @@ type ObjectData = Arc<dyn EngineObjectData>;
 /// The data only has the names of its fields. The aliases and arguments come from `selections`, which
 /// is what the resolver was asked for.
 pub struct CoverageFinder {
+    /// The schema in which the types of the returned objects and their fields are looked up.
     pub schema: EngineSchema,
+    /// What the resolver was asked for.
     pub selections: KeyTree,
     /// Keeps the fields that the resolver is responsible for.
     pub filter: OutputFilter,
+    /// Reads the values of fields, to look into the objects below.
     pub reader: Arc<dyn MaterializedFieldValueReader>,
+    /// How the fields of the data are resolved.
     pub policy: ResolutionPolicy,
 }
 
 impl CoverageFinder {
-    /// `None` is null.
+    /// The fields that `data` and the objects below it contain. `None` is null, which covers everything that
+    /// was asked for and the filter keeps. This reads through all of the data.
     pub async fn find(&self, data: Option<&ObjectData>) -> Outcome<KeyTree> {
         let coverage = self.object(data, &self.selections, true, self.policy).await?;
         Ok(coverage.to_key_tree(&mut HashMap::new()).without_empty_type_branches())
@@ -45,6 +54,10 @@ impl CoverageFinder {
         self.schema.schema()
     }
 
+    /// What one object contains.
+    ///
+    /// Nothing is looked up in an object whose type is unknown, in one that goes back from parent managed to
+    /// standard, or in a root field that is not resolved yet. A node reference only has its ID.
     fn object<'a>(
         &'a self,
         data: Option<&'a ObjectData>,
@@ -73,6 +86,11 @@ impl CoverageFinder {
         .boxed()
     }
 
+    /// What an object with data contains: each field that it has and the filter keeps, and for composite fields
+    /// what their values contain.
+    ///
+    /// A field that the schema does not have is ignored. A field that was selected with several different
+    /// arguments is not covered, because the value does not tell which arguments it is for.
     async fn fields(
         &self,
         data: &ObjectData,
@@ -136,6 +154,7 @@ impl CoverageFinder {
         Ok(Coverage::observed(object_type, keys.map(|(key, _)| (key, Coverage::without_children())).collect()))
     }
 
+    /// What the value of a composite field contains. For a list, only what all of its objects have.
     async fn value(&self, value: &EngineValue, selections: &KeyTree, policy: ResolutionPolicy) -> Outcome<Coverage> {
         match value {
             EngineValue::Null => Ok(self.absent(selections, false, policy)),
@@ -200,27 +219,35 @@ fn is_same(a: &EngineValue, b: &EngineValue) -> bool {
 /// What was found in an object, or in all objects of a list. Cheap to clone.
 #[derive(Clone)]
 struct Coverage(Arc<Found>);
+/// The content of a `Coverage`.
 #[derive(Default)]
 struct Found {
     /// A type without fields has no coverage. A type that is not here was not returned, so it does
     /// not limit the coverage.
     by_type: IndexMap<Name, IndexMap<Key, Coverage>>,
+    /// Selections that count as covered because there was no object to read them from: the value was null, or
+    /// no object of a list had the type.
     absent: KeyTree,
+    /// The value is known, and nothing below it is covered. Merging with it gives it again.
     has_no_children: bool,
 }
 impl Coverage {
+    /// A field whose value is there, without anything known below it.
     fn without_children() -> Self {
         Self(Arc::new(Found { has_no_children: true, ..Found::default() }))
     }
+    /// A null value, which covers these selections.
     fn absent(selections: KeyTree) -> Self {
         Self(Arc::new(Found { absent: selections, ..Found::default() }))
     }
+    /// An object of this type with these fields.
     fn observed(object_type: &Name, fields: IndexMap<Key, Coverage>) -> Self {
         let by_type = IndexMap::from_iter([(object_type.clone(), fields)]);
         Self(Arc::new(Found { by_type, ..Found::default() }))
     }
 
-    /// What both have. The memo is for parts that occur more than once.
+    /// What both have. A type that only one of them has is taken as it is, and the absent selections of both
+    /// are added. The memo is for parts that occur more than once.
     fn merge(&self, other: &Self, memo: &mut HashMap<(*const Found, *const Found), Self>) -> Self {
         if Arc::ptr_eq(&self.0, &other.0) {
             return self.clone();
@@ -249,6 +276,8 @@ impl Coverage {
         merged
     }
 
+    /// The coverage as a key tree: the absent selections, replaced by what was found for each type that was
+    /// seen.
     fn to_key_tree(&self, memo: &mut HashMap<*const Found, KeyTree>) -> KeyTree {
         if let Some(tree) = memo.get(&Arc::as_ptr(&self.0)) {
             return tree.clone();

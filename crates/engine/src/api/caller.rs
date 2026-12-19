@@ -1,3 +1,7 @@
+//! Identifies the resolver on whose behalf the engine does some work.
+//!
+//! It travels in the `FieldExecutionScope` of the execution context and in the options of a root field
+//! reference, for attribution only.
 /// The resolver that caused an execution to run.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Caller {

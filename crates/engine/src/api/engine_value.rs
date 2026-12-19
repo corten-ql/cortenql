@@ -1,3 +1,7 @@
+//! The values that resolvers return and that objects hold.
+//!
+//! Besides plain values, a resolver can return references that the engine resolves later, and wrappers
+//! that change how the fields below are resolved. See `resolution_policy` for the effect of those.
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
@@ -13,22 +17,32 @@ use crate::api::engine_object_data::{
 /// Cheap to clone, except for large JSON scalars.
 #[derive(Clone, Default)]
 pub enum EngineValue {
+    /// GraphQL null.
     #[default]
     Null,
     /// A scalar or an enum value. An object here is the value of a JSON scalar, not a GraphQL object.
     Scalar(Value),
+    /// A list. Its items can be of any variant.
     List(Arc<[EngineValue]>),
+    /// An object, whose fields may still be resolving.
     Object(Arc<dyn EngineObjectData>),
+    /// A node that the engine resolves by its global ID when its fields are needed.
     NodeReference(Arc<dyn NodeReference>),
+    /// A root field that the engine resolves when the value is needed.
     RootFieldReference(Arc<dyn RootFieldReference>),
+    /// A value that provides everything below it. See [`ParentManagedValue`].
     ParentManaged(ParentManagedValue),
+    /// A value below a parent managed one whose fields are resolved normally again.
+    /// See [`StandardResolutionValue`].
     StandardResolution(StandardResolutionValue),
+    /// A value that contains some of the fields below it. See [`ParentSuppliedValue`].
     ParentSupplied(ParentSuppliedValue),
     /// A value only its tenant understands. Its fields must have resolvers.
     Opaque(Arc<dyn Any + Send + Sync>),
 }
 
 impl EngineValue {
+    /// Whether this is [`EngineValue::Null`]. A wrapper around null is not null.
     pub fn is_null(&self) -> bool {
         matches!(self, Self::Null)
     }
@@ -133,6 +147,7 @@ pub struct StandardResolutionValue {
 #[derive(Clone)]
 pub struct ParentSuppliedValue {
     value: Arc<EngineValue>,
+    /// Tells for an object type and a field name whether the value contains the field.
     is_supplied: Arc<dyn Fn(&GraphQLObjectType, &str) -> bool + Send + Sync>,
 }
 
@@ -142,6 +157,7 @@ impl ParentManagedValue {
         reject_nesting("ParentManagedValue", &value, false)?;
         Ok(Self { value: Arc::new(value) })
     }
+    /// The wrapped value.
     pub fn value(&self) -> &EngineValue {
         &self.value
     }
@@ -153,6 +169,7 @@ impl StandardResolutionValue {
         reject_nesting("StandardResolutionValue", &value, false)?;
         Ok(Self { value: Arc::new(value) })
     }
+    /// The wrapped value.
     pub fn value(&self) -> &EngineValue {
         &self.value
     }
@@ -167,14 +184,18 @@ impl ParentSuppliedValue {
         reject_nesting("ParentSuppliedValue", &value, true)?;
         Ok(Self { value: Arc::new(value), is_supplied: Arc::new(is_supplied) })
     }
+    /// The wrapped value.
     pub fn value(&self) -> &EngineValue {
         &self.value
     }
+    /// Whether the value contains this field of this object type, so that it need not be resolved.
     pub fn is_supplied(&self, object_type: &GraphQLObjectType, field_name: &str) -> bool {
         (self.is_supplied)(object_type, field_name)
     }
 }
 
+/// Fails if `value` is a wrapper that `wrapper` cannot contain. A [`ParentSuppliedValue`] is rejected only
+/// with `reject_supplied`.
 fn reject_nesting(wrapper: &str, value: &EngineValue, reject_supplied: bool) -> Result<(), IllegalArgumentException> {
     let inner = match value {
         EngineValue::ParentManaged(_) => "ParentManagedValue",

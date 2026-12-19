@@ -21,9 +21,11 @@ pub trait SchemaFilter {
     fn include_field_arg(&self, _arg: Arg<'_>) -> bool {
         true
     }
+    /// For values of enums.
     fn include_enum_value(&self, _value: EnumValue<'_>) -> bool {
         true
     }
+    /// For directive definitions. A removed directive must not be applied to anything that stays.
     fn include_directive(&self, _directive: Directive<'_>) -> bool {
         true
     }
@@ -61,6 +63,7 @@ impl ViaductSchema {
     }
 }
 
+/// The data of `def` with only the members that the filter and the kept types allow.
 fn filter_type(filter: &dyn SchemaFilter, def: TypeDef<'_>) -> TypeData {
     let names = |defs: &mut dyn Iterator<Item = TypeDef<'_>>| defs.map(|def| def.name().to_owned()).collect();
     let extensions = def.extensions().map(|extension| {
@@ -84,6 +87,7 @@ fn filter_type(filter: &dyn SchemaFilter, def: TypeDef<'_>) -> TypeData {
         extensions: extensions.collect(),
     }
 }
+/// The data of `field` with only the arguments the filter keeps.
 fn filter_args(filter: &dyn SchemaFilter, field: Field<'_>) -> FieldData {
     let args = field.args().filter(|arg| filter.include_field_arg(*arg));
     FieldData { args: args.map(|arg| arg.data().clone()).collect(), ..field.data().clone() }

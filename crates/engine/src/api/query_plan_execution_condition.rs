@@ -1,3 +1,6 @@
+//! A condition that is checked right before a query plan runs.
+//!
+//! A `RequiredSelectionSet` carries one, and the plans built for it inherit it.
 use std::sync::{Arc, LazyLock};
 
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;

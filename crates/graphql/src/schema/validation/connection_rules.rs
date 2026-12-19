@@ -2,6 +2,7 @@
 use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::viaduct_schema::{Arg, Definition, Field, TypeDef};
 
+/// Whether the type has `@connection`.
 fn is_connection(def: TypeDef<'_>) -> bool {
     def.is_object() && def.has_applied_directive("connection")
 }
@@ -10,6 +11,7 @@ fn page_info_of(connection: TypeDef<'_>) -> Option<TypeDef<'_>> {
     let field = connection.field("pageInfo").filter(|_| is_connection(connection))?;
     Some(field.base_type()).filter(|def| def.is_object())
 }
+/// The names in single quotes, separated by commas.
 fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     names.into_iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
 }
@@ -85,6 +87,7 @@ impl ValidationRule for ConnectionEdgeStructureRule {
     }
 }
 
+/// The fields of `PageInfo` in the Relay Connection specification.
 const PAGE_INFO_FIELDS: [&str; 4] = ["hasNextPage", "hasPreviousPage", "startCursor", "endCursor"];
 
 /// The `pageInfo` of a connection needs exactly the fields of the specification. The cursors are

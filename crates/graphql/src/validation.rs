@@ -4,6 +4,10 @@
 //! Viaduct turns off the limits on the size of queries and on introspection, so these are left out.
 //! The rules for `@defer` are not part of this either, since graphql-java only applies them if incremental
 //! support is enabled in its context, which is never the case during validation.
+//!
+//! [`validate_document`] is the only entry point. It takes a [`GraphQLSchema`] and a parsed document and
+//! returns [`ValidationError`]s; the engine runs it when it prepares a document for execution. Everything else in
+//! this module is the single traversal that applies all rules.
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -32,44 +36,82 @@ pub const MAX_VALIDATION_ERRORS: usize = 100;
 /// here it would end the process.
 pub const MAX_SELECTION_DEPTH: usize = 610;
 
-/// The same names as in graphql-java, since they are part of the messages.
+/// The kind of a [`ValidationError`].
+///
+/// The same names as in graphql-java, since they are part of the messages. `Display` prints the name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ValidationErrorType {
+    /// Validation stopped because [`MAX_VALIDATION_ERRORS`] was reached. Always the last error.
     MaxValidationErrorsReached,
+    /// A literal does not fit the type of its argument.
     WrongType,
+    /// A named type is not in the schema.
     UnknownType,
+    /// A field whose type is not a scalar or enum has no selections.
     SubselectionRequired,
+    /// A field of a scalar or enum type has selections.
     SubselectionNotAllowed,
+    /// The default value of a variable does not fit its type.
     BadValueForDefaultArg,
+    /// A field is not defined on the type it is selected on.
     FieldUndefined,
+    /// An inline fragment is on a type that is not an object, interface or union.
     InlineFragmentTypeConditionInvalid,
+    /// A fragment definition is on a type that is not an object, interface or union.
     FragmentTypeConditionInvalid,
+    /// A field is given an argument it does not define.
     UnknownArgument,
+    /// A spread names a fragment that the document does not define.
     UndefinedFragment,
+    /// A variable is declared with a type that is not an input type.
     NonInputTypeOnVariable,
+    /// A fragment is not spread by any operation, directly or through other fragments.
     UnusedFragment,
+    /// A required argument of a field is missing.
     MissingFieldArgument,
+    /// A required argument of a directive is missing.
     MissingDirectiveArgument,
+    /// A variable is used where its type is not accepted.
     VariableTypeMismatch,
+    /// A directive is not defined in the schema. Also used for an unknown argument of a directive.
     UnknownDirective,
+    /// A directive is used in a location its definition does not allow.
     MisplacedDirective,
+    /// A variable is used that the operation does not declare.
     UndefinedVariable,
+    /// An operation declares a variable that it never uses.
     UnusedVariable,
+    /// A fragment spreads itself, directly or through other fragments.
     FragmentCycle,
+    /// Two fields with the same response key cannot be merged.
     FieldsConflict,
+    /// A fragment is spread where its type condition can never match the parent type.
     InvalidFragmentType,
+    /// An anonymous operation is not the only operation of the document.
     LoneAnonymousOperationViolation,
+    /// The document contains a type system definition.
     NonExecutableDefinition,
+    /// Two operations have the same name.
     DuplicateOperationName,
+    /// Two fragments have the same name.
     DuplicateFragmentName,
+    /// A non-repeatable directive is applied twice in one place.
     DuplicateDirectiveName,
+    /// An argument is given twice.
     DuplicateArgumentNames,
+    /// An operation declares two variables with the same name.
     DuplicateVariableName,
+    /// A non-null argument of a field is given `null`.
     NullValueForNonNullArgument,
+    /// A subscription selects more than one root field.
     SubscriptionMultipleRootFields,
+    /// The root field of a subscription is an introspection field.
     SubscriptionIntrospectionRootField,
+    /// An input object literal has the same field twice.
     UniqueObjectFieldName,
+    /// A mutation or subscription is sent to a schema that has no such root type.
     UnknownOperation,
+    /// Selections are nested more deeply than [`MAX_SELECTION_DEPTH`]. Then this is the only error.
     MaxQueryDepthExceeded,
 }
 impl fmt::Display for ValidationErrorType {
@@ -78,21 +120,30 @@ impl fmt::Display for ValidationErrorType {
     }
 }
 
+/// One mistake in a document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationError {
+    /// Which rule was broken.
     pub error_type: ValidationErrorType,
+    /// The message as graphql-java words it: `Validation error (Type@[path]) : description`.
     pub message: String,
+    /// Where the mistake is. Several for a conflict between fields, none when the location is unknown.
     pub locations: Vec<SourceLocation>,
     /// The names of the fields and fragments around the error.
     pub query_path: Vec<String>,
 }
 impl ValidationError {
+    /// An error without locations or path. `message` is used as it is, without the usual prefix.
     pub fn new(error_type: ValidationErrorType, message: impl Into<String>) -> Self {
         Self { error_type, message: message.into(), locations: Vec::new(), query_path: Vec::new() }
     }
 }
 
 /// All mistakes in a document, in the order graphql-java finds them.
+///
+/// An empty list means the document is valid. At most [`MAX_VALIDATION_ERRORS`] errors are returned. A
+/// document that nests selections more deeply than [`MAX_SELECTION_DEPTH`] gets that one error and is not
+/// checked further.
 pub fn validate_document(schema: &GraphQLSchema, document: &Document) -> Vec<ValidationError> {
     if let Some(depth) = excessive_depth(document) {
         let message = format!("Query depth {depth} exceeds maximum allowed depth {MAX_SELECTION_DEPTH}");
@@ -181,6 +232,7 @@ fn fragments_by_name(document: &Document) -> IndexMap<&Name, &Node<FragmentDefin
 
 /// There are too many errors to go on.
 struct TooManyErrors;
+/// The result of a check: `Err` only when validation must stop.
 type Checked = Result<(), TooManyErrors>;
 
 /// A field in a merged selection set.
@@ -192,13 +244,17 @@ struct FieldAndType<'a> {
 }
 /// Every field at most once.
 type FieldsOfKey<'a> = IndexMap<usize, FieldAndType<'a>>;
+/// The fields of a merged selection set by response key.
 type FieldMap<'a> = IndexMap<&'a Name, FieldsOfKey<'a>>;
 
+/// Fields with the same response key that cannot be merged, and the message that says why.
 struct Conflict<'a> {
     fields: Vec<&'a Node<Field>>,
     message: String,
 }
 
+/// The state of one validation run: the errors so far, where the traversal is, and what the rules that
+/// span several nodes have seen.
 struct Validator<'a> {
     schema: &'a GraphQLSchema,
     document: &'a Document,
@@ -273,6 +329,9 @@ impl<'a> Validator<'a> {
         validator
     }
 
+    /// Adds an error with the standard prefix and the current path, located at the spans in `at`.
+    ///
+    /// Returns `Err` once the limit is reached, after adding the error that says so in place of this one.
     fn error(&mut self, error_type: E, at: impl IntoIterator<Item = Option<SourceSpan>>, message: &str) -> Checked {
         let prefix = if error_type == E::UniqueObjectFieldName { "Validation Error" } else { "Validation error" };
         let path = match self.names.is_empty() {
@@ -318,6 +377,8 @@ impl<'a> Validator<'a> {
 
     // The traversal.
 
+    /// Reports definitions that are not executable, checks every operation and fragment definition in
+    /// document order, and finally reports unused fragments.
     fn check_document(&mut self) -> Checked {
         let document = self.document;
         for definition in &document.definitions {
@@ -346,6 +407,8 @@ impl<'a> Validator<'a> {
         self.check_unused_fragments()
     }
 
+    /// Checks one operation: field conflicts, names, variables, directives and then its selections. Fragments
+    /// are entered where they are spread, so that variable usage is checked per operation.
     fn check_operation(&mut self, operation: &'a Node<OperationDefinition>) -> Checked {
         let root = self.schema.root_operation(operation.operation_type).cloned().map(Type::Named);
         self.output_types.push(root.clone());
@@ -398,6 +461,8 @@ impl<'a> Validator<'a> {
         Ok(())
     }
 
+    /// Checks a fragment definition. On the first visit all rules apply; when entered through a spread only
+    /// the selections are walked again for the rules about variables.
     fn check_fragment_definition(&mut self, fragment: &'a Node<FragmentDefinition>) -> Checked {
         self.names.push(&fragment.name);
         let condition = &fragment.type_condition;
@@ -433,6 +498,7 @@ impl<'a> Validator<'a> {
         Ok(())
     }
 
+    /// Checks each selection with the current output type as its parent type, if that type is composite.
     fn check_selections(&mut self, selections: &'a [Selection]) -> Checked {
         let parent = self.output_type().map(Type::inner_named_type).cloned();
         self.parent_types.push(parent.filter(|name| self.schema.types.get(name).is_some_and(is_composite)));
@@ -865,6 +931,7 @@ impl<'a> Validator<'a> {
 
     // Rules about fragments.
 
+    /// Fills `circular_fragments` with the fragments that are part of a spread cycle. Runs once, up front.
     fn find_circular_fragments(&mut self) {
         fn spreads<'a>(selections: &'a [Selection], names: &mut IndexSet<&'a Name>) {
             for selection in selections {
@@ -910,6 +977,7 @@ impl<'a> Validator<'a> {
         }
     }
 
+    /// Reports the fragments that no operation reaches through spreads.
     fn check_unused_fragments(&mut self) -> Checked {
         let mut used: HashSet<&Name> = HashSet::new();
         let mut pending = std::mem::take(&mut self.spreads_in_operations);
@@ -938,6 +1006,7 @@ impl<'a> Validator<'a> {
             _ => false,
         }
     }
+    /// The object types that a value of the composite type `name` can have. `None` for other types.
     fn possible_types(&mut self, name: &Name) -> Option<HashSet<Name>> {
         let schema = self.schema;
         match schema.types.get(name)? {
@@ -961,6 +1030,8 @@ impl<'a> Validator<'a> {
 
     // The rule that fields with the same key must fit together.
 
+    /// Reports each set of fields that share a response key but differ in type shape, or that have the same
+    /// parent type but differ in name or arguments. A set is reported once per document.
     fn check_overlapping_fields(&mut self, selections: &'a [Selection], ty: Option<&Type>) -> Checked {
         let mut fields = FieldMap::default();
         self.collect_fields(&mut fields, selections, ty, &mut HashSet::new());
@@ -978,6 +1049,8 @@ impl<'a> Validator<'a> {
         Ok(())
     }
 
+    /// Adds the fields of `selections` to `fields` by response key, looking through inline fragments and
+    /// fragment spreads. `visited` keeps a fragment from being entered twice.
     fn collect_fields(
         &self,
         fields: &mut FieldMap<'a>,
@@ -1014,6 +1087,7 @@ impl<'a> Validator<'a> {
             }
         }
     }
+    /// The merged selections below all fields that share one response key.
     fn merge_subselections(&self, same_key: &FieldsOfKey<'a>) -> FieldMap<'a> {
         let mut fields = FieldMap::default();
         for FieldAndType { field, ty, .. } in same_key.values() {

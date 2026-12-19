@@ -1,5 +1,9 @@
 //! Derives the schema a caller may see from the full one.
 //!
+//! [`ScopedSchemaBuilder`] is the entry point for `@scope`: given a [`SchemaView`] it runs the visitors of
+//! `scope_visitors` over the schema, applies their result with `transformations_visitor`, and returns the
+//! filtered schema next to the original.
+//!
 //! Upstream also accepts additional graphql-java visitors. Every caller passes an empty list,
 //! so that parameter does not exist here.
 use std::collections::BTreeSet;
@@ -14,25 +18,32 @@ use crate::scope_visitors::{
 };
 use crate::transformations_visitor::transform_registry;
 
+/// A directive whose definition is hidden from every view except the full one.
 const BYPASS_POLICY_CHECK_DIRECTIVE: &str = "bypassPolicyCheck";
 
 /// A non-empty set of scope IDs without the `*` wildcard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScopeSet(BTreeSet<String>);
 impl ScopeSet {
+    /// The scope IDs.
     pub fn get(&self) -> &BTreeSet<String> {
         &self.0
     }
 }
 
+/// Whether a schema uses `@scope` at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaScopingMode {
+    /// The schema has no scopes. Only the full and base views can be built.
     Unscoped,
     /// Holds all valid scopes.
     ScopeAware(ScopeSet),
 }
 
 impl SchemaScopingMode {
+    /// A scope-aware mode with the given valid scopes.
+    ///
+    /// Fails with an `IllegalArgumentException` when there are none or `*` is among them.
     pub fn scope_aware<S: Into<String>>(valid_scopes: impl IntoIterator<Item = S>) -> Result<Self, Throwable> {
         let scopes: BTreeSet<String> = valid_scopes.into_iter().map(Into::into).collect();
         require(!scopes.is_empty(), "Scope-aware schemas must declare at least one valid scope.")?;
@@ -41,6 +52,7 @@ impl SchemaScopingMode {
     }
 }
 
+/// Which part of a schema to build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaView {
     /// Everything, for internal use.
@@ -52,6 +64,9 @@ pub enum SchemaView {
 }
 
 impl SchemaView {
+    /// A view of the given scopes.
+    ///
+    /// Fails with an `IllegalArgumentException` when there are none or `*` is among them.
     pub fn scoped<S: Into<String>>(scopes: impl IntoIterator<Item = S>) -> Result<Self, Throwable> {
         let scopes: BTreeSet<String> = scopes.into_iter().map(Into::into).collect();
         require(!scopes.is_empty(), "A scoped schema view must select at least one scope.")?;
@@ -60,6 +75,7 @@ impl SchemaView {
     }
 }
 
+/// An `IllegalArgumentException` with `message` unless `condition` holds.
 fn require(condition: bool, message: &str) -> Result<(), Throwable> {
     if condition {
         Ok(())
@@ -68,22 +84,37 @@ fn require(condition: bool, message: &str) -> Result<(), Throwable> {
     }
 }
 
+/// A schema view together with the schema it was derived from.
 #[derive(Clone)]
 pub struct ScopedGraphQLSchema {
+    /// The input schema, unchanged.
     pub original: GraphQLSchema,
+    /// The view. It is the same schema as `original` when the view removes nothing.
     pub filtered: GraphQLSchema,
 }
 
+/// Builds the views of one schema: full, base, or limited to a set of scopes.
 pub struct ScopedSchemaBuilder {
     input_schema: GraphQLSchema,
     scoping_mode: SchemaScopingMode,
 }
 
 impl ScopedSchemaBuilder {
+    /// A builder for views of `input_schema`. `scoping_mode` says which scopes its `@scope` directives may name.
     pub fn new(input_schema: GraphQLSchema, scoping_mode: SchemaScopingMode) -> Self {
         Self { input_schema, scoping_mode }
     }
 
+    /// Builds `view`.
+    ///
+    /// The full view is the input schema; with a scope-aware mode the root types are first checked to declare
+    /// their scopes. The base view drops tenant-local fields and the types that are left with nothing useful.
+    /// A scoped view keeps only the members in the selected scopes, again without tenant-local fields. The base
+    /// and scoped views also hide the definition of `@bypassPolicyCheck`.
+    ///
+    /// Fails with an `IllegalArgumentException` for a scoped view of an unscoped schema or of scopes that are
+    /// not valid, with a `SchemaScopeValidationError` when `@scope` is used incorrectly, and with a
+    /// `SchemaProblem` when what is left is not a valid schema.
     pub fn build(&self, view: &SchemaView) -> Result<ScopedGraphQLSchema, Throwable> {
         self.build_view(view, false)
     }
@@ -97,6 +128,8 @@ impl ScopedSchemaBuilder {
         self.build_view(&SchemaView::scoped(scopes)?, true)
     }
 
+    /// Builds `view`. With `include_internal`, tenant-local fields of the selected scopes and
+    /// `@bypassPolicyCheck` are kept.
     fn build_view(&self, view: &SchemaView, include_internal: bool) -> Result<ScopedGraphQLSchema, Throwable> {
         let schema = &self.input_schema;
         let mut changes = SchemaTransformations::unchanged(schema);
@@ -156,6 +189,7 @@ impl ScopedSchemaBuilder {
     }
 }
 
+/// Whether any type has a tenant-local field. Without one the base view is the input schema.
 fn has_tenant_local_fields(schema: &GraphQLSchema) -> bool {
     schema.types.values().filter_map(get_children_for_type).flatten().any(|child| is_tenant_local_child(&child))
 }

@@ -1,3 +1,6 @@
+//! The GraphQL error that tenant code builds, and the segments of a response path.
+//!
+//! The engine keeps errors as `graphql_error::GraphQLError`, which adds a classification.
 use std::fmt;
 
 use serde_json::{Map, Value};
@@ -6,7 +9,9 @@ use viaduct_graphql::source_location::SourceLocation;
 /// One step of a response path: a response name or a list index.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PathSegment {
+    /// The response name of a field: its alias, or its name.
     Key(String),
+    /// The position of an item in a list.
     Index(usize),
 }
 impl fmt::Display for PathSegment {
@@ -54,6 +59,7 @@ pub struct GraphQLError {
     pub extensions: Map<String, Value>,
 }
 impl GraphQLError {
+    /// An error that has only a message.
     pub fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), ..Self::default() }
     }

@@ -1,4 +1,7 @@
 //! Builds the dispatcher registry from the modules of the tenants, and validates it.
+//!
+//! [`DispatcherRegistryFactory::create`] is the entry point of this group. The registry that it returns is what
+//! execution uses to find resolvers and checkers, and what the planner uses to find required selections.
 use std::hash::Hash;
 use std::sync::Arc;
 
@@ -22,20 +25,32 @@ use crate::runtime::instrumentation::dispatchers::{InstrumentedCheckerDispatcher
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 
+/// Checker executors by the coordinate of their field.
 type FieldCheckers = IndexMap<Coordinate, Arc<dyn CheckerExecutor>>;
+/// Checker executors by the name of their type.
 type TypeCheckers = IndexMap<String, Arc<dyn CheckerExecutor>>;
+/// Field resolver executors by coordinate.
 type FieldResolvers = IndexMap<Coordinate, Arc<dyn FieldResolverExecutor>>;
+/// Node resolver executors by the name of their type.
 type NodeResolvers = IndexMap<String, Arc<dyn NodeResolverExecutor>>;
 
+/// Creates a `DispatcherRegistry`. The fields say how; `new` gives the defaults.
 pub struct DispatcherRegistryFactory {
+    /// Checks all executors and what they require, once the registry exists.
     pub validator: Arc<dyn Validator<ExecutorValidatorContext>>,
+    /// Checks the complete registry. By default it accepts everything.
     pub missing_resolver_validator: Arc<dyn Validator<MissingResolverValidationCtx>>,
+    /// Asked for the checker of every field and every object type of the schema.
     pub checker_executor_factory: Arc<dyn CheckerExecutorFactory>,
+    /// Wrapped around the node resolvers and the checkers of the registry.
     pub resolver_instrumentation: Arc<dyn ViaductResolverInstrumentation>,
+    /// May replace an executor by another one. The replacement is what is registered and validated.
     pub proxy_resolver_factory: Arc<dyn ProxyResolverFactory>,
 }
 impl DispatcherRegistryFactory {
-    /// With all validations, except that resolvers may be missing. Checks no access.
+    /// A factory with all validations, except that resolvers may be missing.
+    ///
+    /// It creates no checkers and replaces no executors.
     pub fn new(schema: &EngineSchema, resolver_instrumentation: Arc<dyn ViaductResolverInstrumentation>) -> Self {
         Self {
             validator: Arc::new(ExecutorValidator::new(schema)),
@@ -46,8 +61,11 @@ impl DispatcherRegistryFactory {
         }
     }
 
-    /// Skips modules that fail with a [`TenantModuleException`]. Two resolvers for the same field or
-    /// node are an error.
+    /// Creates the executors of the modules and the checkers of the schema, and validates the result.
+    ///
+    /// `builtin_modules` come after `modules`. Modules that fail with a [`TenantModuleException`] are skipped with a
+    /// warning. Two resolvers for the same field or node are an error, also across modules, and so is every failure
+    /// of a validator. Field resolvers are registered without instrumentation, which is added for each request.
     pub fn create(
         &self,
         schema: &EngineSchema,
@@ -100,6 +118,10 @@ impl DispatcherRegistryFactory {
         Ok(registry)
     }
 
+    /// Creates the executors of one module and adds them to `resolvers`.
+    ///
+    /// A module that fails with a `TenantModuleException` adds nothing. Fails if a field or node has a resolver
+    /// already.
     fn add_module(
         &self,
         resolvers: &mut CollectedResolvers,
@@ -137,6 +159,7 @@ impl DispatcherRegistryFactory {
         Ok(())
     }
 
+    /// The checkers that the factory has for the fields and object types of the schema, without introspection.
     fn checkers(&self, schema: &EngineSchema) -> Result<(FieldCheckers, TypeCheckers), Throwable> {
         let factory = &self.checker_executor_factory;
         let (mut fields, mut types) = (IndexMap::default(), IndexMap::default());
@@ -156,15 +179,22 @@ impl DispatcherRegistryFactory {
     }
 }
 
+/// The executors of all modules so far.
 #[derive(Default)]
 struct CollectedResolvers {
+    /// The field resolvers, after the proxy factory.
     fields: FieldResolvers,
+    /// The node resolvers, after the proxy factory.
     nodes: NodeResolvers,
     /// Where the resolvers come from, for error messages.
     field_origins: IndexMap<Coordinate, String>,
+    /// Like `field_origins`, for node resolvers.
     node_origins: IndexMap<String, String>,
 }
 
+/// Remembers that `origin` registered a resolver for `key`.
+///
+/// Fails if another registration exists. The message names both, and says so if a built-in module is the second.
 fn record_origin<K: Hash + Eq + Clone>(
     origins: &mut IndexMap<K, String>,
     key: &K,

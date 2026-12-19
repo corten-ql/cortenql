@@ -1,5 +1,10 @@
 //! Parts of an object that are completed on their own, because `@defer` delivers them later
 //! (section 6.5.2 of the incremental delivery proposal).
+//!
+//! `field_completer` completes the fields of the current delivery group and calls `execution_groups` for
+//! the rest. That gives one `ExecutionGroupTask` per set of groups, which nobody runs yet. The tasks travel
+//! up with the completed values as `Work`, and `runtime::incremental::delivery` runs them after the first
+//! result. Running a task completes its fields into an `ExecutionGroupResult`, which can have more work.
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
@@ -28,23 +33,28 @@ use crate::runtime::incremental::defer::{DeferUsageSet, DeliveryGroups};
 /// are those of the tasks.
 pub type Work = Vec<Arc<ExecutionGroupTask>>;
 
+/// Completes the fields of a task. Can be called more than once.
 type Run = dyn Fn() -> BoxFuture<'static, Outcome<ExecutionGroupResult>> + Send + Sync;
 
-/// Completes some fields of one object. Several groups can need the same fields. Then they share
-/// the task, and the result is delivered once.
+/// Completes some fields of one object, when it is run. Several groups can need the same fields. Then
+/// they share the task, and the result is delivered once.
 pub struct ExecutionGroupTask {
+    /// The delivery groups that need the fields of this task.
     pub groups: DeliveryGroups,
     /// Where the object is.
     pub path: ResultPath,
+    /// Does the work.
     run: Box<Run>,
 }
 impl ExecutionGroupTask {
+    /// A task for `groups` at `path`. `run` is not called before the task is run.
     pub fn new<F>(groups: DeliveryGroups, path: ResultPath, run: impl Fn() -> F + Send + Sync + 'static) -> Arc<Self>
     where
         F: Future<Output = Outcome<ExecutionGroupResult>> + Send + 'static,
     {
         Arc::new(Self { groups, path, run: Box::new(move || run().boxed()) })
     }
+    /// Starts to complete the fields. Each call does the work again.
     pub fn run(&self) -> BoxFuture<'static, Outcome<ExecutionGroupResult>> {
         (self.run)()
     }
@@ -55,24 +65,34 @@ impl fmt::Debug for ExecutionGroupTask {
     }
 }
 
+/// What running a task gives: the fields of one object, or the errors that made it null.
 #[derive(Debug, Clone)]
 pub struct ExecutionGroupResult {
     /// `None` if a failure reached the object. Then there are errors.
     pub data: Option<JsonMap>,
+    /// The errors of these fields and of what is below them.
     pub errors: Vec<GraphQLError>,
-    /// Found while completing the fields.
+    /// More deferred work, found while completing the fields.
     pub work: Work,
 }
 impl ExecutionGroupResult {
+    /// A result with these parts.
+    ///
+    /// # Panics
+    /// If there is neither data nor an error.
     pub fn new(data: Option<JsonMap>, errors: Vec<GraphQLError>, work: Work) -> Self {
         assert!(data.is_some() || !errors.is_empty(), "Failed execution groups must contain errors");
         Self { data, errors, work }
     }
+    /// A result without data or work.
     fn failed(errors: Vec<GraphQLError>) -> Self {
         Self::new(None, errors, Work::new())
     }
 
-    /// The result that the client gets, after instrumentation.
+    /// The result that the client gets, after the instrumentation had its say.
+    ///
+    /// Work below objects that the instrumentation removed from the data is dropped. Fails if the
+    /// instrumentation fails, or if what it gives says that data is absent, or has neither data nor errors.
     pub(crate) fn instrumented(self, parameters: &ExecutionParameters) -> Outcome<Self> {
         let Self { data, errors, work } = self;
         // Only needed to find out what was removed.
@@ -90,7 +110,8 @@ impl ExecutionGroupResult {
     }
 }
 
-/// The tasks for the fields of the current object that are not in the current group.
+/// The tasks for the fields of the current object that are not in the current group, one per entry of
+/// `groups`. Fails if a `@defer` usage has no delivery group in the parameters.
 pub(crate) fn execution_groups(
     parameters: &Arc<ExecutionParameters>,
     groups: Vec<(DeferUsageSet, CollectedFields)>,
@@ -109,6 +130,10 @@ pub(crate) fn execution_groups(
     tasks.collect()
 }
 
+/// Runs a task: completes `fields` on the object of the parameters, with errors of its own.
+///
+/// If the instrumentation of the result fails, the result has no data, and an internal error next to the
+/// errors of the fields. A cancellation is passed on as an `Err`.
 async fn complete(parameters: Arc<ExecutionParameters>, fields: Arc<CollectedFields>) -> Outcome<ExecutionGroupResult> {
     // Errors are delivered together with the data that they are about.
     let parameters =
@@ -132,6 +157,10 @@ async fn complete(parameters: Arc<ExecutionParameters>, fields: Arc<CollectedFie
     })
 }
 
+/// The result of a group whose fields completed to `completed`, with the errors that were collected.
+///
+/// A failure that is already among the errors (a null in a non-null field, or a failed completion) gives a
+/// result without data. Any other failure, and a value that is not an object, is an `Err`.
 pub(crate) fn to_result(
     completed: Outcome<CompletedValue>,
     errors: Vec<GraphQLError>,
@@ -149,8 +178,12 @@ pub(crate) fn to_result(
     }
 }
 
-/// Without the work below objects that instrumentation removed. Data at a path that was never
-/// there can still come from another group.
+/// The work without what is below objects that instrumentation removed.
+///
+/// `original` is the data before instrumentation, `data` after it, both of the object at `path`. A task
+/// stays if the object that it is for is still an object in `data`, or if it was in neither. Data at a path
+/// that was never there can still come from another group. A task also loses the delivery groups whose
+/// place was removed, and goes if none is left. Without `data`, there is no work.
 pub(crate) fn retain_for_data(
     work: Work,
     original: Option<&JsonMap>,
@@ -191,8 +224,10 @@ pub(crate) fn retain_for_data(
     retained.collect()
 }
 
+/// What is at a path in JSON data, for `retain_for_data`.
 #[derive(Clone, Copy)]
 enum Child<'a> {
+    /// The value there.
     Value(&'a JsonValue),
     /// The object has no such field.
     Missing,
@@ -200,6 +235,7 @@ enum Child<'a> {
     Nothing,
 }
 impl Child<'_> {
+    /// One step further along a path.
     fn child(self, segment: &PathSegment) -> Self {
         match (self, segment) {
             (Self::Value(JsonValue::Object(fields)), PathSegment::Key(key)) => {

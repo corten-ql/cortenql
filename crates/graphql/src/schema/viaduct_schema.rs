@@ -16,13 +16,20 @@ use crate::schema::literal::Literal;
 /// An object, field or union member with this name is left out of the schema.
 pub const VIADUCT_IGNORE_SYMBOL: &str = "VIADUCT_IGNORE";
 
+/// The kind of a named type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum TypeDefKind {
+    /// An enum type.
     Enum,
+    /// An input object type.
     Input,
+    /// An interface type.
     Interface,
+    /// A scalar type.
     Scalar,
+    /// An object type.
     Object,
+    /// A union type.
     Union,
 }
 impl TypeDefKind {
@@ -30,6 +37,7 @@ impl TypeDefKind {
     pub fn is_composite(self) -> bool {
         matches!(self, Self::Object | Self::Interface | Self::Union)
     }
+    /// Whether a field of an output type may have this type: everything except inputs.
     pub fn is_output(self) -> bool {
         self != Self::Input
     }
@@ -46,7 +54,9 @@ impl TypeDefKind {
 /// The type of a field or an argument. Equal to another one with the same name and nullability.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct TypeExpr {
+    /// The name of the innermost type, inside all lists.
     pub base_type: String,
+    /// Whether the innermost type is nullable.
     pub base_type_nullable: bool,
     /// For each list around the base type, from the outermost, whether it is nullable.
     pub list_nullable: Vec<bool>,
@@ -56,12 +66,15 @@ impl TypeExpr {
     pub fn of(base_type: impl Into<String>) -> Self {
         Self { base_type: base_type.into(), base_type_nullable: true, list_nullable: vec![] }
     }
+    /// Whether there is at least one list around the base type.
     pub fn is_list(&self) -> bool {
         !self.list_nullable.is_empty()
     }
+    /// Whether the type as a whole is nullable: its outermost list, or the base type when there is no list.
     pub fn is_nullable(&self) -> bool {
         self.list_nullable.first().copied().unwrap_or(self.base_type_nullable)
     }
+    /// The number of lists around the base type.
     pub fn list_depth(&self) -> usize {
         self.list_nullable.len()
     }
@@ -95,7 +108,9 @@ impl fmt::Display for TypeExpr {
 /// A directive on a part of the schema. It has a value for every argument that the directive declares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppliedDirective {
+    /// The name of the directive, without the `@`.
     pub name: String,
+    /// The argument values by name, with the defaults of the directive filled in.
     pub arguments: IndexMap<String, Literal>,
 }
 impl fmt::Display for AppliedDirective {
@@ -113,68 +128,112 @@ impl fmt::Display for AppliedDirective {
 
 // The data that schemas are made of. References to other types are names.
 
+/// The plain data of a whole schema, from which a [`ViaductSchema`] is made.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SchemaData {
+    /// The types by name, in the order they are listed.
     pub types: IndexMap<String, TypeData>,
+    /// The directive definitions by name.
     pub directives: IndexMap<String, DirectiveData>,
+    /// The name of the query root type, if the schema has one.
     pub query_type: Option<String>,
+    /// The name of the mutation root type, if the schema has one.
     pub mutation_type: Option<String>,
+    /// The name of the subscription root type, if the schema has one.
     pub subscription_type: Option<String>,
 }
+/// The data of one named type with its extensions.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypeData {
+    /// The name of the type.
     pub name: String,
+    /// What kind of type it is. This decides which parts of its extensions are used.
     pub kind: TypeDefKind,
+    /// The description of the type in the schema.
     pub description: Option<String>,
     /// The first one is the definition of the type.
     pub extensions: Vec<ExtensionData>,
 }
+/// The data of the definition of a type or of one `extend` of it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ExtensionData {
+    /// The directives applied to this definition or extension, in source order.
     pub applied_directives: Vec<AppliedDirective>,
     /// The name of the file.
     pub source_name: Option<String>,
     /// The interfaces that an object or an interface implements.
     pub supers: Vec<String>,
+    /// The fields that this adds to an object, interface or input.
     pub fields: Vec<FieldData>,
+    /// The values that this adds to an enum.
     pub enum_values: Vec<EnumValueData>,
+    /// The names of the objects that this adds to a union.
     pub union_members: Vec<String>,
 }
+/// The data of a field of an object, interface or input.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldData {
+    /// The name of the field.
     pub name: String,
+    /// The type of the field.
     pub ty: TypeExpr,
+    /// The description of the field in the schema.
     pub description: Option<String>,
+    /// The directives applied to the field, in source order.
     pub applied_directives: Vec<AppliedDirective>,
+    /// The default value of an input field. `None` for output fields and inputs without a default.
     pub default_value: Option<Literal>,
+    /// The arguments of an output field, in the order of the schema. Empty for input fields.
     pub args: Vec<ArgData>,
 }
+/// The data of an argument of a field or directive.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ArgData {
+    /// The name of the argument.
     pub name: String,
+    /// The type of the argument.
     pub ty: TypeExpr,
+    /// The description of the argument in the schema.
     pub description: Option<String>,
+    /// The directives applied to the argument, in source order.
     pub applied_directives: Vec<AppliedDirective>,
+    /// The default value that the schema declares, if any.
     pub default_value: Option<Literal>,
 }
+/// The data of one value of an enum.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnumValueData {
+    /// The name of the enum value.
     pub name: String,
+    /// The description of the enum value in the schema.
     pub description: Option<String>,
+    /// The directives applied to the enum value, in source order.
     pub applied_directives: Vec<AppliedDirective>,
 }
+/// The data of a directive definition.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DirectiveData {
+    /// The name of the directive, without the `@`.
     pub name: String,
+    /// The description of the directive in the schema.
     pub description: Option<String>,
+    /// Whether the directive may be applied more than once in one place.
     pub is_repeatable: bool,
+    /// The places where the directive may be applied.
     pub allowed_locations: Vec<DirectiveLocation>,
+    /// The name of the file that defines the directive.
     pub source_name: Option<String>,
+    /// The arguments the directive declares, in the order of the schema.
     pub args: Vec<ArgData>,
 }
 
+/// An immutable schema with its types, directives and root types.
+///
+/// Cloning shares the data. Parts are reached through handles such as [`TypeDef`] and [`Field`], which
+/// borrow from the schema.
 #[derive(Clone)]
 pub struct ViaductSchema(Arc<Inner>);
+/// The data of a schema with the indexes computed from it.
 struct Inner {
     data: SchemaData,
     /// The types that name an interface, and the members of a union.
@@ -189,7 +248,12 @@ impl fmt::Debug for ViaductSchema {
 }
 
 impl ViaductSchema {
-    /// Fails if a name refers to nothing, or to a type of the wrong kind.
+    /// A schema of `data`, after checking its references.
+    ///
+    /// Fails if a name refers to nothing, or to a type of the wrong kind: with an `IllegalStateException`
+    /// for an unknown type or directive, an implemented type that is not an interface or a union member
+    /// that is not an object, and with an `IllegalArgumentException` for a type without extensions or a
+    /// root type that is missing or not an object.
     pub fn new(data: SchemaData) -> Result<Self, Throwable> {
         check_references(&data)?;
         let mut subtypes: IndexMap<String, IndexSet<String>> = IndexMap::default();
@@ -211,13 +275,16 @@ impl ViaductSchema {
     pub fn empty() -> Self {
         Self::new(SchemaData::default()).expect("has no references")
     }
+    /// The data this schema was made from.
     pub fn data(&self) -> &SchemaData {
         &self.0.data
     }
 
+    /// All types, in the order of the data.
     pub fn types(&self) -> impl Iterator<Item = TypeDef<'_>> {
         self.0.data.types.values().map(|data| TypeDef { schema: self, data })
     }
+    /// The type called `name`.
     pub fn get_type(&self, name: &str) -> Option<TypeDef<'_>> {
         self.0.data.types.get(name).map(|data| TypeDef { schema: self, data })
     }
@@ -225,18 +292,23 @@ impl ViaductSchema {
     fn known_type(&self, name: &str) -> TypeDef<'_> {
         self.get_type(name).expect("references are checked")
     }
+    /// All directive definitions, in the order of the data.
     pub fn directives(&self) -> impl Iterator<Item = Directive<'_>> {
         self.0.data.directives.values().map(|data| Directive { schema: self, data })
     }
+    /// The definition of the directive called `name`, without the `@`.
     pub fn get_directive(&self, name: &str) -> Option<Directive<'_>> {
         self.0.data.directives.get(name).map(|data| Directive { schema: self, data })
     }
+    /// The query root type, if the schema has one.
     pub fn query_type(&self) -> Option<TypeDef<'_>> {
         self.0.data.query_type.as_ref().map(|name| self.known_type(name))
     }
+    /// The mutation root type, if the schema has one.
     pub fn mutation_type(&self) -> Option<TypeDef<'_>> {
         self.0.data.mutation_type.as_ref().map(|name| self.known_type(name))
     }
+    /// The subscription root type, if the schema has one.
     pub fn subscription_type(&self) -> Option<TypeDef<'_>> {
         self.0.data.subscription_type.as_ref().map(|name| self.known_type(name))
     }
@@ -246,6 +318,7 @@ impl ViaductSchema {
     }
 }
 
+/// Checks that every name in `data` refers to something of the right kind. See [`ViaductSchema::new`].
 fn check_references(data: &SchemaData) -> Result<(), Throwable> {
     let state = |message: String| Throwable::from(IllegalStateException::new(message));
     let argument = |message: String| Throwable::from(IllegalArgumentException::new(message));
@@ -299,26 +372,34 @@ fn check_references(data: &SchemaData) -> Result<(), Throwable> {
 
 /// What all named parts of a schema have.
 pub trait Definition<'s>: Copy {
+    /// The name as written in the schema. For a directive, without the `@`.
     fn name(self) -> &'s str;
+    /// The description in the schema, if there is one.
     fn description(self) -> Option<&'s str>;
     /// For a type, those of all its extensions.
     fn applied_directives(self) -> Vec<&'s AppliedDirective>;
     /// The name of the file that has this definition. For a type, the file of its base definition.
     fn source_name(self) -> Option<&'s str>;
+    /// A short text that identifies the part and its kind, such as `Object<User>`. Handles print it as
+    /// their `Debug` output.
     fn describe(self) -> String;
 
+    /// The first applied directive called `name`, if there is one.
     fn applied_directive(self, name: &str) -> Option<&'s AppliedDirective> {
         self.applied_directives().into_iter().find(|applied| applied.name == name)
     }
+    /// Whether a directive called `name` is applied.
     fn has_applied_directive(self, name: &str) -> bool {
         self.applied_directive(name).is_some()
     }
 }
 
+/// Gives a handle its `data` accessor, identity-based equality and hashing, and `Debug` through `describe`.
 /// Handles are equal if they borrow the same data.
 macro_rules! handle {
     ($name:ident, $data:ident) => {
         impl<'s> $name<'s> {
+            /// The plain data behind this handle.
             pub fn data(self) -> &'s $data {
                 self.data
             }
@@ -342,6 +423,7 @@ macro_rules! handle {
     };
 }
 
+/// A named type of a schema.
 #[derive(Clone, Copy)]
 pub struct TypeDef<'s> {
     schema: &'s ViaductSchema,
@@ -349,15 +431,19 @@ pub struct TypeDef<'s> {
 }
 handle!(TypeDef, TypeData);
 impl<'s> TypeDef<'s> {
+    /// The schema this type belongs to.
     pub fn schema(self) -> &'s ViaductSchema {
         self.schema
     }
+    /// What kind of type this is.
     pub fn kind(self) -> TypeDefKind {
         self.data.kind
     }
+    /// Whether this is an object type.
     pub fn is_object(self) -> bool {
         self.data.kind == TypeDefKind::Object
     }
+    /// Whether this is an interface type.
     pub fn is_interface(self) -> bool {
         self.data.kind == TypeDefKind::Interface
     }
@@ -365,6 +451,7 @@ impl<'s> TypeDef<'s> {
     pub fn extensions(self) -> impl Iterator<Item = Extension<'s>> {
         self.data.extensions.iter().map(move |data| Extension { def: self, data })
     }
+    /// The definition of the type, as opposed to its `extend`s.
     pub fn base(self) -> Extension<'s> {
         Extension { def: self, data: &self.data.extensions[0] }
     }
@@ -384,12 +471,15 @@ impl<'s> TypeDef<'s> {
     pub fn fields(self) -> impl Iterator<Item = Field<'s>> {
         self.extensions().flat_map(Extension::fields)
     }
+    /// The field called `name`, from the definition or any extension.
     pub fn field(self, name: &str) -> Option<Field<'s>> {
         self.fields().find(|field| field.name() == name)
     }
+    /// The values of an enum, from the definition and all extensions. Empty for other kinds.
     pub fn enum_values(self) -> impl Iterator<Item = EnumValue<'s>> {
         self.extensions().flat_map(Extension::enum_values)
     }
+    /// The enum value called `name`.
     pub fn enum_value(self, name: &str) -> Option<EnumValue<'s>> {
         self.enum_values().find(|value| value.name() == name)
     }
@@ -453,6 +543,7 @@ impl fmt::Debug for Extension<'_> {
     }
 }
 impl<'s> Extension<'s> {
+    /// The type that this defines or extends.
     pub fn def(self) -> TypeDef<'s> {
         self.def
     }
@@ -460,24 +551,31 @@ impl<'s> Extension<'s> {
     pub fn is_base(self) -> bool {
         self == self.def.base()
     }
+    /// The directives applied to this definition or extension only.
     pub fn applied_directives(self) -> &'s [AppliedDirective] {
         &self.data.applied_directives
     }
+    /// Whether a directive called `name` is applied to this definition or extension.
     pub fn has_applied_directive(self, name: &str) -> bool {
         self.data.applied_directives.iter().any(|applied| applied.name == name)
     }
+    /// The name of the file this definition or extension is in.
     pub fn source_name(self) -> Option<&'s str> {
         self.data.source_name.as_deref()
     }
+    /// The interfaces that this definition or extension makes the type implement.
     pub fn supers(self) -> impl Iterator<Item = TypeDef<'s>> {
         self.data.supers.iter().map(move |name| self.def.schema.known_type(name))
     }
+    /// The fields that this definition or extension adds.
     pub fn fields(self) -> impl Iterator<Item = Field<'s>> {
         self.data.fields.iter().map(move |data| Field { extension: self, data })
     }
+    /// The enum values that this definition or extension adds.
     pub fn enum_values(self) -> impl Iterator<Item = EnumValue<'s>> {
         self.data.enum_values.iter().map(move |data| EnumValue { extension: self, data })
     }
+    /// The objects that this definition or extension adds to a union.
     pub fn union_members(self) -> impl Iterator<Item = TypeDef<'s>> {
         self.data.union_members.iter().map(move |name| self.def.schema.known_type(name))
     }
@@ -496,15 +594,19 @@ pub struct Field<'s> {
 }
 handle!(Field, FieldData);
 impl<'s> Field<'s> {
+    /// The type that has this field.
     pub fn containing_def(self) -> TypeDef<'s> {
         self.extension.def
     }
+    /// The definition or extension that declares this field.
     pub fn containing_extension(self) -> Extension<'s> {
         self.extension
     }
+    /// The type of the field, with its lists and nullability.
     pub fn ty(self) -> &'s TypeExpr {
         &self.data.ty
     }
+    /// The named type inside the field's type.
     pub fn base_type(self) -> TypeDef<'s> {
         self.extension.def.schema.known_type(&self.data.ty.base_type)
     }
@@ -512,6 +614,7 @@ impl<'s> Field<'s> {
     pub fn args(self) -> impl Iterator<Item = Arg<'s>> {
         self.data.args.iter().map(move |data| Arg { owner: ArgOwner::Field(self), data })
     }
+    /// Whether the field declares arguments.
     pub fn has_args(self) -> bool {
         !self.data.args.is_empty()
     }
@@ -556,9 +659,12 @@ impl<'s> Definition<'s> for Field<'s> {
     }
 }
 
+/// What an argument belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArgOwner<'s> {
+    /// An argument of a field.
     Field(Field<'s>),
+    /// An argument of a directive definition.
     Directive(Directive<'s>),
 }
 /// An argument of a field or a directive.
@@ -569,12 +675,15 @@ pub struct Arg<'s> {
 }
 handle!(Arg, ArgData);
 impl<'s> Arg<'s> {
+    /// The field or directive that declares this argument.
     pub fn owner(self) -> ArgOwner<'s> {
         self.owner
     }
+    /// The type of the argument, with its lists and nullability.
     pub fn ty(self) -> &'s TypeExpr {
         &self.data.ty
     }
+    /// The named type inside the argument's type.
     pub fn base_type(self) -> TypeDef<'s> {
         Def::from(self).schema().known_type(&self.data.ty.base_type)
     }
@@ -612,6 +721,7 @@ impl<'s> Definition<'s> for Arg<'s> {
     }
 }
 
+/// A value of an enum type.
 #[derive(Clone, Copy)]
 pub struct EnumValue<'s> {
     extension: Extension<'s>,
@@ -619,9 +729,11 @@ pub struct EnumValue<'s> {
 }
 handle!(EnumValue, EnumValueData);
 impl<'s> EnumValue<'s> {
+    /// The enum that has this value.
     pub fn containing_def(self) -> TypeDef<'s> {
         self.extension.def
     }
+    /// The definition or extension that declares this value.
     pub fn containing_extension(self) -> Extension<'s> {
         self.extension
     }
@@ -644,6 +756,7 @@ impl<'s> Definition<'s> for EnumValue<'s> {
     }
 }
 
+/// A directive definition.
 #[derive(Clone, Copy)]
 pub struct Directive<'s> {
     schema: &'s ViaductSchema,
@@ -651,15 +764,19 @@ pub struct Directive<'s> {
 }
 handle!(Directive, DirectiveData);
 impl<'s> Directive<'s> {
+    /// The schema this directive belongs to.
     pub fn schema(self) -> &'s ViaductSchema {
         self.schema
     }
+    /// The arguments the directive declares, in the order of the schema.
     pub fn args(self) -> impl Iterator<Item = Arg<'s>> {
         self.data.args.iter().map(move |data| Arg { owner: ArgOwner::Directive(self), data })
     }
+    /// The places where the directive may be applied.
     pub fn allowed_locations(self) -> &'s [DirectiveLocation] {
         &self.data.allowed_locations
     }
+    /// Whether the directive may be applied more than once in one place.
     pub fn is_repeatable(self) -> bool {
         self.data.is_repeatable
     }
@@ -688,12 +805,18 @@ impl<'s> Definition<'s> for Directive<'s> {
 /// Any named part of a schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Def<'s> {
+    /// A type.
     Type(TypeDef<'s>),
+    /// A directive definition.
     Directive(Directive<'s>),
+    /// A field of a type.
     Field(Field<'s>),
+    /// A value of an enum.
     EnumValue(EnumValue<'s>),
+    /// An argument of a field or directive.
     Arg(Arg<'s>),
 }
+/// Implements `From` for [`Def`] for each kind of part, and [`Definition`] for `Def` by delegating to it.
 macro_rules! def_from {
     ($($name:ident = $part:ident),*) => {
         $(impl<'s> From<$part<'s>> for Def<'s> {
@@ -722,6 +845,7 @@ macro_rules! def_from {
 }
 def_from!(Type = TypeDef, Directive = Directive, Field = Field, EnumValue = EnumValue, Arg = Arg);
 impl<'s> Def<'s> {
+    /// The schema this part belongs to.
     pub fn schema(self) -> &'s ViaductSchema {
         match self {
             Self::Type(def) => def.schema,

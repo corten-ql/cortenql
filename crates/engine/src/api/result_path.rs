@@ -1,3 +1,4 @@
+//! The path of a value in the response, as a list that shares its parents.
 use std::fmt;
 use std::sync::Arc;
 
@@ -9,6 +10,7 @@ use crate::api::resolver_error::PathSegment;
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct ResultPath(Option<Arc<Step>>);
 
+/// The last segment of a path and the path before it.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct Step {
     parent: ResultPath,
@@ -20,9 +22,11 @@ impl ResultPath {
     pub fn root() -> Self {
         Self::default()
     }
+    /// This path extended by a field or a list index.
     pub fn segment(&self, segment: impl Into<PathSegment>) -> Self {
         Self(Some(Arc::new(Step { parent: self.clone(), segment: segment.into() })))
     }
+    /// Whether this is the path of the whole response.
     pub fn is_root(&self) -> bool {
         self.0.is_none()
     }
@@ -38,6 +42,7 @@ impl ResultPath {
     pub fn level(&self) -> usize {
         self.steps().filter(|segment| matches!(segment, PathSegment::Key(_))).count()
     }
+    /// The segments from the root to the last one.
     pub fn to_vec(&self) -> Vec<PathSegment> {
         let mut segments: Vec<_> = self.steps().cloned().collect();
         segments.reverse();

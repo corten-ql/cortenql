@@ -1,9 +1,15 @@
+//! The trait that all checks at startup implement, and its trivial implementations.
+//!
+//! A [`Validator`] looks at one value, such as an executor with its coordinate, and fails if it breaks a rule.
 use std::sync::Arc;
 
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
+/// A rule that a value of type `T` must follow.
+///
 /// Closures implement it, and so do lists, which fail with the first error.
 pub trait Validator<T>: Send + Sync {
+    /// `Err` says which rule the value breaks.
     fn validate(&self, value: &T) -> Result<(), Throwable>;
 }
 impl<T, F: Fn(&T) -> Result<(), Throwable> + Send + Sync> Validator<T> for F {

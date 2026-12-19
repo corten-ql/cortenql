@@ -1,3 +1,7 @@
+//! Tells when every task of a request is suspended, and runs the callbacks registered for that moment.
+//!
+//! That moment is a tick. A data loader registers the dispatch of its batch as a callback, so a batch
+//! has all the loads that the tasks made before they had to wait.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/NextTickDispatcher.kt
 //
 // Upstream wraps a coroutine dispatcher and counts the runnables that are queued or running.
@@ -23,23 +27,32 @@ use crate::dataloader::next_tick_debug::NextTickDebug;
 use crate::deferred::job::Job;
 use crate::logging::logger;
 
+/// A callback for the next tick.
 pub type NextTickBlock = Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
+/// Gets the failure of a callback.
 pub type ExceptionHandler = Arc<dyn Fn(Throwable) + Send + Sync>;
 
 /// Describes the tick that a batch was dispatched in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NextTickDispatchingContext {
+    /// The number of the tick, counted from zero by its dispatcher.
     pub tick_index: u32,
+    /// Measurements of the tick. `None` for a load with immediate dispatch.
     pub metadata: Option<NextTickMetadata>,
 }
 
+/// Measurements of one tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NextTickMetadata {
+    /// The name of the dispatcher.
     pub dispatcher_name: String,
+    /// The polls that were queued since the previous tick.
     pub num_dispatched_runnables: u64,
+    /// The time from the first of these polls to the tick in nanoseconds, or -1 if there was none.
     pub total_tick_delay_ns: i64,
 }
 
+/// Counters for tests. They stay zero unless enabled.
 #[derive(Default)]
 struct Metrics {
     enabled: bool,
@@ -47,6 +60,7 @@ struct Metrics {
     batch_rounds: AtomicU64,
 }
 impl Metrics {
+    /// Adds one to `counter`, if enabled.
     fn count(&self, counter: &AtomicU64) {
         if self.enabled {
             counter.fetch_add(1, SeqCst);
@@ -54,10 +68,12 @@ impl Metrics {
     }
 }
 
+/// The settings of a [`NextTickDispatcher`].
 #[derive(Default)]
 pub struct NextTickOptions {
     /// Gets the panics of next-tick callbacks. They are logged without one.
     pub exception_handler: Option<ExceptionHandler>,
+    /// Whether flushes are counted.
     pub metrics_enabled: bool,
     /// Owns the callbacks. Cancel it when the request ends.
     pub parent_job: Option<Job>,
@@ -68,19 +84,27 @@ pub struct NextTickOptions {
 #[derive(Clone)]
 pub struct NextTickDispatcher(Arc<Inner>);
 
+/// What the clones of a dispatcher share.
 struct Inner {
+    /// Where the tasks run.
     runtime: Handle,
+    /// Gets the failures of callbacks. Without one they are logged.
     exception_handler: Option<ExceptionHandler>,
     metrics: Arc<Metrics>,
+    /// Owns the callbacks. Its cancellation clears the queue and aborts running callbacks.
     parent_job: Option<Job>,
+    /// Measures the current tick.
     debug: NextTickDebug,
     /// Polls that are queued or running. Zero means that every task is suspended.
     counter: AtomicUsize,
+    /// The callbacks for the next tick.
     queue: NextTickBatchQueue<NextTickBlock>,
+    /// The callback tasks that may still run, so that a cancellation can abort them.
     callbacks: Mutex<Vec<AbortHandle>>,
 }
 
 thread_local! {
+    /// The dispatcher whose task this thread is polling.
     static RUNNING: RefCell<Option<NextTickDispatcher>> = const { RefCell::new(None) };
 }
 
@@ -98,6 +122,7 @@ impl NextTickDispatcher {
         Self::create(runtime, Some(exception_handler), metrics, Some(parent_job))
     }
 
+    /// A dispatcher that registers itself on `parent_job`, so that its cancellation stops the callbacks.
     fn create(
         runtime: Handle,
         exception_handler: Option<ExceptionHandler>,
@@ -132,6 +157,7 @@ impl NextTickDispatcher {
         RUNNING.with_borrow(Clone::clone)
     }
 
+    /// Whether this thread is polling a task of this dispatcher.
     pub fn is_running_on_current_thread(&self) -> bool {
         Self::current().is_some_and(|d| Arc::ptr_eq(&d.0, &self.0))
     }
@@ -165,21 +191,26 @@ impl NextTickDispatcher {
         }
     }
 
+    /// Whether the parent job was cancelled. Callbacks are then neither accepted nor run.
     fn is_cancelled(&self) -> bool {
         self.0.parent_job.as_ref().is_some_and(Job::is_cancelled)
     }
 
+    /// Counts a poll that is queued or running.
     fn acquire(&self) {
         self.0.counter.fetch_add(1, SeqCst);
         self.0.debug.on_runnable_dispatch();
     }
 
+    /// Ends a counted poll. If it was the last one, the next tick starts.
     fn release(&self) {
         if self.0.counter.fetch_sub(1, SeqCst) == 1 {
             self.flush();
         }
     }
 
+    /// Starts a tick: takes the registered callbacks and spawns each as a tracked task. The failure of a
+    /// callback goes to the exception handler, or to the log if there is none.
     fn flush(&self) {
         let inner = &self.0;
         inner.metrics.count(&inner.metrics.flushes);
@@ -217,6 +248,7 @@ impl NextTickDispatcher {
 }
 
 impl Inner {
+    /// Locks the list of callback tasks.
     fn callbacks(&self) -> std::sync::MutexGuard<'_, Vec<AbortHandle>> {
         self.callbacks.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -236,17 +268,21 @@ const QUEUED: u8 = 1;
 const RUNNING_NOW: u8 = 2;
 /// Being polled, and woken again meanwhile. Both are counted.
 const RUNNING_WOKEN: u8 = 3;
+/// Finished or dropped. Nothing is counted any more.
 const DONE: u8 = 4;
 
 /// The waker of a tracked task, which keeps the dispatcher's count.
 struct Run {
+    /// The dispatcher that counts the polls of the task.
     dispatcher: NextTickDispatcher,
+    /// One of `IDLE`, `QUEUED`, `RUNNING_NOW`, `RUNNING_WOKEN` and `DONE`.
     phase: AtomicU8,
     /// The runtime's waker from the latest poll.
     waker: Mutex<Option<Waker>>,
 }
 
 impl Run {
+    /// Remembers the waker of the runtime for the next wake-up.
     fn set_waker(&self, waker: &Waker) {
         let mut slot = self.waker.lock().unwrap_or_else(|e| e.into_inner());
         match &mut *slot {
@@ -282,6 +318,7 @@ impl Wake for Run {
     }
 }
 
+/// A task whose polls its dispatcher counts.
 struct Tracked<F> {
     run: Arc<Run>,
     future: Pin<Box<F>>,
@@ -289,8 +326,11 @@ struct Tracked<F> {
 
 /// Ends the current poll, also when it panics.
 struct EndPoll<'a> {
+    /// The task that is being polled.
     run: &'a Run,
+    /// The dispatcher that was current on this thread before the poll.
     previous: Option<NextTickDispatcher>,
+    /// Whether the future finished in this poll.
     ready: bool,
 }
 impl Drop for EndPoll<'_> {
@@ -341,7 +381,9 @@ impl<F> Drop for Tracked<F> {
 #[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoroutineStart {
+    /// Start as a task of its own.
     Default,
+    /// Start inline, inside the current poll.
     Undispatched,
 }
 

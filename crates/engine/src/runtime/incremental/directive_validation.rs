@@ -1,5 +1,9 @@
 //! The rules for `@defer` that are checked after the normal validation of a document.
 //! Upstream: `IncrementalDirectiveValidation`.
+//!
+//! There are three rules: labels are static and unique, `@defer` is not at the root of a mutation or
+//! subscription (nor in a mutation namespace), and inside a subscription it must be possible to turn it off.
+//! At most `MAX_VALIDATION_ERRORS` errors are collected.
 use std::collections::{HashMap, HashSet};
 
 use apollo_compiler::ast::{
@@ -13,11 +17,15 @@ use viaduct_graphql::validation::{ValidationError, ValidationErrorType, MAX_VALI
 
 use crate::api::engine_schema::EngineSchema;
 
+/// The name of the directive.
 const DEFER: &str = "defer";
+/// The error for a `@defer` in a subscription that cannot be turned off.
 pub(crate) const SUBSCRIPTION_DEFER_MESSAGE: &str =
     "The @defer directive is not supported on subscription operations. Disable it with if: false.";
 
-/// The errors in the use of `@defer`. They depend only on the document, so they can be cached with it.
+/// The errors in the use of `@defer`, in the order of the rules: labels, root fields, subscriptions.
+///
+/// They depend only on the document and the schema, so they can be cached with the document.
 pub fn validate_incremental_directives(document: &Document, schema: &EngineSchema) -> Vec<ValidationError> {
     let mut labels = Labels { document, first_by_label: HashMap::new(), errors: Vec::new(), path: Vec::new() };
     labels.visit(AstNode::Document(document));
@@ -29,12 +37,15 @@ pub fn validate_incremental_directives(document: &Document, schema: &EngineSchem
     errors
 }
 
+/// The fragment definitions of a document by name.
 type Fragments<'a> = HashMap<&'a Name, &'a FragmentDefinition>;
 
+/// Whether the limit of errors is reached, so that validation can stop.
 fn is_full(errors: &[ValidationError]) -> bool {
     errors.len() >= MAX_VALIDATION_ERRORS
 }
 
+/// A validation error at the given locations (unknown ones are left out) and query path.
 fn error(
     error_type: ValidationErrorType,
     message: impl Into<String>,
@@ -48,14 +59,17 @@ fn error(
     }
 }
 
+/// The line and column of a node of the document, if it has a span.
 fn location<T>(document: &Document, node: &Node<T>) -> Option<SourceLocation> {
     SourceLocation::from_span(node.location()?, &document.sources)
 }
 
+/// The value of the argument `name` of a directive, as written.
 fn argument<'a>(directive: &'a Directive, name: &str) -> Option<&'a Value> {
     directive.arguments.iter().find(|argument| argument.name == name).map(|argument| &*argument.value)
 }
 
+/// The operations of the document whose type `is_wanted` accepts.
 fn operations_of(document: &Document, is_wanted: fn(OperationType) -> bool) -> Vec<&OperationDefinition> {
     let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
     operations.map(|operation| &**operation).filter(|operation| is_wanted(operation.operation_type)).collect()
@@ -64,13 +78,17 @@ fn operations_of(document: &Document, is_wanted: fn(OperationType) -> bool) -> V
 /// A label must be a string literal that is used once in the document, even if the directive is
 /// turned off. It counts once in a fragment, however often that is used. No label is fine.
 struct Labels<'a> {
+    /// For the locations of errors.
     document: &'a Document,
+    /// The first directive with each label.
     first_by_label: HashMap<&'a str, &'a Node<Directive>>,
+    /// The errors found so far.
     errors: Vec<ValidationError>,
     /// Of fields and fragment definitions, like in the normal validation.
     path: Vec<&'a Name>,
 }
 impl<'a> Labels<'a> {
+    /// Walks the document depth-first, keeps the query path, and checks every `@defer`.
     fn visit(&mut self, node: AstNode<'a>) {
         if is_full(&self.errors) {
             return;
@@ -88,6 +106,10 @@ impl<'a> Labels<'a> {
         }
     }
 
+    /// Checks the label of one `@defer`.
+    ///
+    /// An absent or null label is fine. A label that was seen before gives an error at both directives, and a label
+    /// that is not a string literal (for example a variable) gives an error at this one.
     fn check(&mut self, directive: &'a Node<Directive>) {
         let mut first = None;
         let message = match argument(directive, "label") {
@@ -107,8 +129,11 @@ impl<'a> Labels<'a> {
     }
 }
 
+/// A selection that is still to be checked by `validate_root_fields`.
 struct RootSelection<'a> {
+    /// The selection to check.
     selection: &'a Selection,
+    /// The query path of the selection.
     path: Vec<&'a Name>,
     /// `None` at the root of the operation.
     namespace_type: Option<&'a Name>,
@@ -185,11 +210,15 @@ fn validate_root_fields<'a>(
     }
 }
 
+/// A selection that is still to be checked by `validate_subscriptions`.
 struct SubscriptionSelection<'a> {
+    /// The selection to check.
     selection: &'a Selection,
+    /// The query path of the selection.
     path: Vec<&'a Name>,
     /// The spreads that lead here, the innermost first.
     spreads: Vec<Option<SourceLocation>>,
+    /// Whether no field is between the root of the operation and this selection.
     at_root: bool,
 }
 
@@ -249,6 +278,9 @@ fn validate_subscriptions<'a>(document: &'a Document, fragments: &Fragments<'a>,
     }
 }
 
+/// Whether `@skip` or `@include` on the selection may leave it out.
+///
+/// That is the case if the condition is a variable, or a literal that excludes the selection.
 fn can_be_excluded(directives: &DirectiveList) -> bool {
     directives.iter().any(|directive| match (directive.name.as_str(), argument(directive, "if")) {
         ("skip" | "include", Some(Value::Variable(_))) => true,

@@ -58,7 +58,7 @@ fn types_whose_rust_names_are_the_same_get_different_ones() {
 #[test]
 fn code_in_descriptions_is_not_a_test() {
     let code = generate("extend type Query { \"\"\"\nExample:\n```\na\n```\n\"\"\" a: Int }");
-    assert!(code.contains("    /// Example:\n    /// ```text\n    /// a\n    /// ```\n    pub fn a("));
+    assert!(code.contains("    /// Example:\n    /// ```text\n    /// a\n    /// ```\n    ///\n    /// `None` if"));
 }
 
 #[test]

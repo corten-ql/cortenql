@@ -1,3 +1,5 @@
+//! The results of executing an operation: a complete one, or an initial one followed by updates for
+//! `@defer`. Each type can render itself as the JSON of a GraphQL response.
 use std::fmt;
 
 use futures_util::stream::BoxStream;
@@ -11,13 +13,17 @@ use crate::api::JsonMap;
 /// A complete result, the counterpart of graphql-java's `ExecutionResult`.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ExecutionResult {
+    /// The data of the operation. `None` gives `null` if `is_data_present`.
     pub data: Option<JsonMap>,
     /// Whether the response has a `data` entry. It has none if execution never started.
     pub is_data_present: bool,
+    /// The errors of the request and of its fields. Left out of the response if empty.
     pub errors: Vec<GraphQLError>,
+    /// Additional entries for the response. Left out if `None`.
     pub extensions: Option<JsonMap>,
 }
 impl ExecutionResult {
+    /// The result of an operation that was executed, so the response has a `data` entry.
     pub fn new(data: Option<JsonMap>, errors: Vec<GraphQLError>) -> Self {
         Self { data, is_data_present: true, errors, extensions: None }
     }
@@ -42,7 +48,9 @@ impl ExecutionResult {
 /// What executing an operation gives.
 #[derive(Debug)]
 pub enum EngineExecutionResult {
+    /// Everything at once.
     Complete(ExecutionResult),
+    /// An initial result, with the deferred parts in later updates.
     Incremental(IncrementalExecutionResult),
 }
 impl EngineExecutionResult {
@@ -53,6 +61,7 @@ impl EngineExecutionResult {
             Self::Incremental(incremental) => &incremental.initial_result,
         }
     }
+    /// The response to the client, or the first payload of an incremental one.
     pub fn to_specification(&self) -> JsonMap {
         match self {
             Self::Complete(result) => result.to_specification(),
@@ -70,8 +79,11 @@ impl EngineExecutionResult {
 /// remaining execution, so an implementation ties the execution to the stream. Upstream has a
 /// separate `cancel` method for that.
 pub struct IncrementalExecutionResult {
+    /// What the client gets first: everything that is not deferred.
     pub initial_result: ExecutionResult,
+    /// The deferred work that is still to come.
     pub pending: Vec<PendingEntry>,
+    /// Whether updates follow.
     pub has_next: bool,
     updates: UpdateStream,
 }
@@ -80,6 +92,7 @@ pub struct IncrementalExecutionResult {
 pub type UpdateStream = BoxStream<'static, Result<IncrementalUpdate, Throwable>>;
 
 impl IncrementalExecutionResult {
+    /// `updates` must end the execution when it is dropped.
     pub fn new(
         initial_result: ExecutionResult,
         pending: Vec<PendingEntry>,
@@ -88,6 +101,7 @@ impl IncrementalExecutionResult {
     ) -> Self {
         Self { initial_result, pending, has_next, updates }
     }
+    /// The later payloads. Dropping the stream releases the rest of the execution.
     pub fn into_updates(self) -> UpdateStream {
         self.updates
     }
@@ -112,12 +126,17 @@ impl fmt::Debug for IncrementalExecutionResult {
 /// A later payload.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IncrementalUpdate {
+    /// Whether more updates follow.
     pub has_next: bool,
+    /// The data that became available with this update.
     pub incremental: Vec<IncrementalEntry>,
+    /// The work that ended with this update.
     pub completed: Vec<CompletedEntry>,
+    /// Work that this update announces.
     pub pending: Vec<PendingEntry>,
 }
 impl IncrementalUpdate {
+    /// This payload as it appears in a response. Empty lists are left out.
     pub fn to_specification(&self) -> JsonMap {
         let mut result = JsonMap::new();
         result.insert("hasNext".into(), self.has_next.into());
@@ -137,11 +156,15 @@ impl IncrementalUpdate {
 /// Announces incremental work at a path in the response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingEntry {
+    /// Refers to this work in later entries.
     pub id: String,
+    /// Where in the response the data will go.
     pub path: ResultPath,
+    /// The `label` argument of the `@defer`, if it has one.
     pub label: Option<String>,
 }
 impl PendingEntry {
+    /// This entry as it appears in a response.
     pub fn to_specification(&self) -> JsonMap {
         let mut result = with_id(&self.id);
         result.insert("path".into(), self.path.to_json());
@@ -156,17 +179,29 @@ impl PendingEntry {
 #[derive(Debug, Clone, PartialEq)]
 pub enum IncrementalEntry {
     /// More fields of an object, for deferred selections.
-    Object { id: String, data: JsonMap, errors: Vec<GraphQLError>, sub_path: Option<ResultPath> },
+    Object {
+        /// The id of the pending entry that this data belongs to.
+        id: String,
+        /// The fields, by response name.
+        data: JsonMap,
+        /// The errors of the fields in this data.
+        errors: Vec<GraphQLError>,
+        /// Where the data goes, relative to the path of the pending entry. `None` for that path itself.
+        sub_path: Option<ResultPath>,
+    },
 }
 impl IncrementalEntry {
+    /// The id of the pending entry that this data belongs to.
     pub fn id(&self) -> &str {
         let Self::Object { id, .. } = self;
         id
     }
+    /// The errors of the fields in this data.
     pub fn errors(&self) -> &[GraphQLError] {
         let Self::Object { errors, .. } = self;
         errors
     }
+    /// This entry as it appears in a response. Without errors there is no `errors` entry.
     pub fn to_specification(&self) -> JsonMap {
         let Self::Object { id, data, errors, sub_path } = self;
         let mut result = with_id(id);
@@ -182,10 +217,13 @@ impl IncrementalEntry {
 /// Ends incremental work. With errors, its data could not be delivered.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompletedEntry {
+    /// The id of the pending entry that is done.
     pub id: String,
+    /// Why the data could not be delivered. Empty on success.
     pub errors: Vec<GraphQLError>,
 }
 impl CompletedEntry {
+    /// This entry as it appears in a response.
     pub fn to_specification(&self) -> JsonMap {
         let mut result = with_id(&self.id);
         insert_errors(&mut result, &self.errors);
@@ -193,16 +231,19 @@ impl CompletedEntry {
     }
 }
 
+/// A response object that has only an `id`.
 fn with_id(id: &str) -> JsonMap {
     JsonMap::from_iter([("id".to_owned(), Value::from(id))])
 }
 
+/// Adds the `errors` entry, unless there are none.
 fn insert_errors(result: &mut JsonMap, errors: &[GraphQLError]) {
     if !errors.is_empty() {
         result.insert("errors".into(), errors_to_json(errors));
     }
 }
 
+/// The entries as a JSON list.
 fn to_json<T>(entries: &[T], to_specification: impl Fn(&T) -> JsonMap) -> Value {
     entries.iter().map(|entry| Value::Object(to_specification(entry))).collect()
 }

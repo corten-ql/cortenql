@@ -1,4 +1,13 @@
 //! Finds the fields to execute on an object (section 6.3.2 of the GraphQL specification).
+//!
+//! The selections of a plan have constraints (`runtime::constraints`): `@skip`, `@include` and type
+//! conditions. Collecting solves them for one object type and one set of variables, follows fragments, and
+//! groups the remaining fields by response key in a `Collected`. It also notes the `@defer` that each field is
+//! in, for `runtime::incremental`.
+//!
+//! `CollectFields` works on the selections of a plan and `CollectSubfields` on those below a field. Fetching
+//! and completing an object both ask for its fields, and so does every item of a list, so the engine uses the
+//! cached implementations. `field_helpers::collect_fields` is the entry point for the current object.
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,7 +31,10 @@ use crate::runtime::query_plan::{
 /// A selected field and the `@defer` it is in.
 #[derive(Clone)]
 pub struct FieldDetails {
+    /// The field of the plan, without constraints and with only the child plans that apply to the object type.
     pub field: Arc<Field>,
+    /// The innermost enabled `@defer` around this occurrence. `None` if there is none, or if incremental
+    /// delivery is off.
     pub defer_usage: Option<Arc<DeferUsage>>,
 }
 /// Whether both come from the same place in the document and are in the same `@defer`.
@@ -40,20 +52,25 @@ impl PartialEq for FieldDetails {
 /// The fields by response key, in the order of the query.
 pub type CollectedFields = IndexMap<Name, Arc<CollectedField>>;
 
-/// All selections of one response key.
+/// All selections of one response key on one object type.
 pub struct CollectedField {
     /// Not merged, and never empty.
     occurrences: Vec<FieldDetails>,
+    /// Needed to merge the selections of the occurrences.
     schema: EngineSchema,
+    /// The merged selections of all occurrences, computed when first asked for.
     selection_set: OnceLock<Result<Option<Arc<SelectionSet>>, Throwable>>,
 }
 impl CollectedField {
+    /// A field with these occurrences, which must all have the same response key.
+    ///
     /// # Panics
     /// If there are no occurrences.
     pub fn new(occurrences: Vec<FieldDetails>, schema: EngineSchema) -> Self {
         assert!(!occurrences.is_empty(), "a collected field has occurrences");
         Self { occurrences, schema, selection_set: OnceLock::new() }
     }
+    /// Every selection of this response key, in the order of the query. Never empty.
     pub fn occurrences(&self) -> &[FieldDetails] {
         &self.occurrences
     }
@@ -61,23 +78,31 @@ impl CollectedField {
     pub fn field(&self) -> &Arc<Field> {
         &self.occurrences[0].field
     }
+    /// The alias if there is one, otherwise the name. The key of the field in the response.
     pub fn response_key(&self) -> &Name {
         &self.field().result_key
     }
+    /// The name of the field in the schema.
     pub fn field_name(&self) -> &Name {
         &self.field().field.name
     }
+    /// The alias that the first occurrence has in the query, if any.
     pub fn alias(&self) -> Option<&Name> {
         self.field().field.alias.as_ref()
     }
+    /// The plans for what the resolver and the checkers of the field require, taken from the first occurrence.
     pub fn child_plans(&self) -> &[FieldChildPlan] {
         &self.field().child_plans
     }
     /// The selections of all occurrences together, or `None` if the field has none.
+    ///
+    /// Merged once and then remembered, also if merging failed. Fails if some occurrences have selections
+    /// and others do not.
     pub fn selection_set(&self) -> Result<Option<&Arc<SelectionSet>>, Throwable> {
         let merged = self.selection_set.get_or_init(|| self.merge_selection_sets());
         merged.as_ref().map(Option::as_ref).map_err(Clone::clone)
     }
+    /// Merges the selection sets of the occurrences. A set that several occurrences share is used once.
     fn merge_selection_sets(&self) -> Result<Option<Arc<SelectionSet>>, Throwable> {
         let mut seen = HashSet::new();
         let mut sets = Vec::new();
@@ -100,17 +125,22 @@ impl CollectedField {
     }
 }
 
-/// The result of collecting fields.
+/// The result of collecting fields on one object.
 #[derive(Default)]
 pub struct Collected {
+    /// The fields to execute, by response key and in the order of the query.
     pub fields: CollectedFields,
+    /// The `@defer`s that start at this object, in the order they were found. Empty if incremental delivery
+    /// is off.
     pub new_defer_usages: Vec<Arc<DeferUsage>>,
     /// The first enabled `@defer` that applies to the object, even if incremental delivery is off.
     /// Subscriptions do not allow any.
     pub enabled_defer: Option<Node<Directive>>,
+    /// Whether any occurrence is in a `@defer`. Computed when first asked for.
     has_deferred_fields: OnceLock<bool>,
 }
 impl Collected {
+    /// A result with these fields, the `@defer`s that start at the object, and the first enabled `@defer`.
     pub fn new(
         fields: CollectedFields,
         new_defer_usages: Vec<Arc<DeferUsage>>,
@@ -118,6 +148,7 @@ impl Collected {
     ) -> Self {
         Self { fields, new_defer_usages, enabled_defer, has_deferred_fields: OnceLock::new() }
     }
+    /// Makes a `CollectedField` of the occurrences of each response key.
     fn from_occurrences(
         occurrences: IndexMap<Name, Vec<FieldDetails>>,
         new_defer_usages: Vec<Arc<DeferUsage>>,
@@ -128,7 +159,8 @@ impl Collected {
         let fields = fields.map(|(key, all)| (key, Arc::new(CollectedField::new(all, schema.clone()))));
         Self::new(fields.collect(), new_defer_usages, enabled_defer)
     }
-    /// Whether some fields may belong to another group than the parent.
+    /// Whether some fields may belong to another delivery group than the parent: the parent is deferred,
+    /// a `@defer` starts here, or a field is in one. Then completion has to sort the fields into groups.
     pub fn requires_execution_plan(&self, parent_usages: &DeferUsageSet) -> bool {
         let has_deferred_fields = || {
             let mut occurrences = self.fields.values().flat_map(|field| field.occurrences());
@@ -143,18 +175,26 @@ impl Collected {
 /// What stays the same while the fields of one plan are collected.
 #[derive(Clone)]
 pub struct CollectContext {
+    /// The schema that the operation is executed against.
     pub schema: EngineSchema,
     /// The coerced variables.
     pub variables: Arc<JsonMap>,
+    /// The fragment definitions of the plan.
     pub fragments: Fragments,
-    /// Also keeps child plans that belong to a field of another type.
+    /// Keeps the child plans of a field even if they were made for a field of another type. Normally a field
+    /// only keeps the child plans whose origin is that field on the object type.
     pub field_rss_origin_filtering_kill_switch_enabled: bool,
     /// Without this, `@defer` has no effect.
     pub incremental_execution_enabled: bool,
 }
 
+/// Collects the fields of a selection set for an object of a type.
 pub trait CollectFields: Send + Sync {
-    /// The fields start out in `defer_usage`, if any.
+    /// Collects the fields that `selection_set` selects on an object of type `object_type`.
+    ///
+    /// Selections that `@skip`, `@include` or a type condition exclude are dropped. The fields start out in
+    /// `defer_usage`, if any, and a `@defer` on a fragment below puts its fields in a new usage. Fails if a
+    /// spread names an unknown fragment, or if a constraint cannot be decided.
     fn collect(
         &self,
         ctx: &CollectContext,
@@ -164,6 +204,7 @@ pub trait CollectFields: Send + Sync {
     ) -> Result<Arc<Collected>, Throwable>;
 }
 
+/// Collects without remembering anything.
 pub struct DefaultCollectFields;
 impl CollectFields for DefaultCollectFields {
     fn collect(
@@ -230,6 +271,7 @@ impl CollectFields for DefaultCollectFields {
     }
 }
 
+/// The selection as it is written in a query, for error messages.
 fn describe(selection: &Selection) -> String {
     match selection {
         Selection::Field(field) => field.to_string(),
@@ -238,12 +280,16 @@ fn describe(selection: &Selection) -> String {
     }
 }
 
+/// The definition of a fragment. Fails if the plan has none of that name.
 fn fragment<'a>(fragments: &'a Fragments, name: &str) -> Result<&'a Arc<FragmentDefinition>, Throwable> {
     let error = || IllegalArgumentException(format!("Fragment `{name}` is not defined")).into();
     fragments.get(name).ok_or_else(error)
 }
 
 /// The field without constraints, and only with the child plans that apply to this object type.
+///
+/// A child plan applies if it is on the object type or on a root type, and if it was made for this field of
+/// this type (unless the kill switch of the context is on). The field is not copied if nothing changes.
 fn collected(field: &Arc<Field>, object_type: &Name, ctx: &CollectContext) -> Arc<Field> {
     let schema = &ctx.schema.schema().schema_definition;
     let applies = |plan: &FieldChildPlan| {
@@ -262,7 +308,8 @@ fn collected(field: &Arc<Field>, object_type: &Name, ctx: &CollectContext) -> Ar
     Arc::new(field)
 }
 
-/// `None` if the argument or its variable is missing.
+/// The value of a boolean or string argument of a directive, with a variable replaced by its value.
+/// `None` if the argument or its variable is missing, or if the value is of another kind.
 fn argument_value(directive: &Directive, name: &str, variables: &JsonMap) -> Option<JsonValue> {
     match &**directive.specified_argument_by_name(name)? {
         Value::Variable(variable) => variables.get(variable.as_str()).cloned(),
@@ -277,12 +324,15 @@ fn argument_value(directive: &Directive, name: &str, variables: &JsonMap) -> Opt
 /// Resolving and completing an object both need its fields, and so does every object in a list.
 /// Plans do not change, so they are compared by address, which is fast.
 pub struct CachedCollectFields {
+    /// Does the collecting when there is no result yet.
     underlying: Arc<dyn CollectFields>,
+    /// The results so far.
     results: Mutex<HashMap<CollectKey, Arc<Collected>>>,
     /// The variables that the result for a selection set depends on.
     variable_names: Mutex<HashMap<VariableNamesKey, Arc<IndexSet<Name>>>>,
 }
 
+/// What a result of `CachedCollectFields` depends on.
 #[derive(PartialEq, Eq, Hash)]
 struct CollectKey {
     object_type: Name,
@@ -292,6 +342,7 @@ struct CollectKey {
     incremental_execution_enabled: bool,
     defer_usage: Option<ByAddress<DeferUsage>>,
 }
+/// What the variable names of `CachedCollectFields` depend on.
 #[derive(PartialEq, Eq, Hash)]
 struct VariableNamesKey {
     object_type: Name,
@@ -299,7 +350,8 @@ struct VariableNamesKey {
     fragments: ByAddress<IndexMap<Name, Arc<FragmentDefinition>>>,
 }
 
-/// Holds the value, so that its address cannot be used for another one.
+/// Compares and hashes an `Arc` by its address. Holds the value, so that its address cannot be used for
+/// another one while this is a key.
 struct ByAddress<T>(Arc<T>);
 impl<T> PartialEq for ByAddress<T> {
     fn eq(&self, other: &Self) -> bool {
@@ -319,10 +371,13 @@ impl Default for CachedCollectFields {
     }
 }
 impl CachedCollectFields {
+    /// A cache in front of `underlying`.
     pub fn new(underlying: Arc<dyn CollectFields>) -> Self {
         Self { underlying, results: Mutex::default(), variable_names: Mutex::default() }
     }
 
+    /// The names of the variables that matter for these selections on this type. Found once per selection
+    /// set, type and set of fragments.
     fn variable_names(
         &self,
         ctx: &CollectContext,
@@ -371,8 +426,10 @@ impl CollectFields for CachedCollectFields {
     }
 }
 
-/// The variables in `@skip`, `@include` and `@defer` that matter for these selections. Those in
-/// field arguments, below the fields, or on fragments of other types do not.
+/// The variables in `@skip`, `@include` and `@defer` that decide which fields these selections give on
+/// `object_type`. Those in field arguments, below the fields, or on fragments of other types do not matter.
+///
+/// Fails if a spread names an unknown fragment.
 fn find_variable_names(
     fragments: &Fragments,
     selection_set: &SelectionSet,
@@ -417,7 +474,10 @@ fn find_variable_names(
 
 /// Collects the fields below a field, for an object that it returned.
 pub trait CollectSubfields: Send + Sync {
+    /// The fields that `field` selects on an object of type `object_type`.
+    ///
     /// The selections of each occurrence of the field are collected in the `@defer` of that occurrence.
+    /// A subfield that several occurrences reach through the same fragment is listed once.
     fn collect(
         &self,
         ctx: &CollectContext,
@@ -426,6 +486,7 @@ pub trait CollectSubfields: Send + Sync {
     ) -> Result<Arc<Collected>, Throwable>;
 }
 
+/// Collects the selections of each occurrence with the given `CollectFields` and puts the results together.
 pub struct DefaultCollectSubfields(pub Arc<dyn CollectFields>);
 impl CollectSubfields for DefaultCollectSubfields {
     fn collect(
@@ -459,9 +520,12 @@ impl CollectSubfields for DefaultCollectSubfields {
 /// Remembers results. The items of a list have the same field and variables, so those are compared
 /// by address.
 pub struct CachedCollectSubfields {
+    /// Does the collecting when there is no result yet.
     underlying: Arc<dyn CollectSubfields>,
+    /// The results so far.
     results: Mutex<HashMap<SubfieldsKey, Arc<Collected>>>,
 }
+/// What a result of `CachedCollectSubfields` depends on.
 #[derive(PartialEq, Eq, Hash)]
 struct SubfieldsKey {
     schema: EngineSchema,
@@ -478,6 +542,7 @@ impl Default for CachedCollectSubfields {
     }
 }
 impl CachedCollectSubfields {
+    /// A cache in front of `underlying`.
     pub fn new(underlying: Arc<dyn CollectSubfields>) -> Self {
         Self { underlying, results: Mutex::default() }
     }

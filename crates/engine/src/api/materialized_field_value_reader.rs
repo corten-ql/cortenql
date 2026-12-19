@@ -1,3 +1,6 @@
+//! Reads fields out of objects that a resolver returned whole, for selective resolvers (`runtime::mat`).
+//!
+//! The default reader finds fields by their name in the schema.
 use futures_util::future::{BoxFuture, FutureExt};
 use viaduct_errors::throwable::Throwable;
 
@@ -5,8 +8,10 @@ use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolution_policy::ResolutionPolicy;
 
+/// What reading a field of a materialized object gave.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReadResult {
+    /// The value of the field. Null if the field is missing.
     pub value: EngineValue,
     /// The object does not have the field at all, as opposed to having null.
     pub field_is_missing: bool,
@@ -22,6 +27,7 @@ pub trait MaterializedFieldValueReader: Send + Sync {
     fn supports_materialization(&self, _source: &dyn EngineObjectData) -> bool {
         true
     }
+    /// Reads the field and waits for it if it is still resolving.
     fn read<'a>(
         &'a self,
         source: &'a dyn EngineObjectData,

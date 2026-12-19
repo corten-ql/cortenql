@@ -1,4 +1,9 @@
 //! A uniform view of the nodes of an executable document, the counterpart of graphql-java's `Node`.
+//!
+//! `apollo-compiler` has a separate type for each kind of node. [`AstNode`] wraps a reference to any of them
+//! so that generic walks can be written once: `defer_usage` and `value_extensions` use it to search a document
+//! for directives and variable references. [`parse_document`] is the entry point for parsing an executable
+//! document from text.
 use std::fmt;
 
 use apollo_compiler::ast::{
@@ -9,6 +14,8 @@ use apollo_compiler::Node;
 use viaduct_errors::throwable::{Throwable, ViaductException};
 
 /// A document that is not valid GraphQL syntax.
+///
+/// The string holds the parser's diagnostics, and is what `Display` prints.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidSyntaxException(pub String);
 impl fmt::Display for InvalidSyntaxException {
@@ -19,23 +26,40 @@ impl fmt::Display for InvalidSyntaxException {
 impl std::error::Error for InvalidSyntaxException {}
 impl ViaductException for InvalidSyntaxException {}
 
-/// Kotlin: `Parser.parse(text)`.
+/// Parses `text` as a GraphQL document, without validating it against a schema.
+///
+/// The source is named `document.graphql` in locations. Fails with an [`InvalidSyntaxException`] that carries
+/// all syntax errors when the text does not parse.
 pub fn parse_document(text: &str) -> Result<Document, Throwable> {
     Document::parse(text, "document.graphql").map_err(|e| InvalidSyntaxException(e.errors.to_string()).into())
 }
 
+/// A borrowed node of an executable document, of any kind.
+///
+/// It is `Copy`, and converts from a reference to each of the wrapped types with `From`.
 #[derive(Debug, Clone, Copy)]
 pub enum AstNode<'a> {
+    /// A whole document. Its children are its operations and fragment definitions only.
     Document(&'a Document),
+    /// A query, mutation or subscription.
     Operation(&'a Node<OperationDefinition>),
+    /// A named fragment definition.
     Fragment(&'a Node<FragmentDefinition>),
+    /// A variable declared by an operation.
     VariableDefinition(&'a Node<VariableDefinition>),
+    /// The selections between one pair of braces. Never empty when produced by [`AstNode::children`].
     SelectionSet(&'a [Selection]),
+    /// A field selection.
     Field(&'a Node<Field>),
+    /// A `...Name` spread. It has no link to the fragment it names, so walks do not enter that fragment.
     FragmentSpread(&'a Node<FragmentSpread>),
+    /// An inline fragment, with or without a type condition.
     InlineFragment(&'a Node<InlineFragment>),
+    /// A directive applied to another node.
     Directive(&'a Node<Directive>),
+    /// An argument of a field or directive.
     Argument(&'a Node<Argument>),
+    /// A literal value or variable reference. Lists and input objects have their elements as children.
     Value(&'a Node<Value>),
 }
 
@@ -117,6 +141,7 @@ impl<'a> From<&'a Selection> for AstNode<'a> {
     }
 }
 
+/// Implements `From<&T>` for [`AstNode`] for each listed variant and the type it wraps.
 macro_rules! from_reference {
     ($($variant:ident($ty:ty),)*) => {
         $(impl<'a> From<&'a $ty> for AstNode<'a> {

@@ -1,3 +1,7 @@
+//! Builds key trees from the selections of a query plan.
+//!
+//! The selections are collected for each possible object type with the variables of the execution, so a tree
+//! has only the fields that would really be executed, each with its coerced arguments.
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -22,7 +26,9 @@ use crate::runtime::select::ExecutionSelectionSet;
 /// What the selections of a plan are collected with. Cheap to clone.
 #[derive(Clone)]
 pub struct PlanContext {
+    /// The schema, variables and fragments to collect with.
     pub collect: CollectContext,
+    /// The cache of collected fields of the execution.
     pub collect_fields: Arc<CachedCollectFields>,
 }
 impl PlanContext {
@@ -36,11 +42,13 @@ impl PlanContext {
         Self { collect, ..self.clone() }
     }
 
+    /// The fields that the selections give on an object of this type.
     pub(crate) fn fields(&self, selection_set: &Arc<SelectionSet>, object_type: &Name) -> Outcome<Arc<Collected>> {
         self.collect_fields.collect(&self.collect, selection_set, object_type, None)
     }
 
-    /// The definition of a collected field, and its key with the coerced arguments.
+    /// The definition of a collected field, and its key with the coerced arguments. Fails if the type has no
+    /// such field or the arguments cannot be coerced.
     pub(crate) fn resolve(&self, object_type: &Name, field: &CollectedField) -> Outcome<(&Node<FieldDefinition>, Key)> {
         let schema = self.collect.schema.schema();
         let name = field.field_name();
@@ -64,7 +72,8 @@ pub fn selected_key_tree(parameters: &ExecutionParameters) -> Outcome<KeyTree> {
     Ok(tree.without_empty_type_branches())
 }
 
-/// The fields that are selected below a field, as far as the filter keeps them.
+/// The fields that are selected below a field, as far as the filter keeps them. Empty for a field without
+/// selections.
 pub fn key_tree_below(
     parameters: &ExecutionParameters,
     field: &CollectedField,
@@ -77,6 +86,8 @@ pub fn key_tree_below(
 
 /// The fields of some selections of a plan. Selections on an abstract type can be narrowed to an
 /// object type.
+///
+/// The plan of the parameters uses the shared builder of the execution. Another plan gets a builder of its own.
 pub fn key_tree(
     plan: &Arc<QueryPlan>,
     parameters: &ExecutionParameters,
@@ -98,8 +109,10 @@ pub fn key_tree(
 pub struct KeyTreeBuilders(Mutex<HashMap<(usize, usize), Arc<KeyTreeBuilder>>>);
 
 impl KeyTreeBuilders {
+    /// No more builders are kept than this. Beyond it, each call gets a new one.
     const MAX_BUILDERS: usize = 256;
 
+    /// The builder for the plan and the variables of the parameters.
     fn builder_for(&self, parameters: &ExecutionParameters) -> Arc<KeyTreeBuilder> {
         let key = (address(&parameters.query_plan), address(&parameters.coerced_variables));
         let mut builders = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -119,8 +132,10 @@ impl KeyTreeBuilders {
 pub struct KeyTreeBuilder {
     plan: Arc<QueryPlan>,
     context: PlanContext,
+    /// What was built before.
     known: Mutex<Known>,
 }
+/// The memo of a builder.
 #[derive(Default)]
 struct Known {
     /// By the address of the selections and the type they are on. The selections are kept, so that
@@ -130,15 +145,21 @@ struct Known {
     merged: HashMap<Vec<usize>, Arc<SelectionSet>>,
 }
 
+/// Identifies a shared value in memory.
 fn address<T>(value: &Arc<T>) -> usize {
     Arc::as_ptr(value) as usize
 }
 
 impl KeyTreeBuilder {
+    /// A builder for the selections of `plan`. `context` must be for the same plan.
     pub fn new(plan: &Arc<QueryPlan>, context: PlanContext) -> Self {
         Self { plan: plan.clone(), context, known: Mutex::default() }
     }
 
+    /// The tree of the selections on `object_type`, or on the type that the selections are on.
+    ///
+    /// The tree has every possible object type that has fields, and also those where a field was left out by a
+    /// condition. The result is remembered for the same selections and type.
     pub fn build(&self, selection_set: &Arc<SelectionSet>, object_type: Option<&Name>) -> Outcome<KeyTree> {
         let on_type = object_type.unwrap_or(&selection_set.parent_type);
         let key = (address(selection_set), on_type.clone());
@@ -158,6 +179,8 @@ impl KeyTreeBuilder {
         Ok(entry.or_insert_with(|| (selection_set.clone(), KeyTree::new(by_type))).1.clone())
     }
 
+    /// The fields of the selections on one object type, each with the tree below it. Fields with the same key
+    /// are merged.
     fn fields_for(&self, selection_set: &Arc<SelectionSet>, object_type: &Name) -> Outcome<Fields> {
         let mut fields = Fields::default();
         for field in self.context.fields(selection_set, object_type)?.fields.values() {
@@ -172,6 +195,10 @@ impl KeyTreeBuilder {
         Ok(fields)
     }
 
+    /// The selections below a field, merged over all of its occurrences.
+    ///
+    /// The merged selections are remembered by their parts, so that the same merge gives the same value and
+    /// `build` finds its tree again. Fails if only some occurrences have selections.
     fn selections_below(&self, field: &CollectedField) -> Outcome<Option<Arc<SelectionSet>>> {
         let occurrences = field.occurrences();
         if occurrences.len() == 1 {
@@ -191,6 +218,7 @@ impl KeyTreeBuilder {
         Ok(Some(known.merged.entry(sets).or_insert_with(|| merged.clone()).clone()))
     }
 
+    /// Whether a condition, such as `@skip`, left out a field of the selections on this type.
     fn has_conditionally_excluded(&self, selection_set: &Arc<SelectionSet>, object_type: &Name) -> Outcome<bool> {
         let selections =
             ExecutionSelectionSet::create(&self.context, object_type, selection_set.clone(), Some(self.plan.clone()))?;

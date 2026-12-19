@@ -1,3 +1,6 @@
+//! A schema together with what the engine derives from it once.
+//!
+//! [`EngineSchema`] is any schema, and [`FullSchema`] marks the one that resolvers work on.
 use std::collections::HashSet;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -14,20 +17,25 @@ use viaduct_graphql::type_relations::GraphQLTypeRelations;
 #[derive(Clone)]
 pub struct EngineSchema(Arc<Inner>);
 
+/// The shared part of an [`EngineSchema`].
 struct Inner {
     schema: GraphQLSchema,
     rels: GraphQLTypeRelations,
+    /// Computed on first use by `collect_mutation_namespaces`.
     mutation_namespace_types: OnceLock<HashSet<Name>>,
 }
 
 impl EngineSchema {
+    /// Computes the relations between the types, which is why this is expensive.
     pub fn new(schema: GraphQLSchema) -> Self {
         let rels = GraphQLTypeRelations::new(&schema);
         Self(Arc::new(Inner { schema, rels, mutation_namespace_types: OnceLock::new() }))
     }
+    /// The schema itself.
     pub fn schema(&self) -> &GraphQLSchema {
         &self.0.schema
     }
+    /// Which types implement an interface or belong to a union, and the reverse.
     pub fn rels(&self) -> &GraphQLTypeRelations {
         &self.0.rels
     }
@@ -37,6 +45,8 @@ impl EngineSchema {
     }
 }
 
+/// The object types with `@namespaceType` that are reachable from the mutation type through fields whose
+/// types are such types too.
 fn collect_mutation_namespaces(schema: &GraphQLSchema) -> HashSet<Name> {
     let directive = DefaultDirective::NamespaceType.directive_name();
     let mut namespaces = HashSet::new();
@@ -76,6 +86,7 @@ impl fmt::Debug for EngineSchema {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FullSchema(EngineSchema);
 impl FullSchema {
+    /// Wraps `schema` in a new [`EngineSchema`].
     pub fn new(schema: GraphQLSchema) -> Self {
         Self(EngineSchema::new(schema))
     }

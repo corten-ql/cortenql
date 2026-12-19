@@ -10,6 +10,7 @@ use crate::api::execution_result::{
     CompletedEntry, IncrementalEntry, InitialResult, ObjectIncrementalEntry, PendingEntry, StandardResult, UpdateResult,
 };
 
+/// The result of a complete execution, with its errors sorted.
 pub(crate) fn standard_result(mut result: engine::ExecutionResult) -> Arc<dyn StandardResult> {
     let errors = sorted(&mut result.errors);
     Arc::new(Standard { result, errors })
@@ -30,6 +31,7 @@ pub(crate) fn initial_result(
     (Arc::new(initial), result.into_updates())
 }
 
+/// One update of an incremental result, with the errors of each entry sorted.
 pub(crate) fn update_result(mut update: engine::IncrementalUpdate) -> Arc<dyn UpdateResult> {
     let incremental = update.incremental.iter_mut().map(|entry| {
         let engine::IncrementalEntry::Object { errors, sub_path, .. } = entry;
@@ -61,6 +63,7 @@ fn sorted(errors: &mut [EngineError]) -> Vec<GraphQLError> {
     errors.iter().map(convert).collect()
 }
 
+/// The pending entries of the engine as the public API shows them.
 fn pending_entries(entries: &[engine::PendingEntry]) -> Vec<Arc<dyn PendingEntry>> {
     let convert = |entry: &engine::PendingEntry| -> Arc<dyn PendingEntry> {
         Arc::new(Pending { path: entry.path.to_vec(), entry: entry.clone() })
@@ -68,6 +71,7 @@ fn pending_entries(entries: &[engine::PendingEntry]) -> Vec<Arc<dyn PendingEntry
     entries.iter().map(convert).collect()
 }
 
+/// A complete result of the engine with its sorted errors.
 struct Standard {
     result: engine::ExecutionResult,
     errors: Vec<GraphQLError>,
@@ -90,6 +94,7 @@ impl StandardResult for Standard {
     }
 }
 
+/// The initial result of the engine. The response format is computed before the updates are split off.
 struct Initial {
     result: engine::ExecutionResult,
     errors: Vec<GraphQLError>,
@@ -118,6 +123,7 @@ impl InitialResult for Initial {
     }
 }
 
+/// An update of the engine with its converted entries.
 struct Update {
     update: engine::IncrementalUpdate,
     incremental: Vec<IncrementalEntry>,
@@ -142,6 +148,7 @@ impl UpdateResult for Update {
     }
 }
 
+/// A pending entry of the engine with its path as a list of segments.
 struct Pending {
     entry: engine::PendingEntry,
     path: Vec<PathSegment>,
@@ -161,6 +168,7 @@ impl PendingEntry for Pending {
     }
 }
 
+/// An incremental entry of the engine for the fields of an object.
 struct Object {
     entry: engine::IncrementalEntry,
     errors: Vec<GraphQLError>,
@@ -185,6 +193,7 @@ impl ObjectIncrementalEntry for Object {
     }
 }
 
+/// A completed entry of the engine with its sorted errors.
 struct Completed {
     entry: engine::CompletedEntry,
     errors: Vec<GraphQLError>,

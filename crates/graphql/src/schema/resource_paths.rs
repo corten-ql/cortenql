@@ -1,8 +1,10 @@
 //! Canonical names of schema files, which say where a file comes from. Ported from ViaductResourcePaths.kt.
 use viaduct_errors::throwable::IllegalArgumentException;
 
+/// A result whose error is an `IllegalArgumentException`.
 type Checked<T> = Result<T, IllegalArgumentException>;
 
+/// An error with the message of `message` unless `condition` holds.
 fn require(condition: bool, message: impl FnOnce() -> String) -> Checked<()> {
     if condition {
         Ok(())
@@ -14,6 +16,7 @@ fn require(condition: bool, message: impl FnOnce() -> String) -> Checked<()> {
 /// Canonical resource paths: `viaduct/<artifact>/<owner>/<origin>/<relative file>`.
 pub(crate) struct ViaductResourcePaths;
 
+/// The kinds of artifact, which form the second component of a path.
 const ARTIFACTS: [&str; 7] = [
     "schema",
     "central-schema",
@@ -35,6 +38,7 @@ fn is_reserved(component: &str) -> bool {
     matches!((rest.next(), rest.next()), (Some('1'..='9' | '¹' | '²' | '³'), None))
 }
 
+/// Checks that `value` can be a file or directory name on every platform.
 fn require_component(value: &str) -> Checked<()> {
     let portable = !value.is_empty()
         && value != "."
@@ -47,6 +51,8 @@ fn require_component(value: &str) -> Checked<()> {
 }
 
 impl ViaductResourcePaths {
+    /// Checks that `value` can be the ID of a module or plugin: letters, digits, `.`, `_` and `-`, with at
+    /// least one letter or digit.
     pub(crate) fn require_id(value: &str) -> Checked<()> {
         let valid = value.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
             && value.bytes().any(|b| b.is_ascii_alphanumeric());
@@ -54,6 +60,10 @@ impl ViaductResourcePaths {
         require_component(value)
     }
 
+    /// Checks that `path` has the canonical form and returns it unchanged.
+    ///
+    /// The owner is `application`, `module/<id>` or `plugin/<id>`, and the origin `source` or
+    /// `generated/<id>`. At least one component must follow as the relative file name.
     pub(crate) fn validate(path: &str) -> Checked<String> {
         let parts: Vec<&str> = path.split('/').collect();
         parts.iter().try_for_each(|p| require_component(p))?;

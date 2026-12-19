@@ -17,6 +17,7 @@ use data::{Cast, Characters};
 
 pub use films::FilmCastData;
 
+/// The other system of this module.
 struct FilmArchive;
 impl ExternalDataClient for FilmArchive {
     fn fetch_data(&self, key: &str) -> String {
@@ -30,6 +31,7 @@ const FRAGMENTS: &str = "
     fragment CharacterAppearanceFields on Character { eyeColor hairColor }
 ";
 
+/// The tenant module with the resolvers below, their data, and the named fragments.
 pub fn module() -> Result<TenantModule> {
     let client: Arc<dyn ExternalDataClient> = Arc::new(FilmArchive);
     let services = Services::default()

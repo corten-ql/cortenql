@@ -9,6 +9,7 @@ use viaduct::tenant_api::Result;
 
 /// Another system. Each tenant module has its own implementation.
 pub trait ExternalDataClient: Send + Sync {
+    /// What the system knows about this key.
     fn fetch_data(&self, key: &str) -> String;
 }
 
@@ -20,9 +21,11 @@ impl<T, const N: usize> From<[(&'static str, T); N]> for Catalog<T> {
     }
 }
 impl<T> Catalog<T> {
+    /// The item with this ID.
     pub fn get(&self, id: &str) -> Option<&T> {
         self.0.get(id)
     }
+    /// All items with their IDs, in the order of the IDs.
     pub fn all(&self) -> Vec<(&'static str, &T)> {
         self.0.iter().map(|(id, item)| (*id, item)).collect()
     }
@@ -34,10 +37,12 @@ pub fn page_size(limit: Option<i32>) -> Result<usize> {
     usize::try_from(limit).map_err(|_| invalid(format!("The limit must not be negative: {limit}")))
 }
 
+/// The error for invalid input or a missing item.
 pub fn invalid(message: String) -> Throwable {
     IllegalArgumentException(message).into()
 }
 
+/// Owned copies of the strings.
 pub fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| value.to_string()).collect()
 }
@@ -50,6 +55,7 @@ pub fn now() -> String {
 /// The `security-access` header of a request. The server puts it in the request context.
 pub struct SecurityAccess(pub Option<String>);
 
+/// The client may not do this.
 #[derive(Debug)]
 struct SecurityException;
 impl fmt::Display for SecurityException {

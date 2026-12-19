@@ -1,16 +1,22 @@
+//! Exceptions of the engine that have a message and an optional cause.
 use std::fmt;
 
 use viaduct_errors::throwable::{Throwable, ViaductException};
 
+/// Defines an exception type with a message and an optional cause, and implements `ViaductException`
+/// for it.
 macro_rules! exception_with_cause {
     ($($(#[$doc:meta])* $name:ident,)*) => {
         $($(#[$doc])*
         #[derive(Debug, Clone)]
         pub struct $name {
+            /// What went wrong.
             pub message: String,
+            /// The failure that led to this one, if any.
             pub cause: Option<Throwable>,
         }
         impl $name {
+            /// An exception with this message and cause.
             pub fn new(message: impl Into<String>, cause: Option<Throwable>) -> Self {
                 Self { message: message.into(), cause }
             }
@@ -38,12 +44,16 @@ exception_with_cause! {
 }
 
 impl SubqueryExecutionException {
+    /// The query plan for the selections could not be built.
     pub fn query_plan_build_failed(cause: Throwable) -> Self {
         Self::new("Failed to build QueryPlan for subquery execution", Some(cause))
     }
+    /// A field of the selections could not be resolved.
     pub fn field_resolution_failed(cause: Throwable) -> Self {
         Self::new("Failed to resolve fields during subquery execution", Some(cause))
     }
+    /// There is no running execution to join: the context has no execution handle, or the handle is not
+    /// one of this engine.
     pub fn invalid_execution_handle() -> Self {
         Self::new("ExecutionHandle does not contain valid ExecutionParameters for subquery execution", None)
     }

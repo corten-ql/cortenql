@@ -1,3 +1,4 @@
+//! Checks the data of an input object against its type.
 use apollo_compiler::schema::InputObjectType;
 use viaduct_engine::api::JsonMap;
 use viaduct_errors::throwable::{IllegalStateException, Throwable};

@@ -1,4 +1,9 @@
 //! Parsing of selection sets and fragments, shared by build-time and runtime logic.
+//!
+//! A resolver may write its required selections as a bare field set, as fragments or as an operation. This
+//! module tells the forms apart ([`classify`]), rewrites each to a document of fragments with an entry
+//! fragment named `Main` ([`normalize_to_fragment_document`]), and hands the result to `parsed_selections`
+//! ([`parse_operation_selections`]). Parsing the text itself is left to the caller, which passes a function.
 use std::collections::{HashSet, VecDeque};
 
 use apollo_compiler::ast::{Definition, Document, FragmentDefinition, Selection};
@@ -10,13 +15,19 @@ use crate::parsed_selections::{add_sources, type_name as to_type_name, FragmentD
 /// Fragment name used for entry point fragments in selections strings.
 pub const ENTRY_POINT_FRAGMENT_NAME: Name = name!("Main");
 
+/// The three ways a selections string may be written. See [`classify`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionsForm {
+    /// A bare field set, such as `id name`.
     Shorthand,
+    /// One or more fragment definitions, such as `fragment Main on User { id name }`.
     Fragments,
+    /// An operation document: the text starts with `{`, `query`, `mutation` or `subscription`.
     Operation,
 }
 
+/// The form of a selections string, decided from its text without parsing it.
+///
 /// Operations are detected first, since an operation document may itself contain fragments.
 pub fn classify(selections: &str) -> SelectionsForm {
     if starts_with_operation(selections) {
@@ -64,7 +75,7 @@ pub fn wrap_shorthand_as_fragment(selections: &str, type_name: &str) -> String {
     ))
 }
 
-/// Kotlin: `String.trimIndent()`.
+/// Removes the common leading whitespace of the non-blank lines, and a blank first and last line.
 fn trim_indent(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let is_blank = |line: &str| line.trim().is_empty();
@@ -90,6 +101,11 @@ pub fn normalize_to_fragment_document(
     }
 }
 
+/// Parses the selections of a resolver on `type_name`, in any of the three forms.
+///
+/// `parse` turns text into a document. Fragments of `known_fragments` that the text spreads, directly or
+/// through other fragments, are added to the result. Fails when `parse` fails, when an operation document
+/// does not have exactly one operation, or as [`ParsedSelections::from_document`] does.
 pub fn parse_operation_selections(
     type_name: &str,
     operation_text: &str,
@@ -100,6 +116,8 @@ pub fn parse_operation_selections(
     ParsedSelections::from_document(type_name, &inline_reachable_fragments(normalized, known_fragments))
 }
 
+/// Replaces the single operation of `document` with a `fragment Main on <type_name>` that has its selections.
+/// The fragment comes first, and everything that is not a fragment definition is dropped.
 fn operation_document_as_fragment_document(mut document: Document, type_name: &str) -> Result<Document, Throwable> {
     let operations: Vec<_> = document.definitions.iter().filter_map(Definition::as_operation_definition).collect();
     let [operation] = operations[..] else {
@@ -149,6 +167,7 @@ pub fn inline_reachable_fragments(mut document: Document, known_fragments: &Frag
     document
 }
 
+/// Calls `on_spread` with the name of every fragment spread in `selections`, at any depth.
 fn for_each_spread(selections: &[Selection], on_spread: &mut impl FnMut(&Name)) {
     for selection in selections {
         match selection {

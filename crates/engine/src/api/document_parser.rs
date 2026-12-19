@@ -1,3 +1,6 @@
+//! Parses GraphQL documents, with a limit on nesting and a cache for text that is parsed repeatedly.
+//!
+//! Operations, fragments and required selections all go through here, so they share the cache.
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
@@ -23,6 +26,7 @@ pub fn parse_document(text: &str) -> Result<Document, Throwable> {
 
 /// At most this many documents are kept.
 const CACHE_SIZE: usize = 10_000;
+/// The process-wide cache behind [`parse_document_cached`].
 static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(Mutex::default);
 
 /// Keeps the documents that were used recently, in two generations. When the newer one is full it
@@ -33,6 +37,7 @@ struct Cache {
     older: HashMap<String, Arc<Document>>,
 }
 impl Cache {
+    /// Looks in both generations. A hit in the older one moves the document to the newer one.
     fn get(&mut self, text: &str) -> Option<Arc<Document>> {
         if let Some(document) = self.newer.get(text) {
             return Some(document.clone());
@@ -41,6 +46,8 @@ impl Cache {
         self.insert(text, document.clone());
         Some(document)
     }
+    /// Adds to the newer generation. If that one is full, it first becomes the older one, which drops the
+    /// previous older generation.
     fn insert(&mut self, text: String, document: Arc<Document>) {
         if self.newer.len() >= CACHE_SIZE / 2 {
             self.older = std::mem::take(&mut self.newer);
@@ -56,6 +63,7 @@ impl Cache {
     }
 }
 
+/// Runs `block` with the cache locked. A poisoned lock is used anyway, since the maps stay consistent.
 fn with_cache<R>(block: impl FnOnce(&mut Cache) -> R) -> R {
     block(&mut CACHE.lock().unwrap_or_else(PoisonError::into_inner))
 }

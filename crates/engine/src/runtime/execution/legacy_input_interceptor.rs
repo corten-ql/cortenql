@@ -1,3 +1,7 @@
+//! Coercion of variable values that is more lenient than the specification.
+//!
+//! `execute` uses it for the variables of an operation, and `field_helpers::VariableSource` for the
+//! variables of child plans.
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Schema;

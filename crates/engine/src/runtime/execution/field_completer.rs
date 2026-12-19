@@ -1,5 +1,15 @@
 //! Makes the response from the results that `field_resolver` stored (section 6.4.3 of the GraphQL
-//! specification). Errors go to the error accumulator of the parameters.
+//! specification).
+//!
+//! `complete_object` starts at an object and goes down: for each collected field it reads the raw value
+//! and the access check from the `ObjectEngineResult`, turns failures into errors, serializes leaves, and
+//! completes lists and nested objects in the same way. Errors go to the error accumulator of the
+//! parameters. A failure, or a null where the schema allows none, makes the nearest nullable value around
+//! it null.
+//!
+//! Completion does not start any fetching. It runs next to `field_resolver` and waits for the cells that it
+//! needs. With `@defer`, the fields of other delivery groups are not completed here; they are left as
+//! tasks (see `group`) in the `work` of the `CompletedValue`.
 use std::sync::Arc;
 
 use apollo_compiler::ast::{OperationType, Type};
@@ -35,11 +45,13 @@ use crate::runtime::value::Value;
 /// A part of the response. A failure means that the object or list around it becomes null.
 pub type Completed = Value<CompletedValue>;
 
-/// Upstream: `FieldCompletionResult` and `ExecutionPlanResult`.
+/// A completed value with the work that `@defer` leaves below it. Upstream: `FieldCompletionResult` and
+/// `ExecutionPlanResult`.
 #[derive(Debug, Clone, Default)]
 pub struct CompletedValue {
+    /// The value as it appears in the response.
     pub json: JsonValue,
-    /// What `@defer` leaves for later.
+    /// The tasks for deferred fields at or below this value. Empty without `@defer`.
     pub work: Work,
 }
 impl From<JsonValue> for CompletedValue {
@@ -47,6 +59,7 @@ impl From<JsonValue> for CompletedValue {
         Self { json, work: Work::new() }
     }
 }
+/// A null with no work.
 fn completed_null() -> Completed {
     Value::Sync(CompletedValue::default())
 }
@@ -54,6 +67,8 @@ fn completed_null() -> Completed {
 /// A directive for queries that is only there during a migration at Airbnb.
 const BYPASS_POLICY_CHECK_DIRECTIVE: &str = "bypassPolicyCheck";
 
+/// Whether the access checks of the field and of its items are ignored: the parameters say so, or the
+/// request allows `@bypassPolicyCheck` and the field has it.
 fn bypasses_checks(field: &CollectedField, parameters: &ExecutionParameters) -> bool {
     parameters.bypass_checks_during_completion
         || (parameters.request.bypass_policy_check_directive_enabled
@@ -61,6 +76,12 @@ fn bypasses_checks(field: &CollectedField, parameters: &ExecutionParameters) -> 
 }
 
 /// Completes the current object, as soon as the fields that it needs now are there.
+///
+/// It waits until the object is resolved, and normally also until all its fields are fetched (see
+/// `waits_for_all_fields`). The value is a JSON object, or null if the object resolved to null. It is
+/// `Failed` with a `FieldCompletionException` if the object failed to resolve, if a non-null field
+/// of it is null, or if a subscription uses an enabled `@defer`; the errors are then in the accumulator.
+/// An `Err` is a mistake in the engine or a failure of the instrumentation.
 pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Completed> {
     let observation = parameters.constants.instrumentation.begin_complete_object(parameters)?;
     let object = parameters.current_object_engine_result.clone();
@@ -113,8 +134,11 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
     })
 }
 
-/// Otherwise, each field is completed when it is there. With incremental delivery, the fields of
-/// another group must not hold up this one.
+/// Whether completion waits until all fields of the object are fetched. Otherwise, each field is completed
+/// when it is there.
+///
+/// Always true without incremental delivery. With it, the fields of another group must not hold up this
+/// one, and a failed non-null field should make the object null without a wait for the others.
 fn waits_for_all_fields(parameters: &ExecutionParameters, collected: &Collected) -> Outcome<bool> {
     if !parameters.request.incremental_execution_enabled {
         return Ok(true);
@@ -135,7 +159,8 @@ fn waits_for_all_fields(parameters: &ExecutionParameters, collected: &Collected)
     }
     Ok(true)
 }
-/// If such a field of the current object fails, the object is null whatever the other fields are.
+/// Whether the schema declares the field as non-null. If such a field of the current object fails, the
+/// object is null whatever the other fields are. Fails if the type has no such field.
 fn is_non_null(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
     let object_type = &parameters.current_object_engine_result.object_type().name;
     let definition = parameters.schema().schema().type_field(object_type, field.field_name());
@@ -145,7 +170,7 @@ fn is_non_null(parameters: &ExecutionParameters, field: &CollectedField) -> Outc
 }
 
 /// Completes the fields of the current group, and prepares tasks for the others (section 6.5 of the
-/// incremental delivery proposal).
+/// incremental delivery proposal). Without `@defer` in reach, it completes all fields.
 fn complete_collected(parameters: &Arc<ExecutionParameters>, collected: &Collected) -> Outcome<Completed> {
     if !collected.requires_execution_plan(&parameters.defer_usages) {
         return complete_fields(parameters, &collected.fields);
@@ -164,6 +189,7 @@ fn complete_collected(parameters: &Arc<ExecutionParameters>, collected: &Collect
     })
 }
 
+/// Completes each field on its own and makes an object of them.
 fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFields) -> Outcome<Completed> {
     let mut values = Vec::with_capacity(fields.len());
     for (name, field) in fields {
@@ -172,6 +198,8 @@ fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFiel
     to_object(values)
 }
 
+/// The object of these fields, in this order, with the work of all of them. Fails with the first failure
+/// among the fields.
 fn to_object(values: Vec<(String, Completed)>) -> Outcome<Completed> {
     let all: Vec<_> = values.iter().map(|(_, value)| value.clone()).collect();
     Value::wait_all(&all).map(move |()| {
@@ -186,8 +214,12 @@ fn to_object(values: Vec<(String, Completed)>) -> Outcome<Completed> {
     })
 }
 
-/// Completes the fields that the current object has in one group. It waits for them together if that
-/// makes no difference, after the fields that the engine already knows.
+/// Completes the fields that the current object has in one group.
+///
+/// With two or more fields that are all nullable or known to the engine, it first completes those that the
+/// engine knows (`__typename`, the `id` of a node), then waits for the others together before it
+/// completes them, which makes no difference to the result. Otherwise each field is completed on its own,
+/// so that a failed non-null field ends the object early.
 pub(crate) fn complete_group(parameters: &Arc<ExecutionParameters>, fields: &CollectedFields) -> Outcome<Completed> {
     let mut can_wait = fields.len() >= 2;
     for field in fields.values() {
@@ -225,13 +257,17 @@ pub(crate) fn complete_group(parameters: &Arc<ExecutionParameters>, fields: &Col
 /// A field of the current object, with the result that it has or will have.
 #[derive(Clone)]
 struct FetchedField {
+    /// The field in the query.
     field: Arc<CollectedField>,
-    /// Of the field.
+    /// The parameters of the field, not of the object.
     parameters: Arc<ExecutionParameters>,
+    /// The slot for the fetched value.
     raw: Value<SlotValue>,
+    /// The slot for the result of the access check.
     check: Value<SlotValue>,
 }
 impl FetchedField {
+    /// Looks up the slots of the field in the current object. Does not wait for them.
     fn new(object_parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<Self> {
         let object = &object_parameters.current_object_engine_result;
         let parameters = object_parameters.for_field(object.object_type(), field)?;
@@ -243,12 +279,16 @@ impl FetchedField {
             parameters,
         })
     }
+    /// Completes the field, with its access check unless the object's parameters or the query bypass it.
     fn complete(self, object_parameters: &ExecutionParameters) -> Outcome<Completed> {
         let result = checked_result(self.raw, self.check, bypasses_checks(&self.field, object_parameters))?;
         complete_field(self.field, self.parameters, result)
     }
 }
 
+/// Completes a field from its result, and lets the instrumentation observe that.
+///
+/// A failed result becomes errors of the response and the field becomes null, or fails if it is non-null.
 fn complete_field(
     field: Arc<CollectedField>,
     parameters: Arc<ExecutionParameters>,
@@ -279,6 +319,9 @@ fn complete_field(
 }
 
 /// The result, or the failure of the access check. Errors of the result come first.
+///
+/// The check is ignored if `bypasses_check` is set, if there is none, or if the field is an object that
+/// resolved to null.
 fn checked_result(
     raw: Value<SlotValue>,
     check: Value<SlotValue>,
@@ -309,9 +352,11 @@ fn checked_result(
     })
 }
 
+/// A result that never fails, and the failure that it was made from, if any.
 type Handled = (Arc<FieldResolutionResult>, Option<Throwable>);
 
-/// Turns a failure into a result with errors, and also gives the failure itself.
+/// Turns a failure into a result with errors, and also gives the failure itself, without the wrappers
+/// that do not belong in an error.
 fn handle_failures(
     result: Value<Arc<FieldResolutionResult>>,
     parameters: &Arc<ExecutionParameters>,
@@ -327,20 +372,24 @@ fn handle_failures(
     })
 }
 
+/// The errors that the exception handler of the operation makes of a failure. If that handler fails, the
+/// simple one handles its failure instead.
 fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
     let environment = DataFetchingEnvironment::new(parameters)?;
     let handled = parameters.constants.exception_handler.handle(failure, &environment);
     handled.or_else(|failure| SimpleDataFetcherExceptionHandler.handle(&failure, &environment))
 }
 
-/// Adds the failure to the errors of the response.
+/// Adds the failure to the errors of the response, with the path and location of the field. Gives it
+/// back as a `FieldCompletionException`.
 fn record_failure(failure: Throwable, parameters: &ExecutionParameters, field: &CollectedField) -> Throwable {
     let failure = FieldCompletionException::at(failure, parameters.path(), field_location(parameters, field));
     parameters.error_accumulator.add_all(failure.errors.clone());
     failure.into()
 }
 
-/// Completes the value of a field, or an item of it.
+/// Completes the value of a field, or an item of it: a leaf, a list or an object. Adds the errors of the
+/// result to the response, and applies the non-null rule of the type at this place.
 fn complete_value(
     field: &Arc<CollectedField>,
     parameters: &Arc<ExecutionParameters>,
@@ -359,7 +408,9 @@ fn complete_value(
     validate_non_null(parameters, completed)
 }
 
-/// A failure, or a null that is not allowed, goes on to the next value that can be null.
+/// Applies the non-null rule. At a nullable type, a failure becomes null. At a non-null type, a null adds
+/// an error and fails, so that it goes on to the next value that can be null. If the operation turned off
+/// null propagation, the null stays where it is.
 fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
     if !parameters.step_info.ty.is_non_null() {
         return completed.recover(|_| Ok(completed_null()));
@@ -378,6 +429,8 @@ fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed
     })
 }
 
+/// Completes the items of a list, each with its own access check, and waits for all of them. Fails if a
+/// non-null item is null or failed.
 fn complete_list(
     field: &Arc<CollectedField>,
     parameters: &Arc<ExecutionParameters>,
@@ -410,6 +463,8 @@ fn complete_list(
     })
 }
 
+/// Completes the object that a field or item resolved to. For a `@parent` field, that is the object around
+/// the current one, with the parameters that it was fetched with.
 fn complete_nested_object(
     field: &CollectedField,
     parameters: &Arc<ExecutionParameters>,
@@ -424,6 +479,8 @@ fn complete_nested_object(
     complete_object(&object_parameters)
 }
 
+/// Serializes a scalar or enum value for the response. Fails if the value has no JSON form, or if the
+/// type does not accept it.
 fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outcome<JsonValue> {
     let (Type::Named(name) | Type::NonNullNamed(name)) = &parameters.step_info.ty else {
         return Err(illegal_state("Expected a leaf type"));
@@ -438,7 +495,8 @@ fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outco
     }
 }
 
-/// Only names in the schema that the request is executed against are valid. Tenant code can know others.
+/// Checks that the value is the name of a value of the enum. Only names in the schema that the request is
+/// executed against are valid; tenant code can know others.
 fn complete_enum(definition: &EnumType, value: JsonValue) -> Outcome<JsonValue> {
     match &value {
         JsonValue::String(name) if definition.values.contains_key(name.as_str()) => Ok(value),

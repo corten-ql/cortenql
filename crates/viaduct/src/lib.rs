@@ -30,6 +30,24 @@
 //! let result = viaduct.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
 //! ```
 //!
+//! # Main entry points
+//!
+//! - [`StandardViaduct`]: the service. [`StandardViaduct::builder`] takes a [`SchemaConfiguration`] and the
+//!   modules, and `build()` validates both.
+//! - [`Viaduct`]: the trait with `execute` and `reactive_execute`. A request is an [`ExecutionInput`] and the
+//!   [`SchemaId`] of the schema it runs against.
+//! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
+//! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the resolvers of a tenant and
+//!   what they share.
+//! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
+//!   [`NodeResolver`](prelude::NodeResolver) and [`BatchNodeResolver`](prelude::BatchNodeResolver): the traits
+//!   that resolvers implement, with [`Requirements`](prelude::Requirements) for the fields they need first.
+//! - [`FieldContext`](prelude::FieldContext) and [`NodeContext`](prelude::NodeContext): what a resolver gets.
+//! - [`GlobalID`](prelude::GlobalID) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
+//!   lists with pages.
+//! - [`Throwable`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
+//!   the request.
+//!
 //! [`prelude`] has what most services need. The modules below give access to everything else.
 
 /// The engine: plans and executes operations. Services rarely use it directly.

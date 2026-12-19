@@ -1,4 +1,8 @@
 //! Runs the access checks of fields and types.
+//!
+//! A check is started when its field is resolved, and its result is stored next to the value of the field as a
+//! [`CheckValue`]. The selections that a checker requires are read from the object results without their own
+//! checks. Checks go through `instrument_access_check` of the instrumentation and run in the request scope.
 use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
@@ -29,11 +33,15 @@ use crate::runtime::value::Value;
 /// The result of a check, or null if there is nothing to check.
 pub type CheckValue = Value<SlotValue>;
 
+/// Whether the value is the ready null that stands for "no checker applies".
 fn is_unchecked(check: &CheckValue) -> bool {
     matches!(check, Value::Sync(SlotValue::Null))
 }
 
-/// Runs the check of the current field.
+/// Starts the check of the current field, with the arguments of the field.
+///
+/// Returns a ready null if the field has no checker. Fails if the parameters are not for a field of an object type,
+/// or if the instrumentation rejects the check.
 pub fn field_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
@@ -47,7 +55,10 @@ pub fn field_check(
     execute(parameters, environment, checker, result, arguments, CheckerType::Field)
 }
 
-/// Runs the check of the type of an object that the current field, or an item of it, resolved to.
+/// Starts the check of the type of `object`, which the current field or one of its items resolved to.
+///
+/// Returns a ready null if the type has no checker. Otherwise the child plans that the checker requires on this
+/// type are launched on `object` first, and the checker runs without arguments.
 pub fn type_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
@@ -74,7 +85,12 @@ pub fn type_check(
     execute(&parameters, environment, checker, object, Arc::default(), CheckerType::Type)
 }
 
-/// Adds the check of the type that the field resolves to. Items of lists are checked on their own.
+/// Adds the check of the type that the field resolves to, and returns the combined check.
+///
+/// Only fields of a named (non-list) type are handled: items of lists are checked on their own. `field_check` is
+/// returned unchanged if the type cannot have a checker or the field resolved to null. If both checks exist, their
+/// results are combined once both are ready, the type result first. Fails if the field result is neither an object
+/// nor null.
 pub fn combine_with_type_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
@@ -119,6 +135,10 @@ pub fn combine_with_type_check(
     })
 }
 
+/// Builds the data factories for the required selections of `checker`, and starts it in the request scope.
+///
+/// `object` is the result that selections on the parent are read from: the parent object for a field check, the
+/// resolved object for a type check. The returned value completes with `SlotValue::Checker`.
 fn execute(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
@@ -157,8 +177,11 @@ fn execute(
 
 /// The selections that a check requires. Their own checks are skipped.
 struct CheckerData {
+    /// Where the variables of the required selections are resolved from.
     source: VariableSource,
+    /// `None` if the checker declared this entry without selections: the data is then empty.
     required: Option<Arc<RequiredSelectionSet>>,
+    /// The field being checked, for the execution condition of the selections.
     environment: Arc<DataFetchingEnvironment>,
 }
 impl EngineObjectDataFactory for CheckerData {

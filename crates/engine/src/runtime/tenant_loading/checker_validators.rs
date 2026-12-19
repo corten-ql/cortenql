@@ -1,4 +1,6 @@
 //! Validates the access checkers.
+//!
+//! These rules look at one checker at a time, with the field or type that it guards.
 use std::collections::{BTreeSet, HashSet};
 
 use apollo_compiler::ast::{FieldDefinition, Selection};
@@ -27,6 +29,7 @@ pub struct CheckerSelectionSetsAreProperlyTyped {
     schema: EngineSchema,
 }
 impl CheckerSelectionSetsAreProperlyTyped {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }
@@ -50,15 +53,19 @@ impl Validator<CheckerExecutorValidationCtx> for CheckerSelectionSetsAreProperly
     }
 }
 
+/// A checker must not require a field with `@parent`, at any depth.
+///
 /// Looks at the selections that variables require, too.
 pub struct CheckerSelectionSetsDoNotSelectParentFields {
     schema: EngineSchema,
 }
 impl CheckerSelectionSetsDoNotSelectParentFields {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }
 
+    /// Adds the `@parent` fields that `required` or the selections of its variables select, as `Type.field`.
     fn collect_from_required(&self, required: &RequiredSelectionSet, found: &mut BTreeSet<String>) {
         let ParsedSelections { type_name, selections, fragments } = required.selections();
         let mut finder = ParentFieldFinder { schema: &self.schema, fragments, visited: HashSet::new(), found };
@@ -92,14 +99,21 @@ impl Validator<CheckerExecutorValidationCtx> for CheckerSelectionSetsDoNotSelect
     }
 }
 
+/// Walks selections and records the fields that have `@parent`.
+///
 /// Skips what does not exist in the schema, which another validator reports.
 struct ParentFieldFinder<'a, 'f> {
+    /// Where the field definitions are looked up.
     schema: &'a EngineSchema,
+    /// The fragments that the selections can spread.
     fragments: &'a FragmentDefinitions,
+    /// The fragments that were walked already.
     visited: HashSet<&'a Name>,
+    /// The result, as `Type.field`.
     found: &'f mut BTreeSet<String>,
 }
 impl<'a> ParentFieldFinder<'a, '_> {
+    /// Walks the selections on `type_name`, through fields, inline fragments and fragment spreads.
     fn selections_on(&mut self, type_name: &str, selections: &'a [Selection]) {
         let Some((type_name, ty)) = self.schema.schema().types.get_key_value(type_name) else { return };
         if !(ty.is_object() || ty.is_interface() || ty.is_union()) {
@@ -129,6 +143,7 @@ impl<'a> ParentFieldFinder<'a, '_> {
     }
 }
 
+/// The definition of a field of an object or interface type.
 fn field_definition<'a>(ty: &'a ExtendedType, field: &str) -> Option<&'a FieldDefinition> {
     let fields = match ty {
         ExtendedType::Object(object) => &object.fields,
@@ -138,10 +153,12 @@ fn field_definition<'a>(ty: &'a ExtendedType, field: &str) -> Option<&'a FieldDe
     fields.get(field).map(|field| &***field)
 }
 
+/// A field with `@parent` must not have a checker. Type checkers are not affected.
 pub struct CheckersAreNotOnParentFields {
     schema: EngineSchema,
 }
 impl CheckersAreNotOnParentFields {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }

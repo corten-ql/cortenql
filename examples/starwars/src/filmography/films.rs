@@ -155,6 +155,7 @@ impl FieldResolver<film::DataSource> for DataSource {
 /// The value of `Film.castData`, which clients cannot see. Several resolvers need it, and it is
 /// fetched once for them.
 pub struct FilmCastData {
+    /// The IDs of the characters of the film.
     pub character_ids: Vec<String>,
 }
 struct CastData {
@@ -171,6 +172,7 @@ impl FieldResolver<film::CastData> for CastData {
         Ok(Some(BackingData::new(FilmCastData { character_ids })))
     }
 }
+/// The cast of a film whose `castData` was required.
 fn character_ids(film: &Film) -> Result<Vec<String>> {
     Ok(film.cast_data_or_throw()?.map(|cast| cast.character_ids.clone()).unwrap_or_default())
 }
@@ -188,6 +190,7 @@ impl FieldResolver<film::CharacterCountSummary> for CharacterCountSummary {
     }
 }
 
+/// The characters with these IDs. Fails if one does not exist.
 fn characters(ctx: &Context, all: &Characters, ids: &[String]) -> Result<Option<Vec<Option<Character>>>> {
     let character = |id: &String| all.require(id)?.to_graphql(ctx, id).map(Some);
     ids.iter().map(character).collect::<Result<_>>().map(Some)

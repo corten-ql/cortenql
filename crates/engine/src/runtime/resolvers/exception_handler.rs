@@ -1,4 +1,9 @@
 //! Turns the failures of fields into errors for the client.
+//!
+//! Field completion calls the [`DataFetcherExceptionHandler`] of the engine when the value of a field is a
+//! failure. The handler returns the errors that the response gets for the field.
+//! [`ViaductDataFetcherExceptionHandler`] is the normal one, and [`SimpleDataFetcherExceptionHandler`] is the
+//! fallback for when a handler fails itself.
 use std::sync::Arc;
 
 use viaduct_errors::exceptions::{ErroneousFieldException, FrameworkException, TenantResolverException};
@@ -19,9 +24,12 @@ use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 /// graphql-java: `DataFetcherExceptionHandler`.
 pub trait DataFetcherExceptionHandler: Send + Sync {
+    /// The errors that the response gets for `exception` at the field of `environment`. `Err` if the handler fails.
     fn handle(&self, exception: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>>;
 }
 
+/// Makes one error with the message of the failure, at the path and location of the field.
+///
 /// Used if another handler fails.
 pub struct SimpleDataFetcherExceptionHandler;
 impl DataFetcherExceptionHandler for SimpleDataFetcherExceptionHandler {
@@ -34,7 +42,9 @@ impl DataFetcherExceptionHandler for SimpleDataFetcherExceptionHandler {
 
 /// Reports every failure, and lets the error builder decide what the client sees.
 pub struct ViaductDataFetcherExceptionHandler {
+    /// Gets every failure, with metadata about the field and the operation.
     pub error_reporter: Arc<dyn ErrorReporter>,
+    /// May turn a failure into errors of its own. If it returns `None`, the defaults below apply.
     pub error_builder: Arc<dyn ResolverErrorBuilder>,
 }
 impl DataFetcherExceptionHandler for ViaductDataFetcherExceptionHandler {
@@ -49,6 +59,12 @@ impl DataFetcherExceptionHandler for ViaductDataFetcherExceptionHandler {
     }
 }
 impl ViaductDataFetcherExceptionHandler {
+    /// The errors that the client sees. The first rule that applies wins:
+    ///
+    /// 1. what the error builder makes of it, with the path of the field where the builder gave none;
+    /// 2. the error that a `FieldFetchingException` carries;
+    /// 3. one error per field error of an `ErroneousFieldException`;
+    /// 4. one error with the class name and message, and the metadata as extensions.
     fn errors(
         &self,
         exception: &Throwable,
@@ -88,6 +104,7 @@ impl ViaductDataFetcherExceptionHandler {
     }
 }
 
+/// Converts a path segment of `viaduct_errors` to the one of the engine API.
 fn to_segment(segment: &viaduct_errors::exceptions::PathSegment) -> PathSegment {
     match segment {
         viaduct_errors::exceptions::PathSegment::Key(key) => PathSegment::Key(key.clone()),
@@ -95,6 +112,10 @@ fn to_segment(segment: &viaduct_errors::exceptions::PathSegment) -> PathSegment 
     }
 }
 
+/// Describes the failed field for the reporter and the error builder.
+///
+/// `is_framework_error` is `Some(true)` for a framework exception, `Some(false)` for a failure of a resolver or a
+/// tenant module, and `None` if neither is known.
 fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Metadata {
     let resolver_failure = exception.downcast_ref::<TenantResolverException>();
     let is_framework_error = if exception.is::<FrameworkException>() {
@@ -121,6 +142,7 @@ fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Met
     }
 }
 
+/// The message for the reporter: operation, path, parent type, field type and the metadata.
 fn error_message(environment: &DataFetchingEnvironment, metadata: &Metadata) -> String {
     let operation = metadata.operation_name.as_deref().unwrap_or("null");
     let field_type = &environment.field_definition().ty;

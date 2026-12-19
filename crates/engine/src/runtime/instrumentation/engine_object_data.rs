@@ -1,3 +1,8 @@
+//! Object data that reports its reads to the resolver instrumentation.
+//!
+//! `dispatchers` wraps the required data of resolvers and checkers in [`InstrumentedEngineObjectData`]. Every
+//! `get` goes through `instrument_read_selection`, and objects inside the values that are read are wrapped in the
+//! same way, so reads at any depth are observed.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -10,12 +15,14 @@ use crate::api::resolver_instrumentation::{InstrumentFetchSelectionParameters, R
 
 /// Observes every read of an object, and of the objects in it.
 pub struct InstrumentedEngineObjectData {
+    /// The data that is read.
     data: Arc<dyn SyncEngineObjectData>,
+    /// The instrumentation that observes the reads, and its state for this call.
     context: ResolverInstrumentationContext,
 }
 
 impl InstrumentedEngineObjectData {
-    /// Data that is instrumented already stays as it is.
+    /// Wraps `data` so that its reads are observed. Data that is instrumented already stays as it is.
     pub fn wrap(
         data: Arc<dyn SyncEngineObjectData>,
         context: &ResolverInstrumentationContext,
@@ -26,6 +33,9 @@ impl InstrumentedEngineObjectData {
         }
     }
 
+    /// Runs `read` through `instrument_read_selection`, and wraps the objects in the value that it returns.
+    ///
+    /// The parameters name the selection and the type of this object, without a result path.
     fn read(
         &self,
         selection: &str,
@@ -41,7 +51,10 @@ impl InstrumentedEngineObjectData {
         Ok(self.wrap_nested(&value).unwrap_or(value))
     }
 
-    /// `None` if there is nothing to wrap, so that lists of scalars are not copied.
+    /// The value with every synchronous object in it wrapped, through lists of any depth.
+    ///
+    /// `None` if there is nothing to wrap, so that lists of scalars are not copied. Objects that cannot be read
+    /// synchronously, and ones that are wrapped already, stay as they are.
     fn wrap_nested(&self, value: &EngineValue) -> Option<EngineValue> {
         match value {
             EngineValue::Object(data) if data.as_sync().is_some() && !(&**data as &dyn Any).is::<Self>() => {
@@ -96,6 +109,9 @@ impl SyncEngineObjectData for InstrumentedEngineObjectData {
 }
 
 /// Data that is known to be synchronous, although its type does not say so.
+///
+/// It lets an `Arc` of `EngineObjectData` be used where `SyncEngineObjectData` is needed. Reading panics if the
+/// data is not synchronous, so it must be checked with `as_sync` before wrapping.
 pub struct SharedSync(Arc<dyn EngineObjectData>);
 impl SharedSync {
     /// `None` if the data can't be read without waiting.
@@ -103,6 +119,7 @@ impl SharedSync {
     pub fn new(data: Arc<dyn EngineObjectData>) -> Option<Self> {
         data.as_sync().is_some().then(|| Self(data))
     }
+    /// The synchronous view of the data. Panics if there is none.
     fn sync(&self) -> &dyn SyncEngineObjectData {
         self.0.as_sync().expect("checked before wrapping")
     }

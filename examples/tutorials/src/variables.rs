@@ -10,11 +10,14 @@ use viaduct::tenant_api::Result;
 use viaduct::tenant_runtime::tenant_module::TenantModule;
 use viaduct::tenant_runtime::{resolver, tenant_module};
 
+/// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/variables.graphqls");
+/// The Rust types that `build.rs` generates for the schema.
 pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/variables.rs"));
 }
 
+/// The tenant module of this tutorial.
 pub fn module() -> Result<TenantModule> {
     tenant_module!("reviews")
 }

@@ -1,3 +1,4 @@
+//! Hooks around the loads and batches of a data loader.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/DataLoaderInstrumentation.kt
 //
 // Upstream's generic methods would prevent dynamic dispatch, so keys and values are passed as
@@ -57,6 +58,7 @@ pub trait DataLoaderInstrumentation: Send + Sync {
     }
 }
 
+/// The instrumentation that does nothing.
 /// Kotlin: `DataLoaderInstrumentation.DEFAULT`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DefaultInstrumentation;

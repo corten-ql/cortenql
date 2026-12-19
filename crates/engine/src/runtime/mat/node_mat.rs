@@ -1,3 +1,8 @@
+//! The `Mat` of a selective node resolver.
+//!
+//! `execution::field_resolver` calls `NodeMat::source_for` for a node reference whose type has a selective
+//! resolver. Unlike a field, a node has no first value: the ledger starts empty and its first materialization
+//! resolves the node.
 use std::sync::Arc;
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -19,7 +24,9 @@ use crate::runtime::select::ExecutionSelectionSet;
 
 /// Calls the resolver of a node, for the fields that are asked for.
 pub struct NodeMat {
+    /// The reference to the node, which knows its type and ID and calls the resolver.
     reference: Arc<NodeEngineObjectDataImpl>,
+    /// Drops the ID and the fields with their own resolver.
     filter: OutputFilter,
 }
 
@@ -41,10 +48,15 @@ impl NodeMat {
         (MatSource::Ledger(source), ledger)
     }
 
+    /// The type and ID of the node, for error messages.
     fn name(&self) -> String {
         format!("{}(id:{})", self.reference.object_type().name, NodeReference::id(&*self.reference))
     }
 
+    /// Resolves the node with the `requested` fields that the node resolver is responsible for.
+    ///
+    /// The coverage of the result is those fields plus what else the returned object contains. `selection`
+    /// are the parameters of the read that needs the fields.
     async fn fetch(&self, requested: &KeyTree, selection: &Arc<ExecutionParameters>) -> Outcome<MatResult> {
         let output = requested.filter(&self.filter).without_empty_type_branches();
         // A field with its own resolver can need the node, even if nothing is read from it.

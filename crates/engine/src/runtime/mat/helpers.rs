@@ -1,3 +1,5 @@
+//! Functions that the two kinds of `Mat` and the execution share: the plan of a materialization, its failures,
+//! and the decision whether an object can be materialized.
 use std::fmt;
 use std::sync::Arc;
 
@@ -20,6 +22,9 @@ use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::field_location;
 
 /// The plan to materialize these fields of the current object.
+///
+/// It is the plan of the parameters, cut down to `shape`. It has no variable resolvers and no child plans,
+/// because the variables have their values already. Fails if the plan cannot give every field of `shape`.
 pub fn materialization_plan(parameters: &ExecutionParameters, shape: &KeyTree) -> Outcome<Arc<QueryPlan>> {
     let shape = shape.without_empty_type_branches();
     let object_type = Some(&parameters.current_object_engine_result.object_type().name);
@@ -40,6 +45,7 @@ pub fn materialization_plan(parameters: &ExecutionParameters, shape: &KeyTree) -
 #[derive(Debug)]
 struct MaterializationException {
     message: String,
+    /// The failure of the resolver, if there was one.
     cause: Option<Throwable>,
 }
 impl fmt::Display for MaterializationException {
@@ -55,6 +61,8 @@ impl ViaductException for MaterializationException {
 }
 
 /// An exception of the engine, at the place of the parameters. A cause that is one already is kept.
+///
+/// Without parameters the exception is at the root path and has no location.
 pub fn materialization_exception(
     message: String,
     parameters: Option<&ExecutionParameters>,
@@ -69,6 +77,9 @@ pub fn materialization_exception(
 }
 
 /// Records a failure, which is reported by the fields that read the result.
+///
+/// A failure of a tenant is kept as it is, so that it is reported like any resolver failure. Everything else
+/// becomes an engine exception that names the mat and what was requested.
 pub(crate) fn failed_result(
     mat_name: &str,
     requested: &KeyTree,
@@ -88,6 +99,7 @@ pub(crate) fn failed_result(
     MatResult::new(requested.clone(), Err(failure))
 }
 
+/// Whether the value that the current object came from supplies this field, although it has a resolver.
 fn parent_supplies(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
     let source = parameters.current_object_engine_result.mat_source();
     let parent_type = parameters.step_info.object_type()?;
@@ -95,6 +107,9 @@ fn parent_supplies(parameters: &ExecutionParameters, field: &CollectedField) -> 
 }
 
 /// Whether the resolver of the field can be run again for more fields of its value.
+///
+/// It can if materialization is enabled, the current object is not parent managed, the object does not get the
+/// field from the value it came with, and the settings make the field eligible.
 pub fn is_field_mat_backed(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
     let request = &parameters.request;
     let source = parameters.current_object_engine_result.mat_source();
@@ -110,7 +125,8 @@ pub fn is_field_mat_backed(parameters: &ExecutionParameters, field: &CollectedFi
     Ok(request.mat.is_field_eligible(&request.dispatcher_registry, parent_type, field.field_name()))
 }
 
-/// Whether nodes of this type are resolved for the fields that are asked for.
+/// Whether nodes of this type are resolved for the fields that are asked for: materialization is enabled and
+/// the node resolver of the type is selective.
 pub fn is_node_mat_backed(parameters: &ExecutionParameters, object_type: &str) -> bool {
     let request = &parameters.request;
     let resolver = request.dispatcher_registry.node_resolver(object_type);
@@ -118,6 +134,10 @@ pub fn is_node_mat_backed(parameters: &ExecutionParameters, object_type: &str) -
 }
 
 /// The source of an object that came with its parent. `None` if it did not.
+///
+/// The object is embedded if the current object has a source and the field has no resolver, or the parent is
+/// parent managed, or the parent supplies the field. A standard object below a parent-managed one is not.
+/// `indices` are the positions of the object in the value of the field.
 pub fn embedded_mat_source(
     parameters: &ExecutionParameters,
     field: &CollectedField,
@@ -151,6 +171,9 @@ pub fn embedded_mat_source(
 
 /// The object in the value of a field that was resolved again. `indices` tell which one if it is a
 /// list.
+///
+/// `None` if the object, or a list on the way, is null. Fails if the value does not have the shape that
+/// `indices` expect or does not end in an object. Errors of list items are added to the error accumulator.
 pub(crate) fn materialized_object(
     parameters: &ExecutionParameters,
     value: &EngineValue,

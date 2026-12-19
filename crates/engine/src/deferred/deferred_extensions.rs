@@ -1,3 +1,8 @@
+//! Creating, transforming and combining deferreds.
+//!
+//! A new pending deferred belongs to the job of the current request (see `coroutine_context`), so
+//! cancelling the request cancels what is still pending. A transformation that panics cancels the
+//! request and its own result, so that nobody waits forever.
 // Ported from core/shared/deferred/src/main/kotlin/viaduct/deferred/DeferredExtensions.kt
 //
 // Kotlin lambdas that may throw return an `Outcome` here. `CompletionHandlerException`
@@ -24,6 +29,7 @@ use crate::deferred::coroutine_context::{
 use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
 use crate::deferred::job::Job;
 
+/// What a deferred can hold. Every reader gets a clone, possibly on another thread.
 pub trait Value: Clone + Send + 'static {}
 impl<T: Clone + Send + 'static> Value for T {}
 
@@ -33,17 +39,21 @@ pub fn completable_deferred<T: Value>() -> CompletableDeferred<T> {
     CompletableDeferred::new(parent.as_ref())
 }
 
+/// A deferred that already has this outcome. It has no owner, since nothing is pending.
 fn settled<T: Value>(outcome: Outcome<T>) -> Deferred<T> {
     let d = CompletableDeferred::new(None);
     d.complete_with(outcome);
     d.into()
 }
+/// A deferred that already has this value.
 pub fn completed_deferred<T: Value>(value: T) -> Deferred<T> {
     settled(Ok(value))
 }
+/// A deferred that already failed.
 pub fn exceptional_deferred<T: Value>(failure: Throwable) -> Deferred<T> {
     settled(Err(failure))
 }
+/// A deferred that is already cancelled.
 /// `cause` should be a cancellation exception.
 pub fn cancelled_deferred<T: Value>(cause: Throwable) -> Deferred<T> {
     settled(Err(cause))
@@ -58,6 +68,7 @@ pub(crate) fn to_deferred<T: Value>(result: Outcome<T>) -> Deferred<T> {
 #[derive(Debug, Clone)]
 pub struct FatalCompletionCancellationException(Throwable);
 impl FatalCompletionCancellationException {
+    /// Wraps the failure that made the request fail.
     pub fn new(failure: Throwable) -> Self {
         Self(failure)
     }
@@ -111,6 +122,7 @@ fn guarded<R, T: Value>(
 #[derive(Debug, Clone)]
 pub struct CompletionCaller(Option<Job>);
 impl CompletionCaller {
+    /// Captures the job that owns the code running on this thread right now.
     pub fn capture() -> Self {
         Self(thread_local_owning_job_or_null())
     }
@@ -259,7 +271,9 @@ fn follow<R: Value>(inner: Outcome<Deferred<R>>, target: &CompletableDeferred<R>
 #[cfg(test)]
 /// A value that may already be available.
 pub enum MaybeDeferred<T> {
+    /// Available now.
     Value(T),
+    /// Arrives later.
     Deferred(Deferred<T>),
 }
 

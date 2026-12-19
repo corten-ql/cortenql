@@ -1,3 +1,6 @@
+//! The execution context: what a resolver or a checker can reach while a request executes.
+//!
+//! The runtime creates one for every resolver call. Tenant APIs wrap it into their own contexts.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -28,16 +31,22 @@ use crate::api::JsonMap;
 pub trait EngineExecutionContext: Any + Send + Sync {
     /// The schema used for planning and execution. It can have fields that clients do not see.
     fn full_schema(&self) -> &FullSchema;
+    /// The schema that the client of this engine sees.
     fn scoped_schema(&self) -> &EngineSchema;
+    /// The schema that the operation is executed against: the full schema, or the scoped one for an
+    /// introspection operation, so that questions about the schema get what the client may see.
     fn active_schema(&self) -> &EngineSchema;
+    /// Creates selection sets from text, parsed selections or the field that is being fetched.
     fn engine_selection_set_factory(&self) -> &Arc<dyn EngineSelectionSetFactory>;
     /// Shared by all tenant APIs, so they can read each other's IDs.
     fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec>;
+    /// The value that the service attached to the request, if any.
     fn request_context(&self) -> Option<&RequestContext>;
     /// The engine that is executing the request.
     fn engine(&self) -> &Arc<dyn Engine>;
     /// Ties this context to the running execution. `None` before execution starts.
     fn execution_handle(&self) -> Option<Arc<dyn ExecutionHandle>>;
+    /// The fragments, variables and attribution that apply to the current field.
     fn field_scope(&self) -> &FieldExecutionScope;
 
     /// Executes selections on a root type and waits for all their fields. Fails with a
@@ -72,6 +81,8 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         options: CompleteSelectionSetOptions,
     ) -> BoxFuture<'a, Result<ExecutionResult, Throwable>>;
 
+    /// A reference to the node with this serialized global ID. Its fields are resolved by the node
+    /// resolver of the type when the engine needs them.
     fn create_node_reference(&self, id: &str, object_type: &GraphQLObjectType) -> Arc<dyn NodeReference>;
 
     /// A reference to a root field that the engine resolves when it is needed. The path starts at
@@ -83,6 +94,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         args: JsonMap,
     ) -> Arc<dyn RootFieldReference>;
 
+    /// Whether a node resolver is registered for the type.
     fn has_modern_node_resolver(&self, type_name: &str) -> bool;
 
     /// This context if it belongs to a batch. See

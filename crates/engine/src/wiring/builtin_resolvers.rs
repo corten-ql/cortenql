@@ -53,6 +53,7 @@ pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Th
     Ok(modules.collect())
 }
 
+/// The query or mutation type of the schema, if it has one.
 fn root_type(schema: &EngineSchema, operation_type: OperationType) -> Option<&GraphQLObjectType> {
     schema.schema().get_object(schema.schema().root_operation(operation_type)?)
 }
@@ -81,18 +82,25 @@ fn namespace_fields(schema: &EngineSchema) -> Result<Vec<(Name, Name, GraphQLObj
     Ok(found)
 }
 
+/// What a built-in resolver does.
 enum Kind {
+    /// `Query.node`: a reference to the node whose global ID is the `id` argument.
     Node,
+    /// `Query.nodes`: a reference for each global ID in the `ids` argument, in the same order.
     Nodes,
     /// Namespaces have no data of their own.
     Namespace(GraphQLObjectType),
 }
+/// The executor of a built-in field. It does not batch and requires no selections.
 struct BuiltinResolver {
+    /// The coordinate of the field, as `Type.field`.
     id: String,
+    /// Names the resolver in metrics. Built-in resolvers have no tenant.
     metadata: ResolverMetadata,
     kind: Kind,
 }
 impl BuiltinResolver {
+    /// The value of the field for these arguments.
     fn resolve(
         &self,
         arguments: &JsonMap,
@@ -116,6 +124,10 @@ impl BuiltinResolver {
     }
 }
 
+/// A reference to the node with this global ID. Nothing is loaded yet.
+///
+/// Fails if the ID is not a string, cannot be decoded, or names a type that is not an object type
+/// that implements `Node`.
 fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionContext>) -> Result<EngineValue, Throwable> {
     let failure = |message: String| Throwable::from(IllegalArgumentException(message));
     let Some(JsonValue::String(id)) = id else {

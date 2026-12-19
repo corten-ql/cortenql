@@ -1,3 +1,4 @@
+//! The cache of parsed and validated documents that each engine uses by default.
 use std::sync::Arc;
 
 use moka::sync::Cache;
@@ -13,6 +14,7 @@ pub type DocumentProviderFactory =
 
 /// Remembers documents by their text. Clients should use variables, so that there are not too many.
 pub struct CachingPreparsedDocumentProvider {
+    /// At most 10,000 documents, by the text of the operation.
     cache: Cache<String, PreparsedDocument>,
 }
 impl Default for CachingPreparsedDocumentProvider {
@@ -21,6 +23,8 @@ impl Default for CachingPreparsedDocumentProvider {
     }
 }
 impl PreparsedDocumentProvider for CachingPreparsedDocumentProvider {
+    /// Parses and validates a text once. Requests with the same text at the same time wait for one result.
+    /// A failure is returned to all of them and is not remembered.
     fn document(
         &self,
         input: &ExecutionInput,

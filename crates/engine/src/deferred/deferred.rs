@@ -13,12 +13,18 @@ use viaduct_errors::throwable::Throwable;
 
 use crate::deferred::job::Job;
 
+/// How a deferred ends: with a value or with a failure.
 pub type Outcome<T> = Result<T, Throwable>;
+/// Runs once with the outcome.
 type Callback<T> = Box<dyn FnOnce(&Outcome<T>) + Send>;
 
+/// The state that the clones of a [`Deferred`] share.
 struct State<T> {
+    /// `None` while pending. Set once.
     outcome: Option<Outcome<T>>,
+    /// Called when the outcome is set, in the order of their registration.
     callbacks: Vec<Callback<T>>,
+    /// The tasks that await the outcome.
     wakers: Vec<Waker>,
     /// The parent and this deferred's registration on it.
     parent: Option<(Job, u64)>,
@@ -34,9 +40,11 @@ impl<T> Clone for Deferred<T> {
 }
 
 impl<T> Deferred<T> {
+    /// Locks the state. A poisoned lock is used anyway, because callbacks never run under it.
     fn state(&self) -> MutexGuard<'_, State<T>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
+    /// Whether there is an outcome: a value, a failure or a cancellation.
     pub fn is_completed(&self) -> bool {
         self.state().outcome.is_some()
     }
@@ -44,9 +52,11 @@ impl<T> Deferred<T> {
     pub fn failure(&self) -> Option<Throwable> {
         self.state().outcome.as_ref().and_then(|o| o.as_ref().err().cloned())
     }
+    /// Whether this ended with a cancellation exception.
     pub fn is_cancelled(&self) -> bool {
         self.failure().is_some_and(|e| e.is_cancellation())
     }
+    /// Whether both are the same deferred, as opposed to two with equal outcomes.
     pub fn same(&self, other: &Deferred<T>) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
@@ -58,6 +68,7 @@ impl<T: Clone + Send + 'static> Deferred<T> {
         self.state().outcome.clone()
     }
 
+    /// Ends this with `cause`, which should be a cancellation exception. Returns whether this call ended it.
     /// Has no effect once completed.
     pub fn cancel(&self, cause: Throwable) -> bool {
         self.settle(Err(cause))
@@ -79,6 +90,8 @@ impl<T: Clone + Send + 'static> Deferred<T> {
         callback(&outcome);
     }
 
+    /// Sets the outcome if there is none yet. Then removes the registration on the parent, wakes the
+    /// readers and runs the callbacks. Returns whether this call set the outcome.
     fn settle(&self, outcome: Outcome<T>) -> bool {
         let (callbacks, wakers, parent) = {
             let mut state = self.state();
@@ -127,6 +140,7 @@ impl<T> From<CompletableDeferred<T>> for Deferred<T> {
 }
 
 impl<T: Clone + Send + 'static> CompletableDeferred<T> {
+    /// A pending deferred.
     /// Cancelled along with `parent`, or right away if the parent already is cancelled.
     pub fn new(parent: Option<&Job>) -> Self {
         let deferred = Deferred(Arc::new(Mutex::new(State {
@@ -156,12 +170,15 @@ impl<T: Clone + Send + 'static> CompletableDeferred<T> {
     pub fn complete(&self, value: T) -> bool {
         self.settle(Ok(value))
     }
+    /// Fails it. Returns whether this call completed it.
     pub fn complete_exceptionally(&self, failure: Throwable) -> bool {
         self.settle(Err(failure))
     }
+    /// Completes it with a value or a failure. Returns whether this call completed it.
     pub fn complete_with(&self, outcome: Outcome<T>) -> bool {
         self.settle(outcome)
     }
+    /// The reading side.
     pub fn deferred(&self) -> Deferred<T> {
         self.0.clone()
     }
@@ -199,8 +216,11 @@ impl<T: Clone> IntoFuture for &Deferred<T> {
 
 /// A [`Deferred`] of any type, for code that only needs to know when it ends.
 pub trait AnyDeferred: Send + Sync {
+    /// Whether it has ended, in any way.
     fn is_completed(&self) -> bool;
+    /// The failure, if it ended with one.
     fn failure(&self) -> Option<Throwable>;
+    /// Cancels it. Has no effect once it has ended.
     fn cancel(&self, cause: Throwable);
     /// The callback gets the failure, if any.
     fn on_end(&self, callback: Box<dyn FnOnce(Option<&Throwable>) + Send>);

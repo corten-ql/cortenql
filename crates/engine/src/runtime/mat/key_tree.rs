@@ -1,3 +1,9 @@
+//! Sets of selections, as trees of field keys.
+//!
+//! A `KeyTree` says which fields of an object, and of the objects below it, something is about: what a read
+//! needs, what a resolver was asked for, or what a ledger has. The set operations here (`minus`, `plus`,
+//! `intersect`, `is_covered_by`) are how the other parts of `mat` decide what is missing. `key_tree_builder`
+//! makes trees from the selections of a plan.
 use std::collections::HashMap;
 use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -20,14 +26,20 @@ pub type Fields = IndexMap<Key, KeyTree>;
 #[derive(Clone)]
 pub struct KeyTree(Arc<Inner>);
 
+/// The shared content of a tree.
 struct Inner {
+    /// The fields by object type, in the order of insertion.
     by_type: IndexMap<Name, Arc<Fields>>,
+    /// The result of `hash_value`, once computed.
     hash: OnceLock<u64>,
+    /// The result of `without_empty_type_branches`, once computed.
     pruned: OnceLock<Pruned>,
 }
+/// What pruning the types without fields gave.
 enum Pruned {
     /// There is nothing to prune.
     Same,
+    /// The pruned tree.
     Other(KeyTree),
 }
 
@@ -35,14 +47,17 @@ enum Pruned {
 type PairMemo<T> = HashMap<(*const Inner, *const Inner), T>;
 
 impl KeyTree {
+    /// A tree with these fields for each object type. A type that occurs twice keeps its last fields.
     pub fn new(by_type: impl IntoIterator<Item = (Name, Fields)>) -> Self {
         Self::shared(by_type.into_iter().map(|(name, fields)| (name, Arc::new(fields))).collect())
     }
 
+    /// A tree of fields that may be shared with other trees.
     fn shared(by_type: IndexMap<Name, Arc<Fields>>) -> Self {
         Self(Arc::new(Inner { by_type, hash: OnceLock::new(), pruned: OnceLock::new() }))
     }
 
+    /// The tree without types. All empty trees made here are the same tree in memory.
     pub fn empty() -> Self {
         static EMPTY: LazyLock<KeyTree> = LazyLock::new(|| KeyTree::shared(IndexMap::default()));
         EMPTY.clone()
@@ -63,19 +78,24 @@ impl KeyTree {
         Arc::as_ptr(&self.0) as usize
     }
 
+    /// The fields of each object type.
     pub fn keys_by_type(&self) -> &IndexMap<Name, Arc<Fields>> {
         &self.0.by_type
     }
 
+    /// The key of this pair of trees in a `PairMemo`.
     fn pair(&self, other: &Self) -> (*const Inner, *const Inner) {
         (Arc::as_ptr(&self.0), Arc::as_ptr(&other.0))
     }
 
     /// Whether `other` has everything that this has. The same as an empty difference, but cheaper.
+    ///
+    /// A type without fields here still has to be a type of `other`.
     pub fn is_covered_by(&self, other: &Self) -> bool {
         self.covered_by(other, &mut PairMemo::new())
     }
 
+    /// `is_covered_by` with a memo for pairs of shared subtrees.
     fn covered_by(&self, other: &Self, memo: &mut PairMemo<bool>) -> bool {
         if self.same(other) || self.is_empty() {
             return true;
@@ -95,11 +115,13 @@ impl KeyTree {
         result
     }
 
-    /// What this has and `other` does not.
+    /// What this has and `other` does not. A field stays if something below it is left; a type stays only if it
+    /// is not in `other` or a field of it is left.
     pub fn minus(&self, other: &Self) -> Self {
         self.minus_with(other, &mut PairMemo::new())
     }
 
+    /// `minus` with a memo for pairs of shared subtrees.
     fn minus_with(&self, other: &Self, memo: &mut PairMemo<Self>) -> Self {
         if self.same(other) {
             return Self::empty();
@@ -136,11 +158,12 @@ impl KeyTree {
         result
     }
 
-    /// What this or `other` has.
+    /// What this or `other` has. The types and fields of this tree come first.
     pub fn plus(&self, other: &Self) -> Self {
         self.plus_with(other, &mut PairMemo::new())
     }
 
+    /// `plus` with a memo for pairs of shared subtrees.
     fn plus_with(&self, other: &Self, memo: &mut PairMemo<Self>) -> Self {
         if self.same(other) || other.is_empty() {
             return self.clone();
@@ -169,11 +192,12 @@ impl KeyTree {
         result
     }
 
-    /// What both this and `other` have.
+    /// What both this and `other` have. A type that both have is kept even if they share no field of it.
     pub fn intersect(&self, other: &Self) -> Self {
         self.intersect_with(other, &mut PairMemo::new())
     }
 
+    /// `intersect` with a memo for pairs of shared subtrees.
     fn intersect_with(&self, other: &Self, memo: &mut PairMemo<Self>) -> Self {
         if self.same(other) || self.is_empty() {
             return self.clone();
@@ -214,7 +238,8 @@ impl KeyTree {
         subtree.cloned().unwrap_or_else(Self::empty)
     }
 
-    /// What is selected on the object at the end of the path.
+    /// What is selected on the object at the end of the path, or an empty tree if the path is not selected.
+    /// The list positions of the path do not matter.
     pub fn subtree_at(&self, path: &MatPath) -> Self {
         let mut subtree = self.clone();
         let mut parent_type = &path.root_type;
@@ -225,6 +250,7 @@ impl KeyTree {
         subtree
     }
 
+    /// Whether the field is selected on this type, at the top level.
     pub fn contains_key(&self, type_name: &str, key: &Key) -> bool {
         self.0.by_type.get(type_name).is_some_and(|fields| fields.contains_key(key))
     }
@@ -241,7 +267,8 @@ impl KeyTree {
         Self::new([(type_name, Fields::from_iter([(key, self.clone())]))])
     }
 
-    /// Applies the filter to all levels.
+    /// The tree without the fields that the filter drops, at all levels. A type whose fields are all dropped
+    /// stays, without fields.
     pub fn filter(&self, filter: &dyn KeyTreeFilter) -> Self {
         if filter.keeps_all() {
             return self.clone();
@@ -249,6 +276,7 @@ impl KeyTree {
         self.filter_with(filter, true, &mut HashMap::new())
     }
 
+    /// `filter` with a memo for shared subtrees below the top level.
     fn filter_with(&self, filter: &dyn KeyTreeFilter, top_level: bool, memo: &mut HashMap<*const Inner, Self>) -> Self {
         // A filter can treat the top level differently, so only other results can be used again.
         if let Some(known) = memo.get(&Arc::as_ptr(&self.0)).filter(|_| !top_level) {
@@ -303,6 +331,7 @@ impl KeyTree {
         })
     }
 
+    /// Whether both trees have the same types and fields, in any order. Compares hashes first.
     fn equal_to(&self, other: &Self, memo: &mut PairMemo<bool>) -> bool {
         if self.same(other) {
             return true;
@@ -354,12 +383,13 @@ impl Hash for KeyTree {
         state.write_u64(self.hash_value());
     }
 }
-/// Only shows the first level, since trees can be large.
+/// The empty tree.
 impl Default for KeyTree {
     fn default() -> Self {
         Self::empty()
     }
 }
+/// Only shows the first level, since trees can be large.
 impl fmt::Debug for KeyTree {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let types = self.0.by_type.iter().map(|(name, fields)| {
@@ -370,17 +400,23 @@ impl fmt::Debug for KeyTree {
     }
 }
 
-/// From most to least restrictive.
+/// What a `KeyTreeFilter` decides for a field. From most to least restrictive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum FilterResult {
+    /// The field is removed, with everything below it.
     Drop,
+    /// The field stays, with nothing below it.
     KeepWithoutChildren,
+    /// The field stays, and the filter is applied to the fields below it.
     KeepAndRecurse,
 }
 
 /// Decides which fields [`KeyTree::filter`] keeps. Closures implement it.
 pub trait KeyTreeFilter: Send + Sync {
+    /// The decision for the field `key` of the object type `type_name`. `top_level` tells whether the field is
+    /// directly on the tree that is filtered, as opposed to below one of its fields.
     fn apply(&self, type_name: &Name, key: &Key, top_level: bool) -> FilterResult;
+    /// Whether the filter keeps every field, so that filtering can be skipped.
     fn keeps_all(&self) -> bool {
         false
     }
@@ -391,6 +427,7 @@ impl<F: Fn(&Name, &Key, bool) -> FilterResult + Send + Sync> KeyTreeFilter for F
     }
 }
 
+/// The filter that keeps everything.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct KeepAll;
 impl KeyTreeFilter for KeepAll {
@@ -402,6 +439,7 @@ impl KeyTreeFilter for KeepAll {
     }
 }
 
+/// The filter that drops everything.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DropAll;
 impl KeyTreeFilter for DropAll {
@@ -410,7 +448,7 @@ impl KeyTreeFilter for DropAll {
     }
 }
 
-/// Takes the more restrictive of both results.
+/// A filter that takes the more restrictive of both results. `right` is not asked if `left` drops the field.
 pub fn and(left: Arc<dyn KeyTreeFilter>, right: Arc<dyn KeyTreeFilter>) -> Arc<dyn KeyTreeFilter> {
     Arc::new(move |type_name: &Name, key: &Key, top_level: bool| match left.apply(type_name, key, top_level) {
         FilterResult::Drop => FilterResult::Drop,
@@ -418,7 +456,8 @@ pub fn and(left: Arc<dyn KeyTreeFilter>, right: Arc<dyn KeyTreeFilter>) -> Arc<d
     })
 }
 
-/// Takes the less restrictive of both results.
+/// A filter that takes the less restrictive of both results. `right` is not asked if `left` keeps the field
+/// and recurses.
 pub fn or(left: Arc<dyn KeyTreeFilter>, right: Arc<dyn KeyTreeFilter>) -> Arc<dyn KeyTreeFilter> {
     Arc::new(move |type_name: &Name, key: &Key, top_level: bool| match left.apply(type_name, key, top_level) {
         FilterResult::KeepAndRecurse => FilterResult::KeepAndRecurse,

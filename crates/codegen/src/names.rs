@@ -66,6 +66,7 @@ const RESERVED: [&str; 57] = [
 #[derive(Default)]
 pub struct Scope(HashSet<String>);
 impl Scope {
+    /// Reserves `name`, or the first free variant of it, and gives what was reserved.
     pub fn add(&mut self, mut name: String) -> String {
         while RESERVED.contains(&&*name) || self.0.contains(&name) {
             name.push('_');
@@ -110,6 +111,7 @@ pub fn snake_case(name: &str) -> String {
     starting_with_letter(result)
 }
 
+/// Rust names cannot start with a digit or an underscore alone, so those get an underscore in front.
 fn starting_with_letter(name: String) -> String {
     if name.starts_with(|c: char| c.is_ascii_alphabetic()) {
         name

@@ -1,3 +1,6 @@
+//! The interfaces of materialization: `Mat` fetches, `MatLedger` remembers what was fetched.
+//!
+//! `ledger_impl` has the ledger that the engine uses. `field_mat` and `node_mat` have the two kinds of `Mat`.
 use std::sync::Arc;
 
 use futures_util::future::{ready, BoxFuture, FutureExt};
@@ -10,8 +13,12 @@ use crate::runtime::execution::object_engine_result::Key;
 
 /// Fetches the data of an object for the selections that are asked for.
 pub trait Mat: Send + Sync {
+    /// Fetches the object for the `requested` selections. `selection_handle` are the execution parameters of the
+    /// read that needs them.
+    ///
     /// The result covers everything that was fetched, even what was not asked for. It can also
-    /// record that fetching these selections failed.
+    /// record that fetching these selections failed. `Err` is for failures that are not recorded, such as
+    /// a cancellation.
     fn materialize<'a>(
         &'a self,
         requested: &'a KeyTree,
@@ -36,7 +43,7 @@ impl Mat for NullMat {
 pub struct MatResult {
     /// The selections that this result is for.
     pub coverage: KeyTree,
-    /// The object, or `None` if it is null.
+    /// The object, or `None` if it is null. `Err` if fetching failed; the fields that read it report that.
     pub source: Outcome<Option<Arc<dyn EngineObjectData>>>,
     /// Finds out what the object has beyond `coverage`. This goes through all its data, so it is
     /// only used for a read that `coverage` does not include.
@@ -45,6 +52,7 @@ pub struct MatResult {
     pub launch_after_record: Option<Box<dyn FnOnce() + Send + Sync>>,
 }
 impl MatResult {
+    /// A result without a way to find more coverage and without work to launch.
     pub fn new(coverage: KeyTree, source: Outcome<Option<Arc<dyn EngineObjectData>>>) -> Self {
         Self { coverage, source, returned_coverage: None, launch_after_record: None }
     }
@@ -53,7 +61,11 @@ impl MatResult {
 /// The materializations of one object, and with it of the objects below it. Readers do not need to
 /// know which of them supplied a field.
 pub trait MatLedger: Send + Sync {
-    /// Materializes what is still missing of these selections.
+    /// Materializes what is still missing of these selections, and waits for what is being materialized.
+    ///
+    /// `selection_handle` are the execution parameters of the read. Fails if a materialization was cancelled
+    /// or could not be run. A failure that the `Mat` recorded in its result is not an error here;
+    /// `resolve_source` reports it.
     fn ensure_coverage<'a>(
         &'a self,
         requested: &'a KeyTree,
@@ -79,7 +91,7 @@ pub trait MatLedger: Send + Sync {
     }
 }
 
-/// Where to read a field. Kotlin: `MatLedger.Source`.
+/// Where to read a field: the answer of `MatLedger::resolve_source`.
 #[derive(Clone)]
 pub enum LedgerSource {
     /// `None` if an object on the path is null.

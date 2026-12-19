@@ -1,4 +1,7 @@
 //! Validates the selections that resolvers and checkers require.
+//!
+//! Each rule gets a coordinate and looks at all required selection sets there: those of the resolver and of the
+//! checker of a field, or those of the checker of a type.
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
@@ -21,7 +24,9 @@ use crate::api::JsonMap;
 use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
 use crate::runtime::select::EngineSelectionSetFactoryImpl;
 
-/// They must be available synchronously. Also checks the fragments that they use.
+/// Required selections must not use `@defer`, as they must be available synchronously.
+///
+/// Also checks the fragments that they use.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RequiredSelectionsDoNotUseDefer;
 impl Validator<RequiredSelectionsValidationCtx> for RequiredSelectionsDoNotUseDefer {
@@ -42,10 +47,14 @@ impl Validator<RequiredSelectionsValidationCtx> for RequiredSelectionsDoNotUseDe
     }
 }
 
+/// Required selections must be valid against the schema, like the selections of an operation.
+///
+/// Fragments that are not used are errors too.
 pub struct RequiredSelectionsAreSchematicallyValid {
     schema: EngineSchema,
 }
 impl RequiredSelectionsAreSchematicallyValid {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }
@@ -97,10 +106,14 @@ fn unused_fragments(selections: &ParsedSelections) -> Vec<ValidationError> {
         .collect()
 }
 
+/// Required selections do not fit the schema.
 #[derive(Clone)]
 pub struct RequiredSelectionsAreInvalid {
+    /// The field or type whose resolver or checker requires them.
     pub coordinate: TypeOrFieldCoordinate,
+    /// The selections that are invalid.
     pub required_selection_set: Arc<RequiredSelectionSet>,
+    /// What is wrong with them.
     pub errors: Vec<ValidationError>,
 }
 impl fmt::Display for RequiredSelectionsAreInvalid {
@@ -127,9 +140,11 @@ impl ViaductException for RequiredSelectionsAreInvalid {}
 /// require `iface { x }` if `Obj` implements the interface, even if `iface` never is an `Obj`.
 pub struct RequiredSelectionsAreAcyclic {
     schema: EngineSchema,
+    /// Resolves the fragments and type conditions of required selections.
     selection_set_factory: EngineSelectionSetFactoryImpl,
 }
 impl RequiredSelectionsAreAcyclic {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { selection_set_factory: EngineSelectionSetFactoryImpl::new(schema.clone()), schema }
     }
@@ -147,6 +162,8 @@ impl RequiredSelectionsAreAcyclic {
         nested.try_for_each(|required| self.collect_from_required(required, coordinates))
     }
 
+    /// Adds a field coordinate for each selected field and each object type that can have it, and a type
+    /// coordinate for each object type that a field with subselections can return. Introspection fields are left out.
     fn collect_from_selections(
         &self,
         selections: &dyn EngineSelectionSet,
@@ -183,10 +200,15 @@ impl Validator<RequiredSelectionsValidationCtx> for RequiredSelectionsAreAcyclic
     }
 }
 
+/// Builds the graph of everything that is reachable from one coordinate.
 struct GraphBuilder<'a> {
+    /// Collects the coordinates that a selection set selects.
     validator: &'a RequiredSelectionsAreAcyclic,
+    /// Finds what is required at a coordinate.
     registry: &'a dyn RequiredSelectionSetRegistry,
+    /// The graph so far.
     graph: RequiredSelectionSetGraph,
+    /// The selection sets that were added already, with their coordinates.
     visited: HashSet<(RequiredSelectionSetId, TypeOrFieldCoordinate)>,
 }
 impl GraphBuilder<'_> {

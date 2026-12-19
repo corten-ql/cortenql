@@ -1,5 +1,4 @@
-//! Objects and inputs as JSON, for example to keep them in a cache. Kotlin: `JsonDomain` and
-//! `GRTDomain`.
+//! Objects and inputs as JSON, for example to keep them in a cache.
 //!
 //! The JSON of an object has the fields that were set, and a `__typename`. Reading it ignores
 //! unknown keys. An interface or union type needs the `__typename` to be read.
@@ -31,7 +30,10 @@ fn type_of<T: GraphQLType>() -> Type {
     Type::Named(Name::new_static_unchecked(T::NAME))
 }
 
-/// Reads an object, interface or union type.
+/// Reads an object, interface or union type from JSON whose keys are the names of fields.
+///
+/// Fails with a `TenantUsageException` if a value does not fit its type in the schema, or if the type is
+/// abstract and the JSON does not say which object type it is.
 pub fn object_from_json<T: CompositeOutput + OutputValue>(context: &Context, json: &Value) -> Result<T, Throwable> {
     read_object(context, json, None)
 }
@@ -43,6 +45,7 @@ pub fn selected_object_from_json<T: CompositeOutput + OutputValue>(
 ) -> Result<T, Throwable> {
     read_object(context, json, Some(selections.single()?))
 }
+/// Turns the JSON into a value of the engine, following `selections` if there are any, and wraps it as `T`.
 fn read_object<T: CompositeOutput + OutputValue>(
     context: &Context,
     json: &Value,
@@ -67,6 +70,7 @@ pub fn selected_object_to_json<T: CompositeOutput + OutputValue>(
 ) -> Result<Value, Throwable> {
     write_object(context, object, Some(selections.single()?))
 }
+/// Turns the object into JSON, limited to `selections` if there are any.
 fn write_object<T: CompositeOutput + OutputValue>(
     context: &Context,
     object: T,
@@ -85,6 +89,7 @@ pub fn input_from_json<T: InputObject>(context: &Context, json: &Value) -> Resul
         from_data(context, &Mapper { context }.input_data(&input_type, json)?)
     })
 }
+/// Writes an input object as JSON with the fields that were given and a `__typename`, also in nested inputs.
 pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Value, Throwable> {
     handle_framework_errors("Error in input_to_json", || {
         let input_type = T::input_type(context.schema())?;
@@ -92,6 +97,7 @@ pub fn input_to_json<T: InputObject>(context: &Context, input: &T) -> Result<Val
     })
 }
 
+/// The error for a value that does not fit its type.
 fn wrong_value(ty: &dyn std::fmt::Display, value: &dyn std::fmt::Debug) -> Throwable {
     usage_error(format!("Got value {value:?} for type {ty}"))
 }
@@ -107,6 +113,7 @@ fn check_enum(definition: &EnumType, value: &Value) -> Result<(), Throwable> {
     }
 }
 
+/// Converts between JSON and the values of the engine, with the types of the schema.
 struct Mapper<'a> {
     context: &'a Context,
 }
@@ -130,6 +137,7 @@ impl Mapper<'_> {
         self.context.schema().schema().get_object(name).ok_or_else(|| usage_error(format!("Unknown type: {name}")))
     }
 
+    /// The value of the engine for JSON of type `ty`. Scalars are parsed and enums are checked.
     fn engine_value(
         &self,
         ty: &Type,
@@ -166,6 +174,7 @@ impl Mapper<'_> {
         }
     }
 
+    /// The JSON for a value of the engine of type `ty`. Objects must already be resolved.
     fn json(
         &self,
         ty: &Type,

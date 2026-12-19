@@ -18,7 +18,9 @@ use crate::api::engine_schema::EngineSchema;
 /// The schema could not be loaded. A schema that loads but is not valid is a [`SchemaProblem`].
 #[derive(Debug, Clone)]
 pub struct ViaductSchemaLoadException {
+    /// What went wrong, with the names of the files where that helps.
     pub message: String,
+    /// The failure of the parser, if there was one.
     pub cause: Option<Throwable>,
 }
 impl fmt::Display for ViaductSchemaLoadException {
@@ -32,6 +34,7 @@ impl ViaductException for ViaductSchemaLoadException {
         self.cause.as_ref()
     }
 }
+/// A [`ViaductSchemaLoadException`] as a `Throwable`.
 fn load_error(message: String, cause: Option<Throwable>) -> Throwable {
     ViaductSchemaLoadException { message, cause }.into()
 }
@@ -101,6 +104,7 @@ pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Thro
     })
 }
 
+/// Adds Viaduct's own definitions and builds the schema.
 fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
     add_defaults(&mut registry, AddDefaults::default())
         .map_err(|error| load_error("Failed to add default schema components.".into(), Some(error)))?;

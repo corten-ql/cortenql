@@ -1,4 +1,10 @@
 //! Keeps the work of one request together.
+//!
+//! Every task that the engine starts for a request goes through its `RequestScope`: field fetches that
+//! have to wait, child plans, shadow executions. The scope owns the job that cancels them and the
+//! dispatcher that runs the batches of data loaders when all of them wait. It counts the tasks, so
+//! that the request only ends when all of them have stopped. Parts of a request (`run_part`,
+//! `run_isolated`) have a scope of their own below that of the request, which can be cancelled alone.
 use std::collections::HashMap;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -26,10 +32,14 @@ use crate::logging::logger;
 #[derive(Clone)]
 pub struct RequestScope(Arc<Inner>);
 
+/// The shared state of a `RequestScope`.
 struct Inner {
+    /// Cancelling it aborts the tasks of this scope. The job of a part is a child of the job of the
+    /// scope that the part belongs to.
     job: Job,
     /// Runs batches of data loaders when all work of this request is waiting.
     dispatcher: NextTickDispatcher,
+    /// The tasks of this scope and of its parts that have not stopped.
     tasks: Arc<Tasks>,
     /// For a part of a request.
     parent: Option<RequestScope>,
@@ -42,8 +52,10 @@ struct Inner {
 /// The tasks that have not stopped yet.
 struct Tasks {
     running: Mutex<Running>,
+    /// The number of tasks in `running`, for those who wait until it is zero.
     count: watch::Sender<usize>,
 }
+/// The handles of the tasks that have not stopped, by an id that is unique in the scope.
 #[derive(Default)]
 struct Running {
     next_id: u64,
@@ -52,7 +64,8 @@ struct Running {
 }
 
 impl RequestScope {
-    /// Cancelling the job stops the tasks.
+    /// A scope for `job`. Cancelling the job stops the tasks. `parent` is the scope that this is a
+    /// part of, and `is_isolated` says whether a panic in a task only cancels this scope.
     fn new(job: Job, dispatcher: NextTickDispatcher, parent: Option<RequestScope>, is_isolated: bool) -> Self {
         let tasks = Arc::new(Tasks { running: Mutex::default(), count: watch::Sender::new(0) });
         let to_abort = Arc::downgrade(&tasks);
@@ -90,6 +103,7 @@ impl RequestScope {
         part.execute(block).await
     }
 
+    /// The scope of the whole request.
     fn root(&self) -> &Self {
         self.lineage().last().expect("has at least this scope")
     }
@@ -112,6 +126,10 @@ impl RequestScope {
 
     /// Runs `block` as a request. Must be called on a Tokio runtime. Dropping the future cancels
     /// the request.
+    ///
+    /// Gives the result of `block`, or a cancellation if the request was cancelled or a task of it
+    /// panicked. Returns only when all tasks of the request have stopped. If this is called within
+    /// another request, cancelling that one cancels this one too.
     pub async fn run<T, F>(block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
     where
         T: Send + 'static,
@@ -128,6 +146,8 @@ impl RequestScope {
         Self::new(job, NextTickDispatcher::new(options), None, true).execute(block).await
     }
 
+    /// Runs `block` as a task of this scope and waits for its result. Then cancels what is left of
+    /// the scope and waits until all of its tasks have stopped.
     async fn execute<T, F>(self, block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
     where
         T: Send + 'static,
@@ -151,6 +171,7 @@ impl RequestScope {
         result
     }
 
+    /// The job of this scope. Cancelling it cancels the work that was started here.
     pub fn job(&self) -> &Job {
         &self.0.job
     }
@@ -176,11 +197,13 @@ impl RequestScope {
         self.context().run(|| as_deferred_with(future, can_start_here, spawn))
     }
 
+    /// The context that the tasks of this scope run in. It makes the job of the scope the current one.
     fn context(&self) -> CoroutineContext {
         let job = Some(self.0.job.clone());
         CoroutineContext { job: job.clone(), default_job: job.clone(), request_parent_job: job }
     }
 
+    /// Spawns the future on the dispatcher, as a task of this scope and of the scopes around it.
     /// A panic cancels the whole request, or the isolated part that this is in.
     fn start(&self, future: impl Future<Output = ()> + Send + 'static) -> AbortHandle {
         let isolated = self.lineage().find(|scope| scope.0.is_isolated);
@@ -206,10 +229,12 @@ impl RequestScope {
     }
 }
 
+/// Locks a mutex, also if a thread panicked while it held the lock.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Logs the failure of background work that nothing waits for.
 fn log_uncaught(failure: &Throwable) {
     logger::<RequestScope>().error(format!("Uncaught exception in request scope: {failure:?}"));
 }
@@ -218,6 +243,7 @@ impl Tasks {
     fn lock(&self) -> MutexGuard<'_, Running> {
         lock(&self.running)
     }
+    /// Counts a task that is about to start. Gives its id.
     fn add(&self) -> u64 {
         let mut running = self.lock();
         let id = running.next_id;
@@ -226,6 +252,7 @@ impl Tasks {
         self.count.send_replace(running.handles.len());
         id
     }
+    /// Stores the handle of a task that was added. Aborts the task if `job` was cancelled meanwhile.
     fn started(&self, id: u64, handle: AbortHandle, job: &Job) {
         // It may have stopped by now.
         if let Some(slot) = self.lock().handles.get_mut(&id) {
@@ -236,16 +263,19 @@ impl Tasks {
             handle.abort();
         }
     }
+    /// Aborts the tasks that have a handle. A task that is being started is aborted by `started`.
     fn abort_all(&self) {
         // Aborting can drop a task here, which then needs the lock.
         let handles: Vec<_> = self.lock().handles.values().flatten().cloned().collect();
         handles.iter().for_each(AbortHandle::abort);
     }
+    /// Waits until no task is counted.
     async fn wait_until_stopped(&self) {
         let _ = self.count.subscribe().wait_for(|count| *count == 0).await;
     }
 }
 
+/// Takes a task out of the count when the task is dropped, however it ended.
 struct RemoveTask {
     tasks: Arc<Tasks>,
     id: u64,
@@ -258,6 +288,7 @@ impl Drop for RemoveTask {
     }
 }
 
+/// Cancels the job of a request when the future that runs the request is dropped or done.
 struct CancelOnDrop(Job);
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
@@ -265,6 +296,8 @@ impl Drop for CancelOnDrop {
     }
 }
 
+/// Cancels a part whose caller was dropped before the part was done, and records its tasks for
+/// `wait_for_cancelled_parts`. Holds `None` once the part is done.
 struct CancelPartOnDrop(Option<RequestScope>);
 impl Drop for CancelPartOnDrop {
     fn drop(&mut self) {

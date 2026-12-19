@@ -1,3 +1,7 @@
+//! Selection sets as tenant APIs and resolvers see them, and the factory that creates them.
+//!
+//! `runtime::select` has the implementation. The syntax behind a selection set is a
+//! `ParsedSelections`, or a `Fragment` when it is turned back into text.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -12,9 +16,12 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::fragment::Fragment;
 use crate::api::JsonMap;
 
+/// One selected field.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct EngineSelection {
+    /// The type that the field is selected on, which can be narrower than the type of the selection set.
     pub type_condition: String,
+    /// The name of the field in the schema.
     pub field_name: String,
     /// The alias, or the field name if there is none.
     pub selection_name: String,
@@ -31,11 +38,13 @@ pub struct EngineSelection {
 pub trait EngineSelectionSet: Any + Send + Sync {
     /// The type that the selections are on.
     fn type_name(&self) -> &str;
+    /// The schema that the selections are for.
     fn schema(&self) -> &EngineSchema;
     /// The text of [`to_fragment`](Self::to_fragment).
     fn document(&self) -> Result<String, Throwable> {
         Ok(self.to_fragment()?.document())
     }
+    /// The values of the variables that the selections use.
     fn variables(&self) -> Result<JsonMap, Throwable> {
         Ok(self.to_fragment()?.variables().clone())
     }
@@ -54,6 +63,7 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable>;
     /// Fails if a variable is already defined.
     fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    /// These selections as a fragment on [`type_name`](Self::type_name), with their variables.
     fn to_fragment(&self) -> Result<Fragment, Throwable>;
     /// Wraps these selections in the field `node_field_name` of the query type. Fails if the type
     /// is neither `Node` nor an implementation of it.
@@ -67,6 +77,7 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     fn print_as_field_set(&self) -> Result<String, Throwable>;
     /// Whether the field is selected, under any alias.
     fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable>;
+    /// Whether there is a selection with this alias, or with this field name and no alias.
     fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Throwable>;
     /// Fails if there is no such selection.
     fn resolve_selection(&self, type_name: &str, selection_name: &str) -> Result<EngineSelection, Throwable>;
@@ -82,6 +93,7 @@ pub trait EngineSelectionSet: Any + Send + Sync {
         type_name: &str,
         selection_name: &str,
     ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    /// These selections as seen from `type_name`, which keeps what applies to that type.
     fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
     /// Whether no field is selected for any possible type, so executing this resolves nothing.
     /// Fields whose own selections are empty do count.
@@ -118,6 +130,7 @@ pub trait EngineSelectionSetFactory: Send + Sync {
         selections: &str,
         variables: JsonMap,
     ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
+    /// A selection set from selections that are already parsed.
     fn from_parsed(
         &self,
         selections: ParsedSelections,

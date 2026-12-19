@@ -1,4 +1,10 @@
 //! Stores the results of fields while a query runs.
+//!
+//! An `ObjectEngineResult` has one cell per field of an object, found by a `Key` of name, alias and
+//! arguments. A cell has two slots: the raw value that was fetched and the result of the access check.
+//! `field_resolver` writes the cells, each at most once. `field_completer` and the object data that
+//! resolvers read (`object_data::sync`) read them. Nested objects are `ObjectEngineResult`s inside the
+//! raw value of a field, so the results of an operation form a graph below the root result.
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,15 +35,19 @@ impl Key {
         let alias = alias.filter(|alias| *alias != name);
         Self { name, alias, arguments: arguments.into() }
     }
+    /// The name of the field in the schema.
     pub fn name(&self) -> &Name {
         &self.name
     }
+    /// The alias of the selection, if it has one that differs from the name.
     pub fn alias(&self) -> Option<&Name> {
         self.alias.as_ref()
     }
+    /// The coerced arguments of the selection.
     pub fn arguments(&self) -> &Arc<JsonMap> {
         &self.arguments
     }
+    /// The key of the field in the response: the alias, or else the name.
     pub fn response_key(&self) -> &Name {
         self.alias.as_ref().unwrap_or(&self.name)
     }
@@ -55,6 +65,7 @@ impl fmt::Display for Key {
 pub const RAW_VALUE_SLOT: usize = 0;
 /// The slot for the result of the access check.
 pub const ACCESS_CHECK_SLOT: usize = 1;
+/// The number of slots in the cell of a field.
 const SLOT_COUNT: usize = 2;
 
 /// What a slot of a field holds.
@@ -62,15 +73,19 @@ const SLOT_COUNT: usize = 2;
 pub enum SlotValue {
     /// No access check, or a field of an object that turned out to be null.
     Null,
+    /// The fetched value of the field, in the raw value slot.
     Raw(Arc<FieldResolutionResult>),
+    /// The result of the access check, in the access check slot.
     Checker(CheckerResult),
 }
+/// The cell of a field or of a list item, with a raw value slot and an access check slot.
 pub type FieldCell = Cell<SlotValue>;
 
 /// A cell for a field or a list item that nobody has written yet.
 pub fn new_cell() -> FieldCell {
     Cell::new(SLOT_COUNT).expect("the number of slots is allowed")
 }
+/// A cell whose slots `block` sets right away. Fails if `block` fails.
 pub fn new_cell_with(block: impl FnOnce(&mut SlotSetter<SlotValue>) -> Outcome<()>) -> Outcome<FieldCell> {
     Cell::with_values(SLOT_COUNT, block)
 }
@@ -85,17 +100,25 @@ pub fn new_cell_with(block: impl FnOnce(&mut SlotSetter<SlotValue>) -> Outcome<(
 #[derive(Clone)]
 pub struct ObjectEngineResult(Arc<Inner>);
 
+/// The shared state of an `ObjectEngineResult`.
 struct Inner {
     object_type: GraphQLObjectType,
+    /// How missing fields of the object can be fetched, for objects of selective resolvers.
     mat_source: Option<Arc<MatSource>>,
+    /// The cells of the fields that were asked for so far.
     cells: Mutex<HashMap<Key, FieldCell>>,
+    /// Completed when a pending object is resolved; already completed for other objects.
     lazy_resolution_state: CompletableDeferred<LazyResolutionResult>,
+    /// Completed when all fields of the object are fetched.
     field_resolution_state: CompletableDeferred<()>,
 }
 
+/// What a pending object resolved to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LazyResolutionResult {
+    /// The object exists.
     Value,
+    /// There is no such object, so the field with it is null.
     Null,
 }
 
@@ -107,6 +130,8 @@ impl ObjectEngineResult {
         result
     }
 
+    /// An object that is yet to be resolved. One of `resolve_to_value`, `resolve_to_null` and
+    /// `resolve_exceptionally` has to be called for it.
     pub fn new_pending(object_type: GraphQLObjectType, mat_source: Option<Arc<MatSource>>) -> Self {
         Self(Arc::new(Inner {
             object_type,
@@ -117,6 +142,7 @@ impl ObjectEngineResult {
         }))
     }
 
+    /// The concrete type of the object.
     pub fn object_type(&self) -> &GraphQLObjectType {
         &self.0.object_type
     }
@@ -145,6 +171,9 @@ impl ObjectEngineResult {
         self.get_value(key, slot)?.wait().await
     }
 
+    /// A slot of a field, ready or pending. If the object is known to have failed, gives that failure;
+    /// if it is known to be null, gives `SlotValue::Null`. While the object is pending, gives the slot
+    /// as it is.
     pub fn get_value(&self, key: &Key, slot: usize) -> Outcome<Value<SlotValue>> {
         // The state can still change after this check, but only while fields are being resolved.
         // Completion waits for it first.
@@ -229,6 +258,8 @@ impl ObjectEngineResult {
         self.resolve(LazyResolutionResult::Null, "Invariant: already resolved with VALUE")
     }
 
+    /// Resolves a pending object. Resolving again to the same result is allowed. Otherwise fails with
+    /// an `AlreadyResolvedException`, with `conflict` as the message unless the object had failed.
     fn resolve(&self, result: LazyResolutionResult, conflict: &'static str) -> Outcome<()> {
         let state = &self.0.lazy_resolution_state;
         if state.complete(result) {
@@ -242,8 +273,9 @@ impl ObjectEngineResult {
         Err(AlreadyResolvedException { message, cause }.into())
     }
 
-    /// Reads a field for a resolver. Errors of the field come before those of its access check,
-    /// and the check decides whether its error counts for resolvers.
+    /// Reads a field for a resolver, waiting for its value and its access check. Errors of the field
+    /// come before those of its access check, and the check decides whether its error counts for
+    /// resolvers. `field_directives` are the directives on the selection that the resolver reads.
     pub async fn fetch_for_resolver(
         &self,
         key: &Key,
@@ -263,7 +295,8 @@ impl ObjectEngineResult {
     }
 }
 
-/// The error of an access check, if it counts for a resolver that reads the field.
+/// The error of an access check, if it counts for a resolver that reads the field. `checker_result` is
+/// the value of an access check slot; a raw value there is reported as an illegal state.
 pub fn resolver_checker_failure(
     checker_result: &SlotValue,
     field_directives: Option<Arc<dyn FieldDirectives>>,
@@ -292,6 +325,7 @@ impl fmt::Debug for ObjectEngineResult {
 #[derive(Debug, Clone)]
 pub struct AlreadyResolvedException {
     message: &'static str,
+    /// The failure that the object was resolved with before, if it was one.
     cause: Option<Throwable>,
 }
 impl fmt::Display for AlreadyResolvedException {

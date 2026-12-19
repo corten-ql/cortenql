@@ -1,3 +1,8 @@
+//! Adapts field resolvers of the tenant API to the executors that the engine calls.
+//!
+//! A [`FieldExecutor`] holds what the engine has to know about a resolver: its required selections, its
+//! variables and its metadata. Its invoker, [`Unbatched`] or [`Batched`], makes the contexts and calls the
+//! resolver, and attributes failures to it.
 use std::any::type_name;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -37,12 +42,16 @@ use viaduct_tenant_api::resolver_context::{FieldContext, ResolverContext};
 
 use crate::variables_provider_executor::VariablesProviderExecutor;
 
+/// The resolver instrumentation of the request and its state, if there is one.
 type Instrumentation<'a> = Option<&'a ResolverInstrumentationContext>;
 
-/// How to call a resolver.
+/// How to call a field resolver: one object at a time or as a batch.
 pub(crate) trait FieldInvoker<F: ResolverField>: Send + Sync + 'static {
+    /// Whether the engine may pass several selectors at once.
     const IS_BATCHING: bool;
+    /// The name of the Rust type of the resolver, for metadata and the attribution of errors.
     fn resolver_name() -> &'static str;
+    /// Calls the resolver and gives a result for each selector. `Err` fails all of them.
     fn invoke(
         &self,
         executor: &FieldExecutor<F, Self>,
@@ -54,6 +63,7 @@ pub(crate) trait FieldInvoker<F: ResolverField>: Send + Sync + 'static {
         Self: Sized;
 }
 
+/// The executor of one field resolver, as the engine sees it.
 pub(crate) struct FieldExecutor<F, I> {
     invoker: I,
     id: String,
@@ -68,6 +78,8 @@ pub(crate) struct FieldExecutor<F, I> {
 }
 
 impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
+    /// Parses the required selections with the named fragments of the module and sorts the variables by their
+    /// source. Fails if the selections or the types of the variables provider are invalid.
     pub fn new(
         invoker: I,
         object_fragment: Option<&str>,
@@ -120,6 +132,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         })
     }
 
+    /// The context that the resolver gets for one selector.
     fn context(
         &self,
         engine: &Arc<dyn EngineExecutionContext>,
@@ -129,7 +142,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
     }
 }
 
-/// Required selections can use the named fragments of the module.
+/// Parses the required selections on `type_name`. They can use the named fragments of the module.
 fn parse_requirement(
     type_name: &str,
     selections: &str,
@@ -192,6 +205,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecut
 }
 
 // Derived implementations of `Clone` would ask the same of `R`.
+/// Calls a resolver for one object or node at a time.
 pub(crate) struct Unbatched<R>(pub Arc<R>);
 impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
     const IS_BATCHING: bool = false;
@@ -222,6 +236,7 @@ impl<R> Clone for Unbatched<R> {
     }
 }
 
+/// The only selector. Fails with an `IllegalArgumentException` if there is not exactly one.
 pub(crate) fn single<T>(selectors: &[T]) -> Result<&T, Throwable> {
     let [selector] = selectors else {
         let count = selectors.len();
@@ -231,6 +246,7 @@ pub(crate) fn single<T>(selectors: &[T]) -> Result<&T, Throwable> {
     Ok(selector)
 }
 
+/// Calls a resolver with all objects or nodes of a batch.
 pub(crate) struct Batched<R>(pub Arc<R>);
 impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
     const IS_BATCHING: bool = true;
@@ -282,7 +298,8 @@ impl<R> Clone for Batched<R> {
     }
 }
 
-/// For the failure of one item of a batch.
+/// Wraps the failure of one item of a batch as a failure of the resolver, unless it is already classified or
+/// carries the errors of a field.
 pub(crate) fn attributed_to_resolver(error: Throwable, resolver: &str) -> Throwable {
     if error.is_passthrough() || error.is::<ErroneousFieldException>() {
         error

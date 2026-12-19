@@ -1,3 +1,4 @@
+//! [`Builder`]: the settings of a service, and how a `StandardViaduct` is built from them.
 use std::sync::Arc;
 
 use viaduct_engine::api::checker_executor::{CheckerExecutorFactory, NoOpCheckerExecutorFactory};
@@ -33,11 +34,26 @@ use crate::schema_configuration::SchemaConfiguration;
 use crate::schema_registry::SchemaRegistry;
 use crate::standard_viaduct::StandardViaduct;
 
+/// Creates the factory of access checks once the full schema is known.
 type CheckerExecutorFactoryCreator =
     Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync>;
 
-/// The settings of a service. It needs at least its schema, and normally the resolvers of its tenant
-/// modules. Upstream reads some of the settings from a flag manager.
+/// The settings of a service. Create one with `StandardViaduct::builder()`.
+///
+/// It needs at least its schema ([`with_schema_configuration`](Self::with_schema_configuration)), and normally
+/// the resolvers of its tenant modules ([`with_modules`](Self::with_modules)). Everything else has a default.
+/// [`build`](Self::build) validates the schema and the modules, so a service with a missing resolver or an
+/// invalid required selection does not start.
+///
+/// Upstream reads some of the settings from a flag manager.
+///
+/// ```ignore
+/// let viaduct = StandardViaduct::builder()
+///     .with_schema_configuration(SchemaConfiguration::from_sdl(include_str!("../schema.graphqls")))
+///     .with_modules(load_modules([resolvers::module()?])?)
+///     .build()
+///     .await?;
+/// ```
 #[derive(Clone)]
 pub struct Builder {
     engine_configuration: EngineConfiguration,
@@ -76,7 +92,8 @@ impl Builder {
         self.schema_configuration = Some(schema_configuration);
         self
     }
-    /// Adds the resolvers of tenant modules.
+    /// Adds the resolvers of tenant modules, as `load_modules` of the tenant runtime returns them. Can be called
+    /// several times.
     pub fn with_modules(mut self, modules: impl IntoIterator<Item = ModuleResolvers>) -> Self {
         self.modules.extend(modules);
         self
@@ -87,15 +104,17 @@ impl Builder {
         self.has_builtin_resolvers = false;
         self
     }
-    /// Accepts `@resolver` on fields and types that have no resolver.
+    /// If true, accepts `@resolver` on fields and types that have no resolver. By default `build` fails for them.
     pub fn with_lenient_resolver_validation(mut self, is_lenient: bool) -> Self {
         self.lenient_resolver_validation = is_lenient;
         self
     }
+    /// Sets the access checks of fields and types. By default nothing is checked.
     pub fn with_checker_executor_factory(self, factory: Arc<dyn CheckerExecutorFactory>) -> Self {
         self.with_checker_executor_factory_creator(move |_| Ok(factory.clone()))
     }
-    /// For a factory that needs the full schema.
+    /// Like [`with_checker_executor_factory`](Self::with_checker_executor_factory), for a factory that needs the
+    /// full schema. `create` is called once in `build`, and its failure fails the build.
     pub fn with_checker_executor_factory_creator(
         mut self,
         create: impl Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync + 'static,
@@ -108,7 +127,8 @@ impl Builder {
         self.proxy_resolver_factory = factory;
         self
     }
-    /// By default documents are cached by their text.
+    /// Sets how the engine of each schema gets parsed and validated documents. By default each engine caches
+    /// documents by their text.
     pub fn with_document_provider_factory(mut self, factory: DocumentProviderFactory) -> Self {
         self.document_provider_factory = factory;
         self
@@ -123,10 +143,13 @@ impl Builder {
         self.resolver_error_builder = builder;
         self
     }
+    /// Replaces how a failed resolver becomes the errors of the response. With a handler of its own, the service
+    /// does not use the resolver error reporter and the resolver error builder.
     pub fn with_data_fetcher_exception_handler(mut self, handler: Arc<dyn DataFetcherExceptionHandler>) -> Self {
         self.data_fetcher_exception_handler = Some(handler);
         self
     }
+    /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
     pub fn with_meter_registry(mut self, meter_registry: MeterRegistry) -> Self {
         self.engine_configuration.meter_registry = Some(meter_registry);
         self
@@ -136,6 +159,7 @@ impl Builder {
         self.engine_configuration.instrumentation = instrumentation;
         self
     }
+    /// Observes the calls of resolvers, for example for metrics, tracing or logs.
     pub fn with_resolver_instrumentation(mut self, instrumentation: Arc<dyn ViaductResolverInstrumentation>) -> Self {
         self.engine_configuration.resolver_instrumentation = instrumentation;
         self
@@ -155,6 +179,8 @@ impl Builder {
         self.engine_configuration.missing_field_errors_enabled = is_enabled;
         self
     }
+    /// A kill switch for an optimisation of required selections. Normally a field of an object runs only the
+    /// required selections declared for that field on that type. If enabled, it runs all that apply to the type.
     pub fn with_field_rss_origin_filtering_kill_switch(mut self, is_enabled: bool) -> Self {
         self.engine_configuration.field_rss_origin_filtering_kill_switch_enabled = is_enabled;
         self
@@ -172,8 +198,12 @@ impl Builder {
         self
     }
 
-    /// Loads the schema and the modules, and validates them. An invalid module is a
-    /// [`GraphQLBuildError`].
+    /// Loads the schema and the modules, and validates them.
+    ///
+    /// Fails with an `IllegalArgumentException` if there is no schema configuration, with the error of the schema
+    /// if it is invalid, and with a `GraphQLBuildError` if the modules do not fit the schema: a field or type
+    /// with `@resolver` has no resolver (unless validation is lenient), a required selection is invalid, or the
+    /// schema has subscriptions, which are not supported.
     pub async fn build(self) -> Result<StandardViaduct, Throwable> {
         let Some(schema_configuration) = &self.schema_configuration else {
             let message = "A service needs a schema: call with_schema_configuration";
@@ -188,6 +218,7 @@ impl Builder {
         self.build_with(existing.engine_registry().schemas().clone()).await
     }
 
+    /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
     async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<StandardViaduct, Throwable> {
         let full_schema = schemas.full_schema().clone();
         let resolver_instrumentation = self.engine_configuration.resolver_instrumentation.clone();
@@ -222,6 +253,7 @@ impl Builder {
         Ok(StandardViaduct::new(engines))
     }
 
+    /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.
     fn dispatcher_registry(
         &self,
         factory: &DispatcherRegistryFactory,
@@ -232,7 +264,7 @@ impl Builder {
     }
 }
 
-/// Says what is wrong with the modules.
+/// Wraps a failure of loading the modules in a `GraphQLBuildError` whose message says what is wrong with them.
 fn to_build_error(cause: Throwable) -> Throwable {
     let message = if cause.is::<MissingResolversException>() {
         (*cause).to_string()

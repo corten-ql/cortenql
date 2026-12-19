@@ -1,4 +1,13 @@
 //! Fetches the fields of objects and stores the results. `field_completer` makes the response of them.
+//!
+//! `fetch_object` collects the selected fields of the current object and starts each of them. A field
+//! is fetched at most once per object: the first request writes the raw value and the access check into
+//! the field's cell in the `ObjectEngineResult`, and later requests read that cell. Before the data
+//! fetcher runs, the child plans of the field (what its resolver and checker require) are launched in
+//! the background. The fetched value is turned into an `EngineResult`, and for objects and lists of
+//! objects the fields below are fetched in the same way.
+//!
+//! Nothing here waits unless it has to: results are `Value`s, which are either ready or pending.
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::Arc;
@@ -47,10 +56,13 @@ use crate::runtime::value::Value;
 /// Whether the fields of an object wait for each other. Mutations do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecutionMode {
+    /// All fields of the object start together.
     Normal,
+    /// Each field starts when the one before it is done, in the order of the selection.
     Serial,
 }
 
+/// The result of a field, ready or pending.
 type FieldResult = Value<Arc<FieldResolutionResult>>;
 
 /// What fetching something gives, at different points in time.
@@ -64,9 +76,11 @@ struct Dispatch<T> {
     non_deferred: Value<()>,
 }
 impl Dispatch<()> {
+    /// A dispatch with nothing left to wait for.
     fn done() -> Self {
         Self { shallow: Value::Sync(()), deep: Value::Sync(()), non_deferred: Value::Sync(()) }
     }
+    /// Turns a pending dispatch into a dispatch of pending parts. If `dispatch` fails, all three parts fail.
     fn flatten(dispatch: Value<Self>) -> Outcome<Self> {
         Ok(Self {
             shallow: dispatch.clone().flat_map(|dispatch| Ok(dispatch.shallow))?,
@@ -77,6 +91,10 @@ impl Dispatch<()> {
 }
 
 /// Fetches the selected fields of the current object, and everything below them.
+///
+/// The returned value is done when all of it is fetched, including deferred fields. Failures of single
+/// fields are stored with the fields and do not fail it. `Err` means that fetching could not start, for
+/// example because an instrumentation failed.
 pub fn fetch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Value<()>> {
     Ok(dispatch_object(parameters, mode)?.deep)
 }
@@ -89,6 +107,10 @@ fn mode_for(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -
     }
 }
 
+/// Starts the fields of the current object, between the `begin_fetch_object` hooks of the instrumentation.
+///
+/// Completes the `field_resolution_state` of the object when its own fields are fetched. The
+/// instrumentation is told that the object is complete when everything below it is fetched too.
 fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
     let observation = parameters.constants.instrumentation.begin_fetch_object(parameters)?;
     dispatched(&observation)?;
@@ -158,6 +180,10 @@ fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option
     Ok(Value::from_deferred(reader))
 }
 
+/// Collects the fields of the current object and starts them, together or one after another.
+///
+/// `reader` gives the fields that were materialized with the object. With `@defer`, `non_deferred` only
+/// waits for the fields that belong to the current result.
 fn dispatch_fields(
     parameters: &Arc<ExecutionParameters>,
     mode: ExecutionMode,
@@ -183,6 +209,7 @@ fn dispatch_fields(
     Ok(Dispatch { non_deferred: Value::wait_all(&non_deferred), ..all })
 }
 
+/// One dispatch that is done when all of the given ones are, part by part.
 fn wait_for_all<T: Clone + Send + Sync + 'static>(dispatches: &[Dispatch<T>]) -> Dispatch<()> {
     let shallow: Vec<_> = dispatches.iter().map(|dispatch| dispatch.shallow.clone()).collect();
     let deep: Vec<_> = dispatches.iter().map(|dispatch| dispatch.deep.clone()).collect();
@@ -205,6 +232,8 @@ fn dispatch_serially(
     let all = serial_step(parameters, object_type, reader, fields, Vec::new())?;
     Dispatch::flatten(all)
 }
+/// Starts fields from the front of `fields` until one has to wait, then goes on when that one is done.
+/// `dispatches` are the fields that were started so far.
 fn serial_step(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
@@ -228,6 +257,13 @@ fn serial_step(
 }
 
 /// Fetches a field, unless that was done before. The parameters are those of the field.
+///
+/// `reader` reads the field from a materialization of the object, if it is in one. With `resolve_nested`
+/// the objects below the field are fetched too. A `@parent` field is not reported to the
+/// instrumentation as a field execution. A shadow execution is started here if one is requested.
+///
+/// Fails with an illegal state if the field carries a child plan that belongs to another field, unless
+/// the kill switch for that check is on.
 fn resolve_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -294,6 +330,8 @@ pub(crate) fn resolve_shallow_field(
     Ok(resolve_field(parameters, field, None, false)?.shallow)
 }
 
+/// The field result in a raw value slot. A null slot gives an empty result; a checker result is an
+/// illegal state.
 pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>> {
     match slot {
         SlotValue::Raw(result) => Ok(result),
@@ -303,6 +341,9 @@ pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>>
 }
 
 /// Resolves a field for a resolver that refers to it, but nothing below it.
+///
+/// Waits for the field and reads it as a resolver does: errors of the field and of its access check
+/// are an `Err`, where the directives on the selection decide whether a check error counts.
 pub async fn resolve_shallow_field_result(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -323,6 +364,10 @@ pub async fn resolve_shallow_field_result(
 }
 
 /// Starts to fetch what the resolver and the checker of a field require.
+///
+/// Each required selection set is launched once. The object selections of the resolver go to the
+/// current object and its query selections to the query result; other plans go where their parent type
+/// says. Plans that belong to another type or field are skipped.
 fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &CollectedField) -> Outcome<()> {
     if field.child_plans().is_empty() {
         return Ok(());
@@ -365,6 +410,9 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
 }
 
 /// Executes a plan in the background, after the plans that it depends on.
+///
+/// Does nothing if the plan is in `seen` or if its execution condition says no. `condition_environment`
+/// is what that condition is asked with. A failure of the plan is only logged.
 pub fn launch_query_plan(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
@@ -379,6 +427,9 @@ pub fn launch_query_plan(
     launch_unconditionally(parameters, plan, condition_environment, target, seen)
 }
 
+/// Like `launch_query_plan`, without the check of the plan's own condition. The plans that this one
+/// depends on are still launched conditionally. The variables of the plan are resolved in the
+/// background before its fields are fetched.
 fn launch_unconditionally(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
@@ -421,6 +472,9 @@ fn launch_unconditionally(
 }
 
 /// Prepares to fetch the fields of a plan that were materialized for the current object.
+///
+/// Gives a function that launches the plan on the current object, or `None` if `shape` is empty or the
+/// condition of the plan says no. Fails if the object has no ledger to read from.
 pub(crate) fn prepare_plan_launch(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
@@ -468,6 +522,10 @@ fn ledger_fetcher(reader: Option<&LedgerReader>, key: &Key) -> Option<LedgerData
     Some(LedgerDataFetcher { reader: reader.clone(), key: key.clone() })
 }
 
+/// Starts the access check and the data fetcher of a field, and builds the result of the fetched value.
+///
+/// The returned check combines the check of the field with that of the type it resolved to. Fields of
+/// mutations and subscriptions only run their data fetcher after the field check passed.
 fn try_fetch_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -493,6 +551,8 @@ fn try_fetch_field(
     Ok((result, check))
 }
 
+/// Whether the current field belongs to the mutation or subscription type, or to an object that only
+/// groups mutations. The parameters must be those of a field.
 pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters) -> Outcome<bool> {
     let object_type = parameters.step_info.object_type()?;
     let roots = &parameters.schema().schema().schema_definition;
@@ -502,9 +562,13 @@ pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters
     Ok(is_root || mode_for(parameters, object_type) == ExecutionMode::Serial)
 }
 
+/// What `fetch_raw_value` gives.
 struct RawFetch {
+    /// The value with its local context, or the failure wrapped in a `FieldFetchingException`.
     fetched: Value<FetchedValue>,
+    /// The value as the data fetcher returned it.
     raw: Value<EngineValue>,
+    /// The `begin_field_fetching` observation, which the caller has to complete.
     observation: Observation<EngineValue>,
 }
 
@@ -549,6 +613,8 @@ fn fetch_raw_value(
     Ok(RawFetch { fetched, raw, observation })
 }
 
+/// Gives a function that unwraps a fetched value, or wraps the failure of the data fetcher with the
+/// path and location of the field.
 fn to_fetched(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -600,6 +666,7 @@ fn observe_fetching(
         }),
     }
 }
+/// The field is fetched by now, so the failure of an instrumentation can only be logged.
 fn log_observer_failure(failure: &Throwable) {
     struct FieldResolver;
     crate::logging::logger::<FieldResolver>()
@@ -607,6 +674,9 @@ fn log_observer_failure(failure: &Throwable) {
 }
 
 /// A `@parent` field is the object that contains the current one.
+///
+/// No data fetcher runs: the value refers to the parameters of that object, or is null at the root.
+/// The access check of the field still runs. Not possible in a shadow execution.
 fn fetch_parent_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -630,6 +700,8 @@ fn fetch_parent_field(
     Ok((resolution_result(parameters, field, &field_type, fetched)?, check))
 }
 
+/// Builds the result of a fetched value for the type of the field. A failure that has no path and
+/// location yet gets those of the field.
 fn resolution_result(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -653,10 +725,12 @@ fn resolution_result(
 
 /// Makes an engine result of a fetched value.
 struct ResultBuilder {
+    /// The parameters of the field that was fetched.
     parameters: Arc<ExecutionParameters>,
 }
 impl ResultBuilder {
-    /// `indices` tell where the value is, if it is in a list.
+    /// Builds the result for a value of type `ty`. `indices` tell where the value is, if it is in a list.
+    /// A value that names its own resolution policy replaces `policy` for itself and what is below it.
     fn build(
         &self,
         ty: &Type,
@@ -672,6 +746,10 @@ impl ResultBuilder {
         })
     }
 
+    /// Chooses the kind of result by the type and the value: null, a leaf, a list of cells or an object.
+    ///
+    /// Fails if a list type has a value that is not a list, if the value of an abstract type is not an
+    /// object, or if that object's type is not a possible type of the abstract type.
     fn engine_result(
         &self,
         ty: &Type,
@@ -730,6 +808,12 @@ impl ResultBuilder {
         self.object(object_type, value, fetched, policy, indices)?.map(|object| Ok(EngineResult::Object(object)))
     }
 
+    /// The result store for an object value.
+    ///
+    /// A reference that still has to be resolved gives a pending store. A node with a selective
+    /// resolver is resolved for the selected fields first. Other objects get a source to fetch missing
+    /// fields from, if the resolver of the field can be run again for more fields, or if the object
+    /// came with a parent that has such a source.
     fn object(
         &self,
         object_type: GraphQLObjectType,
@@ -765,7 +849,8 @@ impl ResultBuilder {
         Ok(Value::Sync(ObjectEngineResult::new(object_type, mat_source)))
     }
 
-    /// The access check of an item's type only starts when the item is known.
+    /// The cell of a list item, with its result and the access check of its type.
+    /// The access check only starts when the item is known.
     fn item(
         &self,
         item_type: &Type,
@@ -797,6 +882,7 @@ impl ResultBuilder {
     }
 }
 
+/// Names the kind of a value, for error messages.
 pub(crate) fn kind_of(value: &EngineValue) -> &'static str {
     match value {
         EngineValue::Null => "null",
@@ -871,6 +957,8 @@ fn resolve_selective_node(
     }))
 }
 
+/// Resolves a reference with the selections on the current field, observed as a node fetch.
+/// Gives `None` if the object turns out to be null.
 async fn resolve_lazy_data(
     parameters: &Arc<ExecutionParameters>,
     object_type: &GraphQLObjectType,
@@ -885,7 +973,8 @@ async fn resolve_lazy_data(
     with_node_observation(parameters, &object_type.name, resolve).await
 }
 
-/// Lets the instrumentation observe how an object of this type is resolved.
+/// Lets the instrumentation observe how an object of this type is resolved. Gives the outcome of
+/// `resolve`, or the failure of the instrumentation.
 pub(crate) async fn with_node_observation<T>(
     parameters: &ExecutionParameters,
     type_name: &str,
@@ -902,6 +991,10 @@ pub(crate) async fn with_node_observation<T>(
     data
 }
 
+/// Fetches the fields of the object, or of the objects in the list, that a field resolved to.
+///
+/// The items of a list are started in a task of their own. The failure of an item does not fail the
+/// dispatch. Leaves and nulls have nothing below them.
 fn fetch_nested_object(
     result: &FieldResolutionResult,
     ty: &Type,

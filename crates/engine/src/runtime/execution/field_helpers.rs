@@ -1,4 +1,6 @@
-//! Steps that resolving and completing fields have in common.
+//! Steps that fetching (`field_resolver`) and completing (`field_completer`) fields have in common: which
+//! fields an object has, the key of a field's result, and what a fetched value means. Also `VariableSource`,
+//! which computes the variables of child plans.
 use std::sync::Arc;
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -31,7 +33,11 @@ use crate::runtime::query_plan::{QueryPlan, SelectionSet};
 use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
 use crate::runtime::select::{is_composite, ExecutionSelectionSet};
 
-/// The fields to execute on the current object.
+/// The fields to execute on the current object, which is of type `object_type`.
+///
+/// With incremental delivery, an object below a field collects the selections of each occurrence of that
+/// field on its own. Otherwise the merged selection set of the parameters is collected. Results are cached
+/// per execution.
 pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionParameters) -> Outcome<Arc<Collected>> {
     let context = collect_context(parameters);
     if let (true, ExecutionOrigin::ObjectTraversal(_), Some(field)) =
@@ -43,7 +49,7 @@ pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionPar
     parameters.constants.collect_fields.collect(&context, &parameters.selection_set, &object_type.name, None)
 }
 
-/// For the plan of the parameters.
+/// The context for collecting fields of the plan of the parameters.
 pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContext {
     CollectContext {
         schema: parameters.schema().clone(),
@@ -56,10 +62,13 @@ pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContex
     }
 }
 
-/// Whether the engine already has the value of the field, and nothing can fail or deny it.
+/// Whether the engine already has the value of the field, and nothing can fail or deny it: `__typename`,
+/// or the `id` of a node whose ID the engine knows.
 pub(crate) fn is_engine_managed_field(parameters: &ExecutionParameters, field: &CollectedField) -> bool {
     field.field_name() == "__typename" || (field.field_name() == "id" && knows_node_id(parameters))
 }
+/// Whether the current object is a `Node` that came from a node reference or from a materialization with
+/// a node ID, and its `id` field has neither a resolver nor a checker.
 fn knows_node_id(parameters: &ExecutionParameters) -> bool {
     let object = &parameters.current_object_engine_result;
     let object_type = object.object_type();
@@ -76,11 +85,15 @@ fn knows_node_id(parameters: &ExecutionParameters) -> bool {
         && registry.field_checker(&object_type.name, "id").is_none()
 }
 
-/// The key of the result of a field.
+/// The key of the result of a field in its object: name, alias and coerced arguments. The parameters
+/// are those of the field. Fails if the arguments cannot be coerced.
 pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<Key> {
     Ok(Key::new(field.field_name().clone(), field.alias().cloned(), parameters.step_info.arguments()?))
 }
 
+/// Unpacks what a data fetcher returned. A `DataFetcherResult` gives its data, errors, extensions and
+/// local context. Any other value is the data itself. Without a local context of its own, the value gets
+/// the one of the parameters.
 pub fn to_fetched_value(parameters: &ExecutionParameters, value: EngineValue) -> FetchedValue {
     match as_fetcher_result(&value) {
         Some(result) => FetchedValue {
@@ -93,7 +106,8 @@ pub fn to_fetched_value(parameters: &ExecutionParameters, value: EngineValue) ->
     }
 }
 
-/// A resolver can wrap a value to say how the fields below it are resolved.
+/// The value inside a wrapper, and the policy for the fields below it. A resolver can wrap a value to say
+/// how those fields are resolved. A value without a wrapper keeps the `inherited` policy.
 pub fn unwrap_resolution_value(value: &EngineValue, inherited: ResolutionPolicy) -> (&EngineValue, ResolutionPolicy) {
     match value {
         EngineValue::ParentManaged(wrapper) => (wrapper.value(), ResolutionPolicy::ParentManaged),
@@ -103,7 +117,11 @@ pub fn unwrap_resolution_value(value: &EngineValue, inherited: ResolutionPolicy)
     }
 }
 
-/// What is selected on the current field, or `None` if its type has no fields.
+/// What is selected on the current field, as its resolver sees it, or `None` if its type has no fields.
+///
+/// For selective resolvers the selections know the plan, so that the resolver can find out which of them it
+/// owns. Otherwise they are made from the selections of all occurrences of the field, with the fragments
+/// and variables of the scope of `context`.
 pub fn engine_selection_set(
     parameters: &ExecutionParameters,
     context: &EngineExecutionContextImpl,
@@ -133,23 +151,32 @@ pub fn engine_selection_set(
     context.engine_selection_set_factory().from_parsed(selections, (**variables).clone()).map(Some)
 }
 
-/// The plan of a required selection set. Fails if the plan of the operation does not have it.
+/// The plan of a required selection set, from the index of the operation's plan. Fails if the index does
+/// not have it.
 pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionParameters) -> Outcome<Arc<QueryPlan>> {
     let plan = parameters.query_plan_index.get(&id).cloned();
     plan.ok_or_else(|| IllegalStateException(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")).into())
 }
 
-/// What the variables of a plan are computed from.
+/// What the variables of a child plan are computed from.
 #[derive(Clone)]
 pub struct VariableSource {
+    /// The context that the variables resolvers run with.
     pub context: EngineExecutionContextImpl,
+    /// The arguments of the field that the plan belongs to.
     pub arguments: Arc<JsonMap>,
+    /// The object that the field is on.
     pub current_result: ObjectEngineResult,
+    /// The result of the query type, for selections on it.
     pub query_result: ObjectEngineResult,
+    /// Observes what the variables resolvers read.
     pub instrumentation: Option<ResolverInstrumentationContext>,
 }
 impl VariableSource {
-    /// Runs the variables resolvers of the plan. They can require selections that have variables too.
+    /// Runs the variables resolvers of the plan one after the other, and coerces what they give to the
+    /// variable definitions of the plan. They can require selections that have variables too.
+    ///
+    /// Fails if a resolver fails, if its required selections cannot be read, or if a value does not fit.
     pub fn resolve<'a>(&'a self, plan: &'a QueryPlan) -> BoxFuture<'a, Outcome<Arc<JsonMap>>> {
         async move {
             let mut raw = JsonMap::new();
@@ -166,6 +193,9 @@ impl VariableSource {
         .boxed()
     }
 
+    /// The data that a variables resolver reads: its required selections with their values, read from the
+    /// query result or the current object. Without required selections, an empty object of the current type.
+    /// Selections for a checker are read without access checks.
     async fn object_data(
         &self,
         required: Option<&Arc<RequiredSelectionSet>>,
@@ -184,7 +214,8 @@ impl VariableSource {
         Ok(Arc::new(reader.read(result, selections.as_ref(), None).await?))
     }
 
-    /// The selections with the values of their variables.
+    /// The selections with the values of their variables, which are resolved first. Fails before execution
+    /// starts, or if the operation has no plan for them.
     pub async fn selections(&self, required: &RequiredSelectionSet) -> Outcome<Arc<dyn EngineSelectionSet>> {
         let plan = find_required_plan(required.id(), self.context.require_execution()?)?;
         let variables = self.resolve(&plan).await?;
@@ -202,6 +233,7 @@ impl VariableSource {
     }
 }
 
+/// An `IllegalStateException` with this message, for invariants of the engine that do not hold.
 pub(crate) fn illegal_state(message: impl Into<String>) -> Throwable {
     IllegalStateException(message.into()).into()
 }

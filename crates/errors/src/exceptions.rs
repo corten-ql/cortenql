@@ -1,3 +1,10 @@
+//! The error types of the framework, and the wrappers that decide who is to blame for a failure.
+//!
+//! Code at the border between the framework and tenant code runs inside one of the `handle_*` functions.
+//! A failure that is already classified passes through unchanged. Any other failure is wrapped: in a
+//! [`FrameworkException`] when framework code ran, or in a [`TenantResolverException`] when a resolver ran.
+//! [`null_on_data_failure`] is for callers that treat a failed field as a missing value.
+//
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/Exceptions.kt
 //
 // Kotlin `throw` becomes `Err(Throwable)`. Two JVM-only branches have no counterpart:
@@ -20,10 +27,13 @@ macro_rules! message_and_cause_exception {
         $(#[$doc])*
         #[derive(Debug, Clone)]
         pub struct $name {
+            /// What went wrong.
             pub message: String,
+            /// The failure that led to this one, if there is one.
             pub cause: Option<Throwable>,
         }
         impl $name {
+            /// Creates the error from its message and an optional cause.
             pub fn new(message: impl Into<String>, cause: Option<Throwable>) -> Self {
                 Self { message: message.into(), cause }
             }
@@ -55,11 +65,15 @@ message_and_cause_exception! {
 /// Wraps a non-framework failure raised while executing a specific tenant resolver.
 #[derive(Debug, Clone)]
 pub struct TenantResolverException {
+    /// The failure of the resolver. A `TenantResolverException` here means that this resolver called another
+    /// resolver, which failed.
     pub cause: Throwable,
+    /// The resolver that failed, such as `User.fullName`.
     pub resolver: String,
 }
 
 impl TenantResolverException {
+    /// Wraps `cause` as a failure of `resolver`.
     pub fn new(cause: Throwable, resolver: impl Into<String>) -> Self {
         Self { cause, resolver: resolver.into() }
     }
@@ -76,7 +90,7 @@ impl TenantResolverException {
     }
 }
 
-/// `Exception(cause)` uses `cause.toString()` as its message.
+/// Shows the cause, with its class name, as the message.
 impl fmt::Display for TenantResolverException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.cause.fmt(f)
@@ -98,20 +112,25 @@ impl ViaductException for TenantResolverException {
 /// One segment of an execution path: a response key or a list index.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum PathSegment {
+    /// The response key of a field.
     Key(String),
+    /// The position in a list.
     Index(usize),
 }
 
 /// A GraphQL field error carried by [`ErroneousFieldException`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct FieldError {
+    /// The message of the error, as the response shows it.
     pub message: String,
     /// Path segments leading to the erroneous field, if known.
     pub path: Option<Vec<PathSegment>>,
+    /// Additional entries for the `extensions` of the error in the response.
     pub extensions: Map<String, Value>,
 }
 
 impl FieldError {
+    /// Creates an error with a message, without a path or extensions.
     pub fn new(message: impl Into<String>) -> Self {
         Self { message: message.into(), path: None, extensions: Map::new() }
     }
@@ -121,14 +140,16 @@ impl FieldError {
 /// The field errors must never be dropped by re-wrapping this exception.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ErroneousFieldException {
+    /// The errors of the field that was read. They must reach the response unchanged.
     pub field_errors: Vec<FieldError>,
 }
 impl ErroneousFieldException {
+    /// Creates the error from the errors of the field.
     pub fn new(field_errors: Vec<FieldError>) -> Self {
         Self { field_errors }
     }
 }
-/// Upstream passes no message.
+/// Writes nothing: the error has no message of its own, only its field errors.
 impl fmt::Display for ErroneousFieldException {
     fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result {
         Ok(())
@@ -144,6 +165,8 @@ impl ViaductException for ErroneousFieldException {
     }
 }
 
+/// Leaves a classified error (passthrough or tenant) as it is, and wraps any other in a [`FrameworkException`]
+/// with the message `"{message} ({e})"`.
 fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
     if e.is_passthrough() || e.is_tenant() {
         e
@@ -166,6 +189,8 @@ pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T
     handle_framework_errors(message, block).map_err(|e| cancellation_in_passthrough_chain(&e).unwrap_or(e))
 }
 
+/// The asynchronous form of [`handle_framework_errors`]: awaits `block` and attributes its failure to the
+/// framework unless it is already classified.
 pub async fn handle_framework_errors_suspend<T>(
     message: &str,
     block: impl Future<Output = Result<T, Throwable>>,
@@ -187,6 +212,7 @@ pub fn null_on_data_failure<T>(block: impl FnOnce() -> Result<T, Throwable>) -> 
     }
 }
 
+/// The first cancellation in the chain of causes, looking only through passthrough errors.
 fn cancellation_in_passthrough_chain(exception: &Throwable) -> Option<Throwable> {
     let mut current = Some(exception);
     while let Some(e) = current {
@@ -201,6 +227,8 @@ fn cancellation_in_passthrough_chain(exception: &Throwable) -> Option<Throwable>
     None
 }
 
+/// Whether the chain of causes reaches a data failure or tenant error through passthrough errors only.
+/// A tenant usage error on the way makes it false: that is a bug, not missing data.
 fn has_data_failure_in_passthrough_chain(exception: &Throwable) -> bool {
     let mut current = Some(exception);
     while let Some(e) = current {
@@ -224,6 +252,8 @@ pub fn handle_tenant_errors<T>(op_name: &str, block: impl FnOnce() -> Result<T, 
     result_of_tenant_call(block).map_err(|e| attributed_to_tenant(e, op_name))
 }
 
+/// The asynchronous form of [`handle_tenant_errors`]: awaits `block`, catches a panic at any poll, and wraps an
+/// unclassified failure in a [`TenantResolverException`] for the resolver `op_name`.
 pub async fn handle_tenant_errors_suspend<T>(
     op_name: &str,
     block: impl Future<Output = Result<T, Throwable>>,
@@ -246,10 +276,12 @@ pub async fn result_of_tenant_call_suspend<T>(
     .await
 }
 
+/// Runs tenant code and returns its failure unchanged. A panic becomes a [`PanicException`].
 fn result_of_tenant_call<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
     catch_unwind(AssertUnwindSafe(block)).unwrap_or_else(|payload| Err(PanicException::from_payload(payload)))
 }
 
+/// Leaves a passthrough error as it is, and wraps any other in a [`TenantResolverException`] for `op_name`.
 fn attributed_to_tenant(e: Throwable, op_name: &str) -> Throwable {
     if e.is_passthrough() {
         e

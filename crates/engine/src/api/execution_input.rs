@@ -1,3 +1,4 @@
+//! The input of an execution: the operation, its variables and the context of the request.
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
@@ -33,6 +34,7 @@ impl ExecutionInput {
             request_context: None,
         }
     }
+    /// A builder, for inputs with variables, an operation name, ids or a request context.
     pub fn builder() -> Builder {
         Builder::default()
     }
@@ -48,6 +50,7 @@ impl ExecutionInput {
     pub fn operation_id(&self) -> &str {
         &self.operation_id
     }
+    /// The values of the variables of the operation, before coercion.
     pub fn variables(&self) -> &Map<String, Value> {
         &self.variables
     }
@@ -55,6 +58,7 @@ impl ExecutionInput {
     pub fn execution_id(&self) -> &str {
         &self.execution_id
     }
+    /// The value that the service attached to the request, if any.
     pub fn request_context(&self) -> Option<&RequestContext> {
         self.request_context.as_ref()
     }
@@ -71,6 +75,7 @@ impl fmt::Debug for ExecutionInput {
     }
 }
 
+/// Builds an [`ExecutionInput`]. Only the operation text is required.
 #[derive(Clone, Default)]
 pub struct Builder {
     operation_text: Option<String>,
@@ -86,6 +91,7 @@ impl Builder {
         self.operation_text = Some(operation_text.into());
         self
     }
+    /// Which operation of the document to run.
     pub fn operation_name(mut self, operation_name: impl Into<String>) -> Self {
         self.operation_name = Some(operation_name.into());
         self
@@ -95,6 +101,7 @@ impl Builder {
         self.operation_id = Some(operation_id.into());
         self
     }
+    /// The values of the variables. Replaces any set earlier.
     pub fn variables(mut self, variables: Map<String, Value>) -> Self {
         self.variables = variables;
         self
@@ -104,10 +111,13 @@ impl Builder {
         self.execution_id = Some(execution_id.into());
         self
     }
+    /// A value for the request that resolvers can read from their context.
     pub fn request_context(mut self, request_context: RequestContext) -> Self {
         self.request_context = Some(request_context);
         self
     }
+    /// Fails with an `IllegalStateException` without an operation text, and with an
+    /// `IllegalArgumentException` if the operation id or the execution id is blank.
     pub fn build(self) -> Result<ExecutionInput, Throwable> {
         let Some(operation_text) = self.operation_text else {
             return Err(IllegalStateException::new("operationText is required").into());
@@ -131,6 +141,7 @@ impl Builder {
     }
 }
 
+/// The hash of the text in hexadecimal, followed by `-name` if there is an operation name.
 fn generate_operation_id(operation_text: &str, operation_name: Option<&str>) -> String {
     // `String.hashCode()` in signed hexadecimal, so ids match those of the Kotlin version.
     let hash =
@@ -143,6 +154,7 @@ fn generate_operation_id(operation_text: &str, operation_name: Option<&str>) -> 
     }
 }
 
+/// A random UUID.
 fn generate_execution_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }

@@ -1,3 +1,7 @@
+//! Where an execution is in the response: the path, the type and the field.
+//!
+//! `ExecutionParameters` hold one `ExecutionStepInfo`, and replace it when the execution goes to a
+//! field, a list item or the object of a field. The steps link back to their parents up to the root.
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
@@ -20,33 +24,44 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 pub struct ExecutionStepInfo {
     /// The declared type at first. An abstract type becomes the object type once that is known.
     pub ty: Type,
+    /// The path of this place in the response.
     pub path: ResultPath,
+    /// The step that this one was made from. A list item has the list as parent, and a field has the
+    /// step of its object. `None` for the root of an operation.
     pub parent: Option<Arc<ExecutionStepInfo>>,
     /// `None` for the root of an operation.
     field: Option<FieldInfo>,
 }
 
+/// The field that a step is at or below.
 #[derive(Clone)]
 struct FieldInfo {
+    /// The definition of the field in the schema.
     definition: Node<FieldDefinition>,
+    /// The object type that the field is executed on.
     container: GraphQLObjectType,
     arguments: Arc<LazyArguments>,
 }
 
-/// The values are only computed if something asks for them.
+/// The arguments of a field. The values are only computed if something asks for them.
 struct LazyArguments {
+    /// The selection with the arguments as the operation has them.
     field: Node<Field>,
     schema: EngineSchema,
+    /// The variables that the arguments can refer to.
     variables: Arc<JsonMap>,
+    /// The coerced values, or the failure to coerce them, once computed.
     values: OnceLock<Result<Arc<JsonMap>, Throwable>>,
 }
 
 impl ExecutionStepInfo {
+    /// The root of an operation or of a plan on the query type: the empty path, with no field.
     pub fn root(object_type: &Name) -> Arc<Self> {
         Arc::new(Self { ty: Type::Named(object_type.clone()), path: ResultPath::root(), parent: None, field: None })
     }
 
-    /// A field of the object that the parameters are for.
+    /// A field of the object that the parameters are for. `container` is the type of that object.
+    /// Fails if the type has no such field.
     pub fn for_field(
         parameters: &ExecutionParameters,
         container: &GraphQLObjectType,
@@ -73,7 +88,8 @@ impl ExecutionStepInfo {
         }))
     }
 
-    /// An item of the list that this is at. graphql-java: `newExecutionStepInfoForListElement`.
+    /// An item of the list that this is at. Fails if the type here is not a list.
+    /// graphql-java: `newExecutionStepInfoForListElement`.
     pub fn for_list_item(self: &Arc<Self>, index: usize) -> Result<Arc<Self>, Throwable> {
         let item_type = match &self.ty {
             Type::List(item) | Type::NonNullList(item) => (**item).clone(),
@@ -101,6 +117,7 @@ impl ExecutionStepInfo {
         Arc::new(Self { ty: Type::Named(object_type.clone()), ..self.clone() })
     }
 
+    /// The type here, without the outermost non-null.
     pub fn unwrapped_non_null_type(&self) -> Type {
         self.ty.clone().nullable()
     }
@@ -112,7 +129,8 @@ impl ExecutionStepInfo {
     pub fn object_type(&self) -> Result<&GraphQLObjectType, Throwable> {
         self.field().map(|field| &field.container)
     }
-    /// The coerced arguments of the field. Empty for the root of an operation.
+    /// The coerced arguments of the field. Empty for the root of an operation. Computed at the first
+    /// call and kept; fails each time if they cannot be coerced.
     pub fn arguments(&self) -> Result<Arc<JsonMap>, Throwable> {
         let Some(field) = &self.field else { return Ok(Arc::default()) };
         let LazyArguments { field: selected, schema, variables, values } = &*field.arguments;

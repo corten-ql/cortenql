@@ -3,8 +3,9 @@ use crate::input::Arguments;
 use crate::object::Object;
 use crate::output_value::OutputValue;
 
-/// A type of the schema. Kotlin: `Type<T>`.
+/// A type of the schema, as a Rust type.
 pub trait GraphQLType: 'static {
+    /// The name of the type in the schema.
     const NAME: &'static str;
 }
 
@@ -32,7 +33,9 @@ pub trait Mutation: Object {}
 
 /// A field of an object, interface, input or arguments type.
 pub trait Field: 'static {
+    /// The type that has the field.
     type Parent: GraphQLType;
+    /// The name of the field in the schema.
     const NAME: &'static str;
 }
 
@@ -52,6 +55,7 @@ pub trait CompositeField: OutputField {
 /// is an object type. See
 /// [`root_field_ref`](crate::resolver_context::ResolverContext::root_field_ref).
 pub trait RootObjectField: CompositeField<Type: Object> {
+    /// The arguments of the field, or `NoArguments`.
     type Arguments: Arguments;
     /// The names of the fields from the query type to this one, such as `["viewer", "account"]`.
     const PATH: &'static [&'static str];
@@ -65,5 +69,6 @@ pub trait Edge: Object {
 
 /// An object type with the `@connection` directive.
 pub trait Connection: Object {
+    /// The type of the edges of the connection.
     type Edge: Edge;
 }

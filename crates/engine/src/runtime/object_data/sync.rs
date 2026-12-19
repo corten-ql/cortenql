@@ -1,4 +1,8 @@
 //! Turns engine results into the objects that resolvers and checkers read.
+//!
+//! A `Reader` waits for the selected fields of an `ObjectEngineResult` and copies their values into a
+//! `SyncProxyEngineObjectData`, object by object. The copy needs no more waiting. A field that failed,
+//! or whose access check failed, is kept as an error and only fails when it is read.
 use std::fmt;
 use std::sync::Arc;
 
@@ -24,6 +28,7 @@ use crate::runtime::value::Value;
 /// An object whose fields are all resolved. A field that failed only fails when it is read.
 pub struct SyncProxyEngineObjectData {
     object_type: GraphQLObjectType,
+    /// The value or the failure of each selection, by its response key.
     data: IndexMap<String, Result<EngineValue, Throwable>>,
     /// Says how to fix the read of a field that was not selected.
     error_message: Option<String>,
@@ -31,6 +36,9 @@ pub struct SyncProxyEngineObjectData {
     conditionally_excluded: IndexSet<String>,
 }
 impl SyncProxyEngineObjectData {
+    /// An object with these selections. `error_message` is the message for the read of a selection
+    /// that is not in `data`; without it a default message names the builder of the type.
+    /// `conditionally_excluded` are selections that read as null and not as unset.
     pub fn new(
         object_type: GraphQLObjectType,
         data: IndexMap<String, Result<EngineValue, Throwable>>,
@@ -39,6 +47,7 @@ impl SyncProxyEngineObjectData {
     ) -> Self {
         Self { object_type, data, error_message, conditionally_excluded }
     }
+    /// An object without selections. Every read of it fails with `error_message`.
     pub fn empty(object_type: GraphQLObjectType, error_message: &str) -> Self {
         Self::new(object_type, IndexMap::default(), Some(error_message.to_owned()), IndexSet::default())
     }
@@ -63,6 +72,8 @@ impl EngineObjectData for SyncProxyEngineObjectData {
     }
 }
 impl SyncEngineObjectData for SyncProxyEngineObjectData {
+    /// The value of a selection, or the failure of its field. A selection that was not read fails
+    /// with an `UnsetFieldException`; one that was excluded by a condition is null.
     fn get(&self, selection: &str) -> Result<EngineValue, Throwable> {
         if self.is_present(selection) {
             return self.get_or_null(selection);
@@ -93,21 +104,32 @@ impl fmt::Debug for SyncProxyEngineObjectData {
 pub struct Reader<'a> {
     /// Says how to fix the read of a field that was not selected.
     pub error_message: &'a str,
+    /// Whether the results of access checks are left out, so that a field without access still reads.
     pub skip_access_check: bool,
+    /// Is told when each selection starts to be read and when its value is there.
     pub instrumentation: Option<&'a ResolverInstrumentationContext>,
 }
 
+/// One selection of an object that is being read.
 struct SelectionState {
+    /// The response key of the selection.
     name: String,
+    /// The path of the selection, if the reader was given the path of the object.
     path: Option<ResultPath>,
+    /// The cell of the field in the engine result.
     cell: FieldCell,
+    /// The selections below this one, if its type has fields.
     subselections: Option<Arc<dyn EngineSelectionSet>>,
+    /// The directives on the selection, which an access check can look at.
     directives: Option<Arc<dyn FieldDirectives>>,
 }
 
 impl Reader<'_> {
+    /// Reads the selections from the results of an object, and of the objects below it.
+    ///
     /// Waits for all selections. Fails only if a selection does not fit the schema. Failures of
-    /// fields are kept for the one who reads them.
+    /// fields are kept for the one who reads them. Without selections the object is empty.
+    /// `parent_path` is the path of the object, and is only used for the instrumentation.
     pub async fn read(
         &self,
         result: &ObjectEngineResult,
@@ -120,6 +142,8 @@ impl Reader<'_> {
         }
     }
 
+    /// Reads the selections that apply to the type of the object. The fields must have been started
+    /// by the engine already: this only waits for their cells.
     async fn read_object(
         &self,
         result: &ObjectEngineResult,
@@ -163,6 +187,8 @@ impl Reader<'_> {
         Ok(SyncProxyEngineObjectData::new(object_type.clone(), data, Some(self.error_message.to_owned()), excluded))
     }
 
+    /// Tells the instrumentation, if there is one, that a selection is read, and how it ended once
+    /// its slots are there.
     fn observe(&self, type_name: &str, state: &SelectionState, slots: &[Value<SlotValue>]) {
         let Some(ResolverInstrumentationContext { instrumentation, state: instrumentation_state }) =
             self.instrumentation
@@ -178,7 +204,11 @@ impl Reader<'_> {
         Value::wait_all(slots).as_deferred().invoke_on_completion(move |outcome| finish(outcome.as_ref().err()));
     }
 
-    /// The outer error is a mistake in the selections. The inner one belongs to the field.
+    /// The value in the cell of a field or of a list item, with what is below it.
+    ///
+    /// The outer error is a mistake in the selections. The inner one belongs to the field: its own
+    /// failure, the failure of its access check, its GraphQL errors, or those of an item of its list.
+    /// An object that resolved to null reads as null.
     fn read_cell<'a>(
         &'a self,
         cell: &'a FieldCell,
@@ -256,6 +286,7 @@ fn subselections(
     selections.selection_set_for_selection(type_name, selection_name).map(Some)
 }
 
+/// Checks that a string is a GraphQL name.
 fn graphql_name(name: &str) -> Result<Name, Throwable> {
     Name::new(name).map_err(Throwable::from_error)
 }

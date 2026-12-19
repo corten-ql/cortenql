@@ -21,6 +21,7 @@ use crate::source_location::SourceLocation;
 /// The scalars every registry knows without a definition.
 pub const GRAPHQL_SPECIFICATION_SCALARS: [&str; 5] = ["Int", "Float", "String", "Boolean", "ID"];
 
+/// Definitions for [`GRAPHQL_SPECIFICATION_SCALARS`], returned for a scalar that a registry does not define.
 static SPECIFICATION_SCALAR_DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| {
     GRAPHQL_SPECIFICATION_SCALARS
         .iter()
@@ -34,6 +35,11 @@ static SPECIFICATION_SCALAR_DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::n
         .collect()
 });
 
+/// The definitions of a schema as written: one base definition per type, and the extensions of each type
+/// kept apart from it.
+///
+/// It can be built up from several sources, edited, and printed again. Nothing is checked beyond duplicate
+/// definitions; `GraphQLSchema::make_unexecutable_schema` assembles and validates it.
 #[derive(Clone, Default)]
 pub struct TypeDefinitionRegistry {
     sources: SourceMap,
@@ -45,11 +51,14 @@ pub struct TypeDefinitionRegistry {
 }
 
 impl TypeDefinitionRegistry {
+    /// An empty registry. The five scalars of the specification are known to it from the start.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Kotlin: `SchemaParser().parse(sdl)`. `source_name` is reported in source locations.
+    /// A registry with the definitions of `sdl`. `source_name` is reported in source locations.
+    ///
+    /// Fails with a `SchemaProblem` when the text is not valid SDL or defines something twice.
     pub fn parse(sdl: &str, source_name: impl AsRef<Path>) -> Result<Self, Throwable> {
         let mut registry = Self::new();
         registry.parse_more(sdl, source_name)?;
@@ -57,6 +66,9 @@ impl TypeDefinitionRegistry {
     }
 
     /// Parses several files into one registry, like graphql-java's `MultiSourceReader`.
+    ///
+    /// Each definition keeps the path of its file as source name. Fails when a file cannot be read, and as
+    /// [`Self::parse_more`] does.
     pub fn parse_files<P: AsRef<Path>>(paths: &[P]) -> Result<Self, Throwable> {
         let mut registry = Self::new();
         for path in paths {
@@ -67,6 +79,10 @@ impl TypeDefinitionRegistry {
         Ok(registry)
     }
 
+    /// Parses `sdl` and adds its definitions to this registry. Blank text adds nothing.
+    ///
+    /// `source_name` is reported in source locations. Fails with a `SchemaProblem` when the text does not parse
+    /// or a definition cannot be added, see [`Self::add`]. Definitions before the failing one stay added.
     pub fn parse_more(&mut self, sdl: &str, source_name: impl AsRef<Path>) -> Result<(), Throwable> {
         if sdl.trim().is_empty() {
             return Ok(());
@@ -83,6 +99,10 @@ impl TypeDefinitionRegistry {
     }
 
     /// Adds one definition or extension. Defining the same thing twice is an error.
+    ///
+    /// Fails with a `SchemaProblem` for a second `schema` definition, a second definition of a directive or
+    /// type name, and for an operation or fragment. Any number of extensions may be added, also before the
+    /// type they extend.
     pub fn add(&mut self, definition: Definition) -> Result<(), Throwable> {
         let redefined = |what: &str| Err(SchemaProblem::new(format!("tried to redefine existing {what}")).into());
         match definition {
@@ -120,26 +140,33 @@ impl TypeDefinitionRegistry {
         }
     }
 
+    /// The source files of all definitions, for resolving their locations.
     pub fn sources(&self) -> &SourceMap {
         &self.sources
     }
 
+    /// The line and column of `span` within the sources of this registry. `None` when there is no span or its
+    /// file is unknown here.
     pub fn source_location(&self, span: Option<SourceSpan>) -> Option<SourceLocation> {
         SourceLocation::from_span(span?, &self.sources)
     }
 
+    /// The `schema { ... }` definition, if one was given.
     pub fn schema_definition(&self) -> Option<&Node<SchemaDefinition>> {
         self.schema_definition.as_ref()
     }
 
+    /// The `extend schema` definitions, in source order.
     pub fn schema_extensions(&self) -> &[Node<SchemaExtension>] {
         &self.schema_extensions
     }
 
+    /// The definition of the directive called `name`, without the `@`.
     pub fn directive_definition(&self, name: &str) -> Option<&Node<DirectiveDefinition>> {
         self.directive_definitions.get(name)
     }
 
+    /// The directive definitions, in the order they were added.
     pub fn directive_definitions(&self) -> impl Iterator<Item = &Node<DirectiveDefinition>> {
         self.directive_definitions.values()
     }
@@ -155,6 +182,7 @@ impl TypeDefinitionRegistry {
         self.extensions.get(name).map_or(&[], Vec::as_slice)
     }
 
+    /// The `extend type` definitions of the object type `name`, in source order.
     pub fn object_type_extensions<'a>(&'a self, name: &str) -> impl Iterator<Item = &'a Node<ObjectTypeExtension>> {
         self.type_extensions(name).iter().filter_map(Definition::as_object_type_extension)
     }
@@ -219,18 +247,22 @@ impl TypeDefinitionRegistry {
         document
     }
 
+    /// Drops the directive definitions that `keep` rejects.
     pub(crate) fn retain_directive_definitions(&mut self, keep: impl Fn(&DirectiveDefinition) -> bool) {
         self.directive_definitions.retain(|_, d| keep(d));
     }
 
+    /// The base definitions by name, for editing in place. Specification scalars are not in this map.
     pub(crate) fn types_mut(&mut self) -> &mut IndexMap<Name, Definition> {
         &mut self.types
     }
 
+    /// The extensions by type name, for editing in place.
     pub(crate) fn extensions_mut(&mut self) -> &mut IndexMap<Name, Vec<Definition>> {
         &mut self.extensions
     }
 
+    /// The directive definitions, for editing in place.
     pub(crate) fn directive_definitions_mut(&mut self) -> impl Iterator<Item = &mut Node<DirectiveDefinition>> {
         self.directive_definitions.values_mut()
     }

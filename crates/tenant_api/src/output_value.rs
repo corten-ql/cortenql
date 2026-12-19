@@ -1,3 +1,4 @@
+//! [`OutputValue`]: the conversion between Rust values and the values of the fields of objects.
 use apollo_compiler::ast::Type;
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_errors::exceptions::TenantUsageException;
@@ -20,8 +21,11 @@ pub trait OutputValue: Sized + Send {
     }
     /// Converts a value that is not null. `ty` is the type of the field, or of an item of its list.
     fn from_engine(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable>;
+    /// The value as the engine keeps it.
     fn to_engine(self, context: &Context) -> Result<EngineValue, Throwable>;
 
+    /// Converts a value that can be null: [`from_null`](Self::from_null) for null, and otherwise
+    /// [`from_engine`](Self::from_engine).
     fn read(context: &Context, ty: &Type, value: &EngineValue) -> Result<Self, Throwable> {
         if Self::is_null(value) {
             Self::from_null(ty)
@@ -31,10 +35,12 @@ pub trait OutputValue: Sized + Send {
     }
 }
 
+/// A `TenantUsageException` with this message: the tenant's code used the API in an invalid way.
 pub(crate) fn usage_error(message: String) -> Throwable {
     TenantUsageException::new(message, None).into()
 }
 
+/// The error for null where the type does not allow it.
 pub(crate) fn null_for_non_null(ty: &Type) -> Throwable {
     usage_error(format!("Got null value for non-null type {ty}"))
 }
@@ -76,6 +82,7 @@ impl<T: OutputValue> OutputValue for Vec<T> {
 
 /// What a builder accepts for a field, so that values of nullable fields need no `Some`.
 pub trait IntoField<T> {
+    /// The value as the type of the field.
     fn into_field(self) -> T;
 }
 impl<T> IntoField<T> for T {

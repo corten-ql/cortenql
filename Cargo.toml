@@ -25,6 +25,7 @@ viaduct_tenant_runtime = { path = "crates/tenant_runtime" }
 
 [workspace.lints.rust]
 unused_must_use = "deny"
+missing_docs = "warn"
 
 [workspace.lints.clippy]
 # The engine passes many values through its layers, as upstream does.

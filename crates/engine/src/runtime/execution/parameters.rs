@@ -1,4 +1,11 @@
 //! Everything that the engine knows at one place of an execution.
+//!
+//! `ExecutionParameters` are passed to every step of `field_resolver` and `field_completer`. They hold
+//! what belongs to the request (`RequestState`), what belongs to the operation (`Constants`) and what
+//! changes from place to place: the current object and its results, the plan and selection set, the
+//! path and type (`ExecutionStepInfo`), and the local context. Each move makes new parameters with a
+//! `for_...` method and records where it came from in `ExecutionOrigin`, so that the caller and the
+//! enclosing objects can be found again.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -35,17 +42,24 @@ use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 /// Where a child plan puts its results.
 #[derive(Clone)]
 pub enum ChildQueryPlanTarget {
+    /// The results of the object whose fields are executed.
     CurrentObjectResult,
+    /// The results of the query type.
     CurrentQueryResult,
+    /// The given results.
     ExplicitObjectResult(ObjectEngineResult),
     /// New results, for an operation within the operation.
     IsolatedRootResults {
+        /// The results of the root type of the inner operation. They become the root of the child plan.
         root_result: ObjectEngineResult,
+        /// The results of the query type, for plans on it.
         query_result: ObjectEngineResult,
     },
     /// The object that the current field resolved to, for the access check of its type.
     ResolvedFieldObjectResult {
+        /// The results of that object.
         object_result: ObjectEngineResult,
+        /// The value that the fields of that object are read from.
         source: EngineValue,
     },
 }
@@ -53,38 +67,53 @@ pub enum ChildQueryPlanTarget {
 /// How the execution came to these parameters. Always from others, except at the root.
 #[derive(Clone)]
 pub enum ExecutionOrigin {
+    /// The root of the client's operation.
     Root,
     /// From an object to one of its fields.
     Field(Arc<ExecutionParameters>),
     /// From a field to the object it resolved to.
     ObjectTraversal(Arc<ExecutionParameters>),
+    /// From the place that launched a child plan to the root of that plan, with where its results go.
     ChildQueryPlan(Arc<ExecutionParameters>, ChildQueryPlanTarget),
 }
 
 /// What stays the same during an operation. Cheap to clone.
 #[derive(Clone)]
 pub struct Constants {
+    /// The operation of the client.
     pub operation: Arc<OperationContext>,
+    /// The results of the root type of the operation. Replaced for an operation within the operation
+    /// and for a shadow execution.
     pub root_engine_result: ObjectEngineResult,
+    /// Where new asynchronous work is started. Replaced for a part of the request.
     pub scope: RequestScope,
+    /// Collects the fields of an object from a selection set, with a cache.
     pub collect_fields: Arc<CachedCollectFields>,
     /// Only used with incremental delivery.
     pub collect_subfields: Arc<CachedCollectSubfields>,
+    /// The ids of the `@defer` groups of the operation.
     pub group_ids: Arc<GroupIds>,
     /// Whether an object can wait for all of its fields, because the client deferred none.
     pub waits_for_fields_without_defer: bool,
+    /// Builds the trees of fields that selective resolvers are asked for.
     pub key_tree_builders: Arc<KeyTreeBuilders>,
+    /// Turns the failure of a data fetcher into GraphQL errors.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
+    /// The hooks around the operation, its fields and its resolvers.
     pub instrumentation: Arc<dyn Instrumentation>,
 }
 
 /// The operation of the client. Upstream: graphql-java's `ExecutionContext`.
 pub struct OperationContext {
+    /// Query, mutation or subscription.
     pub operation_type: OperationType,
+    /// The name of the operation, if the client gave it one.
     pub operation_name: Option<String>,
+    /// The variables of the client, coerced to the types that the operation declares.
     pub coerced_variables: Arc<JsonMap>,
     /// Whether a null that is not allowed makes the object around it null.
     pub propagates_nulls: bool,
+    /// The local context at the root. Plans on the query type start with it again.
     pub local_context: CompositeLocalContext,
     /// What the fields of the root type are read from.
     pub root: EngineValue,
@@ -93,15 +122,19 @@ pub struct OperationContext {
 /// Added to the local context of an object that a resolver returned, so that fields missing from
 /// it can be reported.
 pub struct ResolverOutputContext {
+    /// Receives the reports of missing fields.
     pub error_reporter: Arc<dyn ErrorReporter>,
+    /// The request's setting of the same name, copied from `RequestState`.
     pub missing_field_errors_enabled: bool,
 }
 
 /// What a `@parent` field resolves to. The engine goes on with the parameters of that object.
 pub struct ParentFieldValue {
+    /// The parameters of the object that contains the object with the `@parent` field.
     pub parameters: Arc<ExecutionParameters>,
 }
 impl ParentFieldValue {
+    /// The parent that an opaque value holds, if it is one.
     pub fn of(value: &EngineValue) -> Option<&Self> {
         match value {
             EngineValue::Opaque(value) => value.downcast_ref(),
@@ -110,28 +143,44 @@ impl ParentFieldValue {
     }
 }
 
+/// The state of an execution at one place: a field, a list item, an object or the root of a plan.
+///
 /// Immutable. Going to a field or an object makes new parameters that remember the old ones.
 #[derive(Clone)]
 pub struct ExecutionParameters {
+    /// What belongs to the request. A shadow execution has its own.
     pub request: Arc<RequestState>,
+    /// What stays the same during the operation.
     pub constants: Constants,
     /// The results of the object whose fields are executed.
     pub current_object_engine_result: ObjectEngineResult,
     /// The results of the query type, for required selections on it.
     pub query_engine_result: ObjectEngineResult,
+    /// The variables of the current plan. A child plan has its own.
     pub coerced_variables: Arc<JsonMap>,
+    /// The plan that is executed: that of the operation, or a child plan.
     pub query_plan: Arc<QueryPlan>,
+    /// Finds the plans of required selection sets by id, for this plan and those it came from.
     pub query_plan_index: QueryPlanIndex,
+    /// What resolvers above this place passed down to the ones below.
     pub local_context: CompositeLocalContext,
     /// The value that the fields are read from.
     pub source: EngineValue,
+    /// The path, the type and the field of this place.
     pub step_info: Arc<ExecutionStepInfo>,
+    /// The selections on the current object.
     pub selection_set: Arc<SelectionSet>,
+    /// Collects the errors of the current plan. A child plan and a shadow execution have their own.
     pub error_accumulator: Arc<ErrorAccumulator>,
+    /// The parameters that these were made from.
     pub origin: ExecutionOrigin,
+    /// The field that is executed. `None` at the root of a plan.
     pub field: Option<Arc<CollectedField>>,
+    /// Whether completion leaves out the results of access checks.
     pub bypass_checks_during_completion: bool,
+    /// How the fields of the current object are resolved: by their resolvers or from the parent value.
     pub resolution_policy: ResolutionPolicy,
+    /// What the current plan is executed for, such as a resolver or a checker. `None` for the operation.
     pub attribution: Option<ExecutionAttribution>,
     /// Keeps reruns of a resolver out of the batch that they may be needed for.
     pub mat_batch_depth: usize,
@@ -141,25 +190,32 @@ pub struct ExecutionParameters {
     pub defer_map: DeferMap,
     /// For everything below a field that is executed a second time, to compare the results.
     pub is_shadow_field_execution: bool,
+    /// Whether this is in a child plan, and not in the plan of the operation.
     pub is_child_plan: bool,
     /// Replaces the caller that follows from the origin.
     pub caller_override: Option<Caller>,
 }
 impl ExecutionHandle for ExecutionParameters {}
 
+/// The results that a child plan works on, as `child_plan_results` picks them for a target.
 struct ChildPlanResults {
+    /// Whether the plan is on the query type.
     is_query_plan: bool,
+    /// The results that the fields of the plan are written to.
     current: ObjectEngineResult,
+    /// The results of the query type for the plan.
     query: ObjectEngineResult,
 }
 
 impl ExecutionParameters {
-    /// Fails if the handle comes from another engine.
+    /// The parameters behind a handle that was given to tenant code. Fails if the handle comes from
+    /// another engine.
     pub fn from_handle(handle: &Arc<dyn ExecutionHandle>) -> Result<Arc<Self>, Throwable> {
         let handle: Arc<dyn Any + Send + Sync> = handle.clone();
         handle.downcast().map_err(|_| SubqueryExecutionException::invalid_execution_handle().into())
     }
 
+    /// The path of this place in the response.
     pub fn path(&self) -> &ResultPath {
         &self.step_info.path
     }
@@ -167,6 +223,7 @@ impl ExecutionParameters {
     pub fn schema(&self) -> &EngineSchema {
         &self.request.active_schema
     }
+    /// Where new asynchronous work of this execution is started.
     pub fn scope(&self) -> &RequestScope {
         &self.constants.scope
     }
@@ -174,6 +231,7 @@ impl ExecutionParameters {
     pub fn in_scope(&self, scope: RequestScope) -> Arc<Self> {
         Arc::new(Self { constants: Constants { scope, ..self.constants.clone() }, ..self.clone() })
     }
+    /// The field that is executed. Fails at the root of a plan.
     pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
         self.field.as_ref().ok_or_else(|| illegal_state("Expected parameters.field to be non-null.".into()))
     }
@@ -181,10 +239,13 @@ impl ExecutionParameters {
     pub fn engine_execution_context(self: &Arc<Self>) -> EngineExecutionContextImpl {
         EngineExecutionContextImpl::for_execution(self.clone())
     }
+    /// Whether this is the name of the query type of the schema.
     pub fn is_query_type(&self, type_name: &str) -> bool {
         self.schema().schema().schema_definition.query.as_ref().is_some_and(|root| root.name == type_name)
     }
 
+    /// What tenant code at this place needs for selections of its own: the fragments and variables of
+    /// the current plan, the resolution policy, the attribution and the caller.
     pub fn field_scope(&self) -> FieldExecutionScope {
         FieldExecutionScope {
             // Fragments of required selections can have the same names as those of the client.
@@ -196,7 +257,11 @@ impl ExecutionParameters {
         }
     }
 
-    /// The resolver that caused this execution.
+    /// The resolver that caused this execution. `None` if no resolver was involved.
+    ///
+    /// Below an object it is the node resolver of that object, or the resolver of the field that
+    /// returned it. In a child plan it is the caller of the place that launched the plan, or the
+    /// resolver of that field if the plan is for a resolver.
     pub fn caller(&self) -> Option<Caller> {
         self.caller_override.clone().or_else(|| match &self.origin {
             ExecutionOrigin::Root => None,
@@ -212,19 +277,22 @@ impl ExecutionParameters {
             }),
         })
     }
+    /// The resolver of the current field as a caller, if the field has one.
     fn field_resolver_caller(&self) -> Option<Caller> {
         let field_name = self.field.as_ref()?.field_name();
         let type_name = &self.step_info.object_type().ok()?.name;
         let resolver = self.request.dispatcher_registry.field_resolver(type_name, field_name)?;
         Some(caller(resolver.resolver_metadata(), type_name, Some(field_name)))
     }
+    /// The node resolver of the current object as a caller, if the object is a node reference.
     fn node_resolver_caller(&self) -> Option<Caller> {
         let type_name = &as_node(&self.source)?.object_type().name;
         let resolver = self.request.dispatcher_registry.node_resolver(type_name)?;
         Some(caller(resolver.resolver_metadata(), type_name, None))
     }
 
-    /// The object that contains the current one, for `@parent` fields. `None` at the root.
+    /// The parameters of the object that contains the current one, for `@parent` fields. `None` at the
+    /// root. Fails if the chain of origins is not the one that the engine builds.
     pub fn nearest_object_ancestor(&self) -> Result<Option<Arc<Self>>, Throwable> {
         let owner_of_field = |parameters: &Self, what: &str| match &parameters.origin {
             ExecutionOrigin::Field(owner) => Ok(Some(owner.clone())),
@@ -258,6 +326,9 @@ impl ExecutionParameters {
     }
 
     /// The same field, to run its resolver again for selections of another place.
+    ///
+    /// `plan` holds the selections to resolve, and `selection` is the place that needs them: its scope
+    /// and variables are used. Fails unless these are the parameters of a field.
     pub fn for_field_materialization(
         &self,
         field: &Arc<CollectedField>,
@@ -320,12 +391,16 @@ impl ExecutionParameters {
         }))
     }
 
-    /// Goes to an item of the list that the current field resolved to.
+    /// Goes to an item of the list that the current field resolved to. Fails if the type is not a list.
     pub fn for_list_item(&self, index: usize) -> Result<Arc<Self>, Throwable> {
         Ok(Arc::new(Self { step_info: self.step_info.for_list_item(index)?, ..self.clone() }))
     }
 
     /// Goes to the object that the current field resolved to.
+    ///
+    /// `engine_result` holds the results of the object and `source` is the value that its fields are
+    /// read from. If the object has a materialization source, that decides the resolution policy.
+    /// Fails unless these are the parameters of a field, or if the field has no selection set.
     pub fn for_object_traversal(
         self: &Arc<Self>,
         field: &CollectedField,
@@ -352,6 +427,7 @@ impl ExecutionParameters {
             ..Self::clone(self)
         }))
     }
+    /// The context for reporting missing fields, if the object was returned by a field or node resolver.
     fn resolver_output_context(
         &self,
         field: &CollectedField,
@@ -368,7 +444,8 @@ impl ExecutionParameters {
         }))
     }
 
-    /// Goes from a `@parent` field to the object that contains the current one.
+    /// Goes from a `@parent` field to the object that contains the current one. `parent` are the
+    /// parameters of that object; its results, source and origin are used with the selections of `field`.
     pub fn for_parent_field_traversal(
         &self,
         field: &CollectedField,
@@ -397,6 +474,7 @@ impl ExecutionParameters {
             false => ChildQueryPlanTarget::CurrentObjectResult,
         })
     }
+    /// The parent type of a plan. Fails if it is not an object type of the schema.
     fn object_type_of<'a>(&self, plan: &'a QueryPlan) -> Result<&'a Name, Throwable> {
         let parent_type = plan.parent_type();
         if self.schema().schema().get_object(parent_type).is_none() {
@@ -420,6 +498,8 @@ impl ExecutionParameters {
         };
         Ok((current, results.query))
     }
+    /// The results that a child plan with this target writes to and reads the query type from. A plan
+    /// on the query type always writes to the query results.
     fn child_plan_results(
         &self,
         plan: &QueryPlan,
@@ -443,6 +523,10 @@ impl ExecutionParameters {
     }
 
     /// Goes to the root of another plan, such as one for required selections. It has its own errors.
+    ///
+    /// `variables` are the resolved variables of the plan and `target` says where its results go. A
+    /// plan on the query type starts at the root path with the root value and local context of the
+    /// operation. Other plans stay at the path of the current object. `@defer` does not apply in it.
     pub fn for_child_plan(
         self: &Arc<Self>,
         plan: &Arc<QueryPlan>,
@@ -496,6 +580,7 @@ impl ExecutionParameters {
     }
 }
 
+/// The caller for a resolver of a field, or of a node type if `field_name` is `None`.
 fn caller(resolver: &ResolverMetadata, type_name: &Name, field_name: Option<&Name>) -> Caller {
     Caller {
         tenant_name: resolver.tenant_metadata.as_ref().and_then(|tenant| tenant.name.clone()),
@@ -504,6 +589,7 @@ fn caller(resolver: &ResolverMetadata, type_name: &Name, field_name: Option<&Nam
     }
 }
 
+/// The selections on a field. Fails if it has none.
 fn selection_set(field: &CollectedField) -> Result<Arc<SelectionSet>, Throwable> {
     let selection_set = field.selection_set()?;
     selection_set.cloned().ok_or_else(|| illegal_state("Expected selection set to be non-null.".into()))

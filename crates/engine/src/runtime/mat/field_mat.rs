@@ -1,3 +1,8 @@
+//! The `Mat` of a selective field resolver.
+//!
+//! `execution::field_resolver` calls `FieldMat::source_for` for each object that such a resolver returns. The
+//! first value becomes the first result of a new ledger, and later requests for more fields run the resolver
+//! again through `Mat::materialize`.
 use std::sync::Arc;
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -17,21 +22,29 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::{Field, SelectionSet};
 use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
 
+/// An object as a resolver returned it.
 type ObjectData = Arc<dyn EngineObjectData>;
 
 /// Runs the resolver of a field again, for fields that its first call was not asked for.
 pub struct FieldMat {
     /// Those of the first call.
     pub parameters: Arc<ExecutionParameters>,
+    /// Keeps the fields that the value of the resolver is responsible for.
     pub filter: OutputFilter,
+    /// How the fields of the value are resolved.
     pub resolution_policy: ResolutionPolicy,
     /// Which object this is for if the field gives a list, or nested lists.
     pub indices: Vec<usize>,
+    /// The type of the object in the first call. A later call that gives another type fails.
     pub object_type: String,
 }
 
 impl FieldMat {
     /// The source of an object that the resolver of the field returned.
+    ///
+    /// Creates a ledger whose first result is `data`, covering everything that was selected below the field
+    /// and passes the filter. `parameters` are those of the field, `indices` say where `data` is in a list
+    /// value, and `supplied_fields` are fields with a resolver that the value has anyway.
     pub fn source_for(
         parameters: &Arc<ExecutionParameters>,
         data: &ObjectData,
@@ -66,11 +79,13 @@ impl FieldMat {
         }))
     }
 
+    /// The coordinate of the field, for error messages.
     fn name(&self) -> Outcome<String> {
         let parent_type = &self.parameters.current_object_engine_result.object_type().name;
         Ok(format!("{parent_type}.{}", self.parameters.field()?.field_name()))
     }
 
+    /// A result for `data` with this coverage, which can also find out what else `data` contains.
     fn result(&self, data: Option<ObjectData>, coverage: KeyTree, selection: &ExecutionParameters) -> MatResult {
         let finder = Arc::new(CoverageFinder {
             schema: selection.schema().clone(),
@@ -87,7 +102,11 @@ impl FieldMat {
         MatResult { returned_coverage: Some(Box::new(returned_coverage)), ..MatResult::new(coverage, Ok(source)) }
     }
 
-    /// `selection` are the parameters of the read that needs the fields.
+    /// Runs the resolver for the `requested` fields and picks the object at `indices` from its value.
+    ///
+    /// `selection` are the parameters of the read that needs the fields. Fails if the resolver returns a
+    /// `DataFetcherResult`, if the value has no object at `indices`, or if the object has another type than
+    /// the first time. A null object gives a result that covers `requested`.
     async fn fetch(&self, requested: &KeyTree, selection: &Arc<ExecutionParameters>) -> Outcome<MatResult> {
         let plan = materialization_plan(selection, requested)?;
         let field = with_selection_set(&self.parameters, &plan.selection_set)?;

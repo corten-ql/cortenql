@@ -14,6 +14,7 @@ use crate::api::ExecutionInput;
 use crate::runtime::incremental::directive_validation::validate_incremental_directives;
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
 
+/// The result of something that fails only if an instrumentation or the engine itself fails.
 type Outcome<T> = Result<T, Throwable>;
 
 /// A parsed document and what is wrong with it. Cheap to clone.
@@ -22,6 +23,7 @@ type Outcome<T> = Result<T, Throwable>;
 pub struct PreparsedDocument {
     /// `None` if the text could not be parsed.
     pub document: Option<Arc<Document>>,
+    /// Syntax errors or validation errors. The operation is executed only if there are none.
     pub errors: Arc<[GraphQLError]>,
 }
 
@@ -51,6 +53,10 @@ impl PreparsedDocumentProvider for NoOpPreparsedDocumentProvider {
     }
 }
 
+/// Parses the operation text and validates the document against `schema`, including the rules for
+/// `@defer`. Both steps are reported to the instrumentation.
+///
+/// What is wrong with the document is in the result. `Err` only if the instrumentation fails.
 pub(crate) fn parse_and_validate(
     schema: &EngineSchema,
     input: &ExecutionInput,
@@ -76,6 +82,8 @@ pub(crate) fn parse_and_validate(
     Ok(PreparsedDocument { errors: errors.into(), document: Some(document) })
 }
 
+/// Parses the text of an operation. A document without definitions is a syntax error, and of several
+/// syntax errors only the first is kept.
 fn parse(text: &str) -> Result<Arc<Document>, GraphQLError> {
     match Document::parse(text, "document.graphql") {
         Ok(document) if !document.definitions.is_empty() => Ok(Arc::new(document)),
@@ -90,6 +98,7 @@ fn parse(text: &str) -> Result<Arc<Document>, GraphQLError> {
     }
 }
 
+/// An error with the classification `InvalidSyntax`.
 fn invalid_syntax(message: String, locations: Vec<SourceLocation>) -> GraphQLError {
     GraphQLError {
         locations: Some(locations),
@@ -98,6 +107,7 @@ fn invalid_syntax(message: String, locations: Vec<SourceLocation>) -> GraphQLErr
     }
 }
 
+/// An error with the classification `ValidationError`.
 fn to_graph_ql_error(error: ValidationError) -> GraphQLError {
     GraphQLError {
         locations: Some(error.locations),
@@ -110,7 +120,9 @@ fn to_graph_ql_error(error: ValidationError) -> GraphQLError {
 /// anything else. Fields below these do not matter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 struct Introspections {
+    /// Whether `__schema` or `__type` is selected.
     has_introspection: bool,
+    /// Whether any other field is selected.
     has_non_introspection: bool,
 }
 impl Introspections {

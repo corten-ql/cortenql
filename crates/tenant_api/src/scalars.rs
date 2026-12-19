@@ -30,7 +30,7 @@ use crate::reflect::NodeOutput;
 
 pub use chrono::NaiveDate;
 pub use serde_json::Value as JsonValue;
-/// Java: `Instant`.
+/// A point in time, the Rust type of the scalar `DateTime`.
 pub type UtcDateTime = DateTime<Utc>;
 
 /// Conversion from and to the internal form of a scalar.
@@ -39,10 +39,12 @@ trait Scalar: Sized {
     fn format(self) -> Option<Value>;
 }
 
+/// Reads a scalar from its internal form. Fails with a `TenantUsageException` if it has another form.
 fn parse<T: Scalar>(ty: &Type, value: &Value) -> Result<T, Throwable> {
     T::parse(value)
         .ok_or_else(|| usage_error(format!("Failed to parse value {value} for scalar type {}", ty.inner_named_type())))
 }
+/// The internal form of a scalar. Fails with a `TenantUsageException` if the value has none, such as NaN.
 fn format<T: Scalar>(value: T) -> Result<Value, Throwable> {
     value.format().ok_or_else(|| usage_error(format!("Value cannot be converted from {}", type_name::<T>())))
 }
@@ -53,6 +55,7 @@ macro_rules! scalar_values {
             fn from_json(_: &Context, ty: &Type, value: &Value) -> Result<Self, Throwable> {
                 parse(ty, value)
             }
+            /// The JSON of a scalar value of the engine. Fails if the value is not a scalar.
             fn to_json(self, _: &Context) -> Result<Value, Throwable> {
                 format(self)
             }
@@ -137,10 +140,14 @@ impl Scalar for DateTime<Utc> {
     }
 }
 
-/// A time of day with an offset from UTC. Java: `OffsetTime`.
+/// A time of day with an offset from UTC, the Rust type of the scalar `Time`.
+///
+/// It is written as `10:15:30+01:00`, or with `Z` for UTC. Reading also accepts times without seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OffsetTime {
+    /// The local time of day.
     pub time: NaiveTime,
+    /// How far the local time is ahead of UTC.
     pub offset: FixedOffset,
 }
 impl fmt::Display for OffsetTime {
@@ -267,9 +274,19 @@ impl<T: NodeOutput> OutputValue for GlobalID<T> {
     }
 }
 
-/// The value of a private field, which can have any Rust type.
+/// The value of a field of type `BackingData`, which clients can not see and which can have any Rust type.
+/// A resolver uses it to give data to other resolvers that require the field. Dereferences to the value.
+///
+/// ```ignore
+/// async fn resolve(&self, ctx: FieldContext<film::CastData>) -> Result<Option<BackingData<FilmCastData>>> {
+///     let id = ctx.object_value().await?.id_or_throw()?;
+///     let character_ids = self.cast.characters_of(id.internal_id());
+///     Ok(Some(BackingData::new(FilmCastData { character_ids })))
+/// }
+/// ```
 pub struct BackingData<T>(Arc<T>);
 impl<T> BackingData<T> {
+    /// Wraps a value so that it can be the value of a field.
     pub fn new(value: T) -> Self {
         Self(Arc::new(value))
     }

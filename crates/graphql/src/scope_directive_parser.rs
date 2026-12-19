@@ -1,4 +1,8 @@
 //! Reads `@scope` from the definition and extensions of a type.
+//!
+//! [`ScopeDirectiveParser`] works on the registry of a [`GraphQLSchema`], because only there are extensions
+//! still separate from the type they extend. Its [`ElementScopeMetadata`] says which members of a type are in
+//! which scope; the visitors in `scope_visitors` filter and validate with it.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
@@ -13,18 +17,23 @@ use crate::schema_scope_validation_error::SchemaScopeValidationError;
 const SCOPE: &str = "scope";
 const SCOPED_TO_ARG: &str = "to";
 const WILDCARD_SCOPE: &str = "*";
+/// Fields of this scalar type are treated like `@tenantLocal` fields.
 const BACKING_DATA_SCALAR_NAME: &str = "BackingData";
 
 /// Which members of a type belong to each of its scopes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ElementScopeMetadata {
+    /// The type these scopes belong to.
     pub type_name: String,
+    /// For each scope of the type, the ordinary members visible in it. Every scope of the type has an entry,
+    /// also when it has no members.
     pub elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
     /// Members that only the tenant itself sees, kept apart from the ordinary ones.
     pub tenant_local_elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
 }
 
 impl ElementScopeMetadata {
+    /// The scopes the type itself is in: those of the `@scope` on its base definition.
     pub fn scopes_for_type(&self) -> BTreeSet<&str> {
         self.elements_for_scopes.keys().map(String::as_str).collect()
     }
@@ -37,23 +46,37 @@ pub fn is_tenant_local_equivalent_field(field: &FieldDefinition) -> bool {
         || field.ty.inner_named_type() == BACKING_DATA_SCALAR_NAME
 }
 
+/// Whether a member is a field for which [`is_tenant_local_equivalent_field`] holds.
 pub(crate) fn is_tenant_local_child(child: &SchemaChild) -> bool {
     matches!(child, SchemaChild::Field(field) if is_tenant_local_equivalent_field(field))
 }
 
+/// Reads and checks the `@scope` directives of the types of one schema.
+///
+/// The scopes of a type come from the `@scope` on its base definition, where `*` stands for every valid
+/// scope. Members of the base definition are in all of those scopes. Members of an extension are in the
+/// scopes of the `@scope` on that extension, which must be among those of the type. Results are memoized
+/// per type name for the lifetime of the parser.
 pub struct ScopeDirectiveParser<'a> {
     schema: &'a GraphQLSchema,
     valid_scope_names: &'a BTreeSet<String>,
+    /// The metadata read so far, by type name.
     memoized_metadata: RefCell<HashMap<String, Rc<ElementScopeMetadata>>>,
 }
 
 impl<'a> ScopeDirectiveParser<'a> {
+    /// A parser for `schema`. `valid_scope_names` are the scopes a `@scope` directive may name.
     pub fn new(schema: &'a GraphQLSchema, valid_scope_names: &'a BTreeSet<String>) -> Self {
         Self { schema, valid_scope_names, memoized_metadata: RefCell::default() }
     }
 
     /// The scopes of a type, after checking that it shares one with every type it refers to.
     /// `None` for scalars, which cannot be scoped.
+    ///
+    /// Fails with a `SchemaScopeValidationError` when the type or one it refers to has no `@scope`, when a
+    /// directive is malformed, names an unknown scope or repeats one, when an extension uses a scope its type
+    /// does not declare, or when the type shares no scope with a type it refers to. References from
+    /// tenant-local fields and to scalars are not checked.
     pub fn metadata_for_type(&self, name: &str) -> Result<Option<Rc<ElementScopeMetadata>>, Throwable> {
         let Some(children) = self.schema.types.get(name).and_then(get_children_for_type) else {
             return Ok(None);
@@ -80,6 +103,7 @@ impl<'a> ScopeDirectiveParser<'a> {
         Ok(Some(metadata))
     }
 
+    /// The memoized scopes of a type, without the check against the types it refers to.
     fn metadata_without_validation(&self, name: &str) -> Result<Rc<ElementScopeMetadata>, Throwable> {
         if let Some(metadata) = self.memoized_metadata.borrow().get(name) {
             return Ok(metadata.clone());
@@ -89,6 +113,8 @@ impl<'a> ScopeDirectiveParser<'a> {
         Ok(metadata)
     }
 
+    /// Reads the scopes of a type from its definition and extensions. An extension with neither `@scope` nor
+    /// ordinary members is ignored. The type must have a definition in the registry.
     fn read_metadata(&self, name: &str) -> Result<ElementScopeMetadata, Throwable> {
         let registry = self.schema.registry();
         let definition = registry.get_type(name).expect("schema types have a definition");
@@ -134,6 +160,7 @@ impl<'a> ScopeDirectiveParser<'a> {
         })
     }
 
+    /// The scopes named by the single `@scope` directive on `node`, with `*` expanded to all valid scopes.
     fn scopes_from_directive(&self, node: &Definition) -> Result<BTreeSet<String>, Throwable> {
         let fail = |message: String| Err(self.error(message, Some(node)));
         let mut directives = node.directives().get_all(SCOPE);
@@ -178,6 +205,7 @@ impl<'a> ScopeDirectiveParser<'a> {
         Ok(scopes.into_iter().map(str::to_owned).collect())
     }
 
+    /// A `SchemaScopeValidationError` located at `node`.
     fn error(&self, message: String, node: Option<&Definition>) -> Throwable {
         let location = self.schema.registry().source_location(node.and_then(Definition::location));
         SchemaScopeValidationError::new(message, location).into()

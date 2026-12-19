@@ -1,3 +1,5 @@
+//! The parts that a data loader is made of: keys, values, options, and the functions that load and
+//! schedule batches.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/InternalDataLoader.kt
 use std::collections::HashMap;
 use std::fmt::Debug;
@@ -12,6 +14,7 @@ use crate::dataloader::next_tick_dispatcher::{next_tick, NextTickDispatchingCont
 pub use crate::dataloader::thread_safe_internal_data_loader::ThreadSafeInternalDataLoader as InternalDataLoader;
 use crate::deferred::deferred::CompletableDeferred;
 
+/// What can be the key of a loader.
 pub trait LoaderKey: Clone + Eq + Hash + Debug + Send + Sync + 'static {}
 impl<K: Clone + Eq + Hash + Debug + Send + Sync + 'static> LoaderKey for K {}
 /// Values are shared by all loads of a key, so they should be cheap to clone.
@@ -25,15 +28,21 @@ pub type Try<V> = Result<Option<V>, Throwable>;
 pub type GenericBatchLoadFn<K, V> =
     Arc<dyn Fn(Vec<K>, BatchLoaderEnvironment<K>) -> BoxFuture<'static, Result<Vec<Try<V>>, Throwable>> + Send + Sync>;
 
+/// What a batch load function gets besides the keys.
 #[derive(Clone)]
 pub struct BatchLoaderEnvironment<K> {
+    /// The context that the caller attached to each key.
     pub key_contexts: HashMap<K, Option<KeyContext>>,
+    /// The number of entries in the batch, before duplicate keys were removed.
     pub total_key_count: usize,
+    /// The tick in which the batch was dispatched.
     pub dispatching_context: NextTickDispatchingContext,
 }
 
+/// How a loader batches and caches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataLoaderOptions {
+    /// A batch of this size is full, and the next load starts a new one.
     pub max_batch_size: usize,
     /// Whether an error for a key is cached like a value. Disable it for transient errors.
     pub caching_exceptions_enabled: bool,
@@ -48,7 +57,9 @@ impl Default for DataLoaderOptions {
 
 /// The pending result of one entry, along with the state of the batch it joined.
 pub struct BatchResult<V> {
+    /// The value for the key.
     pub result: CompletableDeferred<Option<V>>,
+    /// Set when the entry is added to a batch.
     pub batch_state: CompletableDeferred<BatchState>,
 }
 impl<V> Clone for BatchResult<V> {
@@ -57,6 +68,7 @@ impl<V> Clone for BatchResult<V> {
     }
 }
 impl<V: LoaderValue> BatchResult<V> {
+    /// A result that is pending and not in a batch yet.
     pub fn new() -> Self {
         Self { result: CompletableDeferred::new(None), batch_state: CompletableDeferred::new(None) }
     }
@@ -80,6 +92,7 @@ pub fn next_tick_schedule_fn() -> DispatchScheduleFn {
 
 /// How a loader finds an existing result for a key.
 pub struct CacheKeys<K, C> {
+    /// The cache key of a key.
     pub cache_key: Arc<dyn Fn(&K) -> C + Send + Sync>,
     /// Whether a new cache key (first) can use the result of an existing one (second).
     /// Runs while the cache is locked, so it must not use the loader.
@@ -95,6 +108,7 @@ impl<K: LoaderKey> CacheKeys<K, K> {
     }
 }
 
+/// A batch load function that returns values by key.
 #[cfg(test)]
 pub type MappedBatchLoadFn<K, V> = Arc<
     dyn Fn(Vec<K>, BatchLoaderEnvironment<K>) -> BoxFuture<'static, Result<HashMap<K, Option<V>>, Throwable>>

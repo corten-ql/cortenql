@@ -1,3 +1,7 @@
+//! A fixed-size bit set, and a builder that assembles one from groups of bits.
+//!
+//! [`BitVector`] is the mask behind `masked_set::MaskedSet`, which marks the excluded values of a shared set
+//! with it. Nothing else in the crate depends on this module.
 // Ported from core/shared/utils/src/main/kotlin/viaduct/utils/collections/BitVector.kt
 use std::fmt;
 use std::ops::Range;
@@ -11,6 +15,7 @@ pub struct BitVector {
     words: Vec<u64>,
 }
 
+/// The number of 64-bit words needed for `size` bits.
 fn word_count(size: usize) -> usize {
     size.div_ceil(64)
 }
@@ -34,10 +39,12 @@ impl BitVector {
         v
     }
 
+    /// The number of bits, fixed when the vector was created.
     pub fn size(&self) -> usize {
         self.size
     }
 
+    /// Zeroes the bits of the last word that lie beyond `size`. Does nothing when the size is a multiple of 64.
     fn clear_unused(&mut self) {
         let used = self.size % 64;
         if used != 0 {
@@ -45,11 +52,13 @@ impl BitVector {
         }
     }
 
+    /// Panics unless `idx` is a valid bit index.
     #[track_caller]
     fn check(&self, idx: usize) {
         assert!(idx < self.size, "index out of bounds: {idx}");
     }
 
+    /// Whether bit `idx` is set. Panics when `idx` is not below [`size`](Self::size).
     #[track_caller]
     pub fn get(&self, idx: usize) -> bool {
         self.check(idx);
@@ -57,6 +66,8 @@ impl BitVector {
     }
 
     /// Up to 64 bits starting at `idx`, in the low bits of the result.
+    ///
+    /// Bit `idx` becomes bit 0. Panics when `count` is above 64 or the range ends beyond the vector.
     #[track_caller]
     pub fn get_bits(&self, idx: usize, count: usize) -> u64 {
         assert!(idx + count <= self.size, "index out of bounds: {idx}+{count}");
@@ -72,6 +83,7 @@ impl BitVector {
         result & low_bits(count)
     }
 
+    /// Sets bit `idx` to one and returns `self` for chaining. Panics when `idx` is out of range.
     #[track_caller]
     pub fn set(&mut self, idx: usize) -> &mut Self {
         self.check(idx);
@@ -79,6 +91,7 @@ impl BitVector {
         self
     }
 
+    /// Sets bit `idx` to zero and returns `self` for chaining. Panics when `idx` is out of range.
     #[track_caller]
     pub fn clear(&mut self, idx: usize) -> &mut Self {
         self.check(idx);
@@ -86,6 +99,7 @@ impl BitVector {
         self
     }
 
+    /// Flips every bit in place and returns `self` for chaining.
     pub fn invert(&mut self) -> &mut Self {
         for word in &mut self.words {
             *word = !*word;
@@ -97,6 +111,8 @@ impl BitVector {
     }
 
     /// A copy without bit 0, shifted down by one.
+    ///
+    /// The result is one bit shorter. An empty vector gives an empty vector.
     pub fn lsr(&self) -> Self {
         if self.size == 0 {
             return self.clone();
@@ -108,10 +124,12 @@ impl BitVector {
         Self { size, words }
     }
 
+    /// The valid bit indices, `0..size`.
     pub fn indices(&self) -> Range<usize> {
         0..self.size
     }
 
+    /// Asserts that the word count matches the size and that the unused bits are zero.
     #[cfg(test)]
     pub(crate) fn check_invariants(&self) {
         assert_eq!(word_count(self.size), self.words.len());
@@ -135,18 +153,24 @@ impl fmt::Debug for BitVector {
     }
 }
 
-/// Appends bit groups. `build` consumes the builder, so reuse does not compile.
+/// Builds a [`BitVector`] by appending groups of bits, lowest index first.
+///
+/// `build` consumes the builder, so reuse does not compile.
 #[derive(Default)]
 pub struct Builder {
     size: usize,
     words: Vec<u64>,
 }
 impl Builder {
+    /// A builder with no bits yet.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Appends the lowest `count` bits of `bits`.
+    ///
+    /// Bit 0 of `bits` gets the next free index. Higher bits of `bits` are ignored. Panics when `count` is
+    /// above 64.
     #[track_caller]
     pub fn add(mut self, bits: u64, count: usize) -> Self {
         assert!(count <= 64, "Bad count arg ({count}).");
@@ -167,6 +191,7 @@ impl Builder {
         self
     }
 
+    /// The vector of all bits added so far. Its size is the sum of the counts.
     pub fn build(self) -> BitVector {
         BitVector { size: self.size, words: self.words }
     }

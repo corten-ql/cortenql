@@ -1,3 +1,7 @@
+//! Writes the values of variables into the syntax of a field.
+//!
+//! A materialization runs a field in another plan than the one it came from. That plan has its own variables,
+//! so the field must not refer to those of the original plan any more.
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Argument, Directive, Field, InputValueDefinition, Type, Value};
@@ -24,14 +28,17 @@ use crate::runtime::query_plan;
 /// An argument is coerced as a whole and then turned back into a literal. This way defaults, missing
 /// variables, nulls and nested inputs get the values that they have in an execution.
 pub struct VariableInliner {
+    /// The schema that has the definitions of the directives and the types of the arguments.
     pub schema: EngineSchema,
+    /// The coerced values of the variables.
     pub variables: Arc<JsonMap>,
     /// The arguments of the field in the schema.
     pub argument_definitions: Vec<Node<InputValueDefinition>>,
 }
 
 impl VariableInliner {
-    /// For the field that the parameters are at.
+    /// For the field that the parameters are at, with their variables. Fails if the definition of the field is
+    /// not known.
     pub fn new(parameters: &ExecutionParameters) -> Outcome<Self> {
         Ok(Self {
             schema: parameters.schema().clone(),
@@ -57,7 +64,9 @@ impl VariableInliner {
         Ok(if is_changed { Arc::new(CollectedField::new(occurrences, self.schema.clone())) } else { field.clone() })
     }
 
-    /// Gives the same field if there is nothing to replace.
+    /// The field with literals instead of variables. Gives the same field if there is nothing to replace.
+    ///
+    /// Fails if an argument cannot be coerced or a directive or argument is not defined in the schema.
     pub fn field(&self, field: &Node<Field>) -> Outcome<Node<Field>> {
         if !field.arguments.iter().any(|argument| has_variables(&argument.value))
             && !field.directives.iter().any(|directive| uses_variables(directive))
@@ -79,6 +88,8 @@ impl VariableInliner {
         Ok(inlined)
     }
 
+    /// The arguments with literals instead of variables. An argument that gets no value, because its variable
+    /// is not set, is left out.
     fn arguments(
         &self,
         arguments: &[Node<Argument>],
@@ -106,6 +117,7 @@ impl VariableInliner {
         Ok(inlined)
     }
 
+    /// A coerced value as a literal of this input type. Fails for a value that does not fit the type.
     fn literal(&self, value: &JsonValue, ty: &Type) -> Outcome<Node<Value>> {
         if value.is_null() {
             return Ok(Node::new(Value::Null));
@@ -145,12 +157,15 @@ impl VariableInliner {
     }
 }
 
+/// Whether the value refers to a variable, at any depth.
 fn has_variables(value: &Node<Value>) -> bool {
     !collect_variable_references(AstNode::Value(value)).is_empty()
 }
+/// Whether an argument of the directive refers to a variable.
 fn uses_variables(directive: &Directive) -> bool {
     directive.arguments.iter().any(|argument| has_variables(&argument.value))
 }
+/// An `IllegalStateException` with this message.
 fn illegal_state(message: String) -> Throwable {
     IllegalStateException(message).into()
 }

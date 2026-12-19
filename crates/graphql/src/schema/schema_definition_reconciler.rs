@@ -1,4 +1,8 @@
 //! Merges the SDL of many files, where generated files may repeat definitions.
+//!
+//! The functions here parse the schema files of an application, its modules and its plugins into one
+//! `TypeDefinitionRegistry`. They use `schema_provenance` to tell generated files from written ones and
+//! to name the plugin at fault. The engine calls them when it builds the schema of a service.
 use std::collections::HashMap;
 use std::fmt;
 use std::mem::discriminant;
@@ -19,7 +23,10 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 /// A conflict or a syntax error, with the places in question.
 #[derive(Debug, Clone)]
 pub struct SchemaDefinitionException {
+    /// What is wrong. This is what `Display` prints.
     message: String,
+    /// The places of the definitions in conflict, or of the syntax error. Places without a known location are
+    /// left out.
     pub locations: Vec<SourceLocation>,
 }
 impl fmt::Display for SchemaDefinitionException {
@@ -31,6 +38,9 @@ impl std::error::Error for SchemaDefinitionException {}
 impl ViaductException for SchemaDefinitionException {}
 
 /// Parses one file without a name. Problems are `IllegalArgumentException`s.
+///
+/// Fails for a syntax error, for two definitions of the same thing and for two members of a type with the
+/// same name.
 pub fn parse(sdl: &str) -> Result<TypeDefinitionRegistry, Throwable> {
     let mut files = Files::default();
     let result = files.read("null", sdl).map_err(Throwable::from);
@@ -43,6 +53,12 @@ pub fn parse_sources<N: AsRef<str>, C: AsRef<str>>(
     parse_sources_with_locations(sources).map_err(without_locations)
 }
 /// Like [`parse_sources`], but problems are [`SchemaDefinitionException`]s.
+///
+/// Files with nothing but blank lines and comments are skipped. A definition from a generated file is
+/// dropped when an equal one exists, see [`semantically_equal`]; a plugin scalar only when the same plugin
+/// supplied both. Any other second definition of a type, directive or `schema` is a conflict, as are two
+/// members of a type with the same name. The registry keeps the definitions in the order of the sources.
+/// The message blames the plugins involved when a file of theirs takes part in the problem.
 pub fn parse_sources_with_locations<N: AsRef<str>, C: AsRef<str>>(
     sources: impl IntoIterator<Item = (N, C)>,
 ) -> Result<TypeDefinitionRegistry, Throwable> {
@@ -58,6 +74,7 @@ pub fn parse_sources_with_locations<N: AsRef<str>, C: AsRef<str>>(
     }
     files.reconcile()
 }
+/// Turns a [`SchemaDefinitionException`] into an `IllegalArgumentException` with the same message.
 fn without_locations(error: Throwable) -> Throwable {
     match error.downcast_ref::<SchemaDefinitionException>() {
         Some(error) => IllegalArgumentException::new(error.message.clone()).into(),
@@ -65,12 +82,14 @@ fn without_locations(error: Throwable) -> Throwable {
     }
 }
 
+/// The definitions of all files read so far, in order, with the sources that locate them.
 #[derive(Default)]
 struct Files {
     sources: SourceMap,
     definitions: Vec<Definition>,
 }
 impl Files {
+    /// Parses one file and keeps its definitions. Only the first syntax error is reported.
     fn read(&mut self, name: &str, sdl: &str) -> Result<(), SchemaDefinitionException> {
         match Parser::new().parse_ast(sdl, name) {
             Ok(document) => {
@@ -162,6 +181,7 @@ impl Files {
     }
 }
 
+/// One definition with what decides whether it is kept: its position, its place and who supplied it.
 struct Claim<'a> {
     index: usize,
     definition: &'a Definition,
@@ -170,6 +190,7 @@ struct Claim<'a> {
     location: Option<SourceLocation>,
 }
 
+/// The error for `what` being supplied in several `places`, blaming the plugins among them if there are any.
 fn conflict(what: &str, places: Vec<Option<SourceLocation>>) -> SchemaDefinitionException {
     let show = |location: &Option<SourceLocation>| match location {
         Some(it) => format!("{}:{}:{}", it.source_name.as_deref().unwrap_or("null"), it.line, it.column),

@@ -1,3 +1,4 @@
+//! Enum types of the schema as Rust enums.
 use serde_json::Value;
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
@@ -9,8 +10,10 @@ pub trait Enum: GraphQLType + Copy + Send + Sync {
     /// All values, with their names in the schema.
     const VALUES: &'static [(&'static str, Self)];
 
+    /// The name of this value in the schema.
     fn name(self) -> &'static str;
 
+    /// The value with this name in the schema, or `None` if the enum has none.
     fn from_name(name: &str) -> Option<Self> {
         Self::VALUES.iter().find(|(value_name, _)| *value_name == name).map(|(_, value)| *value)
     }
@@ -22,6 +25,7 @@ pub fn is_null<T: Enum>(value: &Value) -> bool {
     value.is_null() || value == "UNDEFINED" && T::from_name("UNDEFINED").is_none()
 }
 
+/// Like [`is_null`], for a value of the engine.
 #[doc(hidden)]
 pub fn is_engine_null<T: Enum>(value: &EngineValue) -> bool {
     match value {
@@ -30,6 +34,7 @@ pub fn is_engine_null<T: Enum>(value: &EngineValue) -> bool {
     }
 }
 
+/// The enum value for its name as JSON. Fails with an `IllegalArgumentException` if the enum has no such value.
 #[doc(hidden)]
 pub fn from_json<T: Enum>(value: &Value) -> Result<T, Throwable> {
     let found = value.as_str().and_then(T::from_name);
@@ -37,6 +42,7 @@ pub fn from_json<T: Enum>(value: &Value) -> Result<T, Throwable> {
     found.ok_or_else(|| IllegalArgumentException(format!("No enum constant {}.{}", T::NAME, name())).into())
 }
 
+/// Like [`from_json`], for a value of the engine.
 #[doc(hidden)]
 pub fn from_engine<T: Enum>(value: &EngineValue) -> Result<T, Throwable> {
     match value {

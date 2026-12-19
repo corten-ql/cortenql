@@ -1,3 +1,5 @@
+//! Says what a query plan or a required selection set is for, so that metrics and logs can tell
+//! the work of an operation from the work of resolvers, checks and variables.
 use std::fmt;
 use std::sync::Arc;
 
@@ -9,6 +11,7 @@ pub struct ExecutionAttribution {
     tag: Option<Arc<str>>,
 }
 
+/// The kind of thing that work is attributed to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AttributionType {
     /// An operation defined by the client.
@@ -33,6 +36,7 @@ impl fmt::Display for AttributionType {
 
 /// The default has no type and no name.
 impl ExecutionAttribution {
+    /// An attribution with the tag `type:name`.
     fn new(attribution_type: AttributionType, name: &str) -> Self {
         Self {
             attribution_type: Some(attribution_type),
@@ -44,19 +48,24 @@ impl ExecutionAttribution {
     pub fn from_operation(name: Option<&str>) -> Self {
         name.map(|name| Self::new(AttributionType::Operation, name)).unwrap_or_default()
     }
+    /// The attribution of the required selections of a resolver, by the name of the resolver.
     pub fn from_resolver(name: &str) -> Self {
         Self::new(AttributionType::Resolver, name)
     }
+    /// The attribution of the required selections of a policy check.
     #[cfg(test)]
     pub(crate) fn from_policy_check(name: &str) -> Self {
         Self::new(AttributionType::PolicyCheck, name)
     }
+    /// The attribution of the selections that provide a variable, by the name of what uses the variable.
     pub fn from_variables_resolver(name: &str) -> Self {
         Self::new(AttributionType::VariablesResolver, name)
     }
+    /// `None` for the default.
     pub fn attribution_type(&self) -> Option<AttributionType> {
         self.attribution_type
     }
+    /// The name of the operation, resolver or check. `None` for the default.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }

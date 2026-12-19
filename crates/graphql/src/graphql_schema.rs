@@ -1,4 +1,9 @@
 //! An assembled and valid schema, the counterpart of graphql-java's `GraphQLSchema`.
+//!
+//! [`GraphQLSchema`] is made from a `TypeDefinitionRegistry` and keeps it, so both views are available: the
+//! validated `apollo-compiler` schema with extensions folded in, and the definitions as they were written.
+//! [`SchemaChild`] and [`get_children_for_type`] list the members of a type for the scope filtering in
+//! `scope_visitors`.
 use std::fmt;
 use std::ops::Deref;
 use std::sync::{Arc, LazyLock};
@@ -16,6 +21,7 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SchemaProblem(String);
 impl SchemaProblem {
+    /// A problem with the given message.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
     }
@@ -57,7 +63,11 @@ pub struct GraphQLSchema {
 }
 
 impl GraphQLSchema {
-    /// Kotlin: `UnExecutableSchemaGenerator.makeUnExecutableSchema(registry)`.
+    /// Assembles and validates the schema that `registry` describes.
+    ///
+    /// The definitions of `@defer`, `@experimental_disableErrorPropagation` and `@oneOf` are added to the
+    /// registry unless it has its own. Fails with a [`SchemaProblem`] that lists every error when the
+    /// definitions do not form a valid schema.
     pub fn make_unexecutable_schema(mut registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
         registry.add_sources(GRAPHQL_JAVA_DIRECTIVES.sources());
         for directive in GRAPHQL_JAVA_DIRECTIVES.directive_definitions() {
@@ -76,6 +86,9 @@ impl GraphQLSchema {
     }
 
     /// Parses and assembles a self-contained schema.
+    ///
+    /// `source_name` is reported in source locations. Fails with a [`SchemaProblem`] when the SDL does not
+    /// parse or is not a valid schema.
     pub fn parse(sdl: &str, source_name: &str) -> Result<Self, Throwable> {
         Self::make_unexecutable_schema(TypeDefinitionRegistry::parse(sdl, source_name)?)
     }
@@ -90,7 +103,7 @@ impl GraphQLSchema {
         Arc::ptr_eq(&self.schema, &other.schema)
     }
 
-    /// The same for all handles to one schema.
+    /// The address of the shared schema, usable as a cache key. The same for all handles to one schema.
     pub fn address(&self) -> usize {
         Arc::as_ptr(&self.schema).addr()
     }
@@ -106,20 +119,28 @@ impl Deref for GraphQLSchema {
 /// A member of a type: what Viaduct's `getChildrenForElement` returns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaChild {
+    /// A field of an object or interface type.
     Field(Node<FieldDefinition>),
+    /// A field of an input object type.
     InputField(Node<InputValueDefinition>),
+    /// A value of an enum type.
     EnumValue(Node<EnumValueDefinition>),
+    /// An interface that an object or interface type implements, by name.
     Interface(Name),
+    /// A member type of a union, by name.
     UnionMember(Name),
 }
 
 /// Identifies a member within its type. A field and an interface may share a name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChildKey {
+    /// An implemented interface or a union member, which is itself a type.
     Type(Name),
+    /// A field, input field or enum value.
     Member(Name),
 }
 impl ChildKey {
+    /// The name of the member, whichever kind it is.
     pub fn name(&self) -> &Name {
         match self {
             Self::Type(name) | Self::Member(name) => name,
@@ -128,6 +149,7 @@ impl ChildKey {
 }
 
 impl SchemaChild {
+    /// The name of the field or enum value, or of the interface or member type.
     pub fn name(&self) -> &Name {
         match self {
             Self::Field(field) => &field.name,
@@ -137,6 +159,7 @@ impl SchemaChild {
         }
     }
 
+    /// The key that identifies this member among the children of its type.
     pub fn key(&self) -> ChildKey {
         match self {
             Self::Interface(name) | Self::UnionMember(name) => ChildKey::Type(name.clone()),
@@ -167,6 +190,7 @@ pub fn get_children_for_type(ty: &ExtendedType) -> Option<Vec<SchemaChild>> {
     })
 }
 
+/// The fields in declaration order, then the implemented interfaces.
 fn fields_and_interfaces(
     fields: &IndexMap<Name, Component<FieldDefinition>>,
     interfaces: &IndexSet<ComponentName>,

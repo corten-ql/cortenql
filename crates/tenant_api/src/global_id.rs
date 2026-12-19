@@ -1,3 +1,4 @@
+//! [`GlobalID`]: the ID of a node, which says what type the node has.
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
@@ -6,17 +7,39 @@ use crate::reflect::{NodeObject, NodeOutput};
 
 /// The ID of a node: its type and the ID within that type. `T` can also be an interface, in which
 /// case [`type_name`](Self::type_name) tells the type of the object.
+///
+/// Fields and arguments of type `ID` that hold the ID of a node have this type in the generated code. Clients
+/// see one opaque text for it, which the codec of the service makes from both parts. A resolver works with the
+/// internal ID and never with that text. Two IDs are equal if both parts are.
+///
+/// ```ignore
+/// // The node resolver gets the ID and reads its internal part:
+/// async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
+///     let id = ctx.id().internal_id();
+///     ...
+///     User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
+/// }
+///
+/// // A field resolver refers to a node by an ID that it makes:
+/// async fn resolve(&self, ctx: FieldContext<mutation::CreateUser>) -> Result<User> {
+///     let input = ctx.arguments().input()?;
+///     let id = self.database.add(&input.firstname()?, &input.lastname()?);
+///     ctx.node_ref(&GlobalID::new(id))
+/// }
+/// ```
 pub struct GlobalID<T> {
     type_name: String,
     internal_id: String,
     marker: PhantomData<fn() -> T>,
 }
 impl<T: NodeObject> GlobalID<T> {
+    /// The ID of the node of the object type `T` with this internal ID.
     pub fn new(internal_id: impl Into<String>) -> Self {
         Self::of_type(T::NAME, internal_id)
     }
 }
 impl<T: NodeOutput> GlobalID<T> {
+    /// An ID whose type name need not be that of `T`, as for an interface.
     pub(crate) fn of_type(type_name: impl Into<String>, internal_id: impl Into<String>) -> Self {
         Self { type_name: type_name.into(), internal_id: internal_id.into(), marker: PhantomData }
     }
@@ -26,9 +49,11 @@ impl<T: NodeOutput> GlobalID<T> {
     }
 }
 impl<T> GlobalID<T> {
+    /// The name of the object type of the node.
     pub fn type_name(&self) -> &str {
         &self.type_name
     }
+    /// The ID within the type, as the tenant that owns the type defines it, such as a database key.
     pub fn internal_id(&self) -> &str {
         &self.internal_id
     }

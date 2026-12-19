@@ -1,3 +1,4 @@
+//! The data loader that the engine uses: a [`BatchLoader`] with caching and batching around it.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/DataLoader.kt
 //
 // Upstream is an abstract class whose open members configure it. Here a type implements
@@ -18,16 +19,23 @@ use crate::dataloader::internal_data_loader::{
 };
 use crate::dataloader::internal_dispatch_strategy::InternalDispatchStrategy;
 
+/// Names a loader in statistics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataLoaderInfo {
+    /// The name of the type without its path.
     pub loader_name: String,
+    /// The full name of the type.
     pub loader_class: String,
 }
 
+/// The future of a batch load: results by key, or the failure of the whole load.
 pub type LoadResult<'a, K, V> = BoxFuture<'a, Result<HashMap<K, Try<V>>, Throwable>>;
 
+/// Loads the values for a batch of keys. The other methods configure the [`DataLoader`] around it.
 pub trait BatchLoader: Send + Sync + 'static {
+    /// What callers load by.
     type Key: LoaderKey;
+    /// What a load gives.
     type Value: LoaderValue;
     /// Usually the same as `Key`.
     type CacheKey: LoaderKey;
@@ -40,16 +48,20 @@ pub trait BatchLoader: Send + Sync + 'static {
         environment: BatchLoaderEnvironment<Self::Key>,
     ) -> LoadResult<'a, Self::Key, Self::Value>;
 
+    /// How a load finds an existing result. Usually `CacheKeys::identity()`.
     fn cache_keys(&self) -> CacheKeys<Self::Key, Self::CacheKey>;
 
+    /// The name of the loader for statistics. By default, the name of its type.
     fn loader_info(&self) -> DataLoaderInfo {
         let loader_class = std::any::type_name::<Self>().to_owned();
         let loader_name = loader_class.rsplit("::").next().unwrap_or_default().to_owned();
         DataLoaderInfo { loader_name, loader_class }
     }
+    /// Observes loads and batches. The default does nothing.
     fn instrumentation(&self) -> Arc<dyn DataLoaderInstrumentation> {
         Arc::new(DefaultInstrumentation)
     }
+    /// The size of a batch and what is cached.
     fn data_loader_options(&self) -> DataLoaderOptions {
         DataLoaderOptions::default()
     }
@@ -57,9 +69,11 @@ pub trait BatchLoader: Send + Sync + 'static {
     fn should_use_immediate_dispatch(&self) -> bool {
         false
     }
+    /// Receives counts and latencies. `None` by default.
     fn stats_collector(&self) -> Option<Arc<dyn DataLoaderStatsCollector>> {
         None
     }
+    /// Decides when a batch is dispatched. By default, at the next tick of the running `NextTickDispatcher`.
     fn batch_schedule_fn(&self) -> DispatchScheduleFn {
         next_tick_schedule_fn()
     }
@@ -72,14 +86,17 @@ pub struct DataLoader<L: BatchLoader> {
     internal: InternalDataLoader<L::Key, L::Value, L::CacheKey>,
 }
 
+/// The time since `since`, in nanoseconds.
 fn nanos(since: Instant) -> u64 {
     since.elapsed().as_nanos() as u64
 }
+/// The keys as values that can be printed.
 fn as_debug<K: Debug>(keys: &[K]) -> Vec<&dyn Debug> {
     keys.iter().map(|k| k as &dyn Debug).collect()
 }
 
 impl<L: BatchLoader> DataLoader<L> {
+    /// Reads the configuration from the loader once.
     pub fn new(loader: L) -> Self {
         let loader = Arc::new(loader);
         let (options, stats) = (loader.data_loader_options(), loader.stats_collector());
@@ -101,14 +118,18 @@ impl<L: BatchLoader> DataLoader<L> {
         }
     }
 
+    /// The loader itself.
     #[cfg(test)]
     pub fn loader(&self) -> &L {
         &self.loader
     }
 
+    /// Loads one key. Loads that are made in the same tick go into one batch. With caching, a key that was
+    /// loaded before, or is loading, shares that result.
     pub async fn load(&self, key: L::Key, key_context: Option<KeyContext>) -> Try<L::Value> {
         self.internal.load(key, key_context).await
     }
+    /// Loads several keys at once, in order. Fails with the first error.
     #[cfg(test)]
     pub async fn load_many(
         &self,
@@ -118,6 +139,8 @@ impl<L: BatchLoader> DataLoader<L> {
         self.internal.load_many(keys, key_contexts).await
     }
 
+    /// Adapts the loader to the dispatch strategy: removes duplicate keys, reports to the stats collector, and
+    /// returns the results in the order of the keys. A key that the loader did not return has no value.
     fn load_fn(
         loader: Arc<L>,
         stats: Option<Arc<dyn DataLoaderStatsCollector>>,
@@ -140,6 +163,7 @@ impl<L: BatchLoader> DataLoader<L> {
         })
     }
 
+    /// Reports every load and how long it took to the stats collector. Used with immediate dispatch.
     fn timed(
         load: GenericBatchLoadFn<L::Key, L::Value>,
         stats: Option<Arc<dyn DataLoaderStatsCollector>>,
@@ -159,6 +183,7 @@ impl<L: BatchLoader> DataLoader<L> {
         })
     }
 
+    /// Reports to the stats collector how long a batch waited for its dispatch, and how long it took in all.
     fn timed_schedule(
         schedule: DispatchScheduleFn,
         stats: Option<Arc<dyn DataLoaderStatsCollector>>,

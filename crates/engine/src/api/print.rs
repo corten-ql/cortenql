@@ -1,3 +1,4 @@
+//! Prints selections for error messages.
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType, Selection};
 use apollo_compiler::Node;
 

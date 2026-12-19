@@ -1,4 +1,25 @@
 //! Makes the resolvers of tenants available to the engine.
+//!
+//! The main entry points:
+//!
+//! - [`resolver`]: the `#[resolver]` attribute, which registers the `impl` of a resolver trait.
+//! - [`tenant_module!`]: makes a [`tenant_module::TenantModule`] of every registered resolver in the Rust module
+//!   it is called in and in the modules below it.
+//! - [`registration::Services`]: what the resolvers of a module share, such as a database. `#[resolver]` fills
+//!   the fields of a resolver from it.
+//! - [`tenant_module::load_modules`]: turns modules into what the builder of a service takes.
+//!
+//! ```ignore
+//! pub fn module(database: Arc<Database>) -> Result<TenantModule> {
+//!     tenant_module!("users", Services::default().with(database))
+//! }
+//!
+//! let builder = StandardViaduct::builder().with_schema_configuration(schema);
+//! let viaduct = builder.with_modules(load_modules([module(database)?])?).build().await?;
+//! ```
+//!
+//! The private modules hold the adapters between the resolver traits of the tenant API and the executors
+//! that the engine calls.
 /// `#[resolver]` refers to this crate as `viaduct::tenant_runtime`.
 #[cfg(test)]
 extern crate self as viaduct;

@@ -1,3 +1,7 @@
+//! Instrumentation of resolvers: hooks around the execution of a resolver and around reads of the
+//! selections that it required.
+//!
+//! The hooks around operations and fields are in `runtime::instrumentation`.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -24,17 +28,25 @@ pub trait InstrumentationState: Any + Send + Sync {}
 pub struct NoState;
 impl InstrumentationState for NoState {}
 
+/// Describes the resolver call that [`ViaductResolverInstrumentation::instrument_resolver_execution`] wraps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstrumentExecuteResolverParameters {
+    /// Describes the resolver.
     pub resolver_metadata: ResolverMetadata,
+    /// The field that the resolver resolves, if known. `None` for a node resolver.
     pub field_coordinate: Option<Coordinate>,
+    /// Where the value goes in the response, if known. `None` for a node resolver.
     pub execution_path: Option<ResultPath>,
 }
 
+/// Describes the selection that a resolver waits for or reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstrumentFetchSelectionParameters {
+    /// The name of the selection: the alias, or the field name.
     pub selection: String,
+    /// The type of the object that the selection is read from.
     pub parent_type_name: Option<String>,
+    /// Where the value is in the response, if known.
     pub result_path: Option<ResultPath>,
 }
 
@@ -98,6 +110,8 @@ impl ViaductResolverInstrumentation for DefaultResolverInstrumentation {}
 /// Carries the instrumentation and its state through the execution of a resolver.
 #[derive(Clone)]
 pub struct ResolverInstrumentationContext {
+    /// The instrumentation to call.
     pub instrumentation: Arc<dyn ViaductResolverInstrumentation>,
+    /// The state that the instrumentation created with `create_instrumentation_state`.
     pub state: Arc<dyn InstrumentationState>,
 }

@@ -20,6 +20,10 @@ use crate::runtime::query_plan::{QueryPlan, SelectionSet};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// The selections that the current resolver is responsible for.
+///
+/// Left out are introspection fields, fields with their own resolver, and what is below a field
+/// whose objects all have a node resolver. For a node resolver the node at the top is its own,
+/// but its `id` is left out. Fails for a selection set that is not one of this module's.
 pub fn project_owned_selections(
     selection_set: &Arc<dyn EngineSelectionSet>,
     registry: &DispatcherRegistry,
@@ -39,6 +43,9 @@ pub fn project_owned_selections(
 }
 
 /// The plan for the selections that a resolver is responsible for.
+///
+/// `source` are selections of `plan`, and `object_type` is the type they are narrowed to, if it is
+/// an object type. The result is `plan` filtered to the keys that the resolver owns.
 pub(super) fn project_owned_plan(
     plan: &Arc<QueryPlan>,
     context: &PlanContext,
@@ -55,7 +62,9 @@ pub(super) fn project_owned_plan(
 /// The resolver that the selections are for.
 struct Owner<'a> {
     schema: &'a EngineSchema,
+    /// Tells which fields and node types have a resolver of their own.
     registry: &'a DispatcherRegistry,
+    /// Whether the resolver is for a field or for a node.
     resolver_type: ResolverType,
 }
 
@@ -71,6 +80,8 @@ impl Owner<'_> {
     fn ends_at(&self, object_type: &str, top_level: bool) -> bool {
         self.is_node(object_type) && !(top_level && self.resolver_type == ResolverType::Node)
     }
+    /// Whether the field is not the resolver's: an introspection field, the `id` of the node that a
+    /// node resolver resolves, or a field with its own resolver.
     fn omits(&self, object_type: &str, field_name: &str, top_level: bool) -> bool {
         field_name.starts_with("__")
             || top_level && self.resolver_type == ResolverType::Node && field_name == "id"
@@ -79,6 +90,8 @@ impl Owner<'_> {
 
     // ---- For selections of a plan ----
 
+    /// The keys of `tree` that the resolver owns. Types whose objects another resolver resolves are
+    /// left out, and at the top also types of which no key is left.
     fn owned_shape(&self, tree: &KeyTree, top_level: bool) -> Result<KeyTree, Throwable> {
         let mut by_type: IndexMap<Name, Fields> = IndexMap::default();
         for (object_type, fields) in tree.keys_by_type() {
@@ -98,7 +111,8 @@ impl Owner<'_> {
         Ok(KeyTree::new(by_type))
     }
 
-    /// `None` if the resolver is not responsible for the field.
+    /// The owned keys below a field. `None` if the resolver is not responsible for the field, also
+    /// if every object the field can give is resolved by a node resolver.
     fn owned_below(
         &self,
         object_type: &Name,
@@ -133,6 +147,7 @@ impl Owner<'_> {
 
     // ---- For selections that were made from text ----
 
+    /// The owned part of `set`. Empty if `set` is on an object type that another resolver resolves.
     fn project(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Throwable> {
         let type_name = set.type_condition();
         if !self.is_object(type_name) {
@@ -148,6 +163,8 @@ impl Owner<'_> {
         Ok(set.with_selections(projected))
     }
 
+    /// The owned part of selections on an interface or union: one inline fragment for each object
+    /// type that the resolver owns and that has selections.
     fn project_abstract(
         &self,
         set: &EngineSelectionSetImpl,
@@ -176,6 +193,9 @@ impl Owner<'_> {
         }
     }
 
+    /// The field with the owned part of what is below it. `None` if the resolver does not own the
+    /// field, if its type is an object type with a node resolver, or if nothing below a field of an
+    /// abstract type is left.
     fn project_field(
         &self,
         set: &EngineSelectionSetImpl,

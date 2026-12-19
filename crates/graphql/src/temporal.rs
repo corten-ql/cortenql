@@ -1,5 +1,6 @@
 //! The date and time formats of the `Date`, `DateTime` and `Time` scalars, with the rules of `java.time`.
 
+/// A calendar date, the internal form of the `Date` scalar and the date part of `DateTime`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Date {
     year: i32,
@@ -7,12 +8,14 @@ pub(crate) struct Date {
     day: u32,
 }
 
+/// A time of day with an offset from UTC, the internal form of the `Time` scalar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OffsetTime {
     hour: u32,
     minute: u32,
     second: u32,
     nanosecond: u32,
+    /// The offset from UTC in seconds, at most 18 hours either way.
     offset_seconds: i32,
 }
 
@@ -29,6 +32,7 @@ impl Date {
         Some(date)
     }
 
+    /// The date as `yyyy-MM-dd`. Years from 10000 get a `+` sign, negative years a `-`.
     pub fn format(&self) -> String {
         let sign = match self.year {
             ..=-1 => "-",
@@ -38,6 +42,7 @@ impl Date {
         format!("{sign}{:04}-{:02}-{:02}", self.year.unsigned_abs(), self.month, self.day)
     }
 
+    /// The length of the month in this year, with leap years.
     fn days_in_month(&self) -> u32 {
         let is_leap_year = self.year % 4 == 0 && (self.year % 100 != 0 || self.year % 400 == 0);
         match self.month {
@@ -88,6 +93,7 @@ impl OffsetTime {
     }
 }
 
+/// `Z` for zero, otherwise `+hh:mm` or `-hh:mm`, with `:ss` when the offset has seconds.
 fn format_offset(offset_seconds: i32) -> String {
     if offset_seconds == 0 {
         return "Z".to_owned();
@@ -99,9 +105,11 @@ fn format_offset(offset_seconds: i32) -> String {
     format!("{sign}{hours:02}:{minutes:02}{seconds}")
 }
 
+/// A cursor over the bytes that are left to parse. Each method consumes what it reads.
 struct Scanner<'a>(&'a [u8]);
 
 impl Scanner<'_> {
+    /// Consumes `expected` if it is the next byte, and says whether it was.
     fn take(&mut self, expected: u8) -> bool {
         let found = self.0.first() == Some(&expected);
         if found {
@@ -110,6 +118,7 @@ impl Scanner<'_> {
         found
     }
 
+    /// Like `take`, as an `Option` for use with `?`.
     fn expect(&mut self, expected: u8) -> Option<()> {
         self.take(expected).then_some(())
     }
@@ -122,6 +131,7 @@ impl Scanner<'_> {
         (value, count)
     }
 
+    /// Exactly two digits with a value of at most `max`.
     fn two_digits(&mut self, max: u32) -> Option<u32> {
         let (value, count) = self.digits(2);
         (count == 2 && value <= max).then_some(value)

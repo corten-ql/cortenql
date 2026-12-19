@@ -1,3 +1,4 @@
+//! Runs the batch function of a node resolver and matches its results to the nodes that were asked for.
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::future::Future;
@@ -13,7 +14,9 @@ use crate::support::unique_key_partition::partition_by_unique_key;
 /// One node that a batch resolver gets.
 #[derive(Debug, Clone)]
 pub struct NodeBatchContext<C> {
+    /// What the resolver gets for this node.
     pub context: C,
+    /// The ID of the node within its type. A batch has each ID once.
     pub internal_id: String,
 }
 

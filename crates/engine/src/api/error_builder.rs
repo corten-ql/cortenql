@@ -1,3 +1,4 @@
+//! A builder for the GraphQL errors that a `ResolverErrorBuilder` returns.
 use serde_json::{Map, Value};
 use viaduct_graphql::source_location::SourceLocation;
 
@@ -18,10 +19,12 @@ impl ErrorBuilder {
         builder.error.locations = metadata.source_location.clone().map(|location| vec![location]);
         builder
     }
+    /// Sets the message shown to clients.
     pub fn message(mut self, message: impl Into<String>) -> Self {
         self.error.message = message.into();
         self
     }
+    /// Sets where in the response the error occurred, replacing any earlier path.
     pub fn path(mut self, path: Vec<PathSegment>) -> Self {
         self.error.path = Some(path);
         self
@@ -45,6 +48,7 @@ impl ErrorBuilder {
         self.error.extensions.insert(key.into(), value.into());
         self
     }
+    /// The error with everything set so far. The message is empty if none was set.
     pub fn build(self) -> GraphQLError {
         self.error
     }

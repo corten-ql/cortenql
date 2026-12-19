@@ -1,5 +1,9 @@
 //! Executes a field a second time next to the first, if an instrumentation asks for it. Nothing that
 //! goes wrong here affects the response.
+//!
+//! `field_resolver` calls `start_if_requested` for every field that it fetches. The second execution
+//! runs in the background on a fork of the request state, with its own results, errors and scope. When
+//! both executions are done, the comparison that the instrumentation returned gets both outcomes.
 use std::sync::Arc;
 
 use viaduct_errors::throwable::Throwable;
@@ -17,9 +21,14 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::value::Value;
 
+/// Names the logger of this module.
 struct ShadowExecution;
 
-/// `production` is the field as the response uses it.
+/// Asks the instrumentation whether to execute the current field a second time, and starts that in
+/// the background if so. `production` is the field as the response uses it.
+///
+/// Fields of mutations and subscriptions are never executed twice; such a request is logged and
+/// ignored. Only a cancellation is returned as `Err`; other failures are logged.
 pub(crate) fn start_if_requested(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -61,6 +70,8 @@ pub(crate) fn start_if_requested(
     Ok(())
 }
 
+/// Executes the field on a fork of the request, waits for both executions and compares them. The fork
+/// is released at the end. A failure of the comparison is logged, unless it is a cancellation.
 async fn run(
     parameters: Arc<ExecutionParameters>,
     field: Arc<CollectedField>,
@@ -82,6 +93,8 @@ async fn run(
     }
 }
 
+/// The second execution of the field: its resolver runs again, but nothing below the field is fetched.
+/// Gives a failed outcome if the field has no resolver.
 async fn execute(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -99,6 +112,8 @@ async fn execute(
     outcome_of(start()).await
 }
 
+/// Waits for a field and gives its value as the resolver returned it, with the GraphQL errors of the
+/// field, or the failure.
 async fn outcome_of(field: Outcome<Value<SlotValue>>) -> ShadowOutcome {
     let result = match field {
         Ok(field) => field.wait().await.and_then(raw_result),

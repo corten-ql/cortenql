@@ -1,4 +1,7 @@
 //! A value that may already be there, may come later, or may be a failure.
+//!
+//! Execution uses [`Value`] for the results of fields, so that work that is already done does not pay for a
+//! deferred and a suspension. Only a value that is really pending wraps a `Deferred`.
 use std::fmt;
 use std::sync::Arc;
 
@@ -11,6 +14,8 @@ use crate::deferred::deferred_extensions::{
 };
 use crate::deferred::job::Job;
 
+/// A result that is ready, failed or pending.
+///
 /// Transforming a value gives a synchronous result where possible.
 ///
 /// The callbacks return an [`Outcome`] because they may fail. For a synchronous value the callback
@@ -18,7 +23,9 @@ use crate::deferred::job::Job;
 /// failure ends up in the new value.
 #[derive(Clone)]
 pub enum Value<T> {
+    /// Ready, with success.
     Sync(T),
+    /// Ready, with a failure.
     Failed(Throwable),
     /// Pending when it was created, or cancelled.
     Async(Deferred<T>),
@@ -37,12 +44,12 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
-    /// Kotlin: `fromResult`.
+    /// A ready value: `Sync` for `Ok`, `Failed` for `Err`.
     pub fn from_outcome(outcome: Outcome<T>) -> Self {
         outcome.map_or_else(Failed, Sync)
     }
 
-    /// Transforms a successful value. A failure stays as it is.
+    /// Transforms a successful value. A failure stays as it is, and `block` is not called.
     pub fn map<U: DeferredValue>(self, block: impl FnOnce(T) -> Outcome<U> + Send + 'static) -> Outcome<Value<U>> {
         Ok(match self {
             Sync(value) => Sync(block(value)?),
@@ -51,6 +58,7 @@ impl<T: DeferredValue> Value<T> {
         })
     }
 
+    /// Like `map`, for a `block` that returns a value itself. The result is pending as long as either is.
     pub fn flat_map<U: DeferredValue>(
         self,
         block: impl FnOnce(T) -> Outcome<Value<U>> + Send + 'static,
@@ -65,6 +73,7 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
+    /// The value as a deferred. A ready value gives a completed one.
     pub fn as_deferred(&self) -> Deferred<T> {
         match self {
             Sync(value) => completed_deferred(value.clone()),
@@ -73,7 +82,7 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
-    /// Waits for the value. Kotlin: `await`.
+    /// Waits for the value. Returns at once if it is ready.
     pub async fn wait(self) -> Outcome<T> {
         match self {
             Sync(value) => Ok(value),
@@ -95,7 +104,7 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
-    /// Fails if the value is still pending.
+    /// The result of a value that is ready. Fails with an `IllegalStateException` if it is still pending.
     pub fn get_completed(&self) -> Outcome<T> {
         match self {
             Sync(value) => Ok(value.clone()),
@@ -106,7 +115,7 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
-    /// Replaces a failure.
+    /// Replaces a failure with the value that `block` returns. A successful value stays as it is.
     pub fn recover(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
         match self {
             Sync(value) => Ok(Sync(value)),
@@ -118,7 +127,7 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
-    /// Transforms the value or the failure.
+    /// Transforms the value or the failure. Unlike `map`, `block` also sees a failure and may turn it into a value.
     pub fn then_apply<U: DeferredValue>(
         self,
         block: impl FnOnce(Outcome<T>) -> Outcome<U> + Send + 'static,
@@ -130,6 +139,7 @@ impl<T: DeferredValue> Value<T> {
         })
     }
 
+    /// Like `then_apply`, for a `block` that returns a value itself.
     pub fn then_compose<U: DeferredValue>(
         self,
         block: impl FnOnce(Outcome<T>) -> Outcome<Value<U>> + Send + 'static,
@@ -144,7 +154,10 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
-    /// Runs `block` when the value is there. It is not run if the request is cancelled first.
+    /// Runs `block` when the value is there: at once if it is ready, otherwise when the deferred completes.
+    ///
+    /// It is not run if the request is cancelled first, or if the failure is a cancellation of the caller's own
+    /// control flow.
     pub fn on_completion(self, block: impl FnOnce(Outcome<T>) + Send + 'static) {
         let deferred = match self {
             Sync(value) => return block(Ok(value)),

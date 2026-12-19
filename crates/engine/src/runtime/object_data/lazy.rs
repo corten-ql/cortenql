@@ -1,4 +1,9 @@
 //! Objects that a resolver can return before they are resolved.
+//!
+//! A resolver can return a reference to a node (by id) or to a root field instead of an object. The
+//! values here stand for such references. `field_resolver` finds them with `LazyEngineObjectData::of`,
+//! resolves them with the selections of the field, and marks the `ObjectEngineResult` of the object as
+//! resolved, null or failed. Tenant code that reads a field from a reference waits for that.
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,15 +24,19 @@ use crate::deferred::job::cancellation;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
+/// Shared object data of any kind.
 type ObjectData = Arc<dyn EngineObjectData>;
 
 /// An object that the engine has to resolve before its fields can be read.
 #[derive(Clone)]
 pub enum LazyEngineObjectData {
+    /// A node, to be resolved by the node resolver of its type.
     Node(Arc<NodeEngineObjectDataImpl>),
+    /// The value of a root field, to be resolved by executing that field.
     RootField(Arc<ObjectRootFieldReference>),
 }
 impl LazyEngineObjectData {
+    /// The reference that object data is, if it is one of this engine's. `None` for resolved objects.
     pub fn of(data: &ObjectData) -> Option<Self> {
         let data: Arc<dyn Any + Send + Sync> = data.clone();
         match data.downcast() {
@@ -35,7 +44,8 @@ impl LazyEngineObjectData {
             Err(data) => data.downcast().ok().map(Self::RootField),
         }
     }
-    /// `None` if the object turns out to be null.
+    /// Resolves the reference for these selections. `None` if the object turns out to be null, which
+    /// only a root field can be.
     pub fn resolve_data<'a>(
         &'a self,
         selections: &'a Arc<dyn EngineSelectionSet>,
@@ -79,25 +89,32 @@ pub fn as_node(value: &EngineValue) -> Option<&dyn NodeReference> {
 /// A node whose fields come from its node resolver. Reading a field waits until the engine has
 /// resolved the node. Only the id is known from the start.
 pub struct NodeEngineObjectDataImpl {
+    /// The id that the node resolver is called with.
     id: String,
     object_type: GraphQLObjectType,
+    /// Where the node resolver of the type is looked up.
     registry: Arc<DispatcherRegistry>,
     /// The resolver that created the reference.
     caller: Option<Caller>,
+    /// Whether `resolve_data` was called. The outcome of the first call decides a pending state.
     resolution_started: AtomicBool,
     state: Mutex<State>,
     /// Completed when the state is no longer pending.
     ready: CompletableDeferred<()>,
 }
 
+/// What is known about the node.
 enum State {
+    /// The first resolution has not finished.
     Pending,
+    /// The first resolution failed or was dropped. A later one that succeeds replaces this.
     Failed(Throwable),
     /// The node can be resolved several times, with different selections. This keeps the order.
     Available(Vec<ObjectData>),
 }
 
 impl NodeEngineObjectDataImpl {
+    /// A reference to the node with this id. Nothing is resolved until the engine calls `resolve_data`.
     pub fn new(
         id: &str,
         object_type: GraphQLObjectType,
@@ -115,7 +132,10 @@ impl NodeEngineObjectDataImpl {
         }
     }
 
-    /// Calls the node resolver. Only the failure of the first call fails the reads that wait.
+    /// Calls the node resolver for these selections and keeps the data for reads.
+    ///
+    /// Can be called several times, with different selections. Only the failure of the first call fails
+    /// the reads that wait. If the first call is dropped before it is done, they fail as cancelled.
     pub async fn resolve_data(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
@@ -144,6 +164,10 @@ impl NodeEngineObjectDataImpl {
         result
     }
 
+    /// Calls the node resolver of the type, with the creator of the reference as the caller. If the
+    /// resolver returns another reference, that is resolved too, until there is an object.
+    ///
+    /// Fails if the type has no node resolver, or if the references form a cycle or end in null.
     async fn call_resolver(
         self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
@@ -178,6 +202,8 @@ impl NodeEngineObjectDataImpl {
         Ok(current)
     }
 
+    /// Waits until the node is resolved. Gives the data of all resolutions so far, in their order, or
+    /// the failure of the first one.
     async fn materialized(&self) -> Result<Vec<ObjectData>, Throwable> {
         self.ready.deferred().await?;
         match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
@@ -186,6 +212,7 @@ impl NodeEngineObjectDataImpl {
             State::Pending => Err(illegal_state("The node is not resolved".into())),
         }
     }
+    /// The first resolution that has the selection, if any, together with all resolutions.
     async fn first_with(&self, selection: &str) -> Result<(Option<ObjectData>, Vec<ObjectData>), Throwable> {
         let all = self.materialized().await?;
         for data in &all {
@@ -213,6 +240,8 @@ impl NodeEngineObjectData for NodeEngineObjectDataImpl {
     }
 }
 impl EngineObjectData for NodeEngineObjectDataImpl {
+    /// `id` is known at once. Other selections wait until the node is resolved, and are read from the
+    /// first resolution that has them. If none has, the first resolution reports the missing field.
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         if selection == "id" {
             return ready(Ok(EngineValue::Scalar(self.id.as_str().into()))).boxed();
@@ -225,6 +254,7 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
         }
         .boxed()
     }
+    /// Like `fetch`, but a selection that no resolution has reads as null.
     fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         if selection == "id" {
             return ready(Ok(EngineValue::Scalar(self.id.as_str().into()))).boxed();
@@ -237,6 +267,7 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
         }
         .boxed()
     }
+    /// The selections of all resolutions so far, without duplicates. Waits until the node is resolved.
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
         async move {
             let mut selections: Vec<String> = Vec::new();
@@ -255,15 +286,22 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
 
 /// An object that is the value of a root field. The engine resolves that field once.
 pub struct ObjectRootFieldReference {
+    /// The names of the fields from the root type to the field.
     root_field_path: Vec<String>,
     object_type: GraphQLObjectType,
+    /// The arguments of the field.
     args: JsonMap,
+    /// The resolver that created the reference.
     caller: Option<Caller>,
+    /// Whether `resolve_data` was called. Only the first call resolves the field.
     resolution_started: AtomicBool,
+    /// The object, or `None` if the field is null. Fails as cancelled if the resolution was dropped.
     result: CompletableDeferred<Option<ObjectData>>,
 }
 
 impl ObjectRootFieldReference {
+    /// A reference to the value of a root field. Nothing is resolved until the engine calls
+    /// `resolve_data`.
     pub fn new(
         root_field_path: Vec<String>,
         object_type: GraphQLObjectType,
@@ -280,7 +318,8 @@ impl ObjectRootFieldReference {
         }
     }
 
-    /// The first call resolves the field, and the others wait for it.
+    /// The first call resolves the field with its selections, and the others wait for it. `None` if
+    /// the field is null. The selections of later calls are not used.
     pub async fn resolve_data(
         &self,
         selections: &Arc<dyn EngineSelectionSet>,
@@ -312,6 +351,7 @@ impl RootFieldReference for ObjectRootFieldReference {
         &self.args
     }
 }
+/// Reads wait until the field is resolved. If it is null, every selection reads as null.
 impl EngineObjectData for ObjectRootFieldReference {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
@@ -342,6 +382,8 @@ impl EngineObjectData for ObjectRootFieldReference {
     }
 }
 
+/// Runs a function when dropped.
+///
 /// Nobody else finishes a resolution that its caller gave up, so those who wait for it must know.
 struct OnDrop<F: FnMut()>(F);
 impl<F: FnMut()> Drop for OnDrop<F> {
@@ -349,6 +391,7 @@ impl<F: FnMut()> Drop for OnDrop<F> {
         (self.0)();
     }
 }
+/// The failure for reads of an object whose resolution was dropped.
 fn cancelled() -> Throwable {
     cancellation("The resolution of the object was cancelled")
 }

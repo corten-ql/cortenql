@@ -1,3 +1,9 @@
+//! Selections over a type together with the fragments they use.
+//!
+//! [`ParsedSelections`] is what a selections string becomes once `selections_parser` has normalized it to a
+//! document of fragments: the selections of the entry fragment, the type they are on, and every fragment they
+//! may spread. Required selections of resolvers are kept in this form. [`FragmentDefinitions`] is the lookup
+//! table of fragments that the walks in `defer_usage`, `value_extensions` and `query_traverser` follow.
 use std::fmt;
 use std::sync::Arc;
 
@@ -26,26 +32,32 @@ impl FragmentDefinitions {
         Self { by_name, sources: document.sources.clone() }
     }
 
+    /// The fragment called `name`, if it is defined.
     pub fn get(&self, name: &str) -> Option<&Node<FragmentDefinition>> {
         self.by_name.get(name)
     }
 
+    /// The names of the fragments, in the order they were added.
     pub fn names(&self) -> impl Iterator<Item = &Name> {
         self.by_name.keys()
     }
 
+    /// The fragments, in the order they were added.
     pub fn iter(&self) -> impl Iterator<Item = &Node<FragmentDefinition>> {
         self.by_name.values()
     }
 
+    /// The number of fragments.
     pub fn len(&self) -> usize {
         self.by_name.len()
     }
 
+    /// Whether there are no fragments.
     pub fn is_empty(&self) -> bool {
         self.by_name.is_empty()
     }
 
+    /// The source files of the fragments, for resolving their locations.
     pub fn sources(&self) -> &SourceMap {
         &self.sources
     }
@@ -56,11 +68,13 @@ impl FragmentDefinitions {
         add_sources(&mut self.sources, &other.sources);
     }
 
+    /// The line and column of `span` within these sources. `None` when there is no span or it is from another source.
     pub fn source_location(&self, span: Option<SourceSpan>) -> Option<SourceLocation> {
         SourceLocation::from_span(span?, &self.sources)
     }
 }
 
+/// Adds the files of `more` to `sources`, so that spans from both resolve.
 pub(crate) fn add_sources(sources: &mut SourceMap, more: &SourceMap) {
     Arc::make_mut(sources).extend(more.iter().map(|(id, file)| (*id, file.clone())));
 }
@@ -77,10 +91,16 @@ pub struct ParsedSelections {
 }
 
 impl ParsedSelections {
+    /// No selections and no fragments on `type_name`.
     pub fn empty(type_name: impl Into<String>) -> Self {
         Self { type_name: type_name.into(), selections: Vec::new(), fragments: Default::default() }
     }
 
+    /// The selections of the entry fragment of `document`, with all of its fragments.
+    ///
+    /// The entry fragment is the only fragment, or the one named `Main`. Fails with an
+    /// `IllegalArgumentException` when the document has a definition that is not a fragment, defines a fragment
+    /// name twice, has no entry fragment, or the entry fragment is not on `type_name`.
     pub fn from_document(type_name: &str, document: &Document) -> Result<Self, Throwable> {
         let mut seen = IndexSet::default();
         let mut repeated = IndexSet::default();
@@ -167,6 +187,7 @@ impl ParsedSelections {
     }
 }
 
+/// `name` as a GraphQL name, or an `IllegalArgumentException` when it is not a valid one.
 pub(crate) fn type_name(name: &str) -> Result<Name, Throwable> {
     Name::new(name).map_err(|_| IllegalArgumentException(format!("Invalid type name: '{name}'")).into())
 }
@@ -187,6 +208,7 @@ impl fmt::Display for ParsedSelections {
     }
 }
 
+/// Rebuilds selections along a path, inlining fragment spreads. See [`ParsedSelections::filter_to_path`].
 struct PathFilter<'a> {
     fragments: &'a FragmentDefinitions,
     /// The fragments being inlined right now.
@@ -194,6 +216,7 @@ struct PathFilter<'a> {
 }
 
 impl<'a> PathFilter<'a> {
+    /// The selections that match `path`, or `None` when none of them does.
     fn selections(&mut self, selections: &'a [Selection], path: &[&str]) -> Result<Option<Vec<Selection>>, Throwable> {
         let mut kept = Vec::new();
         for selection in selections {
@@ -202,6 +225,8 @@ impl<'a> PathFilter<'a> {
         Ok((!kept.is_empty()).then_some(kept))
     }
 
+    /// One selection reduced to what matches `path`, or `None`. A field consumes the first segment of the path,
+    /// fragments consume none. A spread becomes an inline fragment with the type condition of its fragment.
     fn selection(&mut self, selection: &'a Selection, path: &[&str]) -> Result<Option<Selection>, Throwable> {
         Ok(match selection {
             Selection::Field(field) => {

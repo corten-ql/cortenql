@@ -13,7 +13,9 @@ use viaduct::tenant_runtime::registration::Services;
 use viaduct::tenant_runtime::tenant_module::TenantModule;
 use viaduct::tenant_runtime::{resolver, tenant_module};
 
+/// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/batching.graphqls");
+/// The Rust types that `build.rs` generates for the schema.
 pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/batching.rs"));
 }
@@ -21,15 +23,20 @@ pub mod schema {
 /// Stands for another service, and counts the calls.
 #[derive(Default)]
 pub struct Catalog {
+    /// How often the node resolver of `Product` ran.
     pub product_calls: AtomicUsize,
+    /// How often prices were fetched.
     pub price_calls: AtomicUsize,
+    /// How often the resolver of `Product.stock` ran.
     pub stock_calls: AtomicUsize,
 }
 
+/// The tenant module of this tutorial. Its resolvers share the catalog.
 pub fn module(catalog: Arc<Catalog>) -> Result<TenantModule> {
     tenant_module!("products", Services::default().with(catalog))
 }
 
+/// Refers to products by their IDs. The node resolver loads them.
 struct Products;
 #[resolver]
 impl FieldResolver<query::Products> for Products {
@@ -63,6 +70,7 @@ impl BatchNodeResolver<Product> for ProductNode {
     }
 }
 
+/// Resolves `Product.stock` for all products of a request at once.
 struct Stock {
     catalog: Arc<Catalog>,
 }

@@ -1,3 +1,4 @@
+//! [`SelectionSet`]: what a selective resolver can ask about the selections on its field or node.
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -12,14 +13,25 @@ use crate::reflect::{CompositeField, CompositeOutput, Field, GraphQLType};
 /// The type and the name of a field.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FieldCoordinate {
+    /// The name of the type that has the field.
     pub type_name: String,
+    /// The name of the field.
     pub field_name: String,
 }
 
-/// What was selected on a value of type `T`.
+/// What was selected on a value of type `T`. A resolver gets it from `ctx.selections()` if its field or type
+/// has `@resolver(isSelective: true)`, and can then leave out what nobody selects.
 ///
 /// For a batch this covers several selections, and then each question is whether it is true for any
 /// of them. Without any selections, everything is false.
+///
+/// ```ignore
+/// let selections = ctx.selections();
+/// let mut film = Film::builder(&ctx).id(ctx.id().clone());
+/// if selections.contains(film::Title)? {
+///     film = film.title(data.title);
+/// }
+/// ```
 pub struct SelectionSet<T> {
     members: Vec<Arc<dyn EngineSelectionSet>>,
     marker: PhantomData<fn() -> T>,
@@ -35,9 +47,11 @@ impl<T> Default for SelectionSet<T> {
     }
 }
 impl<T> SelectionSet<T> {
+    /// The selections of several values together.
     pub(crate) fn of(members: Vec<Arc<dyn EngineSelectionSet>>) -> Self {
         Self { members, marker: PhantomData }
     }
+    /// Everything that any of these sets covers.
     pub(crate) fn any(sets: impl IntoIterator<Item = Self>) -> Self {
         Self::of(sets.into_iter().flat_map(|set| set.members).collect())
     }
@@ -48,6 +62,7 @@ impl<T> SelectionSet<T> {
             members => Err(usage_error(format!("Expected one selection set, but got {}", members.len()))),
         }
     }
+    /// Whether the predicate holds for the selections of any value. False if there are none.
     fn any_member(
         &self,
         predicate: impl Fn(&dyn EngineSelectionSet) -> Result<bool, Throwable>,
@@ -77,6 +92,8 @@ impl<T: CompositeOutput> SelectionSet<T> {
     pub fn requests_type<U: CompositeOutput>(&self) -> Result<bool, Throwable> {
         self.any_member(|member| member.requests_type(U::NAME))
     }
+    /// What is selected within the field, merged over all its aliases, as in
+    /// `selections.selection_set_for(film::Characters)`. The field must have an object, interface or union type.
     pub fn selection_set_for<F: CompositeField>(&self, _field: F) -> Result<SelectionSet<F::Type>, Throwable> {
         let members = self.members.iter().map(|member| member.selection_set_for_field(F::Parent::NAME, F::NAME));
         members.collect::<Result<_, _>>().map(SelectionSet::of)
@@ -96,6 +113,8 @@ pub struct SelectionStructure {
     fields: BTreeSet<(FieldCoordinate, Option<SelectionStructure>)>,
 }
 
+/// The structure of one selection set: its type, the types it has selections for, and its fields with the
+/// structure of their own selections.
 fn structure(selections: &dyn EngineSelectionSet) -> Result<SelectionStructure, Throwable> {
     let type_name = selections.type_name();
     let schema = selections.schema();

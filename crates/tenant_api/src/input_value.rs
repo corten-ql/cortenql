@@ -1,3 +1,4 @@
+//! [`InputValue`]: the conversion between Rust values and the values of arguments and input fields.
 use apollo_compiler::ast::Type;
 use serde_json::Value;
 use viaduct_errors::throwable::Throwable;
@@ -7,6 +8,7 @@ use crate::output_value::{null_for_non_null, usage_error};
 
 /// A Rust type that arguments and input fields can have.
 pub trait InputValue: Sized + Send {
+    /// Whether the value is read as null.
     fn is_null(value: &Value) -> bool {
         value.is_null()
     }
@@ -16,8 +18,11 @@ pub trait InputValue: Sized + Send {
     }
     /// Converts a coerced value that is not null.
     fn from_json(context: &Context, ty: &Type, value: &Value) -> Result<Self, Throwable>;
+    /// The internal form of the value, as the engine keeps it in arguments and variables.
     fn to_json(self, context: &Context) -> Result<Value, Throwable>;
 
+    /// Converts a coerced value that can be null: [`from_null`](Self::from_null) for null, and otherwise
+    /// [`from_json`](Self::from_json).
     fn read(context: &Context, ty: &Type, value: &Value) -> Result<Self, Throwable> {
         if Self::is_null(value) {
             Self::from_null(ty)

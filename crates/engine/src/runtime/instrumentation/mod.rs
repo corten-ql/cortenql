@@ -1,4 +1,17 @@
 //! Hooks into the execution of a request. Upstream: `ViaductModernGJInstrumentation`.
+//!
+//! There are two kinds of hooks, for two audiences:
+//!
+//! - [`Instrumentation`] follows the engine: parsing, validation, the operation, objects, fields, access checks
+//!   and incremental delivery. A `begin_*` method returns an [`Observation`], whose [`Observer`] is told when
+//!   the step has dispatched its work and when it is complete. An `instrument_*` method replaces a value, such
+//!   as the input, the result or a data fetcher. [`chained::ChainedInstrumentation`] combines several, and
+//!   `tagged_metric` is one that records timings.
+//! - `ViaductResolverInstrumentation` (in `api`) follows resolvers: their execution, batches, and the reads of
+//!   their required selections. The wrappers in `dispatchers` and `engine_object_data` call it, and
+//!   [`chained_resolver::ChainedResolverInstrumentation`] combines several.
+//!
+//! Every hook has a default that does nothing, and a hook that returns `Err` fails the step that it observes.
 pub mod chained;
 pub mod chained_resolver;
 pub(crate) mod dispatchers;
@@ -43,6 +56,7 @@ pub trait Observer<T>: Send + Sync {
 pub trait IncrementalObserver: Send + Sync {
     /// Nothing is pending if the result is complete.
     fn on_initial_result(&self, _result: &ExecutionResult, _pending: &[PendingEntry]) {}
+    /// A later part of the result is delivered.
     fn on_update(&self, _update: &IncrementalUpdate) {}
     /// Called once, after all work has stopped. Also if the request is cancelled, with a cancellation.
     fn on_completed(&self, _failure: Option<&Throwable>) {}
@@ -51,9 +65,11 @@ pub trait IncrementalObserver: Send + Sync {
 /// `None` does not observe anything.
 pub type Observation<T> = Option<Arc<dyn Observer<T>>>;
 
+/// Tells the observer, if there is one, that the step has started everything it can.
 pub fn dispatched<T>(observation: &Observation<T>) -> Outcome<()> {
     observation.as_ref().map_or(Ok(()), |observer| observer.on_dispatched())
 }
+/// Tells the observer, if there is one, how the step ended.
 pub fn completed<T>(observation: &Observation<T>, result: Result<&T, &Throwable>) -> Outcome<()> {
     observation.as_ref().map_or(Ok(()), |observer| observer.on_completed(result))
 }
@@ -61,14 +77,21 @@ pub fn completed<T>(observation: &Observation<T>, result: Result<&T, &Throwable>
 /// Runs an access check.
 pub type AccessCheck = Box<dyn FnOnce() -> BoxFuture<'static, Outcome<CheckerResult>> + Send>;
 
+/// What an access check is for.
 pub struct AccessCheckParameters {
+    /// The field that is checked, or whose value is checked.
     pub environment: Arc<DataFetchingEnvironment>,
+    /// Whether the check is of the field or of the type of its value.
     pub checker_type: CheckerType,
+    /// Describes the checker, if it provides that.
     pub metadata: Option<CheckerMetadata>,
 }
 
+/// What a node is fetched for.
 pub struct NodeFetchingParameters {
+    /// Who the plan that needs the node runs for. Usually `None` for the operation of a client.
     pub required_by: Option<ExecutionAttribution>,
+    /// The node resolver of the type, if there is one.
     pub resolver_metadata: Option<ResolverMetadata>,
 }
 
@@ -159,6 +182,7 @@ pub trait Instrumentation: Send + Sync {
     fn begin_field_completion(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
         Ok(None)
     }
+    /// The response for a field with a list value is made. Each item has its own completion.
     fn begin_field_list_completion(&self, _parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
         Ok(None)
     }
@@ -166,6 +190,7 @@ pub trait Instrumentation: Send + Sync {
     fn begin_node_fetching(&self, _parameters: &NodeFetchingParameters) -> Outcome<Observation<()>> {
         Ok(None)
     }
+    /// The data fetcher that runs instead of this one. Called for each field, right before it is fetched.
     fn instrument_data_fetcher(
         &self,
         fetcher: Arc<dyn DataFetcher>,
@@ -173,10 +198,12 @@ pub trait Instrumentation: Send + Sync {
     ) -> Outcome<Arc<dyn DataFetcher>> {
         Ok(fetcher)
     }
+    /// The access check that runs instead of this one. Called once for each check, before it starts.
     fn instrument_access_check(&self, check: AccessCheck, _parameters: &AccessCheckParameters) -> Outcome<AccessCheck> {
         Ok(check)
     }
 }
 
+/// Observes nothing and changes nothing.
 pub struct NoInstrumentation;
 impl Instrumentation for NoInstrumentation {}

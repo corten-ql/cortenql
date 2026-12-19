@@ -1,4 +1,8 @@
 //! The failures of an execution, and how they become GraphQL errors.
+//!
+//! `execution` wraps what a resolver or the engine fails with into an exception that knows the path and the
+//! location of the field. When the field is completed, the exception becomes the `GraphQLError` of the response,
+//! with a classification that tells tenant failures from engine failures.
 use std::fmt;
 use std::sync::Arc;
 
@@ -16,11 +20,16 @@ macro_rules! exception_at_path {
         $(#[$doc])*
         #[derive(Debug, Clone)]
         pub struct $name {
+            /// The path of the field in the response.
             pub path: ResultPath,
+            /// Where the field is in the document, if known.
             pub location: Option<SourceLocation>,
+            /// What went wrong.
             pub cause: Throwable,
         }
         impl $name {
+            /// The error for the response: the message of the cause, with the path, the location and the
+            /// classification of this kind of exception.
             pub fn to_graph_ql_error(&self) -> GraphQLError {
                 GraphQLError {
                     path: Some(self.path.clone()),
@@ -82,20 +91,24 @@ impl FieldFetchingException {
         Self { path, location, cause }.into()
     }
 }
+/// An `IllegalArgumentException` with this message.
 fn illegal_argument(message: &str) -> Throwable {
     IllegalArgumentException(message.into()).into()
 }
 
-/// The exception below all those that only say that something was cancelled.
+/// The exception below all those that only say that something was cancelled. A cancellation without a cause is
+/// returned as it is.
 pub fn unwrap_concurrency_wrappers(exception: &Throwable) -> &Throwable {
     unwrap_exception(exception, &|e| e.is_cancellation())
 }
-/// The exception that a resolver actually failed with.
+/// The exception that a resolver actually failed with: the cause below cancellations and the wrappers
+/// `TenantResolverException` and `FieldFetchingException`.
 pub fn unwrap_exception_for_error(exception: &Throwable) -> &Throwable {
     unwrap_exception(exception, &|e| {
         e.is_cancellation() || e.is::<TenantResolverException>() || e.is::<FieldFetchingException>()
     })
 }
+/// Follows the causes while `is_wrapper` holds. Stops at a wrapper that has no cause.
 fn unwrap_exception<'a>(exception: &'a Throwable, is_wrapper: &dyn Fn(&Throwable) -> bool) -> &'a Throwable {
     let mut current = exception;
     while is_wrapper(current) {
@@ -108,11 +121,17 @@ fn unwrap_exception<'a>(exception: &'a Throwable, is_wrapper: &dyn Fn(&Throwable
 /// A field could not be completed.
 #[derive(Debug, Clone)]
 pub struct FieldCompletionException {
+    /// The errors for the response.
     pub errors: Vec<GraphQLError>,
+    /// What went wrong. Its message is the message of this exception.
     pub cause: Option<Throwable>,
 }
 impl FieldCompletionException {
     /// Turns the cause into an error for the field at `path`.
+    ///
+    /// An `InternalEngineException` keeps its own path and location. A scalar that cannot be serialized gives
+    /// a "Can't serialize value" error without locations. Everything else is reported as an internal engine
+    /// failure at `path`.
     pub fn at(cause: Throwable, path: &ResultPath, location: Option<SourceLocation>) -> Self {
         let error = if let Some(internal) = cause.downcast_ref::<InternalEngineException>() {
             internal.to_graph_ql_error()
@@ -128,6 +147,7 @@ impl FieldCompletionException {
         Self { errors: vec![error], cause: Some(cause) }
     }
 }
+/// The cause as a failure to serialize a scalar, if it is one.
 fn serialize_failure(cause: &Throwable) -> Option<&CoercingException> {
     cause.downcast_ref().filter(|coercing: &&CoercingException| coercing.stage == CoercionStage::Serialize)
 }
@@ -146,9 +166,11 @@ impl ViaductException for FieldCompletionException {
 /// A field that cannot be null is null, so the object around it has to be null.
 #[derive(Debug, Clone)]
 pub struct NonNullableFieldWasNullException {
+    /// The field that is null: its path, its type and its parent.
     pub step_info: Arc<ExecutionStepInfo>,
 }
 impl NonNullableFieldWasNullException {
+    /// The error for the response, at the path of the field and without locations.
     pub fn to_graph_ql_error(&self) -> GraphQLError {
         GraphQLError {
             path: Some(self.step_info.path.clone()),
@@ -178,7 +200,7 @@ impl fmt::Display for NonNullableFieldWasNullException {
 impl std::error::Error for NonNullableFieldWasNullException {}
 impl ViaductException for NonNullableFieldWasNullException {}
 
-/// The concrete type of an object is not one that its field allows.
+/// The concrete type of an object is not one that its field allows. The text is the message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnresolvedTypeException(pub String);
 impl fmt::Display for UnresolvedTypeException {

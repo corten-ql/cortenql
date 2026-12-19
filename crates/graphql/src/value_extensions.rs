@@ -1,3 +1,9 @@
+//! Reading literal values and the variables they reference.
+//!
+//! [`raw_value`] turns a literal into JSON without looking at a schema type; `values_resolver` is the
+//! counterpart that coerces against one. The `collect_variable_references` functions walk [`AstNode`]s to
+//! find the variables a selection
+//! set needs, with or without following fragment spreads.
 use std::collections::HashSet;
 
 use apollo_compiler::ast::Value;

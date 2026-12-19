@@ -1,3 +1,4 @@
+//! Combines several data loader instrumentations into one. Only tests use it at the moment.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/ChainedDataLoaderInstrumentation.kt
 use std::any::Any;
 use std::sync::Arc;
@@ -14,11 +15,13 @@ pub struct ChainedDataLoaderInstrumentation(Vec<Arc<dyn DataLoaderInstrumentatio
 /// One state per instrumentation, in the same order.
 struct States(Vec<BatchState>);
 
+/// The states of the chained instrumentations. Panics for a state that another instrumentation created.
 fn states(batch_state: &BatchState) -> &[BatchState] {
     &batch_state.downcast_ref::<States>().expect("state was created by this instrumentation").0
 }
 
 impl ChainedDataLoaderInstrumentation {
+    /// The instrumentations are called in this order.
     pub fn new(instrumentations: Vec<Arc<dyn DataLoaderInstrumentation>>) -> Self {
         Self(instrumentations)
     }

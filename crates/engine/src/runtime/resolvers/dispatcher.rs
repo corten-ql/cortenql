@@ -1,4 +1,8 @@
 //! What the engine calls for fields, nodes and access checks, and where it finds them.
+//!
+//! A dispatcher wraps one executor of a tenant module and hides how it is called (directly, or through a data
+//! loader). The [`DispatcherRegistry`] of a schema maps coordinates and type names to dispatchers. It is built at
+//! startup by `tenant_loading` and read by execution and, as a [`RequiredSelectionSetRegistry`], by the planner.
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -21,6 +25,8 @@ use crate::api::JsonMap;
 
 /// Creates the object that a resolver or a checker reads its required selections from.
 pub trait EngineObjectDataFactory: Send + Sync {
+    /// Waits for the required selections and returns them as an object that can be read synchronously.
+    ///
     /// The context is there if the reads should be instrumented.
     fn create<'a>(
         &'a self,
@@ -36,10 +42,17 @@ pub trait FieldResolverDispatcher: Send + Sync {
     fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
     /// Whether the result depends on what is selected on the field.
     fn is_selective(&self) -> bool;
+    /// Whether the resolver requires selections on its parent object or on the query type.
     fn has_required_selection_sets(&self) -> bool {
         self.object_selection_set().is_some() || self.query_selection_set().is_some()
     }
+    /// Describes the resolver for instrumentation and error reports.
     fn resolver_metadata(&self) -> &ResolverMetadata;
+    /// Runs the resolver for one field of one object and returns its value.
+    ///
+    /// `object_value` and `query_value` create the data for the required selections, and are only used if the resolver
+    /// reads them. `selections` is what the operation selects on the field, or `None` if its type has no fields.
+    /// `Err` is the failure of the resolver or of the machinery around it.
     fn resolve<'a>(
         &'a self,
         arguments: JsonMap,
@@ -53,10 +66,13 @@ pub trait FieldResolverDispatcher: Send + Sync {
 
 /// Runs the resolver of a node type.
 pub trait NodeResolverDispatcher: Send + Sync {
+    /// Describes the resolver for instrumentation and error reports.
     fn resolver_metadata(&self) -> &ResolverMetadata;
     /// Whether the result depends on what is selected on the node.
     fn is_selective(&self) -> bool;
+    /// Whether the resolver takes several ids in one call. Otherwise each id is resolved right away.
     fn is_batching(&self) -> bool;
+    /// Resolves the node with the global id `id`, with at least the fields in `selections`.
     fn resolve<'a>(
         &'a self,
         id: &'a str,
@@ -68,14 +84,19 @@ pub trait NodeResolverDispatcher: Send + Sync {
 
 /// Runs the access check of a field or a type.
 pub trait CheckerDispatcher: Send + Sync {
+    /// The checker that this dispatcher runs.
     fn executor(&self) -> &Arc<dyn CheckerExecutor>;
+    /// The selections that the checker requires, by the key that it reads them under.
     fn required_selection_sets(&self) -> &CheckerSelectionSets {
         self.executor().required_selection_sets()
     }
+    /// Describes the checker for instrumentation, if it provides that.
     fn checker_metadata(&self) -> Option<&CheckerMetadata> {
         self.executor().checker_metadata()
     }
-    /// The factories have the same keys as the required selection sets.
+    /// Runs the check. `Err` is a failure to run it, not a denial: a denial is in the `CheckerResult`.
+    ///
+    /// `object_data` has the same keys as the required selection sets.
     fn execute<'a>(
         &'a self,
         arguments: &'a JsonMap,
@@ -85,10 +106,12 @@ pub trait CheckerDispatcher: Send + Sync {
     ) -> BoxFuture<'a, Result<CheckerResult, Throwable>>;
 }
 
+/// Runs a checker directly: it creates all required data at once, and then calls the executor.
 pub struct CheckerDispatcherImpl {
     executor: Arc<dyn CheckerExecutor>,
 }
 impl CheckerDispatcherImpl {
+    /// Wraps `executor`.
     pub fn new(executor: Arc<dyn CheckerExecutor>) -> Self {
         Self { executor }
     }
@@ -115,12 +138,16 @@ impl CheckerDispatcher for CheckerDispatcherImpl {
     }
 }
 
+/// The required selection sets of one resolver or checker.
 type RequiredSelections = Vec<Arc<RequiredSelectionSet>>;
 
 /// Finds the selections that resolvers and checkers require. Unknown names require nothing.
 pub trait RequiredSelectionSetRegistry: Send + Sync {
+    /// The object and the query selections of the resolver of the field, in that order.
     fn for_field_resolver(&self, type_name: &str, field_name: &str) -> RequiredSelections;
+    /// All selections that the checker of the field requires.
     fn for_field_checker(&self, type_name: &str, field_name: &str) -> RequiredSelections;
+    /// All selections that the checker of the type requires.
     fn for_type_checker(&self, type_name: &str) -> RequiredSelections;
     /// Those of the resolver, followed by those of the checker.
     fn for_field(&self, type_name: &str, field_name: &str) -> RequiredSelections {
@@ -133,24 +160,33 @@ pub trait RequiredSelectionSetRegistry: Send + Sync {
 /// Finds the dispatchers. Kotlin: `DispatcherRegistry.Impl`. The default has none.
 #[derive(Default)]
 pub struct DispatcherRegistry {
+    /// Resolvers by the coordinate (type name, field name) of their field.
     pub field_resolvers: HashMap<Coordinate, Arc<dyn FieldResolverDispatcher>>,
+    /// Node resolvers by the name of their node type.
     pub node_resolvers: HashMap<String, Arc<dyn NodeResolverDispatcher>>,
+    /// Checkers by the coordinate of the field that they guard.
     pub field_checkers: HashMap<Coordinate, Arc<dyn CheckerDispatcher>>,
+    /// Checkers by the name of the type that they guard.
     pub type_checkers: HashMap<String, Arc<dyn CheckerDispatcher>>,
 }
 impl DispatcherRegistry {
+    /// The resolver of the field, if it has one.
     pub fn field_resolver(&self, type_name: &str, field_name: &str) -> Option<&Arc<dyn FieldResolverDispatcher>> {
         self.field_resolvers.get(&(type_name.to_owned(), field_name.to_owned()))
     }
+    /// The checker of the field, if it has one.
     pub fn field_checker(&self, type_name: &str, field_name: &str) -> Option<&Arc<dyn CheckerDispatcher>> {
         self.field_checkers.get(&(type_name.to_owned(), field_name.to_owned()))
     }
+    /// The node resolver of the type, if it has one.
     pub fn node_resolver(&self, type_name: &str) -> Option<&Arc<dyn NodeResolverDispatcher>> {
         self.node_resolvers.get(type_name)
     }
+    /// The checker of the type, if it has one.
     pub fn type_checker(&self, type_name: &str) -> Option<&Arc<dyn CheckerDispatcher>> {
         self.type_checkers.get(type_name)
     }
+    /// Whether there is no resolver and no checker at all.
     pub fn is_empty(&self) -> bool {
         self.field_resolvers.is_empty()
             && self.node_resolvers.is_empty()
@@ -158,6 +194,7 @@ impl DispatcherRegistry {
             && self.type_checkers.is_empty()
     }
 }
+/// All selection sets of a checker, without the entries that have none.
 fn required_by_checker(checker: Option<&Arc<dyn CheckerDispatcher>>) -> RequiredSelections {
     checker.into_iter().flat_map(|checker| checker.required_selection_sets().values().flatten()).cloned().collect()
 }

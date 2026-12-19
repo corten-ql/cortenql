@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::viaduct_schema::{AppliedDirective, Definition, Extension, Field, TypeDef, TypeDefKind};
 
+/// The suffix of the private version of a scope.
 const PRIVATE_SUFFIX: &str = ":private";
+/// The scope that stands for all scopes.
 const WILDCARD: &str = "*";
 
 /// A field with `@tenantLocal` is in an object, not from an interface, and returns a scalar.
@@ -13,6 +15,7 @@ const WILDCARD: &str = "*";
 /// union has exactly the scopes that the union shares with the new member, and an object or interface
 /// has fields in all of its scopes, and all fields of its interfaces in the scopes it implements them.
 pub struct ScopeDirectivesRule {
+    /// Whether to check the scopes of extensions, unions, fields and interfaces against each other as well.
     pub validate_scope_consistency: bool,
 }
 impl ValidationRule for ScopeDirectivesRule {
@@ -60,6 +63,7 @@ impl ValidationRule for ScopeDirectivesRule {
     }
 }
 
+/// Reports each extension whose `@scope` names a scope that the definition of the type does not have.
 fn check_extensions_add_no_scope<'s>(context: &mut ValidationContext<'s>, def: TypeDef<'s>) {
     let allowed = expanded_scopes(def.base());
     if allowed.contains(WILDCARD) {
@@ -79,6 +83,7 @@ fn check_extensions_add_no_scope<'s>(context: &mut ValidationContext<'s>, def: T
     }
 }
 
+/// Reports each union extension whose scopes are not exactly those the union shares with the member it adds.
 fn check_union<'s>(context: &mut ValidationContext<'s>, union: TypeDef<'s>) {
     let union_scopes = expanded_scopes(union.base());
     for extension in union.extensions().skip(1) {
@@ -102,6 +107,9 @@ fn check_union<'s>(context: &mut ValidationContext<'s>, union: TypeDef<'s>) {
     }
 }
 
+/// Checks an object or interface: each scope of its definition has a field, an extension without `@scope`
+/// adds nothing that needs one, and an extension that implements an interface stays within the scopes the
+/// type shares with that interface.
 fn check_output_record<'s>(context: &mut ValidationContext<'s>, def: TypeDef<'s>) {
     let name = def.name();
     let keyword = if def.is_interface() { "interface" } else { "type" };
@@ -195,6 +203,7 @@ fn check_interface_fields_are_in_scope(
     }
 }
 
+/// The location of the type, in the file of this extension.
 fn location_of(extension: Extension<'_>) -> SchemaLocation {
     SchemaLocation::new(&[extension.def().name()]).in_file(extension.source_name())
 }

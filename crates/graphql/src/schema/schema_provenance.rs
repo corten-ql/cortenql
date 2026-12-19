@@ -3,6 +3,7 @@ use crate::default_schema_factory::is_default_scalar;
 use crate::schema::resource_paths::ViaductResourcePaths;
 use crate::schema::viaduct_schema::{Definition, TypeDef, TypeDefKind};
 
+/// Where a schema file comes from, read from its path `viaduct/<artifact>/<owner>/<origin>/<file>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SchemaProvenance {
     /// `application`, `module` or `plugin`.
@@ -11,6 +12,7 @@ pub struct SchemaProvenance {
     pub owner: Option<String>,
     /// The plugin that generated the file.
     pub generator: Option<String>,
+    /// The path of the file below its origin, with `/` between components.
     pub relative_path: String,
 }
 
@@ -31,9 +33,12 @@ impl SchemaProvenance {
             relative_path: parts[relative..].join("/"),
         })
     }
+    /// The plugin that generated the file, or the plugin that owns it. `None` for files that developers of
+    /// the application or of a module wrote.
     pub fn supplying_plugin(&self) -> Option<&str> {
         self.generator.as_deref().or_else(|| self.owner.as_deref().filter(|_| self.scope == "plugin"))
     }
+    /// The name of the tenant module that owns the file, with `/` in place of the dots of its ID.
     pub fn tenant_module(&self) -> Option<String> {
         self.owner.as_deref().filter(|_| self.scope == "module").map(Self::module_name_from_id)
     }
@@ -43,10 +48,12 @@ impl SchemaProvenance {
         Self::parse(source_name)?.supplying_plugin().map(Into::into)
     }
 
+    /// The name of a module from its ID: dots become slashes.
     pub fn module_name_from_id(module_id: &str) -> String {
         module_id.replace('.', "/")
     }
 
+    /// The message for an error that plugins caused, naming each plugin once in the order given.
     pub fn plugin_error(plugins: &[String], message: &str) -> String {
         let mut distinct: Vec<&str> = vec![];
         for plugin in plugins {
@@ -62,6 +69,7 @@ impl SchemaProvenance {
     pub fn is_plugin_scalar(def: TypeDef<'_>) -> bool {
         def.kind() == TypeDefKind::Scalar && Self::is_plugin_scalar_name(def.name(), def.source_name())
     }
+    /// Whether `name` is not a default scalar and `source_name` is the path of a file that a plugin supplied.
     pub fn is_plugin_scalar_name(name: &str, source_name: Option<&str>) -> bool {
         !is_default_scalar(name) && Self::supplying_plugin_of(source_name).is_some()
     }

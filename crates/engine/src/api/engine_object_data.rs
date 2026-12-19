@@ -1,3 +1,8 @@
+//! The traits for GraphQL objects that pass between the engine and tenant APIs.
+//!
+//! [`EngineObjectData`] is an object whose fields may still be resolving, [`SyncEngineObjectData`] one
+//! that is resolved, and [`NodeReference`] and [`RootFieldReference`] stand for objects that the engine
+//! resolves later. `resolved_engine_object_data` has the implementation for known values.
 use std::any::Any;
 
 use apollo_compiler::schema::ObjectType;
@@ -13,6 +18,7 @@ pub type GraphQLObjectType = Node<ObjectType>;
 
 /// Something that stands for a GraphQL object. The supertrait `Any` allows downcasts.
 pub trait EngineObject: Any + Send + Sync {
+    /// The concrete type of the object.
     fn object_type(&self) -> &GraphQLObjectType;
 }
 
@@ -49,6 +55,7 @@ pub trait SyncEngineObjectData: EngineObjectData {
     /// Whether the selection is set, without reading its value. A set selection can still be null
     /// or fail with a field error.
     fn is_present(&self, selection: &str) -> bool;
+    /// The selections that this object has.
     fn get_selections(&self) -> Result<Vec<String>, Throwable>;
 }
 
@@ -68,5 +75,6 @@ pub trait NodeReference: EngineObject {
 pub trait RootFieldReference: EngineObject {
     /// From the root type to the field, such as `["_factories", "translatedText", "create"]`.
     fn root_field_path(&self) -> &[String];
+    /// The arguments of the root field.
     fn args(&self) -> &JsonMap;
 }

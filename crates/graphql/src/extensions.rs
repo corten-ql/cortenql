@@ -1,3 +1,7 @@
+//! Small helpers on schema fields and selections that do not belong to a larger module.
+//!
+//! [`is_parent_field`] reads the `@parent` directive declared by `default_schema_factory`, and
+//! [`add_type_name`] rewrites selections so that every object in a result reports its type.
 use apollo_compiler::ast::{Field, FieldDefinition, Selection};
 use apollo_compiler::{name, Node};
 

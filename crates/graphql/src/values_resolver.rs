@@ -10,8 +10,12 @@ use viaduct_errors::throwable::{IllegalStateException, Throwable, ViaductExcepti
 
 use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage};
 
+/// A JSON object: argument or variable names to their values.
 type JsonMap = Map<String, JsonValue>;
 
+/// A null, or no value at all, was given where the type is non-null.
+///
+/// The string is the message, which names the argument, variable or field.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NonNullableValueCoercedAsNullException(pub String);
 impl fmt::Display for NonNullableValueCoercedAsNullException {
@@ -47,7 +51,9 @@ impl ViaductException for InputMapDefinesTooManyFieldsException {}
 /// The value of a variable does not fit its type, or it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidVariableException {
+    /// The name of the variable, without the `$`.
     pub variable: Name,
+    /// The message of the underlying coercion failure.
     pub message: String,
 }
 impl fmt::Display for InvalidVariableException {
@@ -60,6 +66,11 @@ impl ViaductException for InvalidVariableException {}
 
 /// The values of the defined arguments. An argument that has neither a value nor a default is left out.
 /// `variables` must be coerced already, and the document should be valid.
+///
+/// Arguments that are passed but not defined are ignored. Fails with a
+/// [`NonNullableValueCoercedAsNullException`] when a non-null argument ends up null or missing, with a
+/// [`OneOfException`] for a bad `@oneOf` input, and with a `CoercingException` when a literal does not fit
+/// its scalar or enum type.
 pub fn argument_values(
     schema: &Schema,
     definitions: &[Node<InputValueDefinition>],
@@ -112,6 +123,11 @@ fn input_value(
 }
 
 /// The internal value of a literal of the given type. Variables that are not set become null.
+///
+/// A single value for a list type becomes a list of one. A named type that is not a scalar, enum or input
+/// object in the schema gives null. Fails with a `CoercingException` when a scalar or enum literal does not
+/// fit, and with an `IllegalStateException` when an input object type gets a literal that is not an object or
+/// a non-null field of it ends up null.
 pub fn literal_to_internal_value(
     schema: &Schema,
     ty: &Type,
@@ -142,6 +158,8 @@ pub fn literal_to_internal_value(
     }
 }
 
+/// The internal value of an input object literal: every defined field that has a value or a default.
+/// Fields of the literal that the type does not define are ignored.
 fn input_object(
     schema: &Schema,
     definition: &InputObjectType,
@@ -214,6 +232,13 @@ fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Optio
 pub type InputInterceptor = fn(&Schema, &Type, &JsonValue) -> Result<JsonValue, Throwable>;
 
 /// The values of the defined variables. A variable that has neither a value nor a default is left out.
+///
+/// `raw` holds the values as the request gave them. An explicit null is kept for a nullable variable, also
+/// when it has a default. `interceptor` is called for every non-null value before it is coerced.
+///
+/// Fails with an [`InvalidVariableException`] when a value does not fit its type or a non-null variable is
+/// null or missing. Other failures, such as a [`OneOfException`] or an
+/// [`InputMapDefinesTooManyFieldsException`], are returned as they are.
 pub fn coerce_variable_values<'a>(
     schema: &Schema,
     definitions: impl IntoIterator<Item = &'a VariableDefinition>,
@@ -245,6 +270,12 @@ pub fn coerce_variable_values<'a>(
 }
 
 /// The internal value of a value from outside, such as that of a variable.
+///
+/// A single value for a list type becomes a list of one. Input objects get their defaults filled in and
+/// their `@oneOf` rule checked. Fails with a [`NonNullableValueCoercedAsNullException`] for a null where the
+/// type is non-null, with a `CoercingException` at the `ParseValue` stage when a value does not fit, with an
+/// [`InputMapDefinesTooManyFieldsException`] for an unknown input field, and with an `IllegalStateException`
+/// when the type is not an input type of the schema.
 pub fn external_to_internal_value(
     schema: &Schema,
     ty: &Type,
@@ -290,6 +321,7 @@ pub fn external_to_internal_value(
     }
 }
 
+/// The internal value of an input object from outside: every defined field that has a value or a default.
 fn external_input_object(
     schema: &Schema,
     definition: &InputObjectType,

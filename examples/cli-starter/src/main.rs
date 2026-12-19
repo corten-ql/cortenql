@@ -20,19 +20,23 @@ use viaduct::service::standard_viaduct::StandardViaduct;
 use viaduct::tenant_api::Result;
 use viaduct::tenant_runtime::tenant_module::load_modules;
 
+/// The port of `serve` without a port argument.
 const DEFAULT_PORT: &str = "8080";
 
+/// Builds the service from the schema file and the resolvers of this crate.
 async fn create_viaduct() -> Result<StandardViaduct> {
     let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
     let builder = StandardViaduct::builder().with_schema_configuration(schema);
     builder.with_modules(load_modules([resolvers::module()?])?).build().await
 }
 
+/// Executes a query against the base schema and gives the response as JSON.
 async fn run(viaduct: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {
     let result = viaduct.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     Ok(result.to_specification())
 }
 
+/// Serves GraphQL and GraphiQL on this port until the process ends.
 async fn serve(port: &str) -> std::result::Result<(), Box<dyn Error>> {
     let router = server::router(create_viaduct().await.map_err(|error| error.to_string())?);
     // Only reachable from this computer.

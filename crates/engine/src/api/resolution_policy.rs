@@ -1,3 +1,4 @@
+//! How the fields below a value are resolved: by their resolvers, or by reading the parent's value.
 /// How the fields below an object are resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ResolutionPolicy {

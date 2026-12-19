@@ -1,4 +1,16 @@
-//! Builds query plans.
+//! Builds query plans from syntax.
+//!
+//! [`QueryPlanFactory`] is what the rest of the engine calls. [`DefaultQueryPlanFactory`] builds a
+//! new plan for every call, and `CachedQueryPlanFactory` in `cached` keeps plans. Both use the
+//! functions of this module.
+//!
+//! `QueryPlanBuilder` walks the selections of one document, subquery or required selection set
+//! and produces the `QueryPlan`. For each field it asks the `RequiredSelectionSetRegistry` what
+//! the resolver and the checkers of the field require, and builds a plan for each of those
+//! required selection sets in the same way. Those plans go into the index of the plan that needs
+//! them. `RequiredPlans` keeps them, so that each is built once for a document, or once for an
+//! engine with the cached factory, and it stops required selection sets that depend on
+//! themselves from being built forever.
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -32,13 +44,18 @@ use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectio
 pub struct Parameters {
     /// The text of the document. Only used to find a cached plan.
     pub query: Arc<str>,
+    /// The schema that the selections are on. It decides which types and fields exist and which
+    /// object types an abstract type has.
     pub schema: EngineSchema,
+    /// Tells what the resolver and the checkers of a field or type require.
     pub registry: Arc<dyn RequiredSelectionSetRegistry>,
+    /// Tells which fields have a resolver, for `Field::resolved_by_coordinate`. Empty by default.
     pub dispatcher_registry: Arc<DispatcherRegistry>,
     /// For the plan of a document. Not for the plans below it.
     pub execution_condition: Arc<dyn QueryPlanExecutionCondition>,
 }
 impl Parameters {
+    /// Parameters with no dispatchers and a condition that always executes.
     pub fn new(query: &str, schema: EngineSchema, registry: Arc<dyn RequiredSelectionSetRegistry>) -> Self {
         Self {
             query: query.into(),
@@ -53,11 +70,14 @@ impl Parameters {
 /// The definition in a document to build a plan for. Without a name it is the first operation.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum DocumentKey {
+    /// The operation of this name, or the first operation for `None`.
     Operation(Option<String>),
+    /// The fragment of this name. The plan is on its type condition.
     Fragment(String),
 }
 impl DocumentKey {
-    /// The first operation, or the first fragment if there is none.
+    /// The first operation, or the first fragment if there is none. Fails if the document has
+    /// neither.
     pub(super) fn first_of(document: &Document) -> Result<Self, Throwable> {
         let mut operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
         if let Some(operation) = operations.next() {
@@ -77,6 +97,9 @@ pub trait QueryPlanFactory: Send + Sync {
     /// The plan for one definition of the document, by default the first operation, or the first
     /// fragment if there is none.
     /// Pass `use_cache: false` if the document is not what the text in the parameters says.
+    ///
+    /// Fails if the definition is not in the document, if the schema has no root type for the
+    /// operation, or if a type, field or fragment in the selections does not exist.
     fn build(
         &self,
         parameters: &Parameters,
@@ -86,6 +109,11 @@ pub trait QueryPlanFactory: Send + Sync {
         use_cache: bool,
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
+    /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
+    /// resolver. The plan gets this attribution and condition, not those of the parameters.
+    ///
+    /// Fails if nothing is selected or if the type is not an object, interface or union type of the
+    /// schema.
     fn build_from_parsed_selections(
         &self,
         parameters: &Parameters,
@@ -94,14 +122,16 @@ pub trait QueryPlanFactory: Send + Sync {
         execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
-    /// Keeps the variable resolvers, the attribution and the condition of the required selections.
+    /// The plan for a required selection set. Keeps the variable resolvers, the attribution and the
+    /// condition of the required selections.
     fn build_from_required_selection_set(
         &self,
         parameters: &Parameters,
         required: &RequiredSelectionSet,
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
-    /// Fails if nothing is selected.
+    /// The plan for the selections that a resolver was given or made, with `fragments` for the
+    /// spreads in them. Fails if nothing is selected.
     fn build_from_selections(
         &self,
         parameters: &Parameters,
@@ -156,6 +186,10 @@ impl QueryPlanFactory for DefaultQueryPlanFactory {
     }
 }
 
+/// Builds the plan for the definition of `document` that `key` names.
+///
+/// For an operation the plan is on the root type of its kind, for a fragment on its type
+/// condition. Required plans are looked up in and added to `required_plans`.
 pub(super) fn build_document_plan(
     parameters: &Parameters,
     document: &Document,
@@ -199,6 +233,8 @@ pub(super) fn build_document_plan(
     )
 }
 
+/// Builds the plan for selections on a type that are not part of a document. Fails if there are
+/// none.
 pub(super) fn build_selections_plan(
     parameters: &Parameters,
     selections: &ParsedSelections,
@@ -221,6 +257,7 @@ pub(super) fn build_selections_plan(
     )
 }
 
+/// An `IllegalStateException` with this message.
 fn illegal_state(message: impl Into<String>) -> Throwable {
     IllegalStateException(message.into()).into()
 }
@@ -241,6 +278,7 @@ fn composite_type(schema: &EngineSchema, name: &str) -> Result<Name, Throwable> 
 #[derive(Default)]
 pub(super) struct RequiredPlans(Mutex<HashMap<RequiredPlanKey, RequiredPlan>>);
 
+/// A required selection set on one schema. An engine can plan the same set on several schemas.
 #[derive(PartialEq, Eq)]
 struct RequiredPlanKey {
     id: RequiredSelectionSetId,
@@ -252,6 +290,7 @@ impl Hash for RequiredPlanKey {
     }
 }
 
+/// An entry of `RequiredPlans`.
 struct RequiredPlan {
     plan: Arc<QueryPlan>,
     /// Keeps the inner set alive. The plan itself only has a weak reference to it, because the inner
@@ -260,11 +299,13 @@ struct RequiredPlan {
 }
 
 impl RequiredPlans {
+    /// The plan that was built for this required selection set, if any.
     fn get(&self, key: &RequiredPlanKey) -> Option<Arc<QueryPlan>> {
         let plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         plans.get(key).map(|found| found.plan.clone())
     }
-    /// Gives the plan that is in the set afterwards.
+    /// Adds `new` unless there is a plan for the key already. Gives the plan that is in the set
+    /// afterwards.
     fn get_or_insert(&self, key: RequiredPlanKey, new: RequiredPlan) -> Arc<QueryPlan> {
         let mut plans = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         plans.entry(key).or_insert(new).plan.clone()
@@ -282,6 +323,11 @@ pub(super) fn build_top_level_required_plan(
 }
 
 /// The plan from `plans`, or a new one. Gives `None` if this one is being built right now.
+///
+/// `building` has the required selection sets that are being built, outermost first. If it is
+/// empty this is an outer plan: what it needs is built into a new inner set, and the finished plan
+/// goes into `plans` together with that set. Otherwise `plans` is the inner set of the outer plan
+/// and the new plan only goes there.
 ///
 /// Two threads may build the same plan at the same time. They do not wait for each other, because
 /// they could end up waiting forever if the required selection sets depend on each other.
@@ -324,8 +370,10 @@ fn build_required_plan(
 /// Builds the plans for type checkers when they are needed.
 struct LazyChildPlans {
     parameters: Parameters,
+    /// The set to look the plans up in and to add them to.
     plans: PlansHandle,
 }
+/// How `LazyChildPlans` refers to the set of plans it uses.
 enum PlansHandle {
     /// For the plan of a document, which is not in the set itself.
     Owned(Arc<RequiredPlans>),
@@ -350,9 +398,11 @@ impl FieldTypeChildPlans for LazyChildPlans {
 #[derive(Clone)]
 struct Scope {
     parent_type: Name,
+    /// The conditions of the fragments around the set. They do not go beyond the enclosing field.
     constraints: Constraints,
     /// The variables in `@skip` and `@include` of the selection that the set belongs to.
     enclosing_variable_references: Vec<SelectionVariableReference>,
+    /// The nearest field above with a resolver, as in `Field::resolved_by_coordinate`.
     resolved_by_coordinate: Option<Coordinate>,
 }
 
@@ -361,25 +411,35 @@ struct Scope {
 struct Dependencies {
     /// Those for variables. They run first.
     child_plan_ids: IndexSet<RequiredSelectionSetId>,
+    /// All of them, for variables, resolvers and checkers, with the plans that those need.
     index: QueryPlanIndex,
 }
 
-/// Builds one plan.
+/// Builds one plan. The plans that it needs are built by other builders, see `build_required_plan`.
 struct QueryPlanBuilder<'a> {
     parameters: &'a Parameters,
+    /// The fragment definitions that spreads refer to, as written.
     fragments: &'a Arc<FragmentDefinitions>,
+    /// The resolvers for the variables of the required selection set that is planned. Empty for a
+    /// document or subquery, whose variables come from the request.
     variables_resolvers: &'a [Arc<dyn VariablesResolver>],
+    /// The same resolvers by the names of the variables that they produce.
     resolver_by_variable: HashMap<String, &'a Arc<dyn VariablesResolver>>,
+    /// Where the plans of required selection sets are looked up and kept.
     required_plans: &'a Arc<RequiredPlans>,
     /// The required selection sets that this plan is a part of.
     building: &'a mut Vec<RequiredSelectionSetId>,
+    /// Shared by all fields of the plan whose value can be an object.
     lazy_child_plans: Arc<dyn FieldTypeChildPlans>,
+    /// The fragments that were planned so far, by name.
     planned_fragments: IndexMap<Name, Arc<FragmentDefinition>>,
     /// The fragments that the current selection is in.
     active_fragments: Vec<Name>,
 }
 
 impl<'a> QueryPlanBuilder<'a> {
+    /// A builder for a plan whose selections spread `fragments`. `building` is empty unless the plan
+    /// is needed by a required selection set that is being built.
     fn new(
         parameters: &'a Parameters,
         fragments: &'a Arc<FragmentDefinitions>,
@@ -407,6 +467,10 @@ impl<'a> QueryPlanBuilder<'a> {
         }
     }
 
+    /// Plans `selections` on `parent_type` and puts the plan together.
+    ///
+    /// The plan only keeps the variable definitions and variable resolvers for variables that a kept
+    /// selection can use.
     fn build(
         mut self,
         selections: &[ast::Selection],
@@ -445,6 +509,7 @@ impl<'a> QueryPlanBuilder<'a> {
         }))
     }
 
+    /// The scope of the selections directly in a plan or fragment definition on this type.
     fn root_scope(&self, parent_type: Name) -> Result<Scope, Throwable> {
         Ok(Scope {
             constraints: Constraints::Unconstrained.narrow_to_impls(&parent_type, &self.parameters.schema)?,
@@ -454,6 +519,7 @@ impl<'a> QueryPlanBuilder<'a> {
         })
     }
 
+    /// Plans the selections of one set in order. What they need is added to `dependencies`.
     fn selection_set(
         &mut self,
         selections: &[ast::Selection],
@@ -476,6 +542,12 @@ impl<'a> QueryPlanBuilder<'a> {
         Ok(result)
     }
 
+    /// Plans a field with what is below it and adds it to `result`.
+    ///
+    /// A field that can never be collected is left out. If that is because of `@skip` or `@include`,
+    /// its result key is recorded as conditionally excluded. Otherwise the plans for what its
+    /// resolver and checkers require are built, for every object type that the parent type can have.
+    /// Fails if the field is not in the schema.
     fn field(
         &mut self,
         field: &Node<ast::Field>,
@@ -553,6 +625,9 @@ impl<'a> QueryPlanBuilder<'a> {
         Ok(())
     }
 
+    /// Plans an inline fragment and adds it to `result`, unless its conditions or its type condition
+    /// mean that it can never apply. In the first case the result keys in it are recorded as
+    /// conditionally excluded.
     fn inline_fragment(
         &mut self,
         fragment: &Node<ast::InlineFragment>,
@@ -586,6 +661,10 @@ impl<'a> QueryPlanBuilder<'a> {
         Ok(())
     }
 
+    /// Plans a fragment spread like an inline fragment, and its definition if that was not done yet.
+    /// The dependencies of the definition become those of what spreads it.
+    ///
+    /// A spread of a fragment that is being planned is left out. Fails if the fragment is not defined.
     fn fragment_spread(
         &mut self,
         spread: &Node<ast::FragmentSpread>,
@@ -716,6 +795,7 @@ impl<'a> QueryPlanBuilder<'a> {
     }
 }
 
+/// The definition of this fragment. Fails if there is none.
 fn find_fragment<'a>(
     fragments: &'a FragmentDefinitions,
     name: &str,
@@ -723,14 +803,18 @@ fn find_fragment<'a>(
     fragments.get(name).ok_or_else(|| illegal_state(format!("Missing fragment definition: {name}")))
 }
 
+/// Whether the constraints rule the selection out for all variables and types.
 fn is_drop(constraints: &Constraints) -> bool {
     constraints.solve(Ctx::default()).is_drop()
 }
 
+/// Those references that are in `@skip` or `@include`.
 fn conditional(references: &[SelectionVariableReference]) -> impl Iterator<Item = SelectionVariableReference> + '_ {
     references.iter().filter(|reference| reference.kind == VariableUse::ConditionalDirective).cloned()
 }
 
+/// The variables in these arguments and directives, each once for every kind of use, in order.
+/// Fails if `@skip` or `@include` has no valid `if` argument.
 fn variable_references(
     arguments: &[Node<ast::Argument>],
     directives: &[Node<ast::Directive>],
@@ -753,7 +837,8 @@ fn variable_references(
     Ok(references.into_iter().collect())
 }
 
-/// The variables that can be needed when these selections are executed.
+/// The variables that can be needed when these selections are executed: those of all selections
+/// that are not ruled out, at any depth and in the fragments they spread.
 fn active_variable_names<'a>(selection_set: &'a SelectionSet, fragments: &'a Fragments) -> HashSet<&'a str> {
     let mut names = HashSet::new();
     let mut add = |references: &'a [SelectionVariableReference]| {

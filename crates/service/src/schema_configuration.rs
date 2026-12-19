@@ -1,3 +1,4 @@
+//! [`SchemaConfiguration`]: where the full schema comes from, and which schemas clients can use.
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -8,15 +9,27 @@ use viaduct_errors::throwable::Throwable;
 use viaduct_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 
 /// A schema that clients can use, derived from the full one.
+///
+/// A request chooses a schema with the `SchemaId` that [`schema_id`](Self::schema_id) returns: `SchemaId::Base`
+/// for [`Base`](Self::Base), or `SchemaId::scoped` with the same ID and scopes.
+///
+/// ```ignore
+/// SchemaConfiguration::from_sdl(SCHEMA).with_scopes([
+///     ScopeConfig::scoped("CUSTOMER_API", ["USER"])?,
+///     ScopeConfig::scoped("ADMIN_API", ["ADMIN"])?,
+///     ScopeConfig::scoped("INTERNAL_API", ["USER", "ADMIN"])?,
+/// ])
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScopeConfig {
     /// Everything except tenant-local fields.
     Base,
-    /// Only what the selected scopes contain.
+    /// Only the types and fields whose `@scope` has one of the selected scopes.
     Scoped(ScopedSchemaId),
 }
 impl ScopeConfig {
-    /// Fails if there are no scopes.
+    /// A schema with the name `id` that has what belongs to any of `scope_ids`. Fails with an
+    /// `IllegalArgumentException` if there are no scopes.
     pub fn scoped(
         id: impl Into<String>,
         scope_ids: impl IntoIterator<Item = impl Into<String>>,
@@ -26,12 +39,14 @@ impl ScopeConfig {
             other => unreachable!("{other} is not scoped"),
         })
     }
+    /// The ID that requests use to choose this schema.
     pub fn schema_id(&self) -> SchemaId {
         match self {
             Self::Base => SchemaId::Base,
             Self::Scoped(id) => SchemaId::Scoped(id.clone()),
         }
     }
+    /// What the builder of scoped schemas keeps for this schema.
     pub(crate) fn schema_view(&self) -> Result<SchemaView, Throwable> {
         match self {
             Self::Base => Ok(SchemaView::Base),
@@ -40,39 +55,63 @@ impl ScopeConfig {
     }
 }
 
+/// Where the full schema comes from.
 #[derive(Debug, Clone)]
 pub(crate) enum SchemaSource {
+    /// The SDL as text.
     Sdl(String),
+    /// Files with SDL, read when the service is built.
     Files(Vec<PathBuf>),
+    /// A schema that is already built.
     Schema(EngineSchema),
 }
 
-/// Where the full schema comes from, and which schemas clients can use. Only the base schema, unless
-/// [`with_scopes`](Self::with_scopes) says otherwise. Scoped schemas can use the scopes that occur in
-/// the schema.
+/// Where the full schema comes from, and which schemas clients can use.
+///
+/// The full schema is the SDL of all modules. Resolvers always work on it. Clients get only the base schema,
+/// unless [`with_scopes`](Self::with_scopes) says otherwise. Scoped schemas can use the scopes that occur in
+/// the schema. The schema is read and built by `Builder::build`, not here.
 ///
 /// Upstream also has a deprecated way to add prebuilt schemas later.
+///
+/// ```ignore
+/// // One schema for all clients:
+/// let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
+///
+/// // Different schemas for different clients:
+/// let schema = SchemaConfiguration::from_sdl(SCHEMA).with_scopes([
+///     ScopeConfig::scoped("CUSTOMER_API", ["USER"])?,
+///     ScopeConfig::scoped("ADMIN_API", ["ADMIN"])?,
+/// ]);
+/// ```
 #[derive(Debug, Clone)]
 pub struct SchemaConfiguration {
+    /// Where the full schema comes from.
     pub(crate) source: SchemaSource,
+    /// The schemas that clients can use.
     pub(crate) scopes: IndexSet<ScopeConfig>,
+    /// Whether the schemas of clients are built at first use instead of at startup.
     pub(crate) are_scopes_lazy: bool,
 }
 impl SchemaConfiguration {
+    /// A configuration with only the base schema for clients, built at startup.
     fn new(source: SchemaSource) -> Self {
         Self { source, scopes: IndexSet::from_iter([ScopeConfig::Base]), are_scopes_lazy: false }
     }
+    /// Uses this SDL text as the full schema.
     pub fn from_sdl(sdl: impl Into<String>) -> Self {
         Self::new(SchemaSource::Sdl(sdl.into()))
     }
-    /// Reads the SDL from these files.
+    /// Reads the SDL of the full schema from these files when the service is built.
     pub fn from_files(files: impl IntoIterator<Item = impl Into<PathBuf>>) -> Self {
         Self::new(SchemaSource::Files(files.into_iter().map(Into::into).collect()))
     }
+    /// Uses a schema that is already built as the full schema.
     pub fn from_schema(schema: EngineSchema) -> Self {
         Self::new(SchemaSource::Schema(schema))
     }
-    /// Exactly these schemas can be used. It can be none.
+    /// Replaces the schemas that clients can use. Without [`ScopeConfig::Base`] in the list there is no base schema
+    /// for clients, and the list can be empty.
     pub fn with_scopes(mut self, scopes: impl IntoIterator<Item = ScopeConfig>) -> Self {
         self.scopes = scopes.into_iter().collect();
         self
@@ -83,7 +122,7 @@ impl SchemaConfiguration {
         self
     }
 }
-/// The scopes that occur in a schema.
+/// The scopes named by `@scope(to: ...)` on the types of a schema, without `*`.
 pub fn scopes_of(schema: &EngineSchema) -> BTreeSet<String> {
     let mut scopes = BTreeSet::new();
     for directive in schema.schema().types.values().flat_map(|ty| ty.directives().get_all("scope")) {

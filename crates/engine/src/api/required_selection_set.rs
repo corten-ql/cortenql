@@ -1,3 +1,7 @@
+//! Required selection sets: the selections that a resolver or a checker declares it needs.
+//!
+//! The engine builds a query plan for each and resolves it before the resolver runs.
+//! `required_selection_set_support` builds them from what a resolver declares.
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,6 +52,7 @@ impl RequiredSelectionSet {
             execution_condition: always_execute(),
         })
     }
+    /// What the query plans for these selections are attributed to. `None` removes the attribution.
     pub fn with_attribution(mut self, attribution: Option<ExecutionAttribution>) -> Self {
         self.attribution = attribution;
         self
@@ -57,12 +62,15 @@ impl RequiredSelectionSet {
         self.execution_condition = condition;
         self
     }
+    /// Identifies this set. Two sets are equal if they have the same id.
     pub fn id(&self) -> RequiredSelectionSetId {
         self.id
     }
+    /// The selections, with the type that they are on and their fragments.
     pub fn selections(&self) -> &ParsedSelections {
         &self.selections
     }
+    /// The resolvers that provide the variables of the selections.
     pub fn variables_resolvers(&self) -> &[Arc<dyn VariablesResolver>] {
         &self.variables_resolvers
     }
@@ -70,9 +78,11 @@ impl RequiredSelectionSet {
     pub fn for_checker(&self) -> bool {
         self.for_checker
     }
+    /// What the query plans for these selections are attributed to.
     pub fn attribution(&self) -> Option<&ExecutionAttribution> {
         self.attribution.as_ref()
     }
+    /// Decides at runtime whether the query plans for these selections execute.
     pub fn execution_condition(&self) -> &Arc<dyn QueryPlanExecutionCondition> {
         &self.execution_condition
     }
@@ -98,7 +108,9 @@ impl fmt::Debug for RequiredSelectionSet {
 /// The selections that a resolver requires on its parent object and on the query type.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RequiredSelectionSets {
+    /// The selections on the parent object of the field.
     pub object_selections: Option<Arc<RequiredSelectionSet>>,
+    /// The selections on the query type.
     pub query_selections: Option<Arc<RequiredSelectionSet>>,
 }
 
@@ -106,6 +118,7 @@ pub struct RequiredSelectionSets {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnboundVariablesException(String);
 impl UnboundVariablesException {
+    /// The message names the variables and shows the selections.
     fn new(selections: &ParsedSelections, missing: &[&str]) -> Self {
         Self(format!(
             "Selections contain unresolvable variable references: [{}]\nSelection set:\n{}",

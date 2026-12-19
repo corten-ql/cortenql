@@ -8,7 +8,9 @@ use viaduct::tenant_api::Result;
 use viaduct::tenant_runtime::tenant_module::TenantModule;
 use viaduct::tenant_runtime::{resolver, tenant_module};
 
+/// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/scopes.graphqls");
+/// The Rust types that `build.rs` generates for the schema.
 pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/scopes.rs"));
 }
@@ -22,10 +24,12 @@ pub fn schemas() -> Result<SchemaConfiguration> {
     ]))
 }
 
+/// The tenant module of this tutorial.
 pub fn module() -> Result<TenantModule> {
     tenant_module!("orders")
 }
 
+/// A field with the scope `USER`.
 struct MyOrders;
 #[resolver]
 impl FieldResolver<query::MyOrders> for MyOrders {
@@ -39,6 +43,7 @@ impl FieldResolver<query::MyOrders> for MyOrders {
     }
 }
 
+/// A field with the scope `ADMIN`.
 struct AllUserData;
 #[resolver]
 impl FieldResolver<query::AllUserData> for AllUserData {

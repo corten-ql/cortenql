@@ -1,4 +1,8 @@
 //! Validates the variables of required selections.
+//!
+//! A variable gets its value from an argument of the field (`FromArgument`) or from a selected field
+//! (`FromField`). These rules check that the source exists, and that its type fits every place where the variable
+//! is used, with `type_compatibility`.
 use std::any::Any;
 use std::collections::HashSet;
 use std::fmt;
@@ -25,10 +29,14 @@ use crate::api::variables_resolver::{FromArgument, FromField, Validated, Variabl
 use crate::api::JsonMap;
 use crate::runtime::select::{relation, EngineSelectionSetFactoryImpl};
 
+/// A variable of required selections is declared in a way that cannot work.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidVariableException {
+    /// The field or type whose resolver or checker declares the variable.
     pub coordinate: TypeOrFieldCoordinate,
+    /// The name of the variable.
     pub variable_name: String,
+    /// What is wrong.
     pub reason: String,
 }
 impl fmt::Display for InvalidVariableException {
@@ -43,10 +51,13 @@ impl ViaductException for InvalidVariableException {}
 
 /// One variable at one coordinate, for error messages.
 struct Subject<'a> {
+    /// The field or type whose resolver or checker declares the variable.
     coordinate: &'a TypeOrFieldCoordinate,
+    /// The name of the variable.
     variable: &'a str,
 }
 impl Subject<'_> {
+    /// An `InvalidVariableException` for this variable.
     fn invalid(&self, reason: impl Into<String>) -> Throwable {
         let (coordinate, variable_name) = (self.coordinate.clone(), self.variable.to_owned());
         InvalidVariableException { coordinate, variable_name, reason: reason.into() }.into()
@@ -62,10 +73,14 @@ fn resolver_as<T: VariablesResolver>(resolver: &Arc<dyn VariablesResolver>) -> O
     }
 }
 
+/// The variables resolvers of `required` that are of the kind `T`.
 fn variables_of<T: VariablesResolver>(required: &RequiredSelectionSet) -> impl Iterator<Item = &T> {
     required.variables_resolvers().iter().filter_map(resolver_as)
 }
 
+/// Where each variable is used in the selections, with the type that is expected there.
+///
+/// Fails with an illegal state if the usages cannot be collected.
 fn variable_usages(schema: &EngineSchema, required: &RequiredSelectionSet) -> Result<VariableUsages, Throwable> {
     let ParsedSelections { type_name, selections, fragments } = required.selections();
     let usages = collect_all_variable_usages(AstNode::SelectionSet(selections), schema.schema(), type_name, fragments);
@@ -82,10 +97,16 @@ pub struct FromArgumentVariablesHaveValidPaths {
     schema: EngineSchema,
 }
 impl FromArgumentVariablesHaveValidPaths {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }
 
+    /// The type of the argument, or of the input field in it, at `path`.
+    ///
+    /// It counts as reached through a nullable path if the argument or an input field on the path is nullable. Fails if
+    /// the argument or an input field does not exist, or if the path goes through a list or a type that is not an input
+    /// object. Panics if the path is empty.
     fn source_type(&self, subject: &Subject, path: &[String], field: &FieldDefinition) -> Result<TypeInfo, Throwable> {
         let (first, rest) = path.split_first().expect("FromArgument has no empty path");
         let argument = field.arguments.iter().find(|argument| argument.name == first.as_str());
@@ -150,14 +171,19 @@ impl Validator<RequiredSelectionsValidationCtx> for FromArgumentVariablesHaveVal
 /// everywhere the variable is used.
 pub struct FromFieldVariablesHaveValidPaths {
     schema: EngineSchema,
+    /// Resolves the fragments and type conditions of required selections.
     selection_set_factory: EngineSelectionSetFactoryImpl,
 }
 impl FromFieldVariablesHaveValidPaths {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { selection_set_factory: EngineSelectionSetFactoryImpl::new(schema.clone()), schema }
     }
 
-    /// The type of the value at `path`. It is nullable if a selection on the path is.
+    /// The type of the value at `path` in `selections`. It is nullable if a selection on the path is.
+    ///
+    /// Fails if a segment is not selected, if the path goes through a list or through a type condition that may not
+    /// hold at runtime, or if it does not end at a scalar or an enum. Panics if the path is empty.
     fn variable_type(
         &self,
         subject: &Subject,
@@ -209,6 +235,9 @@ impl FromFieldVariablesHaveValidPaths {
     }
 }
 impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesHaveValidPaths {
+    /// Finds the one selection set that selects the value of each variable, then checks its type against all usages.
+    ///
+    /// A variable whose path is selected by no selection set, or by more than one, is an error.
     fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
         // A variable of one selection set can have its value selected in another one.
         let all = context.required_selection_sets();
@@ -285,6 +314,7 @@ impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesAreNotCond
     }
 }
 
+/// The variables that an `if` of `@skip` or `@include` uses, in the selections and the fragments that they spread.
 fn condition_variables(selections: &ParsedSelections) -> IndexSet<Name> {
     fn visit<'a>(
         node: AstNode<'a>,

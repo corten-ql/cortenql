@@ -1,4 +1,9 @@
 //! Answers queries about the schema, and `__typename`. Upstream, graphql-java does most of this.
+//!
+//! `IntrospectionDataFetcher` is the data fetcher of `__typename`, `__schema`, `__type` and of all fields of
+//! the introspection types. `__schema` and `__type` give an opaque `Item`, a part of the schema, and the
+//! fields below read from the `Item` that is their source. `check_introspection` refuses such queries when
+//! the request disables introspection.
 use std::sync::Arc;
 
 use apollo_compiler::ast::{DirectiveDefinition, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type};
@@ -16,7 +21,8 @@ use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetcher, DataFetchingEnvironment};
 use crate::runtime::value::Value;
 
-/// The error if the operation asks about the schema although it may not.
+/// The error if the operation asks about the schema although it may not: introspection is disabled and the
+/// root selections have `__schema` or `__type`. `None` otherwise. `__typename` is always allowed.
 pub fn check_introspection(
     parameters: &ExecutionParameters,
     is_introspection_disabled: bool,
@@ -30,6 +36,7 @@ pub fn check_introspection(
     Ok(disallowed.map(|field| introspection_disabled_error(field_location(parameters, field))))
 }
 
+/// The error for a field at `location` that introspection being disabled forbids.
 fn introspection_disabled_error(location: Option<SourceLocation>) -> GraphQLError {
     GraphQLError {
         locations: Some(location.into_iter().collect()),
@@ -38,17 +45,26 @@ fn introspection_disabled_error(location: Option<SourceLocation>) -> GraphQLErro
     }
 }
 
-/// A part of the schema, as the source of the introspection types.
+/// A part of the schema, as the source of the fields of the introspection types.
 enum Item {
+    /// `__Schema`.
     Schema,
-    /// `__Type`.
+    /// `__Type`: a named type, or a list or non-null type around one.
     Type(Type),
+    /// `__Field`.
     Field(Component<FieldDefinition>),
+    /// `__InputValue`: an argument or a field of an input object.
     InputValue(Node<InputValueDefinition>),
+    /// `__EnumValue`.
     EnumValue(Component<EnumValueDefinition>),
+    /// `__Directive`.
     Directive(Node<DirectiveDefinition>),
 }
 
+/// Fetches `__typename`, `__schema`, `__type`, and the fields of the introspection types.
+///
+/// `__type` is null for an unknown name. The fields of introspection types fail if their source is not
+/// a part of the schema that this fetcher made.
 pub struct IntrospectionDataFetcher;
 impl DataFetcher for IntrospectionDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
@@ -75,6 +91,8 @@ impl DataFetcher for IntrospectionDataFetcher {
 }
 
 impl Item {
+    /// The value of an introspection field of this part. Null for a field that the part does not have.
+    /// `include_deprecated` is the argument of `fields`, `args`, `enumValues` and `inputFields`.
     fn read(&self, field_name: &str, schema: &Schema, include_deprecated: bool) -> EngineValue {
         match self {
             Self::Schema => read_schema(field_name, schema),
@@ -113,6 +131,7 @@ impl Item {
     }
 }
 
+/// A field of `__Schema`. The types are sorted by name.
 fn read_schema(field_name: &str, schema: &Schema) -> EngineValue {
     let definition = &schema.schema_definition;
     let root = |root: &Option<apollo_compiler::schema::ComponentName>| {
@@ -131,6 +150,8 @@ fn read_schema(field_name: &str, schema: &Schema) -> EngineValue {
     }
 }
 
+/// A field of `__Type`. List and non-null types only have `kind` and `ofType`. A field that the kind of
+/// type does not have is null, and so is every field of a type that the schema does not know.
 fn read_type(ty: &Type, field_name: &str, schema: &Schema, include_deprecated: bool) -> EngineValue {
     let name = match ty {
         Type::Named(name) => name,
@@ -197,17 +218,21 @@ fn read_type(ty: &Type, field_name: &str, schema: &Schema, include_deprecated: b
     }
 }
 
+/// The types of the schema that pass the filter, sorted by name.
 fn sorted_types(schema: &Schema, filter: impl Fn(&ExtendedType) -> bool) -> EngineValue {
     let mut names: Vec<&Name> = schema.types.values().filter(|ty| filter(ty)).map(ExtendedType::name).collect();
     names.sort();
     list(names.into_iter().map(named))
 }
 
+/// The arguments as a list of `__InputValue`, without deprecated ones unless they are asked for.
 fn input_values(values: &[Node<InputValueDefinition>], include_deprecated: bool) -> EngineValue {
     let values = values.iter().filter(|value| include_deprecated || !value.directives.has("deprecated"));
     list(values.map(|value| item(Item::InputValue(value.clone()))))
 }
 
+/// `isDeprecated` or `deprecationReason`, from the `@deprecated` directive of a definition. Null for other
+/// fields.
 fn deprecation(
     field_name: &str,
     directive: Option<&Node<apollo_compiler::ast::Directive>>,
@@ -223,15 +248,18 @@ fn deprecation(
     }
 }
 
+/// A string value.
 fn text(text: &str) -> EngineValue {
     EngineValue::Scalar(text.into())
 }
 fn description(description: &Option<Node<str>>) -> EngineValue {
     description.as_ref().map_or(EngineValue::Null, |description| text(description))
 }
+/// The part as an opaque value, which the fields below it get as their source.
 fn item(item: Item) -> EngineValue {
     EngineValue::Opaque(Arc::new(item))
 }
+/// The `__Type` of a named type.
 fn named(name: &Name) -> EngineValue {
     item(Item::Type(Type::Named(name.clone())))
 }

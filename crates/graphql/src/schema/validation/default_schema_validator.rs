@@ -22,6 +22,7 @@ use crate::default_schema_factory::DEFAULT_SCALARS;
 use crate::schema::viaduct_schema::ViaductSchema;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
 
+/// The rule that allows the scalars of the specification and Viaduct's own.
 fn allowed_scalars() -> NoCustomScalarsRule {
     NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS.into_iter().chain(DEFAULT_SCALARS))
 }
@@ -64,6 +65,7 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
     SchemaValidator::new(vec![rules])
 }
 
+/// The validator behind [`validate_schema_extensions`], built once.
 static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(|| {
     SchemaValidator::new(vec![vec![
         Box::new(NoSubscriptionsRule),

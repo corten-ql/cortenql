@@ -1,4 +1,8 @@
 //! Walks a schema and lets rules report what is wrong with it.
+//!
+//! A [`SchemaValidator`] runs lists of [`ValidationRule`]s over a `ViaductSchema` and returns the
+//! [`SchemaValidationError`]s they report through the [`ValidationContext`]. The submodules hold the rules,
+//! and [`default_schema_validator`] puts the standard set together.
 pub mod connection_rules;
 pub mod default_schema_validator;
 pub mod module_rules;
@@ -16,42 +20,58 @@ use crate::schema::viaduct_schema::{
     Arg, Definition, Directive, EnumValue, Field, TypeDef, TypeDefKind, ViaductSchema,
 };
 
+/// How serious a [`SchemaValidationError`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Severity {
+    /// A broken rule. This is what [`ValidationContext::report_error`] uses.
     Error,
+    /// A lesser finding, which a rule chooses through [`ValidationContext::report`].
     Warning,
 }
 
+/// Something a [`ValidationRule`] found wrong with a schema.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SchemaValidationError {
+    /// A stable identifier of the kind of problem, chosen by the rule.
     pub code: &'static str,
+    /// What is wrong, for people.
     pub message: String,
+    /// The part of the schema the problem is in.
     pub location: SchemaLocation,
+    /// Whether this is an error or a warning.
     pub severity: Severity,
 }
 
 /// A part of the schema, such as `Type.field`, and the file it is in.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct SchemaLocation {
+    /// The names that lead to the part, such as `["Type", "field", "arg"]`. A directive is `@name`.
     pub path: Vec<String>,
+    /// The name of the file the part is in, if known.
     pub source_name: Option<String>,
 }
 impl SchemaLocation {
+    /// A location with the given path and no file.
     pub fn new(path: &[&str]) -> Self {
         Self { path: path.iter().map(|it| (*it).to_owned()).collect(), source_name: None }
     }
+    /// The location of a type, in the file of its base definition.
     pub fn of_type(def: TypeDef<'_>) -> Self {
         Self::new(&[def.name()]).in_file(def.source_name())
     }
+    /// The location `Type.field`, in the file of the definition or extension that declares the field.
     pub fn of_field(field: Field<'_>) -> Self {
         Self::new(&[field.containing_def().name(), field.name()]).in_file(field.source_name())
     }
+    /// The location `Type.field.arg`, in the file of the field.
     pub fn of_field_arg(field: Field<'_>, arg: Arg<'_>) -> Self {
         Self::new(&[field.containing_def().name(), field.name(), arg.name()]).in_file(arg.source_name())
     }
+    /// The location `@name`, in the file of the directive definition.
     pub fn of_directive(directive: Directive<'_>) -> Self {
         Self::new(&[&format!("@{}", directive.name())]).in_file(directive.source_name())
     }
+    /// The same path in another file, or in none.
     pub fn in_file(self, source_name: Option<&str>) -> Self {
         Self { source_name: source_name.map(Into::into), ..self }
     }
@@ -67,24 +87,38 @@ impl fmt::Display for SchemaLocation {
 
 /// Is called for each part of a schema. A rule implements the methods it needs.
 pub trait ValidationRule: Send + Sync {
+    /// A stable name for the rule.
     fn id(&self) -> &'static str;
+    /// What the rule checks, for listings of rules. Empty by default.
     fn description(&self) -> &'static str {
         ""
     }
 
+    /// Called once per walk, before any part of the schema.
     fn visit_schema(&self, _context: &mut ValidationContext<'_>) {}
+    /// Called for every directive definition.
     fn visit_directive<'s>(&self, _context: &mut ValidationContext<'s>, _directive: Directive<'s>) {}
+    /// Called for every argument of a directive definition, after the directive itself.
     fn visit_directive_arg<'s>(&self, _context: &mut ValidationContext<'s>, _directive: Directive<'s>, _arg: Arg<'s>) {}
     /// For every type, before the method for its kind.
     fn visit_type_def<'s>(&self, _context: &mut ValidationContext<'s>, _def: TypeDef<'s>) {}
+    /// Called for every scalar type.
     fn visit_scalar<'s>(&self, _context: &mut ValidationContext<'s>, _scalar: TypeDef<'s>) {}
+    /// Called for every enum type.
     fn visit_enum<'s>(&self, _context: &mut ValidationContext<'s>, _def: TypeDef<'s>) {}
+    /// Called for every value of an enum, after the enum itself.
     fn visit_enum_value<'s>(&self, _context: &mut ValidationContext<'s>, _value: EnumValue<'s>) {}
+    /// Called for every union type.
     fn visit_union<'s>(&self, _context: &mut ValidationContext<'s>, _union: TypeDef<'s>) {}
+    /// Called for every input object type.
     fn visit_input<'s>(&self, _context: &mut ValidationContext<'s>, _input: TypeDef<'s>) {}
+    /// Called for every interface type.
     fn visit_interface<'s>(&self, _context: &mut ValidationContext<'s>, _interface: TypeDef<'s>) {}
+    /// Called for every object type.
     fn visit_object<'s>(&self, _context: &mut ValidationContext<'s>, _object: TypeDef<'s>) {}
+    /// Called for every field of an object, interface or input, after the type itself.
     fn visit_field<'s>(&self, _context: &mut ValidationContext<'s>, _field: Field<'s>) {}
+    /// Called for every argument of a field, after the field itself.
     fn visit_field_arg<'s>(&self, _context: &mut ValidationContext<'s>, _field: Field<'s>, _arg: Arg<'s>) {}
 }
 
@@ -95,9 +129,11 @@ pub struct ValidationContext<'s> {
     errors: Vec<SchemaValidationError>,
 }
 impl<'s> ValidationContext<'s> {
+    /// A context for `schema` without errors.
     pub fn new(schema: &'s ViaductSchema) -> Self {
         Self { schema, reverse_schema: OnceCell::new(), errors: vec![] }
     }
+    /// The schema being validated.
     pub fn schema(&self) -> &'s ViaductSchema {
         self.schema
     }
@@ -105,15 +141,19 @@ impl<'s> ValidationContext<'s> {
     pub fn reverse_schema(&self) -> Rc<ViaductReverseSchema<'s>> {
         self.reverse_schema.get_or_init(|| Rc::new(ViaductReverseSchema::new(self.schema))).clone()
     }
+    /// The errors and warnings reported so far, in the order they were reported.
     pub fn errors(&self) -> &[SchemaValidationError] {
         &self.errors
     }
+    /// Consumes the context and returns what was reported.
     pub fn into_errors(self) -> Vec<SchemaValidationError> {
         self.errors
     }
+    /// Reports a problem with severity `Error`.
     pub fn report_error(&mut self, code: &'static str, message: impl Into<String>, location: SchemaLocation) {
         self.report(code, message, location, Severity::Error);
     }
+    /// Reports a problem. Nothing is deduplicated.
     pub fn report(
         &mut self,
         code: &'static str,
@@ -161,15 +201,19 @@ pub struct SchemaValidator {
     phases: Vec<Vec<Box<dyn ValidationRule>>>,
 }
 impl SchemaValidator {
+    /// A validator with the given phases, run in order. Each phase is a list of rules.
     pub fn new(phases: Vec<Vec<Box<dyn ValidationRule>>>) -> Self {
         Self { phases }
     }
+    /// The errors and warnings of all rules, in the order they were reported.
+    ///
     /// All phases run, also if an earlier one found errors.
     pub fn validate(&self, schema: &ViaductSchema) -> Vec<SchemaValidationError> {
         let mut context = ValidationContext::new(schema);
         self.phases.iter().for_each(|rules| context.walk_schema(rules));
         context.into_errors()
     }
+    /// Every rule of every phase, in order.
     pub fn rules(&self) -> impl Iterator<Item = &dyn ValidationRule> {
         self.phases.iter().flatten().map(|rule| &**rule)
     }

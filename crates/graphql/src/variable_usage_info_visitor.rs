@@ -24,10 +24,15 @@ pub struct VariableUsageInfo {
     pub context_string: String,
 }
 
+/// The usages of each variable, by variable name, in the order they are first met.
 pub type VariableUsages = IndexMap<Name, IndexSet<VariableUsageInfo>>;
 
 /// All variables used in `node` and the fragments it spreads, with their usages.
 /// Selections that are not in a fragment are taken to be on `type_name`.
+///
+/// Fails with an `IllegalStateException` when `type_name` is not an object, interface or union type, when a
+/// field, argument, directive or input field is not in the schema, and with an `IllegalArgumentException`
+/// when a directive argument has a list where its type is not a list.
 pub fn collect_all_variable_usages<'a>(
     node: impl Into<AstNode<'a>>,
     schema: &'a Schema,
@@ -62,6 +67,9 @@ pub(crate) fn collect_variable_usages<'a>(
 
 /// A definition for every variable used in `node`. The types of several usages are combined,
 /// which fails if they are incompatible. See [`combine_input_types`].
+///
+/// The definitions have no default values and no directives, and come in the order the variables are
+/// first used.
 pub fn collect_variable_definitions<'a>(
     node: impl Into<AstNode<'a>>,
     schema: &'a Schema,
@@ -85,6 +93,8 @@ pub fn collect_variable_definitions<'a>(
 /// - `String` and `String!` give `String!`
 /// - `[String!]` and `[String]!` give `[String!]!`
 /// - `[String!]` and `String` give `String!`
+///
+/// Fails with an `IllegalStateException` when the two name different types.
 pub fn combine_input_types(type1: &Type, type2: &Type) -> Result<Type, Throwable> {
     let combined = match (type1.is_list(), type2.is_list()) {
         (true, true) => combine_input_types(type1.item_type(), type2.item_type())?.list(),
@@ -98,6 +108,8 @@ pub fn combine_input_types(type1: &Type, type2: &Type) -> Result<Type, Throwable
     Ok(if type1.is_non_null() || type2.is_non_null() { combined.non_null() } else { combined })
 }
 
+/// Records a [`VariableUsageInfo`] for every variable in the arguments of the fields and directives that
+/// `traverse_query` visits. Directives on operations and fragment definitions are not looked at.
 struct VariableUsageInfoVisitor<'a> {
     schema: &'a Schema,
     usages: VariableUsages,
@@ -127,7 +139,9 @@ impl QueryVisitor for VariableUsageInfoVisitor<'_> {
 
 /// The argument or input field that a value is for.
 struct Target<'a> {
+    /// The definition of the argument or input field.
     definition: &'a InputValueDefinition,
+    /// How the target is described in [`VariableUsageInfo::context_string`].
     context: String,
     /// Upstream accepts objects and lists where the schema has a scalar, such as `JSON`,
     /// in field arguments but not in directive arguments.
@@ -135,6 +149,7 @@ struct Target<'a> {
 }
 
 impl VariableUsageInfoVisitor<'_> {
+    /// Records the variables in the arguments of `directives`. Fails for a directive the schema does not define.
     fn directives(&mut self, directives: &[Node<Directive>]) -> Result<(), Throwable> {
         let schema = self.schema;
         directives.iter().try_for_each(|directive| {
@@ -147,6 +162,8 @@ impl VariableUsageInfoVisitor<'_> {
         })
     }
 
+    /// Records the variables in `arguments`, matching each against `definitions`. `owner` describes the field
+    /// or directive for messages, and `strict` is passed on to the [`Target`].
     fn arguments(
         &mut self,
         arguments: &[Node<Argument>],

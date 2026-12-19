@@ -10,20 +10,31 @@ use crate::type_definition_registry::{TypeDefinitionRegistry, GRAPHQL_SPECIFICAT
 /// The source name of every definition that comes from here.
 pub const SDL_FILENAME: &str = "viaduct_default_schema.graphqls";
 
+/// A directive that Viaduct defines itself and adds to every schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefaultDirective {
+    /// `@resolver(isSelective, isBatching)`: the field, or the node type, has a resolver.
     Resolver,
+    /// `@backingData(class)`: the field holds backing data of the named class.
     BackingData,
+    /// `@scope(to)`: the scopes in which a type is visible. Repeatable.
     Scope,
+    /// `@tenantLocal`, on field definitions.
     TenantLocal,
+    /// `@idOf(type)`: the field or argument holds a global ID of the named type.
     IdOf,
+    /// `@connection`: the object type is a Relay connection.
     Connection,
+    /// `@edge`: the object type is a Relay edge.
     Edge,
+    /// `@namespaceType`: the object type only groups fields under a root type.
     NamespaceType,
+    /// `@parent`: the field resolves to the object it is selected on.
     Parent,
 }
 
 impl DefaultDirective {
+    /// Every variant, in the order the definitions are added to a schema.
     pub const VALUES: [Self; 9] = [
         Self::Resolver,
         Self::BackingData,
@@ -36,6 +47,7 @@ impl DefaultDirective {
         Self::Parent,
     ];
 
+    /// The name of the directive in SDL, without the `@`.
     pub const fn directive_name(self) -> &'static str {
         match self {
             Self::Resolver => "resolver",
@@ -51,6 +63,8 @@ impl DefaultDirective {
     }
 }
 
+/// The SDL of everything this module can add: the directives, the scalars, `PageInfo`, `Node` and the
+/// `node` and `nodes` query fields.
 const DEFAULT_SDL: &str = r#"
 "@resolver directive"
 directive @resolver(isSelective: Boolean! = false, isBatching: Boolean! = false) on FIELD_DEFINITION | OBJECT
@@ -127,6 +141,7 @@ extend type Query @scope(to: ["*"]) {
 }
 "#;
 
+/// [`DEFAULT_SDL`] parsed once. Definitions are cloned from here into the registries being built.
 static DEFAULTS: LazyLock<TypeDefinitionRegistry> =
     LazyLock::new(|| TypeDefinitionRegistry::parse(DEFAULT_SDL, SDL_FILENAME).expect("the default schema parses"));
 
@@ -139,10 +154,17 @@ pub fn is_default_scalar(name: &str) -> bool {
     GRAPHQL_SPECIFICATION_SCALARS.contains(&name) || DEFAULT_SCALARS.contains(&name)
 }
 
+/// When to add the `Node` interface or the `node` and `nodes` query fields.
+///
+/// Converts from `bool`: `true` is `Always` and `false` is `Never`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IncludeNodeSchema {
+    /// Add it.
     Always,
+    /// Leave it out.
     Never,
+    /// Add it when either part is set to `Always`, or when an object or interface implements `Node` or has a
+    /// field of that type.
     #[default]
     IfUsed,
 }
@@ -159,7 +181,9 @@ impl From<bool> for IncludeNodeSchema {
 /// Options of [`add_defaults`].
 #[derive(Debug, Clone, Copy, Default)]
 pub struct AddDefaults {
+    /// When to add the `Node` interface.
     pub include_node_definition: IncludeNodeSchema,
+    /// When to add `Query.node` and `Query.nodes`.
     pub include_node_queries: IncludeNodeSchema,
     /// Add `Mutation` and `Subscription` even when nothing extends them.
     pub force_add_root_types: bool,
@@ -172,9 +196,14 @@ pub struct AddDefaults {
 /// Options of [`get_default_sdl`].
 #[derive(Debug, Clone, Copy)]
 pub struct DefaultSdlOptions {
+    /// When to add the `Node` interface.
     pub include_node_definition: IncludeNodeSchema,
+    /// When to add `Query.node` and `Query.nodes`.
     pub include_node_queries: IncludeNodeSchema,
+    /// Whether to add `PageInfo`. An existing `PageInfo` is still checked when this is set.
     pub include_page_info: bool,
+    /// Whether to add the root types and the `schema` definition. `Mutation` and `Subscription` are then
+    /// added even when nothing extends them.
     pub include_root_types: bool,
 }
 impl Default for DefaultSdlOptions {
@@ -189,6 +218,10 @@ impl Default for DefaultSdlOptions {
 }
 
 /// The default definitions as SDL, leaving out whatever `existing` already defines.
+///
+/// Directives and scalars are always part of it. With `existing`, a definition that is already there is
+/// skipped. Fails with an `IllegalStateException` when an existing `PageInfo` is not an object type of the
+/// Relay shape, or when a generated definition cannot be added.
 pub fn get_default_sdl(
     options: DefaultSdlOptions,
     existing: Option<&TypeDefinitionRegistry>,
@@ -220,6 +253,11 @@ pub(crate) fn get_default_sdl_for_files<P: AsRef<std::path::Path>>(
 }
 
 /// Adds the default definitions to `registry`.
+///
+/// Fails with an `IllegalStateException` when the registry already defines one of them and
+/// `allow_existing` is not set: a default directive or scalar, `Node`, the `node` or `nodes` field, or a
+/// root type. An existing `PageInfo` is accepted if it has the Relay fields. Root types are not added when
+/// the registry has a `schema` definition.
 pub fn add_defaults(registry: &mut TypeDefinitionRegistry, options: AddDefaults) -> Result<(), Throwable> {
     let extant = TypeDefinitionRegistry::new();
     RegistryBuilder { building: registry, extant: &extant, options }.add_all(true, true)
@@ -233,6 +271,8 @@ struct RegistryBuilder<'a> {
 }
 
 impl RegistryBuilder<'_> {
+    /// Adds each group of defaults in turn: directives, scalars, `PageInfo`, the node fields, `Node`, then
+    /// the root types.
     fn add_all(&mut self, include_page_info: bool, include_root_types: bool) -> Result<(), Throwable> {
         self.building.add_sources(DEFAULTS.sources());
         self.add_default_directives()?;
@@ -258,14 +298,17 @@ impl RegistryBuilder<'_> {
         Ok(())
     }
 
+    /// The base definition of a type in either registry.
     fn get_type(&self, name: &str) -> Option<&Definition> {
         self.building.get_type(name).or_else(|| self.extant.get_type(name))
     }
 
+    /// Whether either registry has an `extend type` for `name`.
     fn has_object_extensions(&self, name: &str) -> bool {
         [&*self.building, self.extant].iter().any(|r| r.object_type_extensions(name).next().is_some())
     }
 
+    /// Copies the default definition of the type `name` into `building`.
     fn add_default_type(&mut self, name: &str) -> Result<(), Throwable> {
         self.building.add(DEFAULTS.get_type(name).expect("the default schema defines it").clone())
     }
@@ -279,6 +322,7 @@ impl RegistryBuilder<'_> {
         }
     }
 
+    /// Adds each default directive that neither registry defines. An existing one is an error unless allowed.
     fn add_default_directives(&mut self) -> Result<(), Throwable> {
         for directive in DefaultDirective::VALUES {
             let name = directive.directive_name();
@@ -304,6 +348,7 @@ impl RegistryBuilder<'_> {
         Ok(())
     }
 
+    /// Adds each default scalar that neither registry defines. An existing one is an error unless allowed.
     fn add_standard_scalars(&mut self) -> Result<(), Throwable> {
         for name in DEFAULT_SCALARS {
             if self.get_type(name).is_some() {
@@ -320,6 +365,7 @@ impl RegistryBuilder<'_> {
         Ok(())
     }
 
+    /// Adds `PageInfo`, or checks the shape of the one that exists.
     fn add_page_info_type(&mut self) -> Result<(), Throwable> {
         match self.get_type("PageInfo") {
             None => self.add_default_type("PageInfo"),
@@ -330,6 +376,7 @@ impl RegistryBuilder<'_> {
         }
     }
 
+    /// Adds the `Node` interface. An existing one is an error unless allowed.
     fn add_node_interface(&mut self) -> Result<(), Throwable> {
         if self.get_type("Node").is_none() {
             return self.add_default_type("Node");
@@ -341,6 +388,8 @@ impl RegistryBuilder<'_> {
         })
     }
 
+    /// Adds the `extend type Query` with `node` and `nodes`. An existing field of either name, in the
+    /// definition of `Query` or an extension, is an error unless allowed.
     fn add_node_query_fields(&mut self) -> Result<(), Throwable> {
         let is_node_field = |f: &Node<FieldDefinition>| f.name == "node" || f.name == "nodes";
         let in_definition = matches!(self.get_type("Query"),
@@ -358,6 +407,9 @@ impl RegistryBuilder<'_> {
         self.building.add(DEFAULTS.type_extensions("Query")[0].clone())
     }
 
+    /// Adds `Query`, `Mutation` and `Subscription` and a `schema` definition that wires the ones added.
+    /// Does nothing when either registry already has a `schema` definition. `Query` is always added;
+    /// the other two only when they have extensions, unless `force_add_root_types` is set.
     fn add_root_types(&mut self) -> Result<(), Throwable> {
         if self.building.schema_definition().is_some() || self.extant.schema_definition().is_some() {
             return Ok(());
@@ -400,6 +452,8 @@ impl RegistryBuilder<'_> {
     }
 }
 
+/// Checks that `PageInfo` has the four Relay fields with their types, and no others unless
+/// `airbnb_mode_enabled`. All problems are reported together in one `IllegalStateException`.
 fn validate_page_info_type(page_info: &ObjectTypeDefinition, airbnb_mode_enabled: bool) -> Result<(), Throwable> {
     let mut errors = Vec::new();
     let expected = [

@@ -29,9 +29,11 @@ impl ValidationRule for NoSubscriptionsRule {
 
 /// Only plugins may bring along scalars that are not built in. Case does not matter.
 pub struct NoCustomScalarsRule {
+    /// The allowed scalar names, as given.
     built_in_scalars: BTreeSet<String>,
 }
 impl NoCustomScalarsRule {
+    /// A rule that allows the scalars with these names, and those that plugins supply.
     pub fn new<'a>(built_in_scalars: impl IntoIterator<Item = &'a str>) -> Self {
         Self { built_in_scalars: built_in_scalars.into_iter().map(Into::into).collect() }
     }
@@ -61,6 +63,8 @@ impl ValidationRule for NoCustomScalarsRule {
 /// The scalar of a plugin may only be the type of arguments that the same plugin declares.
 pub struct PluginScalarReferencesRule;
 impl PluginScalarReferencesRule {
+    /// Reports a field or argument whose type is the scalar of a plugin, unless it is an argument in a file
+    /// of the same plugin.
     fn check(context: &mut ValidationContext<'_>, scalar: TypeDef<'_>, is_arg: bool, location: SchemaLocation) {
         if !SchemaProvenance::is_plugin_scalar(scalar) {
             return;

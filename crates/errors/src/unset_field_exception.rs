@@ -1,12 +1,16 @@
+//! [`UnsetFieldException`]: tenant code read a field of an object that was not set.
+//
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/UnsetFieldException.kt
 use std::fmt;
 
 use crate::throwable::ViaductException;
 
-/// What this exception needs from graphql-java's `GraphQLObjectType`.
+/// What [`UnsetFieldException`] needs to know about an object type.
 /// The GraphQL crate sits above this one, so it supplies the implementation.
 pub trait ObjectTypeInfo {
+    /// The name of the GraphQL type.
     fn name(&self) -> &str;
+    /// Whether the type has a field with this name. If not, the name read was an alias.
     fn has_field(&self, field_name: &str) -> bool;
 }
 
@@ -20,6 +24,10 @@ pub struct UnsetFieldException {
 }
 
 impl UnsetFieldException {
+    /// Creates the error for reading `field_name` of `object_type`.
+    ///
+    /// The message names the field as `Type.field`, or as an aliased field if the type has no field with this
+    /// name. `details`, if given, follow after a colon.
     pub fn new(field_name: &str, object_type: &(impl ObjectTypeInfo + ?Sized), details: Option<&str>) -> Self {
         let type_name = object_type.name().to_owned();
         let extra = details.map(|d| format!(": {d}")).unwrap_or_default();

@@ -12,17 +12,22 @@ pub struct CompleteSelectionSetOptions {
     pub is_field_type_plan: bool,
 }
 
+/// How selections are executed for a resolver. The default is a query with the default attribution.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResolveSelectionSetOptions {
+    /// The root type that the selections are on.
     pub operation_type: OperationType,
+    /// What the work is attributed to in query planning and observability.
     pub attribution: ExecutionAttribution,
 }
 impl ResolveSelectionSetOptions {
+    /// The options for selections on the mutation type.
     pub fn mutation() -> Self {
         Self { operation_type: OperationType::Mutation, ..Self::default() }
     }
 }
 
+/// How a root field reference is resolved.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResolveRootFieldReferenceOptions {
     /// Applied to query planning and observability.

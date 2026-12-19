@@ -1,3 +1,7 @@
+//! The ledger that the engine uses: the results of one `Mat`, and the requests that are under way.
+//!
+//! `FieldMat` and `NodeMat` each create one for an object. Reads go through `MatLedger::ensure_coverage`
+//! first, and then find their object with `resolve_source`.
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use apollo_compiler::Name;
@@ -14,6 +18,7 @@ use crate::deferred::job::cancellation;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::as_object_data;
 
+/// An object as a resolver returned it.
 type ObjectData = Arc<dyn EngineObjectData>;
 
 /// Keeps the results of one [`Mat`].
@@ -24,6 +29,7 @@ type ObjectData = Arc<dyn EngineObjectData>;
 pub struct MatLedgerImpl {
     /// For error messages.
     name: String,
+    /// Fetches what is missing.
     mat: Box<dyn Mat>,
     /// Reads the fields on the way to an object.
     field_value_reader: Arc<dyn MaterializedFieldValueReader>,
@@ -31,13 +37,19 @@ pub struct MatLedgerImpl {
     state: Mutex<State>,
 }
 
+/// What the ledger knows. It is cloned to read a snapshot without holding the lock.
 #[derive(Default, Clone)]
 struct State {
+    /// In the order in which they were recorded. The first one that has a field is the one it is read from.
     results: Vec<Recorded>,
+    /// Everything the results cover: what they were asked for, and what they were found to contain.
     coverage: KeyTree,
+    /// The type of the first object that a result had. Later objects must have the same type.
     root_type: Option<Name>,
+    /// The materializations that are running.
     pending: Vec<Arc<Pending>>,
 }
+/// A result of the mat, and what is known about its content.
 #[derive(Clone)]
 struct Recorded {
     result: Arc<MatResult>,
@@ -47,16 +59,20 @@ struct Recorded {
 /// Fields that are being materialized.
 struct Pending {
     requested: KeyTree,
+    /// Completes when the result is recorded, or fails with what the materialization failed with.
     done: CompletableDeferred<()>,
 }
 
 impl Recorded {
+    /// Whether the result can still be asked what it contains beyond its coverage.
     fn needs_inspection(&self) -> bool {
         self.returned.is_none() && self.result.returned_coverage.is_some()
     }
+    /// Whether the coverage of the result includes the field of the object at `path`.
     fn was_asked_for(&self, path: &MatPath, key: &Key) -> bool {
         self.result.coverage.subtree_at(path).contains_key(path.terminal_type(), key)
     }
+    /// Whether the result was asked for the field or is known to contain it anyway.
     fn has(&self, path: &MatPath, key: &Key) -> bool {
         let returned = self.returned.as_ref();
         self.was_asked_for(path, key)
@@ -64,6 +80,7 @@ impl Recorded {
     }
 }
 impl State {
+    /// Adds a result and its coverage. The first result with an object sets the root type.
     fn record(&mut self, result: MatResult) {
         self.coverage = self.coverage.plus(&result.coverage);
         if let (None, Ok(Some(source))) = (&self.root_type, &result.source) {
@@ -71,6 +88,7 @@ impl State {
         }
         self.results.push(Recorded { result: Arc::new(result), returned: None });
     }
+    /// The first result that has the field of the object at `path`.
     fn result_for(&self, path: &MatPath, key: &Key) -> Option<Arc<MatResult>> {
         self.results.iter().find(|recorded| recorded.has(path, key)).map(|recorded| recorded.result.clone())
     }
@@ -81,22 +99,30 @@ impl State {
     }
 }
 
+/// What `ensure_coverage` does next.
 enum Action {
+    /// Everything requested is covered.
     Complete,
+    /// The rest is being materialized by others. Wait for one of them, then look again.
     Wait(Deferred<()>),
+    /// A part that nobody materializes yet was reserved for this caller.
     Materialize(Arc<Pending>),
 }
 
 impl MatLedgerImpl {
+    /// An empty ledger for `mat`. `name` says what is materialized, for error messages.
     pub fn new(name: String, mat: Box<dyn Mat>, field_value_reader: Arc<dyn MaterializedFieldValueReader>) -> Self {
         Self { name, mat, field_value_reader, state: Mutex::default() }
     }
 
+    /// Locks the state. A poisoned lock is used as it is.
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Records a result that is there before anything is materialized.
+    /// Records a result that is there before anything is materialized, and then launches its work.
+    ///
+    /// Fails with an `IllegalStateException` if the ledger has a result or a pending materialization already.
     pub fn initialize(&self, mut result: MatResult) -> Outcome<()> {
         let launch = result.launch_after_record.take();
         {
@@ -110,7 +136,9 @@ impl MatLedgerImpl {
         Ok(())
     }
 
-    /// Materializes the first result, and gives its object.
+    /// Materializes the first result, and gives its object, or `None` if it is null.
+    ///
+    /// Fails if the ledger is not empty, if `requested` is empty, or with the failure of the materialization.
     pub async fn materialize_initial(
         &self,
         requested: &KeyTree,
@@ -124,6 +152,7 @@ impl MatLedgerImpl {
         self.materialize(pending, selection_handle).await?
     }
 
+    /// Fails unless the ledger has neither results nor pending materializations.
     fn check_uninitialized(&self, state: &State) -> Outcome<()> {
         if state.results.is_empty() && state.pending.is_empty() {
             return Ok(());
@@ -131,8 +160,11 @@ impl MatLedgerImpl {
         Err(illegal_state(format!("Mat ledger for {} is already initialized", self.name)))
     }
 
+    /// Runs the mat for a reserved request and records its result.
+    ///
     /// Gives the source of the result. Wakes the requests that wait for it, also if it fails or if
-    /// this is dropped.
+    /// this is dropped. The outer `Err` means that there is no result; the inner one is a recorded failure.
+    /// The work of the result is launched after it was recorded and before the waiting requests continue.
     async fn materialize(
         &self,
         pending: Arc<Pending>,
@@ -158,6 +190,10 @@ impl MatLedgerImpl {
         }
     }
 
+    /// Decides how to go on with a request, under the lock.
+    ///
+    /// What is neither covered nor pending is reserved for the caller. This way two requests never materialize
+    /// the same field, and a request only waits for fields that somebody else is fetching.
     fn next_action(&self, requested: &KeyTree) -> Outcome<Action> {
         let mut state = self.state();
         let missing = requested.minus(&state.coverage);
@@ -173,8 +209,9 @@ impl MatLedgerImpl {
         Ok(Action::Wait(overlapping.done.deferred()))
     }
 
-    /// Finds out what the results have without being asked for. A failure counts as nothing, so that
-    /// a broken field does not affect others.
+    /// Finds out what the results have without being asked for, and adds it to the coverage. Each result is
+    /// asked once. A failure counts as nothing, so that a broken field does not affect others; only a
+    /// cancellation is returned.
     async fn inspect_returned_coverage(&self) -> Outcome<()> {
         let results: Vec<_> = self.state().results.iter().filter(|r| r.needs_inspection()).cloned().collect();
         for Recorded { result, .. } in results {
@@ -194,22 +231,30 @@ impl MatLedgerImpl {
         Ok(())
     }
 
+    /// The type that the object at the root must have. Fails if the path starts at another type.
     fn expected_root_type(&self, state: &State, path: &MatPath) -> Outcome<Name> {
         let expected = state.root_type.as_ref().unwrap_or(&path.root_type);
         self.check_type(&path.root_type, expected)?;
         Ok(expected.clone())
     }
+    /// Fails with a "diverged" exception unless the types are equal.
     fn check_type(&self, actual: &Name, expected: &Name) -> Outcome<()> {
         if actual == expected {
             return Ok(());
         }
         Err(self.diverged(&format!("expected object of type `{expected}`, found `{actual}`")))
     }
+    /// The exception for a result that does not look like the ones before it.
     fn diverged(&self, message: &str) -> Throwable {
         materialization_exception(format!("mat result of {} diverged: {message}", self.name), None, None)
     }
 
     /// Goes from an object to the next one on the path. `Err` is the end of the way.
+    ///
+    /// `read` is the value of the field of `segment`. The way ends with `Missing` if the object does not have
+    /// the field, and with a null object if the value is null. Fails if the value is not a list where the
+    /// segment has an index, is too short, is not an object, or has another type than the segment says.
+    /// `next` is only used for the error message.
     fn follow(
         &self,
         read: ReadResult,
@@ -243,6 +288,7 @@ impl MatLedgerImpl {
     }
 }
 
+/// Registers a materialization of `requested` as pending. Fails if there is nothing to request.
 fn reserve(state: &mut State, requested: KeyTree) -> Outcome<Arc<Pending>> {
     if requested.is_empty() {
         return Err(illegal_state("Check failed.".into()));
@@ -252,12 +298,14 @@ fn reserve(state: &mut State, requested: KeyTree) -> Outcome<Arc<Pending>> {
     Ok(pending)
 }
 
+/// Makes sure that a pending materialization is removed and its waiters are woken, however it ends.
 struct Reservation<'a> {
     ledger: &'a MatLedgerImpl,
     pending: Arc<Pending>,
     is_done: bool,
 }
 impl Reservation<'_> {
+    /// Removes the pending entry and records the result, if there is one. Does not wake the waiters.
     fn finish(&mut self, result: Option<MatResult>) {
         self.is_done = true;
         let mut state = self.ledger.state();
@@ -266,6 +314,7 @@ impl Reservation<'_> {
             state.record(result);
         }
     }
+    /// Removes the pending entry and fails the waiters.
     fn fail(&mut self, failure: Throwable) {
         self.finish(None);
         self.pending.done.complete_exceptionally(failure);
@@ -279,6 +328,7 @@ impl Drop for Reservation<'_> {
     }
 }
 
+/// An `IllegalStateException` with this message.
 fn illegal_state(message: String) -> Throwable {
     IllegalStateException(message).into()
 }

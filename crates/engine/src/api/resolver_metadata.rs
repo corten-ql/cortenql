@@ -1,3 +1,5 @@
+//! Describes a resolver to instrumentation, error reporting and attribution.
+/// What a resolver resolves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ResolverType {
     /// Resolves a node by its global ID.
@@ -8,11 +10,14 @@ pub enum ResolverType {
     Mock,
 }
 
+/// Describes a resolver. Executors return it from their `metadata` method.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolverMetadata {
     /// The kind of tenant API, such as "modern".
     pub flavor: String,
+    /// The name of the resolver, which metrics and error reports show.
     pub name: String,
+    /// What the resolver resolves.
     pub resolver_type: ResolverType,
     /// From the tenant module this resolver belongs to, if available.
     pub tenant_metadata: Option<TenantModuleMetadata>,
@@ -20,6 +25,7 @@ pub struct ResolverMetadata {
     pub is_remote: bool,
 }
 impl ResolverMetadata {
+    /// The metadata of a resolver of the tenant API. It is not remote.
     pub fn for_modern(
         name: impl Into<String>,
         resolver_type: ResolverType,
@@ -27,6 +33,7 @@ impl ResolverMetadata {
     ) -> Self {
         Self { flavor: "modern".into(), name: name.into(), resolver_type, tenant_metadata, is_remote: false }
     }
+    /// The metadata of a mock resolver in tests.
     pub fn for_mock(name: impl Into<String>) -> Self {
         Self {
             flavor: "mock".into(),
@@ -36,6 +43,7 @@ impl ResolverMetadata {
             is_remote: false,
         }
     }
+    /// `flavor:name`. Used as a tag in metrics.
     pub fn to_tag_string(&self) -> String {
         format!("{}:{}", self.flavor, self.name)
     }

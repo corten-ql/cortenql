@@ -1,4 +1,7 @@
 //! Makes smaller plans of existing ones.
+//!
+//! A materialization runs a resolver for some fields only. Its plan is the plan of the request, cut down to
+//! the key tree of those fields.
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -25,6 +28,9 @@ use crate::runtime::query_plan::{Field, InlineFragment, NoChildPlans, QueryPlan,
 ///
 /// `source` are the selections of the plan to start from. Selections on an abstract type can be
 /// narrowed to an object type.
+///
+/// The result keeps only the variables that are still used, with their resolvers and the child plans of
+/// those, and has no fragments to spread.
 pub fn filter_plan(
     plan: &QueryPlan,
     shape: &KeyTree,
@@ -52,6 +58,7 @@ pub fn filter_plan(
     Ok(filtered)
 }
 
+/// Cuts selections down to a shape, and remembers the results.
 struct PlanFilter<'a> {
     context: &'a PlanContext,
     /// By the addresses of the selections and the shape. Shapes share their subtrees.
@@ -59,6 +66,10 @@ struct PlanFilter<'a> {
 }
 
 impl PlanFilter<'_> {
+    /// The selections of `source` that `shape` has.
+    ///
+    /// On an object type the result has the fields directly. On an abstract type it has an inline fragment for
+    /// each object type of the shape. Fails if the shape has another type than the object type.
     fn project(
         &mut self,
         source: &Arc<SelectionSet>,
@@ -99,6 +110,8 @@ impl PlanFilter<'_> {
         Ok(projected)
     }
 
+    /// The fields of `source` on one object type that are in `fields`, or `__typename` if there are none. Fails
+    /// if the shape has selections below a field that is not composite.
     fn project_for_type(
         &mut self,
         source: &Arc<SelectionSet>,
@@ -126,6 +139,10 @@ impl PlanFilter<'_> {
         Ok(selections)
     }
 
+    /// Adds every occurrence of a field, with the selections below it cut down to `shape`.
+    ///
+    /// An occurrence is left out if the shape wants fields below it and it has none of them. The conditions of
+    /// the result are only the directives on the field itself; the child plans are those of the first occurrence.
     fn project_occurrences(
         &mut self,
         field: &CollectedField,
@@ -163,7 +180,7 @@ impl PlanFilter<'_> {
     }
 }
 
-/// `... on ObjectType { … }`
+/// `... on ObjectType { … }` with these selections.
 fn inline_fragment(object_type: &Name, selection_set: Arc<SelectionSet>) -> Outcome<Selection> {
     Ok(Selection::InlineFragment(InlineFragment {
         selection_set,
@@ -177,11 +194,12 @@ fn inline_fragment(object_type: &Name, selection_set: Arc<SelectionSet>) -> Outc
     }))
 }
 
+/// A `__typename` field as a selection of a plan.
 fn typename_selection() -> Selection {
     let field = typename_syntax();
     Selection::Field(Arc::new(Field::without_plans(field.name.clone(), field, None)))
 }
-/// For selections that would be empty otherwise.
+/// The syntax of a `__typename` field, for selections that would be empty otherwise.
 pub(crate) fn typename_syntax() -> Node<ast::Field> {
     Node::new(ast::Field {
         alias: None,

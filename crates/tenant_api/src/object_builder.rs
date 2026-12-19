@@ -1,3 +1,4 @@
+//! [`ObjectBuilder`]: what the generated builder of each object type wraps.
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -27,6 +28,7 @@ pub struct ObjectBuilder<T> {
     marker: PhantomData<fn() -> T>,
 }
 impl<T: Object> ObjectBuilder<T> {
+    /// A builder without fields. [`build`](Self::build) fails if the schema has no object type `T`.
     pub fn new(context: &Context) -> Self {
         let data = context.object_type(T::NAME).map(EngineObjectDataBuilder::from);
         Self { context: context.clone(), data, base: None, marker: PhantomData }
@@ -45,6 +47,7 @@ impl<T: Object> ObjectBuilder<T> {
         }
         builder
     }
+    /// The context that the values are converted with.
     pub fn context(&self) -> &Context {
         &self.context
     }
@@ -68,6 +71,7 @@ impl<T: Object> ObjectBuilder<T> {
             })
         });
     }
+    /// Makes [`build`](Self::build) fail with this error, unless there was an earlier one.
     pub(crate) fn fail(&mut self, error: Throwable) {
         self.try_with(|_| Err(error));
     }
@@ -77,6 +81,10 @@ impl<T: Object> ObjectBuilder<T> {
             self.data = Err(error);
         }
     }
+    /// The object with the fields that were set, over those of the object it was copied from, if any.
+    ///
+    /// Fails with the first error of the builder: an unknown field, or a value that does not fit the type of its
+    /// field in the schema. Does not check that all fields are set; reading one that is not set fails later.
     pub fn build(self) -> Result<T, Throwable> {
         let overlay = self.data?.build();
         let data: Arc<dyn EngineObjectData> = match self.base {
@@ -137,6 +145,8 @@ fn check_value(context: &Context, field: &FieldDefinition, ty: &Type, value: &En
     }
 }
 
+/// Whether objects of type `actual` can be values of the type `type_name`: the same type, or a member of the
+/// union, or a type that implements the interface.
 fn is_possible_type(context: &Context, type_name: &str, actual: &GraphQLObjectType) -> bool {
     match context.schema().schema().types.get(type_name) {
         Some(ExtendedType::Union(union)) => union.members.iter().any(|member| member.name == actual.name),

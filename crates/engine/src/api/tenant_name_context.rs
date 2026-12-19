@@ -1,3 +1,5 @@
+//! Keeps the name of the tenant whose resolver is running, for as long as the future of the resolver
+//! is polled. The engine wraps resolver calls in it.
 use std::cell::RefCell;
 use std::future::Future;
 use std::pin::Pin;
@@ -5,15 +7,18 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 
 thread_local! {
+    /// The context of the code that this thread is running right now.
     static CURRENT: RefCell<Option<Arc<ViaductTenantNameContext>>> = const { RefCell::new(None) };
 }
 
 /// The tenant whose code is running, available to synchronous and asynchronous code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ViaductTenantNameContext {
+    /// The name of the tenant. `None` if the tenant of the field is unknown.
     pub tenant_name: Option<String>,
 }
 impl ViaductTenantNameContext {
+    /// A context for this tenant. Use [`scope`](Self::scope) to make it current.
     pub fn new(tenant_name: Option<String>) -> Arc<Self> {
         Arc::new(Self { tenant_name })
     }
@@ -28,6 +33,8 @@ impl ViaductTenantNameContext {
     }
 }
 
+/// A future that runs inside a [`ViaductTenantNameContext`]. The context is current during every poll,
+/// and the one before is restored after it.
 pub struct TenantScope<F> {
     context: Arc<ViaductTenantNameContext>,
     future: Pin<Box<F>>,

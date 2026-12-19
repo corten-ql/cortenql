@@ -1,4 +1,7 @@
 //! Validates the field resolvers.
+//!
+//! These rules look at one field resolver at a time. What a resolver requires is checked by
+//! `required_selections_validators` and `variable_validators`.
 use viaduct_errors::throwable::Throwable;
 
 use super::executor_validator::FieldResolverExecutorValidationCtx;
@@ -17,6 +20,7 @@ pub struct ResolverSelectionSetsAreProperlyTyped {
     schema: EngineSchema,
 }
 impl ResolverSelectionSetsAreProperlyTyped {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }
@@ -54,6 +58,7 @@ pub struct SelectiveResolverNotAllowedOnMutations {
     schema: EngineSchema,
 }
 impl SelectiveResolverNotAllowedOnMutations {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }

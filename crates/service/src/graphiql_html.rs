@@ -1,5 +1,6 @@
 //! The GraphiQL IDE. It sends its requests to `/graphql`.
 
+/// What the editor shows when the browser has no saved query.
 const DEFAULT_QUERY: &str = "# Welcome to Viaduct GraphiQL!
 #
 # Start typing your GraphQL query here.
@@ -11,13 +12,17 @@ query {
   # Your query here
 }
 ";
+/// The page, with a placeholder configuration between `CONFIG_START` and `CONFIG_END`.
 const HTML: &str = include_str!("../resources/graphiql/index.html");
 const CONFIG_START: &str = "const graphiQLConfig = /* VIADUCT_GRAPHIQL_CONFIG_START */";
 const CONFIG_END: &str = "/* VIADUCT_GRAPHIQL_CONFIG_END */;";
 
+/// The settings of the GraphiQL page. The default has the title `GraphiQL - Viaduct` and a welcome query.
 #[derive(Debug, Clone)]
 pub struct GraphiQLHtmlConfig {
+    /// The title of the page.
     pub title: String,
+    /// What the editor shows at first.
     pub default_query: String,
     /// Under which name the browser keeps the state of the IDE. By default, that is the origin.
     pub storage_key: Option<String>,
@@ -28,7 +33,15 @@ impl Default for GraphiQLHtmlConfig {
     }
 }
 
-/// The page itself. It also needs the files of [`graphiql_resource`].
+/// The HTML of the GraphiQL page for these settings. The page sends its requests to `/graphql` and also needs
+/// the files of [`graphiql_resource`]. The title and the query are escaped.
+///
+/// ```ignore
+/// Router::new()
+///     .route("/graphql", post(graphql))
+///     .route("/graphiql", get(|| async { Html(graphiql_html(&GraphiQLHtmlConfig::default())) }))
+///     .fallback(resource)
+/// ```
 pub fn graphiql_html(config: &GraphiQLHtmlConfig) -> String {
     let storage_key = config.storage_key.as_deref().map(to_javascript_string);
     let script = format!(
@@ -60,6 +73,7 @@ fn replace_between(text: &str, start: &str, end: &str, replacement: &str) -> Str
     [before, replacement, after].concat()
 }
 
+/// The text with the characters that have a meaning in HTML escaped.
 fn to_html(text: &str) -> String {
     let mut html = String::new();
     for c in text.chars() {

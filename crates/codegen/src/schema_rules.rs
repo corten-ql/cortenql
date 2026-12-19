@@ -9,10 +9,12 @@ use viaduct_graphql::default_schema_factory::DefaultDirective;
 use viaduct_graphql::graphql_schema::GraphQLSchema;
 use viaduct_graphql::ids::{global_id_type_input, id_of_directive};
 
+/// The error for a schema that code cannot be generated for.
 pub fn invalid(message: String) -> Throwable {
     IllegalArgumentException(message).into()
 }
 
+/// Whether a type with these interfaces implements the one called `name`.
 pub fn implements<'a>(interfaces: impl IntoIterator<Item = &'a ComponentName>, name: &str) -> bool {
     interfaces.into_iter().any(|interface| interface.name == name)
 }
@@ -31,10 +33,13 @@ pub fn is_node(ty: &ExtendedType) -> bool {
 /// The arguments of `@resolver`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolverConfig {
+    /// The resolver runs again when more of its fields are needed. The argument can also be called `selective`.
     pub is_selective: bool,
+    /// The resolver gets all objects of a request at once.
     pub is_batching: bool,
 }
 impl ResolverConfig {
+    /// `None` if `@resolver` is not among the directives.
     pub fn of<D: AsRef<apollo_compiler::ast::Directive>>(directives: impl IntoIterator<Item = D>) -> Option<Self> {
         let is_resolver = |directive: &D| directive.as_ref().name == DefaultDirective::Resolver.directive_name();
         let directive = directives.into_iter().find(is_resolver)?;
@@ -48,9 +53,11 @@ impl ResolverConfig {
 fn has_directive(object: &ObjectType, directive: DefaultDirective) -> bool {
     object.directives.has(directive.directive_name())
 }
+/// Whether the type has `@connection`: a page of a list.
 pub fn is_connection(object: &ObjectType) -> bool {
     has_directive(object, DefaultDirective::Connection)
 }
+/// Whether the type has `@edge`: an item of a page, with its cursor.
 pub fn is_edge(object: &ObjectType) -> bool {
     has_directive(object, DefaultDirective::Edge)
 }
@@ -66,6 +73,7 @@ pub fn global_id_target(
     }
     id_of(schema, &field.directives)
 }
+/// Like [`global_id_target`], for an argument or a field of an input type.
 pub fn global_id_target_of_input(
     schema: &GraphQLSchema,
     field: &InputValueDefinition,
@@ -75,11 +83,13 @@ pub fn global_id_target_of_input(
     }
     node_type(schema, &global_id_type_input(field)).map(Some)
 }
+/// The node type that `@idOf` names. Fails if it names no type, or one that is not a node.
 fn id_of(schema: &GraphQLSchema, directives: &DirectiveList) -> Result<Option<Name>, Throwable> {
     let Some(directive) = id_of_directive(directives) else { return Ok(None) };
     let name = directive.specified_argument_by_name("type").and_then(|name| name.as_str()).unwrap_or_default();
     node_type(schema, name).map(Some)
 }
+/// Checks that `name` is a type of the schema that implements `Node`.
 fn node_type(schema: &GraphQLSchema, name: &str) -> Result<Name, Throwable> {
     let Some(ty) = schema.types.get(name) else {
         return Err(invalid(format!("@idOf(type: \"{name}\") references undefined type `{name}`")));

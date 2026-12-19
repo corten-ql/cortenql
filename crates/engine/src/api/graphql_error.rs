@@ -13,17 +13,24 @@ use crate::api::JsonMap;
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ErrorClassification(Cow<'static, str>);
 impl ErrorClassification {
+    /// The document is not valid GraphQL syntax.
     pub const INVALID_SYNTAX: Self = Self::of("InvalidSyntax");
+    /// The operation is not valid for the schema.
     pub const VALIDATION_ERROR: Self = Self::of("ValidationError");
+    /// A resolver failed. The default of [`GraphQLError::new`].
     pub const DATA_FETCHING_EXCEPTION: Self = Self::of("DataFetchingException");
+    /// A field that cannot be null resolved to null.
     pub const NULL_VALUE_IN_NON_NULLABLE_FIELD: Self = Self::of("NullValueInNonNullableField");
 
+    /// A classification with a fixed name. Usable in constants.
     pub const fn of(name: &'static str) -> Self {
         Self(Cow::Borrowed(name))
     }
+    /// A classification with a name that is computed at runtime.
     pub fn new(name: impl Into<String>) -> Self {
         Self(Cow::Owned(name.into()))
     }
+    /// The name as clients see it.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -34,13 +41,20 @@ impl fmt::Display for ErrorClassification {
     }
 }
 
+/// An error as the engine keeps it until the response is written.
+///
+/// `resolver_error::GraphQLError` is the simpler type that tenant code builds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphQLError {
+    /// The message shown to clients.
     pub message: String,
     /// Left out of the response if `None`, and an empty list if empty.
     pub locations: Option<Vec<SourceLocation>>,
+    /// Where in the response the error occurred. Left out of the response if `None`.
     pub path: Option<ResultPath>,
+    /// Becomes the `classification` extension, unless the extensions already have one.
     pub error_type: ErrorClassification,
+    /// Additional entries for the `extensions` of the error.
     pub extensions: Option<JsonMap>,
 }
 impl GraphQLError {
@@ -74,6 +88,7 @@ impl GraphQLError {
     }
 }
 
+/// The `errors` list of a response.
 pub(crate) fn errors_to_json(errors: &[GraphQLError]) -> Value {
     errors.iter().map(|error| Value::Object(error.to_specification())).collect()
 }

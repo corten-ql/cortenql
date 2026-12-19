@@ -1,4 +1,8 @@
 //! Dispatchers that tell the resolver instrumentation what happens.
+//!
+//! Each wrapper holds a dispatcher from `resolvers` and a `ViaductResolverInstrumentation`. For every call it
+//! creates a fresh instrumentation state, lets the instrumentation wrap the call, and makes the reads of required
+//! selections observable. Resolvers also get an execution context that attributes what they execute to them.
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -26,8 +30,10 @@ use crate::runtime::resolvers::dispatcher::{
     CheckerDispatcher, EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher,
 };
 
+/// The resolver instrumentation of a request.
 type Instrumentation = Arc<dyn ViaductResolverInstrumentation>;
 
+/// A context with a new state, for one call of a resolver or a checker.
 fn new_context(instrumentation: &Instrumentation) -> ResolverInstrumentationContext {
     let state = instrumentation.create_instrumentation_state();
     ResolverInstrumentationContext { instrumentation: instrumentation.clone(), state }
@@ -44,8 +50,14 @@ fn resolver_context(
     Ok(context.with_attribution(attribution).with_instrumentation(instrumentation.clone()))
 }
 
+/// Creates required data whose reads are observed.
+///
+/// The engine waits for the selections with the context that the caller supplies, or with the own one. The
+/// resulting object is always wrapped with the own context.
 struct InstrumentedFactory {
+    /// Creates the data.
     factory: Arc<dyn EngineObjectDataFactory>,
+    /// The context of the call that the data is for.
     context: ResolverInstrumentationContext,
     /// For checkers, which never use another context.
     ignores_supplied_context: bool,
@@ -64,9 +76,15 @@ impl EngineObjectDataFactory for InstrumentedFactory {
     }
 }
 
+/// Wraps the call of a field resolver with `instrument_resolver_execution`.
+///
+/// The context that the caller passes to `resolve` is ignored: each call gets its own.
 pub struct InstrumentedFieldResolverDispatcher {
+    /// The dispatcher that does the work.
     pub dispatcher: Arc<dyn FieldResolverDispatcher>,
+    /// The instrumentation that is told about each call.
     pub instrumentation: Instrumentation,
+    /// The field of the resolver, for the parameters of the instrumentation.
     pub coordinate: Option<Coordinate>,
 }
 impl FieldResolverDispatcher for InstrumentedFieldResolverDispatcher {
@@ -118,8 +136,13 @@ impl FieldResolverDispatcher for InstrumentedFieldResolverDispatcher {
     }
 }
 
+/// Wraps the call of a node resolver with `instrument_resolver_execution`.
+///
+/// The instrumentation sees the node as an object value. The call fails if it returns something else.
 pub struct InstrumentedNodeResolverDispatcher {
+    /// The dispatcher that does the work.
     pub dispatcher: Arc<dyn NodeResolverDispatcher>,
+    /// The instrumentation that is told about each call.
     pub instrumentation: Instrumentation,
 }
 impl NodeResolverDispatcher for InstrumentedNodeResolverDispatcher {
@@ -163,8 +186,13 @@ impl NodeResolverDispatcher for InstrumentedNodeResolverDispatcher {
     }
 }
 
+/// Makes the reads of a checker observable.
+///
+/// The check itself is not wrapped: only the data for its required selections is, with one state for the check.
 pub struct InstrumentedCheckerDispatcher {
+    /// The dispatcher that does the work.
     pub dispatcher: Arc<dyn CheckerDispatcher>,
+    /// The instrumentation that is told about the reads.
     pub instrumentation: Instrumentation,
 }
 impl CheckerDispatcher for InstrumentedCheckerDispatcher {

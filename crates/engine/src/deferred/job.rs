@@ -6,16 +6,25 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use viaduct_errors::throwable::{CancellationException, Throwable};
 
+/// Called with the cause when the job is cancelled.
 type Handler = Box<dyn FnOnce(&Throwable) + Send>;
 
+/// The life of a job. Only an active job changes its phase.
 enum Phase {
+    /// Accepts work.
     Active,
+    /// Ended normally.
     Completed,
+    /// Cancelled with this cause.
     Cancelled(Throwable),
 }
+/// The state that the clones of a [`Job`] share.
 struct State {
+    /// Where the job is in its life.
     phase: Phase,
+    /// The id of the next handler.
     next_id: u64,
+    /// What to cancel along with the job, by registration id. Handlers run in the order of registration.
     handlers: BTreeMap<u64, Handler>,
 }
 
@@ -39,17 +48,21 @@ impl Job {
         job
     }
 
+    /// Locks the state.
     fn state(&self) -> MutexGuard<'_, State> {
         // Handlers never run under the lock, so a poisoned state is still consistent.
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Whether the job is neither completed nor cancelled.
     pub fn is_active(&self) -> bool {
         matches!(self.state().phase, Phase::Active)
     }
+    /// Whether the job was cancelled. A job that completed normally was not.
     pub fn is_cancelled(&self) -> bool {
         matches!(self.state().phase, Phase::Cancelled(_))
     }
+    /// The cause, if the job was cancelled.
     pub fn cancellation(&self) -> Option<Throwable> {
         match &self.state().phase {
             Phase::Cancelled(cause) => Some(cause.clone()),
@@ -103,6 +116,7 @@ impl Job {
         None
     }
 
+    /// Removes a handler registered with [`Job::on_cancel`] without running it. Does nothing if it is gone.
     pub fn remove_handler(&self, id: u64) {
         let removed = self.state().handlers.remove(&id);
         drop(removed);

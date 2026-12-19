@@ -1,3 +1,7 @@
+//! Validates that nothing in the schema is left without a resolver.
+//!
+//! This check is optional: the default `DispatcherRegistryFactory` does not run it, so that a service can start
+//! with a schema that is larger than its modules.
 use std::fmt;
 use std::sync::Arc;
 
@@ -8,7 +12,9 @@ use super::validator::Validator;
 use crate::api::engine_schema::EngineSchema;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
+/// What the validator looks at.
 pub struct MissingResolverValidationCtx {
+    /// The registry with all resolvers that were loaded.
     pub dispatcher_registry: Arc<DispatcherRegistry>,
 }
 
@@ -17,6 +23,7 @@ pub struct MissingResolverValidator {
     schema: EngineSchema,
 }
 impl MissingResolverValidator {
+    /// Creates the validator for `schema`.
     pub fn new(schema: EngineSchema) -> Self {
         Self { schema }
     }
@@ -46,10 +53,12 @@ impl Validator<MissingResolverValidationCtx> for MissingResolverValidator {
     }
 }
 
+/// Some fields or node types with `@resolver` have no resolver. All of them are listed, sorted by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissingResolversException {
     /// Like `Type.field`.
     pub fields: Vec<String>,
+    /// The names of the object types without a node resolver.
     pub nodes: Vec<String>,
 }
 impl fmt::Display for MissingResolversException {

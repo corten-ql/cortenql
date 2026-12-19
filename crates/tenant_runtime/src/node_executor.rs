@@ -1,3 +1,4 @@
+//! Adapts node resolvers of the tenant API to the executors that the engine calls.
 use std::any::type_name;
 use std::future::Future;
 use std::marker::PhantomData;
@@ -22,12 +23,16 @@ use viaduct_tenant_api::support::node_batch::{execute_node_batch, NodeBatchConte
 
 use crate::field_executor::{attributed_to_resolver, single, Batched, Unbatched};
 
+/// The resolver instrumentation of the request and its state, if there is one.
 type Instrumentation<'a> = Option<&'a ResolverInstrumentationContext>;
+/// The data of a node, or why it could not be resolved.
 type NodeResult = Result<Arc<dyn EngineObjectData>, Throwable>;
 
-/// How to call a resolver.
+/// How to call a node resolver: one node at a time or as a batch.
 pub(crate) trait NodeInvoker<T: ResolverNode>: Send + Sync + 'static {
+    /// Whether the engine may pass several selectors at once.
     const IS_BATCHING: bool;
+    /// The name of the Rust type of the resolver, for its metadata.
     fn resolver_name() -> &'static str;
     /// Gives one result for each selector, in order.
     fn invoke(
@@ -41,6 +46,7 @@ pub(crate) trait NodeInvoker<T: ResolverNode>: Send + Sync + 'static {
         Self: Sized;
 }
 
+/// The executor of one node resolver, as the engine sees it.
 pub(crate) struct NodeExecutor<T, I> {
     invoker: I,
     metadata: ResolverMetadata,
@@ -48,10 +54,12 @@ pub(crate) struct NodeExecutor<T, I> {
     marker: PhantomData<fn() -> T>,
 }
 impl<T: ResolverNode, I: NodeInvoker<T>> NodeExecutor<T, I> {
+    /// An executor that calls the resolver through `invoker`.
     pub fn new(invoker: I, fragments: Arc<FragmentDefinitions>, tenant: TenantModuleMetadata) -> Self {
         let metadata = ResolverMetadata::for_modern(I::resolver_name(), ResolverType::Node, Some(tenant));
         Self { invoker, metadata, fragments, marker: PhantomData }
     }
+    /// The context that the resolver gets for one selector. Fails if the ID of the selector is not a global ID.
     fn context(
         &self,
         engine: &Arc<dyn EngineExecutionContext>,

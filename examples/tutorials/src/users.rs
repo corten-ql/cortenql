@@ -11,7 +11,9 @@ use viaduct::tenant_runtime::registration::Services;
 use viaduct::tenant_runtime::tenant_module::TenantModule;
 use viaduct::tenant_runtime::{resolver, tenant_module};
 
+/// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/users.graphqls");
+/// The Rust types that `build.rs` generates for the schema.
 pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/users.rs"));
 }
@@ -22,6 +24,7 @@ pub struct Database {
     users: Mutex<BTreeMap<String, (String, String)>>,
 }
 impl Database {
+    /// Adds a user and gives its ID, such as `user-1`.
     pub fn add(&self, firstname: &str, lastname: &str) -> String {
         let mut users = self.users.lock().unwrap();
         let id = format!("user-{}", users.len() + 1);
@@ -30,6 +33,7 @@ impl Database {
     }
 }
 
+/// The tenant module of this tutorial. Its resolvers share the database.
 pub fn module(database: Arc<Database>) -> Result<TenantModule> {
     tenant_module!("users", Services::default().with(database))
 }
@@ -48,6 +52,7 @@ impl NodeResolver<User> for UserNode {
     }
 }
 
+/// Refers to a user by its ID. The node resolver loads it.
 struct UserById;
 #[resolver]
 impl FieldResolver<query::User> for UserById {
@@ -90,6 +95,7 @@ impl FieldResolver<user::FullName> for FullName {
     }
 }
 
+/// A mutation that adds a user and refers to it.
 struct CreateUser {
     database: Arc<Database>,
 }
@@ -102,6 +108,7 @@ impl FieldResolver<mutation::CreateUser> for CreateUser {
     }
 }
 
+/// A mutation that gives null if there is no such user.
 struct UpdateUser {
     database: Arc<Database>,
 }

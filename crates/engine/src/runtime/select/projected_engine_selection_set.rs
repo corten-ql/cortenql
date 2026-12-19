@@ -1,3 +1,7 @@
+//! A selection set on an object type with an index for lookups.
+//!
+//! `EngineSelectionSetImpl` searches its list of fields for every question. When it is narrowed
+//! to an object type, which is what resolvers mostly work with, it is wrapped in this.
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -15,15 +19,21 @@ use crate::api::JsonMap;
 
 /// Selections on an object type, with an index to find them quickly. It equals the selection set it
 /// was made from.
+///
+/// Questions about its own type that the index can answer are answered from it. Everything else
+/// goes to the source, so the answers are the same.
 #[derive(Clone)]
 pub struct ProjectedEngineSelectionSet {
+    /// The selections, narrowed to the object type.
     source: EngineSelectionSetImpl,
     index: Arc<Index>,
 }
+/// Where to find the selections of the source.
 struct Index {
     /// Positions in the selections of the source. The first one wins, as in the source. This is only
     /// for finding a selection: the selections below it must be merged over all of them.
     by_result_key: HashMap<Name, usize>,
+    /// The names of all selected fields.
     field_names: HashSet<Name>,
 }
 
@@ -38,10 +48,12 @@ impl ProjectedEngineSelectionSet {
         Self { source, index: Arc::new(Index { by_result_key, field_names }) }
     }
 
+    /// The selection set that this was made from.
     pub(crate) fn source(&self) -> &EngineSelectionSetImpl {
         &self.source
     }
 
+    /// The first selection with this result key.
     fn find(&self, selection_name: &str) -> Option<&FieldSelection> {
         self.index.by_result_key.get(selection_name).map(|position| &self.source.field_selections()[*position])
     }

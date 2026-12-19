@@ -1,4 +1,7 @@
 //! The resolvers that a tenant module hands the engine.
+//!
+//! A [`ModuleResolvers`] is the engine's view of a tenant module. The tenant runtime builds one for each module,
+//! and `dispatcher_registry_factory` turns them into the dispatcher registry.
 use std::fmt;
 use std::hash::Hash;
 use std::sync::Arc;
@@ -13,7 +16,9 @@ use crate::api::exceptions::TenantModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 
+/// Field resolver executors with the coordinates of their fields.
 pub type FieldExecutors = Vec<(Coordinate, Arc<dyn FieldResolverExecutor>)>;
+/// Node resolver executors with the names of their types.
 pub type NodeExecutors = Vec<(String, Arc<dyn NodeResolverExecutor>)>;
 
 /// Creates an executor when the service starts. Its errors are errors of the service's build.
@@ -26,11 +31,15 @@ pub type CreateExecutor<E> = Arc<dyn Fn() -> Result<Arc<E>, Throwable> + Send + 
 /// [`TenantModuleException`], and so is any failure of that kind while creating them.
 #[derive(Clone)]
 pub struct ModuleResolvers {
+    /// For messages.
     name: String,
+    /// The field resolvers, in the order in which they were added.
     fields: Vec<(Coordinate, CreateExecutor<dyn FieldResolverExecutor>)>,
+    /// The node resolvers, in the order in which they were added.
     nodes: Vec<(String, CreateExecutor<dyn NodeResolverExecutor>)>,
 }
 impl ModuleResolvers {
+    /// A module without resolvers. The name is for messages.
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into(), fields: vec![], nodes: vec![] }
     }
@@ -40,6 +49,7 @@ impl ModuleResolvers {
         let nodes = nodes.into_iter().map(|(type_name, executor)| (type_name, ready(executor)));
         Self { name: name.into(), fields: fields.collect(), nodes: nodes.collect() }
     }
+    /// Adds the resolver of a field. `create` runs each time the executors are asked for.
     pub fn with_field(
         mut self,
         type_name: impl Into<String>,
@@ -49,14 +59,20 @@ impl ModuleResolvers {
         self.fields.push(((type_name.into(), field_name.into()), create));
         self
     }
+    /// Adds the resolver of a node type. `create` runs each time the executors are asked for.
     pub fn with_node(mut self, type_name: impl Into<String>, create: CreateExecutor<dyn NodeResolverExecutor>) -> Self {
         self.nodes.push((type_name.into(), create));
         self
     }
+    /// The name that the module was created with.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Creates the executors of the fields that `schema` has, in the order in which they were added.
+    ///
+    /// Unknown fields are left out with a warning. Fails if an executor cannot be created, or with a
+    /// `TenantModuleException` if two are for the same field.
     pub fn field_resolver_executors(&self, schema: &EngineSchema) -> Result<FieldExecutors, Throwable> {
         let is_known = |((type_name, field_name), _): &&(Coordinate, _)| is_known_field(schema, type_name, field_name);
         let known = self.fields.iter().filter(is_known);
@@ -73,6 +89,10 @@ impl ModuleResolvers {
         Ok(executors)
     }
 
+    /// Creates the executors of the node types that `schema` has, in the order in which they were added.
+    ///
+    /// Types that are unknown, not objects, or do not implement `Node` are left out with a warning. Fails if an
+    /// executor cannot be created, or with a `TenantModuleException` if two are for the same type.
     pub fn node_resolver_executors(&self, schema: &EngineSchema) -> Result<NodeExecutors, Throwable> {
         let known = self.nodes.iter().filter(|(type_name, _)| is_known_node(schema, type_name));
         let executors = known.map(|(type_name, create)| Ok((type_name.clone(), create()?)));
@@ -91,11 +111,12 @@ impl fmt::Display for ModuleResolvers {
     }
 }
 
+/// A creator that returns an executor that exists already.
 fn ready<E: ?Sized + Send + Sync + 'static>(executor: Arc<E>) -> CreateExecutor<E> {
     Arc::new(move || Ok(executor.clone()))
 }
 
-/// Whether the field is on an object type of the schema.
+/// Whether the field is on an object type of the schema. Logs a warning that says why if it is not.
 pub(super) fn is_known_field(schema: &EngineSchema, type_name: &str, field_name: &str) -> bool {
     let schema = schema.schema();
     let Some(object) = schema.get_object(type_name) else {
@@ -116,6 +137,8 @@ pub(super) fn is_known_field(schema: &EngineSchema, type_name: &str, field_name:
 }
 
 /// Whether the type is an object type of the schema that implements `Node`.
+///
+/// Logs a warning that says why if it is not.
 pub(super) fn is_known_node(schema: &EngineSchema, type_name: &str) -> bool {
     let schema = schema.schema();
     match schema.get_object(type_name) {
@@ -135,6 +158,7 @@ pub(super) fn is_known_node(schema: &EngineSchema, type_name: &str) -> bool {
     }
 }
 
+/// Fails with a `TenantModuleException` if two items have the same key. `message` gets the first and the second.
 fn check_duplicates<K: Hash + Eq, T>(
     items: &[(K, T)],
     message: impl Fn(&(K, T), &(K, T)) -> String,

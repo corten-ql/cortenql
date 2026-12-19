@@ -1,4 +1,8 @@
 //! The schema walk behind scope filtering, and the visitors that run on it.
+//!
+//! [`traverse`] visits the types of a schema and lets each [`SchemaVisitor`] record in a
+//! [`SchemaTransformations`] which members a type keeps and which types go. `scoped_schema_builder` picks the
+//! visitors for a view, and `transformations_visitor` applies the recorded changes to the definitions.
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
@@ -14,7 +18,9 @@ use crate::scope_directive_parser::{is_tenant_local_child, ElementScopeMetadata,
 /// What the visitors decided: the members each type keeps, and the types to drop entirely.
 #[derive(Debug, Clone, Default)]
 pub struct SchemaTransformations {
+    /// For each type that has members, the members it keeps. Visitors replace the entry of a type they filter.
     pub element_children: HashMap<Name, Vec<SchemaChild>>,
+    /// The types that are dropped, along with every member elsewhere that refers to them.
     pub types_to_remove: HashSet<Name>,
 }
 
@@ -28,13 +34,19 @@ impl SchemaTransformations {
 
 /// A type reached by the walk. Scalars are never visited, as they cannot have a scope.
 pub struct VisitedType<'a> {
+    /// The name of the type.
     pub name: &'a Name,
+    /// The definition of the type in the schema, with its extensions folded in.
     pub ty: &'a ExtendedType,
     /// Whether the walk got here through a directive definition.
     pub retained_by_directive: bool,
 }
 
+/// A step of scope filtering or validation, run on every type that [`traverse`] reaches.
+///
+/// An `Err` from either method stops the walk.
 pub trait SchemaVisitor {
+    /// Called the first time the walk reaches a type, before the types it refers to.
     fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable>;
 
     /// Called once everything first reached through this type has been visited.
@@ -96,10 +108,13 @@ pub fn traverse(
     Ok(())
 }
 
+/// The named types of the arguments, without list and non-null wrappers.
 fn argument_types(arguments: &[Node<InputValueDefinition>]) -> impl Iterator<Item = &Name> {
     arguments.iter().map(|a| a.ty.inner_named_type())
 }
 
+/// The types a type refers to, in visiting order: interfaces first, then for each field its argument
+/// types and its own type. Unions list their members, input objects the types of their fields.
 fn referenced_types(ty: &ExtendedType) -> Vec<&Name> {
     let (interfaces, fields) = match ty {
         ExtendedType::Object(t) => (&t.implements_interfaces, &t.fields),
@@ -121,8 +136,11 @@ pub type MetadataLookup<'a> = dyn Fn(&str) -> Result<Option<Rc<ElementScopeMetad
 
 /// Keeps only the members that belong to one of the applied scopes.
 pub struct FilterChildrenVisitor<'a> {
+    /// The scopes of the view being built.
     pub applied_scopes: &'a BTreeSet<String>,
+    /// Where to get the scopes of a type. A type without metadata is left unchanged.
     pub metadata: &'a MetadataLookup<'a>,
+    /// Whether tenant-local members of the applied scopes are kept as well.
     pub include_tenant_local_fields: bool,
 }
 
@@ -168,6 +186,9 @@ impl SchemaVisitor for TypeRemovalVisitor {
     }
 }
 
+/// Marks `name` for removal when it has no entry in `element_children`, or when every member it keeps is
+/// useless: it refers to a removed type or to the type itself. Enum values are never useless, so an enum is
+/// removed only when it keeps no values.
 fn maybe_remove(name: &Name, result: &mut SchemaTransformations) {
     let removed = &result.types_to_remove;
     let is_useless = |child: &SchemaChild| match child {
@@ -194,8 +215,11 @@ impl SchemaVisitor for ValidateRequiredScopesVisitor<'_> {
 
 /// Types used by directives are never filtered, so they have to be in every scope.
 pub struct ValidateScopesVisitor<'a> {
+    /// The schema being checked, used to locate the offending type.
     pub schema: &'a GraphQLSchema,
+    /// Every valid scope. A type used by a directive must be in exactly these.
     pub valid_scopes: &'a BTreeSet<String>,
+    /// Reads the scopes of the visited type.
     pub scope_directive_parser: &'a ScopeDirectiveParser<'a>,
 }
 impl SchemaVisitor for ValidateScopesVisitor<'_> {

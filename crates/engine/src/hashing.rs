@@ -1,3 +1,4 @@
+//! Hashes for names that the engine derives from text, such as the alias of a root field reference.
 // Ported from core/shared/utils/src/main/kotlin/viaduct/utils/string/ToolsStringExtensions.kt
 use sha2::{Digest, Sha256};
 

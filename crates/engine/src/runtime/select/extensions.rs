@@ -1,4 +1,6 @@
 //! More operations on selection sets.
+//!
+//! These work on any `EngineSelectionSet`, through the trait only.
 use apollo_compiler::ast::{Definition, Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
@@ -14,7 +16,7 @@ use crate::hashing::sha256_hash;
 #[cfg(test)]
 use super::selection_set::{illegal, is_composite};
 
-/// A hash of the selections.
+/// A SHA-256 hash of the selections as `print_as_field_set` gives them.
 pub fn hash(selections: &dyn EngineSelectionSet) -> Result<String, Throwable> {
     Ok(sha256_hash(selections.print_as_field_set()?))
 }
@@ -73,6 +75,7 @@ pub(crate) fn reachable_objects(
     Ok(objects)
 }
 
+/// Gets the object type, the field name, and the selections below the field if its type has any.
 #[cfg(test)]
 type Visitor<'a> = dyn FnMut(&Name, &str, Option<&dyn EngineSelectionSet>) -> Result<(), Throwable> + 'a;
 
@@ -102,6 +105,7 @@ fn visit_fields(
     Ok(())
 }
 
+/// The coordinate of the selected field: the type condition it was selected under and its name.
 pub fn coord(selection: &EngineSelection) -> Coordinate {
     (selection.type_condition.clone(), selection.field_name.clone())
 }

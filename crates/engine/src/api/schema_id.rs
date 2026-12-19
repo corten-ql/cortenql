@@ -1,3 +1,4 @@
+//! Identifies the schema that a request runs against. The service keeps one engine for each.
 use std::collections::BTreeSet;
 use std::fmt;
 
@@ -17,12 +18,14 @@ pub enum SchemaId {
     Internal(&'static str),
 }
 
+/// The id of a scoped schema: a name and the scopes that the schema is limited to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ScopedSchemaId {
     id: String,
     scope_ids: BTreeSet<String>,
 }
 impl ScopedSchemaId {
+    /// The name that the schema is registered under.
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -45,6 +48,7 @@ impl SchemaId {
         }
         Ok(Self::Scoped(ScopedSchemaId { id: id.into(), scope_ids }))
     }
+    /// The name of the schema: `BASE`, `NONE`, or the id of a scoped or internal schema.
     pub fn id(&self) -> &str {
         match self {
             Self::Base => "BASE",

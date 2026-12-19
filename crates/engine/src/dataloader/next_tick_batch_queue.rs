@@ -1,3 +1,4 @@
+//! The queue of the callbacks that wait for the next tick.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/NextTickBatchQueue.kt
 //
 // Upstream moves items through a channel to a worker coroutine, so that enqueueing never
@@ -6,6 +7,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use crate::dataloader::next_tick_dispatcher::{NextTickDispatchingContext, NextTickMetadata};
 
+/// The items, and the number of the tick that they wait for.
 struct State<T> {
     items: Vec<T>,
     tick_index: u32,
@@ -25,6 +27,7 @@ impl<T> NextTickBatchQueue<T> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Adds an item to the next flush.
     pub fn enqueue(&self, item: T) {
         self.state().items.push(item);
     }

@@ -1,3 +1,7 @@
+//! The context of a batch resolver, whose inputs can come from different places in a request.
+//!
+//! A resolver that gets several selectors at once asks for the context of each one through
+//! [`invocation_context_for`], so that nested work is attributed to the right field.
 use std::sync::Arc;
 
 use viaduct_errors::throwable::Throwable;
@@ -9,7 +13,9 @@ use crate::api::node_resolver_executor::NodeSelector;
 /// One input of a batch resolver.
 #[derive(Clone, Copy)]
 pub enum BatchSelector<'a> {
+    /// An input of a field resolver.
     Field(&'a FieldSelector),
+    /// An input of a node resolver.
     Node(&'a NodeSelector),
 }
 impl<'a> From<&'a FieldSelector> for BatchSelector<'a> {

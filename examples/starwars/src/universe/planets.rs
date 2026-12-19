@@ -1,3 +1,4 @@
+//! Planets and their fields that have a resolver.
 use std::sync::Arc;
 
 use viaduct::tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
@@ -13,6 +14,7 @@ use crate::schema::{
     planet, query, Character, Film, Planet, PlanetFilmsArguments, PlanetResidentsArguments, PlanetsConnection,
 };
 
+/// A planet as the database has it.
 pub struct PlanetData {
     name: &'static str,
     diameter: i32,
@@ -32,6 +34,7 @@ pub struct PlanetData {
 
 const ALL_FILMS: &[&str] = &["1", "2", "3"];
 
+/// The planets by ID.
 pub fn data() -> Catalog<PlanetData> {
     [
         (
@@ -140,6 +143,7 @@ pub fn data() -> Catalog<PlanetData> {
     .into()
 }
 
+/// The planet as the type of the schema, with the fields that have no resolver.
 fn to_graphql(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
     Planet::builder(ctx)
         .id(ctx.global_id_for(id))

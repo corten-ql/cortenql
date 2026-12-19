@@ -1,3 +1,7 @@
+//! The engine as the service and tenant APIs see it: it executes operations, and selections for resolvers.
+//!
+//! `wiring::engine_impl` has the implementation. A resolver reaches its engine through the
+//! `EngineExecutionContext`.
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -13,6 +17,7 @@ use crate::api::{ExecutionInput, JsonMap};
 
 /// Executes GraphQL operations against a schema.
 pub trait Engine: Send + Sync {
+    /// The schema that clients of this engine see. Operations are validated against it.
     fn schema(&self) -> &EngineSchema;
 
     /// Whether [`execute`](Self::execute) can return an incremental result.
@@ -54,7 +59,9 @@ pub trait Engine: Send + Sync {
 /// The root type that a resolver executes selections on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum OperationType {
+    /// Selections on the query type.
     #[default]
     Query,
+    /// Selections on the mutation type.
     Mutation,
 }

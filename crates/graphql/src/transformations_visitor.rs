@@ -1,4 +1,8 @@
 //! Applies [`SchemaTransformations`] to a schema.
+//!
+//! This is the last step of building a schema view: the visitors of `scope_visitors` decide what stays, and
+//! the functions here rewrite the `TypeDefinitionRegistry` accordingly. `scoped_schema_builder` then assembles
+//! the result into a schema.
 use std::collections::HashSet;
 
 use apollo_compiler::ast::{Definition, InputValueDefinition};
@@ -20,6 +24,13 @@ pub(crate) fn transform_schema(
     crate::graphql_schema::GraphQLSchema::make_unexecutable_schema(registry)
 }
 
+/// A copy of `registry` with the transformations applied.
+///
+/// Removed types go, with their extensions, their wiring as root types, and the arguments of directives
+/// and fields that have their type. Each remaining type keeps the members listed for it, except those that
+/// refer to a removed type. A member stays in the definition or extension that declared it, a listed
+/// member that nothing declared goes to the base definition, and an extension left with neither members
+/// nor directives is dropped. Types without changes are not touched.
 pub(crate) fn transform_registry(
     registry: &TypeDefinitionRegistry,
     transformations: &SchemaTransformations,
@@ -78,14 +89,18 @@ pub(crate) fn transform_registry(
     registry
 }
 
+/// Whether any of `arguments` has a removed type.
 fn uses_removed_type(arguments: &[Node<InputValueDefinition>], removed: &HashSet<Name>) -> bool {
     arguments.iter().any(|a| removed.contains(a.ty.inner_named_type()))
 }
 
+/// Drops the arguments that have a removed type.
 fn retain_arguments(arguments: &mut Vec<Node<InputValueDefinition>>, removed: &HashSet<Name>) {
     arguments.retain(|a| !removed.contains(a.ty.inner_named_type()));
 }
 
+/// `definition` with its members replaced by `children`. Field arguments of a removed type are dropped.
+/// Children of a kind that the definition cannot hold are ignored.
 fn with_members(mut definition: Definition, children: Vec<SchemaChild>, removed: &HashSet<Name>) -> Definition {
     let (mut fields, mut input_fields, mut values, mut types) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for child in children {

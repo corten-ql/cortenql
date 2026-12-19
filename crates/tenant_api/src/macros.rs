@@ -93,6 +93,7 @@ macro_rules! graphql_object {
             }
         }
         impl $name {
+            /// Starts a new object. Fields that are not set stay unset: reading them fails.
             pub fn builder(context: &$crate::context::Context) -> $builder {
                 $builder($crate::object_builder::ObjectBuilder::new(context))
             }
@@ -102,6 +103,7 @@ macro_rules! graphql_object {
             }
         }
 
+        #[doc = concat!("Builds a [`", stringify!($name), "`], with a setter for each field.")]
         pub struct $builder($crate::object_builder::ObjectBuilder<$name>);
         impl $builder {
             /// Sets a field by its name in the schema.
@@ -125,7 +127,10 @@ macro_rules! graphql_abstract {
         $(#[$meta])*
         #[derive(Clone)]
         pub enum $name {
-            $($object($object)),*
+            $(
+                #[doc = concat!("The value is a [`", stringify!($object), "`].")]
+                $object($object)
+            ),*
         }
         $(impl From<$object> for $name {
             fn from(object: $object) -> Self {
@@ -137,6 +142,7 @@ macro_rules! graphql_abstract {
         }
         impl $crate::reflect::CompositeOutput for $name {}
         impl $name {
+            /// The data of the object, whichever type it has.
             pub fn base(&self) -> &$crate::object::ObjectBase {
                 match *self {
                     $(Self::$object(ref object) => $crate::object::Object::base(object)),*
@@ -229,6 +235,7 @@ macro_rules! graphql_input {
             }
         }
         impl $name {
+            /// Starts a new value. Fields that are not set get their default, if they have one.
             pub fn builder(context: &$crate::context::Context) -> $builder {
                 $builder($crate::input::InputBuilder::new(context))
             }
@@ -238,6 +245,7 @@ macro_rules! graphql_input {
             }
         }
 
+        #[doc = concat!("Builds a [`", stringify!($name), "`], with a setter for each field.")]
         pub struct $builder($crate::input::InputBuilder<$name>);
         impl $builder {
             /// Gives the first error, if a field is missing or was set to a wrong value.

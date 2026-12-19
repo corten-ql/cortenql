@@ -1,3 +1,5 @@
+//! When and how the entries of a data loader are loaded: together at the next tick, or each one
+//! right away.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/InternalDispatchStrategy.kt
 //
 // Upstream publishes a new batch, schedules it and then adds the entry, looping if another
@@ -19,7 +21,9 @@ pub type OnFailedDispatch<K> = Arc<dyn Fn(&[K], &Throwable) + Send + Sync>;
 
 /// Decides when the entries of a loader are loaded.
 pub enum InternalDispatchStrategy<K, V> {
+    /// Collects entries into batches.
     Batch(BatchDispatchStrategy<K, V>),
+    /// Loads each entry on its own.
     Immediate(ImmediateDispatchStrategy<K, V>),
 }
 
@@ -47,6 +51,7 @@ impl<K: LoaderKey, V: LoaderValue> InternalDispatchStrategy<K, V> {
         Self::Immediate(ImmediateDispatchStrategy(Loading { batch_load_fn, options, instrumentation }))
     }
 
+    /// The instrumentation that the strategy was created with.
     pub fn instrumentation(&self) -> &Arc<dyn DataLoaderInstrumentation> {
         match self {
             Self::Batch(s) => &s.loading.instrumentation,
@@ -54,6 +59,10 @@ impl<K: LoaderKey, V: LoaderValue> InternalDispatchStrategy<K, V> {
         }
     }
 
+    /// Arranges for `result` to be completed with the value for `key`.
+    ///
+    /// With batching this returns as soon as the entry is in a batch. With immediate dispatch it returns
+    /// after the load. `on_failed_dispatch` gets the keys whose load failed, so that the cache can drop them.
     pub async fn schedule_result(
         &self,
         key: K,
@@ -73,6 +82,7 @@ impl<K: LoaderKey, V: LoaderValue> InternalDispatchStrategy<K, V> {
     }
 }
 
+/// One load: the key, its context and the result to complete.
 struct Entry<K, V> {
     key: K,
     key_context: Option<KeyContext>,
@@ -102,9 +112,11 @@ struct Entries<K: LoaderKey, V: LoaderValue> {
     on_failed_dispatch: OnFailedDispatch<K>,
 }
 impl<K: LoaderKey, V: LoaderValue> Entries<K, V> {
+    /// The keys of the entries, in order.
     fn keys(&self) -> Vec<K> {
         self.entries.iter().map(|e| e.key.clone()).collect()
     }
+    /// Fails every entry that is still pending, after telling the cache to forget the keys.
     fn fail_all(&self, failure: &Throwable) {
         // Evict first, so that a caller resumed by the failure can retry.
         (self.on_failed_dispatch)(&self.keys(), failure);
@@ -122,11 +134,14 @@ impl<K: LoaderKey, V: LoaderValue> Drop for Entries<K, V> {
 }
 
 impl<K: LoaderKey, V: LoaderValue> Loading<K, V> {
+    /// Tells the entry and the instrumentation which batch the entry has joined.
     fn add(&self, entry: &Entry<K, V>, state: &BatchState) {
         entry.result.batch_state.complete(state.clone());
         self.instrumentation.on_add_batch_entry(&entry.key, entry.key_context.as_ref(), state);
     }
 
+    /// Loads the entries with one call of the batch load function and completes their results.
+    /// If the call fails, or returns fewer results than keys, every entry fails.
     async fn load(
         &self,
         entries: Vec<Entry<K, V>>,
@@ -180,9 +195,12 @@ impl<K: LoaderKey, V: LoaderValue> Loading<K, V> {
     }
 }
 
+/// Collects entries into a batch and schedules the dispatch of each new batch.
 pub struct BatchDispatchStrategy<K, V> {
     loading: Loading<K, V>,
+    /// Called once for every new batch.
     batch_schedule_fn: DispatchScheduleFn,
+    /// The batch that new entries join, unless it is full or dispatched.
     current_batch: Mutex<Option<Arc<Batch<K, V>>>>,
 }
 
@@ -190,6 +208,7 @@ pub struct BatchDispatchStrategy<K, V> {
 struct Batch<K, V> {
     /// `None` once dispatched, after which nothing can join.
     entries: Mutex<Option<Vec<Entry<K, V>>>>,
+    /// What the instrumentation keeps for the batch.
     state: BatchState,
 }
 impl<K, V> Batch<K, V> {
@@ -241,4 +260,5 @@ impl<K: LoaderKey, V: LoaderValue> BatchDispatchStrategy<K, V> {
     }
 }
 
+/// Loads each entry on its own, as soon as it is scheduled.
 pub struct ImmediateDispatchStrategy<K, V>(Loading<K, V>);

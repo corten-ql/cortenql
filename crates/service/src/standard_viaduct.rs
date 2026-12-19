@@ -1,3 +1,4 @@
+//! [`StandardViaduct`]: a service that executes operations with the engines of its schemas.
 use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
@@ -22,22 +23,44 @@ use crate::schema_registry::SchemaNotFoundException;
 
 /// A service with its schemas and engines. Cheap to clone.
 ///
+/// Create it once at startup with [`StandardViaduct::builder`] and send all requests through it. The
+/// [`Viaduct`] trait has the methods that execute operations, so import it to call them. Each request names
+/// the schema it runs against with a `SchemaId`.
+///
 /// Upstream also has entry points for graphql-java, and runs requests on an executor that is
 /// configured. Here they run wherever the caller polls them.
+///
+/// ```ignore
+/// async fn create_viaduct() -> Result<StandardViaduct> {
+///     let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
+///     let builder = StandardViaduct::builder().with_schema_configuration(schema);
+///     builder.with_modules(load_modules([resolvers::module()?])?).build().await
+/// }
+///
+/// async fn run(viaduct: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {
+///     let result = viaduct.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+///     Ok(result.to_specification())
+/// }
+/// ```
 #[derive(Clone)]
 pub struct StandardViaduct {
     engine_registry: Arc<EngineRegistry>,
 }
 impl StandardViaduct {
+    /// A service over engines that already exist. Services normally use [`builder`](Self::builder) instead.
     pub fn new(engine_registry: EngineRegistry) -> Self {
         Self { engine_registry: Arc::new(engine_registry) }
     }
+    /// Starts the settings of a new service. See [`Builder`].
     pub fn builder() -> Builder {
         Builder::default()
     }
+    /// The engines and schemas of the service.
     pub fn engine_registry(&self) -> &EngineRegistry {
         &self.engine_registry
     }
+    /// The schema that requests with this ID run against, as clients see it.
+    ///
     /// Fails with a [`SchemaNotFoundException`] if there is no such schema.
     pub fn schema(&self, id: &SchemaId) -> Result<EngineSchema, Throwable> {
         self.engine_registry.schemas().schema(id)
@@ -54,6 +77,7 @@ impl StandardViaduct {
         }
     }
 
+    /// Runs an operation without incremental delivery. A missing schema is an error in the result.
     async fn execute_completely(
         &self,
         input: ExecutionInput,
@@ -74,6 +98,8 @@ impl StandardViaduct {
         }
     }
 
+    /// Runs an operation with incremental delivery enabled. The stream has one standard result, or the initial
+    /// result and then each update.
     async fn execute_incrementally(
         &self,
         input: ExecutionInput,

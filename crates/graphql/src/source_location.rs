@@ -1,3 +1,7 @@
+//! Positions in GraphQL source text, as error messages and results report them.
+//!
+//! [`SourceLocation`] is the crate's own position type, converted from the spans of `apollo-compiler`.
+//! `parsed_selections`, `defer_usage` and the scope validation errors all carry it.
 use apollo_compiler::parser::{SourceMap, SourceSpan};
 
 use crate::default_schema_factory::SDL_FILENAME;
@@ -5,17 +9,24 @@ use crate::default_schema_factory::SDL_FILENAME;
 /// A location in a GraphQL document. Lines and columns start at 1.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SourceLocation {
+    /// The line, starting at 1, or -1 for definitions supplied by the framework.
     pub line: i32,
+    /// The column, starting at 1, or -1 for definitions supplied by the framework.
     pub column: i32,
+    /// The name of the source file or document the location is in, when known.
     pub source_name: Option<String>,
 }
 
 impl SourceLocation {
+    /// A location from its parts, without checking them.
     pub fn new(line: i32, column: i32, source_name: Option<String>) -> Self {
         Self { line, column, source_name }
     }
 
-    /// Definitions supplied by the framework have no real position, so they report -1:-1.
+    /// The location of the start of `span`.
+    ///
+    /// Definitions supplied by the framework have no real position, so they report -1:-1. Returns `None`
+    /// when the span's file is not in `sources` or its position cannot be computed.
     pub fn from_span(span: SourceSpan, sources: &SourceMap) -> Option<Self> {
         let source_name = sources.get(&span.file_id())?.path().to_string_lossy().into_owned();
         if source_name == SDL_FILENAME {

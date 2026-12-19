@@ -1,3 +1,6 @@
+//! Creates engines. The service creates one factory, and with it an engine for every schema of a scope.
+//!
+//! All engines of a factory share the full schema, the resolvers and the cache of query plans.
 use std::sync::Arc;
 
 use crate::api::engine::Engine;
@@ -11,9 +14,13 @@ use crate::wiring::engine_impl::EngineImpl;
 
 /// Creates the engines of a service, one for each schema that clients can see.
 pub struct EngineFactory {
+    /// The schema that requests are executed against.
     full_schema: FullSchema,
+    /// The settings and hooks that every engine gets.
     config: EngineConfiguration,
+    /// The resolvers and checkers of all modules.
     dispatcher_registry: Arc<DispatcherRegistry>,
+    /// Caches plans. Shared by the engines, since all of them plan against the full schema.
     query_plan_factory: Arc<dyn QueryPlanFactory>,
 }
 impl EngineFactory {
@@ -33,6 +40,8 @@ impl EngineFactory {
     pub fn create(&self, schema: EngineSchema) -> Arc<dyn Engine> {
         self.create_with_document_provider(schema, Arc::new(NoOpPreparsedDocumentProvider))
     }
+    /// Like [`create`](Self::create), with a provider that can keep parsed and validated documents.
+    /// The provider must not be shared with an engine for another schema.
     pub fn create_with_document_provider(
         &self,
         schema: EngineSchema,

@@ -1,3 +1,4 @@
+//! Vehicles.
 use std::sync::Arc;
 
 use viaduct::tenant_api::context::Context;
@@ -9,6 +10,7 @@ use viaduct::tenant_runtime::resolver;
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, Vehicle};
 
+/// A vehicle as the database has it.
 pub struct VehicleData {
     name: &'static str,
     model: &'static str,
@@ -24,6 +26,7 @@ pub struct VehicleData {
     created: String,
 }
 
+/// The vehicles by ID.
 pub fn data() -> Catalog<VehicleData> {
     let speeder_bike = VehicleData {
         name: "Speeder bike",
@@ -42,6 +45,7 @@ pub fn data() -> Catalog<VehicleData> {
     [("1", speeder_bike)].into()
 }
 
+/// The vehicle as the type of the schema.
 fn to_graphql(ctx: &Context, id: &str, data: &VehicleData) -> Result<Vehicle> {
     Vehicle::builder(ctx)
         .id(ctx.global_id_for(id))

@@ -1,3 +1,4 @@
+//! The cache of a data loader: equal keys share one result, also while it is still loading.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/ThreadSafeInternalDataLoader.kt
 use std::any::Any;
 use std::collections::HashMap;
@@ -22,9 +23,13 @@ impl<K, V, C> Clone for ThreadSafeInternalDataLoader<K, V, C> {
     }
 }
 
+/// What the clones of a loader share.
 struct Inner<K, V, C> {
+    /// Loads the entries that are not in the cache.
     strategy: InternalDispatchStrategy<K, V>,
+    /// How a key finds an existing result.
     cache_keys: CacheKeys<K, C>,
+    /// Without caching every load gets a result of its own.
     caching_enabled: bool,
     /// Results by candidate group and cache key. There is one group without a candidate
     /// function.
@@ -32,10 +37,12 @@ struct Inner<K, V, C> {
 }
 
 impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> Inner<K, V, C> {
+    /// Locks the cache.
     fn cache(&self) -> MutexGuard<'_, HashMap<u64, IndexMap<C, BatchResult<V>>>> {
         self.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The candidate group of a cache key. Always 0 without a candidate function.
     fn group(&self, cache_key: &C) -> u64 {
         self.cache_keys.match_candidate.as_ref().map_or(0, |f| f(cache_key))
     }
@@ -61,6 +68,7 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> Inner<K, V, C> {
         (result, true)
     }
 
+    /// Forgets the result for a key, so that the next load of the key starts again.
     fn clear(&self, key: &K) {
         if self.caching_enabled {
             let cache_key = (self.cache_keys.cache_key)(key);
@@ -93,6 +101,11 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K,
         try_join_all(keys.into_iter().zip(contexts).map(|(k, c)| self.load(k, c))).await
     }
 
+    /// Loads one key. A key that is cached or loading shares that result. Otherwise the key goes to the
+    /// dispatch strategy.
+    ///
+    /// The failure of a whole batch is never cached. The error of a single key is cached, unless
+    /// `caching_exceptions_enabled` is off.
     pub async fn load(&self, key: K, key_context: Option<KeyContext>) -> Try<V> {
         let inner = &self.0;
         let (entry, created) = inner.find_or_create(&key);
@@ -116,11 +129,13 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K,
         result
     }
 
+    /// Forgets the result for a key.
     #[cfg(test)]
     pub fn clear(&self, key: &K) {
         self.0.clear(key);
     }
 
+    /// Forgets all results.
     #[cfg(test)]
     pub fn clear_all(&self) {
         self.0.cache().clear();

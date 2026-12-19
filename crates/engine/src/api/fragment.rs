@@ -1,3 +1,5 @@
+//! A fragment with the values of its variables: the form in which selections go back to tenant code
+//! as text.
 use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::{Document, FragmentDefinition};
@@ -20,6 +22,7 @@ pub struct Fragment {
     definition: OnceLock<Result<Node<FragmentDefinition>, Throwable>>,
 }
 impl Fragment {
+    /// Does not parse or check anything yet. See [`definition`](Self::definition).
     pub fn new(source: impl Into<FragmentSource>, variables: JsonMap) -> Self {
         Self { source: source.into(), variables, definition: OnceLock::new() }
     }
@@ -27,9 +30,11 @@ impl Fragment {
     pub fn document(&self) -> String {
         self.source.document_string()
     }
+    /// The whole document. Text is parsed here, through the document cache. Fails if it is not valid syntax.
     pub fn parsed_document(&self) -> Result<Arc<Document>, Throwable> {
         self.source.document()
     }
+    /// The values of the variables that the fragment uses.
     pub fn variables(&self) -> &JsonMap {
         &self.variables
     }
@@ -46,6 +51,7 @@ impl Fragment {
         result.as_ref().map_err(Clone::clone)
     }
 
+    /// Finds the single fragment of the document, checks its variables and adds `__typename`.
     fn find_definition(&self) -> Result<Node<FragmentDefinition>, Throwable> {
         let document = self.parsed_document()?;
         let mut fragments = document.definitions.iter().filter_map(|definition| definition.as_fragment_definition());
@@ -90,7 +96,9 @@ fn argument_variable_references(fragment: &Node<FragmentDefinition>) -> IndexSet
 /// What a [`Fragment`] is made from.
 #[derive(Debug, Clone)]
 pub enum FragmentSource {
+    /// The text of a document. Parsed on demand.
     Text(Arc<str>),
+    /// A document that is already parsed.
     Document(Arc<Document>),
 }
 impl FragmentSource {
@@ -101,6 +109,7 @@ impl FragmentSource {
             Self::Document(document) => document.serialize().no_indent().to_string(),
         }
     }
+    /// The parsed document. Fails for text that is not valid syntax.
     pub fn document(&self) -> Result<Arc<Document>, Throwable> {
         match self {
             Self::Text(text) => parse_document_cached(text),
