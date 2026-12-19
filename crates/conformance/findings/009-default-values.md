@@ -1,0 +1,27 @@
+# 009: A schema may have default values that do not fit
+
+Oracle: graphql-java 26.2, `UnExecutableSchemaGenerator`. This was run. Found by `tests/schemas.rs` while it looked for something else.
+
+## Cases
+
+```graphql
+type Query { a(x: Int = "a"): Int }
+input I { a: Int = "a" } type Query { a(x: I): Int }
+enum E { A } type Query { a(x: E = B): Int }
+type Query { a(x: Int! = null): Int }
+input I { a: Int } type Query { a(x: I = {b: 1}): Int }
+input I @oneOf { a: Int b: Int } type Query { a(x: I = {a: 1, b: 1}): Int }
+```
+
+| | |
+| --- | --- |
+| Expected | `InvalidSchemaException: invalid schema: Invalid default value StringValue{value='a'} for type Int`, and alike. |
+| Actual | `GraphQLSchema::parse` accepts all of them. The mistake only shows when a request needs the default. |
+
+## Probable cause
+
+`GraphQLSchema::make_unexecutable_schema` leaves validation to `apollo-compiler`, which does not check defaults. The rule of graphql-java is `graphql.schema.validation.DefaultValuesAreValid`.
+
+## Effect on generation
+
+Nothing is left out. Generated schemas only have defaults that fit.

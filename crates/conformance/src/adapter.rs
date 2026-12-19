@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use futures_util::future::{BoxFuture, FutureExt};
 use viaduct_conformance_model::behaviour::Produced;
-use viaduct_conformance_model::case::{Case, JsonMap, ObjectId, Timing, TypeKind, WorldValue, MUTATION, QUERY};
+use viaduct_conformance_model::case::{
+    Case, JsonMap, ObjectId, SchemaSpec, Timing, TypeKind, WorldValue, MUTATION, QUERY,
+};
 use viaduct_conformance_model::reference::{ErrorKind, Path, Segment};
 use viaduct_engine::api::engine::Engine;
 use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
@@ -33,6 +35,15 @@ use crate::observe::Journal;
 /// Begins the message of every failure that a case asks for, so that it is not mistaken for one of the engine.
 const FAILURE: &str = "requested failure: ";
 
+/// Parts of the messages for a value that the type of its field does not allow. The engine has no other sign for it.
+const WRONG_VALUE: [&str; 5] = [
+    "Can't serialize value (",
+    "is not a possible type for",
+    "Invariant: expected engine result to be",
+    "Expected data to be an Iterable",
+    "Invalid enum value '",
+];
+
 /// What the resolvers and objects of one engine share.
 struct Shared {
     case: Case,
@@ -40,10 +51,13 @@ struct Shared {
     journal: Journal,
 }
 
-/// The engine of a case. The resolvers write to the journal.
-pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwable> {
-    let mut sdl = case.schema.to_sdl();
-    if case.schema.types.iter().any(|ty| ty.name == MUTATION) {
+/// The schema of a case, with the defaults that every application gets.
+pub fn schema(case: &Case) -> Result<EngineSchema, Throwable> {
+    schema_of(&case.schema, case.schema.to_sdl())
+}
+/// The same for another text, such as one with directives that a case does not have.
+pub fn schema_of(spec: &SchemaSpec, mut sdl: String) -> Result<EngineSchema, Throwable> {
+    if spec.types.iter().any(|ty| ty.name == MUTATION) {
         // The defaults would add a definition without the mutations, since they only know types that they add.
         sdl += "schema {\n  query: Query\n  mutation: Mutation\n}\n";
     }
@@ -56,7 +70,12 @@ pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwabl
         ..AddDefaults::default()
     };
     add_defaults(&mut registry, defaults)?;
-    let schema = EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry)?);
+    Ok(EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry)?))
+}
+
+/// The engine of a case. The resolvers write to the journal.
+pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwable> {
+    let schema = schema(case)?;
     let shared = Arc::new(Shared { case: case.clone(), schema: schema.clone(), journal });
 
     let mut resolvers: FieldExecutors = Vec::new();
@@ -241,6 +260,8 @@ pub fn classify(error: &GraphQLError) -> (Path, ErrorKind) {
         ErrorKind::NonNull
     } else if error.message.contains(FAILURE) {
         ErrorKind::Resolver
+    } else if WRONG_VALUE.iter().any(|part| error.message.contains(part)) {
+        ErrorKind::Coercion
     } else {
         ErrorKind::Other(format!("{}: {}", error.error_type, error.message))
     };

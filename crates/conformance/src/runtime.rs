@@ -54,21 +54,28 @@ impl fmt::Display for NoAnswer {
 
 /// Executes the request of the case on a new engine.
 pub fn run(case: &Case) -> Result<Observed, NoAnswer> {
-    let (result, panics) = while_watched(case, || catch_unwind(AssertUnwindSafe(|| run_unwatched(case))));
+    run_document(case, &case.operation.to_document())
+}
+/// Executes another document instead of the one of the case.
+pub fn run_document(case: &Case, document: &str) -> Result<Observed, NoAnswer> {
+    without_panic(case, || run_unwatched(case, document))?
+}
+/// Calls a function about the case that should neither panic nor block the thread.
+pub fn without_panic<T>(case: &Case, function: impl FnOnce() -> T) -> Result<T, NoAnswer> {
+    let (result, panics) = while_watched(case, || catch_unwind(AssertUnwindSafe(function)));
     if !panics.is_empty() {
         return Err(NoAnswer::Panicked(panics.join("; ")));
     }
-    result.unwrap_or_else(|payload| Err(NoAnswer::Panicked(message_of(&*payload))))
+    result.map_err(|payload| NoAnswer::Panicked(message_of(&*payload)))
 }
 
-fn run_unwatched(case: &Case) -> Result<Observed, NoAnswer> {
+fn run_unwatched(case: &Case, document: &str) -> Result<Observed, NoAnswer> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build();
     let runtime = runtime.expect("a runtime can be created");
     let journal = Journal::default();
     let result = runtime.block_on(async {
         let engine = adapter::engine(case, journal.clone()).map_err(|e| NoAnswer::NotBuilt(format!("{e:?}")))?;
-        let text = case.operation.to_document();
-        let mut input = ExecutionInput::builder().operation_text(text).variables(case.variables.clone());
+        let mut input = ExecutionInput::builder().operation_text(document).variables(case.variables.clone());
         if let Some(name) = &case.operation.operation_name {
             input = input.operation_name(name.clone());
         }

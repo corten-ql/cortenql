@@ -30,7 +30,11 @@ pub struct Finding {
     /// One line about it.
     pub title: String,
     /// The names of the files in `corpus/` that show it.
+    #[serde(default)]
     pub cases: Vec<String>,
+    /// What shows it in a test without cases. The test says what the lines mean.
+    #[serde(default)]
+    pub examples: Vec<String>,
     /// The features that generators leave out because of it. See `GenConfig::excluded`.
     #[serde(default)]
     pub excludes: Vec<String>,
@@ -42,7 +46,7 @@ impl Known {
         let known: Self = toml::from_str(&read(&path)).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         for finding in &known.finding {
             assert!(directory("findings").join(format!("{}.md", finding.id)).exists(), "{} has no file", finding.id);
-            assert!(!finding.cases.is_empty(), "{} has no case", finding.id);
+            assert!(!finding.cases.is_empty() || !finding.examples.is_empty(), "{} has no case", finding.id);
             for case in &finding.cases {
                 assert!(directory("corpus").join(case).exists(), "{}: there is no {case}", finding.id);
             }
@@ -51,6 +55,18 @@ impl Known {
             }
         }
         known
+    }
+    /// Compares what fails in a test without cases with the examples that begin with the prefix. Panics if anything
+    /// else fails, and if an example does not fail any more.
+    pub fn compare(&self, prefix: &str, failures: &[(String, String)]) {
+        let examples = self.finding.iter().flat_map(|finding| &finding.examples);
+        let known: BTreeSet<_> = examples.filter_map(|example| example.strip_prefix(prefix)).collect();
+        let is_new = |(example, _): &&(String, String)| !known.contains(example.as_str());
+        let new: Vec<_> = failures.iter().filter(is_new).map(|(example, why)| format!("{example}: {why}")).collect();
+        assert!(new.is_empty(), "{}", new.join("\n"));
+        let fails = |known: &&&str| failures.iter().any(|(example, _)| example == **known);
+        let gone: Vec<_> = known.iter().filter(|known| !fails(known)).collect();
+        assert!(gone.is_empty(), "remove from findings/known.toml what does not fail any more: {gone:?}");
     }
     /// Everything that generators leave out.
     pub fn excluded(&self) -> BTreeSet<String> {

@@ -158,6 +158,44 @@ fn arguments_and_variables() {
     );
 }
 
+/// Variables of which parts do not fit, or only fit because upstream is lenient.
+#[test]
+fn variable_coercion() {
+    let config = GenConfig { variable_weight: 0.6, wrong_variable_weight: 0.04, random_schema_weight: 0.8, ..config() };
+    check(
+        "variable_coercion",
+        config,
+        &[
+            ("variable.custom_scalar", 7),
+            ("variable.default", 10),
+            ("variable.enum", 4),
+            ("variable.input_object", 4),
+            ("variable.null", 2),
+            ("variable.one_of", 2),
+            ("variable.rejected", 4),
+            ("variable.scalar", 24),
+            ("variable.single_for_list", 3),
+        ],
+    );
+}
+
+/// Values that the type of their field does not allow.
+#[test]
+fn result_coercion() {
+    let config = GenConfig { wrong_kind_weight: 0.25, random_schema_weight: 0.8, ..config() };
+    check(
+        "result_coercion",
+        config,
+        &[
+            ("result.converted", 5),
+            ("result.custom_scalar", 13),
+            ("result.does_not_fit", 5),
+            ("result.impossible_type", 1),
+            ("result.other_kind", 5),
+        ],
+    );
+}
+
 #[test]
 fn mutations() {
     let schemas = vec!["simple", "mutation", "null_bubbling", "star_wars"];
