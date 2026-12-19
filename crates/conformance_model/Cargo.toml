@@ -1,0 +1,18 @@
+[package]
+name = "viaduct_conformance_model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Test cases, generators and oracles for the conformance tests, independent of the engine"
+
+[dependencies]
+apollo-compiler.workspace = true
+proptest = { version = "1", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true
