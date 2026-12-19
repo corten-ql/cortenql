@@ -4,8 +4,8 @@ use axum::http::{Request, StatusCode};
 use axum::Router;
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use viaduct_service::api::global_id_codec::GlobalIDCodec;
-use viaduct_service::api::global_id_codec_default::GlobalIDCodecDefault;
+use viaduct::service::api::global_id_codec::GlobalIDCodec;
+use viaduct::service::api::global_id_codec_default::GlobalIDCodecDefault;
 
 struct App(Router);
 impl App {

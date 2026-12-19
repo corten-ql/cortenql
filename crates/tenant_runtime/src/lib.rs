@@ -1,7 +1,11 @@
 //! Makes the resolvers of tenants available to the engine.
-/// The macros refer to this crate by name.
+/// `#[resolver]` refers to this crate as `viaduct::tenant_runtime`.
 #[cfg(test)]
-extern crate self as viaduct_tenant_runtime;
+extern crate self as viaduct;
+#[cfg(test)]
+mod tenant_runtime {
+    pub use crate::registration;
+}
 
 mod field_executor;
 mod node_executor;

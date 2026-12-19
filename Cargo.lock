@@ -222,10 +222,8 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "viaduct",
  "viaduct_codegen",
- "viaduct_service",
- "viaduct_tenant_api",
- "viaduct_tenant_runtime",
 ]
 
 [[package]]
@@ -1199,12 +1197,8 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
+ "viaduct",
  "viaduct_codegen",
- "viaduct_engine",
- "viaduct_errors",
- "viaduct_service",
- "viaduct_tenant_api",
- "viaduct_tenant_runtime",
 ]
 
 [[package]]
@@ -1414,10 +1408,8 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "tokio",
+ "viaduct",
  "viaduct_codegen",
- "viaduct_service",
- "viaduct_tenant_api",
- "viaduct_tenant_runtime",
 ]
 
 [[package]]
@@ -1472,6 +1464,18 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "viaduct"
+version = "0.1.0"
+dependencies = [
+ "viaduct_engine",
+ "viaduct_errors",
+ "viaduct_graphql",
+ "viaduct_service",
+ "viaduct_tenant_api",
+ "viaduct_tenant_runtime",
+]
 
 [[package]]
 name = "viaduct_codegen"

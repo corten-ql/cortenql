@@ -1,0 +1,80 @@
+//! Viaduct: a GraphQL framework for one schema that many teams contribute to.
+//!
+//! Each team writes a *tenant module*: a part of the schema and the resolvers for it. Viaduct plans
+//! each operation, runs the resolvers that it needs, batches them and puts the response together.
+//!
+//! # A service in four steps
+//!
+//! 1. Write the schema, with `@resolver` on the fields and node types that have code.
+//! 2. Generate the Rust types in `build.rs` with `viaduct_codegen::generate_from_files`.
+//! 3. Implement [`FieldResolver`](prelude::FieldResolver) or one of its siblings, with
+//!    [`#[resolver]`](macro@resolver) on the `impl`.
+//! 4. Build the service and execute operations:
+//!
+//! ```ignore
+//! use viaduct::prelude::*;
+//!
+//! struct Greeting;
+//! #[resolver]
+//! impl FieldResolver<query::Greeting> for Greeting {
+//!     async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
+//!         Ok(Some("Hello, World!".into()))
+//!     }
+//! }
+//!
+//! let viaduct = StandardViaduct::builder()
+//!     .with_schema_configuration(SchemaConfiguration::from_sdl(SDL))
+//!     .with_modules(load_modules([tenant_module!("hello")?])?)
+//!     .build()
+//!     .await?;
+//! let result = viaduct.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
+//! ```
+//!
+//! [`prelude`] has what most services need. The modules below give access to everything else.
+
+/// The engine: plans and executes operations. Services rarely use it directly.
+pub use viaduct_engine as engine;
+/// The errors that all parts share.
+pub use viaduct_errors as errors;
+/// GraphQL documents and schemas.
+pub use viaduct_graphql as graphql;
+/// Setting up a service and executing operations.
+pub use viaduct_service as service;
+/// What resolvers are written with. Generated code refers to this.
+pub use viaduct_tenant_api as tenant_api;
+/// Tenant modules and the registration of resolvers. `#[resolver]` refers to this.
+pub use viaduct_tenant_runtime as tenant_runtime;
+
+pub use viaduct_engine::runtime::mat::MatSettings;
+pub use viaduct_service::api::execution_input::ExecutionInput;
+pub use viaduct_service::api::schema_id::SchemaId;
+pub use viaduct_service::api::viaduct::Viaduct;
+pub use viaduct_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
+pub use viaduct_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
+pub use viaduct_service::standard_viaduct::StandardViaduct;
+pub use viaduct_tenant_api::{Result, Throwable};
+pub use viaduct_tenant_runtime::registration::Services;
+pub use viaduct_tenant_runtime::tenant_module::{load_modules, TenantModule};
+/// Registers a resolver, so that [`tenant_module!`] finds it.
+pub use viaduct_tenant_runtime::resolver;
+pub use viaduct_tenant_runtime::tenant_module;
+
+/// What most services and resolvers need: `use viaduct::prelude::*;`
+pub mod prelude {
+    pub use viaduct_tenant_api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
+    pub use viaduct_tenant_api::context::Context;
+    pub use viaduct_tenant_api::global_id::GlobalID;
+    pub use viaduct_tenant_api::input::{ConnectionArguments, NoArguments};
+    pub use viaduct_tenant_api::resolver::{
+        BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResolver, NodeResults, Requirements, Variable,
+        VariablesProvider,
+    };
+    pub use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext, VariablesContext};
+    pub use viaduct_tenant_api::scalars::BackingData;
+    pub use viaduct_tenant_api::variables::Variables;
+
+    pub use crate::{
+        load_modules, resolver, tenant_module, ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId,
+        ScopeConfig, Services, StandardViaduct, TenantModule, Throwable, Viaduct,
+    };
+}

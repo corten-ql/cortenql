@@ -7,10 +7,10 @@ mod mutations;
 
 use std::sync::Arc;
 
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::registration::Services;
-use viaduct_tenant_runtime::tenant_module;
-use viaduct_tenant_runtime::tenant_module::TenantModule;
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::registration::Services;
+use viaduct::tenant_runtime::tenant_module;
+use viaduct::tenant_runtime::tenant_module::TenantModule;
 
 use crate::common::ExternalDataClient;
 use data::{Cast, Characters};

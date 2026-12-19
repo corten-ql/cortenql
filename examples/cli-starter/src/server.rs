@@ -8,11 +8,11 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use viaduct_service::api::execution_input::ExecutionInput;
-use viaduct_service::api::schema_id::SchemaId;
-use viaduct_service::api::viaduct::Viaduct;
-use viaduct_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
-use viaduct_service::standard_viaduct::StandardViaduct;
+use viaduct::service::api::execution_input::ExecutionInput;
+use viaduct::service::api::schema_id::SchemaId;
+use viaduct::service::api::viaduct::Viaduct;
+use viaduct::service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
+use viaduct::service::standard_viaduct::StandardViaduct;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

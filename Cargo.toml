@@ -6,11 +6,14 @@ members = ["crates/*", "examples/*"]
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
+repository = "https://github.com/kristileka/viaduct-rs"
+rust-version = "1.85"
 
 [workspace.dependencies]
 apollo-compiler = "1.34.0"
 # arbitrary_precision keeps every digit of BigInteger and BigDecimal values.
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+viaduct = { path = "crates/viaduct" }
 viaduct_codegen = { path = "crates/codegen" }
 viaduct_engine = { path = "crates/engine" }
 viaduct_errors = { path = "crates/errors" }
@@ -19,3 +22,11 @@ viaduct_macros = { path = "crates/macros" }
 viaduct_service = { path = "crates/service" }
 viaduct_tenant_api = { path = "crates/tenant_api" }
 viaduct_tenant_runtime = { path = "crates/tenant_runtime" }
+
+[workspace.lints.rust]
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+# The engine passes many values through its layers, as upstream does.
+too_many_arguments = "allow"
+type_complexity = "allow"

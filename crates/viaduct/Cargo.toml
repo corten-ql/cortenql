@@ -1,0 +1,22 @@
+[package]
+name = "viaduct"
+description = "A GraphQL framework for services that many teams contribute to, ported from Airbnb Viaduct"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+keywords = ["graphql", "server", "framework", "async"]
+categories = ["web-programming", "asynchronous"]
+readme = "../../README.md"
+
+[dependencies]
+viaduct_engine.workspace = true
+viaduct_errors.workspace = true
+viaduct_graphql.workspace = true
+viaduct_service.workspace = true
+viaduct_tenant_api.workspace = true
+viaduct_tenant_runtime.workspace = true
+
+[lints]
+workspace = true

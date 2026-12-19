@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use viaduct_tenant_api::context::Context;
-use viaduct_tenant_api::resolver::{FieldResolver, NodeResolver};
-use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::resolver;
+use viaduct::tenant_api::context::Context;
+use viaduct::tenant_api::resolver::{FieldResolver, NodeResolver};
+use viaduct::tenant_api::resolver_context::{FieldContext, NodeContext};
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::resolver;
 
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, Vehicle};

@@ -1,4 +1,4 @@
-//! The `#[resolver]` attribute. Use it from `viaduct_tenant_runtime`.
+//! The `#[resolver]` attribute. Use it from the `viaduct` crate, which the generated code refers to.
 use proc_macro::TokenStream;
 use proc_macro2::TokenStream as Tokens;
 use quote::quote;
@@ -56,8 +56,8 @@ fn registration(services: Punctuated<Ident, Token![,]>, item: &ItemImpl) -> Resu
         (quote!(services), quote!(#resolver { #(#names: services.require(stringify!(#resolver))?),* }))
     };
     Ok(quote! {
-        ::viaduct_tenant_runtime::registration::inventory::submit! {
-            ::viaduct_tenant_runtime::registration::Registration::new(module_path!(), |module, #parameter| {
+        ::viaduct::tenant_runtime::registration::inventory::submit! {
+            ::viaduct::tenant_runtime::registration::Registration::new(module_path!(), |module, #parameter| {
                 Ok(module.#register::<#target, _>(#value))
             })
         }

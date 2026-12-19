@@ -3,6 +3,10 @@ name = "viaduct_service"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Sets up a Viaduct service and executes operations on it"
+keywords = ["graphql", "server"]
 
 [dependencies]
 apollo-compiler.workspace = true
@@ -16,3 +20,6 @@ viaduct_graphql.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true

@@ -18,7 +18,8 @@ fn the_code_for_the_tests_is_up_to_date() {
         let file = directory.join(format!("{name}.rs"));
         let output = std::env::temp_dir().join(format!("viaduct-codegen-{}.rs", std::process::id()));
         generate_from_files(&[schema], &output).unwrap();
-        let code = std::fs::read_to_string(&output).unwrap();
+        // The tenant crates cannot depend on `viaduct`, so their copy names the API crate itself.
+        let code = std::fs::read_to_string(&output).unwrap().replace("::viaduct::tenant_api::", "::viaduct_tenant_api::");
         std::fs::remove_file(&output).unwrap();
         if std::env::var_os("UPDATE_GENERATED").is_some() {
             std::fs::write(&file, &code).unwrap();

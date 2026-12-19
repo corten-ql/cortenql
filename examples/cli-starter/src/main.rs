@@ -12,13 +12,13 @@ mod tests;
 use std::error::Error;
 
 use serde_json::{Map, Value};
-use viaduct_service::api::execution_input::ExecutionInput;
-use viaduct_service::api::schema_id::SchemaId;
-use viaduct_service::api::viaduct::Viaduct;
-use viaduct_service::schema_configuration::SchemaConfiguration;
-use viaduct_service::standard_viaduct::StandardViaduct;
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::tenant_module::load_modules;
+use viaduct::service::api::execution_input::ExecutionInput;
+use viaduct::service::api::schema_id::SchemaId;
+use viaduct::service::api::viaduct::Viaduct;
+use viaduct::service::schema_configuration::SchemaConfiguration;
+use viaduct::service::standard_viaduct::StandardViaduct;
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::tenant_module::load_modules;
 
 const DEFAULT_PORT: &str = "8080";
 

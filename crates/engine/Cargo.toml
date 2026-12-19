@@ -3,6 +3,10 @@ name = "viaduct_engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "The engine of Viaduct: plans and executes GraphQL operations"
+keywords = ["graphql", "async"]
 
 [dependencies]
 apollo-compiler.workspace = true
@@ -22,3 +26,6 @@ viaduct_graphql.workspace = true
 [dev-dependencies]
 metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[lints]
+workspace = true

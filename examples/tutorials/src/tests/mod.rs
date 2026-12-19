@@ -4,12 +4,12 @@ mod users_test;
 mod variables_test;
 
 use serde_json::{json, Value};
-use viaduct_service::api::execution_input::ExecutionInput;
-use viaduct_service::api::schema_id::SchemaId;
-use viaduct_service::api::viaduct::Viaduct;
-use viaduct_service::schema_configuration::SchemaConfiguration;
-use viaduct_service::standard_viaduct::StandardViaduct;
-use viaduct_tenant_runtime::tenant_module::TenantModule;
+use viaduct::service::api::execution_input::ExecutionInput;
+use viaduct::service::api::schema_id::SchemaId;
+use viaduct::service::api::viaduct::Viaduct;
+use viaduct::service::schema_configuration::SchemaConfiguration;
+use viaduct::service::standard_viaduct::StandardViaduct;
+use viaduct::tenant_runtime::tenant_module::TenantModule;
 
 async fn start(sdl: &str, module: TenantModule) -> StandardViaduct {
     let service = crate::start(SchemaConfiguration::from_sdl(sdl), vec![module]).await;

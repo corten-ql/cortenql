@@ -30,9 +30,12 @@ pub use generator::generate;
 /// Reads a schema that does not contain Viaduct's own definitions, and writes the code to `output`.
 pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
     let code = generate(&with_defaults(TypeDefinitionRegistry::parse_files(schema_files)?)?)?;
+    // Services depend on the `viaduct` crate, which has the API under this path.
+    let code = code.replace("::viaduct_tenant_api::", "::viaduct::tenant_api::");
     std::fs::write(output, code).map_err(Throwable::from_error)
 }
 
+/// The code as a string. It refers to `viaduct_tenant_api` directly, as the tests of the crates need it.
 pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
     generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
 }

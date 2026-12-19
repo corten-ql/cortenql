@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
-use viaduct_tenant_api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
-use viaduct_tenant_api::context::Context;
-use viaduct_tenant_api::input::{ConnectionArguments, NoArguments};
-use viaduct_tenant_api::resolver::{BatchNodeResolver, FieldResolver, NodeResults, Requirements};
-use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::resolver;
+use viaduct::tenant_api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
+use viaduct::tenant_api::context::Context;
+use viaduct::tenant_api::input::{ConnectionArguments, NoArguments};
+use viaduct::tenant_api::resolver::{BatchNodeResolver, FieldResolver, NodeResults, Requirements};
+use viaduct::tenant_api::resolver_context::{FieldContext, NodeContext};
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::resolver;
 
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, species, Planet, Species, SpeciesConnection, SpeciesEdge};

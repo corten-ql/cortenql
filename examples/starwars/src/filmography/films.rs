@@ -2,14 +2,14 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use viaduct_tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
-use viaduct_tenant_api::context::Context;
-use viaduct_tenant_api::input::NoArguments;
-use viaduct_tenant_api::resolver::{BatchFieldResolver, FieldResolver, NodeResolver, Requirements};
-use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
-use viaduct_tenant_api::scalars::BackingData;
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::resolver;
+use viaduct::tenant_api::connection::{ConnectionBuilder, DEFAULT_PAGE_SIZE};
+use viaduct::tenant_api::context::Context;
+use viaduct::tenant_api::input::NoArguments;
+use viaduct::tenant_api::resolver::{BatchFieldResolver, FieldResolver, NodeResolver, Requirements};
+use viaduct::tenant_api::resolver_context::{FieldContext, NodeContext};
+use viaduct::tenant_api::scalars::BackingData;
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::resolver;
 
 use super::data::{self, Cast, Characters};
 use crate::common::{invalid, page_size, strings, Catalog, ExternalDataClient};

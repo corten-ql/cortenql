@@ -3,15 +3,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use schema::*;
-use viaduct_tenant_api::batching::selections;
-use viaduct_tenant_api::global_id::GlobalID;
-use viaduct_tenant_api::input::NoArguments;
-use viaduct_tenant_api::resolver::{BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResults, Requirements};
-use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext};
-use viaduct_tenant_api::{Result, Throwable};
-use viaduct_tenant_runtime::registration::Services;
-use viaduct_tenant_runtime::tenant_module::TenantModule;
-use viaduct_tenant_runtime::{resolver, tenant_module};
+use viaduct::tenant_api::batching::selections;
+use viaduct::tenant_api::global_id::GlobalID;
+use viaduct::tenant_api::input::NoArguments;
+use viaduct::tenant_api::resolver::{BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResults, Requirements};
+use viaduct::tenant_api::resolver_context::{FieldContext, NodeContext};
+use viaduct::tenant_api::{Result, Throwable};
+use viaduct::tenant_runtime::registration::Services;
+use viaduct::tenant_runtime::tenant_module::TenantModule;
+use viaduct::tenant_runtime::{resolver, tenant_module};
 
 pub const SCHEMA: &str = include_str!("../schemas/batching.graphqls");
 pub mod schema {

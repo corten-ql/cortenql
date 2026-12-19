@@ -10,10 +10,10 @@ pub mod scopes;
 pub mod users;
 pub mod variables;
 
-use viaduct_service::schema_configuration::SchemaConfiguration;
-use viaduct_service::standard_viaduct::StandardViaduct;
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::tenant_module::{load_modules, TenantModule};
+use viaduct::service::schema_configuration::SchemaConfiguration;
+use viaduct::service::standard_viaduct::StandardViaduct;
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::tenant_module::{load_modules, TenantModule};
 
 /// Starts a service. Fails if the schema is invalid, or if a resolver is missing.
 pub async fn start(schema: SchemaConfiguration, modules: Vec<TenantModule>) -> Result<StandardViaduct> {

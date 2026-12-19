@@ -3,9 +3,16 @@ name = "viaduct_graphql"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "GraphQL documents, schemas and schema validation for Viaduct"
+keywords = ["graphql", "schema"]
 
 [dependencies]
 apollo-compiler.workspace = true
 indexmap = "2"
 serde_json.workspace = true
 viaduct_errors.workspace = true
+
+[lints]
+workspace = true

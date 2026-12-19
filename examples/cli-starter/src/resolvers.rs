@@ -2,9 +2,9 @@
 mod hello;
 mod starter;
 
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::tenant_module;
-use viaduct_tenant_runtime::tenant_module::TenantModule;
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::tenant_module;
+use viaduct::tenant_runtime::tenant_module::TenantModule;
 
 pub fn module() -> Result<TenantModule> {
     tenant_module!("cli-starter")

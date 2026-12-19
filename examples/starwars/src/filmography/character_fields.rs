@@ -1,11 +1,11 @@
 //! The fields of a character that have a resolver.
 use std::sync::Arc;
 
-use viaduct_tenant_api::input::NoArguments;
-use viaduct_tenant_api::resolver::{BatchFieldResolver, FieldResolver, Requirements, Variable};
-use viaduct_tenant_api::resolver_context::FieldContext;
-use viaduct_tenant_api::{Result, Throwable};
-use viaduct_tenant_runtime::resolver;
+use viaduct::tenant_api::input::NoArguments;
+use viaduct::tenant_api::resolver::{BatchFieldResolver, FieldResolver, Requirements, Variable};
+use viaduct::tenant_api::resolver_context::FieldContext;
+use viaduct::tenant_api::{Result, Throwable};
+use viaduct::tenant_runtime::resolver;
 
 use super::data::{Cast, Characters};
 use crate::schema::{

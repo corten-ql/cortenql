@@ -1,8 +1,8 @@
 //! Ten resolvers that say hello.
-use viaduct_tenant_api::resolver::FieldResolver;
-use viaduct_tenant_api::resolver_context::FieldContext;
-use viaduct_tenant_api::Result;
-use viaduct_tenant_runtime::resolver;
+use viaduct::tenant_api::resolver::FieldResolver;
+use viaduct::tenant_api::resolver_context::FieldContext;
+use viaduct::tenant_api::Result;
+use viaduct::tenant_runtime::resolver;
 
 use crate::schema::query;
 
