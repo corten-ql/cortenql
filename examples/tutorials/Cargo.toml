@@ -9,8 +9,16 @@ publish = false
 viaduct.workspace = true
 
 [dev-dependencies]
+criterion = { version = "0.5", default-features = false, features = ["async_tokio"] }
 serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[lib]
+bench = false
+
+[[bench]]
+name = "execute"
+harness = false
 
 [build-dependencies]
 viaduct_codegen.workspace = true
