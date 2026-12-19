@@ -46,9 +46,7 @@ fn mutations_can_not_require_selections() {
     let sdl = "extend type Mutation { x: Int y(b: Int): Int z: Int } extend type Query { z: Int }";
     let object = [SelectionSetVariable::from_object_field("b", "z")];
     let query = [SelectionSetVariable::from_query_field("b", "z")];
-    for (object, query, variables) in
-        [("y(b: $b) z", "", &object[..]), ("y(b: $b)", "z", &query[..]), ("", "z", &[])]
-    {
+    for (object, query, variables) in [("y(b: $b) z", "", &object[..]), ("y(b: $b)", "z", &query[..]), ("", "z", &[])] {
         let error = invalid::<BadResolverSelectionSetTypeException>(sdl, "Mutation.x", object, query, variables);
         assert!(error.to_string().contains("Mutation.x"), "{error}");
     }

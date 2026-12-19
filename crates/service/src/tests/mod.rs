@@ -10,6 +10,7 @@ mod standard_viaduct_test;
 use std::future::Future;
 use std::sync::Arc;
 
+use crate::api::viaduct::Viaduct;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 use viaduct_engine::api::engine::Engine;
@@ -18,17 +19,16 @@ use viaduct_engine::api::engine_object_data::{EngineObjectData, SyncEngineObject
 use viaduct_engine::api::engine_schema::EngineSchema;
 use viaduct_engine::api::engine_selection_set::EngineSelectionSet;
 use viaduct_engine::api::engine_value::EngineValue;
+use viaduct_engine::api::execution_input::ExecutionInput;
 use viaduct_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
 use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use viaduct_engine::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use viaduct_engine::api::required_selection_set::RequiredSelectionSet;
-use viaduct_engine::api::resolver_metadata::ResolverMetadata;
 use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
+use viaduct_engine::api::resolver_metadata::ResolverMetadata;
+use viaduct_engine::api::schema_id::SchemaId;
 use viaduct_engine::api::JsonMap;
 use viaduct_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
-use viaduct_engine::api::execution_input::ExecutionInput;
-use viaduct_engine::api::schema_id::SchemaId;
-use crate::api::viaduct::Viaduct;
 use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::builder::Builder;
@@ -95,20 +95,23 @@ impl Module {
 
     /// The resolvers, as the service gets them.
     fn resolvers(&self) -> ModuleResolvers {
-        self.fields.iter().fold(ModuleResolvers::new(&self.tenant_name), |module, (coordinate, is_selective, resolve)| {
-            let (type_name, field_name) = coordinate.split_once('.').unwrap();
-            let id = coordinate.clone();
-            let (is_selective, resolve) = (*is_selective, resolve.clone());
-            module.with_field(
-                type_name,
-                field_name,
-                Arc::new(move || {
-                    let (id, resolve) = (id.clone(), resolve.clone());
-                    let metadata = ResolverMetadata::for_mock("test-resolver");
-                    Ok(Arc::new(TestResolver { id, metadata, is_selective, resolve }) as _)
-                }),
-            )
-        })
+        self.fields.iter().fold(
+            ModuleResolvers::new(&self.tenant_name),
+            |module, (coordinate, is_selective, resolve)| {
+                let (type_name, field_name) = coordinate.split_once('.').unwrap();
+                let id = coordinate.clone();
+                let (is_selective, resolve) = (*is_selective, resolve.clone());
+                module.with_field(
+                    type_name,
+                    field_name,
+                    Arc::new(move || {
+                        let (id, resolve) = (id.clone(), resolve.clone());
+                        let metadata = ResolverMetadata::for_mock("test-resolver");
+                        Ok(Arc::new(TestResolver { id, metadata, is_selective, resolve }) as _)
+                    }),
+                )
+            },
+        )
     }
     /// A service with only this module and only the base schema.
     fn builder(&self, sdl: &str) -> Builder {

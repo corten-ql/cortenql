@@ -13,10 +13,7 @@ pub struct NextTickDebug {
 
 impl NextTickDebug {
     pub fn new(next_tick_dispatcher_name: impl Into<String>) -> Self {
-        Self {
-            next_tick_dispatcher_name: next_tick_dispatcher_name.into(),
-            tick: Mutex::new((None, 0)),
-        }
+        Self { next_tick_dispatcher_name: next_tick_dispatcher_name.into(), tick: Mutex::new((None, 0)) }
     }
 
     fn tick(&self) -> MutexGuard<'_, (Option<Instant>, u64)> {

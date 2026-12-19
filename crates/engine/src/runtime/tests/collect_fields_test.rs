@@ -324,11 +324,7 @@ fn defer_on_other_types() {
 fn inherited_defer() {
     let parent = usage(Some("P"), Some(&usage(Some("A"), None)));
     for (query, expected, not_incremental) in [
-        (
-            "{ obj { x ...F ... on Query { z } } } fragment F on Query { y }",
-            "x(A/P) y(A/P) z(A/P)",
-            "x(-) y(-) z(-)",
-        ),
+        ("{ obj { x ...F ... on Query { z } } } fragment F on Query { y }", "x(A/P) y(A/P) z(A/P)", "x(-) y(-) z(-)"),
         (
             "{ obj { x ... @defer(label: \"I\") { y } ...F @defer(label: \"S\") } } fragment F on Query { z }",
             "x(A/P) y(A/P/I) z(A/P/S) | A/P/I A/P/S !",

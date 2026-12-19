@@ -4,9 +4,7 @@ use std::sync::Arc;
 
 use viaduct_errors::throwable::Throwable;
 
-use crate::api::shadow_field_execution::{
-    ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome,
-};
+use crate::api::shadow_field_execution::{ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome};
 use crate::deferred::deferred::Outcome;
 use crate::deferred::deferred_extensions::FatalCompletionCancellationException;
 use crate::logging::logger;
@@ -33,8 +31,7 @@ pub(crate) fn start_if_requested(
         Err(failure) if failure.is_cancellation() => return Err(failure),
         Err(failure) => {
             let path = parameters.path();
-            logger::<ShadowExecution>()
-                .warn(format!("Failed to request shadow field execution for {path}: {failure}"));
+            logger::<ShadowExecution>().warn(format!("Failed to request shadow field execution for {path}: {failure}"));
             return Ok(());
         }
     };

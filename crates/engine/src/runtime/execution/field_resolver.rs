@@ -96,12 +96,11 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
         let parameters = parameters.clone();
         Dispatch::flatten(reader.map(move |reader| dispatch_fields(&parameters, mode, reader.as_ref()))?)
     });
-    let dispatch = dispatch.and_then(|dispatch| {
+    let dispatch = dispatch.inspect(|dispatch| {
         let object = parameters.current_object_engine_result.clone();
         dispatch.shallow.clone().on_completion(move |_| {
             object.field_resolution_state().complete(());
         });
-        Ok(dispatch)
     });
     let dispatch = match dispatch {
         Ok(dispatch) => dispatch,
@@ -148,9 +147,7 @@ fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option
         let materialize = async {
             let prepared = match prepared {
                 Some(prepared) => prepared,
-                None => {
-                    MatParameters::create(&parameters.current_object_engine_result, &shape, &parameters).await?
-                }
+                None => MatParameters::create(&parameters.current_object_engine_result, &shape, &parameters).await?,
             };
             let handle: Arc<dyn ExecutionHandle> = prepared.parameters.clone();
             prepared.ledger.ensure_coverage(&prepared.requested_shape, &handle).await?;
@@ -489,8 +486,7 @@ fn try_fetch_field(
 
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = resolution_result(parameters, field, &field_type, fetched)?;
-    let check =
-        combine_with_type_check(parameters, environment, field_check.clone(), &field_type, result.clone())?;
+    let check = combine_with_type_check(parameters, environment, field_check.clone(), &field_type, result.clone())?;
     if observation.is_some() {
         observe_fetching(observation, raw, check.clone(), is_gated.then_some(field_check));
     }

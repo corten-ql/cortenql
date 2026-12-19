@@ -51,7 +51,10 @@ fn json_literals() {
             "variable": ["value", null],
         })
     );
-    assert_eq!(parse("{ outer: [{ value: $input }, $nullable] }"), json!({ "outer": [{ "value": ["value", null] }, null] }));
+    assert_eq!(
+        parse("{ outer: [{ value: $input }, $nullable] }"),
+        json!({ "outer": [{ "value": ["value", null] }, null] })
+    );
     assert_eq!(parse("123456789012345678901234567890").to_string(), "123456789012345678901234567890");
 }
 
@@ -175,9 +178,12 @@ fn date_times() {
 
 #[test]
 fn dates() {
-    for (input, expected) in
-        [("2023-06-15", "2023-06-15"), ("2023-02-30", "2023-02-28"), ("2024-02-31", "2024-02-29"), ("2023-04-31", "2023-04-30")]
-    {
+    for (input, expected) in [
+        ("2023-06-15", "2023-06-15"),
+        ("2023-02-30", "2023-02-28"),
+        ("2024-02-31", "2024-02-29"),
+        ("2023-04-31", "2023-04-30"),
+    ] {
         assert_eq!(DATE.serialize(&json!(input)).unwrap(), expected);
         assert_eq!(DATE.parse_value(&json!(input)).unwrap(), expected);
         assert_eq!(to_literal(&DATE, json!(input)), format!("\"{expected}\""));

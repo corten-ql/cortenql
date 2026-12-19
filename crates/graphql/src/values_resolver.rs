@@ -8,9 +8,7 @@ use apollo_compiler::{Name, Node, Schema};
 use serde_json::{Map, Value as JsonValue};
 use viaduct_errors::throwable::{IllegalStateException, Throwable, ViaductException};
 
-use crate::scalars::{
-    parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage,
-};
+use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage};
 
 type JsonMap = Map<String, JsonValue>;
 
@@ -170,12 +168,7 @@ fn input_object(
 }
 
 /// Checks the `@oneOf` inputs in a coerced value. `literal` is what it was made from.
-fn validate_one_of(
-    schema: &Schema,
-    ty: &Type,
-    value: &JsonValue,
-    literal: Option<&Value>,
-) -> Result<(), Throwable> {
+fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Option<&Value>) -> Result<(), Throwable> {
     if let (Type::List(item) | Type::NonNullList(item), JsonValue::Array(values), Some(Value::List(literals))) =
         (ty, value, literal)
     {

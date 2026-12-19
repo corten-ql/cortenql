@@ -1,6 +1,6 @@
 //! Writes a schema as GraphQL syntax. Kotlin: `ToRegistry.kt`.
 use apollo_compiler::ast::{
-    self, Definition as Syntax, Document, FloatValue, IntValue, InputValueDefinition, OperationType, Type, Value,
+    self, Definition as Syntax, Document, FloatValue, InputValueDefinition, IntValue, OperationType, Type, Value,
 };
 use apollo_compiler::{name, Name, Node};
 
@@ -132,9 +132,9 @@ fn definition(def: TypeDef<'_>, extensions: &[Extension<'_>], options: DocumentO
         TypeDefKind::Interface => Syntax::InterfaceTypeDefinition(
             ast::InterfaceTypeDefinition { description, name, implements_interfaces, directives, fields }.into(),
         ),
-        TypeDefKind::Union => Syntax::UnionTypeDefinition(
-            ast::UnionTypeDefinition { description, name, directives, members }.into(),
-        ),
+        TypeDefKind::Union => {
+            Syntax::UnionTypeDefinition(ast::UnionTypeDefinition { description, name, directives, members }.into())
+        }
         TypeDefKind::Enum => {
             Syntax::EnumTypeDefinition(ast::EnumTypeDefinition { description, name, directives, values }.into())
         }
@@ -155,9 +155,7 @@ fn extension(extension: Extension<'_>) -> Syntax {
         TypeDefKind::Interface => Syntax::InterfaceTypeExtension(
             ast::InterfaceTypeExtension { name, implements_interfaces, directives, fields }.into(),
         ),
-        TypeDefKind::Union => {
-            Syntax::UnionTypeExtension(ast::UnionTypeExtension { name, directives, members }.into())
-        }
+        TypeDefKind::Union => Syntax::UnionTypeExtension(ast::UnionTypeExtension { name, directives, members }.into()),
         TypeDefKind::Enum => Syntax::EnumTypeExtension(ast::EnumTypeExtension { name, directives, values }.into()),
         TypeDefKind::Input => Syntax::InputObjectTypeExtension(
             ast::InputObjectTypeExtension { name, directives, fields: input_fields }.into(),
@@ -242,9 +240,7 @@ fn value(literal: &Literal) -> Node<Value> {
         Literal::Float(number) => Value::Float(FloatValue::new_parsed(number.as_str())),
         Literal::Enum(name) => Value::Enum(to_name(name.as_str())),
         Literal::List(items) => Value::List(items.iter().map(value).collect()),
-        Literal::Object(fields) => {
-            Value::Object(fields.iter().map(|(name, it)| (to_name(name), value(it))).collect())
-        }
+        Literal::Object(fields) => Value::Object(fields.iter().map(|(name, it)| (to_name(name), value(it))).collect()),
     };
     value.into()
 }

@@ -68,9 +68,7 @@ fn missing_values() {
 
 #[test]
 fn enums() {
-    let message = |color: &str| {
-        (*coerce(&format!("required: 1, color: {color}"), json!({})).unwrap_err()).to_string()
-    };
+    let message = |color: &str| (*coerce(&format!("required: 1, color: {color}"), json!({})).unwrap_err()).to_string();
     assert_eq!("Expected an AST type of 'EnumValue' but it was a 'StringValue'", message(r#""RED""#));
     assert!(message("BLUE").starts_with("Literal value not in allowable values for enum 'Color' - "));
 }
@@ -151,8 +149,7 @@ fn invalid_variables() {
     // These do not name the variable.
     let error = coerce_variables("$v: Point", json!({ "v": { "x": 1, "z": 1 } })).unwrap_err();
     assert!(error.is::<InputMapDefinesTooManyFieldsException>());
-    let expected =
-        "The variables input contains a field name 'z' that is not defined for input object type 'Point' ";
+    let expected = "The variables input contains a field name 'z' that is not defined for input object type 'Point' ";
     assert_eq!(expected, (*error).to_string());
     for (value, expected) in [
         (json!({}), "Exactly one key must be specified for OneOf type 'Choice'."),

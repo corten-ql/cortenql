@@ -2,8 +2,8 @@
 use viaduct_engine::api::engine_selection_set::EngineSelectionSetFactory;
 use viaduct_engine::runtime::select::EngineSelectionSetFactoryImpl;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 use crate::global_id::GlobalID;
 use crate::input::InputObject;
 use crate::json::*;

@@ -113,7 +113,10 @@ pub fn parse_enum_literal(definition: &EnumType, input: &Value) -> Result<JsonVa
     };
     if !definition.values.contains_key(value) {
         let name = &definition.name;
-        return fail(stage, format!("Literal value not in allowable values for enum '{name}' - '{}'", literal_text(input)));
+        return fail(
+            stage,
+            format!("Literal value not in allowable values for enum '{name}' - '{}'", literal_text(input)),
+        );
     }
     Ok(value.as_str().into())
 }

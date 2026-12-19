@@ -138,7 +138,11 @@ async fn nodes_of_all_types() {
 async fn lists_with_a_limit() {
     let app = App::new().await;
     for (field, size) in [
-        ("allCharacters", 5), ("allFilms", 3), ("allPlanets", 6), ("allSpecies", 2), ("allStarships", 2),
+        ("allCharacters", 5),
+        ("allFilms", 3),
+        ("allPlanets", 6),
+        ("allSpecies", 2),
+        ("allStarships", 2),
         ("allVehicles", 1),
     ] {
         for (arguments, expected) in [("", size), ("(limit: 1)", 1), ("(limit: 0)", 0)] {
@@ -272,7 +276,9 @@ async fn pages_forwards() {
     let app = App::new().await;
     for (field, name, first, second) in [
         (
-            "allCharactersConnection", "name", ["Luke Skywalker", "Princess Leia"].as_slice(),
+            "allCharactersConnection",
+            "name",
+            ["Luke Skywalker", "Princess Leia"].as_slice(),
             ["Han Solo", "Darth Vader"].as_slice(),
         ),
         ("allFilmsConnection", "title", &["A New Hope", "The Empire Strikes Back"], &["Return of the Jedi"]),
@@ -298,7 +304,9 @@ async fn pages_backwards() {
     let app = App::new().await;
     for (field, size, last, before) in [
         (
-            "allPlanetsConnection", 3, ["Stewjon", "Earth", "Kashyyyk"].as_slice(),
+            "allPlanetsConnection",
+            3,
+            ["Stewjon", "Earth", "Kashyyyk"].as_slice(),
             ["Tatooine", "Alderaan", "Corellia"].as_slice(),
         ),
         ("allSpeciesConnection", 1, &["Wookiee"], &["Human"]),
@@ -337,10 +345,10 @@ async fn admins_can_change_characters() {
     );
     let payload = app.admin(&add).await["addCharacterToFilm"].take();
     assert_eq!(json!({ "name": "Hero", "filmCount": 1 }), payload["character"]);
-    assert_eq!(("A New Hope", 6), (
-        payload["film"]["title"].as_str().unwrap(),
-        payload["film"]["characters"].as_array().unwrap().len(),
-    ));
+    assert_eq!(
+        ("A New Hope", 6),
+        (payload["film"]["title"].as_str().unwrap(), payload["film"]["characters"].as_array().unwrap().len(),)
+    );
 
     let delete = format!("mutation {{ deleteCharacter(id: {id_text}) }}");
     assert_eq!(json!({ "deleteCharacter": true }), app.admin(&delete).await);

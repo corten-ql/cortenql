@@ -36,22 +36,22 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
-use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
-use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::execution::context::{Release, RequestState};
-use crate::runtime::execution::group::{ExecutionGroupResult, Work};
-use crate::runtime::execution::parameters::{Constants, ExecutionOrigin, ExecutionParameters, OperationContext};
-use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
-use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery, Observing};
-use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
+use crate::runtime::execution::group::{ExecutionGroupResult, Work};
 use crate::runtime::execution::introspection::check_introspection;
 use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
-use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
+use crate::runtime::execution::parameters::{Constants, ExecutionOrigin, ExecutionParameters, OperationContext};
 use crate::runtime::execution::request_scope::RequestScope;
+use crate::runtime::execution::step_info::ExecutionStepInfo;
+use crate::runtime::incremental::defer::DeferMap;
+use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery, Observing};
+use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
+use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
+use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 
 /// An operation that is valid for the active schema of the request.
 pub struct OperationRequest {
@@ -71,7 +71,6 @@ pub struct OperationRequest {
     pub instrumentation: Arc<dyn Instrumentation>,
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
 }
-
 
 /// Errors of fields and variables are in the result. An `Err` is a mistake in the engine.
 pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResult> {
@@ -155,10 +154,7 @@ struct RootResult {
 }
 
 /// Fetches and completes the fields at the same time. The data is null if a failure reached the root.
-async fn execute_root_selection_set(
-    parameters: &Arc<ExecutionParameters>,
-    mode: ExecutionMode,
-) -> Outcome<RootResult> {
+async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<RootResult> {
     let fetching = {
         let parameters = parameters.clone();
         let scope = parameters.scope().clone();
@@ -287,11 +283,7 @@ fn find_operation<'a>(
 }
 
 /// The error for the client if a variable is wrong, which is the client's mistake.
-fn variable_error(
-    failure: &Throwable,
-    document: &Document,
-    definition: &OperationDefinition,
-) -> Option<GraphQLError> {
+fn variable_error(failure: &Throwable, document: &Document, definition: &OperationDefinition) -> Option<GraphQLError> {
     let invalid = failure.downcast_ref::<InvalidVariableException>()?;
     let variable = definition.variables.iter().find(|variable| variable.name == invalid.variable);
     let sources = FragmentDefinitions::of_document(document);

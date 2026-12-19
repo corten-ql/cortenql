@@ -112,9 +112,8 @@ impl Builder {
         let Some(operation_text) = self.operation_text else {
             return Err(IllegalStateException::new("operationText is required").into());
         };
-        let operation_id = self
-            .operation_id
-            .unwrap_or_else(|| generate_operation_id(&operation_text, self.operation_name.as_deref()));
+        let operation_id =
+            self.operation_id.unwrap_or_else(|| generate_operation_id(&operation_text, self.operation_name.as_deref()));
         let execution_id = self.execution_id.unwrap_or_else(generate_execution_id);
         for (name, id) in [("operationId", &operation_id), ("executionId", &execution_id)] {
             if id.trim().is_empty() {
@@ -134,9 +133,8 @@ impl Builder {
 
 fn generate_operation_id(operation_text: &str, operation_name: Option<&str>) -> String {
     // `String.hashCode()` in signed hexadecimal, so ids match those of the Kotlin version.
-    let hash = operation_text
-        .encode_utf16()
-        .fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit)));
+    let hash =
+        operation_text.encode_utf16().fold(0i32, |hash, unit| hash.wrapping_mul(31).wrapping_add(i32::from(unit)));
     let sign = if hash < 0 { "-" } else { "" };
     let hash = hash.unsigned_abs();
     match operation_name {

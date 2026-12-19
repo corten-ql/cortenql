@@ -1,8 +1,8 @@
 //! Materialization: fetching the selections of an object that earlier fetches did not cover.
-mod key_tree;
-mod key_tree_builder;
 mod field_mat;
 mod helpers;
+mod key_tree;
+mod key_tree_builder;
 mod ledger;
 mod ledger_impl;
 mod ledger_reader;
@@ -16,14 +16,14 @@ mod settings;
 mod source;
 mod variable_inliner;
 
-pub use key_tree::{and, or, DropAll, Fields, FilterResult, KeepAll, KeyTree, KeyTreeFilter};
-pub use key_tree_builder::{key_tree, key_tree_below, selected_key_tree, KeyTreeBuilder, KeyTreeBuilders, PlanContext};
 pub use field_mat::FieldMat;
 pub use helpers::{
     embedded_mat_source, is_field_mat_backed, is_node_mat_backed, materialization_exception, materialization_plan,
 };
 #[cfg(test)]
 pub(crate) use helpers::{failed_result, materialized_object};
+pub use key_tree::{and, or, DropAll, Fields, FilterResult, KeepAll, KeyTree, KeyTreeFilter};
+pub use key_tree_builder::{key_tree, key_tree_below, selected_key_tree, KeyTreeBuilder, KeyTreeBuilders, PlanContext};
 pub use ledger::{LedgerSource, Mat, MatLedger, MatResult, NullMat};
 pub use ledger_impl::MatLedgerImpl;
 pub use ledger_reader::LedgerReader;

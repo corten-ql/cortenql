@@ -161,9 +161,8 @@ impl<T: BatchedNode, R: BatchNodeResolver<T>> NodeInvoker<T> for Batched<R> {
             }
             self.0.batch_resolve(contexts).await
         };
-        let unwrap = |node: Result<T, Throwable>| {
-            node.and_then(unwrap).map_err(|error| attributed_to_resolver(error, T::NAME))
-        };
+        let unwrap =
+            |node: Result<T, Throwable>| node.and_then(unwrap).map_err(|error| attributed_to_resolver(error, T::NAME));
         Ok(execute_node_batch(inputs?, T::NAME, invoke, unwrap).await)
     }
 }

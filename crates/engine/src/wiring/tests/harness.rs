@@ -407,9 +407,7 @@ impl Resolver {
         query: &str,
         variables: &[SelectionSetVariable],
     ) -> Outcome<Self> {
-        let parse = |type_name, text: &str| {
-            (!text.is_empty()).then(|| parse_selections(type_name, text)).transpose().map_err(Throwable::from)
-        };
+        let parse = |type_name, text: &str| (!text.is_empty()).then(|| parse_selections(type_name, text)).transpose();
         let (object, query) = (parse(type_name, object)?, parse("Query", query)?);
         let resolvers = from_selection_set_variables(object.as_ref(), query.as_ref(), variables, false, None)?;
         let build = |selections| RequiredSelectionSet::new(selections, resolvers.clone(), false).map(Arc::new);

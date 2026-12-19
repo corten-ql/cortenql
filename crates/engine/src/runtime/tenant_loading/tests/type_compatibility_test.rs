@@ -63,12 +63,9 @@ fn values_reached_through_a_nullable_path() {
 
 #[test]
 fn locations_with_a_default_value() {
-    for (expected, location, variable) in [
-        (true, "Int", "Int"),
-        (true, "Int!", "Int"),
-        (false, "Int", "String"),
-        (false, "[String]!", "Int"),
-    ] {
+    for (expected, location, variable) in
+        [(true, "Int", "Int"), (true, "Int!", "Int"), (false, "Int", "String"), (false, "[String]!", "Int")]
+    {
         assert_compatible(expected, with_default(location), ty(variable));
     }
 }

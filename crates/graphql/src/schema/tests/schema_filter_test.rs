@@ -1,6 +1,6 @@
 // Ported from FilteredSchemaTest.kt and BlackBoxFilteredSchemaTest.kt
-use super::*;
 use super::to_document_test::all_schemas;
+use super::*;
 use crate::schema::schema_filter::SchemaFilter;
 use crate::schema::viaduct_schema::{Arg, Directive, EnumValue, Field, TypeDefKind};
 
@@ -128,9 +128,8 @@ fn never_has_args_follows_the_filtered_schema() {
         interface HiddenInterface implements A { x: String y(arg: Int): String }
         scalar String scalar Int",
     );
-    let has_args = |schema: &ViaductSchema| {
-        ["x", "y"].map(|name| !get(schema, "A").field(name).unwrap().never_has_args())
-    };
+    let has_args =
+        |schema: &ViaductSchema| ["x", "y"].map(|name| !get(schema, "A").field(name).unwrap().never_has_args());
     assert_eq!([true, true], has_args(&schema));
     for without in [&["HiddenObject", "HiddenInterface"][..], &["arg"]] {
         assert_eq!([false, false], has_args(&filter(&schema, &Without(without)).unwrap()));

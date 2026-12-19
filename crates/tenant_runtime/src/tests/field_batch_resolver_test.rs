@@ -1,6 +1,6 @@
 // Ported from KotlinFieldBatchResolverContractTest.kt and FieldBatchResolverExecutorImplTest.kt
-use super::*;
 use super::starwars::*;
+use super::*;
 
 const QUERY: &str = "{ search(filter: {}) { ... on Film { title rating } } }";
 

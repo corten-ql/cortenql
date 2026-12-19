@@ -122,10 +122,7 @@ struct AllStarshipsConnection {
 }
 #[resolver(starships)]
 impl FieldResolver<query::AllStarshipsConnection> for AllStarshipsConnection {
-    async fn resolve(
-        &self,
-        ctx: FieldContext<query::AllStarshipsConnection>,
-    ) -> Result<Option<StarshipsConnection>> {
+    async fn resolve(&self, ctx: FieldContext<query::AllStarshipsConnection>) -> Result<Option<StarshipsConnection>> {
         let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;
         let (offset, limit) = (page.offset as usize, page.limit as usize);
         let starships: Vec<_> = self.starships.all().into_iter().skip(offset).take(limit + 1).collect();

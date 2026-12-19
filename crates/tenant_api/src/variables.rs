@@ -22,7 +22,7 @@ impl Variables {
         self
     }
     pub fn into_data(self, context: &Context) -> Result<JsonMap, Throwable> {
-        self.0.into_iter().map(|(name, convert)| Ok((name.into(), convert(context)?))).collect()
+        self.0.into_iter().map(|(name, convert)| Ok((name, convert(context)?))).collect()
     }
 }
 impl fmt::Debug for Variables {

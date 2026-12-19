@@ -10,7 +10,6 @@ mod variable_validators_test;
 
 use std::sync::Arc;
 
-use futures_util::future::BoxFuture;
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -19,11 +18,12 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::VariablesResolver;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
+use futures_util::future::BoxFuture;
 use viaduct_errors::throwable::Throwable;
 
 use super::TypeOrFieldCoordinate;

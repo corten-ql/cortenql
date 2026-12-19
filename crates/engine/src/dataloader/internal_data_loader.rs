@@ -9,8 +9,8 @@ use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::data_loader_instrumentation::{BatchState, KeyContext};
 use crate::dataloader::next_tick_dispatcher::{next_tick, NextTickDispatchingContext};
-use crate::deferred::deferred::CompletableDeferred;
 pub use crate::dataloader::thread_safe_internal_data_loader::ThreadSafeInternalDataLoader as InternalDataLoader;
+use crate::deferred::deferred::CompletableDeferred;
 
 pub trait LoaderKey: Clone + Eq + Hash + Debug + Send + Sync + 'static {}
 impl<K: Clone + Eq + Hash + Debug + Send + Sync + 'static> LoaderKey for K {}
@@ -68,8 +68,7 @@ impl<V: LoaderValue> Default for BatchResult<V> {
 }
 
 /// Dispatches one batch.
-pub type DispatchFn =
-    Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
+pub type DispatchFn = Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
 /// Arranges for a batch to be dispatched later. Fails if that is not possible.
 pub type DispatchScheduleFn = Arc<dyn Fn(DispatchFn) -> Result<(), Throwable> + Send + Sync>;
 
@@ -113,9 +112,7 @@ pub(crate) fn generic_batch_load_fn<K: LoaderKey, V: LoaderValue>(
         let loading = load(keys.clone(), env);
         Box::pin(async move {
             Ok(match loading.await {
-                Ok(values) => {
-                    keys.iter().map(|k| Ok(values.get(k).cloned().flatten())).collect()
-                }
+                Ok(values) => keys.iter().map(|k| Ok(values.get(k).cloned().flatten())).collect(),
                 Err(e) => vec![Err(e); keys.len()],
             })
         })

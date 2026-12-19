@@ -122,10 +122,7 @@ fn what_developers_wrote_wins_over_generated_definitions() {
 fn extensions_add_up_unless_they_are_generated_and_equal() {
     let registry = parse_sources([
         (SECOND, "extend type Shared { first(limit: Int, value: ID): String }"),
-        (
-            FIRST,
-            "extend type Shared { first(value: ID, limit: Int): String }\nextend schema { mutation: Mutation }",
-        ),
+        (FIRST, "extend type Shared { first(value: ID, limit: Int): String }\nextend schema { mutation: Mutation }"),
         (OTHER_GENERATOR, "extend type Shared { second: String }\nextend schema { subscription: Subscription }"),
     ])
     .unwrap();
@@ -157,16 +154,10 @@ fn definitions_that_differ_conflict() {
             "type Shared @tag(value: 1) @tag(value: 2) { value: String }",
             "type Shared @tag(value: 2) @tag(value: 1) { value: String }",
         ),
-        (
-            "extend type Shared { value: String @first @second }",
-            "extend type Shared { value: String @second @first }",
-        ),
+        ("extend type Shared { value: String @first @second }", "extend type Shared { value: String @second @first }"),
         ("directive @Shared on OBJECT", "directive @Shared repeatable on OBJECT"),
         ("\"First\" directive @Shared on OBJECT", "\"Second\" directive @Shared on OBJECT"),
-        (
-            "directive @Shared(value: [Int] = [1, 2]) on OBJECT",
-            "directive @Shared(value: [Int] = [2, 1]) on OBJECT",
-        ),
+        ("directive @Shared(value: [Int] = [1, 2]) on OBJECT", "directive @Shared(value: [Int] = [2, 1]) on OBJECT"),
     ] {
         let message = conflict(&[(FIRST, left), (SECOND, right)]).to_string();
         for part in ["Shared", FIRST, SECOND] {

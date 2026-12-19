@@ -20,11 +20,7 @@ pub struct UnsetFieldException {
 }
 
 impl UnsetFieldException {
-    pub fn new(
-        field_name: &str,
-        object_type: &(impl ObjectTypeInfo + ?Sized),
-        details: Option<&str>,
-    ) -> Self {
+    pub fn new(field_name: &str, object_type: &(impl ObjectTypeInfo + ?Sized), details: Option<&str>) -> Self {
         let type_name = object_type.name().to_owned();
         let extra = details.map(|d| format!(": {d}")).unwrap_or_default();
         let message = if object_type.has_field(field_name) {

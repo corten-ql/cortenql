@@ -18,9 +18,8 @@ async fn each_client_has_its_own_schema() {
         assert_eq!(expected, run_for(&service, &internal, query).await);
     }
     let undefined = |field: &str| {
-        let message = format!(
-            "Validation error (FieldUndefined@[{field}]) : Field '{field}' in type 'Query' is undefined"
-        );
+        let message =
+            format!("Validation error (FieldUndefined@[{field}]) : Field '{field}' in type 'Query' is undefined");
         (Value::Null, vec![message])
     };
     assert_eq!(undefined("allUserData"), run_for(&service, &customer, users).await);

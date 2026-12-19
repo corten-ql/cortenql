@@ -23,9 +23,7 @@ use crate::api::execution_result::ExecutionResult;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
-use crate::api::options::{
-    CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
-};
+use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::{ResolverInstrumentationContext, ViaductResolverInstrumentation};
 use crate::api::resolver_metadata::ResolverType;
@@ -385,8 +383,8 @@ impl BatchExecutionContext for EngineExecutionContextImpl {
             BatchSelector::Field(selector) => batch.fields.get(selector),
             BatchSelector::Node(selector) => batch.nodes.get(selector),
         });
-        context.cloned().ok_or_else(|| {
-            IllegalStateException("No invocation context was captured for the selector".into()).into()
-        })
+        context
+            .cloned()
+            .ok_or_else(|| IllegalStateException("No invocation context was captured for the selector".into()).into())
     }
 }

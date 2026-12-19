@@ -386,9 +386,16 @@ async fn test_instrumentation_sees_batches_once_and_cached_loads_individually() 
         loader.load(-1, None).await.unwrap_err();
         assert_eq!(
             vec![
-                "i add", "i begin", "i load", "i complete value", // loaded
-                "i begin", "i complete value", // cached
-                "i add", "i begin", "i load", "i complete error", // failed
+                "i add",
+                "i begin",
+                "i load",
+                "i complete value", // loaded
+                "i begin",
+                "i complete value", // cached
+                "i add",
+                "i begin",
+                "i load",
+                "i complete error", // failed
             ],
             *log.lock().unwrap()
         );

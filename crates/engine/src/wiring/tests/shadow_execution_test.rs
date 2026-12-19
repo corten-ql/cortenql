@@ -10,9 +10,7 @@ use viaduct_errors::throwable::Throwable;
 use super::harness::*;
 use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
 use crate::api::graphql_error::GraphQLError;
-use crate::api::shadow_field_execution::{
-    ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome,
-};
+use crate::api::shadow_field_execution::{ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
 use crate::runtime::instrumentation::Instrumentation;
@@ -53,10 +51,8 @@ impl Compared {
     fn instrumentation(&self, coordinate: &'static str) -> Arc<dyn Instrumentation> {
         let compared = self.clone();
         let compare = move |results: &ShadowFieldExecutionResults| {
-            let results = ShadowFieldExecutionResults {
-                production: results.production.clone(),
-                shadow: results.shadow.clone(),
-            };
+            let results =
+                ShadowFieldExecutionResults { production: results.production.clone(), shadow: results.shadow.clone() };
             compared.0 .0.lock().unwrap().push(results);
             compared.0 .1.notify_one();
             Ok(())

@@ -139,9 +139,8 @@ fn waits_for_all_fields(parameters: &ExecutionParameters, collected: &Collected)
 fn is_non_null(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
     let object_type = &parameters.current_object_engine_result.object_type().name;
     let definition = parameters.schema().schema().type_field(object_type, field.field_name());
-    let definition = definition.map_err(|_| {
-        illegal_state(format!("Unknown field '{}' for type {object_type}", field.field_name()))
-    })?;
+    let definition = definition
+        .map_err(|_| illegal_state(format!("Unknown field '{}' for type {object_type}", field.field_name())))?;
     Ok(definition.ty.is_non_null())
 }
 
@@ -255,7 +254,6 @@ fn complete_field(
     parameters: Arc<ExecutionParameters>,
     result: Value<Arc<FieldResolutionResult>>,
 ) -> Outcome<Completed> {
-
     let observation = match parameters.constants.instrumentation.begin_field_completion(&parameters) {
         Ok(observation) => observation,
         Err(failure) => return Ok(Value::Failed(failure)),

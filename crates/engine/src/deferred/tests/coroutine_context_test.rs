@@ -48,11 +48,8 @@ fn a_panicking_poll_restores_the_previous_context() {
 #[test]
 fn new_work_belongs_to_the_default_job_once_the_coroutine_has_finished() {
     let (job, default_job) = (Job::supervisor(None), Job::supervisor(None));
-    let context = CoroutineContext {
-        job: Some(job.clone()),
-        default_job: Some(default_job.clone()),
-        request_parent_job: None,
-    };
+    let context =
+        CoroutineContext { job: Some(job.clone()), default_job: Some(default_job.clone()), request_parent_job: None };
     context.run(|| {
         let owner = || thread_local_owning_job_or_null().unwrap();
         let parent = || thread_local_coroutine_context().unwrap().job.unwrap();

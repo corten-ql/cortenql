@@ -66,7 +66,11 @@ struct Failing {
 }
 impl Failing {
     fn fail_at(&self, step: Step) -> Outcome<()> {
-        if self.step == step { Err(error("explosion")) } else { Ok(()) }
+        if self.step == step {
+            Err(error("explosion"))
+        } else {
+            Ok(())
+        }
     }
     fn begin<T>(self, of_objects: bool, parameters: &ExecutionParameters) -> Outcome<Observation<T>> {
         if of_objects != self.of_objects || parameters.path().to_string() != self.path {
@@ -155,12 +159,13 @@ async fn items_of_a_list_do_not_wait_for_each_other() {
     let completions = Arc::<Completions>::default();
     let pending = children.clone();
     let sdl = "type Query { items: [Item] } type Item { id: Int child: Child } type Child { value: Int }";
-    let mut setup = Setup::new(sdl)
-        .fetch_value("Query.items", json!([{ "id": 0 }, { "id": 1 }]))
-        .fetch("Item.child", move |environment| {
+    let mut setup = Setup::new(sdl).fetch_value("Query.items", json!([{ "id": 0 }, { "id": 1 }])).fetch(
+        "Item.child",
+        move |environment| {
             let path = environment.parameters.path().to_string();
             later(pending[usize::from(path.contains("[1]"))].deferred().clone())
-        });
+        },
+    );
     setup.instrumentation = Arc::new(completions.clone());
     let execution = setup.start("{ items { child { value } } }");
 

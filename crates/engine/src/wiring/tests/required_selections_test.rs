@@ -138,12 +138,11 @@ async fn fragments_of_required_selections_are_separate_from_those_of_the_operati
     let result = Resolver::new(|call| async move { child(&call.object, "container")?.json("value") });
     let selections = "fragment Main on Query { container { value ...Shared @skip(if: true) } }
         fragment Shared on Container { rssOnly }";
-    let runner = module(
-        "extend type Query { container: Container! result: Int! } type Container { value: Int! rssOnly: Int }",
-    )
-    .field("Query.container", container)
-    .field("Query.result", result.object(required("Query", selections)))
-    .engine();
+    let runner =
+        module("extend type Query { container: Container! result: Int! } type Container { value: Int! rssOnly: Int }")
+            .field("Query.container", container)
+            .field("Query.result", result.object(required("Query", selections)))
+            .engine();
     runner.assert_data("{ ...Shared } fragment Shared on Query { result }", json!({"result": 1})).await;
 }
 

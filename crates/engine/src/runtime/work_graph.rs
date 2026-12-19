@@ -287,8 +287,7 @@ impl WorkGraph {
         let groups = self.tasks[task].task.groups.iter().filter(can_deliver);
         let length = |group: &Arc<DeliveryGroup>| group.path.to_vec().len();
         // The first of those that are equally long.
-        let longest =
-            groups.reduce(|longest, group| if length(group) > length(longest) { group } else { longest });
+        let longest = groups.reduce(|longest, group| if length(group) > length(longest) { group } else { longest });
         longest.expect("the group that is being delivered").clone()
     }
 }

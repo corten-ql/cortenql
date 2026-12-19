@@ -42,7 +42,7 @@ pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
 
 fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Throwable> {
     add_defaults(&mut registry, AddDefaults::default())?;
-    Ok(GraphQLSchema::make_unexecutable_schema(registry)?)
+    GraphQLSchema::make_unexecutable_schema(registry)
 }
 
 #[cfg(test)]

@@ -32,9 +32,10 @@ fn counter() -> Resolver {
 async fn a_subquery_reads_fields_of_the_query_type() {
     let sdl = "extend type Query { rootValue: Int firstName: String lastName: String container: Container }
         type Container { doubled: Int fullName: String viaSelections: Int }";
-    let doubled = Resolver::new(|call| async move {
-        Ok(json!(call.run_query("rootValue", json!({})).await?.int("rootValue")? * 2))
-    });
+    let doubled =
+        Resolver::new(
+            |call| async move { Ok(json!(call.run_query("rootValue", json!({})).await?.int("rootValue")? * 2)) },
+        );
     let full_name = Resolver::new(|call| async move {
         let names = call.run_query("firstName lastName", json!({})).await?;
         Ok(json!(format!("{} {}", names.text("firstName")?, names.text("lastName")?)))
@@ -102,9 +103,10 @@ async fn a_submutation_runs_once_per_request() {
 async fn a_subquery_runs_below_nested_objects() {
     let sdl = "extend type Query { level1: Level1 baseValue: Int }
         type Level1 { level2: Level2 } type Level2 { derivedValue: Int }";
-    let derived = Resolver::new(|call| async move {
-        Ok(json!(call.run_query("baseValue", json!({})).await?.int("baseValue")? * 3))
-    });
+    let derived =
+        Resolver::new(
+            |call| async move { Ok(json!(call.run_query("baseValue", json!({})).await?.int("baseValue")? * 3)) },
+        );
     let runner = module(sdl)
         .value("Query.baseValue", json!(10))
         .object("Query.level1", json!({}))
@@ -296,9 +298,7 @@ async fn probe(root: &str, selections: &'static str, variables: Value) -> (Value
         input RequiredDefaultFilter { required: String! = "required field default" }"#;
     let echo = || Resolver::new(|call| async move { Ok(json!(describe(&Value::Object(call.args)))) });
     let mut module = module(sdl).value("Query.marker", json!("marker value")).field("Mutation.record", echo());
-    for field in
-        ["seen", "seenRequired", "seenRequiredDefault", "seenRequiredFilter", "seenRequiredDefaultFilter"]
-    {
+    for field in ["seen", "seenRequired", "seenRequiredDefault", "seenRequiredFilter", "seenRequiredDefaultFilter"] {
         module = module.field(&format!("Query.{field}"), echo());
     }
     let field = if root == "Mutation" { "probeMutation" } else { "probe" };

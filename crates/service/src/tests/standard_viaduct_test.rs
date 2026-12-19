@@ -124,8 +124,7 @@ async fn nothing_runs_before_the_stream_is_read() {
     }
 }
 
-const DEFERRING: &str =
-    r#"{ initial ... @defer(label: "first") { first } ... @defer(label: "second") { second } }"#;
+const DEFERRING: &str = r#"{ initial ... @defer(label: "first") { first } ... @defer(label: "second") { second } }"#;
 
 /// A service where `first` and `second` wait until they are released.
 async fn deferring() -> (StandardViaduct, [Arc<Semaphore>; 2]) {

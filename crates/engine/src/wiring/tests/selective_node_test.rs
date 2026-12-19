@@ -71,9 +71,7 @@ async fn one_node_is_read_in_two_places() {
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 6 } })).await;
 
     // The same for lists.
-    let bars = || {
-        Resolver::new(|call| async move { Ok(["1", "2"].map(|id| call.node("Bar", id)).to_vec()) })
-    };
+    let bars = || Resolver::new(|call| async move { Ok(["1", "2"].map(|id| call.node("Bar", id)).to_vec()) });
     let product = |list: EngineValue, field: &str| -> Outcome<i64> {
         let EngineValue::List(items) = list else { panic!("{list:?}") };
         items.iter().try_fold(1, |product, item| match item {
@@ -190,10 +188,8 @@ async fn nodes_below_nodes() {
     let sdl = "extend type Query { foo: Foo }
         type Foo implements Node { id: ID!, x: Int, y: Int, next: Foo }";
     let y_of_third = || {
-        Resolver::new(|call| async move {
-            Ok(json!(child(&child(&call.object, "next")?, "next")?.int("y")?))
-        })
-        .object(required("Foo", "next { next { y } }"))
+        Resolver::new(|call| async move { Ok(json!(child(&child(&call.object, "next")?, "next")?.int("y")?)) })
+            .object(required("Foo", "next { next { y } }"))
     };
     let numbered = linked("next", successor, |id, selections| {
         Ok(pick(selections, "Foo", json!({ "y": id.parse::<i64>().unwrap() })))
@@ -404,8 +400,7 @@ async fn a_node_is_resolved_once() {
 #[tokio::test]
 async fn fields_with_resolvers_do_not_come_from_the_node() {
     let foo = selective_node("Foo", |_, _| Ok(json!({ "x": 2, "y": 1 })));
-    let engine =
-        module(FOO).field("Query.foo", refer("Foo", "foo")).value("Foo.x", json!(3)).node("Foo", foo).engine();
+    let engine = module(FOO).field("Query.foo", refer("Foo", "foo")).value("Foo.x", json!(3)).node("Foo", foo).engine();
     engine.assert_data("{ foo { x y } }", json!({ "foo": { "x": 3, "y": 1 } })).await;
 }
 
@@ -607,8 +602,7 @@ async fn instrumentation() {
     let x = recording.fields("/foo/x");
     assert_eq!(1, x.len());
     let returned = returned.lock().unwrap().take();
-    let (EngineValue::NodeReference(source), Some(EngineValue::NodeReference(returned))) =
-        (&x[0].subject.1, returned)
+    let (EngineValue::NodeReference(source), Some(EngineValue::NodeReference(returned))) = (&x[0].subject.1, returned)
     else {
         panic!("not references: {:?}", x[0].subject.1);
     };

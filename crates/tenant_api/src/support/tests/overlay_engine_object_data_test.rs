@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value};
-use viaduct_engine::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use viaduct_engine::api::engine_object_data::{
+    EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData,
+};
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use viaduct_errors::throwable::Throwable;

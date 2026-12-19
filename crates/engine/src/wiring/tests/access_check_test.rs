@@ -136,11 +136,10 @@ async fn a_denied_field_fails_the_resolver_that_requires_it() {
 #[tokio::test]
 async fn the_selections_of_a_checker_are_not_checked() {
     let plus_one = Resolver::new(|call| async move { Ok(json!(call.args.int("value")? + 1)) });
-    let selections = required("Query", "plusOne(value: $v)").variables_from(
-        &["v"],
-        required("Query", "string2"),
-        |context| Ok(json!({"v": context.object_data.text("string2")?.parse::<i64>().unwrap()})),
-    );
+    let selections =
+        required("Query", "plusOne(value: $v)").variables_from(&["v"], required("Query", "string2"), |context| {
+            Ok(json!({"v": context.object_data.text("string2")?.parse::<i64>().unwrap()}))
+        });
     let checker = Checker::new(|_, data| Err(failure(format!("read {}", data["key"].int("plusOne")?))));
     let string1 = module(SDL)
         .value("Query.string1", json!("foo"))
@@ -271,11 +270,9 @@ async fn errors_of_checkers_are_reported_and_built() {
 /// The query selections of a type checker depend on a field of the checked object.
 #[tokio::test]
 async fn variables_of_a_type_checker_can_come_from_the_object() {
-    let selections = required("Query", "__typename @include(if: $v)").variables_from(
-        &["v"],
-        required("Obj", "x"),
-        |context| Ok(json!({"v": context.object_data.json("x")?})),
-    );
+    let selections =
+        required("Query", "__typename @include(if: $v)")
+            .variables_from(&["v"], required("Obj", "x"), |context| Ok(json!({"v": context.object_data.json("x")?})));
     let runner = module("extend type Query { obj: Obj! } type Obj { x: Boolean! }")
         .object("Query.obj", json!({"x": true}))
         .type_checker("Obj", Checker::allowing().requiring("root", selections))

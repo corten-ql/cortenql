@@ -150,9 +150,8 @@ fn read_type(ty: &Type, field_name: &str, schema: &Schema, include_deprecated: b
         }
     };
     let Some(definition) = schema.types.get(name) else { return EngineValue::Null };
-    let is_visible = |directives: &apollo_compiler::ast::DirectiveList| {
-        include_deprecated || !directives.has("deprecated")
-    };
+    let is_visible =
+        |directives: &apollo_compiler::ast::DirectiveList| include_deprecated || !directives.has("deprecated");
     match (field_name, definition) {
         ("kind", _) => text(match definition {
             ExtendedType::Scalar(_) => "SCALAR",

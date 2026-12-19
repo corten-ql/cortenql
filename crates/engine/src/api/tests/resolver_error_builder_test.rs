@@ -19,17 +19,11 @@ fn noop_handles_nothing() {
 fn closures_can_handle_some_exceptions_only() {
     let builder: Arc<dyn ResolverErrorBuilder> = Arc::new(|throwable: &Throwable, _: &Metadata| {
         let handled = throwable.downcast_ref::<IllegalArgumentException>()?;
-        Some(vec![
-            GraphQLError::new(format!("Invalid argument: {handled}")),
-            GraphQLError::new("Related issue"),
-        ])
+        Some(vec![GraphQLError::new(format!("Invalid argument: {handled}")), GraphQLError::new("Related issue")])
     });
     let handled = IllegalArgumentException::new("Bad arg").into();
     let errors = builder.exception_to_graph_ql_error(&handled, &Metadata::default()).unwrap();
-    assert_eq!(
-        vec![GraphQLError::new("Invalid argument: Bad arg"), GraphQLError::new("Related issue")],
-        errors
-    );
+    assert_eq!(vec![GraphQLError::new("Invalid argument: Bad arg"), GraphQLError::new("Related issue")], errors);
     let unhandled = IllegalStateException::new("other").into();
     assert_eq!(None, builder.exception_to_graph_ql_error(&unhandled, &Metadata::default()));
 }

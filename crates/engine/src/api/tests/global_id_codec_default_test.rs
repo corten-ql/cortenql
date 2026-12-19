@@ -16,10 +16,7 @@ fn error(global_id: &str) -> String {
 #[test]
 fn uses_the_canonical_wire_format() {
     assert_eq!("VXNlcjoxMjM=", serialize("User", "123"));
-    assert_eq!(
-        DecodedGlobalID::new("User", "123"),
-        GlobalIDCodecDefault.deserialize("VXNlcjoxMjM=").unwrap()
-    );
+    assert_eq!(DecodedGlobalID::new("User", "123"), GlobalIDCodecDefault.deserialize("VXNlcjoxMjM=").unwrap());
 }
 
 #[test]

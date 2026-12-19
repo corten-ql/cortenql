@@ -84,7 +84,10 @@ impl<T: DeferredValue> Value<T> {
 
     /// Waits for the value and uses `block` instead if it is a failure.
     #[cfg(test)]
-    pub(crate) async fn await_or_else(self, block: impl FnOnce(Throwable) -> Outcome<T> + Send + 'static) -> Outcome<T> {
+    pub(crate) async fn await_or_else(
+        self,
+        block: impl FnOnce(Throwable) -> Outcome<T> + Send + 'static,
+    ) -> Outcome<T> {
         match self {
             Sync(value) => Ok(value),
             Failed(failure) => block(failure),

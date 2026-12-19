@@ -12,7 +12,9 @@ use std::fmt;
 use std::rc::Rc;
 
 use crate::schema::viaduct_reverse_schema::ViaductReverseSchema;
-use crate::schema::viaduct_schema::{Arg, Definition, Directive, EnumValue, Field, TypeDef, TypeDefKind, ViaductSchema};
+use crate::schema::viaduct_schema::{
+    Arg, Definition, Directive, EnumValue, Field, TypeDef, TypeDefKind, ViaductSchema,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Severity {
@@ -72,13 +74,7 @@ pub trait ValidationRule: Send + Sync {
 
     fn visit_schema(&self, _context: &mut ValidationContext<'_>) {}
     fn visit_directive<'s>(&self, _context: &mut ValidationContext<'s>, _directive: Directive<'s>) {}
-    fn visit_directive_arg<'s>(
-        &self,
-        _context: &mut ValidationContext<'s>,
-        _directive: Directive<'s>,
-        _arg: Arg<'s>,
-    ) {
-    }
+    fn visit_directive_arg<'s>(&self, _context: &mut ValidationContext<'s>, _directive: Directive<'s>, _arg: Arg<'s>) {}
     /// For every type, before the method for its kind.
     fn visit_type_def<'s>(&self, _context: &mut ValidationContext<'s>, _def: TypeDef<'s>) {}
     fn visit_scalar<'s>(&self, _context: &mut ValidationContext<'s>, _scalar: TypeDef<'s>) {}

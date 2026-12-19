@@ -87,11 +87,12 @@ struct DashboardPosts;
 impl FieldResolver<query::DashboardPosts> for DashboardPosts {
     fn requires(&self) -> Requirements<QueryDashboardPostsArguments> {
         let types = ["user: String!", "status: String!"];
-        let provider = VariablesProvider::new(&types, |ctx: VariablesContext<QueryDashboardPostsArguments>| async move {
-            let (user, status) =
-                if ctx.arguments().user_type()? == "admin" { ("admin", "all") } else { ("guest", "published") };
-            Ok(Variables::new().with("user", user.to_owned()).with("status", status.to_owned()))
-        });
+        let provider =
+            VariablesProvider::new(&types, |ctx: VariablesContext<QueryDashboardPostsArguments>| async move {
+                let (user, status) =
+                    if ctx.arguments().user_type()? == "admin" { ("admin", "all") } else { ("guest", "published") };
+                Ok(Variables::new().with("user", user.to_owned()).with("status", status.to_owned()))
+            });
         Requirements::query("posts(userId: $user, status: $status)").with_variables_provider(provider)
     }
     async fn resolve(&self, ctx: FieldContext<query::DashboardPosts>) -> Result<Option<String>> {

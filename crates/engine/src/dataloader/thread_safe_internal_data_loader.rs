@@ -50,9 +50,7 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> Inner<K, V, C> {
         let mut cache = self.cache();
         let results = cache.entry(group).or_default();
         let existing = match &self.cache_keys.matches {
-            Some(matches) => {
-                results.iter().find(|(k, _)| matches(&cache_key, k)).map(|(_, result)| result)
-            }
+            Some(matches) => results.iter().find(|(k, _)| matches(&cache_key, k)).map(|(_, result)| result),
             None => None,
         };
         if let Some(existing) = existing.or_else(|| results.get(&cache_key)) {
@@ -76,11 +74,7 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> Inner<K, V, C> {
 
 impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K, V, C> {
     /// Panics if there is a candidate function without a match function.
-    pub fn new(
-        strategy: InternalDispatchStrategy<K, V>,
-        cache_keys: CacheKeys<K, C>,
-        caching_enabled: bool,
-    ) -> Self {
+    pub fn new(strategy: InternalDispatchStrategy<K, V>, cache_keys: CacheKeys<K, C>, caching_enabled: bool) -> Self {
         assert!(
             cache_keys.match_candidate.is_none() || cache_keys.matches.is_some(),
             "cacheKeyMatchCandidateFn requires cacheKeyMatchFn"

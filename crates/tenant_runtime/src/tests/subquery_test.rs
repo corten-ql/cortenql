@@ -1,8 +1,8 @@
 // Ported from KotlinSubqueryExecutionContractTest.kt and EngineExecutionContextWrapperImplTest.kt
 use viaduct_tenant_api::variables::Variables;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 
 /// `Query.film` has the number of its ID as title. `Film.summary` is up to the test.
 fn with_summary<O>(resolve: impl Fn(FieldContext<film::Summary>) -> O + Send + Sync + 'static) -> TenantModule

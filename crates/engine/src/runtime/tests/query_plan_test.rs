@@ -104,8 +104,7 @@ impl Describe<'_> {
                 let field_type = field.selection_set.as_ref().map(|set| &set.parent_type);
                 let types = field_type.map(|ty| self.schema.rels().possible_object_types(ty).unwrap());
                 let plans = types.into_iter().flat_map(|types| types.iter());
-                let plans: Vec<_> =
-                    plans.flat_map(|ty| field.field_type_child_plans.plans_for(ty).unwrap()).collect();
+                let plans: Vec<_> = plans.flat_map(|ty| field.field_type_child_plans.plans_for(ty).unwrap()).collect();
                 if !plans.is_empty() {
                     let index = index.merge(&flatten_index(&plans));
                     let ids = plans.iter().map(|plan| plan.required_selection_set_id.unwrap());
@@ -240,7 +239,7 @@ fn merge() {
     assert_eq!(2, merged.selections.len());
     assert_eq!(vec![show.clone(), show], merged.enclosing_variable_references);
     assert_eq!(exclusions_only.conditionally_excluded_coordinates, merged.conditionally_excluded_coordinates);
-    assert!(Arc::ptr_eq(&fields, &SelectionSet::merge(&[fields.clone()], &schema).unwrap()));
+    assert!(Arc::ptr_eq(&fields, &SelectionSet::merge(std::slice::from_ref(&fields), &schema).unwrap()));
     failure::<IllegalArgumentException>(SelectionSet::merge(&[], &schema));
 
     let concrete = new_set("A", vec![]);
@@ -298,9 +297,13 @@ fn to_ast() {
     assert_eq!("... on A { x }", print(&shared.to_ast_within("U", schema)));
     assert_eq!("x", print(&shared.to_ast(schema)));
 
-    let fixture = Fixture { parameters: Parameters::new("", plain_schema(
-        "type Query { u: U } union U = A | B type A { x: Int } type B { y: Int }",
-    ), Arc::new(MockRegistry::default())) };
+    let fixture = Fixture {
+        parameters: Parameters::new(
+            "",
+            plain_schema("type Query { u: U } union U = A | B type A { x: Int } type B { y: Int }"),
+            Arc::new(MockRegistry::default()),
+        ),
+    };
     let plan = fixture.plan("{ u { __typename ... on A { x } } }");
     let schema = fixture.parameters.schema.schema();
     assert_eq!("u { __typename ... on A { x } }", print(&plan.selection_set.to_ast(schema)));
@@ -316,8 +319,10 @@ fn selections() {
         ("{ q { __typename } }", "Query{q{__typename}}"),
         ("{ ... { x } }", "Query{on Query{x}}"),
         ("{ ...F } fragment F on Query { x }", "Query{...F} F:Query{x}"),
-        ("{ ...F ...F } fragment F on Query { q { ...G } } fragment G on Query { x }",
-            "Query{...F ...F} G:Query{x} F:Query{q{...G}}"),
+        (
+            "{ ...F ...F } fragment F on Query { q { ...G } } fragment G on Query { x }",
+            "Query{...F ...F} G:Query{x} F:Query{q{...G}}",
+        ),
         ("{ __schema { queryType { name } } }", "Query{__schema{queryType{name}}}"),
         ("fragment F on Query { x }", "Query{x}"),
         // Dropped for good.
@@ -336,9 +341,7 @@ fn invalid_documents() {
     let fixture = Fixture::new("type Query { x: Int }", MockRegistry::default());
     let build = |query: &str, key| {
         let parameters = fixture.with(query);
-        failure::<IllegalStateException>(
-            DefaultQueryPlanFactory.build(&parameters, &document(query), key, None, true),
-        )
+        failure::<IllegalStateException>(DefaultQueryPlanFactory.build(&parameters, &document(query), key, None, true))
     };
     let operation = |name: &str| Some(DocumentKey::Operation(Some(name.into())));
     for (query, key, message) in [
@@ -365,17 +368,22 @@ fn excluded_coordinates() {
         MockRegistry::default(),
     );
     let excluded = |set: &SelectionSet| -> Vec<String> {
-        let mut all: Vec<_> = set.conditionally_excluded_coordinates.iter().map(|(ty, f)| format!("{ty}.{f}")).collect();
+        let mut all: Vec<_> =
+            set.conditionally_excluded_coordinates.iter().map(|(ty, f)| format!("{ty}.{f}")).collect();
         all.sort();
         all
     };
     for (query, expected) in [
         ("{ x @skip(if: $v) y }", vec![]),
         ("{ a: x @skip(if: true) y }", vec!["Query.a"]),
-        ("{ ... @skip(if: true) { x ... { y } ...F } } fragment F on Query { z ...F }",
-            vec!["Query.x", "Query.y", "Query.z"]),
-        ("{ ...F @include(if: false) } fragment F on Query { x ...G ...G } fragment G on Query { y }",
-            vec!["Query.x", "Query.y"]),
+        (
+            "{ ... @skip(if: true) { x ... { y } ...F } } fragment F on Query { z ...F }",
+            vec!["Query.x", "Query.y", "Query.z"],
+        ),
+        (
+            "{ ...F @include(if: false) } fragment F on Query { x ...G ...G } fragment G on Query { y }",
+            vec!["Query.x", "Query.y"],
+        ),
     ] {
         assert_eq!(expected, excluded(&fixture.plan(query).selection_set), "{query}");
     }
@@ -441,7 +449,8 @@ fn child_plans_of_fields() {
 
     let sdl = "type Query { e: Entity } interface Entity { id: ID }
                type User implements Entity { id: ID, r: String } type Admin implements Entity { id: ID, r: String }";
-    let registry = MockRegistry::default().field_resolver("User.r", "id", vec![]).field_resolver("Admin.r", "id", vec![]);
+    let registry =
+        MockRegistry::default().field_resolver("User.r", "id", vec![]).field_resolver("Admin.r", "id", vec![]);
     let query = "{ e { ... on User { r } ... on Admin { r } } }";
     let expected = "Query{e{on User{r<User.r:User{id}>} on Admin{r<Admin.r:Admin{id}>}}}";
     assert_eq!(expected, describe_plan(sdl, registry, query));
@@ -615,8 +624,7 @@ fn execution_conditions() {
     let registry = MockRegistry::default().field_resolver("Query.x", "y", vec![]);
     let mut fixture = Fixture::new("type Query { x: Int, y: Int }", registry);
     assert!(fixture.plan("{ x }").execution_condition.should_execute(None));
-    let never: Arc<dyn QueryPlanExecutionCondition> =
-        Arc::new(|_: Option<&dyn ViaductDataFetchingEnvironment>| false);
+    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn ViaductDataFetchingEnvironment>| false);
     fixture.parameters.execution_condition = never;
     let plan = fixture.plan("{ x }");
     assert!(!plan.execution_condition.should_execute(None));
@@ -727,14 +735,15 @@ fn cache() {
 fn cached_subqueries() {
     let fixture = Fixture::new("type Query { x: Int, y: Int }", MockRegistry::default());
     let factory = CachedQueryPlanFactory::default();
-    let build = |selections: &ParsedSelections, attribution: &ExecutionAttribution, condition: &Arc<dyn QueryPlanExecutionCondition>| {
+    let build = |selections: &ParsedSelections,
+                 attribution: &ExecutionAttribution,
+                 condition: &Arc<dyn QueryPlanExecutionCondition>| {
         let attribution = Some(attribution.clone());
         factory.build_from_parsed_selections(&fixture.parameters, selections, attribution, condition.clone()).unwrap()
     };
     let x = parse_selections("Query", "x").unwrap();
     let default = ExecutionAttribution::default();
-    let never: Arc<dyn QueryPlanExecutionCondition> =
-        Arc::new(|_: Option<&dyn ViaductDataFetchingEnvironment>| false);
+    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn ViaductDataFetchingEnvironment>| false);
     let plan = build(&x, &default, &always_execute());
     assert!(Arc::ptr_eq(&plan, &build(&x, &default, &always_execute())));
     let patched = build(&x, &ExecutionAttribution::from_resolver("One"), &never);
@@ -753,7 +762,8 @@ fn cached_subqueries() {
 
 #[test]
 fn cached_required_plans() {
-    let required_x = MockRegistry::default().field_checker("Query.x", "z", vec![]).field_checker("Query.y", "z", vec![]);
+    let required_x =
+        MockRegistry::default().field_checker("Query.x", "z", vec![]).field_checker("Query.y", "z", vec![]);
     let fixture = Fixture::new("type Query { x: Int, y: Int, z: Int }", required_x);
     let factory = CachedQueryPlanFactory::default();
     let (one, two) = (fixture.build(&factory, "{ x y }"), fixture.build(&factory, "{ x z }"));
@@ -796,7 +806,9 @@ fn plans_are_freed() {
         let nested = field(&checker.selection_set, "y").field_type_child_plans.plans_for("X").unwrap().remove(0);
         vec![Arc::downgrade(&plan), Arc::downgrade(&checker), Arc::downgrade(&nested)]
     };
-    for factory in [Box::new(DefaultQueryPlanFactory) as Box<dyn QueryPlanFactory>, Box::<CachedQueryPlanFactory>::default()] {
+    for factory in
+        [Box::new(DefaultQueryPlanFactory) as Box<dyn QueryPlanFactory>, Box::<CachedQueryPlanFactory>::default()]
+    {
         assert!(observe(factory).iter().all(|plan| plan.upgrade().is_none()));
     }
     // A plan that outlives the set it was built in builds what it needs again.
@@ -898,5 +910,10 @@ fn build_from_selections() {
     let error = failure::<IllegalArgumentException>(build("Query", "user @skip(if: true) { id }", json!({})));
     assert_eq!("Empty EngineSelectionSet is not supported for subquery execution", (*error).to_string());
     let empty = ParsedSelections::empty("Query");
-    failure::<IllegalArgumentException>(factory.build_from_parsed_selections(&parameters, &empty, None, always_execute()));
+    failure::<IllegalArgumentException>(factory.build_from_parsed_selections(
+        &parameters,
+        &empty,
+        None,
+        always_execute(),
+    ));
 }

@@ -92,8 +92,7 @@ macro_rules! emit {
 
 impl<'a> Generator<'a> {
     fn new(schema: &'a GraphQLSchema) -> Self {
-        let is_generated =
-            |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
+        let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
         let types: Vec<_> = schema.types.values().filter(is_generated).collect();
         let mut scope = Scope::default();
         let names: HashMap<_, _> =
@@ -412,7 +411,8 @@ impl<'a> Generator<'a> {
         }
         let find = |field: &str| accessors.iter().find(|accessor| accessor.name == field);
         if is_edge(object) {
-            let node = find("node").ok_or_else(|| invalid(format!("@edge type {} has no `node` field.", object.name)))?;
+            let node =
+                find("node").ok_or_else(|| invalid(format!("@edge type {} has no `node` field.", object.name)))?;
             let node = self.non_null_text(node.ty, &node.base, Place::TopLevel);
             self.implement("reflect::Edge", name, &format!("    type Node = {node};"));
         }
@@ -458,8 +458,7 @@ impl<'a> Generator<'a> {
             self.names[&query.name], resolver.is_selective
         );
         self.implement("resolver::ResolverField", marker, &body);
-        let is_mutation =
-            self.schema.schema_definition.mutation.as_ref().is_some_and(|root| root.name == object.name);
+        let is_mutation = self.schema.schema_definition.mutation.as_ref().is_some_and(|root| root.name == object.name);
         let mut traits = vec![
             if resolver.is_batching { "BatchedField" } else { "UnbatchedField" },
             if is_mutation { "MutationField" } else { "HasObjectValue" },

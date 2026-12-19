@@ -212,9 +212,7 @@ impl NodeDataLoader {
         let id = selector.id.clone();
         let invocation = Invocation { context: context.clone(), instrumentation: instrumentation.cloned() };
         let result = self.0.load(NodeKey(selector), Some(Arc::new(invocation))).await?;
-        result.unwrap_or_else(|| {
-            Err(illegal_state(format!("Received null NodeDataLoader value for node ID: {id}")))
-        })
+        result.unwrap_or_else(|| Err(illegal_state(format!("Received null NodeDataLoader value for node ID: {id}"))))
     }
 }
 

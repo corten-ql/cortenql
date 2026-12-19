@@ -2,8 +2,8 @@
 // BatchResolverExecutorTest.kt
 use viaduct_tenant_api::batching::{batch_by_own_fields, selections};
 
-use super::*;
 use super::starwars::*;
+use super::*;
 
 fn with_film_nodes() -> TenantModule {
     module().node::<Film, _>(|ctx| async move {
@@ -19,9 +19,7 @@ fn nodes(type_name: &str, ids: &[&str], selections: &str) -> String {
     format!("{{ nodes(ids: {}) {{ {selections} }} }}", json!(ids))
 }
 /// A resolver for humans that has the ID as their name.
-fn with_humans<O>(
-    resolve: impl Fn(Vec<NodeContext<Human>>) -> O + Send + Sync + 'static,
-) -> TenantModule
+fn with_humans<O>(resolve: impl Fn(Vec<NodeContext<Human>>) -> O + Send + Sync + 'static) -> TenantModule
 where
     O: Future<Output = Result<NodeResults<Human>>> + Send + 'static,
 {
@@ -133,8 +131,7 @@ async fn nodes_with_the_same_fields_can_be_resolved_together() {
             b: node(id: \"{b}\") {{ ... on Human {{ name homeworld }} }}
             c: node(id: \"{c}\") {{ ... on Human {{ name }} }} }}"
     );
-    let expected =
-        json!({ "a": { "name": "a" }, "b": { "name": "b", "homeworld": "Alderaan" }, "c": { "name": "c" } });
+    let expected = json!({ "a": { "name": "a" }, "b": { "name": "b", "homeworld": "Alderaan" }, "c": { "name": "c" } });
     assert_eq!(expected, data(module, &query).await);
     assert_eq!([(2, "name".to_owned()), (1, "homeworld name".to_owned())], groups.take()[..]);
 }

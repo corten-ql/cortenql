@@ -136,9 +136,7 @@ pub fn engine_selection_set(
 /// The plan of a required selection set. Fails if the plan of the operation does not have it.
 pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionParameters) -> Outcome<Arc<QueryPlan>> {
     let plan = parameters.query_plan_index.get(&id).cloned();
-    plan.ok_or_else(|| {
-        IllegalStateException(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")).into()
-    })
+    plan.ok_or_else(|| IllegalStateException(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")).into())
 }
 
 /// What the variables of a plan are computed from.

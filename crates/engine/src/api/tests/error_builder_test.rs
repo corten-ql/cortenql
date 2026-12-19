@@ -25,10 +25,7 @@ fn build_error_with_all_fields() {
     assert_eq!("User not found", error.message);
     assert_eq!(Some(response_path!["user", "profile", 0]), error.path);
     assert_eq!(Some(vec![location(10, 5)]), error.locations);
-    assert_eq!(
-        map(json!({"errorType": "NOT_FOUND", "localizedMessage": "User was not found"})),
-        error.extensions
-    );
+    assert_eq!(map(json!({"errorType": "NOT_FOUND", "localizedMessage": "User was not found"})), error.extensions);
 }
 
 #[test]
@@ -75,9 +72,7 @@ fn extension_overwrites_previous_value_for_same_key() {
 
 #[test]
 fn location_overwrites_locations() {
-    let error = ErrorBuilder::default()
-        .locations(vec![location(1, 1), location(2, 2)])
-        .location(location(3, 3))
-        .build();
+    let error =
+        ErrorBuilder::default().locations(vec![location(1, 1), location(2, 2)]).location(location(3, 3)).build();
     assert_eq!(Some(vec![location(3, 3)]), error.locations);
 }

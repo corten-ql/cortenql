@@ -54,8 +54,8 @@ impl ExecutionStepInfo {
     ) -> Result<Arc<Self>, Throwable> {
         let (type_name, field_name) = (&container.name, field.field_name());
         let definition = parameters.schema().schema().type_field(type_name, field_name);
-        let definition = definition
-            .map_err(|_| Throwable::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
+        let definition =
+            definition.map_err(|_| Throwable::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
         Ok(Arc::new(Self {
             ty: definition.ty.clone(),
             path: parameters.path().segment(field.response_key().as_str()),

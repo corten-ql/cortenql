@@ -353,7 +353,11 @@ impl EngineSelectionSetImpl {
         })
     }
 
-    fn inline_all(&self, selections: &[Selection], constraints: &Constraints) -> Result<Option<Vec<Selection>>, Throwable> {
+    fn inline_all(
+        &self,
+        selections: &[Selection],
+        constraints: &Constraints,
+    ) -> Result<Option<Vec<Selection>>, Throwable> {
         let mut inlined = Vec::with_capacity(selections.len());
         for selection in selections {
             inlined.extend(self.inline(selection, constraints)?);
@@ -404,9 +408,11 @@ impl Inner {
                     }
                 }
                 Selection::InlineFragment(fragment) => {
-                    let condition = fragment.type_condition.as_ref().map(|name| ctx.composite_type(name)).transpose()?;
+                    let condition =
+                        fragment.type_condition.as_ref().map(|name| ctx.composite_type(name)).transpose()?;
                     // Without a condition, upstream narrows to the type of the whole selection set.
-                    let narrowed = with_directives.narrow_to_impls(condition.unwrap_or(&self.type_name), &ctx.schema)?;
+                    let narrowed =
+                        with_directives.narrow_to_impls(condition.unwrap_or(&self.type_name), &ctx.schema)?;
                     if !narrowed.solve(ctx.constraints_ctx()).is_drop() {
                         let type_name = condition.unwrap_or(type_name);
                         self.collect(ctx, type_name, &fragment.selection_set, &narrowed, spreads)?;
@@ -652,7 +658,10 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
             let is_union = ctx.schema.schema().get_union(type_condition).is_some();
             let definition = ctx.field_definition(type_condition, &field.name);
             let is_leaf = definition.is_none_or(|definition| ctx.composite_output(&definition.ty).is_none());
-            if is_union || is_leaf || !self.selection_set_for_field(type_condition, &field.name)?.is_transitively_empty()? {
+            if is_union
+                || is_leaf
+                || !self.selection_set_for_field(type_condition, &field.name)?.is_transitively_empty()?
+            {
                 return Ok(false);
             }
         }

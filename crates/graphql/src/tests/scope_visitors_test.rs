@@ -115,7 +115,7 @@ fn scoped_full_view_only_retains_tenant_local_fields_in_applied_scopes() {
         &[("test-scope", &[])],
         &[("test-scope", &["publicTenantField"]), ("other-scope", &["internalTenantField"])],
     );
-    assert_eq!(filter(sdl, true, &[query.clone()])["Query"], ["publicTenantField"]);
+    assert_eq!(filter(sdl, true, std::slice::from_ref(&query))["Query"], ["publicTenantField"]);
     assert!(filter(sdl, false, &[query])["Query"].is_empty());
 }
 
@@ -208,7 +208,8 @@ fn filters_types_that_nothing_in_scope_refers_to() {
 
 // ---- Validation ----
 
-const SCOPE: &str = "directive @scope(to: [String!]!) repeatable on OBJECT | INPUT_OBJECT | ENUM | INTERFACE | UNION | SCALAR";
+const SCOPE: &str =
+    "directive @scope(to: [String!]!) repeatable on OBJECT | INPUT_OBJECT | ENUM | INTERFACE | UNION | SCALAR";
 
 fn validate_scopes(sdl: &str) -> Result<(), Throwable> {
     let schema = schema(&format!("{SCOPE} {sdl}"));

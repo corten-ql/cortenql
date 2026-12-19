@@ -76,11 +76,7 @@ impl Instrumentation for Recording {
     fn begin_parse(&self, _: &ExecutionInput) -> Outcome<Observation<Arc<Document>>> {
         self.observe("parse")
     }
-    fn begin_validation(
-        &self,
-        _: &ExecutionInput,
-        _: &Arc<Document>,
-    ) -> Outcome<Observation<Vec<GraphQLError>>> {
+    fn begin_validation(&self, _: &ExecutionInput, _: &Arc<Document>) -> Outcome<Observation<Vec<GraphQLError>>> {
         self.observe("validation")
     }
     fn begin_execute_operation(&self, _: &ExecutionParameters) -> Outcome<Observation<ExecutionResult>> {
@@ -135,9 +131,10 @@ impl Instrumentation for Recording {
 /// Uses every step of an execution.
 fn everything(instrumentation: Arc<dyn Instrumentation>) -> Runner {
     let sdl = "extend type Query { user: User numbers: [Int] } type User implements Node { id: ID! name: String }";
-    let user = NodeResolver::new(|_, context| async move {
-        Ok(object(context.full_schema(), "User", json!({"name": "Ada"})))
-    });
+    let user =
+        NodeResolver::new(
+            |_, context| async move { Ok(object(context.full_schema(), "User", json!({"name": "Ada"}))) },
+        );
     module(sdl)
         .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
         .value("Query.numbers", json!([1, 2]))

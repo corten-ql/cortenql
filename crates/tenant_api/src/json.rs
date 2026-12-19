@@ -100,7 +100,11 @@ fn as_object<'a>(ty: &Name, json: &'a Value) -> Result<&'a JsonMap, Throwable> {
 }
 fn check_enum(definition: &EnumType, value: &Value) -> Result<(), Throwable> {
     let is_valid = value.as_str().is_some_and(|name| definition.values.contains_key(name));
-    if is_valid { Ok(()) } else { Err(wrong_value(&definition.name, value)) }
+    if is_valid {
+        Ok(())
+    } else {
+        Err(wrong_value(&definition.name, value))
+    }
 }
 
 struct Mapper<'a> {

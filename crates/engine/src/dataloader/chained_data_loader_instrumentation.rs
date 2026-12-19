@@ -64,11 +64,7 @@ impl DataLoaderInstrumentation for ChainedDataLoaderInstrumentation {
     }
 
     /// The last instrumentation is the outermost.
-    fn instrument_batch_load<'a>(
-        &'a self,
-        load: BoxFuture<'a, ()>,
-        batch_state: &'a BatchState,
-    ) -> BoxFuture<'a, ()> {
+    fn instrument_batch_load<'a>(&'a self, load: BoxFuture<'a, ()>, batch_state: &'a BatchState) -> BoxFuture<'a, ()> {
         let pairs = self.0.iter().zip(states(batch_state));
         pairs.fold(load, |load, (i, state)| i.instrument_batch_load(load, state))
     }

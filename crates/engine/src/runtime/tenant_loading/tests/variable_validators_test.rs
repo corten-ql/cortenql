@@ -29,7 +29,11 @@ fn check_arguments(sdl: &str, field: &str, selections: &str, variables: &[(&str,
         let path = path.split('.').map(str::to_owned).collect();
         // One of them validates, which must not make a difference.
         let resolver = Arc::new(FromArgument::new(name, path).unwrap());
-        if name == "validated" { validated(resolver) } else { resolver }
+        if name == "validated" {
+            validated(resolver)
+        } else {
+            resolver
+        }
     };
     let variables = variables.iter().map(variable).collect();
     let mock = MockRegistry::default().field_checker(field, selections, variables);
@@ -256,11 +260,7 @@ fn valid_variables_from_fields() {
         ("type Query { x: Int, y(a: Int!): Int, z: Int! }", "y(a: $var), myz: z", "myz"),
         ("type Query { x: Int, y(a: Int!): Int, z(w: Int!): Int! }", "y(a: $var), z1: z(w: 1), z2: z(w: 2)", "z2"),
         ("type Query { x: Int, y(a: Int!): Int, z: Query!, w: Int! }", "y(a: $var), myz: z { myw: w }", "myz.myw"),
-        (
-            "type Query { x: Int, y(inp: Inp!): Int, z: Int! } input Inp { w: Int! }",
-            "y(inp: { w: $var }), z",
-            "z",
-        ),
+        ("type Query { x: Int, y(inp: Inp!): Int, z: Int! } input Inp { w: Int! }", "y(inp: { w: $var }), z", "z"),
         ("type Query { x: Int, y(a: Int): Int, z: Int! }", "y(a: $var), z", "z"),
         ("type Query { x: Int, y(a: Int! = 0): Int, z: Int }", "y(a: $var), z", "z"),
         // Only one field of the input is set, so null is fine as long as the engine checks it later.
@@ -271,11 +271,7 @@ fn valid_variables_from_fields() {
             "y(inp1: { inp2: { x: $var } }), z",
             "z",
         ),
-        (
-            "type Query { x: Int, y(a: Int!): Int, z: Query!, w: Int! }",
-            "y(a: $var), z { ... on Query { w } }",
-            "z.w",
-        ),
+        ("type Query { x: Int, y(a: Int!): Int, z: Query!, w: Int! }", "y(a: $var), z { ... on Query { w } }", "z.w"),
         (
             "type Query implements I { y(a: Int!): Int, z: Query!, w: Int! } interface I { w: Int! }",
             "y(a: $var), z { ... on I { w } }",
@@ -419,11 +415,8 @@ fn conditions_on_variables_from_fields() {
         let error = invalid(FromFieldVariablesAreNotConditions.validate(&selections.context(coordinate)));
         assert_eq!("var", error.variable_name);
     }
-    let from_query = Selections {
-        query: Some("y @include(if: $var), q"),
-        from_query: &[("var", "q")],
-        ..Default::default()
-    };
+    let from_query =
+        Selections { query: Some("y @include(if: $var), q"), from_query: &[("var", "q")], ..Default::default() };
     invalid(FromFieldVariablesAreNotConditions.validate(&from_query.context("Query.x")));
 
     for object in ["y(a: $var), z", "y(a: $var) @include(if: true), z @skip(if: false)"] {

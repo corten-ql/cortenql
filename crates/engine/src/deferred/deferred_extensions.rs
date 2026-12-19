@@ -135,10 +135,7 @@ impl<T: Value> Deferred<T> {
     }
 
     /// Transforms a successful value. Failures and cancellation pass through.
-    pub fn then_apply<R: Value>(
-        &self,
-        transform: impl FnOnce(T) -> Outcome<R> + Send + 'static,
-    ) -> Deferred<R> {
+    pub fn then_apply<R: Value>(&self, transform: impl FnOnce(T) -> Outcome<R> + Send + 'static) -> Deferred<R> {
         if let Some(outcome) = self.get_completed() {
             return settled(outcome.and_then(transform));
         }
@@ -151,10 +148,7 @@ impl<T: Value> Deferred<T> {
     }
 
     /// Observes every outcome of the source while the calling execution remains active.
-    pub fn handle<U: Value>(
-        &self,
-        handler: impl FnOnce(Outcome<T>) -> Outcome<U> + Send + 'static,
-    ) -> Deferred<U> {
+    pub fn handle<U: Value>(&self, handler: impl FnOnce(Outcome<T>) -> Outcome<U> + Send + 'static) -> Deferred<U> {
         let caller = CompletionCaller::capture();
         if let Some(outcome) = self.get_completed() {
             if let Some(cause) = caller.control_flow_cancellation(outcome.as_ref().err()) {
@@ -179,10 +173,7 @@ impl<T: Value> Deferred<T> {
     }
 
     /// Chains another deferred. Cancelling the result cancels the inner one.
-    pub fn then_compose<R: Value>(
-        &self,
-        f: impl FnOnce(T) -> Outcome<Deferred<R>> + Send + 'static,
-    ) -> Deferred<R> {
+    pub fn then_compose<R: Value>(&self, f: impl FnOnce(T) -> Outcome<Deferred<R>> + Send + 'static) -> Deferred<R> {
         if let Some(outcome) = self.get_completed() {
             return outcome.and_then(f).unwrap_or_else(exceptional_deferred);
         }
@@ -195,10 +186,7 @@ impl<T: Value> Deferred<T> {
     }
 
     /// Recovers from a failure, but never from cancellation.
-    pub fn exceptionally(
-        &self,
-        fallback: impl FnOnce(Throwable) -> Outcome<T> + Send + 'static,
-    ) -> Deferred<T> {
+    pub fn exceptionally(&self, fallback: impl FnOnce(Throwable) -> Outcome<T> + Send + 'static) -> Deferred<T> {
         let recover = move |outcome: Outcome<T>| match outcome {
             Err(e) if !e.is_cancellation() => fallback(e),
             other => other,
@@ -268,7 +256,6 @@ fn follow<R: Value>(inner: Outcome<Deferred<R>>, target: &CompletableDeferred<R>
     });
 }
 
-
 #[cfg(test)]
 /// A value that may already be available.
 pub enum MaybeDeferred<T> {
@@ -335,11 +322,9 @@ where
     let target = completable_deferred::<T>();
     let d = target.clone();
     let task = CoroutineContext::current().unwrap_or_default().scope(async move {
-        let polled = std::future::poll_fn(|cx| {
-            match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
-                Ok(poll) => poll.map(Ok),
-                Err(payload) => Poll::Ready(Err(payload)),
-            }
+        let polled = std::future::poll_fn(|cx| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
+            Ok(poll) => poll.map(Ok),
+            Err(payload) => Poll::Ready(Err(payload)),
         });
         match polled.await {
             Ok(outcome) => {

@@ -9,8 +9,8 @@ use viaduct_errors::throwable::{CancellationException, IllegalStateException, Th
 
 use crate::dataloader::data_loader_instrumentation::{BatchState, DataLoaderInstrumentation, KeyContext};
 use crate::dataloader::internal_data_loader::{
-    BatchLoaderEnvironment, BatchResult, DataLoaderOptions, DispatchScheduleFn, GenericBatchLoadFn,
-    LoaderKey, LoaderValue, Try,
+    BatchLoaderEnvironment, BatchResult, DataLoaderOptions, DispatchScheduleFn, GenericBatchLoadFn, LoaderKey,
+    LoaderValue, Try,
 };
 use crate::dataloader::next_tick_dispatcher::NextTickDispatchingContext;
 

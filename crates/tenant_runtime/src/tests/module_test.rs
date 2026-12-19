@@ -1,6 +1,6 @@
 // Ported from ViaductModernExecutorFactoryTest.kt and FileBasedBootstrapContractTest.kt
-use super::*;
 use super::starwars::*;
+use super::*;
 
 struct Nothing;
 impl FieldResolver<query::Echo> for Nothing {

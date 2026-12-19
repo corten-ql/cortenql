@@ -12,11 +12,7 @@ use crate::runtime::object_data::sync::SyncProxyEngineObjectData;
 /// `x` is 1, `empty` is null, reading `failed` fails, and `excluded` was not selected because of a directive.
 fn data(failure: &Throwable, message: Option<&str>) -> SyncProxyEngineObjectData {
     let schema = plain_schema("type Query { x: Int }");
-    let data = [
-        ("x", Ok(json!(1).into())),
-        ("empty", Ok(EngineValue::Null)),
-        ("failed", Err(failure.clone())),
-    ];
+    let data = [("x", Ok(json!(1).into())), ("empty", Ok(EngineValue::Null)), ("failed", Err(failure.clone()))];
     let data: IndexMap<_, _> = data.into_iter().map(|(name, value)| (name.to_owned(), value)).collect();
     let excluded: IndexSet<_> = ["excluded".to_owned()].into_iter().collect();
     SyncProxyEngineObjectData::new(object_type(&schema, "Query"), data, message.map(Into::into), excluded)

@@ -21,7 +21,6 @@ pub fn parse_selections(type_name: &str, selections: &str) -> Result<ParsedSelec
     ParsedSelections::from_document(type_name, &document)
 }
 
-
 /// The selections below the field that is being fetched, where `type_name` is the type of its value.
 pub fn from_data_fetching_environment(
     type_name: &str,

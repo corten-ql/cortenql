@@ -21,9 +21,10 @@ fn container(fields: &str) -> Module {
 
 #[tokio::test]
 async fn object_selections_complete() {
-    let resolver = Resolver::new(|call| async move {
-        Ok(json!(complete(&call, &required("Container", "x y")).await?.to_string()))
-    });
+    let resolver =
+        Resolver::new(
+            |call| async move { Ok(json!(complete(&call, &required("Container", "x y")).await?.to_string())) },
+        );
     let runner = container("x: Int y: String completedResult: String")
         .value("Container.x", json!(42))
         .value("Container.y", json!("hello"))

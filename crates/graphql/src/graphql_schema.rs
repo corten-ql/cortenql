@@ -85,7 +85,6 @@ impl GraphQLSchema {
         &self.registry
     }
 
-
     /// Whether both handles point to the same schema.
     pub fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.schema, &other.schema)

@@ -124,8 +124,8 @@ impl VariableInliner {
         match self.schema.schema().types.get(name) {
             Some(ExtendedType::InputObject(definition)) => {
                 let values = value.as_object();
-                let values = values
-                    .ok_or_else(|| illegal_state(format!("Expected {name} to be represented as a map")))?;
+                let values =
+                    values.ok_or_else(|| illegal_state(format!("Expected {name} to be represented as a map")))?;
                 let mut fields = Vec::new();
                 for field in definition.fields.values() {
                     if let Some(value) = values.get(field.name.as_str()) {

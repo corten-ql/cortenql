@@ -108,12 +108,10 @@ impl FieldResolverDispatcher for InstrumentedFieldResolverDispatcher {
                 Arc::new(InstrumentedFactory { factory, context: own.clone(), ignores_supplied_context: false })
             };
             let (object_value, query_value) = (instrument(object_value), instrument(query_value));
-            let resolver = || {
-                self.dispatcher.resolve(arguments, object_value, query_value, selections, &context, Some(&own))
-            };
-            let state = Some(&own.state);
             let resolver =
-                self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, state);
+                || self.dispatcher.resolve(arguments, object_value, query_value, selections, &context, Some(&own));
+            let state = Some(&own.state);
+            let resolver = self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, state);
             resolver().await
         }
         .boxed()
@@ -155,8 +153,7 @@ impl NodeResolverDispatcher for InstrumentedNodeResolverDispatcher {
                     .boxed()
             };
             let state = Some(&own.state);
-            let resolver =
-                self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, state);
+            let resolver = self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, state);
             match resolver().await? {
                 EngineValue::Object(data) => Ok(data),
                 other => Err(illegal_state(format!("Expected the instrumentation to return an object, got {other:?}"))),

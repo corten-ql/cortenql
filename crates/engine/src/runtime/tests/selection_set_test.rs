@@ -124,10 +124,7 @@ fn to_selection_set() {
         ("x @skip(if:true)", ""),
         ("x q { x @skip(if:true) }", "... on Query { x }"),
         ("x @skip(if:$skipIf)", "... on Query { x @skip(if: $skipIf) }"),
-        (
-            "q @skip(if: $var) { a: x b: x @include(if: $var) }",
-            "... on Query { q @skip(if: $var) { a: x } }",
-        ),
+        ("q @skip(if: $var) { a: x b: x @include(if: $var) }", "... on Query { q @skip(if: $var) { a: x } }"),
         (
             "fragment Main on Query { x q { a:x ... F1 } }
              fragment F1 on Query { b:x, ... F2 }
@@ -239,12 +236,9 @@ fn plus() {
         select(&schema(SDL), type_name, &text, json!({})).plus(&added).unwrap()
     };
     let none: Vec<&str> = Vec::new();
-    for (type_name, added) in [
-        ("Node", "id"),
-        ("Node", "... on Node { id }"),
-        ("Node", "... { id }"),
-        ("Foo", "... on Node { id }"),
-    ] {
+    for (type_name, added) in
+        [("Node", "id"), ("Node", "... on Node { id }"), ("Node", "... { id }"), ("Foo", "... on Node { id }")]
+    {
         assert_eq!(vec!["id"], type_fields(&add(type_name, added, "")));
     }
     assert_eq!(vec!["__typename"], type_fields(&add("Foo", "... on FooOrStruct { __typename }", "")));
@@ -386,21 +380,16 @@ fn selection_set_for_selection() {
     let skipped = mk_sdl("Query", "x @skip(if:true)", sdl);
     failure::<IllegalArgumentException>(skipped.selection_set_for_selection("Query", "q"));
     failure::<IllegalArgumentException>(mk_sdl("Query", "x", sdl).selection_set_for_selection("Query", "x"));
-    for (selections, name, selected) in [
-        ("q { x }, u:q { y }", "q", "x"),
-        ("a:q { x }, b:q { y }", "a", "x"),
-        ("a:q { x }, b:q { y }", "b", "y"),
-    ] {
+    for (selections, name, selected) in
+        [("q { x }, u:q { y }", "q", "x"), ("a:q { x }, b:q { y }", "a", "x"), ("a:q { x }, b:q { y }", "b", "y")]
+    {
         let below = mk_sdl("Query", selections, sdl).selection_set_for_selection("Query", name).unwrap();
         for other in ["x", "y", "a", "b"] {
             assert_eq!(other == selected, has(&*below, other));
         }
     }
     let introspection = mk("Query", r#"a:__type(name:"Foo") { __typename }"#);
-    assert_eq!(
-        vec!["__typename"],
-        type_fields(&*introspection.selection_set_for_selection("Query", "a").unwrap())
-    );
+    assert_eq!(vec!["__typename"], type_fields(&*introspection.selection_set_for_selection("Query", "a").unwrap()));
     let widening = mk("Foo", "foo { ... on Node { id } }").selection_set_for_selection("Foo", "foo").unwrap();
     assert_fields(&*widening, &[("Node", "id", true), ("Foo", "id", true), ("Baz", "id", false)]);
 }
@@ -464,9 +453,8 @@ fn selection_set_for_type() {
 fn equality() {
     let schema = schema(SDL);
     let parsed = parse_selections("Node", "id ... on Foo { int }").unwrap();
-    let create = |schema: &EngineSchema| {
-        EngineSelectionSetImpl::create(parsed.clone(), map(json!({})), schema.clone()).unwrap()
-    };
+    let create =
+        |schema: &EngineSchema| EngineSelectionSetImpl::create(parsed.clone(), map(json!({})), schema.clone()).unwrap();
     assert!(create(&schema).is_equal(&create(&schema)));
     assert!(!create(&schema).is_equal(&create(&super::schema(SDL))));
     // The same text elsewhere in a document is not the same selection.
@@ -481,10 +469,7 @@ fn selections() {
         ("alias: id", vec![selection("Node", "id", "alias")]),
         ("id @skip(if:true)", vec![]),
         ("id @include(if:false)", vec![]),
-        (
-            "... on Foo { int } ... on Baz { id }",
-            vec![selection("Foo", "int", "int"), selection("Baz", "id", "id")],
-        ),
+        ("... on Foo { int } ... on Baz { id }", vec![selection("Foo", "int", "int"), selection("Baz", "id", "id")]),
         ("id ... on Foo { id }", vec![selection("Node", "id", "id"), selection("Foo", "id", "id")]),
     ];
     for (text, expected) in cases {
@@ -540,12 +525,7 @@ fn arguments_of_selection() {
         (lists.to_owned(), "x(y:[null])", json!({}), json!({ "y": [null] })),
         (lists.to_owned(), "x(y:[[null]])", json!({}), json!({ "y": [[null]] })),
         (lists.to_owned(), "x(y:[[-1]])", json!({}), json!({ "y": [[-1]] })),
-        (
-            with("[Input] = [{z: 1, input: null}]", input),
-            "x",
-            json!({}),
-            json!({ "y": [{ "z": 1, "input": null }] }),
-        ),
+        (with("[Input] = [{z: 1, input: null}]", input), "x", json!({}), json!({ "y": [{ "z": 1, "input": null }] })),
     ];
     for (sdl, text, variables, expected) in cases {
         let selections = Both::new(&schema(&sdl), "Query", text, variables);
@@ -664,9 +644,8 @@ fn conditionally_excluded_result_keys_after_projection() {
     let sdl = "interface Iface { id: ID! }
         type Foo implements Iface { id: ID!, int: Int }
         type Bar implements Iface { id: ID!, int: Int }";
-    let keys = |text: &str, target: &str| {
-        excluded(&*mk_sdl("Iface", text, sdl).selection_set_for_type(target).unwrap())
-    };
+    let keys =
+        |text: &str, target: &str| excluded(&*mk_sdl("Iface", text, sdl).selection_set_for_type(target).unwrap());
     let one = "... on Foo { id @skip(if:true) int } ... on Bar { id int }";
     assert_eq!(vec!["id"], keys(one, "Foo"));
     assert!(keys(one, "Bar").is_empty());

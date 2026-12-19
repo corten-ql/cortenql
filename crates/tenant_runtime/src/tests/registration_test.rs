@@ -1,5 +1,5 @@
-use super::*;
 use super::starwars::*;
+use super::*;
 use crate::registration::Services;
 use crate::{resolver, tenant_module};
 
@@ -105,7 +105,8 @@ async fn each_module_has_the_resolvers_below_it() {
 #[test]
 fn missing_services_are_named() {
     let error = team::module(Services::default().with(Arc::new("Dr. ".to_owned()))).err().unwrap();
-    let expected = "Resolver HumanNode needs a dyn viaduct_tenant_runtime::tests::registration_test::Names, which is not in \
+    let expected =
+        "Resolver HumanNode needs a dyn viaduct_tenant_runtime::tests::registration_test::Names, which is not in \
                     the services";
     assert_eq!(expected, (*error).to_string());
 }

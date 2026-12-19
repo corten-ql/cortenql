@@ -23,9 +23,9 @@ use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::shadow_field_execution::ShadowFieldExecutionComparison;
 use crate::api::ExecutionInput;
 use crate::deferred::deferred::Outcome;
-use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
-use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 
 /// Observes one step of the execution. graphql-java: `InstrumentationContext`.
 pub trait Observer<T>: Send + Sync {
@@ -173,11 +173,7 @@ pub trait Instrumentation: Send + Sync {
     ) -> Outcome<Arc<dyn DataFetcher>> {
         Ok(fetcher)
     }
-    fn instrument_access_check(
-        &self,
-        check: AccessCheck,
-        _parameters: &AccessCheckParameters,
-    ) -> Outcome<AccessCheck> {
+    fn instrument_access_check(&self, check: AccessCheck, _parameters: &AccessCheckParameters) -> Outcome<AccessCheck> {
         Ok(check)
     }
 }

@@ -64,9 +64,8 @@ async fn a_field_check_fails_the_field_even_if_the_type_check_passes() {
 
 #[tokio::test]
 async fn a_field_check_decides_about_the_value() {
-    let runner = |checker| {
-        module(SDL).value("Query.field", json!("can see field")).checker("Query.field", checker).engine()
-    };
+    let runner =
+        |checker| module(SDL).value("Query.field", json!("can see field")).checker("Query.field", checker).engine();
     runner(Checker::allowing()).assert_data("{ field }", json!({"field": "can see field"})).await;
     let result = runner(Checker::denying("This field is not accessible")).run("{ field }").await;
     assert_eq!((json!({"field": null}), vec!["/field".to_owned()]), (data(&result), error_paths(&result)));

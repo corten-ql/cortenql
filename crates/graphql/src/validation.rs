@@ -107,7 +107,7 @@ pub fn validate_document(schema: &GraphQLSchema, document: &Document) -> Vec<Val
 /// The depth of the deepest operation, if it is over the limit. Does not recurse through fragments.
 fn excessive_depth(document: &Document) -> Option<usize> {
     /// The depth, and the spreads with the depth they are at.
-    fn measure<'a>(selections: &'a [Selection]) -> (usize, Vec<(&'a Name, usize)>) {
+    fn measure(selections: &[Selection]) -> (usize, Vec<(&Name, usize)>) {
         let (mut deepest, mut spreads, mut pending) = (0, Vec::new(), vec![(selections, 1)]);
         while let Some((selections, depth)) = pending.pop() {
             deepest = deepest.max(depth);
@@ -847,7 +847,7 @@ impl<'a> Validator<'a> {
                     fields.entry(field.response_name()).or_insert(field);
                 }
                 Selection::InlineFragment(fragment) => {
-                    if fragment.type_condition.as_ref().map_or(true, applies) {
+                    if fragment.type_condition.as_ref().is_none_or(applies) {
                         self.collect_root_fields(&fragment.selection_set, root, fields, visited);
                     }
                 }

@@ -30,7 +30,10 @@ pub fn to_document(selections: &dyn EngineSelectionSet) -> Result<Document, Thro
 }
 
 /// The selections as a fragment. The fragments it spreads become inline fragments.
-pub fn to_fragment_definition(selections: &dyn EngineSelectionSet, name: Name) -> Result<FragmentDefinition, Throwable> {
+pub fn to_fragment_definition(
+    selections: &dyn EngineSelectionSet,
+    name: Name,
+) -> Result<FragmentDefinition, Throwable> {
     Ok(FragmentDefinition {
         name,
         type_condition: Name::new(selections.type_name()).map_err(Throwable::from_error)?,

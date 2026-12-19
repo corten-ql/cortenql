@@ -88,7 +88,7 @@ impl SchemaRegistry {
             Ok(())
         };
         thread::scope(|scope| {
-            let workers: Vec<_> = (0..self.schemas.len().min(WORKERS)).map(|_| scope.spawn(&build)).collect();
+            let workers: Vec<_> = (0..self.schemas.len().min(WORKERS)).map(|_| scope.spawn(build)).collect();
             workers.into_iter().try_for_each(|worker| worker.join().unwrap_or_else(|panic| resume_unwind(panic)))
         })
     }

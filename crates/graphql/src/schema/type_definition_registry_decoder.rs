@@ -1,7 +1,9 @@
 //! Makes a [`ViaductSchema`] from parsed SDL.
 use std::sync::LazyLock;
 
-use apollo_compiler::ast::{self, Definition, DirectiveList, FieldDefinition, InputValueDefinition, OperationType, Type};
+use apollo_compiler::ast::{
+    self, Definition, DirectiveList, FieldDefinition, InputValueDefinition, OperationType, Type,
+};
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
 use viaduct_errors::throwable::{IllegalStateException, Throwable};

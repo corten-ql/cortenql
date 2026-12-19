@@ -247,9 +247,7 @@ async fn parent_fields() {
     engine.assert_data("{ foo { bars { y } } }", json!({ "foo": { "bars": [{ "y": 2 }] } })).await;
 
     // A selective field of the parent.
-    let y = Resolver::new(|call| async move {
-        Ok(json!(child(&child(&call.object, "parent")?, "baz")?.int("x")?))
-    });
+    let y = Resolver::new(|call| async move { Ok(json!(child(&child(&call.object, "parent")?, "baz")?.int("x")?)) });
     let sdl = "extend type Query { foo: Foo }
         type Foo { baz: Baz, bar: Bar }
         type Baz { x: Int }
@@ -337,10 +335,7 @@ async fn recursive_selections() {
     });
     let engine = module("extend type Query { foo: Foo } type Foo { x: Int, next: Foo }")
         .field("Query.foo", giving_selected("Foo", json!({ "next": { "next": { "next": {} } } })))
-        .field(
-            "Foo.x",
-            x.object(required("Foo", "next { next { __typename } } next { next { next { __typename } } }")),
-        )
+        .field("Foo.x", x.object(required("Foo", "next { next { __typename } } next { next { next { __typename } } }")))
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 1 } })).await;
 }
@@ -415,9 +410,7 @@ async fn type_checkers() {
 
     // For items, with an alias in the required selections.
     let calls = Count::default();
-    let bars = selective(|call| {
-        Ok([1, 2].map(|x| selected(call, "Bar", json!({ "x": x }))).to_vec().into())
-    });
+    let bars = selective(|call| Ok([1, 2].map(|x| selected(call, "Bar", json!({ "x": x }))).to_vec().into()));
     let engine = module("extend type Query { bars: [Bar] } type Bar { x: Int }")
         .field("Query.bars", bars)
         .type_checker("Bar", counting(&calls).requiring("fields", required("Bar", "x, checked: x")))

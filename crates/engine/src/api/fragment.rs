@@ -87,7 +87,6 @@ fn argument_variable_references(fragment: &Node<FragmentDefinition>) -> IndexSet
     arguments.collect()
 }
 
-
 /// What a [`Fragment`] is made from.
 #[derive(Debug, Clone)]
 pub enum FragmentSource {

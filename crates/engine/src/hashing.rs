@@ -13,13 +13,7 @@ mod tests {
     /// Digests from FIPS 180-2 and the empty-input constant.
     #[test]
     fn test_sha256_hash() {
-        assert_eq!(
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
-            sha256_hash("abc")
-        );
-        assert_eq!(
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            sha256_hash([])
-        );
+        assert_eq!("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", sha256_hash("abc"));
+        assert_eq!("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", sha256_hash([]));
     }
 }

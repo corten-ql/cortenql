@@ -200,8 +200,7 @@ fn every_kind_of_validator_runs() {
     };
     let check = |validator: ExecutorValidator, ids: &[TestResolver], checkers: Arc<Checkers>| {
         let validator = Arc::new(validator);
-        let factory =
-            DispatcherRegistryFactory { validator, checker_executor_factory: checkers, ..factory(&schema) };
+        let factory = DispatcherRegistryFactory { validator, checker_executor_factory: checkers, ..factory(&schema) };
         factory.create(&schema, &[module("test", ids.to_vec())], &[])
     };
     let none = || Arc::new(Checkers::default());
@@ -281,4 +280,3 @@ fn missing_resolvers() {
     failure::<MissingResolversException>(factory.create(&schema, &[], &[]));
     factory.create(&schema, &[module("test", resolvers(&["Foo.a"]))], &[]).unwrap();
 }
-

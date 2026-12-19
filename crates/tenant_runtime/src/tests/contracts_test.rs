@@ -2,8 +2,8 @@
 // IncludeDirectiveContractTest.kt, TempOneOfViolationContractTest.kt and SubqueryExecutionContractTest.kt
 use viaduct_tenant_api::variables::Variables;
 
-use super::*;
 use super::contracts::*;
+use super::*;
 
 const SDL: &str = include_str!("../../../codegen/testdata/contracts.graphqls");
 
@@ -44,9 +44,9 @@ async fn required_selections_and_subqueries_use_the_custom_query_type() {
 #[tokio::test]
 async fn mutations_within_mutations_use_the_custom_mutation_type() {
     let module = module()
-        .field::<custom_mutation::Save, _>(|ctx| async move {
-            Ok(Some(format!("saved {}", ctx.arguments().content()?)))
-        })
+        .field::<custom_mutation::Save, _>(
+            |ctx| async move { Ok(Some(format!("saved {}", ctx.arguments().content()?))) },
+        )
         .field::<custom_mutation::Relay, _>(|ctx| async move {
             let variables = Variables::new().with("content", ctx.arguments().content()?);
             let mutation = "mutation ($content: String!) { save(content: $content) }";
@@ -178,7 +178,11 @@ async fn variables_of_queries_that_were_not_supplied() {
 async fn subqueries_of_the_items_of_a_batch() {
     let greeting = |ctx: FieldContext<custom_query::Greeting>| async move {
         let name = ctx.arguments().name()?;
-        if name == "bad" { Err(failure("no greeting")) } else { Ok(Some(name)) }
+        if name == "bad" {
+            Err(failure("no greeting"))
+        } else {
+            Ok(Some(name))
+        }
     };
     let items = |ctx: FieldContext<custom_query::Items>| async move {
         let item = |mode| Item::builder(&ctx).mode(mode).build();

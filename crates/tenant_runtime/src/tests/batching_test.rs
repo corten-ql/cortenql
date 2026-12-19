@@ -3,8 +3,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use viaduct_tenant_api::batching::*;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 
 type Contexts = Vec<NodeContext<Human>>;
 
@@ -93,10 +93,14 @@ async fn groups_can_have_any_key() {
     let humans = [("a", "homeworld"), ("b", "name"), ("c", "name homeworld")];
     with_batch(&humans, |contexts| async {
         let groups = Log::default();
-        let results = batch_by_custom_grouping(contexts, |selections| selections.contains(human::Homeworld), |group| {
-            groups.add((group.key, ids(&group.contexts)));
-            async { Ok(NodeResults::default()) }
-        });
+        let results = batch_by_custom_grouping(
+            contexts,
+            |selections| selections.contains(human::Homeworld),
+            |group| {
+                groups.add((group.key, ids(&group.contexts)));
+                async { Ok(NodeResults::default()) }
+            },
+        );
         assert!(results.await.unwrap().is_empty());
         assert_eq!([(true, "ac".to_owned()), (false, "b".to_owned())], groups.take()[..]);
     })

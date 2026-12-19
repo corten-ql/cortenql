@@ -43,7 +43,8 @@ async fn introspection_shows_only_what_is_in_scope() {
         let fields = result["data"]["__type"]["fields"].as_array().unwrap();
         let mut fields: Vec<_> = fields.iter().map(|field| field["name"].as_str().unwrap()).collect();
         let mut expected = expected.to_vec();
-        (fields.sort_unstable(), expected.sort_unstable());
+        fields.sort_unstable();
+        expected.sort_unstable();
         assert_eq!(expected, fields);
     }
 }

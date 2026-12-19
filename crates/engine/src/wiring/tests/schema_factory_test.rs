@@ -116,8 +116,11 @@ fn files_are_read() {
     let [first, second, empty] = ["a", "b", "c"].map(|name| directory.join(format!("{name}.graphqls")));
     std::fs::write(&first, "extend type Query { a: String }").unwrap();
     std::fs::write(&second, "extend type Query { b: String }").unwrap();
-    std::fs::write(&empty, " 
-").unwrap();
+    std::fs::write(
+        &empty, " 
+",
+    )
+    .unwrap();
     assert_eq!(fields_of_query(&from_files(&[&first, &second, &empty]).unwrap()), ["a", "b"]);
     let (message, _) = load_error(from_files(&[&empty]));
     assert!(message.starts_with("All GraphQL schema files are empty. Found files: "), "{message}");

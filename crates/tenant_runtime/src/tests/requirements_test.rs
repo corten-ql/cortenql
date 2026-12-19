@@ -3,8 +3,8 @@
 use viaduct_tenant_api::input::NoArguments;
 use viaduct_tenant_api::variables::Variables;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 
 /// `Query.search` finds as many films as its limit says.
 fn with_search() -> TenantModule {
@@ -79,20 +79,19 @@ async fn soft_getters_give_none_for_failed_fields() {
 
 #[tokio::test]
 async fn variables_can_come_from_arguments_and_fields() {
-    let module = with_search()
-        .field_with::<film::Characters, _>(
-            || {
-                Requirements::query("search(filter: { text: $text }, limit: $limit) { __typename }")
-                    .and_object("title")
-                    .with_variable(Variable::from_argument("limit", "limit"))
-                    .with_variable(Variable::from_object_field("text", "title"))
-            },
-            |ctx| async move {
-                let count = ctx.query_value().await?.search()?.unwrap_or_default().len();
-                let droid = |i| Ok(Droid::builder(&ctx).name(format!("{i}")).build()?.into());
-                (0..count).map(droid).collect::<Result<_>>().map(Some)
-            },
-        );
+    let module = with_search().field_with::<film::Characters, _>(
+        || {
+            Requirements::query("search(filter: { text: $text }, limit: $limit) { __typename }")
+                .and_object("title")
+                .with_variable(Variable::from_argument("limit", "limit"))
+                .with_variable(Variable::from_object_field("text", "title"))
+        },
+        |ctx| async move {
+            let count = ctx.query_value().await?.search()?.unwrap_or_default().len();
+            let droid = |i| Ok(Droid::builder(&ctx).name(format!("{i}")).build()?.into());
+            (0..count).map(droid).collect::<Result<_>>().map(Some)
+        },
+    );
     let expected = json!({ "film": { "characters": [{ "name": "0" }, { "name": "1" }, { "name": "2" }] } });
     assert_eq!(expected, data(module, &film("characters(limit: 3) { name }")).await);
 }

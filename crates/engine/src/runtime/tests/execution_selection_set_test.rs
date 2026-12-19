@@ -189,11 +189,15 @@ fn to_selection_set() {
         ("x @skip(if:true)", ""),
         ("x q { x @skip(if:true) }", "... on Query { x }"),
         ("x @skip(if:$v)", "... on Query { x @skip(if: $v) }"),
-        ("q @skip(if: $v) { a: x b: x @include(if: $v) }",
-            "... on Query { q @skip(if: $v) { ... on Query { a: x } } }"),
-        ("fragment Main on Query { x q { a:x ... F1 } }
+        (
+            "q @skip(if: $v) { a: x b: x @include(if: $v) }",
+            "... on Query { q @skip(if: $v) { ... on Query { a: x } } }",
+        ),
+        (
+            "fragment Main on Query { x q { a:x ... F1 } }
           fragment F1 on Query { b:x, ... F2 } fragment F2 on Query { c:x }",
-            "... on Query { x q { ... on Query { a: x b: x c: x } } }"),
+            "... on Query { x q { ... on Query { a: x b: x c: x } } }",
+        ),
     ] {
         assert_eq!(expected, from_plan(sdl, "Query", text, json!({})).print_as_field_set().unwrap(), "{text}");
     }
@@ -210,9 +214,8 @@ fn to_selection_set() {
 #[test]
 fn to_nodelike_selection_set() {
     let node = |text| Both::new(&schema(SDL), "Foo", text, json!({})).to_nodelike_selection_set("node", &[]).unwrap();
-    let foo = |text| {
-        node(text).selection_set_for_field("Query", "node").unwrap().selection_set_for_type("Foo").unwrap()
-    };
+    let foo =
+        |text| node(text).selection_set_for_field("Query", "node").unwrap().selection_set_for_type("Foo").unwrap();
     assert!(foo("int").contains_field("Foo", "int").unwrap() && !foo("int").contains_field("Node", "int").unwrap());
     assert!(node("int @skip(if: true)").is_empty());
 
@@ -383,20 +386,34 @@ fn owned_selections_end_at_resolvers() {
     let owned = Owned::new(LISTINGS);
     let others = ["User", "LocalContact", "OtherContact"];
     for (selections, resolvers, expected) in [
-        (("Listing", all), &["Metadata.score", "Listing.price", "User"][..],
+        (
+            ("Listing", all),
+            &["Metadata.score", "Listing.price", "User"][..],
             "Listing{title address{Address{city}} metadata{Metadata{__typename}} \
-             contact{LocalContact{label hours} OtherContact{label}}}"),
+             contact{LocalContact{label hours} OtherContact{label}}}",
+        ),
         (("Listing", "contact { label }"), &others, ""),
-        (("Listing", "contact { ... on LocalContact { hours } }"), &["User"],
-            "Listing{contact{LocalContact{hours}}}"),
-        (("Contact", "label ... on User { name } ... on LocalContact { hours }"), &["User"],
-            "LocalContact{label hours} OtherContact{label}"),
-        (("Listing", "contact { label }"), &["LocalContact.label", "User"],
-            "Listing{contact{LocalContact{__typename} OtherContact{label}}}"),
-        (("Listing", "a: address { x: city(language: \"en\") country } b: address { country }"), &[],
-            "Listing{a{Address{x country}} b{Address{country}}}"),
-        (("Listing", "address { city } title address { country }"), &[],
-            "Listing{address{Address{city country}} title}"),
+        (("Listing", "contact { ... on LocalContact { hours } }"), &["User"], "Listing{contact{LocalContact{hours}}}"),
+        (
+            ("Contact", "label ... on User { name } ... on LocalContact { hours }"),
+            &["User"],
+            "LocalContact{label hours} OtherContact{label}",
+        ),
+        (
+            ("Listing", "contact { label }"),
+            &["LocalContact.label", "User"],
+            "Listing{contact{LocalContact{__typename} OtherContact{label}}}",
+        ),
+        (
+            ("Listing", "a: address { x: city(language: \"en\") country } b: address { country }"),
+            &[],
+            "Listing{a{Address{x country}} b{Address{country}}}",
+        ),
+        (
+            ("Listing", "address { city } title address { country }"),
+            &[],
+            "Listing{address{Address{city country}} title}",
+        ),
         (("Contact", "... on LocalContact { ... on Contact { label } }"), &[], "LocalContact{label}"),
     ] {
         owned.check(selections, resolvers, expected);
@@ -495,8 +512,14 @@ impl Generator<'_> {
         (self.state >> 33) as usize % limit
     }
     fn directive(&mut self) -> &'static str {
-        let directives = ["@skip(if: $yes)", "@include(if: $yes)", "@skip(if: $no)", "@include(if: $no)",
-            "@skip(if: true)", "@include(if: true)"];
+        let directives = [
+            "@skip(if: $yes)",
+            "@include(if: $yes)",
+            "@skip(if: $no)",
+            "@include(if: $no)",
+            "@skip(if: true)",
+            "@include(if: true)",
+        ];
         match self.random(3) {
             0 => directives[self.random(if self.has_literals { 6 } else { 4 })],
             _ => "",

@@ -30,3 +30,11 @@ unused_must_use = "deny"
 # The engine passes many values through its layers, as upstream does.
 too_many_arguments = "allow"
 type_complexity = "allow"
+result_large_err = "allow"
+# Names that follow upstream, also in generated code.
+wrong_self_convention = "allow"
+module_inception = "allow"
+# Contexts are keys by identity.
+mutable_key_type = "allow"
+multiple_bound_locations = "allow"
+some_filter = "allow"

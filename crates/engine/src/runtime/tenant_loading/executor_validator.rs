@@ -141,10 +141,8 @@ impl Validator<ExecutorValidatorContext> for ExecutorValidator {
             }
         }
         for (coordinate, executor) in &context.field_resolver_executors {
-            let resolver = FieldResolverExecutorValidationCtx {
-                coordinate: coordinate.clone(),
-                executor: executor.clone(),
-            };
+            let resolver =
+                FieldResolverExecutorValidationCtx { coordinate: coordinate.clone(), executor: executor.clone() };
             self.field_resolvers.validate(&resolver)?;
             if executor.has_required_selection_sets() && validated.insert(coordinate) {
                 required_selections(TypeOrFieldCoordinate::field(&coordinate.0, &coordinate.1))?;

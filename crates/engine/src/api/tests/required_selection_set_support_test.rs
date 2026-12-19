@@ -66,8 +66,7 @@ fn invalid_variables() {
 
 #[test]
 fn parses_variable_types() {
-    let expected =
-        IndexMap::from_iter([("a".to_owned(), "Int!".to_owned()), ("b".to_owned(), "String".to_owned())]);
+    let expected = IndexMap::from_iter([("a".to_owned(), "Int!".to_owned()), ("b".to_owned(), "String".to_owned())]);
     assert_eq!(Ok(expected), parse_variable_type_entries(&["", "  a :  Int! ", "   ", "\t", "b: String"]));
     assert_eq!(Ok(IndexMap::default()), parse_variable_type_entries::<&str>(&[]));
     for (entry, problem) in [

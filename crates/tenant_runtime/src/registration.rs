@@ -67,9 +67,8 @@ macro_rules! tenant_module {
 /// Used by [`tenant_module!`].
 #[doc(hidden)]
 pub fn collect(name: &str, rust_module: &str, services: &Services) -> Result<TenantModule, Throwable> {
-    let is_inside = |path: &str| {
-        path.strip_prefix(rust_module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
-    };
+    let is_inside =
+        |path: &str| path.strip_prefix(rust_module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"));
     let registrations = inventory::iter::<Registration>().filter(|it| is_inside(it.rust_module));
     registrations.into_iter().try_fold(TenantModule::new(name), |module, it| (it.register)(module, services))
 }

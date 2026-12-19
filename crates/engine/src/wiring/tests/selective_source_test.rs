@@ -43,10 +43,9 @@ async fn required_fields_are_fetched() {
 #[tokio::test]
 async fn number_of_calls() {
     for source in SOURCES {
-        for (query, expected, expected_calls) in [
-            ("{ foo { bar { x y } } }", json!({ "x": 2, "y": 6 }), 1),
-            ("{ foo { bar { y } } }", json!({ "y": 6 }), 2),
-        ] {
+        for (query, expected, expected_calls) in
+            [("{ foo { bar { x y } } }", json!({ "x": 2, "y": 6 }), 1), ("{ foo { bar { y } } }", json!({ "y": 6 }), 2)]
+        {
             let calls = Count::default();
             let count = calls.clone();
             let engine = source
@@ -136,9 +135,8 @@ async fn variables_of_required_selections() {
             }
             Ok(json!({ "bar": fields }))
         };
-        let from_z = required("Bar", "y(z: $z)").variables_from(&["z"], required("Bar", "z"), |context| {
-            Ok(json!({ "z": context.object_data.int("z")? }))
-        });
+        let from_z = required("Bar", "y(z: $z)")
+            .variables_from(&["z"], required("Bar", "z"), |context| Ok(json!({ "z": context.object_data.int("z")? })));
         let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar } type Bar { x: Int, y(z: Int!): Int, z: Int }";
         let engine = source.module(sdl, foo).field("Bar.x", x().object(from_z)).engine();
         engine.assert_data("{ foo { bar { x } } }", json!({ "foo": { "bar": { "x": 30 } } })).await;
@@ -211,8 +209,7 @@ async fn second_result_with_another_shape() {
         let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar } union Bar = Baz | Qux
             type Baz { x: Int, y: Int } type Qux { z: Int }";
         let engine = source.module(sdl, foo).field("Baz.y", y.object(required("Baz", "x"))).engine();
-        let (query, expected) =
-            ("{ foo { bar { ... on Baz { y } } } }", json!({ "foo": { "bar": { "y": null } } }));
+        let (query, expected) = ("{ foo { bar { ... on Baz { y } } } }", json!({ "foo": { "bar": { "y": null } } }));
         assert_fails(&engine, query, expected, "/foo/bar/y", message).await;
 
         let foo = |selections: &Selections| {
@@ -293,11 +290,8 @@ async fn type_checkers_read_the_source() {
         let checker = Checker::allowing()
             .requiring("query", required("Query", "foo { y }"))
             .requiring("typename", required("Query", "foo { __typename }"));
-        let engine = source
-            .module(XY, |_| Ok(json!({})))
-            .value("Foo.y", json!(1))
-            .type_checker("Foo", checker)
-            .engine();
+        let engine =
+            source.module(XY, |_| Ok(json!({}))).value("Foo.y", json!(1)).type_checker("Foo", checker).engine();
         engine.assert_data("{ foo { __typename } }", json!({ "foo": { "__typename": "Foo" } })).await;
     }
 }

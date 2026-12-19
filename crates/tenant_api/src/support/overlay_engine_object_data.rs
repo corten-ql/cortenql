@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use futures_util::future::{ready, BoxFuture, FutureExt};
-use viaduct_engine::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use viaduct_engine::api::engine_object_data::{
+    EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData,
+};
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_errors::throwable::Throwable;
 

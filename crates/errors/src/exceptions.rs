@@ -144,7 +144,6 @@ impl ViaductException for ErroneousFieldException {
     }
 }
 
-
 fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
     if e.is_passthrough() || e.is_tenant() {
         e
@@ -157,21 +156,14 @@ fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
 /// framework unless it has already been classified.
 ///
 /// Panics are not caught: upstream catches `Exception` here, not `Error`.
-pub fn handle_framework_errors<T>(
-    message: &str,
-    block: impl FnOnce() -> Result<T, Throwable>,
-) -> Result<T, Throwable> {
+pub fn handle_framework_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
     block().map_err(|e| attributed_to_framework(message, e))
 }
 
 /// Framework attribution for generated accessors, where cancellation must
 /// remain cancellation.
-pub fn handle_accessor_errors<T>(
-    message: &str,
-    block: impl FnOnce() -> Result<T, Throwable>,
-) -> Result<T, Throwable> {
-    handle_framework_errors(message, block)
-        .map_err(|e| cancellation_in_passthrough_chain(&e).unwrap_or(e))
+pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+    handle_framework_errors(message, block).map_err(|e| cancellation_in_passthrough_chain(&e).unwrap_or(e))
 }
 
 pub async fn handle_framework_errors_suspend<T>(
@@ -183,9 +175,7 @@ pub async fn handle_framework_errors_suspend<T>(
 
 /// Turns data-side failures into `None`. Tenant bugs, framework bugs and
 /// cancellation propagate.
-pub fn null_on_data_failure<T>(
-    block: impl FnOnce() -> Result<T, Throwable>,
-) -> Result<Option<T>, Throwable> {
+pub fn null_on_data_failure<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<Option<T>, Throwable> {
     match block() {
         Ok(value) => Ok(Some(value)),
         Err(e) if e.is_cancellation() || e.is_tenant_usage() => Err(e),
@@ -230,10 +220,7 @@ fn has_data_failure_in_passthrough_chain(exception: &Throwable) -> bool {
 
 /// Wraps calls into tenant code. Any failure, including a panic, is attributed to
 /// the tenant unless it has already been classified.
-pub fn handle_tenant_errors<T>(
-    op_name: &str,
-    block: impl FnOnce() -> Result<T, Throwable>,
-) -> Result<T, Throwable> {
+pub fn handle_tenant_errors<T>(op_name: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
     result_of_tenant_call(block).map_err(|e| attributed_to_tenant(e, op_name))
 }
 
@@ -259,11 +246,8 @@ pub async fn result_of_tenant_call_suspend<T>(
     .await
 }
 
-fn result_of_tenant_call<T>(
-    block: impl FnOnce() -> Result<T, Throwable>,
-) -> Result<T, Throwable> {
-    catch_unwind(AssertUnwindSafe(block))
-        .unwrap_or_else(|payload| Err(PanicException::from_payload(payload)))
+fn result_of_tenant_call<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+    catch_unwind(AssertUnwindSafe(block)).unwrap_or_else(|payload| Err(PanicException::from_payload(payload)))
 }
 
 fn attributed_to_tenant(e: Throwable, op_name: &str) -> Throwable {
@@ -274,19 +258,20 @@ fn attributed_to_tenant(e: Throwable, op_name: &str) -> Throwable {
     }
 }
 
-
 /// Like [`handle_tenant_errors_suspend`], but tenant exceptions also stay unwrapped.
 pub async fn handle_tenant_errors_result_suspend<T>(
     op_name: &str,
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
-    result_of_tenant_call_suspend(block).await.map_err(|e| {
-        if e.is_tenant() {
-            e
-        } else {
-            attributed_to_tenant(e, op_name)
-        }
-    })
+    result_of_tenant_call_suspend(block).await.map_err(
+        |e| {
+            if e.is_tenant() {
+                e
+            } else {
+                attributed_to_tenant(e, op_name)
+            }
+        },
+    )
 }
 
 /// Upstream has no test source set in this module, so these cases are derived
@@ -348,9 +333,7 @@ mod tests {
     #[test]
     fn result_variant_leaves_tenant_exceptions_unwrapped() {
         let original = usage();
-        let e = ready(handle_tenant_errors_result_suspend::<()>("A.b", async {
-            Err(original.clone())
-        }));
+        let e = ready(handle_tenant_errors_result_suspend::<()>("A.b", async { Err(original.clone()) }));
         assert!(e.unwrap_err().same(&original));
         let e = ready(handle_tenant_errors_result_suspend::<()>("A.b", async { Err(plain()) }));
         assert!(e.unwrap_err().is::<TenantResolverException>());

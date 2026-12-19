@@ -74,8 +74,7 @@ async fn an_object_of_a_resolver_can_have_a_node_reference() {
 #[tokio::test]
 async fn a_failing_node_gives_one_error_even_if_its_fields_have_resolvers() {
     let nodes = Calls::default().resolver(|_| Err(failure("msg")));
-    let runner =
-        module(SDL).field("Query.baz", baz_with("1")).value("Baz.y", json!("a")).node("Baz", nodes).engine();
+    let runner = module(SDL).field("Query.baz", baz_with("1")).value("Baz.y", json!("a")).node("Baz", nodes).engine();
     let result = runner.run("{ baz { y } }").await;
     assert_eq!((json!({"baz": null}), vec!["/baz".to_owned()]), (data(&result), error_paths(&result)));
 }

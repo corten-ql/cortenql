@@ -77,10 +77,7 @@ fn a_namespace_has_one_parent() {
             "type Query { listings: Listings other: Other }  type Other @namespaceType { listings: Listings }",
             vec![(count, &["Listings", "Other.listings"])],
         ),
-        (
-            "type Query { room: Room }  type Room { listings: Listings }",
-            vec![(parent, &["Room.listings", "Listings"])],
-        ),
+        ("type Query { room: Room }  type Room { listings: Listings }", vec![(parent, &["Room.listings", "Listings"])]),
         (
             "type Query { name: String }  type Mutation { a: Int }  type Room { listings: Listings }",
             vec![(parent, &["Room.listings"])],

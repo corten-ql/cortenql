@@ -85,9 +85,9 @@ async fn builtin_resolvers_can_not_be_replaced() {
         }
         assert!(cause.unwrap().is::<IllegalArgumentException>());
     }
-    let module = ["node", "nodes", "listings"].iter().fold(Module::new("test"), |module, field| {
-        module.value(&format!("Query.{field}"), json!(null))
-    });
+    let module = ["node", "nodes", "listings"]
+        .iter()
+        .fold(Module::new("test"), |module, field| module.value(&format!("Query.{field}"), json!(null)));
     module.builder(sdl).without_builtin_resolvers().build().await.unwrap();
     let wrapped = "type Listings @namespaceType { name: String }  extend type Query { listings: [Listings] }";
     let (message, cause) = build_error(build(wrapped).await);

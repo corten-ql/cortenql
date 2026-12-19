@@ -96,8 +96,9 @@ fn all_children_of_a_document() {
 
 #[test]
 fn is_parent_field_only_for_parent_fields() {
-    let schema =
-        schema_with_defaults("extend type Query { foo: Foo } type Foo { bar: Bar } type Bar { parent: Foo @parent x: Int }");
+    let schema = schema_with_defaults(
+        "extend type Query { foo: Foo } type Foo { bar: Bar } type Bar { parent: Foo @parent x: Int }",
+    );
     let fields = &schema.get_object("Bar").unwrap().fields;
     assert!(is_parent_field(&fields["parent"]));
     assert!(!is_parent_field(&fields["x"]));
@@ -204,11 +205,17 @@ fn variable_usages_in_directives() {
     let cases: &[(&str, &[&str])] = &[
         (
             "{ field(arg: $fieldVar) @skip(if: $skipVar) }",
-            &["fieldVar: String in field 'field', argument 'arg'", "skipVar: Boolean! in directive 'skip', argument 'if'"],
+            &[
+                "fieldVar: String in field 'field', argument 'arg'",
+                "skipVar: Boolean! in directive 'skip', argument 'if'",
+            ],
         ),
         (
             "{ field @matrix(values: [[$var1, 5], [$var3]]) }",
-            &["var1: Int! in directive 'matrix', argument 'values'", "var3: Int! in directive 'matrix', argument 'values'"],
+            &[
+                "var1: Int! in directive 'matrix', argument 'values'",
+                "var3: Int! in directive 'matrix', argument 'values'",
+            ],
         ),
         (
             "{ a: field @filter(values: [$var1]) b: field @filter(values: $var2) }",
@@ -242,11 +249,7 @@ fn variable_usages_below_the_root() {
     let filter = "filter: String in field 'bar', argument 'filter'";
     let include = "include: Boolean! in directive 'include', argument 'if'";
     let cases: &[(&str, &str, &[&str])] = &[
-        (
-            "Mutation",
-            "mutation { createUser(name: $name) }",
-            &["name: String! in field 'createUser', argument 'name'"],
-        ),
+        ("Mutation", "mutation { createUser(name: $name) }", &["name: String! in field 'createUser', argument 'name'"]),
         ("Foo", "fragment _ on Foo { bar(filter: $filter) }", &[filter]),
         (
             "Query",
@@ -297,8 +300,7 @@ fn usages_of_one_variable_from_a_selection_set() {
     let schema = schema("type Query { f1(arg: String!): String f2(arg: Int!): String f3(arg: String!): String }");
     in_document("fragment _ on Query { f1(arg: $var1), f2(arg: $var2), f3(arg: $var1) }", |document, fragments| {
         let Definition::FragmentDefinition(fragment) = &document.definitions[0] else { panic!() };
-        let usages =
-            collect_variable_usages(&fragment.selection_set, &schema, "var1", "Query", fragments).unwrap();
+        let usages = collect_variable_usages(&fragment.selection_set, &schema, "var1", "Query", fragments).unwrap();
         let contexts: Vec<&str> = usages.iter().map(|usage| usage.context_string.as_str()).collect();
         assert_eq!(contexts, ["field 'f1', argument 'arg'", "field 'f3', argument 'arg'"]);
         let unused = collect_variable_usages(document, &schema, "unused", "Query", fragments).unwrap();
@@ -309,8 +311,9 @@ fn usages_of_one_variable_from_a_selection_set() {
 
 #[test]
 fn variable_definitions_combine_usages() {
-    let schema =
-        schema("type Query { f1(a: String): String f2(a: [Int!]): String f3(a: String): String f4(a: [String!]): String }");
+    let schema = schema(
+        "type Query { f1(a: String): String f2(a: [Int!]): String f3(a: String): String f4(a: [String!]): String }",
+    );
     in_document("{ f1(a: $var1), f2(a: $var2), f3(a: $var1), f4(a: $var1) }", |document, fragments| {
         let definitions = collect_variable_definitions(document, &schema, "Query", fragments).unwrap();
         let described: Vec<String> = definitions.iter().map(|d| format!("{}: {}", d.name, d.ty)).collect();

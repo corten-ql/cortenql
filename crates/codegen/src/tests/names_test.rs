@@ -10,8 +10,7 @@ fn types_and_markers_are_in_pascal_case() {
 #[test]
 fn functions_are_in_snake_case() {
     let names = ["film", "filmCount", "film_count", "Film", "URL", "htmlURL", "URLName", "a1B", "_private", "_1"];
-    let expected =
-        ["film", "film_count", "film_count", "film", "url", "html_url", "url_name", "a1_b", "private", "_1"];
+    let expected = ["film", "film_count", "film_count", "film", "url", "html_url", "url_name", "a1_b", "private", "_1"];
     assert_eq!(expected, names.map(snake_case)[..]);
 }
 

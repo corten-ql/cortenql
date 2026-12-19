@@ -357,12 +357,7 @@ fn cases() -> Vec<Case> {
             &[" a ! /a/b/c/one", " b ! /a/b/c/two"],
         ),
         ("{ hero { nonNullName } ... @defer { hero { name } } }", json!({ "hero": null }), &[], &[]),
-        (
-            "{ ... @defer { hero { nonNullName name } } }",
-            json!({}),
-            &[r#" {"hero":null} ! /hero/nonNullName"#],
-            &[""],
-        ),
+        ("{ ... @defer { hero { nonNullName name } } }", json!({}), &[r#" {"hero":null} ! /hero/nonNullName"#], &[""]),
         ("{ hero { friends { name } ... @defer { friends { name } } } }", names.clone(), &[], &[]),
         (
             "{ hero { friends { name } ... @defer { friends { id } } } }",
@@ -631,9 +626,10 @@ async fn selective_resolvers() {
 async fn nodes_in_several_places() {
     let sdl = "extend type Query { items(n: Int): [Item] } type Item implements Node { id: ID! x: Int y: Int }";
     let items = Resolver::new(|call| async move { Ok(vec![call.node("Item", "1"), call.node("Item", "1")]) });
-    let item = NodeResolver::new(|_, context| async move {
-        Ok(object(context.full_schema(), "Item", json!({ "x": 1, "y": 2 })))
-    });
+    let item =
+        NodeResolver::new(
+            |_, context| async move { Ok(object(context.full_schema(), "Item", json!({ "x": 1, "y": 2 }))) },
+        );
     let runner = module(sdl).field("Query.items", items).node("Item", item).engine();
     let query = "{ one: items(n: 1) { x ... @defer { y } } two: items(n: 2) { id ... @defer { x } } }";
     let initial = json!({ "one": [{ "x": 1 }, { "x": 1 }], "two": [{ "id": "1" }, { "id": "1" }] });
@@ -674,7 +670,8 @@ async fn subqueries() {
     client.finish().await;
     client.assert(&[r#" {"deferred":5}"#], &[""]);
 
-    (wait(&started).await, wait(&dropped).await);
+    wait(&started).await;
+    wait(&dropped).await;
     let client = Client::start(&runner, query).await;
     wait(&started).await;
     assert_eq!(0, dropped.available_permits());
@@ -823,11 +820,14 @@ async fn parents_of_deferred_objects() {
             type User { id: ID parent: Company @parent ancestor: String }";
         let companies = json!([{ "name": "first" }, { "name": "second" }]);
         let runner = module(sdl)
-            .field("Query.companies", Resolver::new(move |call| {
-                let items = companies.as_array().unwrap().iter().cloned();
-                let items: Vec<_> = items.map(|item| call.new_object("Company", item)).collect();
-                async { Ok(items) }
-            }))
+            .field(
+                "Query.companies",
+                Resolver::new(move |call| {
+                    let items = companies.as_array().unwrap().iter().cloned();
+                    let items: Vec<_> = items.map(|item| call.new_object("Company", item)).collect();
+                    async { Ok(items) }
+                }),
+            )
             .field("Company.checked", name.object(required("Company", "name")))
             .object("Company.user", json!({ "id": "user" }))
             .field("User.ancestor", ancestor.object(required("User", "parent { checked }")))
@@ -1015,11 +1015,17 @@ async fn instrumented_first_parts() {
 
     let input = || ExecutionInput::builder().operation_text(query).build().unwrap();
     let cases: [(fn(&mut ExecutionResult, &ResultPath) -> Outcome<()>, &str); 2] = [
-        (|result, _| Ok(result.data = None), "must contain errors"),
+        (
+            |result, _| {
+                let _: () = result.data = None;
+                Ok(())
+            },
+            "must contain errors",
+        ),
         (|_, _| Err(failure("broken hook")), "broken hook"),
     ];
     for (change, message) in cases {
-        let failure = engine(change).engine.execute(input(), true).await.err().expect("the request fails");
+        let failure = engine(change).engine.execute(input(), true).await.expect_err("the request fails");
         assert!(format!("{failure:?}").contains(message), "{failure:?}");
     }
 }

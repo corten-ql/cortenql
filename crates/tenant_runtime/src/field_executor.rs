@@ -209,9 +209,7 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
         let selector = single(selectors)?;
         let resolve = async {
             let context = executor.context(context, selector)?;
-            let value = handle_tenant_errors_suspend(type_name::<R>(), async {
-                self.0.resolve(context.clone()).await
-            });
+            let value = handle_tenant_errors_suspend(type_name::<R>(), async { self.0.resolve(context.clone()).await });
             value.await?.to_engine(&context)
         };
         Ok(FieldResults::from_iter([(selector.clone(), resolve.await)]))

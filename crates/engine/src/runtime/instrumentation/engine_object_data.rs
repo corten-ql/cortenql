@@ -6,9 +6,7 @@ use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
-use crate::api::resolver_instrumentation::{
-    InstrumentFetchSelectionParameters, ResolverInstrumentationContext,
-};
+use crate::api::resolver_instrumentation::{InstrumentFetchSelectionParameters, ResolverInstrumentationContext};
 
 /// Observes every read of an object, and of the objects in it.
 pub struct InstrumentedEngineObjectData {

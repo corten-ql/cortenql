@@ -39,9 +39,15 @@ pub enum ChildQueryPlanTarget {
     CurrentQueryResult,
     ExplicitObjectResult(ObjectEngineResult),
     /// New results, for an operation within the operation.
-    IsolatedRootResults { root_result: ObjectEngineResult, query_result: ObjectEngineResult },
+    IsolatedRootResults {
+        root_result: ObjectEngineResult,
+        query_result: ObjectEngineResult,
+    },
     /// The object that the current field resolved to, for the access check of its type.
-    ResolvedFieldObjectResult { object_result: ObjectEngineResult, source: EngineValue },
+    ResolvedFieldObjectResult {
+        object_result: ObjectEngineResult,
+        source: EngineValue,
+    },
 }
 
 /// How the execution came to these parameters. Always from others, except at the root.

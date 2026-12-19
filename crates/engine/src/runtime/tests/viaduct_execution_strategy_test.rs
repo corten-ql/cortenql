@@ -341,10 +341,9 @@ async fn merges_fields_with_all_kinds_of_arguments() {
 
 #[tokio::test]
 async fn results_with_errors_can_be_nested_in_lists() {
-    let item = |value: i32| EngineValue::from(DataFetcherResult {
-        data: json!({"value": value}).into(),
-        ..DataFetcherResult::default()
-    });
+    let item = |value: i32| {
+        EngineValue::from(DataFetcherResult { data: json!({"value": value}).into(), ..DataFetcherResult::default() })
+    };
     let sdl = "type Query { matrix: [[MatrixItem]] } type MatrixItem { value: Int errorProneValue: Int }";
     let setup = Setup::new(sdl)
         .fetch("Query.matrix", move |_| {

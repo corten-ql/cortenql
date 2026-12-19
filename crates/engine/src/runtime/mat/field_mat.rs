@@ -5,8 +5,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 use super::helpers::{failed_result, materialized_object};
 use super::{
     has_resolver, key_tree_below, materialization_exception, materialization_plan, CoverageFinder, HasResolver,
-    KeyTree, LedgerMatSource, Mat, MatLedgerImpl, MatResult, MatSource, OutputFilter, SuppliedFields,
-    VariableInliner,
+    KeyTree, LedgerMatSource, Mat, MatLedgerImpl, MatResult, MatSource, OutputFilter, SuppliedFields, VariableInliner,
 };
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
@@ -141,8 +140,7 @@ fn without_supplied(parameters: &ExecutionParameters, supplied: SuppliedFields) 
     let schema = parameters.schema().clone();
     Arc::new(move |object_type, field_name| {
         let definition = schema.schema().get_object(object_type);
-        has_resolver(object_type, field_name)
-            && !definition.is_some_and(|definition| supplied(definition, field_name))
+        has_resolver(object_type, field_name) && !definition.is_some_and(|definition| supplied(definition, field_name))
     })
 }
 

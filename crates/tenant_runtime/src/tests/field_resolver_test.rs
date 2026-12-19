@@ -7,8 +7,8 @@ use viaduct_tenant_api::input::InputObject;
 use viaduct_tenant_api::object::Object;
 use viaduct_tenant_api::scalars::BackingData;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 
 fn with_films() -> TenantModule {
     module().field::<query::Film, _>(|ctx| async move {
@@ -168,8 +168,8 @@ async fn wrong_values_fail_when_the_object_is_built() {
 
 #[tokio::test]
 async fn fields_that_were_not_set_are_null_for_clients() {
-    let module = module()
-        .field::<query::Film, _>(|ctx| async move { Film::builder(&ctx).title("A").build().map(Some) });
+    let module =
+        module().field::<query::Film, _>(|ctx| async move { Film::builder(&ctx).title("A").build().map(Some) });
     let query = format!("{{ film(id: \"{}\") {{ title type }} }}", global_id("Film", "1"));
     assert_eq!(json!({ "film": { "title": "A", "type": null } }), data(module, &query).await);
 }
@@ -217,9 +217,8 @@ async fn selective_resolvers_see_what_is_selected() {
         }
     });
     let id = global_id("Film", "1");
-    let query = format!(
-        "{{ film(id: \"{id}\") {{ characters {{ id ... on Human {{ homeworld friends {{ name }} }} }} }} }}"
-    );
+    let query =
+        format!("{{ film(id: \"{id}\") {{ characters {{ id ... on Human {{ homeworld friends {{ name }} }} }} }} }}");
     assert_eq!(json!({ "film": { "characters": [] } }), data(module, &query).await);
     assert_eq!([[false, true, false, true, true, false]], log.take()[..]);
 }

@@ -429,8 +429,7 @@ fn validate_page_info_type(page_info: &ObjectTypeDefinition, airbnb_mode_enabled
     }
     if !airbnb_mode_enabled {
         let is_extra = |f: &&Node<FieldDefinition>| expected.iter().all(|(name, ..)| f.name != *name);
-        let extra: Vec<String> =
-            page_info.fields.iter().filter(is_extra).map(|f| format!("'{}'", f.name)).collect();
+        let extra: Vec<String> = page_info.fields.iter().filter(is_extra).map(|f| format!("'{}'", f.name)).collect();
         if !extra.is_empty() {
             let extra = extra.join(", ");
             errors.push(format!("PageInfo type cannot have custom fields. Found extra fields: {extra}."));

@@ -10,9 +10,7 @@ use tokio::task::AbortHandle;
 use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::next_tick_dispatcher::{NextTickDispatcher, NextTickOptions};
-use crate::deferred::coroutine_context::{
-    current_request_parent_job_or_null, CoroutineContext,
-};
+use crate::deferred::coroutine_context::{current_request_parent_job_or_null, CoroutineContext};
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::deferred::deferred_extensions::{as_deferred_with, fatal_cancellation, Value};
 use crate::deferred::job::{cancellation, Job};
@@ -145,9 +143,9 @@ impl RequestScope {
             let _ = send.send(execution.await);
         });
         // The sender is dropped without a result if the request was cancelled or panicked.
-        let result = receive.await.unwrap_or_else(|_| {
-            Err(job.cancellation().unwrap_or_else(|| cancellation("The request was cancelled")))
-        });
+        let result = receive
+            .await
+            .unwrap_or_else(|_| Err(job.cancellation().unwrap_or_else(|| cancellation("The request was cancelled"))));
         job.cancel(cancellation("Request complete. Cleaning up request scope."));
         self.0.tasks.wait_until_stopped().await;
         result

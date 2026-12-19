@@ -55,11 +55,7 @@ impl DataLoaderInstrumentation for Recorder {
     ) {
         self.record("add", Some(batch_state));
     }
-    fn instrument_batch_load<'a>(
-        &'a self,
-        load: BoxFuture<'a, ()>,
-        batch_state: &'a BatchState,
-    ) -> BoxFuture<'a, ()> {
+    fn instrument_batch_load<'a>(&'a self, load: BoxFuture<'a, ()>, batch_state: &'a BatchState) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             self.record("load", Some(batch_state));
             load.await;

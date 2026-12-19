@@ -44,12 +44,12 @@ mod work_graph_test;
 
 use std::fmt;
 
-use apollo_compiler::Name;
-use crate::api::JsonMap;
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::selections_parser::parse_selections;
+use crate::api::JsonMap;
+use apollo_compiler::Name;
 use serde_json::{json, Value as JsonValue};
 use viaduct_errors::throwable::{Throwable, ViaductException};
 use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};

@@ -34,7 +34,8 @@ pub fn collect_all_variable_usages<'a>(
     type_name: &str,
     fragments: &'a FragmentDefinitions,
 ) -> Result<VariableUsages, Throwable> {
-    let is_composite = |ty: &apollo_compiler::schema::ExtendedType| ty.is_object() || ty.is_interface() || ty.is_union();
+    let is_composite =
+        |ty: &apollo_compiler::schema::ExtendedType| ty.is_object() || ty.is_interface() || ty.is_union();
     if !schema.types.get(type_name).is_some_and(is_composite) {
         return Err(IllegalStateException(format!(
             "Expected parameter typeName passed to collectAllVariableUsages to be a composite type, was {type_name}"
@@ -112,7 +113,10 @@ impl QueryVisitor for VariableUsageInfoVisitor<'_> {
         self.directives(&env.field.directives)
     }
 
-    fn leave_inline_fragment(&mut self, fragment: &Node<apollo_compiler::ast::InlineFragment>) -> Result<(), Throwable> {
+    fn leave_inline_fragment(
+        &mut self,
+        fragment: &Node<apollo_compiler::ast::InlineFragment>,
+    ) -> Result<(), Throwable> {
         self.directives(&fragment.directives)
     }
 

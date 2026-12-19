@@ -249,9 +249,8 @@ impl ViaductSchema {
 fn check_references(data: &SchemaData) -> Result<(), Throwable> {
     let state = |message: String| Throwable::from(IllegalStateException::new(message));
     let argument = |message: String| Throwable::from(IllegalArgumentException::new(message));
-    let kind_of = |name: &str| {
-        data.types.get(name).map(|def| def.kind).ok_or_else(|| state(format!("Type not found: {name}")))
-    };
+    let kind_of =
+        |name: &str| data.types.get(name).map(|def| def.kind).ok_or_else(|| state(format!("Type not found: {name}")));
     let check_kind = |names: &[String], kind, owner: &str| {
         names.iter().try_for_each(|name| match kind_of(name)? {
             actual if actual == kind => Ok(()),

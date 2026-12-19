@@ -88,11 +88,8 @@ impl PlanFilter<'_> {
             None => {
                 for (object_type, fields) in fields_by_type {
                     let selections = self.project_for_type(source, object_type, fields)?;
-                    let branch = SelectionSet {
-                        parent_type: object_type.clone(),
-                        selections,
-                        ..SelectionSet::clone(source)
-                    };
+                    let branch =
+                        SelectionSet { parent_type: object_type.clone(), selections, ..SelectionSet::clone(source) };
                     projected.selections.push(inline_fragment(object_type, Arc::new(branch))?);
                 }
             }

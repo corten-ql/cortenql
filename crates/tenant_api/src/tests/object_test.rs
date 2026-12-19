@@ -3,8 +3,8 @@
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 use crate::global_id::GlobalID;
 use crate::object::{to_object, EngineObjectRef, Object};
 use crate::object_builder::ObjectBuilder;

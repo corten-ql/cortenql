@@ -65,4 +65,3 @@ fn environments() {
         parsed("{ field { f1 { sub1 } } field { f2 { sub2 } } field { f1 { sub3 } } }")
     );
 }
-

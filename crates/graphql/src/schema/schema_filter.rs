@@ -41,9 +41,8 @@ impl ViaductSchema {
         let types = types.map(|def| (def.name().to_owned(), filter_type(filter, def))).collect();
         let directives = self.directives().filter(|directive| filter.include_directive(*directive));
         let directives = directives.map(|it| (it.name().to_owned(), it.data().clone())).collect();
-        let root = |def: Option<TypeDef<'_>>| {
-            def.filter(|def| filter.include_type(*def)).map(|def| def.name().to_owned())
-        };
+        let root =
+            |def: Option<TypeDef<'_>>| def.filter(|def| filter.include_type(*def)).map(|def| def.name().to_owned());
         let schema = Self::new(SchemaData {
             types,
             directives,
@@ -65,11 +64,9 @@ impl ViaductSchema {
 fn filter_type(filter: &dyn SchemaFilter, def: TypeDef<'_>) -> TypeData {
     let names = |defs: &mut dyn Iterator<Item = TypeDef<'_>>| defs.map(|def| def.name().to_owned()).collect();
     let extensions = def.extensions().map(|extension| {
-        let mut supers =
-            extension.supers().filter(|it| filter.include_super(def, *it) && filter.include_type(*it));
+        let mut supers = extension.supers().filter(|it| filter.include_super(def, *it) && filter.include_type(*it));
         let mut members = extension.union_members().filter(|it| filter.include_type(*it));
-        let fields =
-            extension.fields().filter(|it| filter.include_field(*it) && filter.include_type(it.base_type()));
+        let fields = extension.fields().filter(|it| filter.include_field(*it) && filter.include_type(it.base_type()));
         let values = extension.enum_values().filter(|it| filter.include_enum_value(*it));
         ExtensionData {
             applied_directives: extension.applied_directives().to_vec(),

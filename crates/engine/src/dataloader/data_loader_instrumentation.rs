@@ -15,8 +15,7 @@ pub type KeyContext = Arc<dyn Any + Send + Sync>;
 pub type BatchState = Arc<dyn Any + Send + Sync>;
 
 /// Called with the value or the failure of one load.
-pub type OnCompleteLoad =
-    Box<dyn FnOnce(Result<Option<&(dyn Any + Send + Sync)>, &Throwable>, &BatchState) + Send>;
+pub type OnCompleteLoad = Box<dyn FnOnce(Result<Option<&(dyn Any + Send + Sync)>, &Throwable>, &BatchState) + Send>;
 
 /// Observes the loads and batches of a data loader, for as long as the loader lives.
 pub trait DataLoaderInstrumentation: Send + Sync {
@@ -53,11 +52,7 @@ pub trait DataLoaderInstrumentation: Send + Sync {
     }
 
     /// Wraps the execution of one batch load.
-    fn instrument_batch_load<'a>(
-        &'a self,
-        load: BoxFuture<'a, ()>,
-        _batch_state: &'a BatchState,
-    ) -> BoxFuture<'a, ()> {
+    fn instrument_batch_load<'a>(&'a self, load: BoxFuture<'a, ()>, _batch_state: &'a BatchState) -> BoxFuture<'a, ()> {
         load
     }
 }

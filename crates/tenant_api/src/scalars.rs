@@ -40,9 +40,8 @@ trait Scalar: Sized {
 }
 
 fn parse<T: Scalar>(ty: &Type, value: &Value) -> Result<T, Throwable> {
-    T::parse(value).ok_or_else(|| {
-        usage_error(format!("Failed to parse value {value} for scalar type {}", ty.inner_named_type()))
-    })
+    T::parse(value)
+        .ok_or_else(|| usage_error(format!("Failed to parse value {value} for scalar type {}", ty.inner_named_type())))
 }
 fn format<T: Scalar>(value: T) -> Result<Value, Throwable> {
     value.format().ok_or_else(|| usage_error(format!("Value cannot be converted from {}", type_name::<T>())))

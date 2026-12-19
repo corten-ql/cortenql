@@ -43,8 +43,21 @@ fn directories_within_the_files_of_an_owner_do_not_change_the_owner() {
 fn only_scalars_that_a_plugin_adds_are_plugin_scalars() {
     let plugin = Some("viaduct/schema/plugin/dev.plugin/source/types.graphqls");
     for name in [
-        "ID", "String", "Int", "Float", "Boolean", "BackingData", "Date", "DateTime", "BigDecimal", "BigInteger",
-        "Byte", "Short", "JSON", "Time", "Long",
+        "ID",
+        "String",
+        "Int",
+        "Float",
+        "Boolean",
+        "BackingData",
+        "Date",
+        "DateTime",
+        "BigDecimal",
+        "BigInteger",
+        "Byte",
+        "Short",
+        "JSON",
+        "Time",
+        "Long",
     ] {
         assert!(!SchemaProvenance::is_plugin_scalar_name(name, plugin), "{name}");
     }

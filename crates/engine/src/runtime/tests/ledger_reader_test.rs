@@ -17,7 +17,9 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::mat::{KeyTree, LedgerMatSource, LedgerReader, LedgerSource, MatLedger, MatPath, MatSource, Segment};
+use crate::runtime::mat::{
+    KeyTree, LedgerMatSource, LedgerReader, LedgerSource, MatLedger, MatPath, MatSource, Segment,
+};
 
 type SourceFor = Box<dyn Fn(&MatPath, &Key) -> LedgerSource + Send + Sync>;
 
@@ -71,8 +73,10 @@ fn child_path() -> MatPath {
 
 #[test]
 fn can_fetch_needs_the_exact_key() {
-    let (selected, stale) =
-        (key_with("value", Some("selected"), json!({ "x": 2 })), key_with("value", Some("selected"), json!({ "x": 1 })));
+    let (selected, stale) = (
+        key_with("value", Some("selected"), json!({ "x": 2 })),
+        key_with("value", Some("selected"), json!({ "x": 1 })),
+    );
     let unused = || ledger(|_, _| unreachable!());
     let root = reader(unused(), root_path(), tree([("Root", selected.clone(), KeyTree::empty())]), None);
     assert!(root.can_fetch(&selected) && !root.can_fetch(&stale));
@@ -98,7 +102,8 @@ async fn read() {
         assert_eq!(expected, slow_reader.read(&key).await.unwrap());
         assert_eq!(vec![(child_path(), key.clone())], *slow.requests.lock().unwrap());
 
-        let fast = MockLedger { source_for: Box::new(move |_, _| source.clone()), is_ready: true, requests: Mutex::default() };
+        let fast =
+            MockLedger { source_for: Box::new(move |_, _| source.clone()), is_ready: true, requests: Mutex::default() };
         let fast_reader = reader(Arc::new(fast), root_path(), KeyTree::empty(), None);
         assert_eq!(Some(expected), fast_reader.read_if_ready(&key).unwrap());
     }

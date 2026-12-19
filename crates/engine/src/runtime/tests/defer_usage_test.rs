@@ -85,11 +85,8 @@ fn execution_plan() {
     assert_eq!(describe_groups(fields, &[]), " | A+B:a,b");
     let inner = usage(Some("I"), Some(&a));
     let innermost = usage(Some("J"), Some(&inner));
-    let fields = vec![
-        field("a", &[Some(&a)]),
-        field("b", &[Some(&inner), Some(&a)]),
-        field("c", &[Some(&a), Some(&innermost)]),
-    ];
+    let fields =
+        vec![field("a", &[Some(&a)]), field("b", &[Some(&inner), Some(&a)]), field("c", &[Some(&a), Some(&innermost)])];
     assert_eq!(describe_groups(fields, &[]), " | A:a,b,c");
     let fields = vec![field("a", &[Some(&inner), Some(&a)]), field("b", &[Some(&inner)])];
     assert_eq!(describe_groups(fields, &[&a]), "a | A/I:b");
@@ -121,7 +118,7 @@ fn defer_map() {
     let root = ResultPath::root();
     let path = root.segment("items").segment(2);
 
-    let groups = new_defer_map(&[parent.clone()], &root, &DeferMap::default());
+    let groups = new_defer_map(std::slice::from_ref(&parent), &root, &DeferMap::default());
     assert!(Arc::ptr_eq(&groups, &new_defer_map(&[], &path, &groups)));
     let more = new_defer_map(&[child.clone(), grandchild.clone()], &path, &groups);
     assert_eq!((groups.len(), more.len()), (1, 3));
@@ -133,7 +130,7 @@ fn defer_map() {
     assert_eq!((more[&child].label.as_deref(), more[&grandchild].label.as_deref()), (Some("child"), None));
 
     // The same usage at another path, or again at the same one, gets a new group.
-    let again = new_defer_map(&[parent.clone()], &root, &groups);
+    let again = new_defer_map(std::slice::from_ref(&parent), &root, &groups);
     assert!(!Arc::ptr_eq(&again[&parent], &groups[&parent]));
 }
 

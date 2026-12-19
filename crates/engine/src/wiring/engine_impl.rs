@@ -17,9 +17,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
-use crate::api::options::{
-    CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
-};
+use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::query_plan_execution_condition::always_execute;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
@@ -231,9 +229,8 @@ impl EngineImpl {
         };
         fetched.map_err(SubqueryExecutionException::field_resolution_failed)?;
 
-        let error_message = format!(
-            "add it to the selection set provided to Context.{name}() in order to access it from the result"
-        );
+        let error_message =
+            format!("add it to the selection set provided to Context.{name}() in order to access it from the result");
         let reader = Reader { error_message: &error_message, skip_access_check: false, instrumentation };
         Ok(Arc::new(reader.read(&root_result, Some(selection_set), None).await?))
     }

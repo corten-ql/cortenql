@@ -105,9 +105,9 @@ impl CheckerDispatcher for CheckerDispatcherImpl {
         checker_type: CheckerType,
     ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
         async move {
-            let create = object_data.iter().map(|(key, factory)| async move {
-                Ok::<_, Throwable>((key.clone(), factory.create(None).await?))
-            });
+            let create = object_data
+                .iter()
+                .map(|(key, factory)| async move { Ok::<_, Throwable>((key.clone(), factory.create(None).await?)) });
             let object_data = try_join_all(create).await?.into_iter().collect();
             self.executor.execute(arguments, &object_data, context, checker_type).await
         }

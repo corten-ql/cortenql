@@ -208,9 +208,7 @@ fn offset_limit(paging: Paging, total_count: Option<i32>, default_size: i32) -> 
     }
     match paging {
         Paging::Forward { first, after } => forward_offset_limit(first, after.as_deref(), default_size),
-        Paging::Backward { last, before } => {
-            backward_offset_limit(last, before.as_deref(), total_count, default_size)
-        }
+        Paging::Backward { last, before } => backward_offset_limit(last, before.as_deref(), total_count, default_size),
         Paging::Multidirectional { first, after, last, before } => {
             multidirectional_offset_limit(first, after.as_deref(), last, before.as_deref(), total_count, default_size)
         }

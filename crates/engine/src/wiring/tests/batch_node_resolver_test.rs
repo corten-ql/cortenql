@@ -317,12 +317,11 @@ async fn a_field_can_read_a_node_that_depends_on_the_same_field() {
         }
     });
     let value = Resolver::batch(|selectors, context| async move {
-        let values = join_all(selectors.iter().map(async |selector| {
-            match selector.arguments.text("source")?.as_str() {
+        let values =
+            join_all(selectors.iter().map(async |selector| match selector.arguments.text("source")?.as_str() {
                 "READ_NODE" => read_node(&invocation_context_for(&context, &**selector)?).await,
                 _ => Ok(47),
-            }
-        }));
+            }));
         let values: Vec<_> = values.await.into_iter().map(|value| Ok(json!(value?).into())).collect();
         Ok(selectors.into_iter().zip(values).collect())
     });

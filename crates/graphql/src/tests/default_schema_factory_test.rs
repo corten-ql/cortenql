@@ -94,7 +94,10 @@ fn default_directives_have_the_expected_arguments_and_locations() {
     assert_eq!(definition("scope").argument_by_name("to").unwrap().ty.to_string(), "[String!]!");
     assert!(definition("scope").repeatable);
     for argument in ["isSelective", "isBatching"] {
-        assert_eq!(definition("resolver").argument_by_name(argument).unwrap().to_string(), format!("{argument}: Boolean! = false"));
+        assert_eq!(
+            definition("resolver").argument_by_name(argument).unwrap().to_string(),
+            format!("{argument}: Boolean! = false")
+        );
     }
     assert_eq!(locations("connection"), ["OBJECT"]);
     assert_eq!(locations("edge"), ["OBJECT"]);
@@ -230,8 +233,12 @@ fn adds_a_page_info_type_that_follows_relay() {
     let registry = with_defaults("");
     let page_info = object(&registry, "PageInfo");
     let fields: Vec<(&str, String)> = page_info.fields.iter().map(|f| (f.name.as_str(), f.ty.to_string())).collect();
-    let expected =
-        [("hasNextPage", "Boolean!"), ("hasPreviousPage", "Boolean!"), ("startCursor", "String"), ("endCursor", "String")];
+    let expected = [
+        ("hasNextPage", "Boolean!"),
+        ("hasPreviousPage", "Boolean!"),
+        ("startCursor", "String"),
+        ("endCursor", "String"),
+    ];
     assert_eq!(fields, expected.map(|(name, ty)| (name, ty.to_owned())));
     assert!(matches!(page_info.fields[2].ty, Type::Named(_)));
     assert_scope_to_all(&page_info.directives);

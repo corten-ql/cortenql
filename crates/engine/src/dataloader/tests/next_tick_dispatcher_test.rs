@@ -66,8 +66,12 @@ async fn a_task_waiting_for_its_own_tick_is_resumed_by_it() {
         let mut ticks = Vec::new();
         for _ in 0..3 {
             let (tx, rx) = oneshot::channel();
-            next_tick(Box::new(|context| Box::pin(async move { let _ = tx.send(context.tick_index); })))
-                .unwrap();
+            next_tick(Box::new(|context| {
+                Box::pin(async move {
+                    let _ = tx.send(context.tick_index);
+                })
+            }))
+            .unwrap();
             ticks.push(rx.await.unwrap());
         }
         ticks
@@ -111,8 +115,7 @@ async fn request_dispatchers_share_metrics_but_not_queues() {
 async fn panics_reach_the_handler_and_later_ticks_still_run() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s = seen.clone();
-    let exception_handler: Option<ExceptionHandler> =
-        Some(Arc::new(move |e| s.lock().unwrap().push(e.to_string())));
+    let exception_handler: Option<ExceptionHandler> = Some(Arc::new(move |e| s.lock().unwrap().push(e.to_string())));
     let d = NextTickDispatcher::new(NextTickOptions { exception_handler, ..Default::default() });
     let log = Log::default();
     // A task that panics still counts as finished.
@@ -178,7 +181,11 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
 async fn aborted_tasks_do_not_hold_up_the_tick() {
     let d = NextTickDispatcher::new(Default::default());
     let (tx, rx) = oneshot::channel();
-    d.next_tick(Box::new(|_| Box::pin(async move { let _ = tx.send(()); })));
+    d.next_tick(Box::new(|_| {
+        Box::pin(async move {
+            let _ = tx.send(());
+        })
+    }));
     // Aborted before its first poll on this single-threaded runtime.
     d.spawn(std::future::pending::<()>()).abort();
     timeout(LIMIT, rx).await.unwrap().unwrap();
@@ -210,7 +217,12 @@ async fn concurrent_wake_ups_neither_lose_nor_duplicate_ticks() {
             .map(|_| {
                 d.spawn(async {
                     let (tx, rx) = oneshot::channel();
-                    next_tick(Box::new(|_| Box::pin(async move { let _ = tx.send(()); }))).unwrap();
+                    next_tick(Box::new(|_| {
+                        Box::pin(async move {
+                            let _ = tx.send(());
+                        })
+                    }))
+                    .unwrap();
                     yield_now().await;
                     rx.await.unwrap();
                 })

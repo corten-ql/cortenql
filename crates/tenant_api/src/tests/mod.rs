@@ -7,9 +7,9 @@ mod scalars_test;
 use std::sync::{Arc, LazyLock};
 
 use serde_json::{json, Value as JsonValue};
+use viaduct_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use viaduct_engine::api::JsonMap;
 use viaduct_engine::wiring::schema_factory::from_sdl;
-use viaduct_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 
 use crate::context::Context;
 use crate::Throwable;

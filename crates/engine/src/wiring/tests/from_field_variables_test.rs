@@ -217,11 +217,8 @@ async fn excluded_sources_give_null() {
     let sdl = "extend type Query {
             source(value: Int!): Int use(x: Int, y: Int): JSON result(enabled: Boolean!): JSON
         }";
-    let runner = module(sdl)
-        .field("Query.source", echo())
-        .field("Query.use", used)
-        .field("Query.result", result)
-        .engine();
+    let runner =
+        module(sdl).field("Query.source", echo()).field("Query.use", used).field("Query.result", result).engine();
     let expected = json!({"on": [[9, 4], [9, 4]], "off": [[null, null], [null, null]]});
     runner.assert_data("{ on: result(enabled: true) off: result(enabled: false) }", expected).await;
 }

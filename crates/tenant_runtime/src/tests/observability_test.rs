@@ -10,8 +10,8 @@ use viaduct_errors::exceptions::{
 };
 use viaduct_tenant_api::context::Context;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 
 /// Records the sizes of batches, and the errors of resolvers.
 #[derive(Default)]
@@ -97,9 +97,8 @@ fn with_ratings<O>(rate: impl Fn(Vec<FieldContext<film::Rating>>) -> O + Send + 
 where
     O: Future<Output = Result<Vec<Result<Option<f64>>>>> + Send + 'static,
 {
-    let films = |ctx: FieldContext<query::Search>| async move {
-        (0..ctx.arguments().limit()?).map(|_| film(&ctx)).collect()
-    };
+    let films =
+        |ctx: FieldContext<query::Search>| async move { (0..ctx.arguments().limit()?).map(|_| film(&ctx)).collect() };
     module().field::<query::Search, _>(films).batch_field::<film::Rating, _>(Requirements::default, rate)
 }
 fn search(limit: i32) -> String {
@@ -180,9 +179,9 @@ async fn each_item_of_a_batch_has_its_own_caller() {
         seen.add(contexts.iter().map(caller).collect::<Vec<_>>());
         async move { Ok(contexts.iter().map(|_| Ok(None)).collect()) }
     });
-    let module = module.field::<query::Heroes, _>(|_| async { Ok(vec![]) }).field::<query::Film, _>(|ctx| async move {
-        Film::builder(&ctx).title("B").build().map(Some)
-    });
+    let module = module
+        .field::<query::Heroes, _>(|_| async { Ok(vec![]) })
+        .field::<query::Film, _>(|ctx| async move { Film::builder(&ctx).title("B").build().map(Some) });
     let film = format!("film(id: \"{}\") {{ rating }}", global_id("Film", "1"));
     let search = search(1);
     let query = format!("{} {film} }}", search.strip_suffix('}').unwrap());

@@ -27,11 +27,7 @@ pub struct Job(Arc<Mutex<State>>);
 impl Job {
     /// A root job, or a child that is cancelled along with `parent`.
     pub fn supervisor(parent: Option<&Job>) -> Self {
-        let job = Self(Arc::new(Mutex::new(State {
-            phase: Phase::Active,
-            next_id: 0,
-            handlers: BTreeMap::new(),
-        })));
+        let job = Self(Arc::new(Mutex::new(State { phase: Phase::Active, next_id: 0, handlers: BTreeMap::new() })));
         if let Some(parent) = parent {
             let child = Arc::downgrade(&job.0);
             parent.on_cancel(move |cause| {

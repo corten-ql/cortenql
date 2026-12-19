@@ -94,8 +94,7 @@ impl FieldResolverExecutor for TestExecutor {
 }
 #[test]
 fn field_executors_have_no_variables_by_default() {
-    let executor: Arc<dyn FieldResolverExecutor> =
-        Arc::new(TestExecutor(ResolverMetadata::for_mock("test-resolver")));
+    let executor: Arc<dyn FieldResolverExecutor> = Arc::new(TestExecutor(ResolverMetadata::for_mock("test-resolver")));
     assert_eq!(0, executor.argument_variables().variable_names().count());
     assert_eq!(0, executor.object_field_variables().variable_names().count());
     assert_eq!(0, executor.query_field_variables().variable_names().count());

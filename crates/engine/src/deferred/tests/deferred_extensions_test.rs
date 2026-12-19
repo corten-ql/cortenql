@@ -102,9 +102,7 @@ fn then_apply() {
 
 #[test]
 fn handle_observes_every_outcome() {
-    let observe = |d: &Deferred<i32>| {
-        d.handle(|o| Ok(o.map_or_else(|e| e.is_cancellation() as i32 - 2, |v| v)))
-    };
+    let observe = |d: &Deferred<i32>| d.handle(|o| Ok(o.unwrap_or_else(|e| e.is_cancellation() as i32 - 2)));
     fast_and_slow(Ok(5), observe, |d| assert_eq!(5, value(&d)));
     fast_and_slow(Err(boom()), observe, |d| assert_eq!(-2, value(&d)));
     // Independent cancellation of the source is an outcome too.
@@ -140,16 +138,8 @@ fn then_compose() {
     let inner = |v: i32| Ok(completed_deferred(v + 1));
     fast_and_slow(Ok(1), |d| d.then_compose(inner), |d| assert_eq!(2, value(&d)));
     fast_and_slow(Err(boom()), |d| d.then_compose(inner), |d| assert!(is_boom(&d)));
-    fast_and_slow(
-        Ok(1),
-        |d| d.then_compose(|_| Ok(exceptional_deferred::<i32>(boom()))),
-        |d| assert!(is_boom(&d)),
-    );
-    fast_and_slow(
-        Ok(1),
-        |d| d.then_compose(|_| Err::<Deferred<i32>, _>(boom())),
-        |d| assert!(is_boom(&d)),
-    );
+    fast_and_slow(Ok(1), |d| d.then_compose(|_| Ok(exceptional_deferred::<i32>(boom()))), |d| assert!(is_boom(&d)));
+    fast_and_slow(Ok(1), |d| d.then_compose(|_| Err::<Deferred<i32>, _>(boom())), |d| assert!(is_boom(&d)));
     fast_and_slow(
         Ok(1),
         |d| d.then_compose(|_| Ok(cancelled_deferred::<i32>(cancellation("inner")))),
@@ -162,11 +152,7 @@ fn cancelling_a_composed_result_cancels_the_inner_deferred() {
     for fails in [false, true] {
         let (outer, inner) = (pending::<i32>(), pending::<i32>());
         let i = inner.deferred();
-        let d = if fails {
-            outer.exceptionally_compose(move |_| Ok(i))
-        } else {
-            outer.then_compose(move |_| Ok(i))
-        };
+        let d = if fails { outer.exceptionally_compose(move |_| Ok(i)) } else { outer.then_compose(move |_| Ok(i)) };
         outer.complete_with(if fails { Err(boom()) } else { Ok(1) });
         assert!(!inner.is_completed());
         d.cancel(cancellation("caller"));
@@ -185,11 +171,7 @@ fn exceptionally_recovers_failures_but_not_cancellation() {
     }
     let other = || Err(Throwable::message("original"));
     fast_and_slow(other(), |d| d.exceptionally(|_| Err(boom())), |d| assert!(is_boom(&d)));
-    fast_and_slow(
-        other(),
-        |d| d.exceptionally_compose(|_| Ok(exceptional_deferred(boom()))),
-        |d| assert!(is_boom(&d)),
-    );
+    fast_and_slow(other(), |d| d.exceptionally_compose(|_| Ok(exceptional_deferred(boom()))), |d| assert!(is_boom(&d)));
 }
 
 #[test]
@@ -253,9 +235,8 @@ fn wait_all_deferreds_waits_for_all_and_reports_the_first_failure() {
 fn a_panicking_transformation_cancels_the_request_instead_of_hanging() {
     let job = Job::supervisor(None);
     let source = pending::<i32>();
-    let (d, sibling) = in_request(&job, || {
-        (source.then_apply(|_| -> Outcome<i32> { panic!("bug") }), completable_deferred::<i32>())
-    });
+    let (d, sibling) =
+        in_request(&job, || (source.then_apply(|_| -> Outcome<i32> { panic!("bug") }), completable_deferred::<i32>()));
     source.complete(1);
     let failure = d.failure().unwrap();
     assert!(failure.is::<FatalCompletionCancellationException>());

@@ -27,9 +27,7 @@ use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
-use crate::api::options::{
-    CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions,
-};
+use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::query_plan_execution_condition::QueryPlanExecutionCondition;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};

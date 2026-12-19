@@ -80,12 +80,9 @@ fn only_inputs_have_effective_defaults() {
     assert_eq!(field(&schema, "Query.out").effective_default_value(), None);
     assert_eq!(field(&schema, "F.out").effective_default_value(), None);
     let show = |value: Option<&Literal>| value.map(Literal::to_string);
-    for (name, given, effective) in [
-        ("a", None, Some("null")),
-        ("b", Some("1"), Some("1")),
-        ("c", None, None),
-        ("d", Some("null"), Some("null")),
-    ] {
+    for (name, given, effective) in
+        [("a", None, Some("null")), ("b", Some("1"), Some("1")), ("c", None, None), ("d", Some("null"), Some("null"))]
+    {
         let arg = arg(&schema, &format!("Query.foo.{name}"));
         assert_eq!(show(arg.default_value()).as_deref(), given, "{name}");
         assert_eq!(show(arg.effective_default_value()).as_deref(), effective, "{name}");
@@ -266,7 +263,10 @@ fn root_types_come_from_the_schema_definition_or_their_usual_names() {
         ("", ["Query", "Mutation", "Subscription"]),
         ("schema { query: Foo }", ["Foo", "Mutation", "Subscription"]),
         ("schema { query: Foo mutation: Bar subscription: Baz }", ["Foo", "Bar", "Baz"]),
-        ("schema { query: Query mutation: Mutation subscription: Subscription }", ["Query", "Mutation", "Subscription"]),
+        (
+            "schema { query: Query mutation: Mutation subscription: Subscription }",
+            ["Query", "Mutation", "Subscription"],
+        ),
     ] {
         let schema = schema(&format!("{definition} {ROOTS}"));
         let roots = [schema.query_type(), schema.mutation_type(), schema.subscription_type()];

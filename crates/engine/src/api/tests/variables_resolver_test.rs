@@ -63,7 +63,7 @@ async fn validation() {
     assert!(is_empty_resolver(&validated(Arc::new(Empty))));
 
     let wrong: Arc<dyn VariablesResolver> = Arc::new(Wrong(json!({ "b": 1 })));
-    assert_eq!(Ok(map(json!({ "b": 1 }))), resolve(&[wrong.clone()], json!({})).await);
+    assert_eq!(Ok(map(json!({ "b": 1 }))), resolve(std::slice::from_ref(&wrong), json!({})).await);
     let error = failure::<IllegalStateException>(resolve(&[validated(wrong)], json!({})).await);
     assert!(error.to_string().ends_with("invalid variables. Extra keys: b Missing keys: a"), "{error}");
 
@@ -132,8 +132,7 @@ fn for_checker_is_passed_on() {
     let selections = parse_selections("Query", "a").unwrap();
     let variables = [SelectionSetVariable::from_object_field("a", "a")];
     for for_checker in [true, false] {
-        let resolvers =
-            from_selection_set_variables(Some(&selections), None, &variables, for_checker, None).unwrap();
+        let resolvers = from_selection_set_variables(Some(&selections), None, &variables, for_checker, None).unwrap();
         assert_eq!(for_checker, resolvers[0].required_selection_set().unwrap().for_checker());
     }
 }

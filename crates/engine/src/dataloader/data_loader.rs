@@ -88,19 +88,10 @@ impl<L: BatchLoader> DataLoader<L> {
         let load = Self::load_fn(loader.clone(), stats.clone(), info.clone());
         let strategy = if loader.should_use_immediate_dispatch() {
             let load = Self::timed(load, stats, info);
-            InternalDispatchStrategy::immediate_dispatch_strategy(
-                load,
-                loader.instrumentation(),
-                options,
-            )
+            InternalDispatchStrategy::immediate_dispatch_strategy(load, loader.instrumentation(), options)
         } else {
             let schedule = Self::timed_schedule(loader.batch_schedule_fn(), stats, info);
-            InternalDispatchStrategy::batch_dispatch_strategy(
-                load,
-                schedule,
-                options,
-                loader.instrumentation(),
-            )
+            InternalDispatchStrategy::batch_dispatch_strategy(load, schedule, options, loader.instrumentation())
         };
         let internal = InternalDataLoader::new(strategy, loader.cache_keys(), caching_enabled);
         Self {
@@ -142,9 +133,7 @@ impl<L: BatchLoader> DataLoader<L> {
                     stats.log_total_key_count(&info, env.total_key_count);
                 }
                 Ok(match loader.internal_load(distinct, env).await {
-                    Ok(results) => {
-                        keys.iter().map(|k| results.get(k).cloned().unwrap_or(Ok(None))).collect()
-                    }
+                    Ok(results) => keys.iter().map(|k| results.get(k).cloned().unwrap_or(Ok(None))).collect(),
                     Err(e) => vec![Err(e); keys.len()],
                 })
             })

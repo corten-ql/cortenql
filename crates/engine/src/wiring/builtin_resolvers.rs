@@ -116,10 +116,7 @@ impl BuiltinResolver {
     }
 }
 
-fn node_reference(
-    id: Option<&JsonValue>,
-    context: &Arc<dyn EngineExecutionContext>,
-) -> Result<EngineValue, Throwable> {
+fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionContext>) -> Result<EngineValue, Throwable> {
     let failure = |message: String| Throwable::from(IllegalArgumentException(message));
     let Some(JsonValue::String(id)) = id else {
         let id = id.map_or("null".to_owned(), JsonValue::to_string);

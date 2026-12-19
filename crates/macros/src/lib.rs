@@ -88,7 +88,9 @@ mod tests {
         assert!(error(parse_quote!(impl Books {})).starts_with("#[resolver] needs an impl of"));
         assert!(error(parse_quote!(impl Clone for Books {})).starts_with("#[resolver] needs an impl of"));
         assert!(error(parse_quote!(impl FieldResolver for Books {})).starts_with("#[resolver] needs an impl of"));
-        let generic = error(parse_quote!(impl<T> FieldResolver<T> for Books {}));
+        let generic = error(parse_quote!(
+            impl<T> FieldResolver<T> for Books {}
+        ));
         assert!(generic.starts_with("a generic resolver"), "{generic}");
     }
 }

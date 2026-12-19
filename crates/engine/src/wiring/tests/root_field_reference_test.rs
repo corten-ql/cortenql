@@ -134,9 +134,8 @@ fn colors() -> Module {
     let sdl = "type Color { name: String } type Painting { title: String color: Color }
         type ColorFactory @namespaceType { create(name: String): Color broken: Color }
         extend type Query { colorFactory: ColorFactory painting: Painting one: Color other: Color colors: [Color] }";
-    let create = Resolver::new(|call| async move {
-        Ok(call.new_object("Color", json!({"name": call.args.json("name")?})))
-    });
+    let create =
+        Resolver::new(|call| async move { Ok(call.new_object("Color", json!({"name": call.args.json("name")?}))) });
     module(sdl).field("ColorFactory.create", create).field("ColorFactory.broken", failing("no color"))
 }
 fn painting(color: &'static str) -> Resolver {
@@ -235,11 +234,8 @@ async fn references_to_nodes_and_from_nodes() {
             Ok(as_object_data(&EngineValue::RootFieldReference(reference)).unwrap())
         })
     });
-    let runner = module(FOO)
-        .field("Query.foo1", node("0"))
-        .object("Query.foo2", json!({"x": 2}))
-        .node("Foo", to_field)
-        .engine();
+    let runner =
+        module(FOO).field("Query.foo1", node("0")).object("Query.foo2", json!({"x": 2})).node("Foo", to_field).engine();
     runner.assert_data("{ foo1 { x } }", json!({"foo1": {"x": 2}})).await;
 }
 

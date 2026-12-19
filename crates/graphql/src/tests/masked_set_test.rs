@@ -15,13 +15,9 @@ fn size_and_emptiness() {
     assert!(mk(&[]).is_empty() && MaskedSet::<i32>::empty().is_empty());
     assert!(!mk(&[1]).is_empty());
     assert_eq!(2, mk(&[1, 1, 2, 1]).size());
-    for (a, b, size) in [
-        (&[1][..], &[][..], 0),
-        (&[1], &[2], 0),
-        (&[1, 2], &[3, 4], 0),
-        (&[1], &[1], 1),
-        (&[1, 2], &[2], 1),
-    ] {
+    for (a, b, size) in
+        [(&[1][..], &[][..], 0), (&[1], &[2], 0), (&[1, 2], &[3, 4], 0), (&[1], &[1], 1), (&[1, 2], &[2], 1)]
+    {
         let both = mk(a).intersect(&mk(b));
         assert_eq!((size, size == 0), (both.size(), both.is_empty()));
     }

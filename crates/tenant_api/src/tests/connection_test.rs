@@ -1,6 +1,6 @@
 // Ported from ConnectionArgumentsTest.kt and ConnectionBuilderTest.kt. The tests of tenant/shared cover the rules.
-use super::*;
 use super::starwars::*;
+use super::*;
 use crate::connection::{ConnectionBuilder, OffsetCursor};
 use crate::input::{ConnectionArguments, Paging};
 use crate::OffsetLimit;

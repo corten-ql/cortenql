@@ -166,9 +166,8 @@ impl NodeEngineObjectDataImpl {
         let this: ObjectData = self.clone();
         let mut seen = vec![this];
         while let Some(lazy) = LazyEngineObjectData::of(&current) {
-            let describe = |what: &str| {
-                illegal_state(format!("Node resolver for {type_name}({}) returned a {what}", self.id))
-            };
+            let describe =
+                |what: &str| illegal_state(format!("Node resolver for {type_name}({}) returned a {what}", self.id));
             if seen.iter().any(|other| std::ptr::addr_eq(Arc::as_ptr(other), Arc::as_ptr(&current))) {
                 return Err(describe("cycle of lazy object references"));
             }

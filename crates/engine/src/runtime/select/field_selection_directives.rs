@@ -27,8 +27,7 @@ impl FieldDirectives for FieldSelectionDirectives {
         let schema = self.ctx.schema.schema();
         let Some(definition) = schema.directive_definitions.get(name) else { return Ok(false) };
         for directive in directives {
-            let values =
-                argument_values(schema, &definition.arguments, &directive.arguments, &self.ctx.variables)?;
+            let values = argument_values(schema, &definition.arguments, &directive.arguments, &self.ctx.variables)?;
             if accepts(&values) {
                 return Ok(true);
             }

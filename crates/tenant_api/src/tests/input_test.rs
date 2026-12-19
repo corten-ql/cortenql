@@ -1,8 +1,8 @@
 // Ported from InputLikeBaseTest.kt and InputTypeFactoryTest.kt
 use viaduct_engine::api::global_id_codec::GlobalIDCodec;
 
-use super::*;
 use super::starwars::*;
+use super::*;
 use crate::global_id::GlobalID;
 use crate::input::{from_data, Arguments, InputObject};
 use crate::input_value::InputValue;

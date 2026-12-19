@@ -118,16 +118,12 @@ impl ValidationRule for BackingDataFieldsRule {
         let (code, message) = if is_input && has_type {
             (
                 "BACKING_DATA_ON_INPUT_FIELD",
-                format!(
-                    "BackingData cannot be used on input field {name}. It can only be used on object fields."
-                ),
+                format!("BackingData cannot be used on input field {name}. It can only be used on object fields."),
             )
         } else if field.containing_def().is_interface() {
             (
                 "BACKING_DATA_ON_INTERFACE_FIELD",
-                format!(
-                    "BackingData cannot be used on interface field {name}. It can only be used on object fields."
-                ),
+                format!("BackingData cannot be used on interface field {name}. It can only be used on object fields."),
             )
         } else if field.is_override() {
             (

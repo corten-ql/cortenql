@@ -216,10 +216,7 @@ fn cyclic_selections() {
             &[("Query.i", "f { c }"), ("Query for Foo.c", "i")],
         ),
         (foo, &[("check Foo", "s"), ("Query for Foo.s", "i"), ("Query.i", "f { i }")]),
-        (
-            foo,
-            &[("check Foo", "s"), ("Query for Foo.s", "i"), ("check Query.i", "b"), ("Query.b", "f { i }")],
-        ),
+        (foo, &[("check Foo", "s"), ("Query for Foo.s", "i"), ("check Query.i", "b"), ("Query.b", "f { i }")]),
         ("type Subject { x: Int s: Subject }", &[("check Subject", "x"), ("Subject.x", "s { x }")]),
         ("type Foo { a: Int, b: Int }", &[("check Foo", "a"), ("check Foo.a", "b"), ("Foo.b", "a")]),
     ];

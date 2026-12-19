@@ -67,11 +67,7 @@ impl ViaductResourcePaths {
                 Self::require_id(part(3))?;
                 4
             }
-            _ => {
-                return Err(IllegalArgumentException::new(format!(
-                    "Invalid Viaduct resource owner in '{path}'"
-                )))
-            }
+            _ => return Err(IllegalArgumentException::new(format!("Invalid Viaduct resource owner in '{path}'"))),
         };
         let relative = match part(origin) {
             "source" => origin + 1,
@@ -79,11 +75,7 @@ impl ViaductResourcePaths {
                 Self::require_id(part(origin + 1))?;
                 origin + 2
             }
-            _ => {
-                return Err(IllegalArgumentException::new(format!(
-                    "Invalid Viaduct resource origin in '{path}'"
-                )))
-            }
+            _ => return Err(IllegalArgumentException::new(format!("Invalid Viaduct resource origin in '{path}'"))),
         };
         require(parts.len() > relative, || format!("Missing relative filename in '{path}'"))?;
         Ok(path.to_owned())

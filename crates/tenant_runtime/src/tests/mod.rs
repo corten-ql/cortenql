@@ -20,8 +20,8 @@ use viaduct_engine::api::global_id_codec::GlobalIDCodec;
 use viaduct_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use viaduct_engine::api::schema_id::SchemaId;
 use viaduct_service::api::viaduct::Viaduct;
-use viaduct_service::schema_configuration::SchemaConfiguration;
 use viaduct_service::builder::Builder;
+use viaduct_service::schema_configuration::SchemaConfiguration;
 use viaduct_service::standard_viaduct::StandardViaduct;
 use viaduct_tenant_api::global_id::GlobalID;
 use viaduct_tenant_api::resolver::*;
@@ -131,10 +131,7 @@ trait ModuleFns: Sized {
     fn node<T: UnbatchedNode, O>(self, resolve: impl Fn(NodeContext<T>) -> O + Send + Sync + 'static) -> Self
     where
         O: Future<Output = Result<T>> + Send + 'static;
-    fn batch_node<T: BatchedNode, O>(
-        self,
-        resolve: impl Fn(Vec<NodeContext<T>>) -> O + Send + Sync + 'static,
-    ) -> Self
+    fn batch_node<T: BatchedNode, O>(self, resolve: impl Fn(Vec<NodeContext<T>>) -> O + Send + Sync + 'static) -> Self
     where
         O: Future<Output = Result<NodeResults<T>>> + Send + 'static;
 }
@@ -177,7 +174,7 @@ fn module() -> TenantModule {
     TenantModule::new("test")
 }
 async fn service(modules: impl IntoIterator<Item = TenantModule>) -> Result<StandardViaduct> {
-    builder(modules)?.build().await.map_err(Into::into)
+    builder(modules)?.build().await
 }
 fn builder(modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
     builder_for(STARWARS, modules)

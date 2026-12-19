@@ -64,9 +64,8 @@ async fn errors_of_materialized_items_are_kept() {
         ..DataFetcherResult::default()
     };
     let value = EngineValue::List([EngineValue::Null, item.into()].into());
-    let messages = || -> Vec<_> {
-        parameters.error_accumulator.to_vec().into_iter().map(|error| error.message).collect()
-    };
+    let messages =
+        || -> Vec<_> { parameters.error_accumulator.to_vec().into_iter().map(|error| error.message).collect() };
     assert!(materialized_object(&parameters, &value, &[0]).unwrap().is_none() && messages().is_empty());
     assert!(materialized_object(&parameters, &value, &[1]).unwrap().is_some());
     assert_eq!(vec!["warning"], messages());

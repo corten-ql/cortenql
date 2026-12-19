@@ -45,10 +45,7 @@ struct AllCharactersConnection {
 }
 #[resolver(characters)]
 impl FieldResolver<query::AllCharactersConnection> for AllCharactersConnection {
-    async fn resolve(
-        &self,
-        ctx: FieldContext<query::AllCharactersConnection>,
-    ) -> Result<Option<CharactersConnection>> {
+    async fn resolve(&self, ctx: FieldContext<query::AllCharactersConnection>) -> Result<Option<CharactersConnection>> {
         CharactersConnection::builder(&ctx)
             .from_list(ctx.arguments(), self.characters.all(), DEFAULT_PAGE_SIZE, |(id, character)| {
                 character.to_graphql(&ctx, &id).map(Some)

@@ -220,10 +220,16 @@ async fn objects() {
         (json!({ "bar": 1 }), x, "Foo.bar"),
         (json!({ "bar": { "__typename": "Other", "x": 1 } }), x, "Foo.bar"),
         // Aliases have the same value, so what was asked for by one of them is there for all.
-        (json!({ "bar": { "x": 1, "y": 2 } }), "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]",
-            "Foo.a:bar[Bar.x Bar.y] Foo.b:bar[Bar.x Bar.y]"),
-        (json!({ "bar": { "y": 1, "z": 2 } }), "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]",
-            "Foo.a:bar[Bar.y Bar.z(n=2)] Foo.b:bar[Bar.y Bar.z(n=2)]"),
+        (
+            json!({ "bar": { "x": 1, "y": 2 } }),
+            "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]",
+            "Foo.a:bar[Bar.x Bar.y] Foo.b:bar[Bar.x Bar.y]",
+        ),
+        (
+            json!({ "bar": { "y": 1, "z": 2 } }),
+            "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]",
+            "Foo.a:bar[Bar.y Bar.z(n=2)] Foo.b:bar[Bar.y Bar.z(n=2)]",
+        ),
     ] {
         find.check(data, selections, expected).await;
     }
@@ -238,13 +244,22 @@ async fn aliases_with_their_own_values() {
     let sdl = "type Foo { bar: Bar } type Bar { x: Int y: Int z(n: Int): Int }";
     let find = Finder::new(sdl).reader(ByResponseKey { is_readable: true });
     for (data, selections, expected) in [
-        (json!({ "bar": { "x": 1, "y": 2 }, "a": { "x": 1 }, "b": { "y": 2 } }),
-            "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]", "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]"),
+        (
+            json!({ "bar": { "x": 1, "y": 2 }, "a": { "x": 1 }, "b": { "y": 2 } }),
+            "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]",
+            "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]",
+        ),
         // The value for `a` was not asked for `z(n: 2)`, and not for the alias `q`.
-        (json!({ "bar": { "y": 1, "z": 2 }, "a": { "y": 1, "z": 99 }, "b": { "z": 2 } }),
-            "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]", "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]"),
-        (json!({ "bar": { "x": 2, "q": 2 }, "a": { "x": 1, "p": 1 }, "b": { "x": 2, "q": 2 } }),
-            "Foo.a:bar[Bar.p:x] Foo.b:bar[Bar.q:x]", "Foo.a:bar[Bar.p:x] Foo.b:bar[Bar.q:x]"),
+        (
+            json!({ "bar": { "y": 1, "z": 2 }, "a": { "y": 1, "z": 99 }, "b": { "z": 2 } }),
+            "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]",
+            "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]",
+        ),
+        (
+            json!({ "bar": { "x": 2, "q": 2 }, "a": { "x": 1, "p": 1 }, "b": { "x": 2, "q": 2 } }),
+            "Foo.a:bar[Bar.p:x] Foo.b:bar[Bar.q:x]",
+            "Foo.a:bar[Bar.p:x] Foo.b:bar[Bar.q:x]",
+        ),
         (json!({ "bar": { "x": 1 }, "a": { "x": 1 } }), "Foo.a:bar[Bar.x] Foo.b:bar[Bar.x]", "Foo.a:bar[Bar.x]"),
     ] {
         find.check(data, selections, expected).await;
@@ -281,16 +296,25 @@ async fn lists() {
         (json!({ "bars": [{ "__typename": "Other", "x": 1 }] }), x, x),
         (json!({ "bars": [{ "x": 1, "y": 2 }, { "x": 3 }] }), both, x),
         (json!({ "bars": [{ "x": 1 }, { "y": 2 }] }), both, "Foo.bars"),
-        (json!({ "bars": [{ "foo": { "__typename": "Foo", "y": 1 } }, { "foo": { "__typename": "Foo" } }] }),
-            "", "Foo.bars[Bar.foo]"),
+        (
+            json!({ "bars": [{ "foo": { "__typename": "Foo", "y": 1 } }, { "foo": { "__typename": "Foo" } }] }),
+            "",
+            "Foo.bars[Bar.foo]",
+        ),
         (json!({ "groups": [[{ "x": 1 }], [{ "y": 2 }]] }), "", "Foo.groups"),
-        (json!({ "items": [{ "__typename": "Foo", "y": 1 }, { "x": 2 }] }),
-            "Foo.items[Foo.y Bar.x]", "Foo.items[Foo.y Bar.x]"),
+        (
+            json!({ "items": [{ "__typename": "Foo", "y": 1 }, { "x": 2 }] }),
+            "Foo.items[Foo.y Bar.x]",
+            "Foo.items[Foo.y Bar.x]",
+        ),
         // No item is a `Foo`, so nothing is missing for that type.
         (json!({ "items": [{}] }), "Foo.items[Foo.y Bar.x]", "Foo.items[Foo.y]"),
         (json!({ "items": [{ "y": 1 }] }), "", "Foo.items[Bar.y]"),
-        (json!({ "bars": [{ "id": "1", "x": 1 }, { "$reference": "node" }] }),
-            "Foo.bars[Bar.id Bar.x]", "Foo.bars[Bar.id]"),
+        (
+            json!({ "bars": [{ "id": "1", "x": 1 }, { "$reference": "node" }] }),
+            "Foo.bars[Bar.id Bar.x]",
+            "Foo.bars[Bar.id]",
+        ),
     ] {
         find.check(data, selections, expected).await;
     }
@@ -312,12 +336,18 @@ async fn nested_lists_of_several_types() {
         (json!([a, b]), "", "Foo.bars[Bar.child[Foo.id Foo.x Bar.id Bar.y]]"),
         (json!([a, b, foo(json!({ "id": "a" }))]), "", "Foo.bars[Bar.child[Foo.id Bar.id Bar.y]]"),
         (json!([a, b, foo(json!({}))]), "", "Foo.bars[Bar.child[Bar.id Bar.y]]"),
-        (json!([{ "children": null }, { "children": [] },
+        (
+            json!([{ "children": null }, { "children": [] },
             { "children": [{ "__typename": "Foo", "x": 1 }, { "y": 2 }] }]),
-            "Foo.bars[Bar.children[Foo.x]]", "Foo.bars[Bar.children[Foo.x Bar.y]]"),
+            "Foo.bars[Bar.children[Foo.x]]",
+            "Foo.bars[Bar.children[Foo.x Bar.y]]",
+        ),
         // A reference is not resolved for this. It only limits its own type.
-        (json!([a, foo(json!({ "$reference": "field" })), b]),
-            "Foo.bars[Bar.child[Foo.x Bar.y]]", "Foo.bars[Bar.child[Bar.id Bar.y]]"),
+        (
+            json!([a, foo(json!({ "$reference": "field" })), b]),
+            "Foo.bars[Bar.child[Foo.x Bar.y]]",
+            "Foo.bars[Bar.child[Bar.id Bar.y]]",
+        ),
     ] {
         let mut reversed = bars.clone();
         reversed.as_array_mut().unwrap().reverse();
@@ -418,8 +448,11 @@ async fn resolution_policies() {
     let nulls = "Foo.bar[Bar.child[Bar.x] Bar.children[Bar.x]]";
     for (data, selections, expected) in [
         // What is below such an object is the same.
-        (json!({ "bars": [managed(json!({ "x": 1, "child": { "x": 2 } })), null] }), "",
-            "Foo.bars[Bar.x Bar.child[Bar.x]]"),
+        (
+            json!({ "bars": [managed(json!({ "x": 1, "child": { "x": 2 } })), null] }),
+            "",
+            "Foo.bars[Bar.x Bar.child[Bar.x]]",
+        ),
         (json!({ "bar": managed(json!({ "x": 1, "child": independent })) }), "", "Foo.bar[Bar.x Bar.child]"),
         (json!({ "bar": managed(json!({ "child": null, "children": [] })) }), nulls, nulls),
         (json!({ "bars": [managed(json!({ "x": 1 })), { "x": 2 }] }), "", "Foo.bars"),

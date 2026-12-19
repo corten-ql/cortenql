@@ -8,9 +8,7 @@ use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, Viadu
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::mat::MatSettings;
 use crate::runtime::query_plan::cached::MeterRegistry;
-use crate::runtime::resolvers::exception_handler::{
-    DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
-};
+use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler};
 use crate::runtime::resolvers::resolver_data_fetcher::{NoTenantNames, TenantNameResolver};
 
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.

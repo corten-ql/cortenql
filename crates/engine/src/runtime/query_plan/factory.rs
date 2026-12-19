@@ -184,9 +184,8 @@ pub(super) fn build_document_plan(
             (operation.selection_set.clone(), root.name.clone())
         }
         DocumentKey::Fragment(name) => {
-            let fragment = fragments
-                .get(name)
-                .ok_or_else(|| illegal_state(format!("Fragment `{name}` not found in document")))?;
+            let fragment =
+                fragments.get(name).ok_or_else(|| illegal_state(format!("Fragment `{name}` not found in document")))?;
             (fragment.selection_set.clone(), composite_type(schema, &fragment.type_condition)?)
         }
     };

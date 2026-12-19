@@ -35,11 +35,11 @@ fn is_full(errors: &[ValidationError]) -> bool {
     errors.len() >= MAX_VALIDATION_ERRORS
 }
 
-fn error<'a>(
+fn error(
     error_type: ValidationErrorType,
     message: impl Into<String>,
     at: impl IntoIterator<Item = Option<SourceLocation>>,
-    path: &[&'a Name],
+    path: &[&Name],
 ) -> ValidationError {
     ValidationError {
         locations: at.into_iter().flatten().collect(),
@@ -196,11 +196,7 @@ struct SubscriptionSelection<'a> {
 /// Subscriptions allow `@defer` only if it can be turned off: by its own condition, or because
 /// `@skip` or `@include` can leave out the selection or one around it. What the conditions really
 /// are is checked during execution.
-fn validate_subscriptions<'a>(
-    document: &'a Document,
-    fragments: &Fragments<'a>,
-    errors: &mut Vec<ValidationError>,
-) {
+fn validate_subscriptions<'a>(document: &'a Document, fragments: &Fragments<'a>, errors: &mut Vec<ValidationError>) {
     for operation in operations_of(document, |operation_type| operation_type == OperationType::Subscription) {
         let mut visited = HashSet::new();
         let at_root = |selection| SubscriptionSelection { selection, path: vec![], spreads: vec![], at_root: true };
@@ -218,9 +214,9 @@ fn validate_subscriptions<'a>(
                 continue;
             }
             let is_field = matches!(selection, Selection::Field(_));
-            let defer = directives.get(DEFER).filter(|defer| {
-                !matches!(argument(defer, "if"), Some(Value::Variable(_) | Value::Boolean(false)))
-            });
+            let defer = directives
+                .get(DEFER)
+                .filter(|defer| !matches!(argument(defer, "if"), Some(Value::Variable(_) | Value::Boolean(false))));
             // At the root the other rule gives an error already.
             if let Some(defer) = defer.filter(|_| !at_root && !is_field) {
                 let at = std::iter::once(location(document, defer)).chain(spreads.iter().cloned());

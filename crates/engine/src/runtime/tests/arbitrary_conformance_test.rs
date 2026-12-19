@@ -169,7 +169,7 @@ impl<'a> Reference<'a> {
                 }
                 Selection::InlineFragment(fragment) => (fragment.type_condition.as_ref(), &fragment.selection_set),
             };
-            if on.map_or(true, |on| applies(self.schema, on, object)) {
+            if on.is_none_or(|on| applies(self.schema, on, object)) {
                 self.collect(object, below, seen, fields);
             }
         }

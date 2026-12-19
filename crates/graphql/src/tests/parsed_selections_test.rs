@@ -90,9 +90,10 @@ fn from_document_rejects_documents_that_are_not_selections() {
 
 #[test]
 fn to_document_contains_every_fragment() {
-    for document in
-        ["fragment Main on Query { field }", "fragment Main on Query { field ...Other } fragment Other on Foo { field }"]
-    {
+    for document in [
+        "fragment Main on Query { field }",
+        "fragment Main on Query { field ...Other } fragment Other on Foo { field }",
+    ] {
         assert_same_document(&parse(document).to_document(), document);
     }
 }
@@ -277,9 +278,8 @@ fn wraps_shorthand() {
 
 #[test]
 fn finds_the_entry_point_fragment() {
-    let entry = |document: &str| {
-        find_entry_point_fragment(known(document).iter()).map(|fragment| fragment.name.to_string())
-    };
+    let entry =
+        |document: &str| find_entry_point_fragment(known(document).iter()).map(|fragment| fragment.name.to_string());
     assert_eq!(entry("fragment MyFragment on User { x }").unwrap(), "MyFragment");
     for other in ["User", "Image"] {
         let fragments = format!("fragment A on User {{ x }} fragment B on {other} {{ x }}");

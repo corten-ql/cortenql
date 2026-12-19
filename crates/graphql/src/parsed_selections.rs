@@ -219,13 +219,11 @@ impl<'a> PathFilter<'a> {
                     Selection::Field(field)
                 })
             }
-            Selection::InlineFragment(fragment) => {
-                self.selections(&fragment.selection_set, path)?.map(|selections| {
-                    let mut fragment = fragment.clone();
-                    fragment.make_mut().selection_set = selections;
-                    Selection::InlineFragment(fragment)
-                })
-            }
+            Selection::InlineFragment(fragment) => self.selections(&fragment.selection_set, path)?.map(|selections| {
+                let mut fragment = fragment.clone();
+                fragment.make_mut().selection_set = selections;
+                Selection::InlineFragment(fragment)
+            }),
             Selection::FragmentSpread(spread) => {
                 let name = &spread.fragment_name;
                 let fragments = self.fragments;

@@ -103,12 +103,24 @@ fn invalid_arguments_panic() {
     let fails = |body: &dyn Fn()| assert!(catch_unwind(AssertUnwindSafe(body)).is_err());
     for size in [0usize, 1, 64, 65, 128] {
         let v = BitVector::new(size as i32);
-        fails(&|| { let _ = v.get(size); });
-        fails(&|| { let _ = v.clone().set(size).size(); });
-        fails(&|| { let _ = v.clone().clear(size).size(); });
-        fails(&|| { let _ = v.get_bits(size, 1); });
+        fails(&|| {
+            let _ = v.get(size);
+        });
+        fails(&|| {
+            let _ = v.clone().set(size).size();
+        });
+        fails(&|| {
+            let _ = v.clone().clear(size).size();
+        });
+        fails(&|| {
+            let _ = v.get_bits(size, 1);
+        });
         assert_eq!(0, v.get_bits(size, 0));
     }
-    fails(&|| { let _ = BitVector::new(128).get_bits(0, 65); });
-    fails(&|| { let _ = Builder::new().add(0, 65); });
+    fails(&|| {
+        let _ = BitVector::new(128).get_bits(0, 65);
+    });
+    fails(&|| {
+        let _ = Builder::new().add(0, 65);
+    });
 }

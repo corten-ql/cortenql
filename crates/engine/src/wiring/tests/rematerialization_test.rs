@@ -250,8 +250,7 @@ async fn results_with_errors() {
         let fields = pick(call.selections.as_ref().unwrap(), "Foo", json!({ "y": 2 }));
         std::future::ready(Ok(with_errors(call.new_object("Foo", fields))))
     });
-    let engine =
-        module(XY).field("Query.foo", foo.selective()).field("Foo.x", times("Foo", "y", 3)).engine();
+    let engine = module(XY).field("Query.foo", foo.selective()).field("Foo.x", times("Foo", "y", 3)).engine();
     let message = "DataFetcherResult is not supported during selective field materialization";
     assert_fails(&engine, "{ foo { x } }", json!({ "foo": { "x": null } }), "/foo/x", message).await;
     assert_eq!(2, calls.get());
@@ -317,9 +316,8 @@ async fn parents_run_again_for_fields_they_give() {
         assert_parent_runs_again(managed, nested, query, expected.clone()).await;
     }
     let supplied = |value| {
-        let value = ParentSuppliedValue::new(value, |object_type, field| {
-            !(object_type.name == "Foo" && field == "own")
-        })?;
+        let value =
+            ParentSuppliedValue::new(value, |object_type, field| !(object_type.name == "Foo" && field == "own"))?;
         Ok(EngineValue::ParentSupplied(value))
     };
     let query = "{ foo { own bar { visible } } }";

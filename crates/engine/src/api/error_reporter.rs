@@ -62,10 +62,7 @@ impl Metadata {
             ("isFrameworkError", self.is_framework_error.map(|b| b.to_string())),
             ("resolvers", self.resolvers.as_ref().map(|r| r.join(" > "))),
         ];
-        fields
-            .into_iter()
-            .filter_map(|(name, value)| Some((name.to_owned(), Value::String(value?))))
-            .collect()
+        fields.into_iter().filter_map(|(name, value)| Some((name.to_owned(), Value::String(value?)))).collect()
     }
 }
 

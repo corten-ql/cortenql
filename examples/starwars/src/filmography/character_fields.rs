@@ -77,9 +77,7 @@ struct FormattedDescription;
 #[resolver]
 impl FieldResolver<character::FormattedDescription> for FormattedDescription {
     fn requires(&self) -> Requirements<CharacterFormattedDescriptionArguments> {
-        Requirements::object(
-            "fragment _ on Character { ...CharacterIdentityFields ...CharacterAppearanceFields }",
-        )
+        Requirements::object("fragment _ on Character { ...CharacterIdentityFields ...CharacterAppearanceFields }")
     }
     async fn resolve(&self, ctx: FieldContext<character::FormattedDescription>) -> Result<Option<String>> {
         let character = ctx.object_value().await?;

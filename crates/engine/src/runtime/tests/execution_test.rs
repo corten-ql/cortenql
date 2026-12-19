@@ -209,9 +209,10 @@ async fn a_resolver_gets_its_required_selections_and_arguments() {
 
 #[tokio::test]
 async fn a_failed_required_field_fails_the_resolver_that_reads_it() {
-    let resolver = TestResolver::new(|selector, _| async move {
-        (selector.sync_object_value_getter)().await?.get_or_null("broken")
-    });
+    let resolver =
+        TestResolver::new(
+            |selector, _| async move { (selector.sync_object_value_getter)().await?.get_or_null("broken") },
+        );
     let setup = Setup::new("type Query { field: String broken: String }")
         .fetch("Query.broken", |_| Err(error("it broke")))
         .resolver("Query.field", resolver.on_object("Query", "broken"));
@@ -565,9 +566,10 @@ async fn variables_can_come_from_fields() {
     let query_selections = parse_selections("Query", "number").unwrap();
     let resolvers = from_selection_set_variables(None, Some(&query_selections), &variables, false, None).unwrap();
     let selections = parse_selections("Foo", "twice(value: $v)").unwrap();
-    let mut resolver = TestResolver::new(|selector, _| async move {
-        (selector.sync_object_value_getter)().await?.get_or_null("twice")
-    });
+    let mut resolver =
+        TestResolver::new(
+            |selector, _| async move { (selector.sync_object_value_getter)().await?.get_or_null("twice") },
+        );
     resolver.object_selections = Some(Arc::new(RequiredSelectionSet::new(selections, resolvers, false).unwrap()));
     let mut setup = Setup::new("type Query { foo: Foo number: Int } type Foo { field: Int twice(value: Int): Int }")
         .fetch("Foo.twice", |environment| {

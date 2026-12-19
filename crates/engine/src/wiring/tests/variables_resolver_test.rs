@@ -62,8 +62,8 @@ async fn a_failing_provider_fails_the_field() {
 
 #[tokio::test]
 async fn a_provider_reads_the_arguments_of_the_field() {
-    let selections = required("Query", "bar(x: $y)")
-        .variables(&["y"], |context| Ok(json!({"y": context.arguments.int("y")? * 2})));
+    let selections =
+        required("Query", "bar(x: $y)").variables(&["y"], |context| Ok(json!({"y": context.arguments.int("y")? * 2})));
     let same = required("Query", "bar(x: $x)").argument("x", "y");
     let sdl = "extend type Query { foo(y: Int!): Int!, same(y: Int!): Int! bar(x: Int!): Int! }";
     let bar = |call: Call| async move { call.object.json("bar") };
@@ -137,8 +137,8 @@ async fn variables_in_json_literals_are_bound() {
 async fn variables_of_checkers_are_coerced_and_bound() {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let received = seen.clone();
-    let selections = required("Query", "bar(x: $x) echo(value: {a: $v})")
-        .variables(&["x", "v"], |_| Ok(json!({"x": 3, "v": 3})));
+    let selections =
+        required("Query", "bar(x: $x) echo(value: {a: $v})").variables(&["x", "v"], |_| Ok(json!({"x": 3, "v": 3})));
     let checker = Checker::new(move |_, data| {
         *received.lock().unwrap() = vec![data["key"].json("bar")?, data["key"].json("echo")?];
         Ok(())
@@ -207,9 +207,8 @@ async fn resolvers_with_equal_selections_get_their_variables() {
         Some(required("Query", "z")),
         |variables, _| async move { Ok(json!({"v": variables.object_data.fetch("z").await?.to_json()})) },
     );
-    let foo = |selections: &Required| {
-        Resolver::new(|call| async move { call.object.json("y") }).object(selections.clone())
-    };
+    let foo =
+        |selections: &Required| Resolver::new(|call| async move { call.object.json("y") }).object(selections.clone());
     let runner = module("extend type Query { foo1: Int, foo2: Int, y(a: Int): Int, z: Int }")
         .value("Query.z", json!(7))
         .field("Query.y", Resolver::new(|call| async move { call.args.json("a") }))

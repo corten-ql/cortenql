@@ -167,7 +167,8 @@ fn minus() {
 
 #[test]
 fn intersect() {
-    let nested = |fields: &[&str]| tree([("Foo", key("x"), leaves("Bar", fields)), ("Foo", key("a"), KeyTree::empty())]);
+    let nested =
+        |fields: &[&str]| tree([("Foo", key("x"), leaves("Bar", fields)), ("Foo", key("a"), KeyTree::empty())]);
     let one = nested(&["a", "b"]);
     assert!(one.intersect(&KeyTree::empty()).is_empty() && KeyTree::empty().intersect(&one).is_empty());
     assert_eq!(nested(&["a"]), one.intersect(&nested(&["a", "c"])));
@@ -183,7 +184,8 @@ fn intersect() {
 fn operations_remember_both_sides() {
     let shared = leaves("Bar", &["a", "b"]);
     let left = tree([("Foo", key("b"), shared.clone()), ("Foo", key("c"), shared)]);
-    let right = |b: &str, c: &str| tree([("Foo", key("b"), leaves("Bar", &[b])), ("Foo", key("c"), leaves("Bar", &[c]))]);
+    let right =
+        |b: &str, c: &str| tree([("Foo", key("b"), leaves("Bar", &[b])), ("Foo", key("c"), leaves("Bar", &[c]))]);
     let below = |tree: KeyTree, field| tree.subtree_for_key("Foo", &key(field));
 
     let union = left.plus(&right("c", "a"));
@@ -291,13 +293,10 @@ fn without_empty_type_branches() {
 
     let kept = leaves("Bar", &["a"]);
     let deep = tree([("Bar", key("a"), leaves("Foo", &[]))]);
-    let found = tree([
-        ("Foo", key("b"), kept.clone()),
-        ("Foo", key("c"), leaves("Bar", &[])),
-        ("Foo", key("x"), deep),
-    ]);
+    let found = tree([("Foo", key("b"), kept.clone()), ("Foo", key("c"), leaves("Bar", &[])), ("Foo", key("x"), deep)]);
     let pruned = found.without_empty_type_branches();
-    let expected = [("Foo", key("b"), kept.clone()), ("Foo", key("c"), KeyTree::empty()), ("Foo", key("x"), kept.clone())];
+    let expected =
+        [("Foo", key("b"), kept.clone()), ("Foo", key("c"), KeyTree::empty()), ("Foo", key("x"), kept.clone())];
     assert_eq!(tree(expected), pruned);
     assert!(pruned.subtree_for_key("Foo", &key("b")).same(&kept));
     assert!(pruned.same(&found.without_empty_type_branches()) && pruned.same(&pruned.without_empty_type_branches()));

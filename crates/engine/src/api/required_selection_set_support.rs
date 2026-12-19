@@ -59,8 +59,6 @@ pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSel
     })
 }
 
-
-
 /// Parses entries such as `"name: Type"` into types by name. Blank entries are ignored.
 pub fn parse_variable_type_entries<S: AsRef<str>>(
     entries: &[S],

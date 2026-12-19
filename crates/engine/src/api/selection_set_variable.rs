@@ -20,9 +20,9 @@ impl SelectionSetVariable {
     }
     pub fn name(&self) -> &str {
         match self {
-            Self::FromArgument { name, .. } | Self::FromObjectField { name, .. } | Self::FromQueryField { name, .. } => {
-                name
-            }
+            Self::FromArgument { name, .. }
+            | Self::FromObjectField { name, .. }
+            | Self::FromQueryField { name, .. } => name,
         }
     }
     pub fn value_from_path(&self) -> &str {

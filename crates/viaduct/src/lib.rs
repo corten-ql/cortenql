@@ -54,10 +54,10 @@ pub use viaduct_service::schema_configuration::{SchemaConfiguration, ScopeConfig
 pub use viaduct_service::standard_viaduct::StandardViaduct;
 pub use viaduct_tenant_api::{Result, Throwable};
 pub use viaduct_tenant_runtime::registration::Services;
-pub use viaduct_tenant_runtime::tenant_module::{load_modules, TenantModule};
 /// Registers a resolver, so that [`tenant_module!`] finds it.
 pub use viaduct_tenant_runtime::resolver;
 pub use viaduct_tenant_runtime::tenant_module;
+pub use viaduct_tenant_runtime::tenant_module::{load_modules, TenantModule};
 
 /// What most services and resolvers need: `use viaduct::prelude::*;`
 pub mod prelude {

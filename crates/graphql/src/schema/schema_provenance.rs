@@ -66,4 +66,3 @@ impl SchemaProvenance {
         !is_default_scalar(name) && Self::supplying_plugin_of(source_name).is_some()
     }
 }
-

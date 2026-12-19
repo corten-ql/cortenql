@@ -6,15 +6,15 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use apollo_compiler::ast;
-use apollo_compiler::collections::{IndexMap, IndexSet};
-use apollo_compiler::{Name, Node, Schema};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::query_plan_execution_condition::QueryPlanExecutionCondition;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::variables_resolver::VariablesResolver;
+use apollo_compiler::ast;
+use apollo_compiler::collections::{IndexMap, IndexSet};
+use apollo_compiler::{Name, Node, Schema};
 use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 use viaduct_graphql::parsed_selections::FragmentDefinitions;
 

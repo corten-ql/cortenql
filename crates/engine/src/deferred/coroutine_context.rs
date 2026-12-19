@@ -80,10 +80,8 @@ pub fn with_request_parent_job<F: Future>(request_job: Job, future: F) -> Scoped
 pub struct ThreadLocalCoroutineContextManager;
 
 impl ThreadLocalCoroutineContextManager {
-
     fn current_or_default() -> Option<CoroutineContext> {
-        CoroutineContext::current()
-            .or_else(|| DEFAULT.read().unwrap_or_else(|e| e.into_inner()).clone())
+        CoroutineContext::current().or_else(|| DEFAULT.read().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
     #[cfg(test)]
@@ -96,15 +94,12 @@ impl ThreadLocalCoroutineContextManager {
         })
     }
 
-
     /// Completion handlers of a finished coroutine still see its context, but new work there
     /// belongs to the default job.
     pub fn get_current_owning_job_or_null() -> Option<Job> {
         let context = Self::current_or_default()?;
         match context.job {
-            Some(job) if !job.is_active() && !job.is_cancelled() => {
-                Some(context.default_job.unwrap_or(job))
-            }
+            Some(job) if !job.is_active() && !job.is_cancelled() => Some(context.default_job.unwrap_or(job)),
             job => job.or(context.default_job),
         }
     }

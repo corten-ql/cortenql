@@ -104,7 +104,10 @@ fn waiting_checker(work: &Arc<Work>) -> Checker {
     let work = work.clone();
     Checker::new_async(move |_, _| {
         let work = work.run(());
-        async move { Ok(work.await) }
+        async move {
+            let _: () = work.await;
+            Ok(())
+        }
     })
 }
 fn waiting_variable(work: &Arc<Work>) -> Required {
@@ -415,9 +418,8 @@ async fn a_resolver_stops_waiting_for_its_query() {
             error_reporter: Arc::new(report),
             error_builder: Arc::new(NoopResolverErrorBuilder),
         };
-        let widget = NodeResolver::new(|_, context| async move {
-            Ok(object(context.full_schema(), "Widget", json!({})))
-        });
+        let widget =
+            NodeResolver::new(|_, context| async move { Ok(object(context.full_schema(), "Widget", json!({}))) });
         let runner = module(sdl)
             .object("Query.item", json!({}))
             .field("Query.widget", Resolver::new(|call: Call| async move { Ok(call.node("Widget", "1")) }))

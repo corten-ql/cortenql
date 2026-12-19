@@ -23,8 +23,7 @@ use crate::dataloader::next_tick_debug::NextTickDebug;
 use crate::deferred::job::Job;
 use crate::logging::logger;
 
-pub type NextTickBlock =
-    Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
+pub type NextTickBlock = Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
 pub type ExceptionHandler = Arc<dyn Fn(Throwable) + Send + Sync>;
 
 /// Describes the tick that a batch was dispatched in.
@@ -155,11 +154,7 @@ impl NextTickDispatcher {
         F::Output: Send + 'static,
     {
         self.acquire();
-        let run = Arc::new(Run {
-            dispatcher: self.clone(),
-            phase: AtomicU8::new(QUEUED),
-            waker: Mutex::new(None),
-        });
+        let run = Arc::new(Run { dispatcher: self.clone(), phase: AtomicU8::new(QUEUED), waker: Mutex::new(None) });
         self.0.runtime.spawn(Tracked { run, future: Box::pin(future) })
     }
 

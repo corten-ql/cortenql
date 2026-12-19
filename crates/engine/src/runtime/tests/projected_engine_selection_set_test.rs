@@ -108,7 +108,9 @@ fn selection_set_for_type() {
 fn subselections_are_merged() {
     let projected = foo("... on Foo { struct { __typename } struct { int } a:foo { int } foo { id } }");
     let structs = projected.selection_set_for_field("Foo", "struct").unwrap();
-    assert!(structs.contains_field("Struct", "__typename").unwrap() && structs.contains_field("Struct", "int").unwrap());
+    assert!(
+        structs.contains_field("Struct", "__typename").unwrap() && structs.contains_field("Struct", "int").unwrap()
+    );
     let aliased = projected.selection_set_for_selection("Foo", "a").unwrap();
     assert!(aliased.contains_field("Foo", "int").unwrap() && !aliased.contains_field("Foo", "id").unwrap());
     let plain = projected.selection_set_for_selection("Foo", "foo").unwrap();

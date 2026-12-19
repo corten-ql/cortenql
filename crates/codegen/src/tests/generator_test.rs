@@ -19,7 +19,8 @@ fn the_code_for_the_tests_is_up_to_date() {
         let output = std::env::temp_dir().join(format!("viaduct-codegen-{}.rs", std::process::id()));
         generate_from_files(&[schema], &output).unwrap();
         // The tenant crates cannot depend on `viaduct`, so their copy names the API crate itself.
-        let code = std::fs::read_to_string(&output).unwrap().replace("::viaduct::tenant_api::", "::viaduct_tenant_api::");
+        let code =
+            std::fs::read_to_string(&output).unwrap().replace("::viaduct::tenant_api::", "::viaduct_tenant_api::");
         std::fs::remove_file(&output).unwrap();
         if std::env::var_os("UPDATE_GENERATED").is_some() {
             std::fs::write(&file, &code).unwrap();
@@ -91,9 +92,8 @@ fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
     let code =
         |arguments: &str| generate(&format!("extend type Query {{ films{arguments}: FilmConnection }} {connection}"));
     assert!(!code("(a: Int)").contains("ConnectionArguments for"));
-    assert!(code("(first: Int!, a: Int)").contains(
-        "Paging::Forward {\n            first: Some(self.first()?),\n            after: None,\n        })"
-    ));
+    assert!(code("(first: Int!, a: Int)")
+        .contains("Paging::Forward {\n            first: Some(self.first()?),\n            after: None,\n        })"));
     assert!(code("(before: String)")
         .contains("Paging::Backward {\n            last: None,\n            before: self.before()?,"));
 }

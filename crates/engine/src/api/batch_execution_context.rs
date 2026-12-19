@@ -26,7 +26,8 @@ impl<'a> From<&'a NodeSelector> for BatchSelector<'a> {
 /// The context of a batch, whose inputs may come from different places in the request.
 pub trait BatchExecutionContext: EngineExecutionContext {
     /// The context that the input came from. Fails for an input that is not in the batch.
-    fn invocation_context_for(&self, selector: BatchSelector<'_>) -> Result<Arc<dyn EngineExecutionContext>, Throwable>;
+    fn invocation_context_for(&self, selector: BatchSelector<'_>)
+        -> Result<Arc<dyn EngineExecutionContext>, Throwable>;
 }
 
 /// The context for one input of a batch resolver. Outside a batch, that is `context` itself.

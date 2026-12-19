@@ -48,7 +48,11 @@ impl BatchLoader for Lengths {
     type Key = String;
     type Value = usize;
     type CacheKey = String;
-    fn internal_load<'a>(&'a self, keys: Vec<String>, _: BatchLoaderEnvironment<String>) -> LoadResult<'a, String, usize> {
+    fn internal_load<'a>(
+        &'a self,
+        keys: Vec<String>,
+        _: BatchLoaderEnvironment<String>,
+    ) -> LoadResult<'a, String, usize> {
         self.loads.lock().unwrap().push(keys.clone());
         Box::pin(async move {
             let load = |k: String| match k.as_str() {

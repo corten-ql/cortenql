@@ -60,10 +60,8 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
         let schema = parent.schema();
         let is_root = [schema.query_type(), schema.mutation_type()].contains(&Some(parent));
         if !is_root && !is_namespace(parent) {
-            let rest = format!(
-                ", but '{}' is not the root query/mutation type nor a @namespaceType type.",
-                parent.name()
-            );
+            let rest =
+                format!(", but '{}' is not the root query/mutation type nor a @namespaceType type.", parent.name());
             report("NAMESPACE_TYPE_INVALID_PARENT", &rest);
         }
         if let Some(names) = conflicting_directives(field, &self.conflicting_field_directives) {

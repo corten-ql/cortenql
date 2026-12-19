@@ -188,10 +188,7 @@ impl Builder {
         self.build_with(existing.engine_registry().schemas().clone()).await
     }
 
-    async fn build_with(
-        self,
-        schemas: Arc<SchemaRegistry>,
-    ) -> Result<StandardViaduct, Throwable> {
+    async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<StandardViaduct, Throwable> {
         let full_schema = schemas.full_schema().clone();
         let resolver_instrumentation = self.engine_configuration.resolver_instrumentation.clone();
         let mut factory = DispatcherRegistryFactory {
