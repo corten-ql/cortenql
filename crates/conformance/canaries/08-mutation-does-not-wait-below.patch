@@ -1,0 +1,13 @@
+The next field of a mutation starts when the one before it is fetched, but not what is below it.
+
+--- a/crates/engine/src/runtime/execution/field_resolver.rs
++++ b/crates/engine/src/runtime/execution/field_resolver.rs
+@@ -243,7 +243,7 @@
+ ) -> Outcome<Value<Dispatch<()>>> {
+     while let Some(field) = fields.pop_front() {
+         let dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
+-        let non_deferred = dispatch.non_deferred.clone();
++        let non_deferred = dispatch.shallow.clone().map(|_| Ok(()))?;
+         dispatches.push(dispatch);
+         match non_deferred {
+             Value::Sync(()) => {}

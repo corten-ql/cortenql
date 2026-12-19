@@ -1,0 +1,13 @@
+A null stays where the schema excludes it, with an error.
+
+--- a/crates/engine/src/runtime/execution/field_completer.rs
++++ b/crates/engine/src/runtime/execution/field_completer.rs
+@@ -422,7 +422,7 @@
+         }
+         let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
+         parameters.error_accumulator.add(failure.to_graph_ql_error());
+-        Ok(match parameters.constants.operation.propagates_nulls {
++        Ok(match false && parameters.constants.operation.propagates_nulls {
+             true => Value::Failed(failure.into()),
+             false => Value::Sync(value),
+         })

@@ -1,0 +1,13 @@
+A fragment applies to objects of every type.
+
+--- a/crates/engine/src/runtime/constraints.rs
++++ b/crates/engine/src/runtime/constraints.rs
+@@ -179,7 +179,7 @@
+         return Resolution::Collect;
+     }
+     match parents.intersect(possible).size() {
+-        0 => Resolution::Drop,
++        0 => Resolution::Collect,
+         matches if matches == parents.size() => Resolution::Collect,
+         _ => Resolution::Unsolved,
+     }
