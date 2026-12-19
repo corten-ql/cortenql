@@ -5,8 +5,9 @@
 //! until the field merges with all of them.
 use std::collections::BTreeSet;
 
+use super::exclusion::{NULL_FOR_CONDITION, NULL_FOR_NON_NULL_POSITION};
 use super::values::{self, Position};
-use super::{Draw, GenConfig, NULL_FOR_CONDITION, NULL_FOR_NON_NULL_POSITION};
+use super::{Draw, GenConfig};
 use crate::case::{
     Condition, ConditionKind, FieldSelection, FieldSpec, FragmentDefinition, InputSpec, InputValue, JsonMap,
     OperationDefinition, OperationKind, OperationSpec, SchemaSpec, Selection, TypeRef, MUTATION,
@@ -222,7 +223,20 @@ impl Generator<'_> {
         // Deeper selections are not wanted at the last level, but `__typename` is always possible there.
         let is_wanted = |field: &&FieldSpec| depth > 1 || !schema.is_composite(field.ty.name());
         let wanted: Vec<_> = schema.fields(parent).iter().filter(is_wanted).collect();
-        let repeatable: Vec<_> = known.iter().filter(|entry| schema.field(parent, &entry.name).is_some()).collect();
+        // An object can have arguments that its interface does not know, and unrelated types can have anything.
+        let has_arguments = |field: &FieldSpec, entry: &Entry| {
+            let definitions = schema.field(&entry.parent, &entry.name).map_or(&[][..], |field| &field.arguments);
+            let find =
+                |all: &[InputSpec], name: &str| all.iter().find(|input| input.name == name).map(|i| i.ty.clone());
+            let is_given = |argument: &InputSpec| entry.arguments.iter().any(|(name, _)| *name == argument.name);
+            let is_required = |argument: &&InputSpec| argument.ty.is_non_null() && argument.default.is_none();
+            let is_same = |name: &str| find(&field.arguments, name) == find(definitions, name);
+            entry.arguments.iter().all(|(name, _)| is_same(name))
+                && field.arguments.iter().filter(is_required).all(is_given)
+        };
+        let can_repeat =
+            |entry: &&Entry| schema.field(parent, &entry.name).is_some_and(|field| has_arguments(field, entry));
+        let repeatable: Vec<_> = known.iter().filter(can_repeat).collect();
         let is_typename = draw.chance(self.config.typename_weight);
         let repeats = draw.chance(self.config.merge_weight);
         let is_aliased = draw.chance(self.config.alias_weight);

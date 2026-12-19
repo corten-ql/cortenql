@@ -1766,6 +1766,7 @@ dependencies = [
 name = "viaduct_conformance"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
  "futures-util",
  "proptest",
  "serde",
@@ -1776,6 +1777,7 @@ dependencies = [
  "viaduct_engine",
  "viaduct_errors",
  "viaduct_graphql",
+ "viaduct_tenant_api",
 ]
 
 [[package]]
@@ -1786,6 +1788,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

@@ -10,10 +10,10 @@ use serde_json::Value as JsonValue;
 
 use crate::case::{
     Behaviour, Case, Condition, FieldSelection, InputSpec, InputValue, ObjectId, SchemaSpec, Selection, Timing,
-    TypeKind, WorldValue,
+    TypeKind, TypeRef, WorldValue,
 };
 use crate::gen::used_variables;
-use crate::validity;
+use crate::{scalars, validity};
 
 /// Searches for a smaller case that still fails. `proptest` drives it through [`crate::gen::CaseTree`].
 pub struct Shrinker {
@@ -207,7 +207,7 @@ fn edit_behaviours(case: &mut Case, countdown: &mut Countdown) {
                 countdown.replace(message, String::new());
                 countdown.replace(result, Behaviour::World);
             }
-            Behaviour::Digest | Behaviour::Fail(_) | Behaviour::NullItem(_) => {
+            Behaviour::Digest | Behaviour::Fail(_) | Behaviour::NullItem(_) | Behaviour::Raw { .. } => {
                 countdown.replace(result, Behaviour::Null);
                 countdown.replace(result, Behaviour::World);
             }
@@ -278,6 +278,7 @@ fn edit_input(value: &mut InputValue, countdown: &mut Countdown) {
         InputValue::Int(number) => countdown.replace(number, 0),
         InputValue::String(text) => countdown.replace(text, String::new()),
         InputValue::Variable(_) => countdown.replace(value, InputValue::Null),
+        InputValue::Number(text) => countdown.replace(text, "0".to_owned()),
         _ => {}
     }
 }
@@ -326,6 +327,10 @@ fn edit_schema(case: &mut Case, countdown: &mut Countdown) {
                 countdown.remove_one(implements, 0);
                 countdown.remove_one(fields, 1);
                 for field in fields {
+                    if let TypeRef::NonNull(nullable) = &field.ty {
+                        let nullable = (**nullable).clone();
+                        countdown.replace(&mut field.ty, nullable);
+                    }
                     countdown.remove_one(&mut field.arguments, 0);
                     field.arguments.iter_mut().for_each(|argument| edit_default(argument, countdown));
                 }
@@ -356,7 +361,7 @@ pub fn repair(case: &mut Case) {
 
 fn repair_schema(schema: &mut SchemaSpec) {
     let known: BTreeSet<_> = schema.types.iter().map(|ty| ty.name.clone()).collect();
-    let is_known = |name: &str| known.contains(name) || ["Int", "Float", "String", "ID", "Boolean"].contains(&name);
+    let is_known = |name: &str| known.contains(name) || scalars::is_scalar(name);
     for ty in &mut schema.types {
         match &mut ty.kind {
             TypeKind::Object { implements, fields } | TypeKind::Interface { implements, fields } => {

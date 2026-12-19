@@ -5,7 +5,7 @@
 //!
 //! The specification lets an implementation stop early when a null propagates. The reference never does. It
 //! executes every field, and it keeps the places that became null, so that `normalize` can allow for it.
-mod coercion;
+pub mod coercion;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -15,8 +15,9 @@ use serde_json::{Map, Value as JsonValue};
 use crate::behaviour::Produced;
 use crate::case::{
     Case, Condition, ConditionKind, FieldSelection, InputValue, JsonMap, ObjectId, OperationDefinition, OperationKind,
-    Selection, TypeRef, WorldValue,
+    SchemaSpec, Selection, TypeKind, TypeRef, WorldValue,
 };
+use crate::scalars;
 use coercion::{coerce_argument_values, coerce_variable_values};
 
 /// One step of a path in the response.
@@ -108,6 +109,16 @@ struct Collected<'a> {
     in_fragment: bool,
 }
 
+fn kind_of_variable(schema: &SchemaSpec, name: &str) -> &'static str {
+    match schema.get(name) {
+        Some(TypeKind::Enum { .. }) => "variable.enum",
+        Some(TypeKind::Input { one_of: true, .. }) => "variable.one_of",
+        Some(_) => "variable.input_object",
+        None if scalars::VIADUCT.contains(&name) => "variable.custom_scalar",
+        None => "variable.scalar",
+    }
+}
+
 struct Reference<'a> {
     case: &'a Case,
     variables: JsonMap,
@@ -122,7 +133,9 @@ pub fn execute(case: &Case) -> Response {
     };
     let Some(operation) = case.operation.selected() else { return rejected() };
     let Ok(variables) = coerce_variable_values(&case.schema, &operation.variables, &case.variables) else {
-        return rejected();
+        let mut response = rejected();
+        response.features.insert("variable.rejected", 1);
+        return response;
     };
     let mut reference = Reference { case, variables, response: Response::default() };
     reference.note_variables(operation);
@@ -148,6 +161,11 @@ impl<'a> Reference<'a> {
             self.saw_if(given.is_none() && definition.default.is_some(), "variable.default");
             self.saw_if(given.is_none() && definition.default.is_none(), "variable.absent");
             self.saw_if(given.is_some_and(JsonValue::is_null), "variable.null");
+            if let Some(given) = given.filter(|given| !given.is_null()) {
+                let is_single = matches!(definition.ty.nullable(), TypeRef::List(_)) && !given.is_array();
+                self.saw_if(is_single, "variable.single_for_list");
+                self.saw(kind_of_variable(&self.case.schema, definition.ty.name()));
+            }
         }
     }
 
@@ -378,15 +396,38 @@ impl<'a> Reference<'a> {
                 self.saw_if(completed.is_err(), "propagation.from_list_item");
                 completed.map(JsonValue::Array)
             }
-            (TypeRef::Named(name), WorldValue::Object(object)) => {
+            (TypeRef::Named(name), WorldValue::Object(object)) if self.case.schema.is_composite(name) => {
+                // `ResolveAbstractType`: "If objectType is not a possible type of fieldType, raise a field error."
+                if !self.case.schema.is_possible(name, &object.type_name) {
+                    self.saw("result.impossible_type");
+                    return self.handle_field_error(ty, path, ErrorKind::Coercion);
+                }
                 self.saw_if(*name != object.type_name, "abstract_type");
                 let sets = fields.iter().map(|collected| (&collected.field.selections[..], collected.in_fragment));
                 let completed = self.execute_selection_set(object, &sets.collect::<Vec<_>>(), path);
                 self.saw_if(completed.is_err(), "propagation.from_field");
                 completed
             }
-            (TypeRef::Named(_), WorldValue::Scalar(value)) => Ok(value.clone()),
-            (ty, value) => panic!("{value:?} is not a {ty} at {path}"),
+            (TypeRef::Named(name), WorldValue::Scalar(value)) if !self.case.schema.is_composite(name) => {
+                let converted = match self.case.schema.get(name) {
+                    Some(TypeKind::Enum { values }) => {
+                        let is_known = value.as_str().is_some_and(|value| values.iter().any(|known| known == value));
+                        is_known.then(|| value.clone())
+                    }
+                    _ => scalars::to_response(name, value),
+                };
+                let Some(converted) = converted else {
+                    self.saw("result.does_not_fit");
+                    return self.handle_field_error(ty, path, ErrorKind::Coercion);
+                };
+                self.saw_if(scalars::VIADUCT.contains(&name.as_str()), "result.custom_scalar");
+                self.saw_if(converted != *value, "result.converted");
+                Ok(converted)
+            }
+            _ => {
+                self.saw("result.other_kind");
+                return self.handle_field_error(ty, path, ErrorKind::Coercion);
+            }
         };
         match completed {
             Err(Propagates) if !ty.is_non_null() => {

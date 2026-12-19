@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value as JsonValue;
 
-use crate::behaviour::canonical;
 use crate::reference::{Call, ErrorKind, Path, Response};
+use crate::scalars::canonical;
 
 /// What the engine did with a case.
 #[derive(Debug, Clone, Default)]

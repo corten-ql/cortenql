@@ -2,6 +2,7 @@
 use serde_json::{Map, Value as JsonValue};
 
 use crate::case::{FieldSelection, FieldSpec, InputSpec, InputValue, JsonMap, SchemaSpec, TypeKind, TypeRef};
+use crate::scalars;
 
 /// The value does not fit its type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,12 +91,7 @@ fn coerce_literal(schema: &SchemaSpec, ty: &TypeRef, literal: &InputValue, varia
         ty => ty.name(),
     };
     Ok(match (name, schema.get(name), literal) {
-        ("Int", _, InputValue::Int(value)) => (*value).into(),
-        ("Float", _, InputValue::Int(value)) => (*value).into(),
-        ("Float", _, InputValue::Float(value)) => (*value).into(),
-        ("String" | "ID", _, InputValue::String(value)) => value.as_str().into(),
-        ("ID", _, InputValue::Int(value)) => value.to_string().into(),
-        ("Boolean", _, InputValue::Boolean(value)) => (*value).into(),
+        (name, None, literal) => scalars::from_literal(name, literal).ok_or(DoesNotFit)?,
         (_, Some(TypeKind::Enum { values }), InputValue::Enum(value)) if values.contains(value) => {
             value.as_str().into()
         }
@@ -125,13 +121,8 @@ fn coerce_json(schema: &SchemaSpec, ty: &TypeRef, value: &JsonValue) -> Coerced 
         }
         ty => ty.name(),
     };
-    let is_int = || value.as_i64().is_some_and(|value| i32::try_from(value).is_ok());
     Ok(match (name, schema.get(name), value) {
-        ("Int", _, JsonValue::Number(_)) if is_int() => value.clone(),
-        ("Float", _, JsonValue::Number(_)) => value.clone(),
-        ("String" | "ID", _, JsonValue::String(_)) => value.clone(),
-        ("ID", _, JsonValue::Number(number)) if number.as_i64().is_some() => number.to_string().into(),
-        ("Boolean", _, JsonValue::Bool(_)) => value.clone(),
+        (name, None, value) => scalars::from_variable(name, value).ok_or(DoesNotFit)?,
         (_, Some(TypeKind::Enum { values }), JsonValue::String(name)) if values.contains(name) => value.clone(),
         (_, Some(TypeKind::Input { one_of, fields }), JsonValue::Object(given)) => {
             if !given.keys().all(|name| fields.iter().any(|field| field.name == *name)) {

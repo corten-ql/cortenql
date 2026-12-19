@@ -140,8 +140,8 @@ pub fn get(name: &str) -> SchemaSpec {
     found.unwrap_or_else(|| panic!("there is no curated schema {name}")).1.clone()
 }
 
-/// Reads the parts of SDL that the model has. The text is one of those above, so a mistake in it is a panic.
-pub(crate) fn parse(sdl: &str) -> SchemaSpec {
+/// Reads the parts of SDL that the model has. Panics if it cannot be parsed or has something else.
+pub fn parse(sdl: &str) -> SchemaSpec {
     let document = Document::parse(sdl, "curated.graphqls").expect("a curated schema parses");
     let names = |names: &[apollo_compiler::Name]| names.iter().map(ToString::to_string).collect::<Vec<_>>();
     let types = document.definitions.iter().map(|definition| {
@@ -174,16 +174,6 @@ fn parse_field(field: &ast::FieldDefinition) -> FieldSpec {
     FieldSpec { name: field.name.to_string(), arguments, ty: field.ty.to_string().parse().expect("a type") }
 }
 fn parse_input(input: &ast::InputValueDefinition) -> InputSpec {
-    let default = input.default_value.as_ref().map(|value| parse_value(value));
+    let default = input.default_value.as_ref().map(|value| InputValue::from_ast(value));
     InputSpec { name: input.name.to_string(), ty: input.ty.to_string().parse().expect("a type"), default }
-}
-fn parse_value(value: &ast::Value) -> InputValue {
-    match value {
-        ast::Value::Null => InputValue::Null,
-        ast::Value::Int(value) => InputValue::Int(value.try_to_i32().expect("32 bits")),
-        ast::Value::Boolean(value) => InputValue::Boolean(*value),
-        ast::Value::String(value) => InputValue::String(value.clone()),
-        ast::Value::Enum(value) => InputValue::Enum(value.to_string()),
-        other => panic!("no curated schema has the default {other:?}"),
-    }
 }

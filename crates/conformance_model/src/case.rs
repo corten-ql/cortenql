@@ -411,6 +411,15 @@ pub enum Behaviour {
     /// The value of the world with a null in place of one item of a list. The indexes lead through nested lists.
     /// Without that item it is the same as [`Behaviour::World`].
     NullItem(Vec<usize>),
+    /// The value of the world with something in one place that its type does not allow: something of another kind, or
+    /// an object of a type that is not possible. The indexes are as for [`Behaviour::NullItem`].
+    Raw {
+        /// Where it is.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        at: Vec<usize>,
+        /// What is there.
+        value: WorldValue,
+    },
     /// A failure with a message.
     Fail(String),
 }
@@ -564,6 +573,8 @@ pub enum InputValue {
     Null,
     /// An integer.
     Int(i32),
+    /// A number as it is written, which has more digits than the other two can hold.
+    Number(String),
     /// A finite number with a fraction.
     Float(f64),
     /// A string.
@@ -595,6 +606,7 @@ impl fmt::Display for InputValue {
         match self {
             Self::Null => f.write_str("null"),
             Self::Int(value) => write!(f, "{value}"),
+            Self::Number(text) => f.write_str(text),
             Self::Float(value) => write!(f, "{value:?}"),
             // The escapes of JSON are also escapes of GraphQL.
             Self::String(value) => write!(f, "{}", JsonValue::from(value.as_str())),

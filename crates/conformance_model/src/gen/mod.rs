@@ -4,7 +4,10 @@
 //! and selections depend on each other through merging. So a case is drawn from one seed, in the order schema,
 //! world, behaviours, operation, variables. [`crate::shrink`] then shrinks the case itself and not the draws.
 mod behaviours;
+pub mod exclusion;
+pub mod mutation;
 mod operation;
+mod random;
 pub mod schemas;
 mod values;
 mod world;
@@ -15,9 +18,10 @@ use proptest::prelude::Rng;
 use proptest::strategy::{NewTree, Strategy, ValueTree};
 use proptest::test_runner::TestRunner;
 
+pub use exclusion::EXCLUDABLE;
 pub use operation::used_variables;
 
-use crate::case::Case;
+use crate::case::{Case, InputSpec, JsonMap, SchemaSpec};
 use crate::shrink::Shrinker;
 
 /// Random decisions from a seed. The numbers are those of SplitMix64, so that a seed gives the same case with
@@ -62,6 +66,8 @@ impl Draw {
 pub struct GenConfig {
     /// The names of the curated schemas to choose from. See [`schemas::curated`].
     pub schemas: Vec<&'static str>,
+    /// That the schema is a random one and not a curated one.
+    pub random_schema_weight: f64,
     /// The most selections in a selection set.
     pub selection_set_size: usize,
     /// How deep selections are nested. Fragments do not count.
@@ -100,6 +106,10 @@ pub struct GenConfig {
     pub undeclared_field_resolver_weight: f64,
     /// That the value of a field has to be waited for.
     pub latency_weight: f64,
+    /// That a field gives a value of another kind, or an object of an impossible type.
+    pub wrong_kind_weight: f64,
+    /// That a variable, or a part of it, has a value that need not fit.
+    pub wrong_variable_weight: f64,
     /// Features that a finding excludes. The decisions for them are still drawn, so that a seed gives the same
     /// case otherwise.
     pub excluded: BTreeSet<String>,
@@ -108,6 +118,7 @@ impl Default for GenConfig {
     fn default() -> Self {
         Self {
             schemas: schemas::curated().iter().map(|(name, _)| *name).collect(),
+            random_schema_weight: 0.5,
             selection_set_size: 4,
             max_selection_set_depth: 4,
             inline_fragment_weight: 0.12,
@@ -127,27 +138,43 @@ impl Default for GenConfig {
             resolver_exception_weight: 0.05,
             undeclared_field_resolver_weight: 0.15,
             latency_weight: 0.3,
+            wrong_kind_weight: 0.0,
+            wrong_variable_weight: 0.0,
             excluded: BTreeSet::new(),
         }
     }
 }
-/// A nullable variable where null is not allowed, which a default makes valid, gets the value null.
-pub const NULL_FOR_NON_NULL_POSITION: &str = "null_variable_in_non_null_position";
-/// The same for the `if` of `@skip` and `@include`.
-pub const NULL_FOR_CONDITION: &str = "null_variable_in_condition";
-/// Every feature that [`GenConfig::excluded`] can have.
-pub const EXCLUDABLE: &[&str] = &[NULL_FOR_NON_NULL_POSITION, NULL_FOR_CONDITION];
-
 impl GenConfig {
     /// The case of a seed.
     pub fn generate(&self, seed: u64) -> Case {
         let mut draw = Draw::new(seed);
-        let schema = schemas::get(draw.pick(&self.schemas));
+        let is_random = draw.chance(self.random_schema_weight);
+        let schema = if is_random { random::schema(self, &mut draw) } else { schemas::get(draw.pick(&self.schemas)) };
         let world = world::generate(self, &schema, &mut draw);
         let (resolvers, data) = behaviours::generate(self, &schema, &world, &mut draw);
         let (operation, variables) = operation::generate(self, &schema, &mut draw);
-        Case { schema, world, resolvers, data, operation, variables }
+        let mut case = Case { schema, world, resolvers, data, operation, variables };
+        if self.excluded.contains(exclusion::VARIABLE_WITHOUT_RESPONSE) {
+            exclusion::correct_variables(&mut case);
+        }
+        if self.excluded.contains(exclusion::WRONG_ITEM) {
+            exclusion::correct_items(&mut case);
+        }
+        case
     }
+}
+
+/// Values that a client could send for some variables. With [`GenConfig::wrong_variable_weight`] they need not fit.
+/// Nothing is excluded.
+pub fn variables(config: &GenConfig, schema: &SchemaSpec, definitions: &[InputSpec], draw: &mut Draw) -> JsonMap {
+    let mut variables = JsonMap::new();
+    for definition in definitions {
+        let value = values::json(config, schema, &definition.ty, 3, draw);
+        if !draw.chance(0.15) {
+            variables.insert(definition.name.clone(), value);
+        }
+    }
+    variables
 }
 
 /// The strategy for cases.

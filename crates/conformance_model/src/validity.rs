@@ -1,29 +1,58 @@
 //! Whether a case makes sense: its schema and document are valid, and its data conforms to the schema. The
 //! generator must only make such cases, and the shrinker drops the others.
 //!
-//! `apollo-compiler` judges the schema and the document. It does not know `@oneOf`, so that rule is here.
+//! `apollo-compiler` judges the schema and the document. It does not know `@oneOf` or the scalars of Viaduct, so
+//! the rules for their literals are here.
 use std::collections::BTreeSet;
 
+use apollo_compiler::ast::Document;
+use apollo_compiler::diagnostic::Diagnostic;
+use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{ExecutableDocument, Schema};
 
 use crate::case::{Behaviour, Case, InputSpec, InputValue, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue};
-use crate::case::{ObjectId, OperationDefinition, MUTATION, QUERY};
+use crate::case::{ObjectId, OperationDefinition, OperationSpec, MUTATION, QUERY};
+use crate::gen::exclusion::NULLABLE_VARIABLE_FOR_ONE_OF;
+use crate::scalars;
 
 /// Says what is wrong with the case.
 pub fn check(case: &Case) -> Result<(), String> {
-    let sdl = case.schema.to_sdl() + "directive @oneOf on INPUT_OBJECT\n";
-    let schema = Schema::parse_and_validate(&sdl, "schema.graphqls").map_err(|e| format!("{}\n{sdl}", e.errors))?;
-    let document = case.operation.to_document();
-    ExecutableDocument::parse_and_validate(&schema, &document, "operation.graphql")
-        .map_err(|e| format!("{}\n{document}", e.errors))?;
+    check_document(&case.schema, &case.operation.to_document())?;
     if case.operation.selected().is_none() {
         return Err("no operation is selected".into());
     }
-    for operation in &case.operation.operations {
-        check_one_of_literals(case, operation)?;
-    }
     check_world(case)?;
     check_behaviours(case)
+}
+
+/// Says what is wrong with a document for the schema.
+pub fn check_document(schema: &SchemaSpec, document: &str) -> Result<(), String> {
+    let sdl = sdl_for_apollo(schema);
+    let parsed =
+        Schema::parse_and_validate(&sdl, "schema.graphqls").map_err(|e| format!("{}\n{sdl}", messages(&e.errors)))?;
+    ExecutableDocument::parse_and_validate(&parsed, document, "operation.graphql")
+        .map_err(|e| format!("{}\n{document}", messages(&e.errors)))?;
+    // The document can be parsed, or it would not be valid.
+    let document = Document::parse(document, "operation.graphql").map_err(|e| messages(&e.errors))?;
+    let spec = OperationSpec::from_ast(&document);
+    spec.operations.iter().try_for_each(|operation| check_literals(schema, &spec, operation))
+}
+
+/// The errors of `apollo-compiler`. Its own way to print them shows the source, and panics for some text that is not
+/// ASCII.
+pub fn messages(errors: &DiagnosticList) -> String {
+    let message = |error: Diagnostic<'_, DiagnosticData>| {
+        let error = error.to_json();
+        let at = error.locations.first().map(|at| format!(" at {}:{}", at.line, at.column));
+        error.message + &at.unwrap_or_default()
+    };
+    errors.iter().map(message).collect::<Vec<_>>().join("\n")
+}
+
+/// The schema with what `apollo-compiler` does not know, and the engine does.
+pub fn sdl_for_apollo(schema: &SchemaSpec) -> String {
+    let scalars: String = scalars::VIADUCT.iter().map(|name| format!("scalar {name}\n")).collect();
+    schema.to_sdl() + "directive @oneOf on INPUT_OBJECT\n" + &scalars
 }
 
 fn check_world(case: &Case) -> Result<(), String> {
@@ -57,11 +86,11 @@ fn conforms(case: &Case, ty: &TypeRef, value: &WorldValue) -> bool {
             case.schema.is_possible(name, &id.type_name) && case.world.object(id).is_some()
         }
         (TypeRef::Named(name), WorldValue::Scalar(value)) => match (name.as_str(), case.schema.get(name)) {
-            ("Int", _) => value.as_i64().is_some_and(|value| i32::try_from(value).is_ok()),
-            ("Float", _) => value.is_number(),
+            // `String` converts almost everything, but the world has the right kind.
             ("String" | "ID", _) => value.is_string(),
             ("Boolean", _) => value.is_boolean(),
             (_, Some(TypeKind::Enum { values })) => values.iter().any(|name| value.as_str() == Some(name)),
+            (name, None) => scalars::to_response(name, value).is_some(),
             _ => false,
         },
         _ => false,
@@ -78,6 +107,8 @@ fn check_behaviours(case: &Case) -> Result<(), String> {
         let Some(field) = field.filter(|_| seen.insert(&resolver.coordinate)) else {
             return Err(format!("{} is not one field of the schema", resolver.coordinate));
         };
+        let (type_name, field_name) = resolver.coordinate.split_once('.').expect("it is a field");
+        check_raw(case, &resolver.result, type_name, field_name)?;
         let is_text = matches!(field.ty.nullable(), TypeRef::Named(name) if name == "String" || name == "ID");
         if resolver.result == Behaviour::Digest && !is_text {
             return Err(format!("{} cannot have a digest", resolver.coordinate));
@@ -87,6 +118,7 @@ fn check_behaviours(case: &Case) -> Result<(), String> {
     for data in &case.data {
         let type_name = &data.object.type_name;
         let is_known = case.world.object(&data.object).is_some() && case.schema.field(type_name, &data.field).is_some();
+        check_raw(case, &data.result, type_name, &data.field)?;
         let is_plain = !case.has_resolver(type_name, &data.field) && data.result != Behaviour::Digest;
         if !is_known || !is_plain || !seen.insert((&data.object, &data.field)) {
             return Err(format!("{}.{} is not plain data", data.object, data.field));
@@ -95,10 +127,42 @@ fn check_behaviours(case: &Case) -> Result<(), String> {
     Ok(())
 }
 
-/// A literal for a `@oneOf` input has exactly one field, which is not null, and neither is its variable.
-fn check_one_of_literals(case: &Case, operation: &OperationDefinition) -> Result<(), String> {
+/// Nothing says what happens to a wrong value for an object type, which is not checked, or how a list is printed
+/// as a `String`.
+fn check_raw(case: &Case, behaviour: &Behaviour, type_name: &str, field: &str) -> Result<(), String> {
+    let (Behaviour::Raw { at, value }, Some(field)) = (behaviour, case.schema.field(type_name, field)) else {
+        return Ok(());
+    };
+    let mut ty = field.ty.nullable();
+    for _ in at {
+        let TypeRef::List(item) = ty else { return Err(format!("{behaviour:?} is too deep")) };
+        ty = item.nullable();
+    }
+    fn is_flat(value: &WorldValue) -> bool {
+        matches!(value, WorldValue::Scalar(value) if !value.is_array() && !value.is_object() && !value.is_null())
+    }
+    let is_defined = match ty {
+        TypeRef::Named(name) if case.schema.is_object(name) => false,
+        TypeRef::Named(name) if !case.schema.is_composite(name) => is_flat(value),
+        _ => is_flat(value) || matches!(value, WorldValue::Object(id) if case.world.object(id).is_some()),
+    };
+    if is_defined {
+        Ok(())
+    } else {
+        Err(format!("nothing defines {behaviour:?}"))
+    }
+}
+
+/// A literal for a `@oneOf` input has exactly one field, which is not null, and neither is its variable. One for a
+/// scalar can be parsed.
+fn check_literals(
+    schema: &SchemaSpec,
+    document: &OperationSpec,
+    operation: &OperationDefinition,
+) -> Result<(), String> {
     struct Walk<'a> {
-        case: &'a Case,
+        schema: &'a SchemaSpec,
+        document: &'a OperationSpec,
         operation: &'a OperationDefinition,
         visited: BTreeSet<&'a str>,
     }
@@ -107,7 +171,7 @@ fn check_one_of_literals(case: &Case, operation: &OperationDefinition) -> Result
             for selection in selections {
                 match selection {
                     Selection::Field(field) => {
-                        let Some(definition) = self.case.schema.field(parent, &field.name) else { continue };
+                        let Some(definition) = self.schema.field(parent, &field.name) else { continue };
                         self.inputs(&definition.arguments, &field.arguments)?;
                         self.selections(definition.ty.name(), &field.selections)?;
                     }
@@ -115,8 +179,8 @@ fn check_one_of_literals(case: &Case, operation: &OperationDefinition) -> Result
                         self.selections(on.as_deref().unwrap_or(parent), selections)?;
                     }
                     Selection::Spread { fragment, .. } => {
-                        let case = self.case;
-                        let Some(fragment) = case.operation.fragment(fragment) else { continue };
+                        let document = self.document;
+                        let Some(fragment) = document.fragment(fragment) else { continue };
                         if self.visited.insert(&fragment.name) {
                             self.selections(&fragment.on, &fragment.selections)?;
                         }
@@ -137,28 +201,45 @@ fn check_one_of_literals(case: &Case, operation: &OperationDefinition) -> Result
                     items.iter().try_for_each(|value| self.value(item, value))
                 }
                 (TypeRef::List(item), single) => self.value(item, single),
-                (ty, InputValue::Object(given)) => {
-                    let Some(TypeKind::Input { one_of, fields }) = self.case.schema.get(ty.name()) else {
+                (ty, InputValue::Object(given)) if !scalars::is_scalar(ty.name()) => {
+                    let Some(TypeKind::Input { one_of, fields }) = self.schema.get(ty.name()) else {
                         return Ok(());
                     };
-                    let is_one = match &given[..] {
-                        [(_, InputValue::Null)] => false,
-                        [(_, InputValue::Variable(name))] => {
-                            let mut variables = self.operation.variables.iter();
-                            variables.any(|variable| variable.name == *name && variable.ty.is_non_null())
-                        }
-                        given => given.len() == 1,
+                    let is_nullable = |name: &str| {
+                        let mut variables = self.operation.variables.iter();
+                        variables.any(|variable| variable.name == name && !variable.ty.is_non_null())
                     };
-                    if *one_of && !is_one {
-                        return Err(format!("{value} does not have exactly one field"));
+                    match &given[..] {
+                        _ if !one_of => {}
+                        [(_, InputValue::Variable(name))] if is_nullable(name) => {
+                            return Err(format!("{value}: {NULLABLE_VARIABLE_FOR_ONE_OF}"));
+                        }
+                        [(_, given)] if *given != InputValue::Null => {}
+                        _ => return Err(format!("{value} does not have exactly one field")),
                     }
                     self.inputs(fields, given)
+                }
+                (_, InputValue::Null | InputValue::Variable(_)) => Ok(()),
+                (ty, value) if scalars::is_scalar(ty.name()) => {
+                    let literal = scalars::from_literal(ty.name(), value);
+                    literal.map(|_| ()).ok_or_else(|| format!("{value} is not a {ty}"))
                 }
                 _ => Ok(()),
             }
         }
+        fn defaults(&self, definitions: &[InputSpec]) -> Result<(), String> {
+            let with_default = definitions.iter().filter_map(|input| Some((&input.ty, input.default.as_ref()?)));
+            with_default.into_iter().try_for_each(|(ty, default)| self.value(ty, default))
+        }
     }
-    let mut walk = Walk { case, operation, visited: BTreeSet::new() };
+    let mut walk = Walk { schema, document, operation, visited: BTreeSet::new() };
+    walk.defaults(&operation.variables)?;
+    for ty in &schema.types {
+        if let TypeKind::Input { fields, .. } = &ty.kind {
+            walk.defaults(fields)?;
+        }
+        schema.fields(&ty.name).iter().try_for_each(|field| walk.defaults(&field.arguments))?;
+    }
     walk.selections(operation.kind.type_name(), &operation.selections)
 }
 

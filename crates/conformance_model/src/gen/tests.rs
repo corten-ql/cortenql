@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use super::*;
-use crate::case::InputValue;
-use crate::{coverage::Coverage, reference, validity};
+use crate::case::{InputValue, TypeKind, TypeRef};
+use crate::{coverage::Coverage, reference, scalars, validity};
 
 /// The generator claims that its cases are valid. `apollo-compiler` and the checks of `validity` judge them.
 #[test]
@@ -62,4 +62,70 @@ fn cases_are_interesting() {
     }
     println!("{coverage}");
     coverage.check(&[("merge.selections", 5), ("propagation.root", 1), ("argument.variable", 10)]).unwrap();
+}
+
+/// What the curated schemas do not have enough of.
+#[test]
+fn random_schemas_are_interesting() {
+    let mut coverage = Coverage::default();
+    for seed in 0..1000 {
+        let schema = random::schema(&GenConfig::default(), &mut Draw::new(seed));
+        let mut features = BTreeSet::new();
+        let mut saw_type = |ty: &TypeRef| {
+            let (mut ty, mut depth) = (ty, 0);
+            while let TypeRef::List(item) = ty.nullable() {
+                features.insert(if item.is_non_null() { "list.of_non_null" } else { "list.of_nullable" });
+                (ty, depth) = (item, depth + 1);
+            }
+            features.extend(["named", "list", "list.two", "list.three"].get(depth));
+            features.extend((scalars::VIADUCT.iter().chain(scalars::BUILT_IN)).find(|name| **name == ty.name()));
+        };
+        for ty in &schema.types {
+            let inputs = match &ty.kind {
+                TypeKind::Input { fields, .. } => &fields[..],
+                _ => &[],
+            };
+            let fields = schema.fields(&ty.name);
+            fields.iter().for_each(|field| saw_type(&field.ty));
+            inputs.iter().chain(fields.iter().flat_map(|field| &field.arguments)).for_each(|input| saw_type(&input.ty));
+        }
+        for ty in &schema.types {
+            match &ty.kind {
+                TypeKind::Interface { implements, .. } if !implements.is_empty() => {
+                    features.insert("interface.implements");
+                }
+                TypeKind::Object { implements, .. } if implements.len() > 1 => {
+                    features.insert("object.implements_several");
+                }
+                TypeKind::Union { .. } => {
+                    features.insert("union");
+                }
+                TypeKind::Enum { .. } => {
+                    features.insert("enum");
+                }
+                TypeKind::Input { one_of, fields } => {
+                    features.insert(if *one_of { "input.one_of" } else { "input" });
+                    features.extend(fields.iter().any(|field| field.ty.name() == ty.name).then_some("input.recursive"));
+                    features.extend(fields.iter().any(|field| field.default.is_some()).then_some("input.default"));
+                }
+                _ => {}
+            }
+        }
+        coverage.add(features);
+    }
+    println!("{coverage}");
+    let required = [
+        ("enum", 30),
+        ("input.default", 20),
+        ("input.one_of", 15),
+        ("input.recursive", 8),
+        ("interface.implements", 10),
+        ("list.of_non_null", 40),
+        ("list.of_nullable", 40),
+        ("list.three", 40),
+        ("object.implements_several", 15),
+        ("union", 30),
+    ];
+    coverage.check(&required).unwrap();
+    coverage.check(&scalars::VIADUCT.iter().map(|name| (*name, 15)).collect::<Vec<_>>()).unwrap();
 }

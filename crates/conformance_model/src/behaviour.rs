@@ -1,8 +1,9 @@
 //! What the behaviours of a case mean. The oracle uses this to know the value of a field, and the adapter uses it
 //! to play the resolver, so that there is one definition of the truth. The engine is not involved.
-use serde_json::{Number, Value as JsonValue};
+use serde_json::Value as JsonValue;
 
 use crate::case::{Behaviour, Case, JsonMap, ObjectId, Timing, WorldValue, MUTATION, QUERY};
+use crate::scalars::canonical;
 
 /// What a field gives.
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +58,13 @@ impl Case {
                 }
                 value
             }
+            Behaviour::Raw { at, value } => {
+                let mut whole = world();
+                if let Some(item) = item_mut(&mut whole, at) {
+                    *item = value.clone();
+                }
+                whole
+            }
             Behaviour::Fail(message) => return Produced::Failed(message.clone()),
         })
     }
@@ -69,42 +77,29 @@ fn item_mut<'a>(value: &'a mut WorldValue, indexes: &[usize]) -> Option<&'a mut 
     }
 }
 
-/// The text that a resolver with [`Behaviour::Digest`] gives: its coordinate and its arguments. It is readable, so
-/// that a wrong argument can be seen in the response. The design has a hash here, which is needed once a digest
-/// contains other digests.
+/// The text that a resolver with [`Behaviour::Digest`] gives: its coordinate and a hash of its arguments. The
+/// comparison of calls shows the arguments themselves.
 fn digest(coordinate: &str, arguments: &JsonMap) -> String {
-    format!("{coordinate}{}", canonical(&JsonValue::Object(arguments.clone())))
-}
-
-/// The value as text that does not depend on the order of keys or on how a number is written.
-pub fn canonical(value: &JsonValue) -> String {
-    fn sorted(value: &JsonValue) -> JsonValue {
-        match value {
-            JsonValue::Number(number) => JsonValue::Number(canonical_number(number)),
-            JsonValue::Array(items) => items.iter().map(sorted).collect(),
-            JsonValue::Object(fields) => {
-                let mut fields: Vec<_> = fields.iter().map(|(name, value)| (name.clone(), sorted(value))).collect();
-                fields.sort_by(|a, b| a.0.cmp(&b.0));
-                JsonValue::Object(fields.into_iter().collect())
-            }
-            other => other.clone(),
-        }
-    }
-    sorted(value).to_string()
-}
-/// `1.0` and `1` are the same number.
-fn canonical_number(number: &Number) -> Number {
-    match number.as_f64() {
-        Some(float) if float.fract() == 0.0 && float.abs() < 1e15 => Number::from(float as i64),
-        _ => number.clone(),
-    }
+    use sha2::{Digest as _, Sha256};
+    let hash = Sha256::digest(format!("{coordinate}{}", canonical(&JsonValue::Object(arguments.clone()))));
+    let hash: String = hash.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+    format!("{coordinate}#{hash}")
 }
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use serde_json::{json, Value as JsonValue};
 
-    use super::canonical;
+    use super::{canonical, digest};
+
+    /// The Kotlin side of oracle D has to give the same.
+    #[test]
+    fn digests_are_fixed() {
+        let digest = |coordinate, arguments: JsonValue| digest(coordinate, arguments.as_object().unwrap());
+        assert_eq!("Query.x#b40114098054b3f0", digest("Query.x", json!({})));
+        assert_eq!("Query.x#5e267563b759553d", digest("Query.x", json!({"b": 1.50, "a": ["é", null, true]})));
+        assert_eq!("Foo.bar#b6b1956a18f1169e", digest("Foo.bar", json!({"a": {"z": 1e3, "y": "\"\n"}})));
+    }
 
     #[test]
     fn canonical_text_ignores_key_order_and_number_format() {
