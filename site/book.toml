@@ -17,6 +17,9 @@ before = ["links"]
 site-url = "/"
 git-repository-url = "https://github.com/corten-ql/cortenql"
 additional-css = ["theme/site.css"]
+additional-js = ["theme/site.js"]
+default-theme = "light"
+preferred-dark-theme = "coal"
 no-section-label = true
 
 [output.html.playground]

@@ -1,8 +1,16 @@
 # API reference
 
-The [reference of this site](api:cortenql/index.html) is made from the same commit as these pages. Once CortenQL is on crates.io, the reference of each release will be at [docs.rs/cortenql](https://docs.rs/cortenql).
+Every public type, trait, function and macro of CortenQL, with its documentation. A service depends on one crate, `cortenql`, and most of what it needs is in the prelude.
 
-A service depends on one crate, `cortenql`. Most of what it needs is in the [prelude](api:cortenql/prelude/index.html):
+<div class="cq-cards">
+<a class="cq-card" href="api/cortenql/index.html"><i>::</i><b>The <code>cortenql</code> crate</b><span>Everything a service can use, by kind: structs, traits, functions and macros.</span></a>
+<a class="cq-card" href="api/cortenql/prelude/index.html"><i>*</i><b>The prelude</b><span>What <code>use cortenql::prelude::*</code> brings in: resolvers, contexts and results.</span></a>
+<a class="cq-card" href="api/cortenql/macro.schema.html"><i>!</i><b><code>schema!</code></b><span>The macro that generates the Rust types of a schema.</span></a>
+</div>
+
+The reference is made from the same commit as these pages. Once CortenQL is on crates.io, the reference of each release will also be at [docs.rs/cortenql](https://docs.rs/cortenql).
+
+## Find it by task
 
 | To do this | Look at |
 | --- | --- |
@@ -13,5 +21,7 @@ A service depends on one crate, `cortenql`. Most of what it needs is in the [pre
 | Use what a resolver gets | [`FieldContext`](api:cortenql/prelude/struct.FieldContext.html), [`NodeContext`](api:cortenql/prelude/struct.NodeContext.html), [`Requirements`](api:cortenql/prelude/struct.Requirements.html) |
 | Fail | [`Throwable`](api:cortenql/struct.Throwable.html), [`FieldError`](api:cortenql/struct.FieldError.html) |
 | Guard fields | [`AccessChecks`](api:cortenql/struct.AccessChecks.html) |
+
+## The other crates
 
 The other crates, such as `cortenql_engine`, are parts of the framework. `cortenql` gives access to them as modules, and some features need that: [instrumentation](concepts/instrumentation.md), and [checks for whole objects](concepts/access-checks.md#checks-for-objects), are in `cortenql::engine`. Expect these modules to change more than the prelude.
