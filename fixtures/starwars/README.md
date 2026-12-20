@@ -28,7 +28,7 @@ From this directory run `cargo run` to query `{ hero planet }`. Expect Leia and 
 
 ```toml
 [workspace.dependencies]
-cortenql = { git = "https://github.com/kristileka/cortenql", rev = "<a revision that has schema!, Tenant and compose>" }
+cortenql = { git = "https://github.com/CortenQL/cortenql", rev = "<a revision that has schema!, Tenant and compose>" }
 ```
 
 The tenant declares its inputs once in `src/generated/mod.rs`, relative to its own manifest.
