@@ -94,8 +94,10 @@ pub struct RequestCaches {
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
-    /// All references that were resolved.
-    references: Mutex<Vec<LazyEngineObjectData>>,
+    /// All references that were resolved. A fork shares them with its request.
+    references: Arc<Mutex<Vec<LazyEngineObjectData>>>,
+    /// Whether this is a fork. It ends before its request does, which may still read the references.
+    is_fork: bool,
 }
 
 impl RequestState {
@@ -118,7 +120,11 @@ impl RequestState {
             mat: self.mat.clone(),
             engine: self.engine.clone(),
             global_id_codec: self.global_id_codec.clone(),
-            caches: RequestCaches::default(),
+            caches: RequestCaches {
+                references: self.caches.references.clone(),
+                is_fork: true,
+                ..RequestCaches::default()
+            },
         }
     }
 
@@ -162,8 +168,10 @@ impl RequestState {
     pub fn release(&self) {
         let results = std::mem::take(&mut *lock(&self.caches.results));
         results.iter().for_each(ObjectEngineResult::clear);
-        let references = std::mem::take(&mut *lock(&self.caches.references));
-        references.iter().for_each(LazyEngineObjectData::clear);
+        if !self.caches.is_fork {
+            let references = std::mem::take(&mut *lock(&self.caches.references));
+            references.iter().for_each(LazyEngineObjectData::clear);
+        }
         lock(&self.caches.field_loaders).clear();
         lock(&self.caches.node_loaders).clear();
     }

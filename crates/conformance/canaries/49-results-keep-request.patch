@@ -2,13 +2,13 @@ Results that refer to their request are not cleared at its end, so it is never f
 
 --- a/crates/engine/src/runtime/execution/context.rs
 +++ b/crates/engine/src/runtime/execution/context.rs
-@@ -160,8 +160,7 @@
+@@ -166,8 +166,7 @@
      /// Results can refer to the request: through a `@parent` field, or if a resolver returned something that
      /// has its context. Without this, such a cycle would never be freed.
      pub fn release(&self) {
 -        let results = std::mem::take(&mut *lock(&self.caches.results));
 -        results.iter().for_each(ObjectEngineResult::clear);
 +        lock(&self.caches.results).clear();
-         let references = std::mem::take(&mut *lock(&self.caches.references));
-         references.iter().for_each(LazyEngineObjectData::clear);
-         lock(&self.caches.field_loaders).clear();
+         if !self.caches.is_fork {
+             let references = std::mem::take(&mut *lock(&self.caches.references));
+             references.iter().for_each(LazyEngineObjectData::clear);
