@@ -21,3 +21,9 @@ Two differences are on purpose and not compared: the details that the JDK adds a
 ## Effect on generation
 
 Nothing is left out.
+
+## Partly fixed
+
+The messages for `BigInteger` and `BigDecimal` print the literal as graphql-java does, with a float in the form of Java's `BigDecimal.toString`.
+
+The other rows are accepted. For `Float`, Java turns `"1e400"` into infinity, which a JSON value cannot hold, so only the text of the message differs. For `Time`, the message of the port is the better one.

@@ -13,20 +13,6 @@ cases = ["002-argument.json", "002-default-of-interface.json", "002-null-default
 excludes = ["null_variable_in_non_null_position", "default_only_in_interface"]
 
 [[finding]]
-id = "004-negative-zero-id"
-title = "The literal -0 for an ID becomes \"-0\", while graphql-java gives \"0\""
-examples = ['scalar: ID parseLiteral "-0"']
-
-[[finding]]
-id = "005-date-time-offset"
-title = "DateTime accepts an offset without a colon, which graphql-java rejects"
-examples = [
-    'scalar: DateTime parseValue "2020-01-01T10:00:00+0200"',
-    'scalar: DateTime variable "2020-01-01T10:00:00+0200"',
-    'scalar: DateTime serialize "2020-01-01T10:00:00+0200"',
-]
-
-[[finding]]
 id = "006-wrong-item"
 title = "An item that is not an object or a list, or of an impossible type, makes the whole list null"
 cases = ["006-wrong-item.json"]
@@ -121,8 +107,6 @@ excludes = ["subquery_with_empty_object"]
 id = "024-messages-of-scalars"
 title = "A few messages about scalars are not those of graphql-java"
 examples = [
-    'scalar: BigInteger parseLiteral "message"',
-    'scalar: BigDecimal parseLiteral "message"',
     'scalar: Float variable "1e400"',
     'scalar: Time parseValue "10:00:00+19:00"',
     'scalar: Time variable "10:00:00+19:00"',

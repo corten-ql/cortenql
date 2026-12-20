@@ -15,3 +15,7 @@ graphql-java's `IntValue` has a `BigInteger`, which has no negative zero. `Graph
 ## Probable cause
 
 `crates/graphql/src/scalars.rs`, `parse_literal` for `ID`, takes the text of the literal. Only `-0` is affected, since the syntax of GraphQL does not have other ways to write one integer.
+
+## Fixed
+
+`parse_literal` for `ID` gives `"0"` for `-0`.
