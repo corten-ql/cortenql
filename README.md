@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/ql-logo-horizontal-light.svg" alt="QL by Corten" width="420">
+</p>
+
 # CortenQL
 
 CortenQL lets several teams build one GraphQL service. Each team owns a Rust library with its schema and resolvers. The host selects the libraries to serve.
