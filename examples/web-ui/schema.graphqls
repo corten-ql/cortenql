@@ -1,0 +1,18 @@
+type Task {
+  id: ID!
+  title: String!
+  isDone: Boolean!
+}
+
+extend type Query {
+  "All tasks, the oldest one first."
+  tasks: [Task!]! @resolver
+  "How far the work is, such as `1 of 3 done`."
+  progress: String! @resolver
+}
+
+extend type Mutation {
+  addTask(title: String!): Task @resolver
+  "Changes what is given and leaves the rest as it is."
+  updateTask(id: ID!, title: String, isDone: Boolean): Task @resolver
+}

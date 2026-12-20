@@ -2881,6 +2881,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "web_ui"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cortenql",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+]
+
+[[package]]
 name = "whoami"
 version = "1.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

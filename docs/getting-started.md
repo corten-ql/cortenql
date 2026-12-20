@@ -124,6 +124,7 @@ If the types of tenants refer to each other, they cannot be generated tenant by 
 | To do this | Look at |
 | --- | --- |
 | Serve GraphQL over HTTP with GraphiQL | `examples/cli-starter/src/server.rs` |
+| Call it from a page in the browser | `examples/web-ui/static/app.js` |
 | Use a database, with one statement per batch | `examples/backend/src/accounts.rs` |
 | Give resolvers a database or a client | `#[resolver(database)]` in `examples/tutorials/src/users.rs` |
 | Load objects by ID | `NodeResolver` in `examples/tutorials/src/users.rs` |
