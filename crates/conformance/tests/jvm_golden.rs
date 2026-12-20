@@ -4,12 +4,13 @@
 use std::collections::BTreeSet;
 use std::fs;
 
+use apollo_compiler::ast::Document;
 use serde_json::{json, Value as JsonValue};
 use viaduct_conformance::adapter;
 use viaduct_conformance::corpus::{directory, load, Known};
 use viaduct_conformance::runtime::{on_one_thread, without_panic, Service};
 use viaduct_conformance_model::case::{Case, OperationSpec, Requirement};
-use viaduct_conformance_model::gen::GenConfig;
+use viaduct_conformance_model::gen::{mutation, Draw, GenConfig};
 use viaduct_conformance_model::normalize::Event;
 use viaduct_conformance_model::scalars::canonical;
 
@@ -34,6 +35,15 @@ fn cases() -> Vec<(String, Case)> {
     let selective = GenConfig { selective_weight: 0.6, ..viaduct.clone() };
     for (name, config) in [("spec", spec), ("viaduct", viaduct), ("selective", selective)] {
         cases.extend((0..60).map(|seed| (format!("{name}-{seed}"), config.generate(seed))));
+    }
+    // These are mostly wrong, so they are about the messages of validation.
+    for seed in 0..200 {
+        let mut case = GenConfig { excluded: Known::load().excluded(), ..GenConfig::default() }.generate(1_000 + seed);
+        let mut document = Document::parse(case.operation.to_document(), "case").expect("the case is valid");
+        mutation::mutate(&mut document, &case.schema, &mut Draw::new(seed));
+        let operation_name = case.operation.operation_name.take();
+        case.operation = OperationSpec { operation_name, ..OperationSpec::from_ast(&document) };
+        cases.push((format!("mistake-{seed}"), case));
     }
     cases
 }

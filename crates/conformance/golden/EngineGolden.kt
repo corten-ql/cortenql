@@ -14,7 +14,6 @@ import java.math.BigDecimal
 import java.security.MessageDigest
 import java.time.OffsetDateTime
 import java.time.OffsetTime
-import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.concurrent.thread
 import kotlinx.coroutines.delay
@@ -355,8 +354,7 @@ private fun canonical(value: Any?): String = when (value) {
     is Map<*, *> -> value.entries.sortedBy { it.key as String }.joinToString(",", "{", "}") { canonical(it.key) + ":" + canonical(it.value) }
     is List<*> -> value.joinToString(",", "[", "]") { canonical(it) }
     // `toString` leaves out seconds that are zero.
-    is OffsetDateTime -> json.writeValueAsString(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(value))
-    is OffsetTime -> json.writeValueAsString(DateTimeFormatter.ISO_OFFSET_TIME.format(value))
+    is OffsetDateTime, is OffsetTime -> json.writeValueAsString(value.toString().replace(Regex("""(^|T)(\d\d:\d\d)(?=[Z+-])"""), "$1$2:00"))
     else -> json.writeValueAsString(value.toString())
 }
 

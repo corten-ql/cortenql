@@ -1,6 +1,6 @@
 # 001: A null variable in `@skip` or `@include` fails the whole request
 
-Oracle: A, the specification executor. Found by `field_merging` and `arguments_and_variables`.
+Oracle: A, the specification executor. Found by `selections` and `inputs`.
 
 ## Case
 

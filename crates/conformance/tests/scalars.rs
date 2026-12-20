@@ -18,6 +18,8 @@ struct Row {
     input: JsonValue,
     #[serde(default)]
     output: Option<JsonValue>,
+    #[serde(default)]
+    error: String,
 }
 /// The rows, without those that the port does not need to follow.
 fn golden() -> Vec<Row> {
@@ -48,16 +50,32 @@ fn same_form(scalar: &str, value: &JsonValue) -> String {
         _ => model::canonical(value),
     }
 }
-fn differences(convert: impl Fn(&Row) -> Option<Option<JsonValue>>) -> Vec<(String, String)> {
+/// What a row of this kind gives. An error can come without its message, which is then not compared.
+type Converted = Result<JsonValue, Option<String>>;
+
+fn differences(convert: impl Fn(&Row) -> Option<Converted>) -> Vec<(String, String)> {
     let mut different = Vec::new();
     for row in golden() {
         let Some(actual) = convert(&row) else { continue };
-        let form = |value: &Option<JsonValue>| value.as_ref().map(|value| same_form(&row.scalar, value));
-        if form(&actual) != form(&row.output) {
-            let Row { scalar, operation, input, output } = row;
+        let is_same = match (&actual, &row.output) {
+            (Ok(value), Some(output)) => same_form(&row.scalar, value) == same_form(&row.scalar, output),
+            (Err(Some(message)), None) => {
+                // The generator had other lists and maps than JSON gives, and the JDK says more about a date.
+                let expected = row.error.replace("'List12'", "'ArrayList'").replace("'Map1'", "'LinkedHashMap'");
+                let before_detail = |text: &str| text.split_inclusive("could not be parsed").next().map(str::to_owned);
+                expected.is_empty() || before_detail(message) == before_detail(&expected)
+            }
+            (Err(None), None) => true,
+            _ => false,
+        };
+        if !is_same {
+            let Row { scalar, operation, input, output, error } = row;
+            // All literals of these have the same message, so one name is enough.
+            let is_big_literal = scalar.starts_with("Big") && operation == "parseLiteral" && actual.is_err();
+            let input = if is_big_literal && output.is_none() { "message".into() } else { input };
             different.push((
                 format!("{scalar} {operation} {input}"),
-                format!("{actual:?}, but graphql-java gives {output:?}"),
+                format!("{actual:?}, but graphql-java gives {output:?} {error}"),
             ));
         }
     }
@@ -72,12 +90,13 @@ fn literal(text: &JsonValue) -> Literal {
 #[test]
 fn the_oracle_follows_graphql_java() {
     let different = differences(|row| {
-        Some(match row.operation.as_str() {
+        let value = match row.operation.as_str() {
             "variable" => model::from_variable(&row.scalar, &row.input),
             "serialize" => model::to_response(&row.scalar, &row.input),
             "parseLiteral" => model::from_literal(&row.scalar, &InputValue::from_ast(&literal(&row.input))),
             _ => return None,
-        })
+        };
+        Some(value.ok_or(None))
     });
     assert!(different.is_empty(), "{different:#?}");
 }
@@ -95,7 +114,8 @@ fn the_engine_follows_graphql_java() {
             "variable" => scalar.parse_value(&scalar.migrate_legacy_value(&row.input)),
             other => panic!("{other}"),
         };
-        Some(result.ok())
+        let message = |error: &str| error.trim_start_matches("CoercingException: ").to_owned();
+        Some(result.map_err(|error| Some(message(&error.to_string()))))
     });
     Known::load().compare("scalar: ", &different);
 }

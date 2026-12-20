@@ -1,6 +1,6 @@
 # 006: A wrong item of a list takes the whole list with it
 
-Oracle: A, the specification executor. Found by `result_coercion`.
+Oracle: A, the specification executor. Found by `results`.
 
 ## Case
 

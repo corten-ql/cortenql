@@ -62,3 +62,15 @@ Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by o
 ## Coverage
 
 Each property in `tests/spec.rs` names the features that its cases must have exercised, with a percentage. Run with `--nocapture` to see all counts.
+
+## Every night
+
+`.github/workflows/conformance.yml` searches with a new seed, applies all canaries, fuzzes, and runs mutation testing on validation, scalars and coercion. It can also be started by hand.
+
+## What was left out
+
+- The order in which the next field of a mutation starts after work that nobody needs (finding 012), variable names that a resolver and its checker share (013) and exponential plans (020) have no test. The findings describe how to see them.
+- Arguments of resolvers that come from `@parent` are not generated.
+- Relations between rewritten documents, such as a fragment in place of its fields, have no tests of their own. Oracle A decides both documents already.
+- The public API of `viaduct` is not covered here, but in `crates/viaduct/tests`.
+- Miri, loom and the thread sanitizer do not run.

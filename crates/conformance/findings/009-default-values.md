@@ -25,7 +25,7 @@ interface Face { x: U } type Obj implements Face { x: U! } union U = Obj
 interface Face { x(a: Int! = 1): Int } type Obj implements Face { x(a: Int!): Int }
 ```
 
-The first is in `golden/engine.jsonl` as `spec-18`, `viaduct-18` and `selective-18`. A field with a union may not become non-null in an object type. This one is a mistake of graphql-java and not of the port.
+The first is in `golden/engine.jsonl` as `spec-18` and in four other cases. A field with a union may not become non-null in an object type. This one is a mistake of graphql-java and not of the port.
 
 ## Probable cause
 

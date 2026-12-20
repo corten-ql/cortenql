@@ -8,7 +8,7 @@ use apollo_compiler::{Name, Node};
 use futures_util::future::join_all;
 use viaduct_conformance::corpus::Known;
 use viaduct_conformance::property::check_by;
-use viaduct_conformance::runtime::{on_one_thread, without_panic, NoAnswer, Service};
+use viaduct_conformance::runtime::{on_one_thread, stopped, without_panic, NoAnswer, Service};
 use viaduct_conformance_model::case::{Case, MUTATION};
 use viaduct_conformance_model::gen::exclusion::shows;
 use viaduct_conformance_model::gen::{self, Draw, GenConfig};
@@ -49,7 +49,7 @@ async fn judge_answer(service: &Service, case: &Case) -> Result<(), String> {
 }
 
 /// An engine keeps plans, so each request is also sent again, with other variables, after one that was given up, and
-/// while others run.
+/// while others run. Then the runtime is stopped in the middle of one.
 #[test]
 fn many_requests() {
     let judge = |case: &Case, number: u64| {
@@ -77,6 +77,7 @@ fn many_requests() {
         };
         let result = without_panic(case, || on_one_thread(in_order)).and_then(|result| result);
         let (first, again, is_stopped, results) = result.map_err(on_engine)?;
+        without_panic(case, || stopped(case, polls)).and_then(|result| result).map_err(on_engine)?;
         compare(&reference::execute(case), &first)?;
         results.into_iter().collect::<Result<(), _>>().map_err(|problem| format!("after others: {problem}"))?;
         if (&first.data, &first.messages) != (&again.data, &again.messages) {

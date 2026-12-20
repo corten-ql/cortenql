@@ -6,6 +6,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use apollo_compiler::ast::Document;
+use apollo_compiler::parser::Parser;
 use serde_json::Value as JsonValue;
 use viaduct_conformance::corpus::{directory, Known};
 use viaduct_conformance::property::check_by;
@@ -16,7 +17,7 @@ use viaduct_conformance_model::gen::{mutation, schemas, Draw, GenConfig};
 use viaduct_conformance_model::reference::ErrorKind;
 use viaduct_conformance_model::validity;
 use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_graphql::validation::validate_document;
+use viaduct_graphql::validation::{validate_document, MAX_SELECTION_DEPTH};
 
 /// More than enough for a small document, also without optimization and on a busy machine.
 const TIME: Duration = Duration::from_secs(10);
@@ -126,6 +127,54 @@ fn stored_documents() {
         );
     }
     Known::load().compare("validation: ", &differences);
+}
+
+/// Documents of exactly the allowed depth are checked further, and one more level is too much, however it is made.
+#[test]
+fn depth_limit() {
+    let mut case = GenConfig::default().generate(0);
+    case.schema = schemas::parse("type Query { a: Query b: Int }");
+    let schema = adapter::schema(&case).expect("it is valid");
+    let nested = |open: &str, depth: usize, middle: &str| open.repeat(depth) + middle + &"}".repeat(depth);
+    // Each gives a document of this depth. Every pair of braces is a level, also the one of a fragment.
+    let shapes: [&dyn Fn(usize) -> String; 4] = [
+        &|depth| nested("{ a ", depth - 1, "{ b }"),
+        &|depth| format!("{{ {} }}", nested("... {", depth - 1, "b")),
+        &|depth| {
+            let (first, second) = (nested("a {", 200, "...G"), nested("a {", depth - 204, "b"));
+            format!("{{ a {{ ...F }} }} fragment G on Query {{ {second} }} fragment F on Query {{ {first} }}")
+        },
+        // The fragment that nobody uses does not count, and the one that is used twice counts where it is deeper.
+        &|depth| {
+            let unused = format!("fragment U on Query {{ {} }}", nested("a {", 400, "b"));
+            let used = format!("fragment F on Query {{ {} }}", nested("a {", 100, "b"));
+            format!("{{ ...F {} }} {unused} {used}", nested("a {", depth - 102, "...F"))
+        },
+    ];
+    for (number, shape) in shapes.iter().enumerate() {
+        let is_too_deep = |depth: usize| {
+            let document =
+                Parser::new().recursion_limit(5_000).parse_ast(shape(depth), "document").expect("it is valid");
+            let errors = validate_document(schema.schema(), &document);
+            errors.iter().any(|error| error.message.starts_with("Query depth"))
+        };
+        assert!(!is_too_deep(MAX_SELECTION_DEPTH), "shape {number} is too deep");
+        assert!(is_too_deep(MAX_SELECTION_DEPTH + 1), "shape {number} is not too deep");
+    }
+}
+
+/// As in graphql-java, a document gets at most 100 errors, of which the last one says so.
+#[test]
+fn error_limit() {
+    let mut case = GenConfig::default().generate(0);
+    case.schema = schemas::parse("type Query { b: Int }");
+    let schema = adapter::schema(&case).expect("it is valid");
+    for (count, expected) in [(99, 99), (100, 100), (150, 100)] {
+        let fields: String = (0..count).map(|number| format!("x{number} ")).collect();
+        let errors = mistakes(&case, &schema, &format!("{{ {fields}}}")).expect("there is an answer");
+        assert_eq!(expected, errors.len(), "{count} mistakes");
+        assert_eq!(count > 99, errors.last().is_some_and(|last| last.contains("maximum number")), "{count} mistakes");
+    }
 }
 
 /// Fields that are merged at every level double at each one if a check follows them one by one.

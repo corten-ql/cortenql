@@ -76,6 +76,8 @@ examples = [
     "jvm: spec-18",
     "jvm: viaduct-18",
     "jvm: selective-18",
+    "jvm: mistake-24",
+    "jvm: mistake-41",
 ]
 
 [[finding]]
@@ -146,3 +148,20 @@ id = "023-selective-request-never-freed"
 title = "A request with a selective resolver is never freed"
 examples = ["leak: selective node"]
 excludes = ["freed_selective_request"]
+
+[[finding]]
+id = "024-messages-of-scalars"
+title = "A few messages about scalars are not those of graphql-java"
+examples = [
+    'scalar: BigInteger parseLiteral "message"',
+    'scalar: BigDecimal parseLiteral "message"',
+    'scalar: Float variable "1e400"',
+    'scalar: Time parseValue "10:00:00+19:00"',
+    'scalar: Time variable "10:00:00+19:00"',
+    'scalar: Time serialize "10:00:00+19:00"',
+]
+
+[[finding]]
+id = "026-cycle-overflows-upstream"
+title = "A cycle of fragments can overflow the stack of the Kotlin engine, while the port reports it"
+examples = ["jvm: mistake-75"]

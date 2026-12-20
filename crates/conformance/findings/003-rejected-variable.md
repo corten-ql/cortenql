@@ -1,6 +1,6 @@
 # 003: Some wrong variables fail the whole request
 
-Oracle: A, the specification executor. Found by `variable_coercion`, and by every property of `tests/spec.rs` once schemas had `DateTime`.
+Oracle: A, the specification executor. Found by `inputs`, and by every property of `tests/spec.rs` once schemas had `DateTime`.
 
 ## Cases
 

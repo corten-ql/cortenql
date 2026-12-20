@@ -101,6 +101,25 @@ pub fn on_one_thread<T>(future: impl Future<Output = Result<T, NoAnswer>>) -> Re
     })
 }
 
+/// Stops the runtime while it runs the request of the case, as when a server is shut down. That must end. Finding 025
+/// is about what can be left.
+pub fn stopped(case: &Case, turns: usize) -> Result<(), NoAnswer> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build();
+    let runtime = runtime.expect("a runtime can be created");
+    let (service, case) = (Service::new(case)?, case.clone());
+    let request = async move {
+        service.request(&case, &case.operation.to_document(), &Journal::default(), false).await.map(drop)
+    };
+    runtime.block_on(async {
+        tokio::spawn(request);
+        for _ in 0..turns {
+            tokio::task::yield_now().await;
+        }
+    });
+    drop(runtime);
+    Ok(())
+}
+
 /// An engine that answers requests.
 pub struct Service(Arc<dyn Engine>);
 impl Service {

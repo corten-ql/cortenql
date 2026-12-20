@@ -1,6 +1,6 @@
 # 002: A null variable for a non-null argument fails the whole request
 
-Oracle: A, the specification executor. Found by `fragments_and_type_conditions`, `arguments_and_variables` and `everything`.
+Oracle: A, the specification executor. Found by `selections`, `inputs` and `everything`.
 
 ## Cases
 
