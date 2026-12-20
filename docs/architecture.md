@@ -34,14 +34,14 @@ What follows from them:
 - The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
 - The service does not depend on the crates that tenants are written with.
 - Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time.
-- No framework package depends on an example or a fixture.
+- No framework package depends on an example.
 - The oracles of `conformance/model` cannot share a mistake with the engine, since they share no code with it.
 
 ## Composing a service
 
 There are two patterns, and `crates/cortenql/src/tenant.rs` documents both.
 
-**Independent tenants.** Each tenant crate calls `schema!` for its own files, so its generated types are private to it. Its entry point returns a `Tenant`: the SDL and the module of resolvers together. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `fixtures/starwars` is this pattern, as a workspace of its own so that it only works if a consumer really needs nothing but `cortenql`.
+**Independent tenants.** Each tenant crate calls `schema!` for its own files, so its generated types are private to it. Its entry point returns a `Tenant`: the SDL and the module of resolvers together. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `examples/cli-starter` is this pattern with one tenant, and `crates/cortenql/tests/compose.rs` tests it with several. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
 
 **A shared schema.** When types of different tenants refer to each other, a tenant cannot generate types from its own incomplete part. One contract crate lists the schema files of all tenants in one `schema!` call and exports the types. The tenants depend on the contract and not on each other. The host sets the contract's `SDL` on the builder once and loads the modules. `examples/starwars` is this pattern; its tenants cannot be removed one by one.
 

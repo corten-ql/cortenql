@@ -119,7 +119,7 @@ What changes:
 | Framework packages | `viaduct_engine`, `viaduct_graphql`, … | `cortenql_engine`, `cortenql_graphql`, … |
 | Test packages | `viaduct_conformance`, `viaduct_conformance_model` | `cortenql_conformance`, `cortenql_conformance_model` |
 | Paths in generated code and macros | `::viaduct::…` | `::cortenql::…` (`crates/codegen`, `crates/macros`, `crates/codegen/testdata`) |
-| Consumer imports | `use viaduct::prelude::*` | `use cortenql::prelude::*` (examples, `fixtures/starwars`, docs) |
+| Consumer imports | `use viaduct::prelude::*` | `use cortenql::prelude::*` (examples, docs) |
 | The service and its builder | `StandardViaduct`, `Builder` | `CortenQL`, `CortenQLBuilder` |
 | The trait with `execute` | `Viaduct` | `CortenQLService`, since `CortenQL` is the service |
 | Every other name in the code | `ViaductSchema`, `viaduct_schema.rs`, `VIADUCT_IGNORE`, … | `CortenQLSchema`, `cortenql_schema.rs`, `CORTENQL_IGNORE`, … |

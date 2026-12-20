@@ -56,6 +56,9 @@
 //!   lists with pages.
 //! - [`Throwable`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
 //!   the request.
+//! - [`FieldError`] in an [`ErroneousFieldException`]: an error whose message and extensions reach the client as
+//!   they are. For any other error, the message starts with the name of its type.
+//! - [`AccessChecks`]: who may use which field.
 //!
 //! [`prelude`] has what most services need. The modules below give access to everything else.
 
@@ -75,15 +78,20 @@ pub use cortenql_tenant_runtime as tenant_runtime;
 mod tenant;
 
 pub use cortenql_engine::runtime::mat::MatSettings;
+pub use cortenql_errors::exceptions::{ErroneousFieldException, FieldError};
+pub use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException};
 pub use cortenql_macros::schema;
 pub use cortenql_service::api::cortenql_service::CortenQLService;
 pub use cortenql_service::api::execution_input::ExecutionInput;
+pub use cortenql_service::api::global_id_codec::GlobalIDCodec;
+pub use cortenql_service::api::global_id_codec_default::GlobalIDCodecDefault;
 pub use cortenql_service::api::schema_id::SchemaId;
 pub use cortenql_service::builder::CortenQLBuilder;
 pub use cortenql_service::cortenql::CortenQL;
 pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
-pub use cortenql_tenant_api::{Result, Throwable};
+pub use cortenql_tenant_api::{batching, Result, Throwable};
+pub use cortenql_tenant_runtime::access_checks::AccessChecks;
 pub use cortenql_tenant_runtime::registration::Services;
 /// Registers a resolver, so that [`tenant_module!`] finds it.
 pub use cortenql_tenant_runtime::resolver;
@@ -101,12 +109,13 @@ pub mod prelude {
         BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResolver, NodeResults, Requirements, Variable,
         VariablesProvider,
     };
-    pub use cortenql_tenant_api::resolver_context::{FieldContext, NodeContext, VariablesContext};
+    pub use cortenql_tenant_api::resolver_context::{FieldContext, NodeContext, ResolverContext, VariablesContext};
     pub use cortenql_tenant_api::scalars::BackingData;
     pub use cortenql_tenant_api::variables::Variables;
 
     pub use crate::{
-        compose, load_modules, resolver, tenant_module, CortenQL, CortenQLBuilder, CortenQLService, ExecutionInput,
-        MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant, TenantModule, Throwable,
+        compose, load_modules, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder, CortenQLService,
+        ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant,
+        TenantModule, Throwable,
     };
 }

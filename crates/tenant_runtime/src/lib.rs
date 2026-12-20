@@ -7,6 +7,7 @@
 //!   it is called in and in the modules below it.
 //! - [`registration::Services`]: what the resolvers of a module share, such as a database. `#[resolver]` fills
 //!   the fields of a resolver from it.
+//! - [`access_checks::AccessChecks`]: who may use which field.
 //! - [`tenant_module::load_modules`]: turns modules into what the builder of a service takes.
 //!
 //! ```ignore
@@ -29,6 +30,7 @@ mod tenant_runtime {
     pub use crate::registration;
 }
 
+pub mod access_checks;
 mod field_executor;
 mod node_executor;
 pub mod registration;

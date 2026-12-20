@@ -1,0 +1,7 @@
+"Somebody who writes posts and comments."
+type Author implements Node @resolver(isBatching: true) {
+  id: ID!
+  name: String!
+  "Only for clients that are signed in."
+  email: String
+}
