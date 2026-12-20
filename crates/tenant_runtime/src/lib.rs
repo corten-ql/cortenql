@@ -15,17 +15,17 @@
 //! }
 //!
 //! let builder = StandardViaduct::builder().with_schema_configuration(schema);
-//! let viaduct = builder.with_modules(load_modules([module(database)?])?).build().await?;
+//! let cortenql = builder.with_modules(load_modules([module(database)?])?).build().await?;
 //! ```
 //!
 //! The private modules hold the adapters between the resolver traits of the tenant API and the executors
 //! that the engine calls.
-/// `#[resolver]` refers to this crate as `viaduct::tenant_runtime`.
+/// `#[resolver]` refers to this crate as `cortenql::tenant_runtime`.
 #[cfg(test)]
-extern crate self as viaduct;
+extern crate self as cortenql;
 #[cfg(test)]
 mod tenant_runtime {
-    pub use crate::__viaduct_registration_path;
+    pub use crate::__cortenql_registration_path;
     pub use crate::registration;
 }
 
@@ -35,7 +35,7 @@ pub mod registration;
 pub mod tenant_module;
 mod variables_provider_executor;
 
-pub use viaduct_macros::resolver;
+pub use cortenql_macros::resolver;
 
 #[cfg(test)]
 mod tests;

@@ -6,7 +6,7 @@
 //! both executions are done, the comparison that the instrumentation returned gets both outcomes.
 use std::sync::Arc;
 
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::api::shadow_field_execution::{ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome};
 use crate::deferred::deferred::Outcome;

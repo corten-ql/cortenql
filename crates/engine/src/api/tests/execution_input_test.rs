@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
 use super::map;
 use crate::api::execution_input::ExecutionInput;

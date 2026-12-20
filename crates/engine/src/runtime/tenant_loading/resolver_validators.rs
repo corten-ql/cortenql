@@ -2,7 +2,7 @@
 //!
 //! These rules look at one field resolver at a time. What a resolver requires is checked by
 //! `required_selections_validators` and `variable_validators`.
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use super::executor_validator::FieldResolverExecutorValidationCtx;
 use super::validator::Validator;

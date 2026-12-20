@@ -1,6 +1,6 @@
+use cortenql_graphql::source_location::SourceLocation;
 use futures_util::{stream, StreamExt};
 use serde_json::{json, Value};
-use viaduct_graphql::source_location::SourceLocation;
 
 use super::map;
 use crate::api::execution_result::{

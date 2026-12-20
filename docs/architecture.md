@@ -2,11 +2,11 @@
 
 ## Crates
 
-Framework packages live directly under `crates/`. A directory `x` holds the package `viaduct_x`, except for the facade in `crates/viaduct`. Its package is `viaduct-rs` and its library is `viaduct`.
+Framework packages live directly under `crates/`. A directory `x` holds the package `cortenql_x`, except for the facade in `crates/viaduct`. Its package and its library are `cortenql`.
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
-| `viaduct` | what consumers import: the prelude, tenants and their composition | engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
+| `cortenql` | what consumers import: the prelude, tenants and their composition | engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
 | `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
 | `tenant_runtime` | registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros, tenant_api |
 | `tenant_api` | resolver traits, contexts, support for generated types | engine, errors, graphql |
@@ -22,8 +22,8 @@ The conformance tests live under `conformance/`. They are members of the same wo
 
 | Directory | Package | Owns | Direct dependencies in this repository |
 | --- | --- | --- | --- |
-| `conformance/model` | `viaduct_conformance_model` | test cases as data, their generators, the oracles | none |
-| `conformance/suite` | `viaduct_conformance` | runs the cases through the engine and compares | conformance_model, engine, errors, graphql |
+| `conformance/model` | `cortenql_conformance_model` | test cases as data, their generators, the oracles | none |
+| `conformance/suite` | `cortenql_conformance` | runs the cases through the engine and compares | conformance_model, engine, errors, graphql |
 
 ### What the tables say
 
@@ -31,7 +31,7 @@ These are the normal dependencies; tests may use more. `python3 .github/scripts/
 
 What follows from them:
 
-- The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `viaduct_engine::api`.
+- The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
 - The service does not depend on the crates that tenants are written with.
 - Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time.
 - No framework package depends on an example or a fixture.
@@ -41,7 +41,7 @@ What follows from them:
 
 There are two patterns, and `crates/viaduct/src/tenant.rs` documents both.
 
-**Independent tenants.** Each tenant crate calls `schema!` for its own files, so its generated types are private to it. Its entry point returns a `Tenant`: the SDL and the module of resolvers together. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `fixtures/starwars` is this pattern, as a workspace of its own so that it only works if a consumer really needs nothing but `viaduct`.
+**Independent tenants.** Each tenant crate calls `schema!` for its own files, so its generated types are private to it. Its entry point returns a `Tenant`: the SDL and the module of resolvers together. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `fixtures/starwars` is this pattern, as a workspace of its own so that it only works if a consumer really needs nothing but `cortenql`.
 
 **A shared schema.** When types of different tenants refer to each other, a tenant cannot generate types from its own incomplete part. One contract crate lists the schema files of all tenants in one `schema!` call and exports the types. The tenants depend on the contract and not on each other. The host sets the contract's `SDL` on the builder once and loads the modules. `examples/starwars` is this pattern; its tenants cannot be removed one by one.
 
@@ -49,7 +49,7 @@ In both, the generated types exist at compile time and the service builds and va
 
 ## What happens to a request
 
-1. **Service.** `StandardViaduct::execute` picks the schema for the `SchemaId` of the request. Each schema of a scope has its own engine, and all of them share the full schema for resolvers.
+1. **Service.** `StandardViaduct::execute`, which services know as `Cortenql`, picks the schema for the `SchemaId` of the request. Each schema of a scope has its own engine, and all of them share the full schema for resolvers.
 2. **Document.** The engine parses and validates the operation against the client's schema. Prepared documents are cached by their text.
 3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached.
 4. **Execution.** `runtime::execution` walks the plan. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.
@@ -88,4 +88,4 @@ Both macros use the caller's Cargo package name, version and Rust module path. T
 
 ## Schemas and scopes
 
-A schema is the SDL of all modules plus Viaduct's own definitions (`Node`, `Query`, directives, scalars). `@scope` on a type or field says which clients see it. `SchemaConfiguration::with_scopes` declares the client schemas, and a request names one with its `SchemaId`. Resolvers always work on the full schema.
+A schema is the SDL of all modules plus Cortenql's own definitions (`Node`, `Query`, directives, scalars). `@scope` on a type or field says which clients see it. `SchemaConfiguration::with_scopes` declares the client schemas, and a request names one with its `SchemaId`. Resolvers always work on the full schema.

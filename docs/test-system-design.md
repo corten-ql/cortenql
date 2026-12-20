@@ -20,7 +20,7 @@ These facts shape the design. Check them again before relying on them; file path
 3. **There is one randomized test**, `crates/engine/src/runtime/tests/arbitrary_conformance_test.rs`. It has a fixed schema of 7 types, a hand-rolled LCG, no shrinking, plain data fetchers only (no resolvers with required selections, no checkers, no nodes, no batching, no `@defer`), `String` as the only scalar, and no input types. Its reference executor is the right idea and is the seed of oracle A below.
 4. **Upstream's generators were deliberately not ported** (`viaduct.arbitrary.*`, listed under "Not ported"). Upstream's `ArbitraryConformanceTest` compares against graphql-java on random schemas; nothing here does the same.
 5. **Rust-specific surface in non-test engine code:** no `unsafe`; about 70 `unwrap`/`expect`, 6 `panic!`/`unreachable!`, about 220 index expressions; 84 uses of `std::sync::Mutex`; 2 `tokio::spawn`; 9 `Weak`/`downgrade` sites (so there are `Arc` graphs that would otherwise be cycles); 44 identity comparisons (`Arc::ptr_eq`, `as_ptr`); recursion in validation with a depth limit of 610 and no equivalent limit visible for execution or for values. `loom` is in `Cargo.lock` only as a transitive dependency. No proptest, fuzzing, Miri or mutation testing is set up.
-6. **The engine can be driven from outside its crate.** `crates/engine/src/wiring/tests/harness.rs` builds a whole engine from closures using only `viaduct_engine::{api, runtime, wiring}` items that are `pub`. A separate test crate can do the same.
+6. **The engine can be driven from outside its crate.** `crates/engine/src/wiring/tests/harness.rs` builds a whole engine from closures using only `cortenql_engine::{api, runtime, wiring}` items that are `pub`. A separate test crate can do the same.
 7. **The original is available as an oracle.** `.port/upstream` has the Kotlin sources at the pinned commit, JDK 21 is installed, and a Gradle cache exists. `.port/` is git-ignored, so anything that depends on it must be optional in CI.
 8. **Toolchain:** `cargo` is not on the Windows `PATH`; it is in WSL (`Ubuntu-24.04`, stable and 1.89). Miri needs a nightly toolchain, which is not installed.
 
@@ -42,7 +42,7 @@ Read these before implementing; they are the closest prior art and are in `.port
 ## 2. Principles
 
 1. **A case is data.** Schema, world, resolver behaviours, checker behaviours, operation, variables, engine configuration and schedule seed are one serializable value (`Case`). No closures in a case. This is what makes shrinking, a regression corpus, and replay on the JVM possible.
-2. **Oracles share no code with the engine.** The model crate must not depend on any `viaduct_*` crate. `check_boundaries.py` enforces it.
+2. **Oracles share no code with the engine.** The model crate must not depend on any `cortenql_*` crate. `check_boundaries.py` enforces it.
 3. **Several weak oracles instead of one strong one.** A reference executor for what the GraphQL specification defines; a model for what Viaduct adds; metamorphic relations where no model exists; the Kotlin engine where exact messages and ordering matter.
 4. **Resolvers are witnesses.** A generated resolver computes its value from everything the engine gave it. If the engine gives it the wrong parent, a stale object, the wrong variable or another item's selections, the response changes and the oracle notices. Resolvers also record what they saw.
 5. **Generators must prove they are interesting.** Every property asserts minimum counts of the features it exercised, as the existing test does in its last line.
@@ -53,7 +53,7 @@ Read these before implementing; they are the closest prior art and are in `.port
 
 ```text
 conformance/
-  model/                    package viaduct_conformance_model, publish = false
+  model/                    package cortenql_conformance_model, publish = false
     src/
       case.rs               Case and its parts, serde
       gen/                  proptest strategies: schema, world, behaviours, operation, variables, config
@@ -62,7 +62,7 @@ conformance/
       rewrite/              metamorphic rewrites of operations and cases
       normalize.rs          comparison of responses and errors
       coverage.rs           feature counters
-  suite/                    package viaduct_conformance, publish = false
+  suite/                    package cortenql_conformance, publish = false
     src/
       adapter.rs            Case -> engine (FieldResolverExecutor, NodeResolverExecutor, CheckerExecutor)
       observe.rs            the journal that witnesses write
@@ -77,7 +77,7 @@ conformance/
 tools/jvm-oracle/           Kotlin test source and a script that copies it into .port/upstream and runs it
 ```
 
-`viaduct_conformance_model` depends on `apollo-compiler`, `serde`, `serde_json`, `proptest` and nothing from this workspace. `viaduct_conformance` depends on the model, `viaduct_engine`, `viaduct_graphql`, `viaduct_errors`, and for `facade.rs` on `viaduct-rs`. Add both to the table in `docs/architecture.md` and to `check_boundaries.py`.
+`cortenql_conformance_model` depends on `apollo-compiler`, `serde`, `serde_json`, `proptest` and nothing from this workspace. `cortenql_conformance` depends on the model, `cortenql_engine`, `cortenql_graphql`, `cortenql_errors`, and for `facade.rs` on `cortenql`. Add both to the table in `docs/architecture.md` and to `check_boundaries.py`.
 
 Use `proptest` (shrinking of composed strategies, `proptest-regressions` files, `ProptestConfig` from the environment). Use `cargo-fuzz` only for byte-level targets in section 8.
 
@@ -251,7 +251,7 @@ These are the Rust-specific properties. They run on every case from 6.1 and 6.3 
 Round trips and differentials for code that has no engine around it: global ID encode/decode; offset cursor codec; scalar parse/serialize; `values_resolver`; scope transformation (the scoped schema is a valid schema, is a subset, and printing then parsing it is stable); SDL print/parse; `key_tree`, `ledger`, `covers`, `plan_filter` of MAT (covers is reflexive and transitive; a plan filtered by what was returned plus what was returned covers the plan). `cargo-fuzz` targets for: document parse + validate, variable coercion from arbitrary JSON, global ID decode, cursor decode, SDL parse + schema build. None may panic.
 
 ### 6.9 The public surface (`facade.rs`)
-A small number of cases run through `viaduct::compose`, `#[resolver]` and generated types instead of the adapter, using a fixed schema with generated worlds and operations, to cover `tenant_runtime` and `tenant_api` (typed contexts, argument access, connections and pagination helpers, global IDs). Random schemas cannot go here because the macros run at compile time.
+A small number of cases run through `cortenql::compose`, `#[resolver]` and generated types instead of the adapter, using a fixed schema with generated worlds and operations, to cover `tenant_runtime` and `tenant_api` (typed contexts, argument access, connections and pagination helpers, global IDs). Random schemas cannot go here because the macros run at compile time.
 
 ## 7. Tools outside the properties
 
@@ -260,13 +260,13 @@ A small number of cases run through `viaduct::compose`, `#[resolver]` and genera
 | Miri (nightly) | unit tests of `deferred`, `dataloader`, `object_data`, `cell`, `work_graph`, and 50 fixed cases on a current-thread runtime | nightly CI |
 | loom or shuttle | models of the primitives only: `deferred` completion versus cancellation, `next_tick_dispatcher` count reaching zero while a task is woken, `object_data` first-writer-wins | nightly CI |
 | ThreadSanitizer | `robustness.rs` with multi-thread runtime | nightly CI |
-| cargo-llvm-cov | line coverage of `viaduct_engine` and `viaduct_graphql` by the conformance suite alone; report uncovered functions | each milestone |
+| cargo-llvm-cov | line coverage of `cortenql_engine` and `cortenql_graphql` by the conformance suite alone; report uncovered functions | each milestone |
 | cargo-mutants | section 9 | each milestone |
 | cargo-fuzz | 6.8 targets, 10 minutes each | nightly CI |
 
 ## 8. Running it
 
-- `cargo test -p viaduct_conformance` runs every property with 64 cases: under two minutes, part of the normal CI job.
+- `cargo test -p cortenql_conformance` runs every property with 64 cases: under two minutes, part of the normal CI job.
 - `CONFORMANCE_CASES=20000` and `CONFORMANCE_SEED=…` scale and reproduce. A nightly job runs the large count, the tools of section 7, and D when `.port/upstream` is present.
 - Every failure prints the seed, writes the shrunk case to `corpus/` as JSON, and prints the command that replays it. `corpus/` is replayed first in every run.
 - Commit `proptest-regressions`.
@@ -276,15 +276,15 @@ A small number of cases run through `viaduct::compose`, `#[resolver]` and genera
 Three gates, in this order.
 
 1. **Coverage counters.** Each property fails if its cases did not include enough of each feature it claims (for example: at least N cases where a checker denied a field that a resolver requires). A feature counts only if it was generated *and* the journal shows it ran, as upstream requires. The list of counters is the list of features in section 4 plus upstream's `CheckerPropertyCoverage` signatures.
-2. **Canaries.** `canaries/` has at least 40 patches, each a single plausible translation mistake in the engine or `viaduct_graphql`: an off-by-one in a list index, `<` for `<=`, a swapped argument, object selections read where query selections are meant, a check skipped for list items, type and field checker results combined in the wrong order, a variable taken from the operation instead of the requirement, a cache key that omits arguments or the client schema, a `HashMap` where order matters, a missing wake, a `Weak` that is an `Arc`, a lock held across an await, `@skip` and `@include` evaluated as or instead of and, null propagation stopping one level early, UTF-8 length for UTF-16 length, wrapping for checked arithmetic. A script applies each patch, runs the suite with the default case count, and requires a failure. A canary that survives means a generator or property is missing. Canaries are written by someone other than the author of the properties where possible, and are added whenever a real bug is found by other means.
-3. **Mutation testing.** `cargo mutants -p viaduct_engine -p viaduct_graphql` with the conformance suite and the existing tests. Record the score per module; investigate surviving mutants in `runtime::execution`, `runtime::resolvers`, `runtime::select`, `runtime::query_plan`, `runtime::incremental`, `dataloader`, `deferred`, `validation`, `scalars`, `values_resolver`. A surviving mutant is either an equivalent mutant (say why) or a missing property.
+2. **Canaries.** `canaries/` has at least 40 patches, each a single plausible translation mistake in the engine or `cortenql_graphql`: an off-by-one in a list index, `<` for `<=`, a swapped argument, object selections read where query selections are meant, a check skipped for list items, type and field checker results combined in the wrong order, a variable taken from the operation instead of the requirement, a cache key that omits arguments or the client schema, a `HashMap` where order matters, a missing wake, a `Weak` that is an `Arc`, a lock held across an await, `@skip` and `@include` evaluated as or instead of and, null propagation stopping one level early, UTF-8 length for UTF-16 length, wrapping for checked arithmetic. A script applies each patch, runs the suite with the default case count, and requires a failure. A canary that survives means a generator or property is missing. Canaries are written by someone other than the author of the properties where possible, and are added whenever a real bug is found by other means.
+3. **Mutation testing.** `cargo mutants -p cortenql_engine -p cortenql_graphql` with the conformance suite and the existing tests. Record the score per module; investigate surviving mutants in `runtime::execution`, `runtime::resolvers`, `runtime::select`, `runtime::query_plan`, `runtime::incremental`, `dataloader`, `deferred`, `validation`, `scalars`, `values_resolver`. A surviving mutant is either an equivalent mutant (say why) or a missing property.
 
 ## 10. Rules for the implementer
 
 1. Do not change anything under `crates/*/src` except: adding the two crates, and `pub` visibility or a `cfg`-gated probe that section 6.7 needs, each listed in the pull request. Fixing the engine is separate work.
 2. When a property fails, shrink it, save the case in `corpus/`, write `findings/NNN-title.md` (the case, the expected and actual responses, which oracle says so, the upstream file that defines the behaviour, a guess at the cause), and mark that corpus case as a known failure in `findings/known.toml` so that the run reports it and continues. Never loosen an oracle, a comparison or a generator to make a failure disappear. Excluding a feature from generation is allowed only with a `findings` entry that says so.
 3. If the engine and an oracle disagree, the oracle may be the one that is wrong. Decide by reading upstream, or by D. Record which it was.
-4. The model crate must not import `viaduct_*`, and the reference executor and the model are written without reading the corresponding Rust engine code.
+4. The model crate must not import `cortenql_*`, and the reference executor and the model are written without reading the corresponding Rust engine code.
 5. No `#[ignore]`, no `if cfg!(…) { return }`, no property without an assertion on its coverage counters, no test whose assertion depends on the engine's own output (snapshots of engine output are not oracles).
 6. Every milestone ends with the three gates of section 9 and their numbers in the pull request.
 

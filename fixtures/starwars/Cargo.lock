@@ -140,7 +140,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 name = "characters"
 version = "0.1.0"
 dependencies = [
- "viaduct-rs",
+ "cortenql",
 ]
 
 [[package]]
@@ -170,6 +170,117 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "88d11d52c3d7ca2e6d0040212be9e4dbbcd78b6447f535b6b561f449427944cf"
 dependencies = [
  "windows-sys 0.45.0",
+]
+
+[[package]]
+name = "cortenql"
+version = "0.1.0"
+dependencies = [
+ "cortenql_engine",
+ "cortenql_errors",
+ "cortenql_graphql",
+ "cortenql_macros",
+ "cortenql_service",
+ "cortenql_tenant_api",
+ "cortenql_tenant_runtime",
+]
+
+[[package]]
+name = "cortenql_codegen"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "cortenql_errors",
+ "cortenql_graphql",
+]
+
+[[package]]
+name = "cortenql_engine"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "base64",
+ "cortenql_errors",
+ "cortenql_graphql",
+ "futures-util",
+ "indexmap",
+ "log",
+ "metrics",
+ "moka",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "cortenql_errors"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "cortenql_graphql"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "cortenql_errors",
+ "indexmap",
+ "serde_json",
+]
+
+[[package]]
+name = "cortenql_macros"
+version = "0.1.0"
+dependencies = [
+ "cortenql_codegen",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "cortenql_service"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "cortenql_engine",
+ "cortenql_errors",
+ "cortenql_graphql",
+ "futures-util",
+ "log",
+ "moka",
+ "serde_json",
+]
+
+[[package]]
+name = "cortenql_tenant_api"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "base64",
+ "chrono",
+ "cortenql_engine",
+ "cortenql_errors",
+ "cortenql_graphql",
+ "futures-util",
+ "serde_json",
+]
+
+[[package]]
+name = "cortenql_tenant_runtime"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "cortenql_engine",
+ "cortenql_errors",
+ "cortenql_graphql",
+ "cortenql_macros",
+ "cortenql_tenant_api",
+ "futures-util",
+ "inventory",
+ "log",
 ]
 
 [[package]]
@@ -602,7 +713,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 name = "planets"
 version = "0.1.0"
 dependencies = [
- "viaduct-rs",
+ "cortenql",
 ]
 
 [[package]]
@@ -835,10 +946,10 @@ name = "starwars-consumer"
 version = "0.1.0"
 dependencies = [
  "characters",
+ "cortenql",
  "planets",
  "serde_json",
  "tokio",
- "viaduct-rs",
 ]
 
 [[package]]
@@ -992,117 +1103,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "viaduct-rs"
-version = "0.1.0"
-dependencies = [
- "viaduct_engine",
- "viaduct_errors",
- "viaduct_graphql",
- "viaduct_macros",
- "viaduct_service",
- "viaduct_tenant_api",
- "viaduct_tenant_runtime",
-]
-
-[[package]]
-name = "viaduct_codegen"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "viaduct_errors",
- "viaduct_graphql",
-]
-
-[[package]]
-name = "viaduct_engine"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "base64",
- "futures-util",
- "indexmap",
- "log",
- "metrics",
- "moka",
- "serde_json",
- "sha2",
- "tokio",
- "uuid",
- "viaduct_errors",
- "viaduct_graphql",
-]
-
-[[package]]
-name = "viaduct_errors"
-version = "0.1.0"
-dependencies = [
- "serde_json",
-]
-
-[[package]]
-name = "viaduct_graphql"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "indexmap",
- "serde_json",
- "viaduct_errors",
-]
-
-[[package]]
-name = "viaduct_macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "viaduct_codegen",
-]
-
-[[package]]
-name = "viaduct_service"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "futures-util",
- "log",
- "moka",
- "serde_json",
- "viaduct_engine",
- "viaduct_errors",
- "viaduct_graphql",
-]
-
-[[package]]
-name = "viaduct_tenant_api"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "base64",
- "chrono",
- "futures-util",
- "serde_json",
- "viaduct_engine",
- "viaduct_errors",
- "viaduct_graphql",
-]
-
-[[package]]
-name = "viaduct_tenant_runtime"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "futures-util",
- "inventory",
- "log",
- "viaduct_engine",
- "viaduct_errors",
- "viaduct_graphql",
- "viaduct_macros",
- "viaduct_tenant_api",
-]
 
 [[package]]
 name = "wasm-bindgen"

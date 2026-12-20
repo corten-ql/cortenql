@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
-use viaduct_graphql::parsed_selections::ParsedSelections;
-use viaduct_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
-use viaduct_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_graphql::parsed_selections::ParsedSelections;
+use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
+use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 
 use super::executor_validator::{required_at, RequiredSelectionsValidationCtx};
 use super::required_selection_set_graph::RequiredSelectionSetGraph;

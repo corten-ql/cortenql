@@ -8,7 +8,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{Argument, Selection};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use super::field_selection_directives::FieldSelectionDirectives;
 use super::selection_set::{no_selection, EngineSelectionSetImpl, FieldSelection};

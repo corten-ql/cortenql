@@ -1,10 +1,10 @@
 //! The results of the engine, as the public API shows them.
 use std::sync::Arc;
 
-use viaduct_engine::api::execution_result as engine;
-use viaduct_engine::api::graphql_error::GraphQLError as EngineError;
-use viaduct_engine::api::resolver_error::{GraphQLError, PathSegment};
-use viaduct_engine::api::JsonMap;
+use cortenql_engine::api::execution_result as engine;
+use cortenql_engine::api::graphql_error::GraphQLError as EngineError;
+use cortenql_engine::api::resolver_error::{GraphQLError, PathSegment};
+use cortenql_engine::api::JsonMap;
 
 use crate::api::execution_result::{
     CompletedEntry, IncrementalEntry, InitialResult, ObjectIncrementalEntry, PendingEntry, StandardResult, UpdateResult,

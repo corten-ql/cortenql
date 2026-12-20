@@ -5,15 +5,15 @@ use std::time::Duration;
 
 use apollo_compiler::ast::{Definition, Directive, Document, InlineFragment, OperationType, Selection};
 use apollo_compiler::{Name, Node};
+use cortenql_conformance::corpus::{self, Known};
+use cortenql_conformance::property::check_by;
+use cortenql_conformance::runtime::{on_one_thread, stopped, without_panic, NoAnswer, Service};
+use cortenql_conformance_model::case::{Case, MUTATION};
+use cortenql_conformance_model::gen::exclusion::shows;
+use cortenql_conformance_model::gen::{self, Draw, GenConfig};
+use cortenql_conformance_model::normalize::{compare, compare_parts};
+use cortenql_conformance_model::reference;
 use futures_util::future::join_all;
-use viaduct_conformance::corpus::{self, Known};
-use viaduct_conformance::property::check_by;
-use viaduct_conformance::runtime::{on_one_thread, stopped, without_panic, NoAnswer, Service};
-use viaduct_conformance_model::case::{Case, MUTATION};
-use viaduct_conformance_model::gen::exclusion::shows;
-use viaduct_conformance_model::gen::{self, Draw, GenConfig};
-use viaduct_conformance_model::normalize::{compare, compare_parts};
-use viaduct_conformance_model::reference;
 
 fn config() -> GenConfig {
     GenConfig {

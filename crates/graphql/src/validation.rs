@@ -20,8 +20,8 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::parser::SourceSpan;
 use apollo_compiler::schema::{ExtendedType, FieldDefinition, InputObjectType};
 use apollo_compiler::{Name, Node};
+use cortenql_errors::throwable::Throwable;
 use serde_json::Map;
-use viaduct_errors::throwable::Throwable;
 
 use crate::graphql_schema::GraphQLSchema;
 use crate::scalars::{literal_text, parse_enum_literal, scalar_type};

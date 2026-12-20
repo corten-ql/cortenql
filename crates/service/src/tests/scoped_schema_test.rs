@@ -1,5 +1,5 @@
 // Ported from ViaductScopedSchemaIntegrationTest.kt, ScopeFilteringIntrospectionTest.kt and ViaductOSSEndToEndTest.kt
-use viaduct_graphql::schema_scope_validation_error::SchemaScopeValidationError;
+use cortenql_graphql::schema_scope_validation_error::SchemaScopeValidationError;
 
 use super::*;
 use crate::schema_configuration::ScopeConfig;
@@ -15,7 +15,7 @@ const SDL: &str = r#"
 fn scoped(scope: &str) -> ScopeConfig {
     ScopeConfig::scoped(format!("{scope}_ONLY"), [scope]).unwrap()
 }
-async fn viaduct() -> (StandardViaduct, SchemaId, SchemaId) {
+async fn cortenql() -> (StandardViaduct, SchemaId, SchemaId) {
     let scopes = [scoped("SCOPE1"), scoped("SCOPE2")];
     let [one, two] = scopes.each_ref().map(ScopeConfig::schema_id);
     let configuration = SchemaConfiguration::from_sdl(SDL).with_scopes(scopes);
@@ -25,11 +25,11 @@ async fn viaduct() -> (StandardViaduct, SchemaId, SchemaId) {
 
 #[tokio::test]
 async fn clients_can_only_use_the_fields_of_their_schema() {
-    let (viaduct, one, two) = viaduct().await;
-    assert_eq!(data(json!({"one": null, "both": 1})), run_for(&viaduct, &one, "{ one { value } both }").await);
-    assert_eq!(data(json!({"two": null})), run_for(&viaduct, &two, "{ two { value } }").await);
+    let (cortenql, one, two) = cortenql().await;
+    assert_eq!(data(json!({"one": null, "both": 1})), run_for(&cortenql, &one, "{ one { value } both }").await);
+    assert_eq!(data(json!({"two": null})), run_for(&cortenql, &two, "{ two { value } }").await);
     for (id, field) in [(&one, "two"), (&two, "one")] {
-        let errors = messages(&viaduct, id, &format!("{{ {field} {{ value }} }}")).await;
+        let errors = messages(&cortenql, id, &format!("{{ {field} {{ value }} }}")).await;
         let [error] = &errors[..] else { panic!("{errors:?}") };
         assert!(error.contains(&format!("Field '{field}' in type 'Query' is undefined")), "{error}");
     }
@@ -37,9 +37,9 @@ async fn clients_can_only_use_the_fields_of_their_schema() {
 
 #[tokio::test]
 async fn introspection_shows_only_what_is_in_scope() {
-    let (viaduct, one, two) = viaduct().await;
+    let (cortenql, one, two) = cortenql().await;
     for (id, expected) in [(one, ["one", "both", "node", "nodes"].as_slice()), (two, &["two", "node", "nodes"])] {
-        let result = run_for(&viaduct, &id, r#"{ __type(name: "Query") { fields { name } } }"#).await;
+        let result = run_for(&cortenql, &id, r#"{ __type(name: "Query") { fields { name } } }"#).await;
         let fields = result["data"]["__type"]["fields"].as_array().unwrap();
         let mut fields: Vec<_> = fields.iter().map(|field| field["name"].as_str().unwrap()).collect();
         let mut expected = expected.to_vec();
@@ -51,23 +51,23 @@ async fn introspection_shows_only_what_is_in_scope() {
 
 #[tokio::test]
 async fn unknown_schemas_give_an_error() {
-    let (viaduct, ..) = viaduct().await;
+    let (cortenql, ..) = cortenql().await;
     for id in [SchemaId::Base, SchemaId::None, SchemaId::scoped("other", ["SCOPE1"]).unwrap()] {
-        assert_eq!([format!("Schema not found for schemaId={id}")], messages(&viaduct, &id, "{ both }").await[..]);
-        let result = viaduct.execute(ExecutionInput::new("{ both }"), &id).await.unwrap();
+        assert_eq!([format!("Schema not found for schemaId={id}")], messages(&cortenql, &id, "{ both }").await[..]);
+        let result = cortenql.execute(ExecutionInput::new("{ both }"), &id).await.unwrap();
         assert!(!result.is_data_present());
-        assert!(viaduct.get_applied_scopes(&id).unwrap_err().is::<SchemaNotFoundException>());
+        assert!(cortenql.get_applied_scopes(&id).unwrap_err().is::<SchemaNotFoundException>());
     }
 }
 
 #[test]
 fn applied_scopes() {
-    let viaduct = |sdl| {
+    let cortenql = |sdl| {
         let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes([scoped("SCOPE1")]);
         let schemas = schemas(&configuration).unwrap();
         StandardViaduct::new(EngineRegistry::new(Arc::new(schemas), |_, _| unreachable!()))
     };
-    let scopes = |sdl| Vec::from_iter(viaduct(sdl).get_applied_scopes(&scoped("SCOPE1").schema_id()).unwrap());
+    let scopes = |sdl| Vec::from_iter(cortenql(sdl).get_applied_scopes(&scoped("SCOPE1").schema_id()).unwrap());
     assert_eq!(["SCOPE1"], scopes(r#"extend type Query @scope(to: ["SCOPE1"]) { field: Int }"#)[..]);
     // A type keeps the directives of all its extensions, also of those that are out of scope.
     assert_eq!(["SCOPE1", "SCOPE2"], scopes(SDL)[..]);
@@ -87,8 +87,8 @@ async fn every_part_of_a_type_needs_a_scope() {
 
 #[tokio::test]
 async fn invalid_documents_have_null_data() {
-    let (viaduct, one, _) = viaduct().await;
-    let result = viaduct.execute(ExecutionInput::new("query"), &one).await.unwrap();
+    let (cortenql, one, _) = cortenql().await;
+    let result = cortenql.execute(ExecutionInput::new("query"), &one).await.unwrap();
     assert!(result.is_data_present() && result.data().is_none());
     let [error] = result.errors() else { panic!("{:?}", result.errors()) };
     assert!(error.message.starts_with("Invalid syntax"), "{}", error.message);

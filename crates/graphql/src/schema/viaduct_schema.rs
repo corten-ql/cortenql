@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::DirectiveLocation;
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::schema::literal::Literal;
 

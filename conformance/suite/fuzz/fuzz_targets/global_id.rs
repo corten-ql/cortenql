@@ -1,8 +1,8 @@
 //! Any text is refused, or it is an ID whose parts make an ID with the same parts.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
-use viaduct_engine::api::global_id_codec::GlobalIDCodec;
-use viaduct_engine::api::global_id_codec_default::GlobalIDCodecDefault;
+use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 
 fuzz_target!(|text: &str| {
     if let Ok(id) = GlobalIDCodecDefault.deserialize(text) {

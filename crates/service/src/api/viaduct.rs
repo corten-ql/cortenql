@@ -2,11 +2,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use cortenql_engine::api::execution_input::ExecutionInput;
+use cortenql_engine::api::schema_id::SchemaId;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 use futures_util::stream::BoxStream;
-use viaduct_engine::api::execution_input::ExecutionInput;
-use viaduct_engine::api::schema_id::SchemaId;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::execution_result::{ExecutionResult, StandardResult};
 
@@ -31,7 +31,7 @@ pub trait Viaduct: Send + Sync {
     /// if let Some(name) = request.operation_name {
     ///     input = input.operation_name(name);
     /// }
-    /// let result = viaduct.execute(input.build()?, &SchemaId::Base).await?;
+    /// let result = cortenql.execute(input.build()?, &SchemaId::Base).await?;
     /// let response: serde_json::Map<String, serde_json::Value> = result.to_specification();
     /// ```
     fn execute<'a>(

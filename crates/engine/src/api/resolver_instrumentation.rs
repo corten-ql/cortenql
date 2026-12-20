@@ -5,8 +5,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_value::EngineValue;

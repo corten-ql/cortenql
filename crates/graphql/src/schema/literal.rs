@@ -3,7 +3,7 @@ use std::fmt;
 
 use apollo_compiler::ast::Value;
 use apollo_compiler::collections::IndexMap;
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 /// Numbers keep their text, so that no precision is lost.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,8 +1,8 @@
 //! Services composed of tenants that each bring their schema and their resolvers.
 use std::sync::Arc;
 
+use cortenql::prelude::*;
 use serde_json::{json, Value};
-use viaduct::prelude::*;
 
 /// What a tenant answers with. Both tenants use this type, each with its own value.
 pub struct Answer(&'static str);
@@ -19,7 +19,7 @@ mod characters {
             };
         }
 
-        viaduct::schema!("tests/schema/characters.graphqls");
+        cortenql::schema!("tests/schema/characters.graphqls");
     }
 
     struct Lookup {
@@ -54,7 +54,7 @@ mod planets {
     use super::*;
 
     mod generated {
-        viaduct::schema!("tests/schema/planets.graphqls",);
+        cortenql::schema!("tests/schema/planets.graphqls",);
     }
 
     struct Lookup {
@@ -78,7 +78,7 @@ mod clash {
 
     #[allow(dead_code)]
     mod generated {
-        viaduct::schema!("tests/schema/clash.graphqls");
+        cortenql::schema!("tests/schema/clash.graphqls");
     }
 
     pub fn module() -> Tenant {

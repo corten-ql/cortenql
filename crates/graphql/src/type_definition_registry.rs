@@ -13,7 +13,7 @@ use apollo_compiler::ast::{
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::graphql_schema::SchemaProblem;
 use crate::source_location::SourceLocation;

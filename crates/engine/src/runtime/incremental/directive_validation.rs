@@ -11,9 +11,9 @@ use apollo_compiler::ast::{
     Value,
 };
 use apollo_compiler::{Name, Node};
-use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::source_location::SourceLocation;
-use viaduct_graphql::validation::{ValidationError, ValidationErrorType, MAX_VALIDATION_ERRORS};
+use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::source_location::SourceLocation;
+use cortenql_graphql::validation::{ValidationError, ValidationErrorType, MAX_VALIDATION_ERRORS};
 
 use crate::api::engine_schema::EngineSchema;
 

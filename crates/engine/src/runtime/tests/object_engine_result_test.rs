@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use super::{failure, key, key_with, object_type, plain_schema, TestException};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};

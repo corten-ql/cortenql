@@ -6,8 +6,8 @@ use apollo_compiler::ast::{self, Argument};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Node;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::execution_test_helpers::{Setup, TestNodeResolver, TestResolver};
 use super::mock_registry::MockRegistry;

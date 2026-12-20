@@ -9,36 +9,36 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Definition;
-use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_engine::api::batch_execution_context::invocation_context_for;
-use viaduct_engine::api::document_parser::parse_document;
-use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::execution_attribution::ExecutionAttribution;
-use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
-use viaduct_engine::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
-use viaduct_engine::api::required_selection_set_support::{build_required_selection_sets, AssemblyInput};
-use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use viaduct_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
-use viaduct_engine::api::selection_set_variable::SelectionSetVariable;
-use viaduct_engine::api::variable_definitions::{
+use cortenql_engine::api::batch_execution_context::invocation_context_for;
+use cortenql_engine::api::document_parser::parse_document;
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::execution_attribution::ExecutionAttribution;
+use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
+use cortenql_engine::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
+use cortenql_engine::api::required_selection_set_support::{build_required_selection_sets, AssemblyInput};
+use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
+use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
+use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
+use cortenql_engine::api::variable_definitions::{
     VariableFromArgumentDefinitions, VariableFromFieldDefinitions, VariableFromFunctionDefinitions,
 };
-use viaduct_engine::api::variables_resolver::VariablesResolver;
-use viaduct_errors::exceptions::{
+use cortenql_engine::api::variables_resolver::VariablesResolver;
+use cortenql_errors::exceptions::{
     handle_tenant_errors_suspend, ErroneousFieldException, TenantResolverException, TenantUsageException,
 };
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
-use viaduct_graphql::selections_parser::{
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use cortenql_graphql::selections_parser::{
     find_entry_point_fragment, inline_reachable_fragments, normalize_to_fragment_document, ENTRY_POINT_FRAGMENT_NAME,
 };
-use viaduct_tenant_api::output_value::OutputValue;
-use viaduct_tenant_api::reflect::{Field, GraphQLType};
-use viaduct_tenant_api::resolver::{
+use cortenql_tenant_api::output_value::OutputValue;
+use cortenql_tenant_api::reflect::{Field, GraphQLType};
+use cortenql_tenant_api::resolver::{
     BatchFieldResolver, BatchedField, FieldResolver, ResolverField, UnbatchedField, VariablesProvider,
 };
-use viaduct_tenant_api::resolver_context::{FieldContext, ResolverContext};
+use cortenql_tenant_api::resolver_context::{FieldContext, ResolverContext};
+use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::variables_provider_executor::VariablesProviderExecutor;
 

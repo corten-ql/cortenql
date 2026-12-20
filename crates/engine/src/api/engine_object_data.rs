@@ -7,8 +7,8 @@ use std::any::Any;
 
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::Node;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;

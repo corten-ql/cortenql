@@ -5,8 +5,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use viaduct_errors::throwable::{Throwable, ViaductException};
-use viaduct_graphql::default_schema_factory::DefaultDirective;
+use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_graphql::default_schema_factory::DefaultDirective;
 
 use super::validator::Validator;
 use crate::api::engine_schema::EngineSchema;

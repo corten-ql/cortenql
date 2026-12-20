@@ -6,8 +6,8 @@
 // thread dispatched it in between. Adding the entry before scheduling removes that race.
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use viaduct_errors::exceptions::result_of_tenant_call_suspend;
-use viaduct_errors::throwable::{CancellationException, IllegalStateException, Throwable};
+use cortenql_errors::exceptions::result_of_tenant_call_suspend;
+use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
 use crate::dataloader::data_loader_instrumentation::{BatchState, DataLoaderInstrumentation, KeyContext};
 use crate::dataloader::internal_data_loader::{

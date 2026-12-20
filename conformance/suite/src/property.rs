@@ -4,13 +4,13 @@ use std::env;
 use std::fmt::Display;
 use std::sync::{Mutex, OnceLock};
 
+use cortenql_conformance_model::case::{Case, OperationSpec, Requirement};
+use cortenql_conformance_model::coverage::Coverage;
+use cortenql_conformance_model::gen::exclusion::shows;
+use cortenql_conformance_model::gen::{Cases, GenConfig};
+use cortenql_conformance_model::{normalize, reference, validity};
 use proptest::prelude::{any, Strategy};
 use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunner};
-use viaduct_conformance_model::case::{Case, OperationSpec, Requirement};
-use viaduct_conformance_model::coverage::Coverage;
-use viaduct_conformance_model::gen::exclusion::shows;
-use viaduct_conformance_model::gen::{Cases, GenConfig};
-use viaduct_conformance_model::{normalize, reference, validity};
 
 use crate::corpus::{self, Known};
 use crate::runtime;
@@ -48,7 +48,7 @@ pub fn check(name: &str, config: GenConfig, required: &[(&str, usize)]) {
         let file = path.file_name().expect("it is a file").to_string_lossy();
         format!(
             "The case is in {}. Replay it with\n  \
-             CONFORMANCE_CASE={file} cargo test -p viaduct_conformance --test spec replay -- --nocapture",
+             CONFORMANCE_CASE={file} cargo test -p cortenql_conformance --test spec replay -- --nocapture",
             path.display(),
         )
     };

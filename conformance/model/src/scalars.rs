@@ -1,7 +1,7 @@
 //! What the scalars accept and give: those of the specification, and those that Viaduct adds.
 //!
 //! The specification leaves room for the conversion of results and does not know the other scalars. There the
-//! rules are those of graphql-java, which upstream uses. `golden/` of `viaduct_conformance` has what graphql-java
+//! rules are those of graphql-java, which upstream uses. `golden/` of `cortenql_conformance` has what graphql-java
 //! does with several thousand inputs, and a test compares this module with it.
 //!
 //! The golden file is also why the conversions are more lenient than one would expect.

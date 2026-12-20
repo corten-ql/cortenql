@@ -1,11 +1,11 @@
 [package]
-name = "viaduct_tenant_api"
+name = "cortenql_tenant_api"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "The API that Viaduct resolvers are written with"
+description = "The API that Cortenql resolvers are written with"
 keywords = ["graphql", "resolver"]
 
 [dependencies]
@@ -14,9 +14,9 @@ base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde_json.workspace = true
-viaduct_engine.workspace = true
-viaduct_errors.workspace = true
-viaduct_graphql.workspace = true
+cortenql_engine.workspace = true
+cortenql_errors.workspace = true
+cortenql_graphql.workspace = true
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }

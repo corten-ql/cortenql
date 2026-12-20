@@ -1,12 +1,12 @@
 // Ported from ViaductExecutionResultImplTest.kt
-use futures_util::stream::{self, StreamExt};
-use viaduct_engine::api::execution_result::{
+use cortenql_engine::api::execution_result::{
     CompletedEntry, IncrementalEntry as EngineEntry, IncrementalExecutionResult, IncrementalUpdate, PendingEntry,
 };
-use viaduct_engine::api::graphql_error::{ErrorClassification, GraphQLError};
-use viaduct_engine::api::resolver_error::PathSegment;
-use viaduct_engine::api::result_path::ResultPath;
-use viaduct_graphql::source_location::SourceLocation;
+use cortenql_engine::api::graphql_error::{ErrorClassification, GraphQLError};
+use cortenql_engine::api::resolver_error::PathSegment;
+use cortenql_engine::api::result_path::ResultPath;
+use cortenql_graphql::source_location::SourceLocation;
+use futures_util::stream::{self, StreamExt};
 
 use super::*;
 use crate::api::execution_result::IncrementalEntry;

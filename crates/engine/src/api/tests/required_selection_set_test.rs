@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::json;
-use viaduct_errors::throwable::Throwable;
 
 use super::{failure, map};
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;

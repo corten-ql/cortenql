@@ -4,12 +4,12 @@ use std::fs;
 
 use apollo_compiler::ast::Value as Literal;
 use apollo_compiler::parser::Parser;
+use cortenql_conformance::corpus::{directory, Known};
+use cortenql_conformance_model::case::InputValue;
+use cortenql_conformance_model::scalars as model;
+use cortenql_graphql::scalars::scalar_type;
 use serde::Deserialize;
 use serde_json::{Map, Value as JsonValue};
-use viaduct_conformance::corpus::{directory, Known};
-use viaduct_conformance_model::case::InputValue;
-use viaduct_conformance_model::scalars as model;
-use viaduct_graphql::scalars::scalar_type;
 
 #[derive(Deserialize)]
 struct Row {

@@ -60,7 +60,7 @@ echo "ok: cargo run: $out"
 echo "== a change to the second schema file, without a clean build"
 printf '\n# No final newline' >>characters/schema/query.graphqls
 printf 'extend type Query {\n  sidekick: String! @resolver\n}\n' >characters/schema/extra.graphqls
-printf 'viaduct::schema!("schema/query.graphqls", "schema/extra.graphqls");\n' >characters/src/generated/mod.rs
+printf 'cortenql::schema!("schema/query.graphqls", "schema/extra.graphqls");\n' >characters/src/generated/mod.rs
 cat >>characters/src/lib.rs <<'RUST'
 
 struct Sidekick;
@@ -90,15 +90,15 @@ echo "ok: the changed schema is served: $out"
 
 echo "== sources that must not compile"
 restore
-printf 'viaduct::schema!();\n' >characters/src/generated/mod.rs
+printf 'cortenql::schema!();\n' >characters/src/generated/mod.rs
 must_fail "schema! without files" "schema! needs at least one schema file"
 
 restore
-printf 'viaduct::schema!("schema/missing.graphqls");\n' >characters/src/generated/mod.rs
+printf 'cortenql::schema!("schema/missing.graphqls");\n' >characters/src/generated/mod.rs
 must_fail "a schema file that is not there" "cannot read the schema file \`schema/missing.graphqls\`"
 
 restore
-printf 'viaduct::schema!("%s/characters/schema/query.graphqls");\n' "$work/consumer" >characters/src/generated/mod.rs
+printf 'cortenql::schema!("%s/characters/schema/query.graphqls");\n' "$work/consumer" >characters/src/generated/mod.rs
 must_fail "an absolute path" "is an absolute path"
 
 restore
@@ -121,8 +121,8 @@ echo "ok: the restored copy builds and runs"
 # Cargo aliases change the import name, but module_path! starts with the original
 # crate name in both libraries. Registration must distinguish the two versions.
 cp -r characters "$work/previous"
-sed -i 's/version = "0.1.0"/version = "0.0.9"/; /viaduct.workspace = true/d' "$work/previous/Cargo.toml"
-printf 'viaduct = { package = "viaduct-rs", path = "%s/crates/viaduct" }\n' "$root" >>"$work/previous/Cargo.toml"
+sed -i 's/version = "0.1.0"/version = "0.0.9"/; /cortenql.workspace = true/d' "$work/previous/Cargo.toml"
+printf 'cortenql = { path = "%s/crates/viaduct" }\n' "$root" >>"$work/previous/Cargo.toml"
 sed -i 's/"Leia"/"Padme"/' "$work/previous/src/lib.rs"
 sed -i '/^\[dependencies\]$/a previous = { package = "characters", path = "../previous" }' Cargo.toml
 sed -i '/^    let service = compose/i\    let old = compose([previous::module()?])?.build().await?;\n    let result = old.execute(ExecutionInput::new("{ hero }"), \&SchemaId::Base).await?;\n    assert_eq!(result.to_specification()["data"]["hero"], "Padme");' src/main.rs

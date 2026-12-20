@@ -16,11 +16,11 @@ use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
+use cortenql_errors::exceptions::result_of_tenant_call_suspend;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::BoxFuture;
 use tokio::runtime::Handle;
 use tokio::task::{AbortHandle, JoinHandle};
-use viaduct_errors::exceptions::result_of_tenant_call_suspend;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::dataloader::next_tick_batch_queue::NextTickBatchQueue;
 use crate::dataloader::next_tick_debug::NextTickDebug;

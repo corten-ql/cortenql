@@ -1,8 +1,8 @@
 //! Reads fields out of objects that a resolver returned whole, for selective resolvers (`runtime::mat`).
 //!
 //! The default reader finds fields by their name in the schema.
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;

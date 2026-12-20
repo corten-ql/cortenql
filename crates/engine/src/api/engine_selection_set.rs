@@ -8,8 +8,8 @@ use std::sync::Arc;
 use apollo_compiler::ast::{Argument, Selection};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::Node;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::parsed_selections::ParsedSelections;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;

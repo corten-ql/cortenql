@@ -4,7 +4,7 @@
 //! [`invocation_context_for`], so that nested work is attributed to the right field.
 use std::sync::Arc;
 
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::field_resolver_executor::FieldSelector;

@@ -3,8 +3,8 @@
 //! The engine keeps errors as `graphql_error::GraphQLError`, which adds a classification.
 use std::fmt;
 
+use cortenql_graphql::source_location::SourceLocation;
 use serde_json::{Map, Value};
-use viaduct_graphql::source_location::SourceLocation;
 
 /// One step of a response path: a response name or a list index.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -46,7 +46,7 @@ impl From<&PathSegment> for Value {
     }
 }
 
-/// Viaduct's representation of a GraphQL error, for building custom error responses.
+/// Cortenql's representation of a GraphQL error, for building custom error responses.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GraphQLError {
     /// The message shown to clients.

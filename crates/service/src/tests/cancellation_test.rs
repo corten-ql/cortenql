@@ -2,12 +2,12 @@
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
+use cortenql_engine::api::execution_result::{IncrementalExecutionResult, PendingEntry};
+use cortenql_engine::api::result_path::ResultPath;
 use futures_util::future::pending;
 use futures_util::stream::{self, StreamExt};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
-use viaduct_engine::api::execution_result::{IncrementalExecutionResult, PendingEntry};
-use viaduct_engine::api::result_path::ResultPath;
 
 use super::*;
 use crate::api::execution_result::ExecutionResult;
@@ -30,7 +30,7 @@ async fn dropping_a_request_cancels_only_its_execution() {
         let (entered, cancelled) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
         let release = Arc::new(Semaphore::new(0));
         let (enter, cancel, wait) = (entered.clone(), cancelled.clone(), release.clone());
-        let viaduct = viaduct_over(move |_, incremental| {
+        let cortenql = cortenql_over(move |_, incremental| {
             assert_eq!(is_incremental, incremental);
             enter.fetch_add(1, SeqCst);
             let (guard, wait) = (Guard(cancel.clone()), wait.clone());
@@ -44,9 +44,9 @@ async fn dropping_a_request_cancels_only_its_execution() {
         let request = || async {
             let input = ExecutionInput::new("{ test }");
             if !is_incremental {
-                return viaduct.execute(input, &SchemaId::Base).await.unwrap().to_specification();
+                return cortenql.execute(input, &SchemaId::Base).await.unwrap().to_specification();
             }
-            let mut results = viaduct.reactive_execute(input, &SchemaId::Base);
+            let mut results = cortenql.reactive_execute(input, &SchemaId::Base);
             results.next().await.unwrap().unwrap().to_specification()
         };
         let (mut first, mut second) = (Box::pin(request()), Box::pin(request()));
@@ -65,7 +65,7 @@ async fn dropping_a_request_cancels_only_its_execution() {
 async fn dropping_the_stream_cancels_the_deferred_part() {
     let cancelled = Arc::new(AtomicUsize::new(0));
     let cancel = cancelled.clone();
-    let viaduct = viaduct_over(move |_, _| {
+    let cortenql = cortenql_over(move |_, _| {
         let guard = Guard(cancel.clone());
         let updates = stream::once(async move {
             let _guard = guard;
@@ -76,7 +76,7 @@ async fn dropping_the_stream_cancels_the_deferred_part() {
         let result = IncrementalExecutionResult::new(initial, entries, true, updates.boxed());
         async move { Ok(EngineExecutionResult::Incremental(result)) }
     });
-    let mut results = viaduct.reactive_execute(ExecutionInput::new("{ test }"), &SchemaId::Base);
+    let mut results = cortenql.reactive_execute(ExecutionInput::new("{ test }"), &SchemaId::Base);
     assert!(matches!(results.next().await, Some(Ok(ExecutionResult::Initial(_)))));
     starts(&mut results.next()).await;
     assert_eq!(0, cancelled.load(SeqCst));

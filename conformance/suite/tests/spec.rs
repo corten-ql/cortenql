@@ -3,10 +3,10 @@
 //!
 //! The numbers are percentages of cases that have to exercise a feature. They are about half of what the default
 //! seed gives, so that other seeds pass too, and a generator that loses a feature does not.
-use viaduct_conformance::property::{check, describe, verdict};
-use viaduct_conformance::{corpus, runtime};
-use viaduct_conformance_model::gen::GenConfig;
-use viaduct_conformance_model::reference;
+use cortenql_conformance::property::{check, describe, verdict};
+use cortenql_conformance::{corpus, runtime};
+use cortenql_conformance_model::gen::GenConfig;
+use cortenql_conformance_model::reference;
 
 /// Everything at once, on all schemas.
 #[test]

@@ -1,12 +1,12 @@
 //! The GraphiQL IDE. It sends its requests to `/graphql`.
 
 /// What the editor shows when the browser has no saved query.
-const DEFAULT_QUERY: &str = "# Welcome to Viaduct GraphiQL!
+const DEFAULT_QUERY: &str = "# Welcome to Cortenql GraphiQL!
 #
 # Start typing your GraphQL query here.
 # Press Ctrl+Space for autocomplete.
 # Click the Docs button to explore the schema.
-# Use the Global ID Utils plugin (key icon) to encode/decode Viaduct Global IDs.
+# Use the Global ID Utils plugin (key icon) to encode/decode Cortenql Global IDs.
 
 query {
   # Your query here
@@ -17,7 +17,7 @@ const HTML: &str = include_str!("../resources/graphiql/index.html");
 const CONFIG_START: &str = "const graphiQLConfig = /* VIADUCT_GRAPHIQL_CONFIG_START */";
 const CONFIG_END: &str = "/* VIADUCT_GRAPHIQL_CONFIG_END */;";
 
-/// The settings of the GraphiQL page. The default has the title `GraphiQL - Viaduct` and a welcome query.
+/// The settings of the GraphiQL page. The default has the title `GraphiQL - Cortenql` and a welcome query.
 #[derive(Debug, Clone)]
 pub struct GraphiQLHtmlConfig {
     /// The title of the page.
@@ -29,7 +29,7 @@ pub struct GraphiQLHtmlConfig {
 }
 impl Default for GraphiQLHtmlConfig {
     fn default() -> Self {
-        Self { title: "GraphiQL - Viaduct".into(), default_query: DEFAULT_QUERY.into(), storage_key: None }
+        Self { title: "GraphiQL - Cortenql".into(), default_query: DEFAULT_QUERY.into(), storage_key: None }
     }
 }
 

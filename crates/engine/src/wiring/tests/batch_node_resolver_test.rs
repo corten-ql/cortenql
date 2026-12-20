@@ -354,7 +354,7 @@ async fn requests_do_not_share_batches() {
         async move {
             let request = |selector: &NodeSelector| {
                 let own = invocation_context_for(&context, selector)?;
-                Ok::<_, viaduct_errors::throwable::Throwable>(
+                Ok::<_, cortenql_errors::throwable::Throwable>(
                     *own.request_context().unwrap().downcast_ref::<&'static str>().unwrap(),
                 )
             };

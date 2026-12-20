@@ -4,11 +4,11 @@ use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use cortenql_conformance::corpus::Known;
+use cortenql_conformance::runtime::{on_one_thread, Service};
+use cortenql_conformance_model::case::{Case, JsonMap, ObjectId, OperationSpec, World, WorldObject, WorldValue};
+use cortenql_conformance_model::gen::schemas;
 use serde_json::{json, Value as JsonValue};
-use viaduct_conformance::corpus::Known;
-use viaduct_conformance::runtime::{on_one_thread, Service};
-use viaduct_conformance_model::case::{Case, JsonMap, ObjectId, OperationSpec, World, WorldObject, WorldValue};
-use viaduct_conformance_model::gen::schemas;
 
 /// What the threads of a tokio runtime have.
 const STACK: usize = 2 << 20;

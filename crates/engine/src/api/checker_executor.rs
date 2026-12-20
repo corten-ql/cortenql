@@ -5,8 +5,8 @@
 use std::sync::{Arc, LazyLock};
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::checker_metadata::CheckerMetadata;
 use crate::api::checker_result::CheckerResult;

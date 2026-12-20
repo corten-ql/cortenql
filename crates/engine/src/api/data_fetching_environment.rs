@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Field, FieldDefinition};
 use apollo_compiler::Node;
-use viaduct_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::GraphQLObjectType;

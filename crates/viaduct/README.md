@@ -1,8 +1,8 @@
-# Viaduct for Rust
+# Cortenql
 
 Build a GraphQL service from tenant libraries. Each library owns its schema files and resolvers. The host chooses which tenants to serve.
 
-The Cargo package is `viaduct-rs`. The Rust library is `viaduct`. The separate package named `viaduct` on crates.io is unrelated.
+The Cargo package and the Rust library are both named `cortenql`.
 
 ## Add the framework
 
@@ -10,7 +10,7 @@ Use Rust 1.89 or newer.
 
 ```toml
 [dependencies]
-viaduct-rs = "0.1"
+cortenql = "0.1"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
@@ -27,10 +27,10 @@ extend type Query {
 In `src/main.rs`, generate the types and register the resolver.
 
 ```rust
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 mod generated {
-    viaduct::schema!("schema.graphqls");
+    cortenql::schema!("schema.graphqls");
 }
 
 struct Greeting;
@@ -54,8 +54,8 @@ async fn main() -> Result<()> {
 
 Run `cargo run`. Cargo tracks the schema inputs to `schema!`. You can list multiple files in one call. The service validates the combined schema and resolver bindings at startup.
 
-For independent tenant libraries, return a `Tenant` from each and pass them to `compose`. When types reference each other across tenants, generate the shared types once in a contract library and use `StandardViaduct::builder()`.
+For independent tenant libraries, return a `Tenant` from each and pass them to `compose`. When types reference each other across tenants, generate the shared types once in a contract library and use `Cortenql::builder()`.
 
-See the [standalone consumer](https://github.com/kristileka/viaduct-rs/tree/main/fixtures/starwars) and [shared schema service](https://github.com/kristileka/viaduct-rs/tree/main/examples/starwars).
+See the [standalone consumer](https://github.com/kristileka/cortenql/tree/main/fixtures/starwars) and [shared schema service](https://github.com/kristileka/cortenql/tree/main/examples/starwars).
 
-This Apache-2.0 licensed port of [Airbnb Viaduct](https://github.com/airbnb/viaduct) is independent of Airbnb.
+This Apache-2.0 licensed port of [Airbnb Viaduct](https://github.com/airbnb/viaduct) is not affiliated with or endorsed by Airbnb.

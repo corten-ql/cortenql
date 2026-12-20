@@ -1,6 +1,6 @@
 //! Starships, with a connection that fetches only the page it needs.
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, Starship, StarshipsConnection};

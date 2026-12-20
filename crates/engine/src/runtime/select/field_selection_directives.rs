@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Field;
 use apollo_compiler::Node;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::values_resolver::argument_values;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::values_resolver::argument_values;
 
 use super::selection_set::Context;
 use crate::api::engine_selection_set::FieldDirectives;

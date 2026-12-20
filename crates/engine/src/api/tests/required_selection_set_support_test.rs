@@ -1,5 +1,5 @@
 use apollo_compiler::collections::IndexMap;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
 use super::failure;
 use crate::api::execution_attribution::ExecutionAttribution;

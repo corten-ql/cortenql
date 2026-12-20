@@ -1,15 +1,15 @@
-# viaduct_conformance
+# cortenql_conformance
 
 Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) has the whole plan; the end of this file says what was left out. The package is not published.
 
-A *case* is data: a schema, a world of objects, how resolvers behave, a document and its variables. `viaduct_conformance_model` generates cases, shrinks them, and has oracle A, an executor written from the GraphQL specification. It does not know the engine. This crate builds a real engine from a case, runs it, and compares data, errors, resolver calls and the order of mutations.
+A *case* is data: a schema, a world of objects, how resolvers behave, a document and its variables. `cortenql_conformance_model` generates cases, shrinks them, and has oracle A, an executor written from the GraphQL specification. It does not know the engine. This crate builds a real engine from a case, runs it, and compares data, errors, resolver calls and the order of mutations.
 
 ```text
-cargo test -p viaduct_conformance                             # the corpus and a fixed set of cases
+cargo test -p cortenql_conformance                             # the corpus and a fixed set of cases
 CONFORMANCE_SEED=7 CONFORMANCE_CASES=20000 \
-    cargo test --release -p viaduct_conformance               # a larger search, with other cases
+    cargo test --release -p cortenql_conformance               # a larger search, with other cases
 CONFORMANCE_CASE=002-argument.json \
-    cargo test -p viaduct_conformance --test spec replay -- --nocapture
+    cargo test -p cortenql_conformance --test spec replay -- --nocapture
 python3 conformance/suite/canaries/run.py                     # does the suite notice bugs?
 ```
 
@@ -19,7 +19,7 @@ The seed is fixed unless it is set, so that a run of CI only fails because of a 
 
 | File | What | Oracle |
 | --- | --- | --- |
-| `spec.rs` | whole requests, on curated and random schemas | A: the executor of `viaduct_conformance_model` |
+| `spec.rs` | whole requests, on curated and random schemas | A: the executor of `cortenql_conformance_model` |
 | `viaduct.rs` | required selections, nodes, batches, checkers, subqueries, references and selective resolvers; mistakes that must stop the start | A, which knows these rules too |
 | `service.rs` | one engine for many requests: at once, on several threads, given up halfway, with `@defer`, and what is left afterwards | A, and the answer of a second engine |
 | `jvm_golden.rs` | 400 requests, 147 of them invalid: the whole response, with messages, places and order | D: the Kotlin engine, see `golden/` |
@@ -61,7 +61,7 @@ Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by o
 
 ## Coverage
 
-Each property in `tests/spec.rs` names the features that its cases must have exercised, with a percentage. Run with `--nocapture` to see all counts. On 2026-12-20 the tests of this package alone ran 73% of the lines of `viaduct_engine` and 93%, 91% and 98% of `validation.rs`, `scalars.rs` and `values_resolver.rs`. What they never run in the engine is mostly instrumentation, the start with modules of tenants, and the builders of selections.
+Each property in `tests/spec.rs` names the features that its cases must have exercised, with a percentage. Run with `--nocapture` to see all counts. On 2026-12-20 the tests of this package alone ran 73% of the lines of `cortenql_engine` and 93%, 91% and 98% of `validation.rs`, `scalars.rs` and `values_resolver.rs`. What they never run in the engine is mostly instrumentation, the start with modules of tenants, and the builders of selections.
 
 ## Every night
 
@@ -72,5 +72,5 @@ Each property in `tests/spec.rs` names the features that its cases must have exe
 - The order in which the next field of a mutation starts after work that nobody needs (finding 012), variable names that a resolver and its checker share (013), exponential plans (020) and what is left when the runtime stops during a request (025) have no test. The findings describe how to see them.
 - Arguments of resolvers that come from `@parent` are not generated.
 - Relations between rewritten documents, such as a fragment in place of its fields, have no tests of their own. Oracle A decides both documents already.
-- The public API of `viaduct` is not covered here, but in `crates/viaduct/tests`.
+- The public API of `cortenql` is not covered here, but in `crates/viaduct/tests`.
 - Miri, loom and the thread sanitizer do not run.

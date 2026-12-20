@@ -3,9 +3,9 @@
 use std::sync::LazyLock;
 
 use libfuzzer_sys::fuzz_target;
-use viaduct_engine::api::document_parser::parse_document;
-use viaduct_graphql::graphql_schema::GraphQLSchema;
-use viaduct_graphql::validation::validate_document;
+use cortenql_engine::api::document_parser::parse_document;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::validation::validate_document;
 
 static SCHEMA: LazyLock<GraphQLSchema> =
     LazyLock::new(|| GraphQLSchema::parse(include_str!("schema.graphqls"), "schema").expect("it is valid"));

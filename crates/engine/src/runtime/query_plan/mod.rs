@@ -35,8 +35,8 @@ use crate::api::variables_resolver::VariablesResolver;
 use apollo_compiler::ast;
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node, Schema};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
 
 use crate::runtime::constraints::Constraints;
 use crate::runtime::index::Index;

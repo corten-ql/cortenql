@@ -7,9 +7,9 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use cortenql_conformance_model::case::Case;
+use cortenql_conformance_model::gen::EXCLUDABLE;
 use serde::Deserialize;
-use viaduct_conformance_model::case::Case;
-use viaduct_conformance_model::gen::EXCLUDABLE;
 
 use crate::property::verdict;
 

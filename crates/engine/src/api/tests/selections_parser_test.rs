@@ -1,7 +1,7 @@
 use apollo_compiler::ast::Field;
 use apollo_compiler::Node;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::parsed_selections::ParsedSelections;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use super::stubs::{context, StubEnvironment};
 use super::{compact, failure};

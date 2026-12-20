@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use apollo_compiler::ast::Document;
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
-use viaduct_graphql::parsed_selections::ParsedSelections;
 
 use super::mock_registry::MockRegistry;
 use super::{map, plain_schema};

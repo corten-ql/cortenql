@@ -7,9 +7,9 @@ use apollo_compiler::ast::{FieldDefinition, Selection};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::extensions::is_parent_field;
-use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 
 use super::executor_validator::CheckerExecutorValidationCtx;
 use super::validator::Validator;

@@ -1,6 +1,6 @@
 //! Finds the definitions that refer to a definition.
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 use crate::schema::viaduct_schema::{Arg, ArgOwner, Def, Definition, Field, TypeDef, TypeDefKind, ViaductSchema};
 

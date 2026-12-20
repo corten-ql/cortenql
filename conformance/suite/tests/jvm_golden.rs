@@ -5,14 +5,14 @@ use std::collections::BTreeSet;
 use std::fs;
 
 use apollo_compiler::ast::Document;
+use cortenql_conformance::adapter;
+use cortenql_conformance::corpus::{directory, load, Known};
+use cortenql_conformance::runtime::{on_one_thread, without_panic, Service};
+use cortenql_conformance_model::case::{Case, OperationSpec, Requirement};
+use cortenql_conformance_model::gen::{mutation, Draw, GenConfig};
+use cortenql_conformance_model::normalize::Event;
+use cortenql_conformance_model::scalars::canonical;
 use serde_json::{json, Value as JsonValue};
-use viaduct_conformance::adapter;
-use viaduct_conformance::corpus::{directory, load, Known};
-use viaduct_conformance::runtime::{on_one_thread, without_panic, Service};
-use viaduct_conformance_model::case::{Case, OperationSpec, Requirement};
-use viaduct_conformance_model::gen::{mutation, Draw, GenConfig};
-use viaduct_conformance_model::normalize::Event;
-use viaduct_conformance_model::scalars::canonical;
 
 /// The cases for the Kotlin engine, by name.
 fn cases() -> Vec<(String, Case)> {

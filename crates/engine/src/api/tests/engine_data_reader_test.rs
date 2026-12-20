@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use serde_json::{json, Value};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use super::{failure, object_data, query_type};
 use crate::api::engine_data_reader::EngineDataReader;

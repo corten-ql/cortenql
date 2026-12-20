@@ -2,10 +2,10 @@
 //!
 //! [`ConnectionBuilder`] fills in the `edges` and the `pageInfo` of a connection type. [`OffsetCursor`] is the
 //! cursor that it gives to items: their position in the list.
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use viaduct_errors::exceptions::handle_framework_errors;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use cortenql_errors::exceptions::handle_framework_errors;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::context::Context;
 use crate::input::ConnectionArguments;

@@ -1,7 +1,7 @@
 // Ported from BatchingTest.kt. A timeout is an ordinary error here, and dropping the future cancels it.
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use viaduct_tenant_api::batching::*;
+use cortenql_tenant_api::batching::*;
 
 use super::starwars::*;
 use super::*;

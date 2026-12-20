@@ -14,9 +14,9 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{OperationType, Type};
 use apollo_compiler::schema::{EnumType, ExtendedType};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::scalars::{java_string, scalar_type, CoercingException, CoercionStage};
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::scalars::{java_string, scalar_type, CoercingException, CoercionStage};
 
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;

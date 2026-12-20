@@ -6,8 +6,8 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::IllegalArgumentException;
 use serde_json::Value;
-use viaduct_errors::throwable::IllegalArgumentException;
 
 use crate::api::engine_object_data::{
     EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData,

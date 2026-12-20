@@ -7,9 +7,9 @@
 use std::sync::Arc;
 
 use apollo_compiler::ast::Document;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};

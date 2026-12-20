@@ -1,4 +1,4 @@
-//! GraphQL schemas and documents as Viaduct uses them, built on `apollo-compiler`.
+//! GraphQL schemas and documents as Cortenql uses them, built on `apollo-compiler`.
 //!
 //! This crate is the layer below the engine. It knows nothing about resolvers or execution: it parses
 //! and checks schemas and documents, and answers questions about them.
@@ -7,7 +7,7 @@
 //!
 //! - [`type_definition_registry::TypeDefinitionRegistry`] holds SDL as it was written, with extensions kept
 //!   apart from the types they extend.
-//! - [`default_schema_factory::add_defaults`] adds the directives, scalars and types that every Viaduct schema
+//! - [`default_schema_factory::add_defaults`] adds the directives, scalars and types that every Cortenql schema
 //!   has, such as `@resolver`, `@scope`, `Node` and `PageInfo`.
 //! - [`graphql_schema::GraphQLSchema`] is the assembled and validated schema. Build one with
 //!   [`graphql_schema::GraphQLSchema::make_unexecutable_schema`] or [`graphql_schema::GraphQLSchema::parse`].
@@ -15,7 +15,7 @@
 //!   see, using [`scope_directive_parser`], [`scope_visitors`] and [`transformations_visitor`].
 //! - [`type_relations::GraphQLTypeRelations`] precomputes which types can be spread in which.
 //! - [`schema`] is a second, read-only model of a schema that remembers the file of every part. It merges
-//!   the SDL of all modules and runs Viaduct's own schema rules when the engine builds the schema of a service.
+//!   the SDL of all modules and runs Cortenql's own schema rules when the engine builds the schema of a service.
 //!
 //! # Documents
 //!
