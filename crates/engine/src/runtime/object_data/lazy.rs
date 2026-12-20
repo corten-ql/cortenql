@@ -64,7 +64,7 @@ impl LazyEngineObjectData {
         match self {
             Self::Node(node) => {
                 let mut state = node.state.lock().unwrap_or_else(PoisonError::into_inner);
-                let data = std::mem::replace(&mut *state, State::Pending);
+                let data = std::mem::replace(&mut *state, State::Failed(cancelled()));
                 drop(state);
                 // Dropping it can run code of tenants, so not under the lock.
                 drop(data);

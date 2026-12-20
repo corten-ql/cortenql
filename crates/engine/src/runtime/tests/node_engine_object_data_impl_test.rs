@@ -203,3 +203,13 @@ async fn readers_do_not_wait_for_a_dropped_resolution() {
     let error = node.read("name").now_or_never().expect("still waits").unwrap_err();
     assert!(error.is_cancellation(), "{error:?}");
 }
+
+/// The data refers to the request, so nothing keeps it after the end.
+#[tokio::test]
+async fn reads_after_the_request_ended_are_cancelled() {
+    let node = Node::new(each_field);
+    node.resolve("name").await.unwrap();
+    node.context.request.release();
+    let error = node.read("name").await.unwrap_err();
+    assert!(error.is_cancellation(), "{error:?}");
+}
