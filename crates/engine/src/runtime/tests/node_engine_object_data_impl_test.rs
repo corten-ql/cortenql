@@ -212,4 +212,9 @@ async fn reads_after_the_request_ended_are_cancelled() {
     node.context.request.release();
     let error = node.read("name").await.unwrap_err();
     assert!(error.is_cancellation(), "{error:?}");
+
+    // A resolution can also end after the request.
+    node.resolve("age").await.unwrap();
+    let error = node.read("age").await.unwrap_err();
+    assert!(error.is_cancellation(), "{error:?}");
 }

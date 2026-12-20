@@ -179,6 +179,10 @@ impl NodeEngineObjectDataImpl {
                 (Err(_), _) => return result,
             }
         }
+        // The request can have ended meanwhile, and then nothing else would clear what was just stored.
+        if context.request.is_released() {
+            LazyEngineObjectData::Node(self.clone()).clear();
+        }
         self.ready.complete(());
         result
     }

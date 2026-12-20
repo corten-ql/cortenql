@@ -8,6 +8,7 @@
 //! executes itself.
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use futures_util::future::{BoxFuture, FutureExt};
@@ -95,9 +96,16 @@ pub struct RequestCaches {
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
     /// All references that were resolved. A fork shares them with its request.
-    references: Arc<Mutex<Vec<LazyEngineObjectData>>>,
+    references: Arc<References>,
     /// Whether this is a fork. It ends before its request does, which may still read the references.
     is_fork: bool,
+}
+
+/// The references that a request and its forks resolved, until the request ends.
+#[derive(Default)]
+struct References {
+    resolved: Mutex<Vec<LazyEngineObjectData>>,
+    is_released: AtomicBool,
 }
 
 impl RequestState {
@@ -158,8 +166,22 @@ impl RequestState {
         lock(&self.caches.results).push(result.clone());
     }
     /// Remembers a reference so that `release` can clear it. Must be called for every one that is resolved.
+    ///
+    /// A reference that is resolved after the request ended is cleared right away.
     pub fn add_reference(&self, reference: LazyEngineObjectData) {
-        lock(&self.caches.references).push(reference);
+        lock(&self.caches.references.resolved).push(reference);
+        if self.is_released() {
+            self.clear_references();
+        }
+    }
+    /// Whether the request ended. What a reference is resolved to after that has to be cleared by the one who
+    /// stores it.
+    pub fn is_released(&self) -> bool {
+        self.caches.references.is_released.load(SeqCst)
+    }
+    fn clear_references(&self) {
+        let references = std::mem::take(&mut *lock(&self.caches.references.resolved));
+        references.iter().for_each(LazyEngineObjectData::clear);
     }
     /// Clears the results and references and drops the data loaders. Must be called at the end of a request.
     ///
@@ -169,8 +191,8 @@ impl RequestState {
         let results = std::mem::take(&mut *lock(&self.caches.results));
         results.iter().for_each(ObjectEngineResult::clear);
         if !self.caches.is_fork {
-            let references = std::mem::take(&mut *lock(&self.caches.references));
-            references.iter().for_each(LazyEngineObjectData::clear);
+            self.caches.references.is_released.store(true, SeqCst);
+            self.clear_references();
         }
         lock(&self.caches.field_loaders).clear();
         lock(&self.caches.node_loaders).clear();
