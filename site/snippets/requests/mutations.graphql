@@ -1,0 +1,4 @@
+mutation {
+  first: addReview(input: { isbn: "222", stars: 5 }) { stars }
+  addReviewAndAverage(input: { isbn: "222", stars: 2 })
+}

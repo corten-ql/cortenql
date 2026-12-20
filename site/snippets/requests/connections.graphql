@@ -1,0 +1,7 @@
+{
+  books(first: 2) {
+    totalCount
+    edges { cursor node { title } }
+    pageInfo { hasNextPage endCursor }
+  }
+}

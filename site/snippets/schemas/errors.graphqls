@@ -1,0 +1,13 @@
+type Book {
+  title: String!
+  "Null with an error if the review service is down."
+  stars: Float @resolver
+  "Null with an error if the publisher does not allow one."
+  excerpt: String @resolver
+  "Not nullable, so a failure removes the whole book."
+  price: Int! @resolver
+}
+
+extend type Query {
+  bookOfTheWeek: Book @resolver
+}

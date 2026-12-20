@@ -1,0 +1,1 @@
+{{#document docs/release.md}}

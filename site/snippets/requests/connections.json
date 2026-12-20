@@ -1,0 +1,25 @@
+{
+  "data": {
+    "books": {
+      "totalCount": 4,
+      "edges": [
+        {
+          "cursor": "X19jb3J0ZW5xbDppZHg6MA",
+          "node": {
+            "title": "Harbour"
+          }
+        },
+        {
+          "cursor": "X19jb3J0ZW5xbDppZHg6MQ",
+          "node": {
+            "title": "Salt"
+          }
+        }
+      ],
+      "pageInfo": {
+        "hasNextPage": true,
+        "endCursor": "X19jb3J0ZW5xbDppZHg6MQ"
+      }
+    }
+  }
+}
