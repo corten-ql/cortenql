@@ -1,6 +1,6 @@
 # 011: Whether a scoped view exists can depend on the names of types
 
-Oracle: the model of `@scope` in `viaduct_conformance_model::scope`. Found by `scopes` in `tests/schemas.rs`.
+Oracle: the model of `@scope` in `cortenql_conformance_model::scope`. Found by `scopes` in `tests/schemas.rs`.
 
 ## Case
 

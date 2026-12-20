@@ -7,7 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use viaduct_errors::throwable::ViaductException;
+use cortenql_errors::throwable::ViaductException;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;

@@ -4,8 +4,8 @@
 //! `EngineExecutionContext`.
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};

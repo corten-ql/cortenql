@@ -5,7 +5,7 @@ use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::schema_provenance::SchemaProvenance;
 use crate::schema::viaduct_schema::{Arg, Definition, Directive, Field, TypeDef, TypeDefKind};
 
-/// Viaduct has no subscriptions. Reports each field that is not the placeholder `_`, so that the
+/// Cortenql has no subscriptions. Reports each field that is not the placeholder `_`, so that the
 /// location is the file that added it.
 pub struct NoSubscriptionsRule;
 impl ValidationRule for NoSubscriptionsRule {

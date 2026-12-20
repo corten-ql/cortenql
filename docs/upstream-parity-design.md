@@ -1,10 +1,12 @@
 # Staying equal to upstream: design
 
-Status: design, not implemented. It follows `docs/test-system-design.md` and builds on what that produced.
+Status: parts 1 and 5 are done (2026-12-20). Parts 2, 3 and 4 are designed and not implemented. This document follows `docs/test-system-design.md` and builds on what that produced.
 
-Three changes, in this order. Each is one pull request.
+The changes, in the order of the last section. Each is one pull request.
 
 ## 1. The test system moves out of `crates/`
+
+Done on 2026-12-20.
 
 `crates/` holds the framework and nothing else.
 
@@ -73,14 +75,14 @@ Rules for the agent, in addition to section 10 of `docs/test-system-design.md`: 
 ### Limits to state in the README
 
 - Engine 2 (`runtime2`) is not ported. If upstream makes it the default, following it is a port of its own.
-- JVM-only parts have no counterpart; `viaduct_codegen` and the macros replace them and are maintained here.
+- JVM-only parts have no counterpart; `cortenql_codegen` and the macros replace them and are maintained here.
 - "Equal to upstream" is what the side-by-side run can show: the features that the generators produce. `docs/test-system-design.md` section 9 says how that is measured.
 
 ## 4. The replacement of graphql-java, fully tested
 
 Upstream gets parsing, the schema, validation, coercion, scalars and introspection from graphql-java, a library with many years of use. Here `apollo-compiler` parses, and the rest is written by hand in `crates/graphql` and `crates/engine/src/runtime/execution/introspection.rs`. Nothing of Viaduct's Kotlin describes this behaviour, so it has to be pinned by graphql-java itself.
 
-State on 2026-12-20, from the conformance tests alone: `validation.rs` 93% of lines, `scalars.rs` 91%, `values_resolver.rs` 98%, but `viaduct_graphql` as a whole 47%. The gap is the schema side.
+State on 2026-12-20, from the conformance tests alone: `validation.rs` 93% of lines, `scalars.rs` 91%, `values_resolver.rs` 98%, but `cortenql_graphql` as a whole 47%. The gap is the schema side.
 
 The oracle for all of this is graphql-java at the version in upstream's `gradle/libs.versions.toml`, called by small Java programs like `golden/ScalarGolden.java` that use nothing of Viaduct. Their output is committed as JSON lines and is recorded again when part 3 moves the version.
 
@@ -100,9 +102,11 @@ Work:
 3. Take the cases of graphql-java's own tests for the validator, `ValuesResolver` and `SchemaGenerator` at that version as fixed inputs. Only inputs are taken; expected values come from running the library.
 4. Canaries for each row of the table.
 
-Done when, with the conformance tests and the tests of `viaduct_graphql` together: every file of `crates/graphql/src` that is not Viaduct-specific is at 90% of lines or the uncovered lines are listed with a reason; mutation testing runs over all of `crates/graphql` and each surviving mutant is explained; every difference from graphql-java is a finding or an entry in `docs/differences-from-upstream.md`.
+Done when, with the conformance tests and the tests of `cortenql_graphql` together: every file of `crates/graphql/src` that is not Viaduct-specific is at 90% of lines or the uncovered lines are listed with a reason; mutation testing runs over all of `crates/graphql` and each surviving mutant is explained; every difference from graphql-java is a finding or an entry in `docs/differences-from-upstream.md`.
 
 ## 5. The project is renamed to Cortenql
+
+Done on 2026-12-20, except for what only the maintainer can do: renaming the repository on GitHub and reserving the crate name on crates.io.
 
 Decided by the maintainer on 2026-12-20: the project gets a name of its own, `cortenql` (after Corten, the steel that is made to rust). The Apache 2.0 licence of upstream allows the port but gives no right to the name Viaduct. The spelling `cortenql` is confirmed. Check that the crate name, the GitHub name and the domain are registered before starting.
 
@@ -123,6 +127,8 @@ What does not change:
 - `NOTICE`, `LICENSE` and the sentence that this is a port of Airbnb Viaduct at a named commit. The licence requires them. "A Rust port of Airbnb Viaduct" stays in the README as a description, and "not affiliated with or endorsed by Airbnb" stays.
 - Names inside the code that are upstream's class names (`ViaductSchema`, `StandardViaduct`, `ViaductDataFetchingEnvironment`, …), the `// Ported from` comments, and the directives of the schema language (`@resolver`, `@scope`, …). Part 3 finds the Rust counterpart of a Kotlin file by these names. Schemas written for Viaduct keep working.
 - Error class names in `Throwable` and messages that upstream's goldens compare.
+- What clients, dashboards or stored data may rely on because upstream has it: the names of metrics (`viaduct.execution`, …), error codes (`VIADUCT_…`), the prefix of cursors, and the resource paths of schema files.
+- The directories under `crates/`, so the facade is in `crates/viaduct`.
 
 Decided: the public entry point `StandardViaduct` gets the alias `Cortenql` (`pub type Cortenql = StandardViaduct;`) in the facade and its prelude, and the README, the getting-started guide and the examples use the alias. The type itself keeps its name, so the mapping to upstream stays. Other public types with "Viaduct" in the name get an alias only if an ordinary service has to write them.
 

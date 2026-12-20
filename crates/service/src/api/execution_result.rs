@@ -4,8 +4,8 @@
 //! that the accessors do not expose. The engine's own results supply both.
 use std::sync::Arc;
 
+use cortenql_engine::api::resolver_error::{GraphQLError, PathSegment};
 use serde_json::{Map, Value};
-use viaduct_engine::api::resolver_error::{GraphQLError, PathSegment};
 
 /// One payload of a result. [`StandardResult`] is complete. Incremental results start with an
 /// [`InitialResult`], followed by [`UpdateResult`]s. Errors are sorted by path, then by message.

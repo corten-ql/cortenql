@@ -1,4 +1,4 @@
-# Viaduct Rust implementation brief for Fable
+# Cortenql implementation brief for Fable
 
 ## Assignment
 
@@ -9,7 +9,7 @@ Read this entire brief, `CONTRIBUTING.md`, `NOTICE`, `docs/architecture.md` and 
 ## What already exists in the handoff
 
 - The root is a virtual Cargo workspace. It has nine framework packages, three example applications and three packages under the full Star Wars application. The independent consumer workspace is excluded from the root.
-- The current draft adds `viaduct::schema!`, `Tenant` and `compose`, changes the starter, splits the full demo and adds a consumer CI test. Look for these before implementing anything twice.
+- The current draft adds `cortenql::schema!`, `Tenant` and `compose`, changes the starter, splits the full demo and adds a consumer CI test. Look for these before implementing anything twice.
 - Locked Cargo metadata for Linux and formatting passed during preparation. Compilation, Clippy, rustdoc, runtime tests and packaging were **not** verified. Treat the draft as unproven. Record initial failures separately from later changes.
 - The Rust service still builds and validates a schema at startup and plans and executes GraphQL requests at runtime. Compile-time schema generation produces types, field markers and embedded SDL. Do not claim that it eliminates the runtime. Engine 2 and new execution semantics are outside scope.
 
@@ -17,7 +17,7 @@ Read this entire brief, `CONTRIBUTING.md`, `NOTICE`, `docs/architecture.md` and 
 
 Keep a single flat `crates/` directory and the existing package names. Cargo accepts member paths and globs, including nested paths. The directory label is conventional. A crate boundary earns its place through dependency direction, compilation role or a distinct API. A folder grouping alone enforces none of these. See [Cargo workspaces](https://doc.rust-lang.org/cargo/reference/workspaces.html) and [Cargo targets](https://doc.rust-lang.org/cargo/reference/cargo-targets.html).
 
-Use this map in contributor documentation. The left column is the existing directory under `crates/`. Dependency entries cover direct Viaduct production dependencies, excluding development dependencies. The package name is `viaduct_<directory>` except for the facade itself.
+Use this map in contributor documentation. The left column is the existing directory under `crates/`. Dependency entries cover direct Cortenql production dependencies, excluding development dependencies. The package name is `cortenql_<directory>` except for the facade itself.
 
 | Directory | Owns | Direct internal dependencies |
 | --- | --- | --- |
@@ -74,29 +74,29 @@ The root manifest of the consumer should declare one framework source under `[wo
 
 ```toml
 [workspace.dependencies]
-viaduct = { path = "../../crates/viaduct" }
+cortenql = { path = "../../crates/viaduct" }
 ```
 
-Each consuming package uses `viaduct.workspace = true`. The host depends on both tenant libraries and an async runtime. Each tenant should require only the facade for this example. No direct internal framework dependencies, build dependency, framework CLI, build script, network service, environment-specific absolute path or repository source include. Keep the name `viaduct` for generated paths. Document that dependency renaming is unsupported unless separately implemented and tested.
+Each consuming package uses `cortenql.workspace = true`. The host depends on both tenant libraries and an async runtime. Each tenant should require only the facade for this example. No direct internal framework dependencies, build dependency, framework CLI, build script, network service, environment-specific absolute path or repository source include. Keep the name `cortenql` for generated paths. Document that dependency renaming is unsupported unless separately implemented and tested.
 
 Each tenant owns its schema, private resolver, optional per-tenant services and private `generated` module. Each `src/generated/mod.rs` contains only the declaration and any necessary documentation.
 
 ```rust
-viaduct::schema!("schema/query.graphqls");
+cortenql::schema!("schema/query.graphqls");
 ```
 
 The characters tenant extends Query with `hero: String! @resolver`. Its resolver returns Leia. The planets tenant extends Query with `planet: String! @resolver` and returns Alderaan. Both can use the same private Rust identifier `Lookup`. Each public library entry point returns a schema and its resolver registrations together.
 
 ```rust
-pub fn module() -> viaduct::Result<viaduct::Tenant> {
-    Ok(viaduct::Tenant::new(generated::SDL, viaduct::tenant_module!("characters")?))
+pub fn module() -> cortenql::Result<cortenql::Tenant> {
+    Ok(cortenql::Tenant::new(generated::SDL, cortenql::tenant_module!("characters")?))
 }
 ```
 
 The host should need only the following framework code to compose both tenants.
 
 ```rust
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 let service = compose([characters::module()?, planets::module()?])?.build().await?;
 let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId::Base).await?;
@@ -110,7 +110,7 @@ Start in `crates/macros/src/lib.rs`, `crates/codegen/src/lib.rs`, `crates/viaduc
 
 - Keep the single- and multiple-file macro forms, including a trailing comma. Resolve literal UTF-8 paths from the invoking package manifest. Reject absolute paths and missing inputs with an actionable diagnostic. Preserve relative sibling paths used by the full contract. Never scan the whole repository.
 - Ensure listed files are tracked by stable Rust, including edits to a non-first file without a clean rebuild. Newly created files must be explicitly listed. Use the same ordered, newline-separated text for generation and runtime. Cover a file ending in a GraphQL comment without a trailing newline. Preserve useful filenames and locations in diagnostics. Do not silently ignore malformed SDL.
-- Emit the generated public types and `SDL` inside the caller's module. No writes into application source. Keep `viaduct_codegen::generate_from_files` working for tutorials and preserve the internal generation path used by golden tests. Centralize facade path rendering. Avoid adding any more global string replacements. If changing rendering, verify that literals and backing type paths survive unmodified.
+- Emit the generated public types and `SDL` inside the caller's module. No writes into application source. Keep `cortenql_codegen::generate_from_files` working for tutorials and preserve the internal generation path used by golden tests. Centralize facade path rendering. Avoid adding any more global string replacements. If changing rendering, verify that literals and backing type paths survive unmodified.
 - Keep the public signatures of `Tenant::new` and `compose`. Preserve input order and pass the combined schema and scoped resolver sets through the existing service builder. Preserve builder options such as MAT and instrumentation. Document that setting a replacement schema on that builder overrides the composed schema.
 - Reject duplicate tenant identities in the new composition path, with the tenant name in the error. Reuse existing validation for conflicting SDL and duplicate resolver ownership where possible. Fail by service startup at the latest. Never silently overwrite a field. Preserve valid separate extensions of Query. Do not change the existing low-level builder's compatibility semantics.
 - Verify that registration matches the exact Rust module or a descendant separated by `::`. A matching string prefix alone is insufficient. Keep registrations scoped to selected tenants even when other tenant crates are linked. Scoped services of the same Rust type must be resolved from each tenant's own `Services`. If the current registration mechanism cannot distinguish two crate versions with identical module paths, document the limitation for review. Avoid redesigning inventory without a failing case.
@@ -129,7 +129,7 @@ The full demo is a connected graph. Film refers to Planet and Planet refers back
 
 ### 5. Simplify the public surface people see
 
-The draft examples still contain many imports through `viaduct::tenant_api`, `viaduct::tenant_runtime` and `viaduct::service`. Migrate ordinary example code to the existing facade and prelude. Use explicit imports when glob imports cause ambiguity. Make a small, additive re-export only where a common example needs it. Keep advanced codec, batching and exception APIs explicitly qualified where appropriate. Report remaining deep imports with a reason. Do not add a wildcard export of an internal crate, remove compatibility paths or make existing modules private.
+The draft examples still contain many imports through `cortenql::tenant_api`, `cortenql::tenant_runtime` and `cortenql::service`. Migrate ordinary example code to the existing facade and prelude. Use explicit imports when glob imports cause ambiguity. Make a small, additive re-export only where a common example needs it. Keep advanced codec, batching and exception APIs explicitly qualified where appropriate. Report remaining deep imports with a reason. Do not add a wildcard export of an internal crate, remove compatibility paths or make existing modules private.
 
 For navigation, separate the two macro implementations into private source modules under `crates/macros/src/` if the added diagnostics and tests warrant it. Keep proc-macro entry points in `lib.rs`. Move composition implementation and its focused tests into `crates/viaduct/src/tenant.rs` and re-export `Tenant` and `compose` at their current paths. Keep the facade's crate-level guide, re-exports and prelude easy to find. No additional crates are needed.
 

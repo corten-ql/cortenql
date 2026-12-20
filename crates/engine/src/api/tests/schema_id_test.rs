@@ -1,4 +1,4 @@
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 use crate::api::schema_id::SchemaId;
 

@@ -1,6 +1,6 @@
 //! Planets and their fields that have a resolver.
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use crate::common::{invalid, now, page_size, strings, Catalog, ExternalDataClient};
 use crate::schema::{

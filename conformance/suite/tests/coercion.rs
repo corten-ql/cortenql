@@ -5,16 +5,16 @@ use std::collections::BTreeSet;
 use apollo_compiler::ast::{Document, Type};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Schema;
+use cortenql_conformance::adapter;
+use cortenql_conformance::property::check_by;
+use cortenql_conformance_model::case::{Case, TypeKind};
+use cortenql_conformance_model::gen::{self, Draw, GenConfig};
+use cortenql_conformance_model::reference::coercion;
+use cortenql_conformance_model::scalars::canonical;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::scalars::{java_string, scalar_type};
+use cortenql_graphql::values_resolver::coerce_variable_values;
 use serde_json::Value as JsonValue;
-use viaduct_conformance::adapter;
-use viaduct_conformance::property::check_by;
-use viaduct_conformance_model::case::{Case, TypeKind};
-use viaduct_conformance_model::gen::{self, Draw, GenConfig};
-use viaduct_conformance_model::reference::coercion;
-use viaduct_conformance_model::scalars::canonical;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::scalars::{java_string, scalar_type};
-use viaduct_graphql::values_resolver::coerce_variable_values;
 
 /// What `LegacyInputInterceptor` of upstream does. The engine has the same, but not for others to use.
 fn interceptor(schema: &Schema, ty: &Type, value: &JsonValue) -> Result<JsonValue, Throwable> {

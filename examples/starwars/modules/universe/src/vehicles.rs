@@ -1,6 +1,6 @@
 //! Vehicles.
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, Vehicle};

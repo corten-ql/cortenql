@@ -6,7 +6,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{InlineFragment, Selection};
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use super::execution_selection_set::ExecutionSelectionSet;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;

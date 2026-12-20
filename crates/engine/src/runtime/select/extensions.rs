@@ -4,9 +4,9 @@
 use apollo_compiler::ast::{Definition, Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
-use viaduct_graphql::type_relations::GraphQLTypeRelation;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
+use cortenql_graphql::type_relations::GraphQLTypeRelation;
 
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;

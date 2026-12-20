@@ -19,7 +19,7 @@ const SDL: &str = r#"
     }
 "#;
 
-fn coerce(arguments: &str, variables: Value) -> Result<Value, viaduct_errors::throwable::Throwable> {
+fn coerce(arguments: &str, variables: Value) -> Result<Value, cortenql_errors::throwable::Throwable> {
     let schema = schema(SDL);
     let document = parse_document(&format!("{{ f({arguments}) }}")).unwrap();
     let operation = document.definitions[0].as_operation_definition().unwrap();
@@ -93,7 +93,7 @@ fn one_of() {
     }
 }
 
-fn coerce_variables(definitions: &str, raw: Value) -> Result<Value, viaduct_errors::throwable::Throwable> {
+fn coerce_variables(definitions: &str, raw: Value) -> Result<Value, cortenql_errors::throwable::Throwable> {
     let schema = schema(SDL);
     let document = parse_document(&format!("query({definitions}) {{ __typename }}")).unwrap();
     let operation = document.definitions[0].as_operation_definition().unwrap();

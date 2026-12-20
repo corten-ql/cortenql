@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
-use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use viaduct_graphql::graphql_schema::GraphQLSchema;
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};

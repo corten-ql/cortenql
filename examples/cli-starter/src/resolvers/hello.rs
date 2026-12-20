@@ -1,7 +1,7 @@
 //! Ten resolvers that say hello.
 
 use crate::schema::query;
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 struct Hello1;
 #[resolver]

@@ -1,7 +1,7 @@
 //! [`InputValue`]: the conversion between Rust values and the values of arguments and input fields.
 use apollo_compiler::ast::Type;
+use cortenql_errors::throwable::Throwable;
 use serde_json::Value;
-use viaduct_errors::throwable::Throwable;
 
 use crate::context::Context;
 use crate::output_value::{null_for_non_null, usage_error};

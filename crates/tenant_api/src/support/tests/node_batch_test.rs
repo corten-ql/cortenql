@@ -4,10 +4,10 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::exceptions::{TenantResolverException, TenantUsageException};
+use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 use tokio::sync::Barrier;
 use tokio::time::timeout;
-use viaduct_errors::exceptions::{TenantResolverException, TenantUsageException};
-use viaduct_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
 use crate::support::node_batch::{execute_node_batch, NodeBatchContext};
 use crate::support::unique_key_partition::partition_by_unique_key;

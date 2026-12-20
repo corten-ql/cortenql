@@ -2,12 +2,12 @@
 //! upstream. `golden/codecs.jsonl` has what upstream does, and any text can be encoded and decoded again.
 use std::fs;
 
+use cortenql_conformance::corpus::{directory, Known};
+use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
+use cortenql_tenant_api::support::offset_cursor_codec as cursor;
 use proptest::prelude::*;
 use serde::Deserialize;
-use viaduct_conformance::corpus::{directory, Known};
-use viaduct_engine::api::global_id_codec::GlobalIDCodec;
-use viaduct_engine::api::global_id_codec_default::GlobalIDCodecDefault;
-use viaduct_tenant_api::support::offset_cursor_codec as cursor;
 
 #[derive(Deserialize)]
 struct Row {

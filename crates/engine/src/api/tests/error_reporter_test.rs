@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::json;
-use viaduct_errors::throwable::Throwable;
 
 use super::{location, map, response_path};
 use crate::api::error_reporter::{ErrorReporter, Metadata, NoopErrorReporter};

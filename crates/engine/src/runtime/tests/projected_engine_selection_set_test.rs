@@ -3,8 +3,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::IllegalArgumentException;
 use serde_json::json;
-use viaduct_errors::throwable::IllegalArgumentException;
 
 use super::selection_set_test::SDL;
 use super::{failure, map, schema, select, selection};

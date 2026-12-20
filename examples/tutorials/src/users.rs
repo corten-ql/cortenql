@@ -1,7 +1,7 @@
 //! Resolvers for fields and nodes, and mutations.
+use cortenql::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use viaduct::prelude::*;
 
 use schema::*;
 

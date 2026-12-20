@@ -5,9 +5,9 @@
 use std::fmt;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::source_location::SourceLocation;
 use serde_json::{Map, Value};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::source_location::SourceLocation;
 
 use crate::api::execution_input::RequestContext;
 use crate::api::resolver_error::PathSegment;

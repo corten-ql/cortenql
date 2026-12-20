@@ -1,5 +1,5 @@
+use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Map, Value as JsonValue};
-use viaduct_errors::throwable::Throwable;
 
 use crate::default_schema_factory::DEFAULT_SCALARS;
 use crate::scalars::*;

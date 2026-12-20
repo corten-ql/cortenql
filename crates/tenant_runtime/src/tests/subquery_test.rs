@@ -1,5 +1,5 @@
 // Ported from KotlinSubqueryExecutionContractTest.kt and EngineExecutionContextWrapperImplTest.kt
-use viaduct_tenant_api::variables::Variables;
+use cortenql_tenant_api::variables::Variables;
 
 use super::starwars::*;
 use super::*;

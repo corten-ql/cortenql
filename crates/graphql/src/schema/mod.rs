@@ -1,4 +1,4 @@
-//! A model of GraphQL schemas, and the rules that Viaduct checks them with.
+//! A model of GraphQL schemas, and the rules that Cortenql checks them with.
 pub mod invariants;
 pub mod literal;
 mod resource_paths;

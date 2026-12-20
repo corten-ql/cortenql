@@ -3,7 +3,7 @@
 mod resolvers;
 #[allow(dead_code)]
 mod schema {
-    viaduct::schema!("schema.graphqls");
+    cortenql::schema!("schema.graphqls");
 }
 mod server;
 #[cfg(test)]
@@ -11,26 +11,26 @@ mod tests;
 
 use std::error::Error;
 
+use cortenql::prelude::*;
 use serde_json::{Map, Value};
-use viaduct::prelude::*;
 
 /// The port of `serve` without a port argument.
 const DEFAULT_PORT: &str = "8080";
 
 /// Builds the service from the schema file and the resolvers of this crate.
-async fn create_viaduct() -> Result<StandardViaduct> {
+async fn create_cortenql() -> Result<Cortenql> {
     compose([resolvers::module()?])?.build().await
 }
 
 /// Executes a query against the base schema and gives the response as JSON.
-async fn run(viaduct: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {
-    let result = viaduct.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+async fn run(cortenql: &Cortenql, query: &str) -> Result<Map<String, Value>> {
+    let result = cortenql.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     Ok(result.to_specification())
 }
 
 /// Serves GraphQL and GraphiQL on this port until the process ends.
 async fn serve(port: &str) -> std::result::Result<(), Box<dyn Error>> {
-    let router = server::router(create_viaduct().await.map_err(|error| error.to_string())?);
+    let router = server::router(create_cortenql().await.map_err(|error| error.to_string())?);
     // Only reachable from this computer.
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port.parse::<u16>()?)).await?;
     println!("GraphiQL: http://localhost:{port}/graphiql");
@@ -46,8 +46,8 @@ async fn main() -> std::result::Result<(), Box<dyn Error>> {
         ["serve", port] => serve(port).await,
         [] | [_] => {
             let query = arguments.first().map_or("{ greeting }", String::as_str);
-            let viaduct = create_viaduct().await.map_err(|error| error.to_string())?;
-            let result = run(&viaduct, query).await.map_err(|error| error.to_string())?;
+            let cortenql = create_cortenql().await.map_err(|error| error.to_string())?;
+            let result = run(&cortenql, query).await.map_err(|error| error.to_string())?;
             println!("{}", serde_json::to_string_pretty(&result)?);
             Ok(())
         }

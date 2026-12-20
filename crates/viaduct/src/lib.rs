@@ -1,10 +1,10 @@
-//! Viaduct: a GraphQL framework for one schema that many teams contribute to.
+//! Cortenql: a GraphQL framework for one schema that many teams contribute to.
 //!
-//! Each team writes a *tenant module*: a part of the schema and the resolvers for it. Viaduct plans
+//! Each team writes a *tenant module*: a part of the schema and the resolvers for it. Cortenql plans
 //! each operation, runs the resolvers that it needs, batches them and puts the response together.
 //!
-//! Install the `viaduct-rs` package and import the library as `viaduct`. If you rename the dependency
-//! to `graph`, put `extern crate graph as viaduct;` at your crate root so generated code can find it.
+//! Install the `cortenql` package and import the library as `cortenql`. If you rename the dependency
+//! to `graph`, put `extern crate graph as cortenql;` at your crate root so generated code can find it.
 //!
 //! # A service in four steps
 //!
@@ -15,10 +15,10 @@
 //! 4. Build the service and execute operations:
 //!
 //! ```ignore
-//! use viaduct::prelude::*;
+//! use cortenql::prelude::*;
 //!
 //! mod generated {
-//!     viaduct::schema!("schema/query.graphqls");
+//!     cortenql::schema!("schema/query.graphqls");
 //! }
 //! use generated::query;
 //!
@@ -31,13 +31,13 @@
 //! }
 //!
 //! let tenant = Tenant::new(generated::SDL, tenant_module!("hello")?);
-//! let viaduct = compose([tenant])?.build().await?;
-//! let result = viaduct.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
+//! let cortenql = compose([tenant])?.build().await?;
+//! let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
 //! ```
 //!
 //! # Main entry points
 //!
-//! - [`StandardViaduct`]: the service. [`StandardViaduct::builder`] takes a [`SchemaConfiguration`] and the
+//! - [`Cortenql`]: the service. [`Cortenql::builder`](StandardViaduct::builder) takes a [`SchemaConfiguration`] and the
 //!   modules, and `build()` validates both.
 //! - [`Viaduct`]: the trait with `execute` and `reactive_execute`. A request is an [`ExecutionInput`] and the
 //!   [`SchemaId`] of the schema it runs against.
@@ -60,52 +60,57 @@
 //! [`prelude`] has what most services need. The modules below give access to everything else.
 
 /// The engine: plans and executes operations. Services rarely use it directly.
-pub use viaduct_engine as engine;
+pub use cortenql_engine as engine;
 /// The errors that all parts share.
-pub use viaduct_errors as errors;
+pub use cortenql_errors as errors;
 /// GraphQL documents and schemas.
-pub use viaduct_graphql as graphql;
+pub use cortenql_graphql as graphql;
 /// Setting up a service and executing operations.
-pub use viaduct_service as service;
+pub use cortenql_service as service;
 /// What resolvers are written with. Generated code refers to this.
-pub use viaduct_tenant_api as tenant_api;
+pub use cortenql_tenant_api as tenant_api;
 /// Tenant modules and the registration of resolvers. `#[resolver]` refers to this.
-pub use viaduct_tenant_runtime as tenant_runtime;
+pub use cortenql_tenant_runtime as tenant_runtime;
 
 mod tenant;
 
-pub use tenant::{compose, Tenant};
-pub use viaduct_engine::runtime::mat::MatSettings;
-pub use viaduct_macros::schema;
-pub use viaduct_service::api::execution_input::ExecutionInput;
-pub use viaduct_service::api::schema_id::SchemaId;
-pub use viaduct_service::api::viaduct::Viaduct;
-pub use viaduct_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
-pub use viaduct_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
-pub use viaduct_service::standard_viaduct::StandardViaduct;
-pub use viaduct_tenant_api::{Result, Throwable};
-pub use viaduct_tenant_runtime::registration::Services;
+pub use cortenql_engine::runtime::mat::MatSettings;
+pub use cortenql_macros::schema;
+pub use cortenql_service::api::execution_input::ExecutionInput;
+pub use cortenql_service::api::schema_id::SchemaId;
+pub use cortenql_service::api::viaduct::Viaduct;
+pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
+pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
+pub use cortenql_service::standard_viaduct::StandardViaduct;
+pub use cortenql_tenant_api::{Result, Throwable};
+pub use cortenql_tenant_runtime::registration::Services;
 /// Registers a resolver, so that [`tenant_module!`] finds it.
-pub use viaduct_tenant_runtime::resolver;
-pub use viaduct_tenant_runtime::tenant_module;
-pub use viaduct_tenant_runtime::tenant_module::{load_modules, TenantModule};
+pub use cortenql_tenant_runtime::resolver;
+pub use cortenql_tenant_runtime::tenant_module;
+pub use cortenql_tenant_runtime::tenant_module::{load_modules, TenantModule};
+pub use tenant::{compose, Tenant};
 
-/// What most services and resolvers need: `use viaduct::prelude::*;`
+/// The service that executes operations, under the name of this project. [`StandardViaduct`] is what upstream calls
+/// it; both are the same type.
+pub type Cortenql = StandardViaduct;
+
+/// What most services and resolvers need: `use cortenql::prelude::*;`
 pub mod prelude {
-    pub use viaduct_tenant_api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
-    pub use viaduct_tenant_api::context::Context;
-    pub use viaduct_tenant_api::global_id::GlobalID;
-    pub use viaduct_tenant_api::input::{ConnectionArguments, NoArguments};
-    pub use viaduct_tenant_api::resolver::{
+    pub use cortenql_tenant_api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
+    pub use cortenql_tenant_api::context::Context;
+    pub use cortenql_tenant_api::global_id::GlobalID;
+    pub use cortenql_tenant_api::input::{ConnectionArguments, NoArguments};
+    pub use cortenql_tenant_api::resolver::{
         BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResolver, NodeResults, Requirements, Variable,
         VariablesProvider,
     };
-    pub use viaduct_tenant_api::resolver_context::{FieldContext, NodeContext, VariablesContext};
-    pub use viaduct_tenant_api::scalars::BackingData;
-    pub use viaduct_tenant_api::variables::Variables;
+    pub use cortenql_tenant_api::resolver_context::{FieldContext, NodeContext, VariablesContext};
+    pub use cortenql_tenant_api::scalars::BackingData;
+    pub use cortenql_tenant_api::variables::Variables;
 
     pub use crate::{
-        compose, load_modules, resolver, tenant_module, ExecutionInput, MatSettings, Result, SchemaConfiguration,
-        SchemaId, ScopeConfig, Services, StandardViaduct, Tenant, TenantModule, Throwable, Viaduct,
+        compose, load_modules, resolver, tenant_module, Cortenql, ExecutionInput, MatSettings, Result,
+        SchemaConfiguration, SchemaId, ScopeConfig, Services, StandardViaduct, Tenant, TenantModule, Throwable,
+        Viaduct,
     };
 }

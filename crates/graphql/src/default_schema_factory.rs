@@ -1,16 +1,16 @@
-//! The directives, scalars and types that Viaduct adds to every schema.
+//! The directives, scalars and types that Cortenql adds to every schema.
 use std::sync::LazyLock;
 
 use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, Type};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::type_definition_registry::{TypeDefinitionRegistry, GRAPHQL_SPECIFICATION_SCALARS};
 
 /// The source name of every definition that comes from here.
 pub const SDL_FILENAME: &str = "viaduct_default_schema.graphqls";
 
-/// A directive that Viaduct defines itself and adds to every schema.
+/// A directive that Cortenql defines itself and adds to every schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefaultDirective {
     /// `@resolver(isSelective, isBatching)`: the field, or the node type, has a resolver.
@@ -145,11 +145,11 @@ extend type Query @scope(to: ["*"]) {
 static DEFAULTS: LazyLock<TypeDefinitionRegistry> =
     LazyLock::new(|| TypeDefinitionRegistry::parse(DEFAULT_SDL, SDL_FILENAME).expect("the default schema parses"));
 
-/// The scalars Viaduct supports on top of the GraphQL specification.
+/// The scalars Cortenql supports on top of the GraphQL specification.
 pub const DEFAULT_SCALARS: [&str; 10] =
     ["Date", "BigDecimal", "BigInteger", "Byte", "Short", "JSON", "Time", "BackingData", "DateTime", "Long"];
 
-/// Whether a Viaduct schema may use this scalar without defining it.
+/// Whether a Cortenql schema may use this scalar without defining it.
 pub fn is_default_scalar(name: &str) -> bool {
     GRAPHQL_SPECIFICATION_SCALARS.contains(&name) || DEFAULT_SCALARS.contains(&name)
 }

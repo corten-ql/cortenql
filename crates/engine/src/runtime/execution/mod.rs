@@ -55,13 +55,13 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType};
 use apollo_compiler::Node;
-use futures_util::future::FutureExt;
-use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::parsed_selections::FragmentDefinitions;
-use viaduct_graphql::values_resolver::{
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::values_resolver::{
     coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException, OneOfException,
 };
+use futures_util::future::FutureExt;
+use serde_json::Value as JsonValue;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;

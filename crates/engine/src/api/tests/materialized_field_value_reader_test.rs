@@ -1,6 +1,6 @@
+use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::json;
-use viaduct_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
 use super::{object_data, query_type};
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};

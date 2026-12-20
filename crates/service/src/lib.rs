@@ -1,4 +1,4 @@
-//! Puts a Viaduct service together from its schema, its modules and its settings, and executes operations.
+//! Puts a Cortenql service together from its schema, its modules and its settings, and executes operations.
 //!
 //! The main entry points:
 //!
@@ -14,9 +14,9 @@
 //! ```ignore
 //! let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
 //! let builder = StandardViaduct::builder().with_schema_configuration(schema);
-//! let viaduct = builder.with_modules(load_modules([resolvers::module()?])?).build().await?;
+//! let cortenql = builder.with_modules(load_modules([resolvers::module()?])?).build().await?;
 //!
-//! let result = viaduct.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
+//! let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
 //! println!("{:?}", result.to_specification());
 //! ```
 //!

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use apollo_compiler::Name;
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use super::selection_set::{illegal, is_composite};
 use crate::api::engine_schema::EngineSchema;

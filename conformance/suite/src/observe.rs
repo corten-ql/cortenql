@@ -1,9 +1,9 @@
 //! What the resolvers of a case saw.
 use std::sync::{Arc, Mutex};
 
-use viaduct_conformance_model::case::JsonMap;
-use viaduct_conformance_model::normalize::Event;
-use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_conformance_model::case::JsonMap;
+use cortenql_conformance_model::normalize::Event;
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 
 /// Records when resolvers start and end, with the arguments that the engine gave them.
 #[derive(Debug, Clone, Default)]

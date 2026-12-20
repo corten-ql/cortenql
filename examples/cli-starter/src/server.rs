@@ -1,7 +1,7 @@
 //! GraphQL over HTTP, and the GraphiQL IDE.
+use cortenql::prelude::*;
+use cortenql::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 use std::sync::Arc;
-use viaduct::prelude::*;
-use viaduct::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 
 use axum::extract::State;
 use axum::http::{header, StatusCode, Uri};
@@ -21,25 +21,25 @@ struct Request {
 }
 
 /// The routes: `/graphql` for operations, `/graphiql` for the IDE, and the files that the IDE loads.
-pub fn router(viaduct: StandardViaduct) -> Router {
+pub fn router(cortenql: Cortenql) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/graphiql") }))
         .route("/graphql", post(graphql))
         .route("/graphiql", get(|| async { Html(graphiql_html(&GraphiQLHtmlConfig::default())) }))
         .fallback(resource)
-        .with_state(Arc::new(viaduct))
+        .with_state(Arc::new(cortenql))
 }
 
 /// Executes the operation of a request against the base schema. The response has the status 500 only if the
 /// engine fails.
-async fn graphql(State(viaduct): State<Arc<StandardViaduct>>, Json(request): Json<Request>) -> Response {
+async fn graphql(State(cortenql): State<Arc<Cortenql>>, Json(request): Json<Request>) -> Response {
     let mut input =
         ExecutionInput::builder().operation_text(request.query).variables(request.variables.unwrap_or_default());
     if let Some(name) = request.operation_name {
         input = input.operation_name(name);
     }
     let result = match input.build() {
-        Ok(input) => viaduct.execute(input, &SchemaId::Base).await,
+        Ok(input) => cortenql.execute(input, &SchemaId::Base).await,
         Err(error) => Err(error),
     };
     match result {

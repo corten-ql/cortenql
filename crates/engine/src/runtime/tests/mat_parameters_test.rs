@@ -2,9 +2,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use cortenql_errors::throwable::IllegalStateException;
 use futures_util::future::{ready, FutureExt};
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::IllegalStateException;
 
 use super::execution_test_helpers::{value, Setup};
 use super::key_tree_test::parse_tree;

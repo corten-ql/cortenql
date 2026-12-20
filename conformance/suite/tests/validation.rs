@@ -7,17 +7,17 @@ use std::time::{Duration, Instant};
 
 use apollo_compiler::ast::Document;
 use apollo_compiler::parser::Parser;
+use cortenql_conformance::corpus::{directory, Known};
+use cortenql_conformance::property::check_by;
+use cortenql_conformance::{adapter, runtime};
+use cortenql_conformance_model::case::{Case, InputValue, OperationSpec};
+use cortenql_conformance_model::gen::exclusion::{shows, NULL_FOR_CONDITION, NULL_FOR_NON_NULL_POSITION};
+use cortenql_conformance_model::gen::{mutation, schemas, Draw, GenConfig};
+use cortenql_conformance_model::reference::ErrorKind;
+use cortenql_conformance_model::validity;
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_graphql::validation::{validate_document, MAX_SELECTION_DEPTH};
 use serde_json::Value as JsonValue;
-use viaduct_conformance::corpus::{directory, Known};
-use viaduct_conformance::property::check_by;
-use viaduct_conformance::{adapter, runtime};
-use viaduct_conformance_model::case::{Case, InputValue, OperationSpec};
-use viaduct_conformance_model::gen::exclusion::{shows, NULL_FOR_CONDITION, NULL_FOR_NON_NULL_POSITION};
-use viaduct_conformance_model::gen::{mutation, schemas, Draw, GenConfig};
-use viaduct_conformance_model::reference::ErrorKind;
-use viaduct_conformance_model::validity;
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_graphql::validation::{validate_document, MAX_SELECTION_DEPTH};
 
 /// More than enough for a small document, also without optimization and on a busy machine.
 const TIME: Duration = Duration::from_secs(10);

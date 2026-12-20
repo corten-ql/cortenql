@@ -12,12 +12,12 @@ use std::time::Instant;
 use apollo_compiler::ast::{self, Document};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::Name;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::parsed_selections::ParsedSelections;
 use metrics::{Key, Label, Level, Metadata, Recorder};
 use moka::notification::RemovalCause;
 use moka::sync::Cache;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::parsed_selections::ParsedSelections;
 
 use super::factory::{
     build_document_plan, build_selections_plan, build_top_level_required_plan, DocumentKey, Parameters,

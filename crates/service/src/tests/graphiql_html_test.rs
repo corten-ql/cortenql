@@ -5,9 +5,9 @@ use crate::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig}
 fn the_default_page() {
     let html = graphiql_html(&GraphiQLHtmlConfig::default());
     for part in [
-        "<title>GraphiQL - Viaduct</title>",
-        "title: \"GraphiQL - Viaduct\",",
-        "Welcome to Viaduct GraphiQL",
+        "<title>GraphiQL - Cortenql</title>",
+        "title: \"GraphiQL - Cortenql\",",
+        "Welcome to Cortenql GraphiQL",
         "storageKey: window.location.origin,",
         "<script src=\"https://unpkg.com/@babel/standalone@",
         "</html>",

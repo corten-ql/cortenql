@@ -3,8 +3,8 @@ use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use serde_json::{Map, Value};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 /// A value that the service attaches to a request, available to resolvers through their context.
 pub type RequestContext = Arc<dyn Any + Send + Sync>;

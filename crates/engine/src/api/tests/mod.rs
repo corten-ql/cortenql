@@ -29,12 +29,12 @@ mod variables_resolver_test;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
+use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::source_location::SourceLocation;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 use serde_json::Value;
-use viaduct_errors::throwable::{Throwable, ViaductException};
-use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use viaduct_graphql::graphql_schema::GraphQLSchema;
-use viaduct_graphql::source_location::SourceLocation;
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_schema::EngineSchema;

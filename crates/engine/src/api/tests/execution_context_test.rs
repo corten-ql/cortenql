@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use apollo_compiler::ast::Definition;
+use cortenql_errors::throwable::{IllegalStateException, MessageException, Throwable};
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalStateException, MessageException, Throwable};
-use viaduct_graphql::parsed_selections::FragmentDefinitions;
 
 use super::stubs::{context, selections, StubContext, StubEnvironment};
 use super::{failure, map};

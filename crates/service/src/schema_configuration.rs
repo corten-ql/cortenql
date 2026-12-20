@@ -3,10 +3,10 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use apollo_compiler::collections::IndexSet;
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_engine::api::schema_id::{SchemaId, ScopedSchemaId};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::schema_id::{SchemaId, ScopedSchemaId};
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 
 /// A schema that clients can use, derived from the full one.
 ///

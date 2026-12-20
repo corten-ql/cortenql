@@ -5,12 +5,12 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::join_all;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
-use viaduct_errors::throwable::Throwable;
 
 use super::harness::*;
 use crate::api::error_reporter::Metadata;

@@ -3,8 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
-use viaduct_errors::exceptions::TenantResolverException;
-use viaduct_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::exceptions::TenantResolverException;
+use cortenql_errors::throwable::{Throwable, ViaductException};
 
 use super::{filter_plan, key_tree, KeyTree, MatResult, MatSource, PlanContext, Segment};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};

@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 #[cfg(test)]
+use cortenql_errors::throwable::Throwable;
+#[cfg(test)]
 use futures_util::future::try_join_all;
 use indexmap::IndexMap;
-#[cfg(test)]
-use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::data_loader_instrumentation::KeyContext;
 use crate::dataloader::internal_data_loader::{BatchResult, CacheKeys, LoaderKey, LoaderValue, Try};

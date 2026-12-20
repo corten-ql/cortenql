@@ -9,8 +9,8 @@ use std::sync::Arc;
 use apollo_compiler::ast::{DirectiveDefinition, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type};
 use apollo_compiler::schema::{Component, ExtendedType};
 use apollo_compiler::{Name, Node, Schema};
+use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
-use viaduct_graphql::source_location::SourceLocation;
 
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;

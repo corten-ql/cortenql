@@ -9,9 +9,9 @@ use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::execution_result::ExecutionResult;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};

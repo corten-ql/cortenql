@@ -7,8 +7,8 @@ use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::{Field, FieldDefinition, Type};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
-use viaduct_graphql::values_resolver::argument_values;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_graphql::values_resolver::argument_values;
 
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;

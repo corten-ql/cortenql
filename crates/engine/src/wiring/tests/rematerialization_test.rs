@@ -2,10 +2,10 @@
 // SelectiveNodeExecutionContractTest.kt
 use std::sync::{Arc, Mutex};
 
+use cortenql_errors::exceptions::TenantResolverException;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::exceptions::TenantResolverException;
-use viaduct_errors::throwable::Throwable;
 
 use super::harness::*;
 use super::selective_helpers::*;

@@ -3,11 +3,11 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{self, Field};
 use apollo_compiler::{name, Node};
+use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_graphql::ast_node::{parse_document, AstNode};
+use cortenql_graphql::value_extensions::collect_variable_references;
+use cortenql_graphql::values_resolver::argument_values;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::IllegalArgumentException;
-use viaduct_graphql::ast_node::{parse_document, AstNode};
-use viaduct_graphql::value_extensions::collect_variable_references;
-use viaduct_graphql::values_resolver::argument_values;
 
 use super::defer_usage_test::usage;
 use super::{failure, map, plain_schema};

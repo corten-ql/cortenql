@@ -1,9 +1,9 @@
 // Ported from EngineSelectionSetImplTest.kt. Cases of the same method share a test. Most of them are
 // also for selections of a plan, see `Both`.
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::ast_node::parse_document;
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::ast_node::parse_document;
-use viaduct_graphql::parsed_selections::FragmentDefinitions;
 
 use super::execution_selection_set_test::Both;
 use super::{failure, map, schema, select, selection, type_fields};

@@ -1,7 +1,7 @@
 // Ported from MissingResolverValidatorTest.kt
 use std::sync::Arc;
 
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use super::{assert_contains, schema, TestResolver};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;

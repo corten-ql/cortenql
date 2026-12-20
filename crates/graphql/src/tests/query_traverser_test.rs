@@ -1,6 +1,6 @@
 use apollo_compiler::ast::{FragmentDefinition, FragmentSpread, InlineFragment};
 use apollo_compiler::Node;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::ast_node::{parse_document, AstNode};
 use crate::parsed_selections::FragmentDefinitions;

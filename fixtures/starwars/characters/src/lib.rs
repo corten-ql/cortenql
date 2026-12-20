@@ -1,6 +1,6 @@
 mod generated;
 
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 use generated::query;
 

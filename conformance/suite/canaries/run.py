@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-TEST = ["cargo", "test", "--locked", "-p", "viaduct_conformance", "--no-fail-fast"]
+TEST = ["cargo", "test", "--locked", "-p", "cortenql_conformance", "--no-fail-fast"]
 
 
 def copy_repository(target):

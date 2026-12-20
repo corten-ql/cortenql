@@ -1,9 +1,9 @@
 // Ported from ConstraintsTest.kt. Tests that check one rule in several steps are combined.
 use apollo_compiler::ast::{Argument, Directive, Value};
 use apollo_compiler::{Name, Node};
+use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_graphql::masked_set::MaskedSet;
 use serde_json::json;
-use viaduct_errors::throwable::IllegalArgumentException;
-use viaduct_graphql::masked_set::MaskedSet;
 
 use super::{failure, map, plain_schema};
 use crate::api::JsonMap;

@@ -5,8 +5,8 @@ use std::sync::LazyLock;
 use apollo_compiler::ast::Document;
 use libfuzzer_sys::fuzz_target;
 use serde_json::{Map, Value};
-use viaduct_graphql::graphql_schema::GraphQLSchema;
-use viaduct_graphql::values_resolver::coerce_variable_values;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::values_resolver::coerce_variable_values;
 
 static SCHEMA: LazyLock<GraphQLSchema> =
     LazyLock::new(|| GraphQLSchema::parse(include_str!("schema.graphqls"), "schema").expect("it is valid"));

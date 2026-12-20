@@ -3,15 +3,15 @@ use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
 
+use cortenql_engine::api::engine::Engine;
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::execution_input::ExecutionInput;
+use cortenql_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
+use cortenql_engine::api::graphql_error::GraphQLError;
+use cortenql_engine::api::schema_id::SchemaId;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use futures_util::stream::{self, BoxStream, StreamExt};
-use viaduct_engine::api::engine::Engine;
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_engine::api::execution_input::ExecutionInput;
-use viaduct_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
-use viaduct_engine::api::graphql_error::GraphQLError;
-use viaduct_engine::api::schema_id::SchemaId;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::api::execution_result::{ExecutionResult, StandardResult};
 use crate::api::viaduct::Viaduct;
@@ -31,14 +31,14 @@ use crate::schema_registry::SchemaNotFoundException;
 /// configured. Here they run wherever the caller polls them.
 ///
 /// ```ignore
-/// async fn create_viaduct() -> Result<StandardViaduct> {
+/// async fn create_cortenql() -> Result<StandardViaduct> {
 ///     let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
 ///     let builder = StandardViaduct::builder().with_schema_configuration(schema);
 ///     builder.with_modules(load_modules([resolvers::module()?])?).build().await
 /// }
 ///
-/// async fn run(viaduct: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {
-///     let result = viaduct.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+/// async fn run(cortenql: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {
+///     let result = cortenql.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
 ///     Ok(result.to_specification())
 /// }
 /// ```

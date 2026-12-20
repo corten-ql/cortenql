@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$class" "$work"' EXIT
 
 export CONFORMANCE_REQUESTS=$work/requests.jsonl CONFORMANCE_ANSWERS=$here/engine.jsonl
-(cd "$root" && cargo test -p viaduct_conformance --test jvm_golden)
+(cd "$root" && cargo test -p cortenql_conformance --test jvm_golden)
 cp "$here/EngineGolden.kt" "$class"
 (cd "$upstream" && bash ./gradlew --no-daemon ${GRADLE_OPTIONS:-} -p core :engine:runtime:test --rerun --tests '*EngineGolden')
 wc -l "$CONFORMANCE_ANSWERS"

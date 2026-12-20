@@ -1,10 +1,10 @@
 //! Section 6.3 of `docs/test-system-design.md`: what Viaduct adds to GraphQL. Resolvers and checkers read what they
 //! require, and their result depends on all of it, so a wrong value there changes the response.
-use viaduct_conformance::adapter;
-use viaduct_conformance::property::{check, check_by};
-use viaduct_conformance::runtime::without_panic;
-use viaduct_conformance_model::case::{Case, FieldSelection, Requirement, Selection, VariableSource};
-use viaduct_conformance_model::gen::GenConfig;
+use cortenql_conformance::adapter;
+use cortenql_conformance::property::{check, check_by};
+use cortenql_conformance::runtime::without_panic;
+use cortenql_conformance_model::case::{Case, FieldSelection, Requirement, Selection, VariableSource};
+use cortenql_conformance_model::gen::GenConfig;
 
 fn config() -> GenConfig {
     GenConfig {

@@ -1,5 +1,5 @@
 //! Canonical names of schema files, which say where a file comes from. Ported from ViaductResourcePaths.kt.
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 /// A result whose error is an `IllegalArgumentException`.
 type Checked<T> = Result<T, IllegalArgumentException>;

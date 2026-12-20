@@ -1,7 +1,7 @@
 // Upstream passes Java objects for dates and enums. Here they are text, and it stays as it is.
+use cortenql_graphql::ast_node::parse_document;
+use cortenql_graphql::values_resolver::coerce_variable_values;
 use serde_json::{json, Value};
-use viaduct_graphql::ast_node::parse_document;
-use viaduct_graphql::values_resolver::coerce_variable_values;
 
 use super::schema;
 use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;

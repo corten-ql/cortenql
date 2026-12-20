@@ -1,14 +1,14 @@
 // Ported from BatchResolverMetricsTest.kt, FieldBatchResolverExecutorImplTest.kt and BatchResolverExecutorTest.kt
-use viaduct_engine::api::error_reporter::Metadata;
-use viaduct_engine::api::resolver_instrumentation::{
+use cortenql_engine::api::error_reporter::Metadata;
+use cortenql_engine::api::resolver_instrumentation::{
     InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
 };
-use viaduct_engine::api::resolver_metadata::ResolverMetadata;
-use viaduct_engine::runtime::mat::MatSettings;
-use viaduct_errors::exceptions::{
+use cortenql_engine::api::resolver_metadata::ResolverMetadata;
+use cortenql_engine::runtime::mat::MatSettings;
+use cortenql_errors::exceptions::{
     ErroneousFieldException, FrameworkException, TenantResolverException, TenantUsageException,
 };
-use viaduct_tenant_api::context::Context;
+use cortenql_tenant_api::context::Context;
 
 use super::starwars::*;
 use super::*;

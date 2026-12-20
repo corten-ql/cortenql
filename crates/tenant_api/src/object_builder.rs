@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{FieldDefinition, Type};
 use apollo_compiler::schema::ExtendedType;
-use viaduct_engine::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use viaduct_errors::exceptions::{handle_framework_errors, FrameworkException};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::scalars::scalar_type;
+use cortenql_engine::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use cortenql_errors::exceptions::{handle_framework_errors, FrameworkException};
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::scalars::scalar_type;
 
 use crate::context::Context;
 use crate::object::{EngineObjectRef, Object, ObjectBase};

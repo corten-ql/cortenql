@@ -8,9 +8,9 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Name;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_errors::unset_field_exception::UnsetFieldException;
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};

@@ -1,7 +1,7 @@
 //! The codec for global IDs: the strings that identify a node by its type and its local ID.
 //!
 //! `global_id_codec_default` has the standard format.
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 /// The parts of a serialized global ID.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -18,7 +18,7 @@ impl DecodedGlobalID {
     }
 }
 
-/// Converts global IDs to and from strings. All modules of a Viaduct instance share one codec,
+/// Converts global IDs to and from strings. All modules of a Cortenql instance share one codec,
 /// so that each can read the IDs written by the others.
 pub trait GlobalIDCodec: Send + Sync {
     /// The global ID of the node with this local ID in this type.

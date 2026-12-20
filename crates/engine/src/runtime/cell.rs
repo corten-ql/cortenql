@@ -6,7 +6,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
 
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
 use crate::deferred::deferred_extensions::Value as DeferredValue;

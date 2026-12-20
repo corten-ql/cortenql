@@ -1,8 +1,8 @@
 //! [`OutputValue`]: the conversion between Rust values and the values of the fields of objects.
 use apollo_compiler::ast::Type;
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_errors::exceptions::TenantUsageException;
-use viaduct_errors::throwable::Throwable;
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_errors::exceptions::TenantUsageException;
+use cortenql_errors::throwable::Throwable;
 
 use crate::context::Context;
 

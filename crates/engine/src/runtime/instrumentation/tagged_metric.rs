@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use apollo_compiler::ast::Type;
+use cortenql_errors::throwable::Throwable;
 use metrics::{Key, Label, Level, Metadata};
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;

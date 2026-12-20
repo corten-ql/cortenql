@@ -10,9 +10,9 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use apollo_compiler::ast::{Field, FieldDefinition};
 use apollo_compiler::{Name, Node};
+use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::{Throwable, ViaductException};
-use viaduct_graphql::source_location::SourceLocation;
 
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;

@@ -11,25 +11,25 @@ use std::future::Future;
 use std::sync::Arc;
 
 use crate::api::viaduct::Viaduct;
+use cortenql_engine::api::engine::Engine;
+use cortenql_engine::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle};
+use cortenql_engine::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::execution_input::ExecutionInput;
+use cortenql_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
+use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
+use cortenql_engine::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
+use cortenql_engine::api::required_selection_set::RequiredSelectionSet;
+use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
+use cortenql_engine::api::resolver_metadata::ResolverMetadata;
+use cortenql_engine::api::schema_id::SchemaId;
+use cortenql_engine::api::JsonMap;
+use cortenql_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
-use viaduct_engine::api::engine::Engine;
-use viaduct_engine::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle};
-use viaduct_engine::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_engine::api::engine_selection_set::EngineSelectionSet;
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::execution_input::ExecutionInput;
-use viaduct_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
-use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
-use viaduct_engine::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use viaduct_engine::api::required_selection_set::RequiredSelectionSet;
-use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use viaduct_engine::api::resolver_metadata::ResolverMetadata;
-use viaduct_engine::api::schema_id::SchemaId;
-use viaduct_engine::api::JsonMap;
-use viaduct_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::builder::Builder;
 use crate::engine_registry::EngineRegistry;
@@ -200,7 +200,7 @@ impl Engine for FakeEngine {
     }
 }
 /// Executes all requests with this function. It gets whether the result can be incremental.
-fn viaduct_over<F>(execute: impl Fn(ExecutionInput, bool) -> F + Send + Sync + 'static) -> StandardViaduct
+fn cortenql_over<F>(execute: impl Fn(ExecutionInput, bool) -> F + Send + Sync + 'static) -> StandardViaduct
 where
     F: Future<Output = Outcome<EngineExecutionResult>> + Send + 'static,
 {
@@ -224,15 +224,15 @@ fn map(value: JsonValue) -> JsonMap {
     }
 }
 
-async fn run_for(viaduct: &StandardViaduct, id: &SchemaId, query: &str) -> JsonValue {
-    viaduct.execute(ExecutionInput::new(query), id).await.unwrap().to_specification().into()
+async fn run_for(cortenql: &StandardViaduct, id: &SchemaId, query: &str) -> JsonValue {
+    cortenql.execute(ExecutionInput::new(query), id).await.unwrap().to_specification().into()
 }
-async fn run(viaduct: &StandardViaduct, query: &str) -> JsonValue {
-    run_for(viaduct, &SchemaId::Base, query).await
+async fn run(cortenql: &StandardViaduct, query: &str) -> JsonValue {
+    run_for(cortenql, &SchemaId::Base, query).await
 }
 /// The response with only the messages of the errors.
-async fn messages(viaduct: &StandardViaduct, id: &SchemaId, query: &str) -> Vec<String> {
-    let result = viaduct.execute(ExecutionInput::new(query), id).await.unwrap();
+async fn messages(cortenql: &StandardViaduct, id: &SchemaId, query: &str) -> Vec<String> {
+    let result = cortenql.execute(ExecutionInput::new(query), id).await.unwrap();
     assert!(result.data().is_none(), "{:?}", result.data());
     result.errors().iter().map(|error| error.message.clone()).collect()
 }

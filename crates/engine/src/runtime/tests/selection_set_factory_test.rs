@@ -1,7 +1,7 @@
 // Ported from EngineSelectionSetFactoryImplTest.kt. The tests that create selections from a
 // DataFetchingEnvironment need an execution context and come with it.
+use cortenql_errors::throwable::IllegalArgumentException;
 use serde_json::json;
-use viaduct_errors::throwable::IllegalArgumentException;
 
 use super::{failure, map, plain_schema};
 use crate::api::engine_selection_set::EngineSelectionSetFactory;

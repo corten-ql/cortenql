@@ -1,7 +1,7 @@
 //! Any text is refused, or it is a schema that can be printed and read again.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
-use viaduct_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
 
 fuzz_target!(|text: &str| {
     if let Ok(schema) = GraphQLSchema::parse(text, "schema") {

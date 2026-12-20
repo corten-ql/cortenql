@@ -3,14 +3,14 @@
 #![allow(missing_docs)]
 use std::sync::Arc;
 
+use cortenql::prelude::*;
 use criterion::{criterion_group, criterion_main, Criterion};
 use tutorials::batching::{module, Catalog, SCHEMA};
-use viaduct::prelude::*;
 
 fn execute(c: &mut Criterion) {
     let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
     let modules = vec![module(Arc::new(Catalog::default())).unwrap()];
-    let viaduct = runtime
+    let cortenql = runtime
         .block_on(tutorials::start(SchemaConfiguration::from_sdl(SCHEMA), modules))
         .unwrap_or_else(|error| panic!("{error}"));
     let products = |count: usize, fields: &str| {
@@ -25,7 +25,7 @@ fn execute(c: &mut Criterion) {
         ("1000 nodes in one batch, 3 fields with a batched field resolver", products(1000, "name price stock")),
     ] {
         let run = || async {
-            let result = viaduct.execute(ExecutionInput::new(query.clone()), &SchemaId::Base).await.unwrap();
+            let result = cortenql.execute(ExecutionInput::new(query.clone()), &SchemaId::Base).await.unwrap();
             result.to_specification()
         };
         assert!(!runtime.block_on(run()).contains_key("errors"), "{name}");

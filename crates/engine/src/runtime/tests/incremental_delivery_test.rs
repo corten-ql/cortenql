@@ -4,10 +4,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::oneshot;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use super::map;
 use super::work_graph_test::{describe, done, failed, group, group_at, labels};

@@ -12,19 +12,19 @@ use std::task::Poll;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use futures_util::StreamExt;
-use viaduct_conformance_model::case::Case;
-use viaduct_conformance_model::normalize::{Event, Observed};
-use viaduct_conformance_model::reference::{ErrorKind, Path};
-use viaduct_engine::api::engine::Engine;
-use viaduct_engine::api::execution_result::{
+use cortenql_conformance_model::case::Case;
+use cortenql_conformance_model::normalize::{Event, Observed};
+use cortenql_conformance_model::reference::{ErrorKind, Path};
+use cortenql_engine::api::engine::Engine;
+use cortenql_engine::api::execution_result::{
     EngineExecutionResult, ExecutionResult, IncrementalEntry, IncrementalUpdate, PendingEntry,
 };
-use viaduct_engine::api::graphql_error::GraphQLError;
-use viaduct_engine::api::resolver_error::PathSegment;
-use viaduct_engine::api::result_path::ResultPath;
-use viaduct_engine::api::ExecutionInput;
-use viaduct_errors::throwable::Throwable;
+use cortenql_engine::api::graphql_error::GraphQLError;
+use cortenql_engine::api::resolver_error::PathSegment;
+use cortenql_engine::api::result_path::ResultPath;
+use cortenql_engine::api::ExecutionInput;
+use cortenql_errors::throwable::Throwable;
+use futures_util::StreamExt;
 
 use crate::adapter;
 use crate::observe::Journal;
@@ -424,7 +424,7 @@ fn watch() {
 
 #[cfg(test)]
 mod tests {
-    use viaduct_conformance_model::gen::GenConfig;
+    use cortenql_conformance_model::gen::GenConfig;
 
     use super::*;
 

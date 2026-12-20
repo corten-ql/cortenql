@@ -3,15 +3,15 @@ use std::fmt;
 use std::path::Path;
 
 use apollo_compiler::ast::Definition;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
-use viaduct_graphql::default_schema_factory::{add_defaults, is_default_scalar, AddDefaults};
-use viaduct_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
-use viaduct_graphql::schema::schema_definition_reconciler;
-use viaduct_graphql::schema::schema_provenance::SchemaProvenance;
-use viaduct_graphql::schema::validation::type_rules::PluginScalarReferencesRule;
-use viaduct_graphql::schema::validation::SchemaValidator;
-use viaduct_graphql::schema::viaduct_schema::ViaductSchema;
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_graphql::default_schema_factory::{add_defaults, is_default_scalar, AddDefaults};
+use cortenql_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
+use cortenql_graphql::schema::schema_definition_reconciler;
+use cortenql_graphql::schema::schema_provenance::SchemaProvenance;
+use cortenql_graphql::schema::validation::type_rules::PluginScalarReferencesRule;
+use cortenql_graphql::schema::validation::SchemaValidator;
+use cortenql_graphql::schema::viaduct_schema::ViaductSchema;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::api::engine_schema::EngineSchema;
 
@@ -39,7 +39,7 @@ fn load_error(message: String, cause: Option<Throwable>) -> Throwable {
     ViaductSchemaLoadException { message, cause }.into()
 }
 
-/// Adds Viaduct's own definitions, such as the root types, which the SDL only extends.
+/// Adds Cortenql's own definitions, such as the root types, which the SDL only extends.
 pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
     if sdl.trim().is_empty() {
         let message = "GraphQL schema SDL is empty or contains only whitespace. Please provide a valid GraphQL \
@@ -53,7 +53,7 @@ pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
     with_defaults(registry)
 }
 
-/// For a registry that already contains Viaduct's own definitions.
+/// For a registry that already contains Cortenql's own definitions.
 #[cfg(test)]
 pub(crate) fn from_prebuilt_type_definition_registry(
     registry: TypeDefinitionRegistry,
@@ -61,7 +61,7 @@ pub(crate) fn from_prebuilt_type_definition_registry(
     assemble(registry)
 }
 
-/// Reads the schema from files, and adds Viaduct's own definitions like [`from_sdl`].
+/// Reads the schema from files, and adds Cortenql's own definitions like [`from_sdl`].
 pub fn from_files<P: AsRef<Path>>(files: &[P]) -> Result<EngineSchema, Throwable> {
     let read = |file: &P| {
         let path = file.as_ref();
@@ -104,14 +104,14 @@ pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Thro
     })
 }
 
-/// Adds Viaduct's own definitions and builds the schema.
+/// Adds Cortenql's own definitions and builds the schema.
 fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
     add_defaults(&mut registry, AddDefaults::default())
         .map_err(|error| load_error("Failed to add default schema components.".into(), Some(error)))?;
     assemble(registry)
 }
 
-/// Scalars have to be known to Viaduct or be from a plugin. The engine treats the latter like `JSON`.
+/// Scalars have to be known to Cortenql or be from a plugin. The engine treats the latter like `JSON`.
 fn assemble(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
     let mut has_plugin_scalars = false;
     for definition in registry.type_definitions() {

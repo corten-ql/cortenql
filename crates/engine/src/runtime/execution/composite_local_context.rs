@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 /// Context for the fields below an object, with at most one value per type. It keeps the context of
 /// different parts of the engine apart. Immutable, and cheap to clone.

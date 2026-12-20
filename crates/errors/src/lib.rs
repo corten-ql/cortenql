@@ -1,4 +1,4 @@
-//! The error type of Viaduct and the classes of errors that the framework tells apart.
+//! The error type of Cortenql and the classes of errors that the framework tells apart.
 //!
 //! Every fallible call in the framework returns `Result<T, Throwable>`:
 //!

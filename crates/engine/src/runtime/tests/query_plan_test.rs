@@ -5,12 +5,12 @@ use std::sync::{Arc, Weak};
 
 use apollo_compiler::ast::{self, Document};
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_graphql::ast_node::parse_document;
+use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::BoxFuture;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
-use viaduct_graphql::ast_node::parse_document;
-use viaduct_graphql::parsed_selections::ParsedSelections;
 
 use super::mock_registry::MockRegistry;
 use super::{failure, name, plain_schema, schema, select};

@@ -1,5 +1,5 @@
 //! Makes a smaller schema out of a schema.
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::schema::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
 use crate::schema::viaduct_schema::{

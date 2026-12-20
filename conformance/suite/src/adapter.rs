@@ -1,49 +1,49 @@
-//! Turns a case into a real engine, using only what `viaduct_engine` exports. Kotlin: `MockTenantModuleDSL`.
+//! Turns a case into a real engine, using only what `cortenql_engine` exports. Kotlin: `MockTenantModuleDSL`.
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use apollo_compiler::collections::IndexMap;
-use futures_util::future::{join_all, BoxFuture, FutureExt};
-use serde_json::Value as JsonValue;
-use viaduct_conformance_model::behaviour::Produced;
-use viaduct_conformance_model::case::{
+use cortenql_conformance_model::behaviour::Produced;
+use cortenql_conformance_model::case::{
     Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, RequiredVariable, Requirement, SchemaSpec,
     Selection, Timing, TypeKind, VariableSource, WorldValue, MUTATION, QUERY,
 };
-use viaduct_conformance_model::reference::{ErrorKind, Path, Segment};
-use viaduct_engine::api::batch_execution_context::invocation_context_for;
-use viaduct_engine::api::checker_executor::{
+use cortenql_conformance_model::reference::{ErrorKind, Path, Segment};
+use cortenql_engine::api::batch_execution_context::invocation_context_for;
+use cortenql_engine::api::checker_executor::{
     CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType,
 };
-use viaduct_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
-use viaduct_engine::api::engine::Engine;
-use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
-use viaduct_engine::api::engine_object_data::{
+use cortenql_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use cortenql_engine::api::engine::Engine;
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_engine::api::engine_object_data::{
     EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData,
 };
-use viaduct_engine::api::engine_schema::{EngineSchema, FullSchema};
-use viaduct_engine::api::engine_selection_set::EngineSelectionSet;
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
-use viaduct_engine::api::graphql_error::{ErrorClassification, GraphQLError};
-use viaduct_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
-use viaduct_engine::api::options::ResolveSelectionSetOptions;
-use viaduct_engine::api::required_selection_set::RequiredSelectionSet;
-use viaduct_engine::api::resolver_error::PathSegment;
-use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use viaduct_engine::api::resolver_metadata::ResolverMetadata;
-use viaduct_engine::api::selection_set_variable::SelectionSetVariable;
-use viaduct_engine::api::selections_parser::parse_selections;
-use viaduct_engine::api::variables_resolver::from_selection_set_variables;
-use viaduct_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use viaduct_engine::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
-use viaduct_engine::wiring::engine_configuration::EngineConfiguration;
-use viaduct_engine::wiring::engine_factory::EngineFactory;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
-use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults, IncludeNodeSchema};
-use viaduct_graphql::graphql_schema::GraphQLSchema;
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
+use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
+use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
+use cortenql_engine::api::graphql_error::{ErrorClassification, GraphQLError};
+use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
+use cortenql_engine::api::options::ResolveSelectionSetOptions;
+use cortenql_engine::api::required_selection_set::RequiredSelectionSet;
+use cortenql_engine::api::resolver_error::PathSegment;
+use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
+use cortenql_engine::api::resolver_metadata::ResolverMetadata;
+use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
+use cortenql_engine::api::selections_parser::parse_selections;
+use cortenql_engine::api::variables_resolver::from_selection_set_variables;
+use cortenql_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use cortenql_engine::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
+use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
+use cortenql_engine::wiring::engine_factory::EngineFactory;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults, IncludeNodeSchema};
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
+use futures_util::future::{join_all, BoxFuture, FutureExt};
+use serde_json::Value as JsonValue;
 
 use crate::observe::Journal;
 

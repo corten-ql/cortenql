@@ -2,12 +2,12 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
-use viaduct_engine::api::engine_object_data::GraphQLObjectType;
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_engine::api::global_id_codec::GlobalIDCodec;
-use viaduct_errors::exceptions::TenantUsageException;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_engine::api::engine_object_data::GraphQLObjectType;
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_errors::exceptions::TenantUsageException;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::global_id::GlobalID;
 use crate::reflect::{NodeObject, NodeOutput};

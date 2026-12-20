@@ -4,7 +4,7 @@
 //! while filtering a schema to a set of scopes. It is a `ViaductException`, so it can be raised as a `Throwable`.
 use std::fmt;
 
-use viaduct_errors::throwable::ViaductException;
+use cortenql_errors::throwable::ViaductException;
 
 use crate::source_location::SourceLocation;
 

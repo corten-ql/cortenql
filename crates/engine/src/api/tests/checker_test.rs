@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use super::{map, schema};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerType, NoOpCheckerExecutorFactory};

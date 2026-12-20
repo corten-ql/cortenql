@@ -2,8 +2,8 @@
 //!
 //! Variables that come from an argument use it, see `variables_resolver::FromArgument`. The counterpart
 //! for object data is `engine_data_reader`.
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
 use serde_json::Value;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
 use crate::api::JsonMap;
 

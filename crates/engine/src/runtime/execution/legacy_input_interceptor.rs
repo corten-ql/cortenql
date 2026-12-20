@@ -5,12 +5,12 @@
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Schema;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::scalars::{java_string, scalar_type, DATE_TIME, LONG};
 use serde_json::Value;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::scalars::{java_string, scalar_type, DATE_TIME, LONG};
 
 /// Accepts the looser values that clients and tenants rely on, such as `"true"` for a boolean.
-/// For use with [`coerce_variable_values`](viaduct_graphql::values_resolver::coerce_variable_values).
+/// For use with [`coerce_variable_values`](cortenql_graphql::values_resolver::coerce_variable_values).
 ///
 /// Tenants also pass values that were coerced before. The types whose uncoerced form is a string
 /// are therefore turned back into strings.

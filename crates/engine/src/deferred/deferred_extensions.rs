@@ -19,9 +19,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
+use cortenql_errors::throwable::{Throwable, ViaductException};
 use futures_util::future::BoxFuture;
 use tokio::task::AbortHandle;
-use viaduct_errors::throwable::{Throwable, ViaductException};
 
 use crate::deferred::coroutine_context::{
     current_request_parent_job_or_null, thread_local_owning_job_or_null, CoroutineContext,

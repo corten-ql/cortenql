@@ -7,12 +7,12 @@ use std::thread;
 use std::time::Instant;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
+use cortenql_engine::api::schema_id::SchemaId;
+use cortenql_engine::wiring::schema_factory;
+use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 use log::info;
-use viaduct_engine::api::engine_schema::{EngineSchema, FullSchema};
-use viaduct_engine::api::schema_id::SchemaId;
-use viaduct_engine::wiring::schema_factory;
-use viaduct_errors::throwable::{Throwable, ViaductException};
-use viaduct_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 
 use crate::schema_configuration::{scoping_mode, SchemaConfiguration, SchemaSource, ScopeConfig};
 

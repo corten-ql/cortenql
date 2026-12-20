@@ -3,7 +3,7 @@ members = ["characters", "planets"]
 resolver = "2"
 
 [workspace.dependencies]
-viaduct = { package = "viaduct-rs", path = "../../crates/viaduct" }
+cortenql = { path = "../../crates/viaduct" }
 
 [package]
 name = "starwars-consumer"
@@ -12,7 +12,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
-viaduct.workspace = true
+cortenql.workspace = true
 characters = { path = "characters" }
 planets = { path = "planets" }
 tokio = { version = "1", features = ["macros", "rt"] }

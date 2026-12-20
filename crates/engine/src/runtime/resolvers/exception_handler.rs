@@ -6,9 +6,9 @@
 //! fallback for when a handler fails itself.
 use std::sync::Arc;
 
-use viaduct_errors::exceptions::{ErroneousFieldException, FrameworkException, TenantResolverException};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::source_location::SourceLocation;
+use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, TenantResolverException};
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::error_reporter::{ErrorReporter, Metadata};
@@ -89,7 +89,7 @@ impl ViaductDataFetcherExceptionHandler {
         }
         if let Some(erroneous) = exception.downcast_ref::<ErroneousFieldException>() {
             let errors = erroneous.field_errors.iter();
-            let to_engine_error = |error: &viaduct_errors::exceptions::FieldError| GraphQLError {
+            let to_engine_error = |error: &cortenql_errors::exceptions::FieldError| GraphQLError {
                 path: path_or_own(error.path.as_ref().map(|path| path.iter().map(to_segment).collect())),
                 extensions: Some(error.extensions.clone()),
                 ..environment.error(&error.message)
@@ -104,11 +104,11 @@ impl ViaductDataFetcherExceptionHandler {
     }
 }
 
-/// Converts a path segment of `viaduct_errors` to the one of the engine API.
-fn to_segment(segment: &viaduct_errors::exceptions::PathSegment) -> PathSegment {
+/// Converts a path segment of `cortenql_errors` to the one of the engine API.
+fn to_segment(segment: &cortenql_errors::exceptions::PathSegment) -> PathSegment {
     match segment {
-        viaduct_errors::exceptions::PathSegment::Key(key) => PathSegment::Key(key.clone()),
-        viaduct_errors::exceptions::PathSegment::Index(index) => PathSegment::Index(*index),
+        cortenql_errors::exceptions::PathSegment::Key(key) => PathSegment::Key(key.clone()),
+        cortenql_errors::exceptions::PathSegment::Index(index) => PathSegment::Index(*index),
     }
 }
 

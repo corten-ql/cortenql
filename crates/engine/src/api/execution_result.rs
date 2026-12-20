@@ -2,9 +2,9 @@
 //! `@defer`. Each type can render itself as the JSON of a GraphQL response.
 use std::fmt;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::stream::BoxStream;
 use serde_json::Value;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::graphql_error::{errors_to_json, GraphQLError};
 use crate::api::result_path::ResultPath;

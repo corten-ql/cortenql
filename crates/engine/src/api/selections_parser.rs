@@ -1,7 +1,7 @@
 //! Parses the text of selections, such as the required selections of a resolver, into `ParsedSelections`.
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::parsed_selections::ParsedSelections;
-use viaduct_graphql::selections_parser::{is_shorthand_form, wrap_shorthand_as_fragment};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::parsed_selections::ParsedSelections;
+use cortenql_graphql::selections_parser::{is_shorthand_form, wrap_shorthand_as_fragment};
 
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::document_parser::parse_document_cached;
