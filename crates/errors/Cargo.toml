@@ -4,9 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/cortenql_errors"
+readme.workspace = true
+exclude.workspace = true
 rust-version.workspace = true
 description = "The error types that the CortenQL crates share"
 keywords = ["graphql", "error"]
+categories = ["web-programming"]
 
 [dependencies]
 serde_json.workspace = true

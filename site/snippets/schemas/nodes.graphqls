@@ -1,0 +1,8 @@
+type Book implements Node @resolver {
+  id: ID!
+  title: String!
+}
+
+extend type Query {
+  bookByIsbn(isbn: String!): Book @resolver
+}

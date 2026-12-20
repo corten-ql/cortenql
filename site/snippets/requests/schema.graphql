@@ -1,0 +1,1 @@
+{ books(filter: { format: PAPERBACK }) { title subtitle format } }

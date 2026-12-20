@@ -14,12 +14,14 @@
 - The examples `cli-starter`, `todo-app`, `blog-app`, `starwars` and `tutorials`.
 - Benchmarks of the engine in `examples/tutorials/benches`.
 - CI, `rustfmt` and `clippy` settings, and the documents in `docs/`.
+- A documentation site in `site/`, with code that the tests run.
 
 ### Changed
 - The project is named CortenQL. The packages were `viaduct-rs` and `viaduct_*` and are now `cortenql` and `cortenql_*`, and services import `cortenql` in place of `viaduct`.
 - The code has the new name too: `StandardViaduct` is `CortenQL` with a `CortenQLBuilder`, the trait `Viaduct` is `CortenQLService`, and other types named `Viaduct…` are `CortenQL…`. Metrics are named `cortenql.…`, canonical schema paths start with `cortenql/`, and the placeholder member in printed schemas is `CORTENQL_IGNORE`.
 - **Breaking for clients:** cursors have the prefix `__cortenql:idx:`, so cursors that clients hold from before are refused, and the error codes start with `CORTENQL_` in place of `VIADUCT_`.
 - The workspace has nine crates in place of one for each module of upstream.
+- The nine crates require exactly each other's version, so that the generated code and the runtime always fit.
 - Tenant modules are Rust values that a service passes to its builder. Loading modules, schema files and `scopes.yaml` from resources is gone.
 - The modules of the engine are grouped by what they do, and most of them are private.
 

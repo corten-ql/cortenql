@@ -1,0 +1,55 @@
+# Access checks
+
+## What a request carries
+
+The service can attach a value to each request, such as the user that the HTTP server found in a token:
+
+```rust,ignore
+{{#include ../../snippets/src/access.rs:request}}
+```
+
+Resolvers get it with `request_context`, by its type. For a single field, that is all you need:
+
+```rust,ignore
+{{#include ../../snippets/src/access.rs:in_resolver}}
+```
+
+## Checks for fields
+
+A check in a resolver only protects that resolver. Fields like `purchasePrice` have none:
+
+```graphql
+{{#include ../../snippets/schemas/access.graphqls}}
+```
+
+`AccessChecks` guards fields wherever they appear and whoever resolved them. It takes the marker of a field and a function that allows access with `Ok`, or denies it with the error that the client gets:
+
+```rust,ignore
+{{#include ../../snippets/src/access.rs:checks}}
+```
+
+The same request, from a customer and from staff:
+
+```graphql
+{{#include ../../snippets/requests/access.graphql}}
+```
+
+```json
+{{#include ../../snippets/requests/access.json}}
+```
+
+```json
+{{#include ../../snippets/requests/access-staff.json}}
+```
+
+A field that is denied to the client is also denied to a resolver that [requires](required-selections.md) it. A denied mutation does not run. The resolver of any other field can run, but the client does not get its value.
+
+The [blog app](../examples/blog-app.md) guards mutations and emails like this.
+
+## Checks for objects
+
+`AccessChecks` only sees the request. If a check needs fields of the object, such as its owner, or guards all objects of a type, implement the engine's own trait [`CheckerExecutorFactory`](api:cortenql_engine/api/checker_executor/trait.CheckerExecutorFactory.html). It takes much more code, and it is not part of the prelude.
+
+## Or leave it out of the schema
+
+If a client should not even know about a field, use [scopes](scopes.md). Scopes are about kinds of clients and are fixed when the service starts. Checks decide for each request.

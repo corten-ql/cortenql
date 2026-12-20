@@ -1,0 +1,4 @@
+extend type Query {
+  openingHours: String! @resolver
+  nextReading: String @resolver
+}

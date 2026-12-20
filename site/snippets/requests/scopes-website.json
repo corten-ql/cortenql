@@ -1,0 +1,17 @@
+{
+  "errors": [
+    {
+      "message": "Validation error (FieldUndefined@[revenueToday]) : Field 'revenueToday' in type 'Query' is undefined",
+      "locations": [
+        {
+          "line": 1,
+          "column": 16
+        }
+      ],
+      "extensions": {
+        "classification": "ValidationError"
+      }
+    }
+  ],
+  "data": null
+}

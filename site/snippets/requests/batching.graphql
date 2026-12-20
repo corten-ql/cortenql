@@ -1,0 +1,1 @@
+{ booksByIsbn(isbns: ["111", "222", "111"]) { title copiesInStock } }

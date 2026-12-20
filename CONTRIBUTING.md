@@ -37,6 +37,10 @@ The first one fails if a project needs more than the `cortenql` crate. CI runs t
 UPDATE_GENERATED=1 cargo test -p cortenql_codegen
 ```
 
+## The documentation site
+
+The concepts are explained in `site/src`, with code from the crate `site/snippets`. The tests of the workspace run that code and compare the responses that the pages show. `bash tools/build-site.sh` builds the site and checks its links, and [docs/site.md](docs/site.md) has the details. If you change a public API or a response, the pages change with it.
+
 ## Behaviour compared to upstream
 
 The engine follows Airbnb Viaduct at the commit named in `NOTICE`. If you change what a query returns or an error says, check what upstream does and note a deliberate difference in `docs/differences-from-upstream.md`.

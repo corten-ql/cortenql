@@ -1,0 +1,26 @@
+[book]
+title = "CortenQL"
+description = "A GraphQL framework for Rust services that many teams contribute to. A port of Airbnb Viaduct."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+create-missing = false
+
+# Puts Markdown of the repository into pages, and turns `repo:` and `api:` links into real ones.
+[preprocessor.documents]
+command = "python3 documents.py"
+before = ["links"]
+
+[output.html]
+site-url = "/"
+git-repository-url = "https://github.com/CortenQL/cortenql"
+additional-css = ["theme/site.css"]
+no-section-label = true
+
+[output.html.playground]
+runnable = false
+
+[output.html.fold]
+enable = false

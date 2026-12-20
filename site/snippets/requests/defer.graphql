@@ -1,0 +1,6 @@
+{
+  bookOfTheWeek {
+    title
+    ... @defer { recommendations }
+  }
+}

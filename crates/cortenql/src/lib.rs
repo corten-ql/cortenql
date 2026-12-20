@@ -1,39 +1,7 @@
-//! CortenQL: a GraphQL framework for one schema that many teams contribute to.
+#![doc = include_str!("../README.md")]
 //!
-//! Each team writes a *tenant module*: a part of the schema and the resolvers for it. CortenQL plans
-//! each operation, runs the resolvers that it needs, batches them and puts the response together.
-//!
-//! Install the `cortenql` package and import the library as `cortenql`. If you rename the dependency
-//! to `graph`, put `extern crate graph as cortenql;` at your crate root so generated code can find it.
-//!
-//! # A service in four steps
-//!
-//! 1. Write the schema, with `@resolver` on the fields and node types that have code.
-//! 2. Generate the Rust types and SDL with [`schema!`].
-//! 3. Implement [`FieldResolver`](prelude::FieldResolver) or one of its siblings, with
-//!    [`#[resolver]`](macro@resolver) on the `impl`.
-//! 4. Build the service and execute operations:
-//!
-//! ```ignore
-//! use cortenql::prelude::*;
-//!
-//! mod generated {
-//!     cortenql::schema!("schema/query.graphqls");
-//! }
-//! use generated::query;
-//!
-//! struct Greeting;
-//! #[resolver]
-//! impl FieldResolver<query::Greeting> for Greeting {
-//!     async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
-//!         Ok(Some("Hello, World!".into()))
-//!     }
-//! }
-//!
-//! let tenant = Tenant::new(generated::SDL, tenant_module!("hello")?);
-//! let cortenql = compose([tenant])?.build().await?;
-//! let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
-//! ```
+//! If you rename the dependency to `graph`, put `extern crate graph as cortenql;` at your crate root so that
+//! generated code can find it.
 //!
 //! # Main entry points
 //!

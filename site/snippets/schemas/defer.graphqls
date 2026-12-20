@@ -1,0 +1,8 @@
+type Book {
+  title: String!
+  recommendations: [String!] @resolver
+}
+
+extend type Query {
+  bookOfTheWeek: Book! @resolver
+}

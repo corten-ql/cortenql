@@ -1,0 +1,3 @@
+extend type Query {
+  price(isbn: String!, copies: Int! = 1): Int @resolver
+}

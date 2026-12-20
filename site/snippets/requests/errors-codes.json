@@ -1,0 +1,19 @@
+{
+  "errors": [
+    {
+      "message": "This book is not for sale yet",
+      "locations": [],
+      "path": [
+        "bookOfTheWeek",
+        "price"
+      ],
+      "extensions": {
+        "code": "NO_PRICE",
+        "classification": "DataFetchingException"
+      }
+    }
+  ],
+  "data": {
+    "bookOfTheWeek": null
+  }
+}

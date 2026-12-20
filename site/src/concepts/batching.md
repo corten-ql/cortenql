@@ -1,0 +1,43 @@
+# Batching
+
+A list of 100 books whose stock is looked up one by one makes 100 calls to a database. A *batch resolver* gets all 100 at once. Nodes and fields can both be batched, with `isBatching: true`:
+
+```graphql
+{{#include ../../snippets/schemas/batching.graphqls}}
+```
+
+## Nodes
+
+```rust,ignore
+{{#include ../../snippets/src/batching.rs:node}}
+```
+
+## Fields
+
+```rust,ignore
+{{#include ../../snippets/src/batching.rs:field}}
+```
+
+Each context has its own result, in the order of the contexts. An `Err` in the list fails one object. An `Err` in place of the list fails all of them.
+
+## What happens
+
+```graphql
+{{#include ../../snippets/requests/batching.graphql}}
+```
+
+```json
+{{#include ../../snippets/requests/batching.json}}
+```
+
+The database of the snippet writes down its calls. For this request with three books, one of them twice, it got these two:
+
+```json
+{{#include ../../snippets/requests/batching-calls.json}}
+```
+
+There is nothing to configure. The engine collects the calls of the same resolver that start together, also if they come from different parts of the request. A node that is asked for twice is loaded once. A batch of a field has one context for each place the field is selected, so a book that is in the list twice is there twice as well.
+
+## Fetch only what is needed
+
+With `isSelective: true` a resolver can also see what is selected, and leave out expensive fields that nobody asked for. [`batching.rs`](repo:examples/tutorials/src/batching.rs) in the tutorials combines both.

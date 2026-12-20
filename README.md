@@ -121,6 +121,8 @@ docs/              getting started, the architecture, and the differences from u
 
 [The architecture](docs/architecture.md) describes what each crate does, which crate may depend on which, and how a request runs.
 
+The pages of the documentation site are in `site/`, and `bash tools/build-site.sh` builds it. [The documentation site](docs/site.md) says how it is put together and published.
+
 Most unit tests live under `src/tests/` or beside the code they cover. [Facade integration tests](crates/cortenql/tests/compose.rs) exercise the public API from a separate crate.
 
 ## Status

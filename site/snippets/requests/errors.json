@@ -1,0 +1,29 @@
+{
+  "errors": [
+    {
+      "message": "MessageException: The review service is down",
+      "locations": [
+        {
+          "line": 1,
+          "column": 25
+        }
+      ],
+      "path": [
+        "bookOfTheWeek",
+        "stars"
+      ],
+      "extensions": {
+        "fieldName": "stars",
+        "parentType": "Book",
+        "fullyQualifiedErrorClass": "MessageException",
+        "classification": "DataFetchingException"
+      }
+    }
+  ],
+  "data": {
+    "bookOfTheWeek": {
+      "title": "Tides",
+      "stars": null
+    }
+  }
+}

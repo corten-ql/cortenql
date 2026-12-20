@@ -4,9 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/cortenql_graphql"
+readme.workspace = true
+exclude.workspace = true
 rust-version.workspace = true
 description = "GraphQL documents, schemas and schema validation for CortenQL"
 keywords = ["graphql", "schema"]
+categories = ["web-programming"]
 
 [dependencies]
 apollo-compiler.workspace = true
