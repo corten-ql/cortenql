@@ -44,7 +44,7 @@ To raise the version:
 
 1. Change `version` in `[workspace.package]` and the nine `version = "=..."` entries in `[workspace.dependencies]` of the root `Cargo.toml`.
 2. Run `cargo check --workspace` to update `Cargo.lock`, and search the repository for the old version. `cortenql = "0.1"` in the documents changes only with the second number.
-3. Give the changes a heading with the version and the date in `CHANGELOG.md`. For the first release, put `Unreleased` and `0.1.0` together, since 0.1.0 was never published.
+3. Give the changes a heading with the version and the date in `CHANGELOG.md`. `0.1.0` is a tag and a pre-release on GitHub but was never published to crates.io. If the code has changed since the tag, the first release on crates.io is `0.1.1`.
 4. Merge that, and rehearse on the merged commit.
 
 ## Publishing
@@ -94,8 +94,7 @@ Publish the fixed version before that if there is one, so that nobody is left wi
 - Check again that the names are free. Names are only reserved by publishing.
 - Review the public API. Everything that is `pub` in the nine packages is covered by the version rules, and the modules of `cortenql::engine` and `cortenql::graphql` export far more than services need.
 - Decide about the open findings in `conformance/suite/findings/known.toml`.
-- `resources/graphiql/index.html` of `cortenql_service` comes from GraphiQL, which has the MIT license. Make sure that the package has the notice that this license asks for.
-- Make the repository public, or the links in the READMEs and on crates.io lead nowhere. Publish the site for the same reason, since `homepage` is `https://cortenql.dev`.
+- Publish the site, since `homepage` is `https://cortenql.dev`.
 - Enable private vulnerability reporting on GitHub and then add a `SECURITY.md` that points to it.
 
 ## Package dependency order

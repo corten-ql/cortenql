@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 - 2026-12-20
+
+The first public release. It is unstable: the API will change between 0.1 versions, and it has not been used in production. It is a tag and a pre-release on GitHub and is not on crates.io yet.
+
+The port of the current engine of Airbnb Viaduct: schema handling, planning, execution, batching, selective resolvers, incremental delivery, scopes, the tenant API and code generation, with the tests of upstream.
 
 ### Added
 - The `cortenql` package and library, for Rust 1.89 and newer.
@@ -33,7 +37,3 @@
 - A denied access check on a node that cannot be loaded fails its field and not the whole response.
 - A selective resolver finds its data again below an argument with a whole `BigDecimal` from a variable.
 - A variable with a wrong `DateTime`, `@oneOf` input or unknown input field gives a response with an error.
-
-## 0.1.0
-
-The port of the current engine of Airbnb Viaduct: schema handling, planning, execution, batching, selective resolvers, incremental delivery, scopes, the tenant API and code generation, with the tests of upstream.
