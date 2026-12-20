@@ -149,3 +149,8 @@ excludes = ["shape_of_typename"]
 id = "030-detail-of-date-message"
 title = "The message for a wrong date does not say where it is wrong"
 examples = ["jvm: 003-date-time"]
+
+[[finding]]
+id = "031-class-of-null-variable"
+title = "A null for a required non-null variable has another error class"
+examples = ["jvm: 031-class-of-null-variable"]
