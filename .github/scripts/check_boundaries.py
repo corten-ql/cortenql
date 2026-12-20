@@ -9,7 +9,7 @@ import json
 import subprocess
 import sys
 
-# Framework package -> the framework packages it may depend on directly. docs/architecture.md has the same table.
+# Framework package -> the framework packages it may depend on directly. docs/architecture.md has the same tables.
 FRAMEWORK = {
     "viaduct-rs": {"engine", "errors", "graphql", "macros", "service", "tenant_api", "tenant_runtime"},
     "viaduct_service": {"engine", "errors", "graphql"},
@@ -20,7 +20,9 @@ FRAMEWORK = {
     "viaduct_errors": set(),
     "viaduct_macros": {"codegen"},
     "viaduct_codegen": {"errors", "graphql"},
-    # The oracles must not share code with what they judge.
+}
+# The packages under conformance/, in the same form. The oracles must not share code with what they judge.
+CONFORMANCE = {
     "viaduct_conformance_model": set(),
     "viaduct_conformance": {"conformance_model", "engine", "errors", "graphql"},
 }
@@ -70,7 +72,7 @@ def main():
         problems.append("the independent consumer must be excluded from the root workspace")
 
     # A second checkout with the same package names must not satisfy the fixture's dependency.
-    expected = {name: {"viaduct_" + dep for dep in deps} for name, deps in FRAMEWORK.items()}
+    expected = {name: {"viaduct_" + dep for dep in deps} for name, deps in {**FRAMEWORK, **CONFORMANCE}.items()}
     expected.update(EXAMPLES)
     for rules, ids, edges in [
         (expected, root, framework_edges),
@@ -85,7 +87,8 @@ def main():
     for problem in problems:
         print("boundary:", problem)
     if not problems:
-        print(f"boundaries ok: {len(FRAMEWORK)} framework packages, {len(EXAMPLES) + len(CONSUMER)} example and fixture packages")
+        print(f"boundaries ok: {len(FRAMEWORK)} framework packages, {len(CONFORMANCE)} conformance packages, "
+              f"{len(EXAMPLES) + len(CONSUMER)} example and fixture packages")
     return 1 if problems else 0
 
 

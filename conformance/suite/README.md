@@ -10,7 +10,7 @@ CONFORMANCE_SEED=7 CONFORMANCE_CASES=20000 \
     cargo test --release -p viaduct_conformance               # a larger search, with other cases
 CONFORMANCE_CASE=002-argument.json \
     cargo test -p viaduct_conformance --test spec replay -- --nocapture
-python3 crates/conformance/canaries/run.py                    # does the suite notice bugs?
+python3 conformance/suite/canaries/run.py                     # does the suite notice bugs?
 ```
 
 The seed is fixed unless it is set, so that a run of CI only fails because of a change.
@@ -50,7 +50,7 @@ A test without stored cases names what is different in `examples` of `known.toml
 `fuzz/` has targets for `cargo fuzz`: `document`, `variables`, `global_id`, `cursor` and `schema`. It is a workspace of its own, since it needs a nightly toolchain:
 
 ```text
-cd crates/conformance && cargo +nightly fuzz run document -- -max_total_time=600
+cd conformance/suite && cargo +nightly fuzz run document -- -max_total_time=600
 ```
 
 A stable toolchain works too if `RUSTC_BOOTSTRAP=1` is set.

@@ -3,7 +3,7 @@
 
 Copies the repository to a temporary directory, so the checkout is never changed. There it applies each patch,
 checks that the result compiles, runs the tests of this package, requires that one of them fails, and reverts.
-Run from anywhere: python3 crates/conformance/canaries/run.py [part of a name ...]
+Run from anywhere: python3 conformance/suite/canaries/run.py [part of a name ...]
 """
 import os
 from pathlib import Path
@@ -49,7 +49,7 @@ def failures(output):
 
 def check(work, patch):
     """Returns what is wrong with the canary, or None, and which tests failed."""
-    corpus = set((work / "crates/conformance/corpus").iterdir())
+    corpus = set((work / "conformance/suite/corpus").iterdir())
     subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
     try:
         compiles, output = run(work, ["--no-run"])
@@ -61,7 +61,7 @@ def check(work, patch):
     finally:
         subprocess.run(["git", "apply", "--reverse", str(patch)], cwd=work, check=True)
         # The new cases belong to the bug that was just removed.
-        for path in set((work / "crates/conformance/corpus").iterdir()) - corpus:
+        for path in set((work / "conformance/suite/corpus").iterdir()) - corpus:
             path.unlink()
 
 

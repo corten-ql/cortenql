@@ -1,4 +1,4 @@
-# The parts of crates/conformance that take too long for every pull request. Its README says what they are.
+# The parts of conformance/suite that take too long for every pull request. Its README says what they are.
 name: Conformance, nightly
 
 on:
@@ -31,7 +31,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smallest-cases
-          path: crates/conformance/corpus
+          path: conformance/suite/corpus
 
   canaries:
     name: The suite notices planted bugs
@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: python3 crates/conformance/canaries/run.py
+      - run: python3 conformance/suite/canaries/run.py
 
   fuzz:
     name: Fuzz ${{ matrix.target }}
@@ -54,7 +54,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
       - run: cargo install cargo-fuzz --locked
       - run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=600 -timeout=10
-        working-directory: crates/conformance
+        working-directory: conformance/suite
 
   mutants:
     name: Mutation testing
