@@ -1,0 +1,14 @@
+A resolver sees null in place of an item of a required list that failed.
+
+--- a/crates/engine/src/runtime/object_data/sync.rs
++++ b/crates/engine/src/runtime/object_data/sync.rs
+@@ -243,8 +243,7 @@
+                         let path = path.as_ref().map(|path| path.segment(index));
+                         match self.read_cell(cell, state, path).await? {
+                             Ok(item) => items.push(item),
+-                            // One bad item spoils the list.
+-                            Err(failure) => return Ok(Err(failure)),
++                            Err(_) => items.push(EngineValue::Null),
+                         }
+                     }
+                     Ok(Ok(items.into()))

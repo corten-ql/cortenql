@@ -1,0 +1,114 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Bar",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "s",
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "U",
+        "kind": {
+          "Union": {
+            "members": [
+              "Bar"
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "x",
+                "ty": "Int"
+              },
+              {
+                "name": "u",
+                "ty": "U"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Bar",
+          "id": "1"
+        },
+        "fields": {
+          "s": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "u": {
+            "Object": {
+              "type": "Bar",
+              "id": "1"
+            }
+          },
+          "x": "Null"
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Query.x",
+      "result": "World",
+      "is_batching": true
+    }
+  ],
+  "checkers": [
+    {
+      "on": "Bar",
+      "denies": "Everything"
+    }
+  ],
+  "is_by_reference": true,
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "u",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "__typename"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "Field": {
+              "name": "x"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

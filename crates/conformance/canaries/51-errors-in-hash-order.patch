@@ -1,0 +1,13 @@
+Errors come in the order of a hash map.
+
+--- a/crates/engine/src/runtime/execution/error_accumulator.rs
++++ b/crates/engine/src/runtime/execution/error_accumulator.rs
+@@ -12,7 +12,7 @@
+ /// Collects the errors of an execution. It keeps only the first error for each path, and errors without a
+ /// path count as one path. Safe to share between threads.
+ #[derive(Default)]
+-pub struct ErrorAccumulator(Mutex<BTreeMap<String, GraphQLError>>);
++pub struct ErrorAccumulator(Mutex<std::collections::HashMap<String, GraphQLError>>);
+ 
+ impl ErrorAccumulator {
+     /// Whether no error was added yet.

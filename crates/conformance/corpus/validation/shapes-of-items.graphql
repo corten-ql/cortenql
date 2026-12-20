@@ -1,0 +1,6 @@
+type Query { u: U }
+union U = A | B
+type A { x: [Int] }
+type B { x: [Int!] }
+# document
+{ u { ... on A { x } ... on B { x } } }

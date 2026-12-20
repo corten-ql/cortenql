@@ -1,0 +1,84 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Inp",
+        "kind": {
+          "Input": {
+            "fields": [
+              {
+                "name": "d",
+                "ty": "[Inp!]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "s",
+                "arguments": [
+                  {
+                    "name": "inp",
+                    "ty": "Inp"
+                  }
+                ],
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "s": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v0",
+            "ty": "Inp"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "s",
+              "arguments": [
+                [
+                  "inp",
+                  {
+                    "Variable": "v0"
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v0": {
+      "unknown": 1
+    }
+  }
+}

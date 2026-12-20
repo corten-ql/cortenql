@@ -1,0 +1,152 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Node"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "[[[Float]]]"
+              },
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q1",
+                "ty": "JSON"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Mutation",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q0",
+                "ty": "Obj0"
+              },
+              {
+                "name": "q2",
+                "ty": "Float"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj0",
+          "id": "1"
+        },
+        "fields": {
+          "i00": "Null",
+          "id": {
+            "Scalar": "1"
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q1": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Mutation",
+          "id": "root"
+        },
+        "fields": {
+          "q0": {
+            "Object": {
+              "type": "Obj0",
+              "id": "1"
+            }
+          },
+          "q2": "Null"
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Obj0.i00",
+      "result": "World",
+      "timing": {
+        "Yields": 3
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "type_name": "Obj0",
+      "timing": {
+        "Ticks": 1
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Mutation",
+        "selections": [
+          {
+            "Field": {
+              "name": "q0",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i00"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "Field": {
+              "name": "q2"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

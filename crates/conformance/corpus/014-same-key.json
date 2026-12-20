@@ -1,0 +1,130 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "A1",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "x",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj",
+        "kind": {
+          "Object": {
+            "implements": [
+              "A1"
+            ],
+            "fields": [
+              {
+                "name": "a",
+                "ty": "Int"
+              },
+              {
+                "name": "x",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "a1",
+                "ty": "A1"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj",
+          "id": "1"
+        },
+        "fields": {
+          "a": "Null",
+          "x": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "a1": {
+            "Object": {
+              "type": "Obj",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Obj.x",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "alias": "x1",
+              "name": "a"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "data": [
+    {
+      "object": {
+        "type": "Obj",
+        "id": "1"
+      },
+      "field": "a",
+      "result": {
+        "Fail": ""
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "a1",
+              "selections": [
+                {
+                  "Field": {
+                    "alias": "x1",
+                    "name": "x"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,218 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "In0",
+        "kind": {
+          "Input": {
+            "fields": [
+              {
+                "name": "c",
+                "ty": "[[BigDecimal!]!]!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj1",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "[Time!]"
+              },
+              {
+                "name": "f2",
+                "ty": "[[[Time]!]]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj3",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Node"
+            ],
+            "fields": [
+              {
+                "name": "i01",
+                "arguments": [
+                  {
+                    "name": "a0",
+                    "ty": "In0!"
+                  }
+                ],
+                "ty": "Obj1"
+              },
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q2",
+                "ty": "[[Obj3!]!]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj1",
+          "id": "3"
+        },
+        "fields": {
+          "f2": "Null",
+          "i00": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Obj3",
+          "id": "3"
+        },
+        "fields": {
+          "i01": {
+            "Object": {
+              "type": "Obj1",
+              "id": "3"
+            }
+          },
+          "id": {
+            "Scalar": "3"
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q2": {
+            "List": [
+              {
+                "List": [
+                  {
+                    "Object": {
+                      "type": "Obj3",
+                      "id": "3"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "type_name": "Obj3",
+      "is_selective": true
+    }
+  ],
+  "checkers": [
+    {
+      "on": "Obj1.f2",
+      "denies": "Everything",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i00"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v2",
+            "ty": "[[BigDecimal!]!]!"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "q2",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i01",
+                    "arguments": [
+                      [
+                        "a0",
+                        {
+                          "Object": [
+                            [
+                              "c",
+                              {
+                                "Variable": "v2"
+                              }
+                            ]
+                          ]
+                        }
+                      ]
+                    ],
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "f2"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v2": [
+      [
+        "123456789012345678901234567890"
+      ]
+    ]
+  }
+}

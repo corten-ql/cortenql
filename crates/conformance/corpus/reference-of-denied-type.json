@@ -1,0 +1,180 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Bar",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "x",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Foo",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "a",
+                "ty": "[Bar]"
+              },
+              {
+                "name": "b",
+                "ty": "[Bar!]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "foos",
+                "ty": "[[Foo!]!]"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Bar",
+          "id": "1"
+        },
+        "fields": {
+          "x": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Foo",
+          "id": "3"
+        },
+        "fields": {
+          "a": "Null",
+          "b": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Bar",
+                  "id": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "foos": {
+            "List": [
+              {
+                "List": [
+                  {
+                    "Object": {
+                      "type": "Foo",
+                      "id": "3"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "checkers": [
+    {
+      "on": "Bar",
+      "denies": "Everything"
+    },
+    {
+      "on": "Foo.a",
+      "denies": "Everything",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "b",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "x"
+                  }
+                },
+                {
+                  "Field": {
+                    "name": "__typename"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "data": [
+    {
+      "object": {
+        "type": "Bar",
+        "id": "1"
+      },
+      "field": "x",
+      "result": {
+        "Fail": ""
+      }
+    }
+  ],
+  "is_by_reference": true,
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "foos",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "a",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "__typename"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "Field": {
+                    "name": "__typename"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

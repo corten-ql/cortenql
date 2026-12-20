@@ -1,0 +1,206 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Bar",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "x",
+                "ty": "Int!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Foo",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "a",
+                "ty": "[Bar]"
+              },
+              {
+                "name": "c",
+                "ty": "[Bar]!"
+              },
+              {
+                "name": "d",
+                "ty": "[Bar!]!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "foo",
+                "ty": "Foo"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Bar",
+          "id": "1"
+        },
+        "fields": {
+          "x": {
+            "Scalar": 1
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Foo",
+          "id": "1"
+        },
+        "fields": {
+          "a": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Bar",
+                  "id": "1"
+                }
+              }
+            ]
+          },
+          "c": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Bar",
+                  "id": "1"
+                }
+              }
+            ]
+          },
+          "d": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Bar",
+                  "id": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "foo": {
+            "Object": {
+              "type": "Foo",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "data": [
+    {
+      "object": {
+        "type": "Bar",
+        "id": "1"
+      },
+      "field": "x",
+      "result": "World",
+      "timing": {
+        "Ticks": 1
+      }
+    },
+    {
+      "object": {
+        "type": "Foo",
+        "id": "1"
+      },
+      "field": "c",
+      "result": "World",
+      "timing": {
+        "Yields": 2
+      }
+    },
+    {
+      "object": {
+        "type": "Foo",
+        "id": "1"
+      },
+      "field": "d",
+      "result": {
+        "Fail": ""
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "foo",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "a",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "x"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "Field": {
+                    "name": "c",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "x"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "Field": {
+                    "name": "d",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "x"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

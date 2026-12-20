@@ -1,0 +1,146 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face0"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "[Face0]"
+              },
+              {
+                "name": "f0",
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face0",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "[Face0]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q0",
+                "ty": "Face0"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj0",
+          "id": "2"
+        },
+        "fields": {
+          "f0": "Null",
+          "i00": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Obj0",
+                  "id": "2"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q0": {
+            "Object": {
+              "type": "Obj0",
+              "id": "2"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Query.q0",
+      "result": "World",
+      "is_selective": true
+    }
+  ],
+  "checkers": [
+    {
+      "on": "Obj0.i00",
+      "denies": "Some",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "f0"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "q0",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i00",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "i00",
+                          "selections": [
+                            {
+                              "Field": {
+                                "name": "__typename"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

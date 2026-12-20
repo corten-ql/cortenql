@@ -89,6 +89,10 @@ pub trait MatLedger: Send + Sync {
     fn covers(&self, _requested: &KeyTree) -> bool {
         false
     }
+
+    /// Forgets all materializations, at the end of the request. What a resolver returned can refer to the
+    /// object that has this ledger, and then nothing else frees either.
+    fn clear(&self) {}
 }
 
 /// Where to read a field: the answer of `MatLedger::resolve_source`.

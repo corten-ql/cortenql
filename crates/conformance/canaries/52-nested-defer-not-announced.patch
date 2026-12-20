@@ -1,0 +1,15 @@
+A group of deferred fields inside another one is not announced.
+
+--- a/crates/engine/src/runtime/incremental/delivery.rs
++++ b/crates/engine/src/runtime/incremental/delivery.rs
+@@ -112,9 +112,8 @@
+     for event in events {
+         match event {
+             WorkEvent::GroupValue(group, value) => update.incremental.push(incremental_entry(ids, &group, value)),
+-            WorkEvent::GroupSuccess { group, new_groups } => {
++            WorkEvent::GroupSuccess { group, .. } => {
+                 update.completed.push(CompletedEntry { id: ids.ensure(&group), errors: Vec::new() });
+-                update.pending.extend(pending_entries(ids, &new_groups));
+             }
+             WorkEvent::GroupFailure(group, errors) => {
+                 update.completed.push(CompletedEntry { id: ids.ensure(&group), errors });

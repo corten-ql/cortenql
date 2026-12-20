@@ -1,0 +1,111 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj1",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "i01",
+                "arguments": [
+                  {
+                    "name": "a2",
+                    "ty": "DateTime!"
+                  }
+                ],
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q1",
+                "ty": "Float"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Mutation",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q3",
+                "ty": "[Obj1]"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q1": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Mutation",
+          "id": "root"
+        },
+        "fields": {
+          "q3": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Mutation",
+        "variables": [
+          {
+            "name": "v3",
+            "ty": "DateTime!"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "q3",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i01",
+                    "arguments": [
+                      [
+                        "a2",
+                        {
+                          "Variable": "v3"
+                        }
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v3": ""
+  }
+}

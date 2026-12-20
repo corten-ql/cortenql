@@ -1,0 +1,15 @@
+Nulls are removed from lists.
+
+--- a/crates/engine/src/runtime/execution/field_completer.rs
++++ b/crates/engine/src/runtime/execution/field_completer.rs
+@@ -453,7 +453,9 @@
+             let mut work = Work::new();
+             for item in &items {
+                 let item = item.get_completed()?;
+-                list.push(item.json);
++                if !item.json.is_null() {
++                    list.push(item.json);
++                }
+                 work.extend(item.work);
+             }
+             Ok(CompletedValue { json: JsonValue::Array(list), work })

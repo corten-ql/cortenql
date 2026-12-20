@@ -1,0 +1,16 @@
+If a field has a checker, the one of its type is ignored.
+
+--- a/crates/engine/src/runtime/resolvers/access_check_runner.rs
++++ b/crates/engine/src/runtime/resolvers/access_check_runner.rs
+@@ -121,9 +121,8 @@
+         if is_unchecked(&type_check) {
+             return Ok(field_check);
+         }
+-        if is_unchecked(&field_check) {
+-            return Ok(type_check);
+-        }
++        return Ok(if is_unchecked(&field_check) { type_check } else { field_check });
++        #[allow(unreachable_code)]
+         field_check.flat_map(|field_result| {
+             type_check.map(move |type_result| match (type_result, field_result) {
+                 (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {

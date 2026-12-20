@@ -1,0 +1,13 @@
+A node is loaded again for each place that refers to it.
+
+--- a/crates/engine/src/runtime/resolvers/loaders.rs
++++ b/crates/engine/src/runtime/resolvers/loaders.rs
+@@ -203,7 +203,7 @@
+     /// selections cover the new ones (`__typename` and a top-level `id` are always covered).
+     fn cache_keys(&self) -> CacheKeys<NodeKey, NodeCacheKey> {
+         if !self.0.is_selective() {
+-            let cache_key = |key: &NodeKey| NodeCacheKey { id: key.0.id.clone(), selections: None };
++            let cache_key = |key: &NodeKey| NodeCacheKey { id: key.0.id.clone(), selections: Some(key.0.selections.clone()) };
+             return CacheKeys { cache_key: Arc::new(cache_key), matches: None, match_candidate: None };
+         }
+         CacheKeys {

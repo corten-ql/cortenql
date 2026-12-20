@@ -87,6 +87,13 @@ impl MatSource {
         }
     }
 
+    /// Forgets what was materialized for the object. An object that is part of another has nothing of its own.
+    pub fn clear(&self) {
+        if let Self::Ledger(source) = self {
+            source.ledger.clear();
+        }
+    }
+
     /// Whether the value behind the ledger supplies this field. False if the ledger has no supplied fields.
     pub fn supplies_field(&self, object_type: &GraphQLObjectType, field_name: &str) -> bool {
         let mut source = self;

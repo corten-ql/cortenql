@@ -1,0 +1,127 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Character",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "name",
+                "ty": "String"
+              },
+              {
+                "name": "formattedDescription",
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "allCharacters",
+                "ty": "[Character]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Mutation",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "updateCharacterName",
+                "ty": "Character"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "allCharacters": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Mutation",
+          "id": "root"
+        },
+        "fields": {
+          "updateCharacterName": "Null"
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Mutation.updateCharacterName",
+      "result": "Null",
+      "requires": {
+        "query": [
+          {
+            "Field": {
+              "name": "allCharacters",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "formattedDescription",
+                    "conditions": [
+                      {
+                        "kind": "Skip",
+                        "value": {
+                          "Boolean": true
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "Field": {
+              "name": "__typename"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Mutation",
+        "selections": [
+          {
+            "Field": {
+              "name": "updateCharacterName",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "name"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

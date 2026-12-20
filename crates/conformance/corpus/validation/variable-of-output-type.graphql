@@ -1,0 +1,3 @@
+type Query { b(x: Int): Int }
+# document
+query($a: [Query]) { b(x: $a) }

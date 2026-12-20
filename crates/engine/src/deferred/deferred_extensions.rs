@@ -33,9 +33,13 @@ use crate::deferred::job::Job;
 pub trait Value: Clone + Send + 'static {}
 impl<T: Clone + Send + 'static> Value for T {}
 
-/// A pending deferred owned by the current request parent job, if one is active.
+/// A pending deferred owned by the current request parent job, if there is one. If that job was cancelled, the
+/// deferred is cancelled right away.
+///
+/// Upstream, a deferred of a cancelled request has no owner and stays pending. Derived deferreds refer to each
+/// other until they end, so here nothing would ever free them and what their callbacks have.
 pub fn completable_deferred<T: Value>() -> CompletableDeferred<T> {
-    let parent = current_request_parent_job_or_null().filter(Job::is_active);
+    let parent = current_request_parent_job_or_null();
     CompletableDeferred::new(parent.as_ref())
 }
 

@@ -1,0 +1,14 @@
+Results that refer to their request are not cleared at its end, so it is never freed.
+
+--- a/crates/engine/src/runtime/execution/context.rs
++++ b/crates/engine/src/runtime/execution/context.rs
+@@ -188,8 +188,7 @@
+     /// Results can refer to the request: through a `@parent` field, or if a resolver returned something that
+     /// has its context. Without this, such a cycle would never be freed.
+     pub fn release(&self) {
+-        let results = std::mem::take(&mut *lock(&self.caches.results));
+-        results.iter().for_each(ObjectEngineResult::clear);
++        lock(&self.caches.results).clear();
+         if !self.caches.is_fork {
+             self.caches.references.is_released.store(true, SeqCst);
+             self.clear_references();
