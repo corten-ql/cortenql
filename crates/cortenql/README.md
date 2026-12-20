@@ -2,11 +2,11 @@
 
 Build a GraphQL service from tenant libraries. Each library owns its schema files and resolvers. The host chooses which tenants to serve.
 
-The Cargo package and the Rust library are both named `cortenql`.
+The Cargo package and the Rust library are both named `cortenql`. It is at an early stage: it has not been used in production, and its API can still change. [cortenql.dev](https://cortenql.dev) explains the concepts, and [docs.rs](https://docs.rs/cortenql) has the API reference.
 
 ## Add the framework
 
-Use Rust 1.89 or newer.
+Use Rust 1.89 or newer. There are no feature flags.
 
 ```toml
 [dependencies]

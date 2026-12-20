@@ -5,11 +5,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
 keywords = ["graphql", "server", "framework", "async"]
 categories = ["web-programming", "asynchronous"]
 readme = "README.md"
 documentation = "https://docs.rs/cortenql"
+# The schema is for the example in the README, which is also a doc test.
+exclude = ["tests/", "/schema.graphqls"]
 
 [lib]
 name = "cortenql"

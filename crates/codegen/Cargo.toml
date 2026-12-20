@@ -4,9 +4,14 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/cortenql_codegen"
+readme.workspace = true
+exclude.workspace = true
 rust-version.workspace = true
 description = "Generates Rust types from a GraphQL schema for CortenQL services, for use in build scripts"
 keywords = ["graphql", "codegen"]
+categories = ["development-tools::build-utils", "web-programming"]
 
 [dependencies]
 apollo-compiler.workspace = true
