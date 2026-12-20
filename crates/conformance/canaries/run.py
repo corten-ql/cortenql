@@ -2,7 +2,7 @@
 """Checks that the suite notices bugs. Each patch here adds one to the engine.
 
 Copies the repository to a temporary directory, so the checkout is never changed. There it applies each patch,
-checks that the result compiles, runs the generated properties, requires that one of them fails, and reverts.
+checks that the result compiles, runs the tests of this package, requires that one of them fails, and reverts.
 Run from anywhere: python3 crates/conformance/canaries/run.py [part of a name ...]
 """
 import os
@@ -15,7 +15,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-TEST = ["cargo", "test", "--locked", "-p", "viaduct_conformance", "--test", "spec"]
+TEST = ["cargo", "test", "--locked", "-p", "viaduct_conformance", "--no-fail-fast"]
 
 
 def copy_repository(target):
@@ -34,8 +34,18 @@ def run(work, arguments=()):
     return result.returncode == 0, result.stdout
 
 
+def failures(output):
+    """Returns the tests that noticed a bug. A stored case that behaves differently is not enough, so a test of
+    spec.rs counts only if it found a case. The other files do not read the stored cases."""
+    caught = set()
+    for part in re.split(r"^ +Running ", output, flags=re.M):
+        is_spec = part.startswith("tests/spec.rs")
+        caught.update(re.findall(r"^(\w+) fails with CONFORMANCE_SEED" if is_spec else r"^test (\w+) \.\.\. FAILED", part, re.M))
+    return caught
+
+
 def check(work, patch):
-    """Returns what is wrong with the canary, or None, and which properties failed."""
+    """Returns what is wrong with the canary, or None, and which tests failed."""
     corpus = set((work / "crates/conformance/corpus").iterdir())
     subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
     try:
@@ -43,8 +53,7 @@ def check(work, patch):
         if not compiles:
             return f"does not compile\n{output[-3000:]}", []
         passes, output = run(work)
-        # A failure for another reason, such as a stored case that behaves differently, is not enough.
-        caught = re.findall(r"^(\w+) fails with CONFORMANCE_SEED", output, re.M)
+        caught = failures(output)
         return (None, caught) if caught else (f"not caught\n{output[-3000:]}", [])
     finally:
         subprocess.run(["git", "apply", "--reverse", str(patch)], cwd=work, check=True)

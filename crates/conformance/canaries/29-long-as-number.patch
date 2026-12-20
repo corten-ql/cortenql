@@ -1,0 +1,13 @@
+`Long` is a number in responses, which JavaScript cannot read exactly.
+
+--- a/crates/graphql/src/scalars.rs
++++ b/crates/graphql/src/scalars.rs
+@@ -185,7 +185,7 @@
+             Kind::Date => date(input, stage).map(|date| date.format().into()),
+             Kind::DateTime => date_time(input, stage).map(|(date, time)| format_date_time(&date, &time).into()),
+             Kind::Time => time(input, stage).map(|time| time.format().into()),
+-            Kind::Long => self.convert(input, stage).map(|long| long.to_string().into()),
++            Kind::Long => self.convert(input, stage),
+             Kind::BackingData => self.unsupported("serialize", stage),
+             _ => self.convert(input, stage),
+         }

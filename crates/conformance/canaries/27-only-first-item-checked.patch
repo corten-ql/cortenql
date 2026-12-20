@@ -1,0 +1,13 @@
+Only the first item of a list literal is checked.
+
+--- a/crates/graphql/src/validation.rs
++++ b/crates/graphql/src/validation.rs
+@@ -1306,7 +1306,7 @@
+     }
+     if let Type::List(item_type) | Type::NonNullList(item_type) = ty {
+         let Value::List(items) = value else { return is_valid_literal(schema, value, item_type, failure) };
+-        for (index, item) in items.iter().enumerate() {
++        for (index, item) in items.iter().enumerate().take(1) {
+             if !is_valid_literal(schema, item, item_type, failure) {
+                 failure.path.push(format!("[{index}]"));
+                 return false;

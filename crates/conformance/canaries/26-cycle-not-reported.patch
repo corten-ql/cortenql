@@ -1,0 +1,13 @@
+Fragments can spread each other in a circle.
+
+--- a/crates/graphql/src/validation.rs
++++ b/crates/graphql/src/validation.rs
+@@ -968,7 +968,7 @@
+                 };
+                 let Some(grandchildren) = children.get(*child) else { continue };
+                 if visiting.contains(*child) {
+-                    self.circular_fragments.extend([*child, *current]);
++                    continue;
+                 } else if visited.insert(*child) {
+                     visiting.insert(*child);
+                     stack.push((*child, grandchildren.iter()));
