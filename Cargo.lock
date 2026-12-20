@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "accounts"
+version = "0.1.0"
+dependencies = [
+ "blog_contract",
+ "cortenql",
+ "sqlx",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -167,22 +176,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "backend"
-version = "0.1.0"
-dependencies = [
- "axum",
- "cortenql",
- "serde",
- "serde_json",
- "sqlx",
- "tokio",
- "tower",
- "tower-http",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "base64"
 version = "0.22.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -216,6 +209,34 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
 dependencies = [
  "generic-array",
+]
+
+[[package]]
+name = "blog_app"
+version = "0.1.0"
+dependencies = [
+ "accounts",
+ "axum",
+ "blog_contract",
+ "cortenql",
+ "posts",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "blog_contract"
+version = "0.1.0"
+dependencies = [
+ "cortenql",
+ "sqlx",
+ "tracing",
 ]
 
 [[package]]
@@ -336,6 +357,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "cortenql",
+ "greetings",
  "serde",
  "serde_json",
  "tokio",
@@ -920,6 +942,13 @@ dependencies = [
  "r-efi",
  "rand_core 0.10.1",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "greetings"
+version = "0.1.0"
+dependencies = [
+ "cortenql",
 ]
 
 [[package]]
@@ -1661,6 +1690,15 @@ name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "posts"
+version = "0.1.0"
+dependencies = [
+ "blog_contract",
+ "cortenql",
+ "sqlx",
+]
 
 [[package]]
 name = "potential_utf"
@@ -2410,6 +2448,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7b2093cf4c8eb1e67749a6762251bc9cd836b6fc171623bd0a9d324d37af2417"
 
 [[package]]
+name = "tasks"
+version = "0.1.0"
+dependencies = [
+ "cortenql",
+]
+
+[[package]]
 name = "text-size"
 version = "1.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2489,6 +2534,19 @@ name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
+
+[[package]]
+name = "todo_app"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "cortenql",
+ "serde",
+ "serde_json",
+ "tasks",
+ "tokio",
+ "tower",
+]
 
 [[package]]
 name = "tokio"
@@ -2878,18 +2936,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "web_ui"
-version = "0.1.0"
-dependencies = [
- "axum",
- "cortenql",
- "serde",
- "serde_json",
- "tokio",
- "tower",
 ]
 
 [[package]]
