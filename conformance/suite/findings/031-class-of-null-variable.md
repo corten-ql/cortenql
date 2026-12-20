@@ -20,3 +20,7 @@ The class is in the message and in the extension `fullyQualifiedErrorClass`. Eve
 ## Effect on generation
 
 Nothing is left out.
+
+## Fixed
+
+`InvalidVariableException` remembers that its cause was a null where the type is non-null, and then has the class name `NonNullableValueCoercedAsNullException`. `tests/jvm_golden.rs` leaves out the package `graphql.` of a class, as it does for `java.` and `viaduct.`.

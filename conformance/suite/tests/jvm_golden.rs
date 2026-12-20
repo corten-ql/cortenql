@@ -92,7 +92,7 @@ fn normal(mut answer: JsonValue) -> JsonValue {
             for text in ["/message", "/extensions/fullyQualifiedErrorClass"] {
                 let Some(JsonValue::String(text)) = error.pointer_mut(text) else { continue };
                 let words = text.split(' ').map(|word| match word.rsplit_once('.') {
-                    Some((package, class)) if ["java.", "viaduct."].iter().any(|it| package.starts_with(it)) => class,
+                    Some((package, class)) if ["java.", "viaduct.", "graphql."].iter().any(|it| package.starts_with(it)) => class,
                     _ => word,
                 });
                 *text = words.collect::<Vec<_>>().join(" ");
