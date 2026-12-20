@@ -16,7 +16,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-GITHUB = "https://github.com/CortenQL/cortenql"
+GITHUB = "https://github.com/corten-ql/cortenql"
 DOCUMENT = re.compile(r"^\{\{#document ([^}#]+)(?:#([^}]+))?\}\}$", re.M)
 LINK = re.compile(r"\]\(([^()\s]+)\)")
 FENCE = re.compile(r"(^```.*?^```[ ]*$)", re.M | re.S)
