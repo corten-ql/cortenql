@@ -1,0 +1,4 @@
+extend type Query {
+  greeting: String @resolver
+  greet(name: String!): String @resolver
+}

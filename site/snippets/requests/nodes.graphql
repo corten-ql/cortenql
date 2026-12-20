@@ -1,0 +1,1 @@
+{ bookByIsbn(isbn: "222") { id title } }

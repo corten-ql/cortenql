@@ -1,0 +1,18 @@
+{
+  "data": {
+    "booksByIsbn": [
+      {
+        "title": "The Left Door",
+        "copiesInStock": 3
+      },
+      {
+        "title": "Tides",
+        "copiesInStock": 12
+      },
+      {
+        "title": "The Left Door",
+        "copiesInStock": 3
+      }
+    ]
+  }
+}

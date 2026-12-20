@@ -1,0 +1,1 @@
+{ one: price(isbn: "222") three: price(isbn: "222", copies: 3) unknown: price(isbn: "999") }

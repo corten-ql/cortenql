@@ -1,0 +1,20 @@
+type Book {
+  isbn: String!
+  title: String!
+  "Null if the book has no subtitle."
+  subtitle: String
+  format: Format!
+}
+
+enum Format {
+  HARDCOVER
+  PAPERBACK
+}
+
+input BookFilter {
+  format: Format
+}
+
+extend type Query {
+  books(filter: BookFilter): [Book!]! @resolver
+}

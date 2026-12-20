@@ -1,0 +1,14 @@
+type Book {
+  title: String!
+  author: Author!
+  label(withCountry: Boolean! = false): String! @resolver
+}
+
+type Author {
+  name: String!
+  country: String! @resolver
+}
+
+extend type Query {
+  bookOfTheWeek: Book! @resolver
+}
