@@ -1,12 +1,12 @@
 use super::{get, names, schema, try_schema};
+use crate::schema::cortenql_schema::{Arg, CortenQLSchema, Definition, Field, TypeDefKind, CORTENQL_IGNORE_SYMBOL};
 use crate::schema::literal::Literal;
-use crate::schema::viaduct_schema::{Arg, Definition, Field, TypeDefKind, ViaductSchema, VIADUCT_IGNORE_SYMBOL};
 
-fn field<'s>(schema: &'s ViaductSchema, coordinate: &str) -> Field<'s> {
+fn field<'s>(schema: &'s CortenQLSchema, coordinate: &str) -> Field<'s> {
     let (def, name) = coordinate.split_once('.').unwrap();
     get(schema, def).field(name).unwrap_or_else(|| panic!("no field {coordinate}"))
 }
-fn arg<'s>(schema: &'s ViaductSchema, coordinate: &str) -> Arg<'s> {
+fn arg<'s>(schema: &'s CortenQLSchema, coordinate: &str) -> Arg<'s> {
     let (parent, name) = coordinate.rsplit_once('.').unwrap();
     field(schema, parent).args().find(|arg| arg.name() == name).unwrap()
 }
@@ -296,14 +296,14 @@ fn names_have_to_refer_to_something_suitable() {
 
 #[test]
 fn the_empty_schema_has_nothing() {
-    let schema = ViaductSchema::empty();
+    let schema = CortenQLSchema::empty();
     assert_eq!((schema.types().count(), schema.directives().count()), (0, 0));
     assert!(schema.query_type().is_none());
 }
 
 #[test]
 fn placeholders_are_left_out() {
-    let ignored = VIADUCT_IGNORE_SYMBOL;
+    let ignored = CORTENQL_IGNORE_SYMBOL;
     let schema = schema(&format!(
         "type {ignored} {{ a: Int }}  type Query {{ {ignored}: Int a: Int }}  union U = {ignored} | Query"
     ));

@@ -104,7 +104,7 @@ Work:
 
 Done when, with the conformance tests and the tests of `cortenql_graphql` together: every file of `crates/graphql/src` that is not Viaduct-specific is at 90% of lines or the uncovered lines are listed with a reason; mutation testing runs over all of `crates/graphql` and each surviving mutant is explained; every difference from graphql-java is a finding or an entry in `docs/differences-from-upstream.md`.
 
-## 5. The project is renamed to Cortenql
+## 5. The project is renamed to CortenQL
 
 Done on 2026-12-20, except for what only the maintainer can do: renaming the repository on GitHub and reserving the crate name on crates.io.
 
@@ -120,19 +120,23 @@ What changes:
 | Test packages | `viaduct_conformance`, `viaduct_conformance_model` | `cortenql_conformance`, `cortenql_conformance_model` |
 | Paths in generated code and macros | `::viaduct::…` | `::cortenql::…` (`crates/codegen`, `crates/macros`, `crates/codegen/testdata`) |
 | Consumer imports | `use viaduct::prelude::*` | `use cortenql::prelude::*` (examples, `fixtures/starwars`, docs) |
+| The service and its builder | `StandardViaduct`, `Builder` | `CortenQL`, `CortenQLBuilder` |
+| The trait with `execute` | `Viaduct` | `CortenQLService`, since `CortenQL` is the service |
+| Every other name in the code | `ViaductSchema`, `viaduct_schema.rs`, `VIADUCT_IGNORE`, … | `CortenQLSchema`, `cortenql_schema.rs`, `CORTENQL_IGNORE`, … |
+| The directory of the facade | `crates/viaduct` | `crates/cortenql` |
+| Metrics and canonical schema paths | `viaduct.execution`, `viaduct/schema/…` | `cortenql.execution`, `cortenql/schema/…` |
 | README, docs, CHANGELOG, CI, `check_boundaries.py`, `check_release.py`, canary patches | names above | names above |
 
 What does not change:
 
 - `NOTICE`, `LICENSE` and the sentence that this is a port of Airbnb Viaduct at a named commit. The licence requires them. "A Rust port of Airbnb Viaduct" stays in the README as a description, and "not affiliated with or endorsed by Airbnb" stays.
-- Names inside the code that are upstream's class names (`ViaductSchema`, `StandardViaduct`, `ViaductDataFetchingEnvironment`, …), the `// Ported from` comments, and the directives of the schema language (`@resolver`, `@scope`, …). Part 3 finds the Rust counterpart of a Kotlin file by these names. Schemas written for Viaduct keep working.
-- Error class names in `Throwable` and messages that upstream's goldens compare.
-- What clients, dashboards or stored data may rely on because upstream has it: the names of metrics (`viaduct.execution`, …), error codes (`VIADUCT_…`), the prefix of cursors, and the resource paths of schema files.
-- The directories under `crates/`, so the facade is in `crates/viaduct`.
+- What describes upstream as the source of truth: the `// Ported from` and `Kotlin:` comments, comments and documents about what upstream does, and the golden recorders with the goldens and their case names. Type names no longer match, so part 3 finds the Rust counterpart of a Kotlin file by the `Ported from` comments alone.
+- The directives of the schema language (`@resolver`, `@scope`, …).
+- What clients see in responses: the error codes `VIADUCT_INTERNAL_ENGINE_EXCEPTION`, `VIADUCT_FIELD_FETCHING_EXCEPTION` and `VIADUCT_RESOLVER_OUTPUT_MISSING_FIELD`, error class names, and the cursor prefix `__viaduct:idx:`, which `golden/codecs.jsonl` compares.
 
-Decided: the public entry point `StandardViaduct` gets the alias `Cortenql` (`pub type Cortenql = StandardViaduct;`) in the facade and its prelude, and the README, the getting-started guide and the examples use the alias. The type itself keeps its name, so the mapping to upstream stays. Other public types with "Viaduct" in the name get an alias only if an ordinary service has to write them.
+Decided by the maintainer later on 2026-12-20: the name Viaduct goes from the code as well, and stays only where upstream is the source of truth. This replaces two earlier decisions, the alias `Cortenql` for `StandardViaduct` and the rule that upstream's names stay inside the code.
 
-Do it as one mechanical commit with nothing else in it, right after part 1, when no other branch is open, since it touches almost every file. Done when format, clippy, all tests, the consumer fixture outside the workspace, the release check and the canaries pass, and `grep -ri viaduct` only finds the kept names above.
+The packages were renamed in one mechanical commit right after part 1, and the names in the code in a second one. Done when format, clippy, all tests, the consumer fixture outside the workspace, the release check and the canaries pass, and `grep -ri viaduct` only finds the kept names above.
 
 ## Order and dependencies
 

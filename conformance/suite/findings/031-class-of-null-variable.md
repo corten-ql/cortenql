@@ -1,6 +1,6 @@
 # 031: A null for a required non-null variable has another error class
 
-Oracle: D, the Kotlin engine. The case was found by `viaduct` in `tests/viaduct.rs`, where path and kind of the error are the same.
+Oracle: D, the Kotlin engine. The case was found by `viaduct` in `tests/cortenql.rs`, where path and kind of the error are the same.
 
 ## Case
 

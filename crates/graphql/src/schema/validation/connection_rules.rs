@@ -1,6 +1,6 @@
 //! Rules for types with `@connection` and `@edge`, after the Relay Connection specification.
 use super::{SchemaLocation, ValidationContext, ValidationRule};
-use crate::schema::viaduct_schema::{Arg, Definition, Field, TypeDef};
+use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef};
 
 /// Whether the type has `@connection`.
 fn is_connection(def: TypeDef<'_>) -> bool {

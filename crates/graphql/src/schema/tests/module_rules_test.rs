@@ -24,8 +24,8 @@ fn modules_are_found_in_paths_with_any_separator() {
         ("central-schema/partition/mymodule/graphql/schema.graphqls", Some("mymodule")),
         ("central-schema/partition\\mymodule/graphql\\schema.graphqls", Some("mymodule")),
         ("central-schema\\application\\graphql\\schema.graphqls", None),
-        ("viaduct/schema/module/catalog.types/source/partition/a.graphqls", Some("catalog/types")),
-        ("viaduct/schema/application/source/common/partition/x/a.graphqls", None),
+        ("cortenql/schema/module/catalog.types/source/partition/a.graphqls", Some("catalog/types")),
+        ("cortenql/schema/application/source/common/partition/x/a.graphqls", None),
     ] {
         assert_eq!(module_of(Some(path), MODULE_PATH_PREFIX).as_deref(), module, "{path}");
         assert_eq!(is_in_module(Some(path), MODULE_PATH_PREFIX), module.is_some(), "{path}");
@@ -42,8 +42,8 @@ fn modules_may_not_define_directives_and_scalars() {
         [("DIRECTIVE_DEFINED_IN_MODULE", &["@auth"]), ("SCALAR_DEFINED_IN_MODULE", &["TestScalar"])];
     check(rule(), &[(APPLICATION, sdl)], &[]);
     check(rule(), &[(MODULE_A, sdl)], &both);
-    check(rule(), &[("viaduct/schema/module/catalog/source/a.graphqls", sdl)], &both);
-    check(rule(), &[("viaduct/schema/module/catalog/generated/dev.plugin/a.graphqls", sdl)], &[]);
+    check(rule(), &[("cortenql/schema/module/catalog/source/a.graphqls", sdl)], &both);
+    check(rule(), &[("cortenql/schema/module/catalog/generated/dev.plugin/a.graphqls", sdl)], &[]);
     check(ApplicationOnlyDefinitionsRule { module_path_prefix: "other/".into() }, &[(MODULE_A, sdl)], &[]);
     let errors = validate(rule(), &schema_of_files(&[(MODULE_A, sdl)]));
     assert!(errors.iter().all(|error| error.location.source_name.as_deref() == Some(MODULE_A)));

@@ -1,6 +1,6 @@
 # 022: A subquery never ends if everything below one of its objects is skipped
 
-Oracle: A, the specification executor, and the bound on virtual time. Found by `viaduct` in `tests/viaduct.rs`.
+Oracle: A, the specification executor, and the bound on virtual time. Found by `viaduct` in `tests/cortenql.rs`.
 
 ## Case
 

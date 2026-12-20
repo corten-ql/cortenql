@@ -54,7 +54,7 @@ impl GraphQLTypeRelations {
     /// Computes the relations of every object, interface and union type of `schema`.
     ///
     /// Types are processed in name order, which fixes the order of the sets whatever the order of the schema.
-    /// A union member or interface called `VIADUCT_IGNORE` is skipped.
+    /// A union member or interface called `CORTENQL_IGNORE` is skipped.
     pub fn new(schema: &Schema) -> Self {
         let mut possible_types = Relation::default();
         let mut spreadable_types = Relation::default();
@@ -72,7 +72,7 @@ impl GraphQLTypeRelations {
             // Every composite type can be spread in itself.
             add(&mut spreadable_types, name, name);
             add(&mut possible_types, name, name);
-            for other in related.iter().map(|component| &component.name).filter(|name| *name != "VIADUCT_IGNORE") {
+            for other in related.iter().map(|component| &component.name).filter(|name| *name != "CORTENQL_IGNORE") {
                 let (object, abstract_type) = match ty {
                     ExtendedType::Object(_) => (name, other),
                     ExtendedType::Union(_) => (other, name),

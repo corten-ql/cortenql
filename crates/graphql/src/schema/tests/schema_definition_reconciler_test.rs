@@ -7,12 +7,12 @@ use crate::schema::schema_definition_reconciler::{
 use crate::source_location::SourceLocation;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
-const APPLICATION: &str = "viaduct/schema/application/source/schemabase/types.graphqls";
-const MODULE: &str = "viaduct/schema/module/catalog/source/types.graphqls";
-const FIRST: &str = "viaduct/schema/module/first/generated/dev.defaults/types.graphqls";
-const SECOND: &str = "viaduct/schema/module/second/generated/dev.defaults/types.graphqls";
-const OTHER_GENERATOR: &str = "viaduct/schema/module/second/generated/dev.other/types.graphqls";
-const PLUGIN: &str = "viaduct/schema/plugin/dev.first/source/types.graphqls";
+const APPLICATION: &str = "cortenql/schema/application/source/schemabase/types.graphqls";
+const MODULE: &str = "cortenql/schema/module/catalog/source/types.graphqls";
+const FIRST: &str = "cortenql/schema/module/first/generated/dev.defaults/types.graphqls";
+const SECOND: &str = "cortenql/schema/module/second/generated/dev.defaults/types.graphqls";
+const OTHER_GENERATOR: &str = "cortenql/schema/module/second/generated/dev.other/types.graphqls";
+const PLUGIN: &str = "cortenql/schema/plugin/dev.first/source/types.graphqls";
 
 fn location(definition: &Definition, registry: &TypeDefinitionRegistry) -> (String, i32, i32) {
     let location = registry.source_location(definition.location()).unwrap();
@@ -62,7 +62,7 @@ fn definitions_and_extensions_keep_their_order() {
 
 #[test]
 fn many_files_and_extensions_are_fine() {
-    let name = |i: usize| format!("viaduct/schema/module/catalog/source/type{i}.graphqls");
+    let name = |i: usize| format!("cortenql/schema/module/catalog/source/type{i}.graphqls");
     let registry = parse_sources((1..=10_000).map(|i| (name(i), format!("\n\ntype Type{i} {{ value: String }}"))));
     let registry = registry.unwrap();
     let expected: Vec<_> = (1..=10_000).map(|i| format!("Type{i}")).collect();
@@ -165,7 +165,7 @@ fn definitions_that_differ_conflict() {
         }
     }
     let same = "type Shared { value: String }";
-    conflict(&[(PLUGIN, same), ("viaduct/schema/plugin/dev.second/source/types.graphqls", same)]);
+    conflict(&[(PLUGIN, same), ("cortenql/schema/plugin/dev.second/source/types.graphqls", same)]);
     conflict(&[(APPLICATION, same), (MODULE, same)]);
 }
 

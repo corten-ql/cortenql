@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 
 use super::namespace_type_constraints_rule::conflicting_directives;
 use super::{SchemaLocation, ValidationContext, ValidationRule};
-use crate::schema::viaduct_reverse_schema::ViaductReverseSchema;
-use crate::schema::viaduct_schema::{Definition, Field, TypeDef};
+use crate::schema::cortenql_reverse_schema::CortenQLReverseSchema;
+use crate::schema::cortenql_schema::{Definition, Field, TypeDef};
 
 /// The field is in an object, not from an interface, and returns a composite type without a list. It
 /// has neither arguments nor a resolver. All fields that lead to the object have to be in types that
@@ -110,14 +110,14 @@ fn with_possible_objects(def: TypeDef<'_>) -> Vec<TypeDef<'_>> {
     std::iter::once(def).chain(others).collect()
 }
 /// The output fields without `@parent` that return the type.
-fn producers_of<'s>(reverse: &ViaductReverseSchema<'s>, def: TypeDef<'s>) -> Vec<Field<'s>> {
+fn producers_of<'s>(reverse: &CortenQLReverseSchema<'s>, def: TypeDef<'s>) -> Vec<Field<'s>> {
     let mut fields = reverse.inbound_fields(def).expect("the type is in this schema");
     fields.retain(|it| !it.has_applied_directive("parent") && it.containing_def().kind().is_output_record());
     fields
 }
 
 /// The type or field whose selective resolver makes the type, if there is one.
-fn nearest_selective_resolver<'s>(reverse: &ViaductReverseSchema<'s>, target: TypeDef<'s>) -> Option<String> {
+fn nearest_selective_resolver<'s>(reverse: &CortenQLReverseSchema<'s>, target: TypeDef<'s>) -> Option<String> {
     if !target.kind().is_composite() {
         return None;
     }
@@ -130,7 +130,7 @@ fn nearest_selective_resolver<'s>(reverse: &ViaductReverseSchema<'s>, target: Ty
 }
 /// `visited` has the types that were seen before. Going through one of them again finds nothing new.
 fn nearest_selective_field<'s>(
-    reverse: &ViaductReverseSchema<'s>,
+    reverse: &CortenQLReverseSchema<'s>,
     def: TypeDef<'s>,
     visited: &mut Vec<TypeDef<'s>>,
 ) -> Option<String> {

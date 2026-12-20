@@ -490,7 +490,7 @@ input UserInput {
 
 type Query { createUser(input: UserInput): String }
 
-#== input: viaduct scalar defaults
+#== input: cortenql scalar defaults
 scalar Long
 scalar Date
 scalar DateTime

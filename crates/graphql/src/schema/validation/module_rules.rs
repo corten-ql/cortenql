@@ -1,7 +1,7 @@
 //! Rules about which module a definition may be in.
 use super::{SchemaLocation, ValidationContext, ValidationRule};
+use crate::schema::cortenql_schema::{Definition, Directive, Extension, TypeDef};
 use crate::schema::schema_provenance::SchemaProvenance;
-use crate::schema::viaduct_schema::{Definition, Directive, Extension, TypeDef};
 
 /// What comes before the name of a module in the path of its schema files.
 pub const MODULE_PATH_PREFIX: &str = "partition/";
@@ -174,7 +174,7 @@ impl ValidationRule for PageInfoLocationRule {
         if let Some(module) = module_of(object.source_name(), &self.module_path_prefix) {
             let message = format!(
                 "PageInfo must not be defined in a module partition (found in module '{module}'). Define it in \
-                 src/main/viaduct/schemabase/ instead, or omit it entirely and Viaduct will generate the standard \
+                 src/main/cortenql/schemabase/ instead, or omit it entirely and CortenQL will generate the standard \
                  Relay definition automatically."
             );
             context.report_error("PAGE_INFO_DEFINED_IN_MODULE", message, SchemaLocation::of_type(object));

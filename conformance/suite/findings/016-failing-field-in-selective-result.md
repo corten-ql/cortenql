@@ -1,6 +1,6 @@
 # 016: One failing field takes the whole object of a selective resolver with it
 
-Oracle: A, the specification executor. Found by `selective` in `tests/viaduct.rs`.
+Oracle: A, the specification executor. Found by `selective` in `tests/cortenql.rs`.
 
 ## Case
 

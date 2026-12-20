@@ -34,7 +34,7 @@ fn schema(sdl: &str) -> GraphQLSchema {
     GraphQLSchema::parse(sdl, "test.graphqls").unwrap()
 }
 
-/// A schema of these definitions and the Cortenql defaults.
+/// A schema of these definitions and the CortenQL defaults.
 fn schema_with_defaults(sdl: &str) -> GraphQLSchema {
     let mut registry = registry(sdl);
     add_defaults(&mut registry, AddDefaults { allow_existing: true, ..Default::default() }).unwrap();

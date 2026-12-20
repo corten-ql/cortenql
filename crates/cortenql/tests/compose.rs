@@ -86,7 +86,7 @@ mod clash {
     }
 }
 
-async fn run(service: &StandardViaduct, query: &str) -> Value {
+async fn run(service: &CortenQL, query: &str) -> Value {
     let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
     Value::Object(result.to_specification())
 }

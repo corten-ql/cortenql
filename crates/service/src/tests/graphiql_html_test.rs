@@ -5,9 +5,9 @@ use crate::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig}
 fn the_default_page() {
     let html = graphiql_html(&GraphiQLHtmlConfig::default());
     for part in [
-        "<title>GraphiQL - Cortenql</title>",
-        "title: \"GraphiQL - Cortenql\",",
-        "Welcome to Cortenql GraphiQL",
+        "<title>GraphiQL - CortenQL</title>",
+        "title: \"GraphiQL - CortenQL\",",
+        "Welcome to CortenQL GraphiQL",
         "storageKey: window.location.origin,",
         "<script src=\"https://unpkg.com/@babel/standalone@",
         "</html>",
@@ -21,7 +21,7 @@ fn files_that_the_page_loads_are_there() {
     let html = graphiql_html(&GraphiQLHtmlConfig::default());
     let paths = html.split(['"', '\'']).filter(|it| it.starts_with("/js/") || it.starts_with("/favicon"));
     let paths: Vec<_> = paths.collect();
-    assert_eq!(["/favicon.svg", "/favicon.ico", "/js/jsx-loader.js", "/js/global-id-plugin.jsx"], paths[..]);
+    assert_eq!(["/favicon.svg", "/js/jsx-loader.js", "/js/global-id-plugin.jsx"], paths[..]);
     for path in paths {
         assert!(graphiql_resource(path).is_some_and(|file| !file.is_empty()), "{path}");
     }

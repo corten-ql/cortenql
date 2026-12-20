@@ -17,8 +17,8 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_instrumentation::{
-    FetchSelectionInstrumentation, InstrumentFetchSelectionParameters, InstrumentationState, NoState,
-    ResolverInstrumentationContext, ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, FetchSelectionInstrumentation, InstrumentFetchSelectionParameters,
+    InstrumentationState, NoState, ResolverInstrumentationContext,
 };
 use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::CompletableDeferred;
@@ -193,7 +193,7 @@ struct Recorder {
 }
 /// Kept apart because the callbacks need to own the recorder.
 struct Recording(Arc<Recorder>);
-impl ViaductResolverInstrumentation for Recording {
+impl CortenQLResolverInstrumentation for Recording {
     fn begin_fetch_selection(
         &self,
         parameters: &InstrumentFetchSelectionParameters,

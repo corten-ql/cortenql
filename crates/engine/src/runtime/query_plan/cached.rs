@@ -189,18 +189,18 @@ fn print_with_fragments(selections: &ParsedSelections) -> String {
 /// request, `success` or `failure` for a load.
 pub const RESULT_TAG_NAME: &str = "result";
 /// Counter of lookups in the cache, labelled `hit` or `miss`.
-pub const CACHE_REQUESTS_METRIC_NAME: &str = "viaduct.query_plan.cache.requests";
+pub const CACHE_REQUESTS_METRIC_NAME: &str = "cortenql.query_plan.cache.requests";
 /// Counter of plans built after a miss, labelled `success` or `failure`.
-pub const CACHE_LOADS_METRIC_NAME: &str = "viaduct.query_plan.cache.loads";
+pub const CACHE_LOADS_METRIC_NAME: &str = "cortenql.query_plan.cache.loads";
 /// Histogram of the time it took to build a plan after a miss, with the same label as the loads.
 /// In seconds.
-pub const CACHE_LOAD_DURATION_METRIC_NAME: &str = "viaduct.query_plan.cache.load_duration";
+pub const CACHE_LOAD_DURATION_METRIC_NAME: &str = "cortenql.query_plan.cache.load_duration";
 /// Counter of plans that were removed to make room.
-pub const CACHE_EVICTIONS_METRIC_NAME: &str = "viaduct.query_plan.cache.evictions";
+pub const CACHE_EVICTIONS_METRIC_NAME: &str = "cortenql.query_plan.cache.evictions";
 /// Counter of the weight of the evicted plans. Every plan weighs 1, so this equals the evictions.
-pub const CACHE_EVICTION_WEIGHT_METRIC_NAME: &str = "viaduct.query_plan.cache.eviction_weight";
+pub const CACHE_EVICTION_WEIGHT_METRIC_NAME: &str = "cortenql.query_plan.cache.eviction_weight";
 /// Gauge of the number of cached plans, set after each miss.
-pub const CACHE_SIZE_METRIC_NAME: &str = "viaduct.query_plan.cache.size";
+pub const CACHE_SIZE_METRIC_NAME: &str = "cortenql.query_plan.cache.size";
 
 /// Counts what happens in the cache, for callers and as metrics.
 #[derive(Default)]

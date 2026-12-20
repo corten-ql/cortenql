@@ -4,7 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use cortenql_errors::exceptions::TenantResolverException;
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 
 use super::{filter_plan, key_tree, KeyTree, MatResult, MatSource, PlanContext, Segment};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
@@ -54,7 +54,7 @@ impl fmt::Display for MaterializationException {
     }
 }
 impl std::error::Error for MaterializationException {}
-impl ViaductException for MaterializationException {
+impl CortenQLException for MaterializationException {
     fn throwable_cause(&self) -> Option<&Throwable> {
         self.cause.as_ref()
     }

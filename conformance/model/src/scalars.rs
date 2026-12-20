@@ -1,4 +1,4 @@
-//! What the scalars accept and give: those of the specification, and those that Viaduct adds.
+//! What the scalars accept and give: those of the specification, and those that CortenQL adds.
 //!
 //! The specification leaves room for the conversion of results and does not know the other scalars. There the
 //! rules are those of graphql-java, which upstream uses. `golden/` of `cortenql_conformance` has what graphql-java
@@ -13,11 +13,12 @@ use crate::case::{InputValue, JsonMap};
 
 /// The scalars of the specification.
 pub const BUILT_IN: &[&str] = &["Int", "Float", "String", "ID", "Boolean"];
-/// The scalars that Viaduct adds to every schema. `BackingData` is not one for clients.
-pub const VIADUCT: &[&str] = &["Long", "Short", "Byte", "BigInteger", "BigDecimal", "Date", "DateTime", "Time", "JSON"];
+/// The scalars that CortenQL adds to every schema. `BackingData` is not one for clients.
+pub const CORTENQL: &[&str] =
+    &["Long", "Short", "Byte", "BigInteger", "BigDecimal", "Date", "DateTime", "Time", "JSON"];
 /// Whether there is a scalar with this name.
 pub fn is_scalar(name: &str) -> bool {
-    BUILT_IN.contains(&name) || VIADUCT.contains(&name)
+    BUILT_IN.contains(&name) || CORTENQL.contains(&name)
 }
 
 /// The value that a resolver gets for what a client sent for a variable. `None` if it does not fit.
@@ -111,7 +112,7 @@ pub fn to_response(scalar: &str, value: &JsonValue) -> Option<JsonValue> {
     }
 }
 
-/// The conversion of Viaduct's scalars, which is the same for variables and results except for how it is written.
+/// The conversion of CortenQL's scalars, which is the same for variables and results except for how it is written.
 fn convert(scalar: &str, value: &JsonValue) -> Option<JsonValue> {
     match scalar {
         "Long" => integer_within(value, i64::MIN, i64::MAX),

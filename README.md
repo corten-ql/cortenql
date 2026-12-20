@@ -1,6 +1,6 @@
-# Cortenql
+# CortenQL
 
-Cortenql lets several teams build one GraphQL service. Each team owns a Rust library with its schema and resolvers. The host selects the libraries to serve.
+CortenQL lets several teams build one GraphQL service. Each team owns a Rust library with its schema and resolvers. The host selects the libraries to serve.
 
 A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It is not affiliated with or endorsed by Airbnb, and it has not been used in production.
 
@@ -58,7 +58,7 @@ The host composes the tenants that it wants, and runs operations:
 ```rust
 use cortenql::prelude::*;
 
-let service: Cortenql = compose([characters::module()?, planets::module()?])?.build().await?;
+let service: CortenQL = compose([characters::module()?, planets::module()?])?.build().await?;
 let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId::Base).await?;
 ```
 
@@ -66,9 +66,9 @@ let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId
 
 ### Installation
 
-The public package and its Rust library are both named **`cortenql`**. Types that come from upstream keep their names, so that the sources can be compared: `Cortenql` is an alias of `StandardViaduct`. Use Rust 1.89 or newer for consumers and current stable Rust for development.
+The public package and its Rust library are both named **`cortenql`**. Use Rust 1.89 or newer for consumers and current stable Rust for development.
 
-After the first release, add `cortenql = "0.1"` under `[dependencies]` or run `cargo add cortenql`. The [package quickstart](crates/viaduct/README.md) includes a complete application.
+After the first release, add `cortenql = "0.1"` under `[dependencies]` or run `cargo add cortenql`. The [package quickstart](crates/cortenql/README.md) includes a complete application.
 
 - **One framework dependency.** Import the library with `use cortenql::prelude::*;`. Generated code uses `::cortenql`. If your manifest uses another alias such as `graph`, add `extern crate graph as cortenql;` at your crate root.
 - **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every tenant have `cortenql.workspace = true`.
@@ -76,7 +76,7 @@ After the first release, add `cortenql = "0.1"` under `[dependencies]` or run `c
 
 ```toml
 [workspace.dependencies]
-cortenql = { path = "../cortenql/crates/viaduct" }
+cortenql = { path = "../cortenql/crates/cortenql" }
 ```
 
 Until publication, use the checkout path above. See the [release checks](docs/release.md) for local verification.
@@ -87,7 +87,7 @@ Until publication, use the checkout path above. See the [release checks](docs/re
 | --- | --- | --- |
 | When | tenants do not refer to each other's types | types of tenants refer to each other |
 | Types are generated | in each tenant, from its own files | once, in a contract crate that lists all files |
-| The host calls | `compose([a::module()?, b::module()?])` | `Cortenql::builder()` with the contract's `SDL` and `load_modules` |
+| The host calls | `compose([a::module()?, b::module()?])` | `CortenQL::builder()` with the contract's `SDL` and `load_modules` |
 | Leaving a tenant out | removes its fields and resolvers | is not possible: the graph needs all of it |
 | Example | [fixtures/starwars](fixtures/starwars/README.md) | [examples/starwars](examples/starwars/README.md) |
 
@@ -107,9 +107,9 @@ cargo run -p cli_starter -- serve
 
 ```
 crates/
-  viaduct/         what a service depends on: re-exports of the crates below, and a prelude
+  cortenql/         what a service depends on: re-exports of the crates below, and a prelude
   errors/          the errors that the other crates share
-  graphql/         GraphQL documents and schemas, and the checks of Cortenql's schemas
+  graphql/         GraphQL documents and schemas, and the checks of CortenQL's schemas
   engine/          planning and executing operations, with its async results and batching
   service/         the public API of a service and its setup
   tenant_api/      what resolver authors use
@@ -123,7 +123,7 @@ docs/              getting started, the architecture, and the differences from u
 
 [The architecture](docs/architecture.md) describes what each crate does, which crate may depend on which, and how a request runs.
 
-Most unit tests live under `src/tests/` or beside the code they cover. [Facade integration tests](crates/viaduct/tests/compose.rs) exercise the public API from a separate crate.
+Most unit tests live under `src/tests/` or beside the code they cover. [Facade integration tests](crates/cortenql/tests/compose.rs) exercise the public API from a separate crate.
 
 ## Status
 

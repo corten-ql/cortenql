@@ -15,7 +15,7 @@ const SDL: &str = r#"
 fn scoped(scope: &str) -> ScopeConfig {
     ScopeConfig::scoped(format!("{scope}_ONLY"), [scope]).unwrap()
 }
-async fn cortenql() -> (StandardViaduct, SchemaId, SchemaId) {
+async fn cortenql() -> (CortenQL, SchemaId, SchemaId) {
     let scopes = [scoped("SCOPE1"), scoped("SCOPE2")];
     let [one, two] = scopes.each_ref().map(ScopeConfig::schema_id);
     let configuration = SchemaConfiguration::from_sdl(SDL).with_scopes(scopes);
@@ -65,7 +65,7 @@ fn applied_scopes() {
     let cortenql = |sdl| {
         let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes([scoped("SCOPE1")]);
         let schemas = schemas(&configuration).unwrap();
-        StandardViaduct::new(EngineRegistry::new(Arc::new(schemas), |_, _| unreachable!()))
+        CortenQL::new(EngineRegistry::new(Arc::new(schemas), |_, _| unreachable!()))
     };
     let scopes = |sdl| Vec::from_iter(cortenql(sdl).get_applied_scopes(&scoped("SCOPE1").schema_id()).unwrap());
     assert_eq!(["SCOPE1"], scopes(r#"extend type Query @scope(to: ["SCOPE1"]) { field: Int }"#)[..]);
@@ -80,7 +80,7 @@ async fn every_part_of_a_type_needs_a_scope() {
         extend type Query { omitted: String }"#;
     let configuration =
         SchemaConfiguration::from_sdl(sdl).with_scopes([ScopeConfig::scoped("public", ["public"]).unwrap()]);
-    let error = StandardViaduct::builder().with_schema_configuration(configuration).build().await.err().unwrap();
+    let error = CortenQL::builder().with_schema_configuration(configuration).build().await.err().unwrap();
     assert!(error.is::<SchemaScopeValidationError>(), "{error}");
     assert!((*error).to_string().starts_with("No scope directives found from node: '"), "{error}");
 }

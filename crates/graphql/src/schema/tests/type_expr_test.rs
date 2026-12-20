@@ -1,5 +1,5 @@
 use super::{get, schema};
-use crate::schema::viaduct_schema::TypeExpr;
+use crate::schema::cortenql_schema::TypeExpr;
 
 /// Every combination of wrappers for lists up to three deep, such as `[[T!]]!`.
 fn all_wrapped_types() -> Vec<(String, String)> {

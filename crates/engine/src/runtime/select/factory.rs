@@ -7,7 +7,7 @@ use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use super::selection_set::{is_composite, EngineSelectionSetImpl};
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
 use crate::api::selections_parser::{from_data_fetching_environment, parse_selections};
@@ -49,7 +49,7 @@ impl EngineSelectionSetFactory for EngineSelectionSetFactoryImpl {
 
     fn from_environment(
         &self,
-        environment: &dyn ViaductDataFetchingEnvironment,
+        environment: &dyn CortenQLDataFetchingEnvironment,
     ) -> Result<Option<Arc<dyn EngineSelectionSet>>, Throwable> {
         let type_name = environment.field_definition().ty.inner_named_type();
         if !self.full_schema.schema().types.get(type_name).is_some_and(is_composite) {

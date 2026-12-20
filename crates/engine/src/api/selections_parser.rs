@@ -3,7 +3,7 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use cortenql_graphql::selections_parser::{is_shorthand_form, wrap_shorthand_as_fragment};
 
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::document_parser::parse_document_cached;
 
 /// Parses selections on a type. They have one of two forms:
@@ -25,7 +25,7 @@ pub fn parse_selections(type_name: &str, selections: &str) -> Result<ParsedSelec
 /// The selections below the field that is being fetched, where `type_name` is the type of its value.
 pub fn from_data_fetching_environment(
     type_name: &str,
-    environment: &dyn ViaductDataFetchingEnvironment,
+    environment: &dyn CortenQLDataFetchingEnvironment,
 ) -> ParsedSelections {
     ParsedSelections {
         type_name: type_name.to_owned(),

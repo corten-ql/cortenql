@@ -19,11 +19,11 @@ use crate::runtime::query_plan::cached::MeterRegistry;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 /// The histogram of whole requests, from the text to the result.
-pub const EXECUTION_METER_NAME: &str = "viaduct.execution";
+pub const EXECUTION_METER_NAME: &str = "cortenql.execution";
 /// The histogram of the execution of valid operations.
-pub const OPERATION_METER_NAME: &str = "viaduct.operation";
+pub const OPERATION_METER_NAME: &str = "cortenql.operation";
 /// The histogram of field fetches.
-pub const FIELD_METER_NAME: &str = "viaduct.field";
+pub const FIELD_METER_NAME: &str = "cortenql.field";
 
 /// The metadata of all three histograms: this module, at info level.
 static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, Some(module_path!()));

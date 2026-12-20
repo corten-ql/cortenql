@@ -46,7 +46,7 @@ impl From<&PathSegment> for Value {
     }
 }
 
-/// Cortenql's representation of a GraphQL error, for building custom error responses.
+/// CortenQL's representation of a GraphQL error, for building custom error responses.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct GraphQLError {
     /// The message shown to clients.

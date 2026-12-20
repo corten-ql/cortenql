@@ -11,7 +11,7 @@ use crate::api::execution_attribution::AttributionType;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_instrumentation::{
-    InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
 };
 
 /// `Foo` nodes with those of the fields that are selected.
@@ -322,7 +322,7 @@ async fn skipped_selections_do_not_hide_required_ones() {
 
 /// Counts the node resolvers that run.
 struct CountNodes(Count);
-impl ViaductResolverInstrumentation for CountNodes {
+impl CortenQLResolverInstrumentation for CountNodes {
     fn instrument_resolver_execution<'a>(
         &'a self,
         resolver: ResolverFunction<'a>,

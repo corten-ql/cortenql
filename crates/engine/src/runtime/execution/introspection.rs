@@ -12,7 +12,7 @@ use apollo_compiler::{Name, Node, Schema};
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::deferred::deferred::Outcome;

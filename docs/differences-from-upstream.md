@@ -16,7 +16,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 
 | Upstream | Here |
 | --- | --- |
-| `BasicViaductFactory`, `ViaductBuilder` find everything on the class path | `StandardViaduct::builder()` gets the schema and the modules as values |
+| `BasicViaductFactory`, `ViaductBuilder` find everything on the class path | `CortenQL::builder()` gets the schema and the modules as values |
 | a flag manager | `MatSettings` and plain builder methods |
 | `build()` | `build().await` |
 | `registerSchema` (deprecated) | not there |

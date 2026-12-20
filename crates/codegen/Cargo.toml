@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Generates Rust types from a GraphQL schema for Cortenql services, for use in build scripts"
+description = "Generates Rust types from a GraphQL schema for CortenQL services, for use in build scripts"
 keywords = ["graphql", "codegen"]
 
 [dependencies]

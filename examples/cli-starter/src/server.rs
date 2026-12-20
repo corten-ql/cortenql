@@ -21,7 +21,7 @@ struct Request {
 }
 
 /// The routes: `/graphql` for operations, `/graphiql` for the IDE, and the files that the IDE loads.
-pub fn router(cortenql: Cortenql) -> Router {
+pub fn router(cortenql: CortenQL) -> Router {
     Router::new()
         .route("/", get(|| async { Redirect::temporary("/graphiql") }))
         .route("/graphql", post(graphql))
@@ -32,7 +32,7 @@ pub fn router(cortenql: Cortenql) -> Router {
 
 /// Executes the operation of a request against the base schema. The response has the status 500 only if the
 /// engine fails.
-async fn graphql(State(cortenql): State<Arc<Cortenql>>, Json(request): Json<Request>) -> Response {
+async fn graphql(State(cortenql): State<Arc<CortenQL>>, Json(request): Json<Request>) -> Response {
     let mut input =
         ExecutionInput::builder().operation_text(request.query).variables(request.variables.unwrap_or_default());
     if let Some(name) = request.operation_name {

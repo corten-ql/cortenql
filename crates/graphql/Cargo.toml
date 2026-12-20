@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "GraphQL documents, schemas and schema validation for Cortenql"
+description = "GraphQL documents, schemas and schema validation for CortenQL"
 keywords = ["graphql", "schema"]
 
 [dependencies]

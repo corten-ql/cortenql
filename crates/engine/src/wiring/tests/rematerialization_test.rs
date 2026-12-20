@@ -24,7 +24,7 @@ use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_error::GraphQLError;
 use crate::runtime::exceptions::InternalEngineException;
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
-use crate::runtime::resolvers::exception_handler::ViaductDataFetcherExceptionHandler;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 const XY: &str = "extend type Query { foo: Foo } type Foo { x: Int, y: Int }";
 
@@ -55,7 +55,7 @@ async fn checkers_make_the_source_run_again() {
 }
 
 /// Reports failures, and gives the one with `message` an error type.
-fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Throwable>>>, ViaductDataFetcherExceptionHandler) {
+fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Throwable>>>, CortenQLDataFetcherExceptionHandler) {
     let reported = Arc::new(Mutex::new(Vec::new()));
     let reports = reported.clone();
     let report = move |error: &Throwable, _: &str, _: &Metadata| reports.lock().unwrap().push(error.clone());
@@ -65,7 +65,7 @@ fn classifying(message: &'static str) -> (Arc<Mutex<Vec<Throwable>>>, ViaductDat
             vec![GraphQLError { message: message.into(), path: None, locations: None, extensions }]
         })
     };
-    (reported, ViaductDataFetcherExceptionHandler { error_reporter: Arc::new(report), error_builder: Arc::new(build) })
+    (reported, CortenQLDataFetcherExceptionHandler { error_reporter: Arc::new(report), error_builder: Arc::new(build) })
 }
 
 #[tokio::test]

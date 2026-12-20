@@ -10,11 +10,11 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use apollo_compiler::ast::{Field, FieldDefinition};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
@@ -119,7 +119,7 @@ impl DataFetchingEnvironment {
         }
     }
 }
-impl ViaductDataFetchingEnvironment for DataFetchingEnvironment {
+impl CortenQLDataFetchingEnvironment for DataFetchingEnvironment {
     fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext> {
         self.context.get_or_init(|| Arc::new(self.context_impl()))
     }
@@ -254,7 +254,7 @@ impl fmt::Display for ResolverOutputMissingFieldException {
     }
 }
 impl std::error::Error for ResolverOutputMissingFieldException {}
-impl ViaductException for ResolverOutputMissingFieldException {}
+impl CortenQLException for ResolverOutputMissingFieldException {}
 
 /// Reports the field if a resolver is responsible for the object. Gives a value that has an error, if
 /// the request wants that.

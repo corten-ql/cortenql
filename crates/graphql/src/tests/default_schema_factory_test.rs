@@ -122,7 +122,7 @@ fn a_bare_resolver_directive_is_not_selective() {
 
 #[test]
 fn rejects_redefined_defaults() {
-    assert_rejected("scalar BackingData", STRICT, &["Standard Viaduct scalar", "BackingData", "cannot be redefined"]);
+    assert_rejected("scalar BackingData", STRICT, &["Standard CortenQL scalar", "BackingData", "cannot be redefined"]);
     for name in ["resolver", "connection", "edge"] {
         let sdl = format!("directive @{name} on FIELD_DEFINITION");
         assert_rejected(&sdl, STRICT, &[&format!("@{name}"), "cannot be redefined", "test.graphqls:1:1"]);
