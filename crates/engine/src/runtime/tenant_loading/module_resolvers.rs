@@ -7,8 +7,8 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::Throwable;
 use log::warn;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;

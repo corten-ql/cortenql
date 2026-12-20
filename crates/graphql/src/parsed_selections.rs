@@ -11,7 +11,7 @@ use apollo_compiler::ast::{Definition, Document, FragmentDefinition, InlineFragm
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::parser::{SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::ast_node::AstNode;
 use crate::selections_parser::{find_entry_point_fragment, ENTRY_POINT_FRAGMENT_NAME};

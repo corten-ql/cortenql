@@ -1,5 +1,5 @@
 //! Every `#[resolver]` in the files below is found by itself, so there is no list of them.
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 mod hello;
 mod starter;

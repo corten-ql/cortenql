@@ -1,5 +1,5 @@
 //! Lets a deployment decide how the failure of a resolver appears as GraphQL errors.
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::api::error_reporter::Metadata;
 use crate::api::resolver_error::GraphQLError;

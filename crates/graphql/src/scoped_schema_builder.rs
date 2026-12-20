@@ -8,7 +8,7 @@
 //! so that parameter does not exist here.
 use std::collections::BTreeSet;
 
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema};
 use crate::scope_directive_parser::{is_tenant_local_child, ScopeDirectiveParser};

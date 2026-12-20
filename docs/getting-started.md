@@ -6,11 +6,11 @@ Build a service with two greeting fields in a new binary package. The [CLI start
 
 ```toml
 [dependencies]
-viaduct = { package = "viaduct-rs", path = "../viaduct-rs/crates/viaduct" }
+cortenql = { path = "../cortenql/crates/viaduct" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-Use Rust 1.89 or newer. Adjust the path to your checkout. After publication, replace the path dependency with `viaduct-rs = "0.1"`. Both forms expose `viaduct` in Rust. Tokio runs the async code.
+Use Rust 1.89 or newer. Adjust the path to your checkout. After publication, replace the path dependency with `cortenql = "0.1"`. Tokio runs the async code.
 
 ## 2. The schema
 
@@ -29,7 +29,7 @@ In `src/main.rs`, declare the schema once. Paths are relative to the package's `
 
 ```rust
 mod schema {
-    viaduct::schema!("schema.graphqls");
+    cortenql::schema!("schema.graphqls");
 }
 ```
 
@@ -39,7 +39,7 @@ The macro emits Rust types, field markers such as `query::Greeting`, and `schema
 
 ```rust
 mod resolvers {
-    use viaduct::prelude::*;
+    use cortenql::prelude::*;
 
     use crate::schema::query;
 
@@ -70,26 +70,26 @@ mod resolvers {
 ## 5. Run operations
 
 ```rust
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let viaduct = compose([resolvers::module()?])?.build().await?;
-    let result = viaduct.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
+    let cortenql: Cortenql = compose([resolvers::module()?])?.build().await?;
+    let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
     println!("{:?}", result.to_specification());
     Ok(())
 }
 ```
 
-`to_specification()` gives the response as the GraphQL specification describes it, ready to send as JSON.
+`Cortenql` is the running service. `to_specification()` gives the response as the GraphQL specification describes it, ready to send as JSON.
 
 ## 6. Split the service into tenants
 
 A tenant is a library crate with its schema files, a module for the generated types and its resolvers. Its entry point gives both to the host:
 
 ```rust
-pub fn module() -> viaduct::Result<viaduct::Tenant> {
-    Ok(viaduct::Tenant::new(generated::SDL, viaduct::tenant_module!("characters")?))
+pub fn module() -> cortenql::Result<cortenql::Tenant> {
+    Ok(cortenql::Tenant::new(generated::SDL, cortenql::tenant_module!("characters")?))
 }
 ```
 
@@ -103,9 +103,9 @@ The [standalone Star Wars workspace](../fixtures/starwars/README.md) is this lay
 
 | Step | File |
 | --- | --- |
-| Create the library with `viaduct.workspace = true` | `films/Cargo.toml` |
+| Create the library with `cortenql.workspace = true` | `films/Cargo.toml` |
 | Write its part of the schema | `films/schema/query.graphqls` |
-| Declare the generated module: `viaduct::schema!("schema/query.graphqls");` | `films/src/generated/mod.rs` |
+| Declare the generated module: `cortenql::schema!("schema/query.graphqls");` | `films/src/generated/mod.rs` |
 | Write the resolvers and `pub fn module()` | `films/src/lib.rs` |
 | Add the member and the dependency | the root `Cargo.toml` |
 | Add `films::module()?` to `compose` | `src/main.rs` |
@@ -117,7 +117,7 @@ If the types of tenants refer to each other, they cannot be generated tenant by 
 ## Where the generated code is
 
 - **`schema!`** generates the types inside the compiler. Only the macro call is in your sources. Cargo rebuilds when a listed file changes; a new file has to be added to the call.
-- **A build script** with `viaduct_codegen::generate_from_files` writes the same code to a file in `OUT_DIR`, which you `include!`. Use it if you want to read the generated file or generate from files that are found at build time. [`examples/tutorials`](../examples/tutorials) does this.
+- **A build script** with `cortenql_codegen::generate_from_files` writes the same code to a file in `OUT_DIR`, which you `include!`. Use it if you want to read the generated file or generate from files that are found at build time. [`examples/tutorials`](../examples/tutorials) does this.
 
 ## What to read next
 

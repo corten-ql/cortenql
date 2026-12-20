@@ -6,7 +6,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 
 - Engine 2 and the flags that choose between engines
 - the Java API, the Gradle plugins and the build logic
-- the bytecode generators and the Kotlin compiler plugin; `viaduct_codegen` replaces them
+- the bytecode generators and the Kotlin compiler plugin; `cortenql_codegen` replaces them
 - the binary schema format, the schema builder and the converters to graphql-java
 - loading modules, schema files and `scopes.yaml` from class path resources
 - dependency injection through an injector of the service

@@ -1,7 +1,7 @@
 // Ported from KotlinQuerySelectionsContractTest.kt, KotlinSyncObjectValueAccessContractTest.kt,
 // KotlinVariablesProviderContractTest.kt, VariablesProviderExecutorTest.kt and the named fragment contract tests
-use viaduct_tenant_api::input::NoArguments;
-use viaduct_tenant_api::variables::Variables;
+use cortenql_tenant_api::input::NoArguments;
+use cortenql_tenant_api::variables::Variables;
 
 use super::starwars::*;
 use super::*;
@@ -35,7 +35,7 @@ async fn fields_of_the_object_and_of_the_query_type() {
                 }))
         },
         |ctx| async move {
-            use viaduct_tenant_api::object::Object;
+            use cortenql_tenant_api::object::Object;
             let film = ctx.object_value().await?;
             let found = ctx.query_value().await?.search()?.unwrap_or_default();
             let kind = film.get_alias(film::Type, "kind")?.unwrap();
@@ -125,7 +125,7 @@ async fn a_variables_provider_can_give_nested_inputs_and_ids() {
     let module = module()
         .field::<query::Film, _>(|ctx| async move { Film::builder(&ctx).title("A").build().map(Some) })
         .field::<query::Search, _>(move |ctx| {
-            log.add(viaduct_tenant_api::json::input_to_json(&ctx, &ctx.arguments().filter().unwrap()).unwrap());
+            log.add(cortenql_tenant_api::json::input_to_json(&ctx, &ctx.arguments().filter().unwrap()).unwrap());
             async { Ok(vec![]) }
         })
         .field_with::<film::Summary, _>(

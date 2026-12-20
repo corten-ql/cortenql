@@ -1,10 +1,10 @@
 //! Resolvers that get several objects or nodes at once, to fetch them with one call.
+use cortenql::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use viaduct::prelude::*;
 
+use cortenql::tenant_api::batching::selections;
 use schema::*;
-use viaduct::tenant_api::batching::selections;
 
 /// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/batching.graphqls");

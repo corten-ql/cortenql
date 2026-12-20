@@ -1,8 +1,8 @@
-//! The macros of Viaduct that run in the compiler: [`schema!`] and [`#[resolver]`](macro@resolver).
+//! The macros of Cortenql that run in the compiler: [`schema!`] and [`#[resolver]`](macro@resolver).
 //!
-//! Use them from the `viaduct` crate: the code they generate refers to `::viaduct::tenant_api` and
-//! `::viaduct::tenant_runtime`. The `viaduct-rs` package provides this library name by default. If you rename
-//! the dependency to `graph`, add `extern crate graph as viaduct;` at your crate root.
+//! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::tenant_api` and
+//! `::cortenql::tenant_runtime`. The `cortenql` package provides this library name by default. If you rename
+//! the dependency to `graph`, add `extern crate graph as cortenql;` at your crate root.
 mod resolver;
 mod schema;
 
@@ -16,7 +16,7 @@ use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 /// The arguments are one or more files with SDL, as string literals, in the order of the schema. A comma at
 /// the end is allowed. Paths are relative to the `Cargo.toml` of the package that calls the macro, and they may
 /// lead out of it with `..`; absolute paths are refused. Every file must be listed: the macro reads no
-/// directories. The files must be UTF-8, and they do not contain Viaduct's own definitions.
+/// directories. The files must be UTF-8, and they do not contain Cortenql's own definitions.
 ///
 /// The code exists only in the compiler: nothing is written to the sources. Cargo builds the crate again when
 /// one of the listed files changes. `SDL` is the text of the files in their order, each followed by a newline,
@@ -27,7 +27,7 @@ use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 ///
 /// ```ignore
 /// mod generated {
-///     viaduct::schema!("schema/query.graphqls", "schema/film.graphqls");
+///     cortenql::schema!("schema/query.graphqls", "schema/film.graphqls");
 /// }
 /// ```
 #[proc_macro]

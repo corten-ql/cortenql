@@ -1,12 +1,12 @@
 //! An object that is a changed copy of another one, for builders that start from an object.
 use std::sync::Arc;
 
-use futures_util::future::{ready, BoxFuture, FutureExt};
-use viaduct_engine::api::engine_object_data::{
+use cortenql_engine::api::engine_object_data::{
     EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData,
 };
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_errors::throwable::Throwable;
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_errors::throwable::Throwable;
+use futures_util::future::{ready, BoxFuture, FutureExt};
 
 /// An object with some fields replaced. The other fields are only read when they are needed.
 pub struct OverlayEngineObjectData {

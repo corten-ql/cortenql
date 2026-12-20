@@ -2,9 +2,9 @@
 // with the whole engine, in `engine/wiring`.
 use std::sync::Arc;
 
+use cortenql_errors::exceptions::{TenantResolverException, TenantUsageException};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::exceptions::{TenantResolverException, TenantUsageException};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use super::execution_test_helpers::{Setup, TestResolver};
 use super::key_tree_test::parse_tree;

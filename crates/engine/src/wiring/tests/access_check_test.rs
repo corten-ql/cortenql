@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::Node;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::{json, Value};
-use viaduct_errors::throwable::Throwable;
 
 use super::harness::*;
 use crate::api::engine_object_data::{EngineObject, EngineObjectData};

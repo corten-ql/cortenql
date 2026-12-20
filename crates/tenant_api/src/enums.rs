@@ -1,7 +1,7 @@
 //! Enum types of the schema as Rust enums.
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use serde_json::Value;
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::reflect::GraphQLType;
 

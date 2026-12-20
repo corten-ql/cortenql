@@ -8,7 +8,7 @@ The framework already had a public facade, internal crates for the engine and te
 
 | Consumer requirement | Implementation | Verification |
 | --- | --- | --- |
-| One Viaduct dependency per package | The facade exports `schema!`, `Tenant` and `compose`. Code generation runs on the compiler host. | Resolve the [external workspace](../fixtures/starwars) independently and test it in CI. |
+| One Cortenql dependency per package | The facade exports `schema!`, `Tenant` and `compose`. Code generation runs on the compiler host. | Resolve the [external workspace](../fixtures/starwars) independently and test it in CI. |
 | Remove a tenant without leaving fields behind | Each independent tenant supplies SDL and scoped registrations together. | Query both fields, then omit planets while its crate is still linked and check the field is rejected. |
 | Keep implementation details private | Separate Cargo packages own resolver code, services and schema files. | Check neither tenant has a dependency on its peer. |
 | Support a graph with cycles | One shared contract generates both sides of the graph once. The host installs both resolver modules. | Run the existing Star Wars HTTP tests, including scopes, mutations and cross-tenant queries. |
@@ -28,7 +28,7 @@ All ten criteria in the [implementation brief](fable-handoff.md#acceptance-matri
 | A9 | The [boundary check](../.github/scripts/check_boundaries.py) verified 18 packages by Cargo identity. A temporary external copy ran successfully with a local facade path. |
 | A10 | The workspace suite covered the starter, tutorials, generated code and parity tests. A fresh application built from the getting-started snippets returned the expected greeting. |
 
-The registry package is `viaduct-rs` and the library is `viaduct`. Resolver discovery uses package name, version and module path. The external consumer script also exercises two versions of the same library. The shared-contract demo intentionally requires both modules.
+The registry package and the library are named `cortenql`. Resolver discovery uses package name, version and module path. The external consumer script also exercises two versions of the same library. The shared-contract demo intentionally requires both modules.
 
 ## Before release
 

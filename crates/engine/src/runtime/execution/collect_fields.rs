@@ -15,9 +15,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use apollo_compiler::ast::{Directive, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_graphql::masked_set::MaskedSet;
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
-use viaduct_graphql::masked_set::MaskedSet;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;

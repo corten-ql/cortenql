@@ -1,9 +1,9 @@
 //! [`Variables`]: the values of the variables of an operation or of required selections.
 use std::fmt;
 
+use cortenql_engine::api::JsonMap;
+use cortenql_errors::throwable::Throwable;
 use serde_json::Value;
-use viaduct_engine::api::JsonMap;
-use viaduct_errors::throwable::Throwable;
 
 use crate::context::Context;
 use crate::input_value::InputValue;

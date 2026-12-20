@@ -3,9 +3,9 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::poll;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::Throwable;
 
 use super::execution_test_helpers::error;
 use super::object_engine_result_test::Denied;

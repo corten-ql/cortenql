@@ -4,8 +4,8 @@ mod species;
 mod starships;
 mod vehicles;
 
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use starwars_contract::common::ExternalDataClient;
 use starwars_contract::{common, schema};

@@ -18,7 +18,7 @@ The host in `src/main.rs` selects scopes, installs the two resolver modules and 
 | [universe](modules/universe) | Planet, Species, Starship, Vehicle and the catalog client |
 | [starwars_contract](modules/contract/src/lib.rs) | PageInfo, shared helpers and context types, FilmCastData and the generated schema |
 
-Film references Planet and Planet references Film. The contract reads both tenants' SDL files in one `viaduct::schema!` call. It exports the generated Rust types to both libraries and `schema::SDL` to the host. Neither tenant imports its peer. A change to the shared schema can rebuild both tenants. Both resolver modules are required for this graph.
+Film references Planet and Planet references Film. The contract reads both tenants' SDL files in one `cortenql::schema!` call. It exports the generated Rust types to both libraries and `schema::SDL` to the host. Neither tenant imports its peer. A change to the shared schema can rebuild both tenants. Both resolver modules are required for this graph.
 
 Add a schema file under its owner's `schema/` directory and list it once in the contract macro. Put resolvers in the owning library and declare their Rust module in `src/lib.rs`. The existing `tenant_module!` call collects them. Run `cargo test -p starwars` from the repository root.
 

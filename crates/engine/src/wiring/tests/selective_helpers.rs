@@ -2,8 +2,8 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::Throwable;
 
 use super::harness::*;
 use crate::api::engine_selection_set::EngineSelectionSet;

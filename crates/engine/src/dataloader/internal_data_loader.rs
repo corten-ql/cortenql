@@ -6,8 +6,8 @@ use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::data_loader_instrumentation::{BatchState, KeyContext};
 use crate::dataloader::next_tick_dispatcher::{next_tick, NextTickDispatchingContext};

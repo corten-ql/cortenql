@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Directive, Value};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::masked_set::MaskedSet;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::masked_set::MaskedSet;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;

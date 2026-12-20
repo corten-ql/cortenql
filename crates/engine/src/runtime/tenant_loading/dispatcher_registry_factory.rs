@@ -6,8 +6,8 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use log::warn;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::executor_validator::{ExecutorValidator, ExecutorValidatorContext};
 use super::missing_resolver_validator::MissingResolverValidationCtx;

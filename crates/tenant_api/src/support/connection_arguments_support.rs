@@ -1,5 +1,5 @@
 //! Turns the arguments of a connection field into an offset and a limit.
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::support::offset_cursor_codec::{decode, is_valid};
 

@@ -3,11 +3,11 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use cortenql_errors::throwable::IllegalStateException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::Notify;
 use tokio::task::yield_now;
-use viaduct_errors::throwable::IllegalStateException;
 
 use super::key_tree_test::{leaves, tree};
 use super::{failure, key, key_with, name, object_type, plain_schema};

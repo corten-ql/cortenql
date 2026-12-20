@@ -6,10 +6,10 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use cortenql_errors::throwable::{MessageException, Throwable};
 use futures_util::future::{join_all, BoxFuture};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
-use viaduct_errors::throwable::{MessageException, Throwable};
 
 use crate::dataloader::data_loader_instrumentation::{DataLoaderInstrumentation, DefaultInstrumentation, KeyContext};
 use crate::dataloader::internal_data_loader::*;

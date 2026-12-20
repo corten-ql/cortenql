@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use apollo_compiler::ast::{Definition, FieldDefinition};
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::default_schema_factory::DefaultDirective;
 use crate::graphql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};

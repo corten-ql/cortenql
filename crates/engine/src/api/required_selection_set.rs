@@ -7,8 +7,8 @@ use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use viaduct_errors::throwable::{Throwable, ViaductException};
-use viaduct_graphql::parsed_selections::ParsedSelections;
+use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::print::print_selections;

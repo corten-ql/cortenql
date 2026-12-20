@@ -19,11 +19,11 @@ use apollo_compiler::ast::{self, Definition, Document, OperationType};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
-use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
-use viaduct_graphql::value_extensions::collect_variable_references;
-use viaduct_graphql::variable_usage_info_visitor::collect_variable_definitions;
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use cortenql_graphql::value_extensions::collect_variable_references;
+use cortenql_graphql::variable_usage_info_visitor::collect_variable_definitions;
 
 use super::{
     Field, FieldChildPlan, FieldTypeChildPlans, FragmentDefinition, FragmentSpread, Fragments, InlineFragment,

@@ -13,7 +13,7 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
 
 use crate::default_schema_factory::is_default_scalar;
 use crate::schema::schema_provenance::SchemaProvenance;

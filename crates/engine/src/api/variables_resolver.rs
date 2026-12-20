@@ -9,9 +9,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
+use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{ready, BoxFuture, FutureExt};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
-use viaduct_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::engine_data_reader::EngineDataReader;
 use crate::api::engine_execution_context::EngineExecutionContext;

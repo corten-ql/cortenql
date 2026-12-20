@@ -3,8 +3,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::Throwable;
 
 use crate::input::Arguments;
 use crate::object::Object;

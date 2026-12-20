@@ -1,7 +1,7 @@
 //! GraphQL over HTTP with a route for each schema, and the GraphiQL IDE.
+use cortenql::prelude::*;
+use cortenql::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 use std::sync::Arc;
-use viaduct::prelude::*;
-use viaduct::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 
 use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Response};
@@ -9,7 +9,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
-use crate::{create_viaduct, schema_id, ClientSchema, PUBLIC, PUBLIC_WITH_EXTRAS};
+use crate::{create_cortenql, schema_id, ClientSchema, PUBLIC, PUBLIC_WITH_EXTRAS};
 use starwars_contract::common::SecurityAccess;
 
 /// What GraphiQL shows at first.
@@ -25,11 +25,11 @@ const DEFAULT_QUERY: &str = "query StarWarsCharacters {
 
 /// Builds the service and the routes: one for each client schema, `/graphiql`, and the files of the IDE.
 pub async fn router() -> Result<Router> {
-    let viaduct = Arc::new(create_viaduct().await?);
+    let cortenql = Arc::new(create_cortenql().await?);
     let graphql = |schema: ClientSchema| -> Result<_> {
-        let (viaduct, schema_id) = (viaduct.clone(), schema_id(schema)?);
+        let (cortenql, schema_id) = (cortenql.clone(), schema_id(schema)?);
         Ok(post(move |headers: HeaderMap, Json(request): Json<Map<String, Value>>| async move {
-            execute(&viaduct, &schema_id, &headers, request).await
+            execute(&cortenql, &schema_id, &headers, request).await
         }))
     };
     Ok(Router::new()
@@ -42,7 +42,7 @@ pub async fn router() -> Result<Router> {
 /// Executes the operation of a request against one schema, with the `security-access` header as the request
 /// context. The response has the status 400 without a query and 500 if the engine fails.
 async fn execute(
-    viaduct: &StandardViaduct,
+    cortenql: &Cortenql,
     schema_id: &SchemaId,
     headers: &HeaderMap,
     mut request: Map<String, Value>,
@@ -62,7 +62,7 @@ async fn execute(
         input = input.variables(variables);
     }
     let result = match input.build() {
-        Ok(input) => viaduct.execute(input, schema_id).await,
+        Ok(input) => cortenql.execute(input, schema_id).await,
         Err(error) => Err(error),
     };
     match result {

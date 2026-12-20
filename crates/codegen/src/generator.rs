@@ -1,6 +1,6 @@
 //! Writes the Rust code for a schema.
 //!
-//! For each type the code is a call of a macro of `viaduct_tenant_api` (`graphql_object!`, `graphql_input!`,
+//! For each type the code is a call of a macro of `cortenql_tenant_api` (`graphql_object!`, `graphql_input!`,
 //! `graphql_enum!`, `graphql_abstract!`), which has what all types of that kind share, followed by what depends
 //! on the fields: getters, setters of the builder, a module of field markers (`graphql_fields!`), and the trait
 //! implementations that say which fields and nodes have resolvers and of which kind.
@@ -10,8 +10,8 @@ use std::fmt::Write;
 use apollo_compiler::ast::{FieldDefinition, InputValueDefinition, Type};
 use apollo_compiler::schema::{EnumType, ExtendedType, InputObjectType, ObjectType};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graphql_schema::GraphQLSchema;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
 
 use crate::names::{enum_value_name, pascal_case, snake_case, Scope};
 use crate::schema_rules::{
@@ -23,26 +23,26 @@ use crate::schema_rules::{
 const STANDARD_TYPES: [(&str, &str); 3] =
     [("Option", "::std::option::Option"), ("Vec", "::std::vec::Vec"), ("String", "::std::string::String")];
 
-/// Where the generated code finds the API of Viaduct.
+/// Where the generated code finds the API of Cortenql.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ApiPath {
-    /// `::viaduct::tenant_api`: for services, which depend on the `viaduct` crate alone.
+    /// `::cortenql::tenant_api`: for services, which depend on the `cortenql` crate alone.
     Facade,
-    /// `::viaduct_tenant_api`: for the tests of the framework crates, which cannot depend on `viaduct`.
+    /// `::cortenql_tenant_api`: for the tests of the framework crates, which cannot depend on `cortenql`.
     Internal,
 }
 impl ApiPath {
     fn text(self) -> &'static str {
         match self {
-            Self::Facade => "::viaduct::tenant_api",
-            Self::Internal => "::viaduct_tenant_api",
+            Self::Facade => "::cortenql::tenant_api",
+            Self::Internal => "::cortenql_tenant_api",
         }
     }
 }
 
-/// Generates the code for all types of a schema, as one string that refers to `viaduct_tenant_api` directly.
+/// Generates the code for all types of a schema, as one string that refers to `cortenql_tenant_api` directly.
 ///
-/// The schema must already include Viaduct's defaults. For application code, use
+/// The schema must already include Cortenql's defaults. For application code, use
 /// [`generate_from_sources`](crate::generate_from_sources) or [`generate_from_files`](crate::generate_from_files).
 pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
     generate_with(schema, ApiPath::Internal)
@@ -50,7 +50,7 @@ pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
 
 /// Generates the code for all types of a schema, as one string.
 ///
-/// The schema must already have Viaduct's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
+/// The schema must already have Cortenql's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
 /// them. Fails if a directive is used in a way that no code can be generated for, such as `@idOf` with a type
 /// that is not a node.
 pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath) -> Result<String, Throwable> {
@@ -382,7 +382,7 @@ impl<'a> Generator<'a> {
         (module, markers)
     }
 
-    /// An implementation of a trait of `viaduct_tenant_api` with this body.
+    /// An implementation of a trait of `cortenql_tenant_api` with this body.
     fn implement(&mut self, trait_name: &str, name: &str, body: &str) {
         let api = self.api;
         let body = if body.is_empty() { "{}".to_owned() } else { format!("{{\n{body}\n}}") };

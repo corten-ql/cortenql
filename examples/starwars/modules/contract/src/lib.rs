@@ -11,7 +11,7 @@ pub struct FilmCastData {
 /// Generate the mutually referencing types once so both tenants use identical Rust types.
 #[allow(missing_docs)]
 pub mod schema {
-    viaduct::schema!(
+    cortenql::schema!(
         "../filmography/schema/Character.graphqls",
         "../filmography/schema/Film.graphqls",
         "schema/PageInfo.graphqls",

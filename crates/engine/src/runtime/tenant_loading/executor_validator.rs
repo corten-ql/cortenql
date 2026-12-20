@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use super::checker_validators::{
     CheckerSelectionSetsAreProperlyTyped, CheckerSelectionSetsDoNotSelectParentFields, CheckersAreNotOnParentFields,

@@ -11,8 +11,8 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::api::batch_execution_context::{BatchExecutionContext, BatchSelector};
 use crate::api::caller::Caller;

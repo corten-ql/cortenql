@@ -6,8 +6,8 @@ mod tests;
 
 use std::error::Error;
 
+use cortenql::prelude::*;
 use starwars_contract::schema::SDL;
-use viaduct::prelude::*;
 
 /// A schema that clients can use, by its ID and scopes.
 type ClientSchema = (&'static str, &'static [&'static str]);
@@ -22,12 +22,12 @@ fn schema_id((id, scopes): ClientSchema) -> Result<SchemaId> {
 }
 
 /// Builds the service with both client schemas and both tenant modules.
-async fn create_viaduct() -> Result<StandardViaduct> {
+async fn create_cortenql() -> Result<Cortenql> {
     let mut scopes = vec![];
     for (id, names) in [PUBLIC, PUBLIC_WITH_EXTRAS] {
         scopes.push(ScopeConfig::scoped(id, names.iter().copied())?);
     }
-    StandardViaduct::builder()
+    Cortenql::builder()
         .with_schema_configuration(SchemaConfiguration::from_sdl(SDL).with_scopes(scopes))
         .with_modules(load_modules([filmography::module()?, universe::module()?])?)
         // Selective resolvers run again if more of their fields are needed.

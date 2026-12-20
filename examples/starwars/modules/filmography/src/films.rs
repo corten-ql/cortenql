@@ -1,7 +1,7 @@
 //! Films and their fields that have a resolver.
+use cortenql::prelude::*;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use starwars_contract::FilmCastData;
 

@@ -2,10 +2,10 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexSet;
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_graphql::ast_node::parse_document;
 use futures_util::future::BoxFuture;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
-use viaduct_graphql::ast_node::parse_document;
 
 use super::key_tree_test::parse_tree;
 use super::mock_registry::MockRegistry;

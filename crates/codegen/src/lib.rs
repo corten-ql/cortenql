@@ -20,17 +20,17 @@ mod schema_rules;
 
 use std::path::Path;
 
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use viaduct_graphql::graphql_schema::GraphQLSchema;
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 pub use generator::generate;
 use generator::{generate_with, ApiPath};
 
-/// Reads a schema that does not contain Viaduct's own definitions, and writes the code to `output`.
+/// Reads a schema that does not contain Cortenql's own definitions, and writes the code to `output`.
 ///
-/// For build scripts. The code refers to the `viaduct` crate, like the code of `viaduct::schema!`.
+/// For build scripts. The code refers to the `cortenql` crate, like the code of `cortenql::schema!`.
 pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
     let code = generate_with(&with_defaults(TypeDefinitionRegistry::parse_files(schema_files)?)?, ApiPath::Facade)?;
     std::fs::write(output, code).map_err(Throwable::from_error)
@@ -38,8 +38,8 @@ pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) ->
 
 /// Generates the code for schema texts that are already read, each with the name of its file.
 ///
-/// This is what `viaduct::schema!` runs. The texts are parsed one by one, in order, so a problem is reported
-/// with the name and the line of its file. The code refers to the `viaduct` crate.
+/// This is what `cortenql::schema!` runs. The texts are parsed one by one, in order, so a problem is reported
+/// with the name and the line of its file. The code refers to the `cortenql` crate.
 pub fn generate_from_sources<N: AsRef<Path>>(sources: &[(N, &str)]) -> Result<String, Throwable> {
     let mut registry = TypeDefinitionRegistry::new();
     for (name, sdl) in sources {
@@ -48,7 +48,7 @@ pub fn generate_from_sources<N: AsRef<Path>>(sources: &[(N, &str)]) -> Result<St
     generate_with(&with_defaults(registry)?, ApiPath::Facade)
 }
 
-/// The code for one schema text. It refers to `viaduct_tenant_api` directly, as the tests of the crates need it.
+/// The code for one schema text. It refers to `cortenql_tenant_api` directly, as the tests of the crates need it.
 pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
     generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
 }

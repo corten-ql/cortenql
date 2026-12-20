@@ -1,4 +1,4 @@
-//! The scalars Viaduct supports and how their values are converted.
+//! The scalars Cortenql supports and how their values are converted.
 //!
 //! Kotlin coerces to Java objects. Here coerced values stay [`serde_json::Value`]s: `Date`, `DateTime` and
 //! `Time` are checked strings, and numbers keep all their digits.
@@ -11,8 +11,8 @@ use std::fmt;
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
 use apollo_compiler::schema::EnumType;
 use apollo_compiler::{Name, Node};
+use cortenql_errors::throwable::{Throwable, ViaductException};
 use serde_json::{Map, Number, Value as JsonValue};
-use viaduct_errors::throwable::{Throwable, ViaductException};
 
 use crate::temporal::{format_date_time, parse_date_time, Date, OffsetTime};
 
@@ -108,7 +108,7 @@ scalars! {
     DATE_TIME = "DateTime", DateTime, "A slightly refined version of RFC-3339 compliant DateTime Scalar";
     /// `Time`: a string with a time of day and an offset.
     TIME = "Time", Time, "An RFC-3339 compliant Full Time Scalar";
-    /// A number within Viaduct but a string in responses, since JavaScript loses precision above 2^53.
+    /// A number within Cortenql but a string in responses, since JavaScript loses precision above 2^53.
     LONG = "Long", Long, "Long type that serializes/deserializes to/from a string.";
     /// `Short`: a signed 16-bit integer.
     SHORT = "Short", Short, "A 16-bit signed integer";
@@ -124,7 +124,7 @@ scalars! {
     BACKING_DATA = "BackingData", BackingData, "Custom scalar type for private fields";
 }
 
-/// The scalars supported by Viaduct, not including the built-in ones.
+/// The scalars supported by Cortenql, not including the built-in ones.
 pub static VIADUCT_STANDARD_SCALARS: [&ScalarType; 10] =
     [&DATE, &BIG_DECIMAL, &BIG_INTEGER, &BYTE, &SHORT, &JSON, &TIME, &BACKING_DATA, &DATE_TIME, &LONG];
 
@@ -390,7 +390,7 @@ impl ScalarType {
         }
     }
 
-    /// The error for an input of the wrong type, worded differently for built-in and Viaduct scalars.
+    /// The error for an input of the wrong type, worded differently for built-in and Cortenql scalars.
     fn mismatch<T>(&self, input: &JsonValue, stage: CoercionStage) -> Result<T, Throwable> {
         let (name, actual) = (self.name, type_name(input));
         fail(

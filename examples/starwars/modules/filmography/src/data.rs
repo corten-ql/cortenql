@@ -1,7 +1,7 @@
 //! Stands for a database.
+use cortenql::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use viaduct::prelude::*;
 
 use crate::common::{invalid, now, Catalog};
 use crate::schema;

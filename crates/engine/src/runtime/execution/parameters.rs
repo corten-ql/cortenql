@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::OperationType;
 use apollo_compiler::Name;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{ExecutionHandle, FieldExecutionScope};

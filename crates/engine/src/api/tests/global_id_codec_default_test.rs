@@ -1,5 +1,5 @@
 use base64::prelude::{Engine, BASE64_STANDARD};
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 use crate::api::global_id_codec::{DecodedGlobalID, GlobalIDCodec};
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;

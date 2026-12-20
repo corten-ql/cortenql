@@ -2,20 +2,20 @@
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 
-use futures_util::future::ready;
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::error_builder::ErrorBuilder;
-use viaduct_engine::api::error_reporter::Metadata;
-use viaduct_engine::api::exceptions::GraphQLBuildError;
-use viaduct_engine::api::materialized_field_value_reader::{
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::error_builder::ErrorBuilder;
+use cortenql_engine::api::error_reporter::Metadata;
+use cortenql_engine::api::exceptions::GraphQLBuildError;
+use cortenql_engine::api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
 };
-use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use viaduct_engine::runtime::mat::MatSettings;
-use viaduct_engine::runtime::resolvers::resolver_data_fetcher::NoTenantNames;
-use viaduct_engine::runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
-use viaduct_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use cortenql_engine::runtime::mat::MatSettings;
+use cortenql_engine::runtime::resolvers::resolver_data_fetcher::NoTenantNames;
+use cortenql_engine::runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
+use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
+use cortenql_errors::throwable::IllegalArgumentException;
+use futures_util::future::ready;
 
 use super::*;
 use crate::engine_registry::INTERNAL_FULL_SCHEMA;
@@ -49,9 +49,9 @@ async fn subscriptions_are_not_supported() {
     // Clients do not see this one.
     let sdl = "extend type Query { user: String }  extend type Subscription { internal: String @tenantLocal }";
     let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes([]);
-    let viaduct = StandardViaduct::builder().with_schema_configuration(configuration).build().await.unwrap();
-    assert_eq!(0, viaduct.engine_registry().schemas().schema_ids().count());
-    let errors = messages(&viaduct, &SchemaId::Base, "{ user }").await;
+    let cortenql = StandardViaduct::builder().with_schema_configuration(configuration).build().await.unwrap();
+    assert_eq!(0, cortenql.engine_registry().schemas().schema_ids().count());
+    let errors = messages(&cortenql, &SchemaId::Base, "{ user }").await;
     assert_eq!(["Schema not found for schemaId=SchemaId(id='BASE')"], errors[..]);
 }
 
@@ -119,7 +119,7 @@ async fn new_code_can_reuse_the_schemas() {
     let build = |value: &str| Module::new("test").value("Query.field", json!(value)).builder(FIELD);
     let old = build("old").build().await.unwrap();
     let new = build("new").build_with_reused_schemas(&old).await.unwrap();
-    let schema = |viaduct: &StandardViaduct| viaduct.schema(&SchemaId::Base).unwrap();
+    let schema = |cortenql: &StandardViaduct| cortenql.schema(&SchemaId::Base).unwrap();
     assert_eq!(schema(&old), schema(&new));
     assert_eq!(data(json!({"field": "old"})), run(&old, QUERY).await);
     assert_eq!(data(json!({"field": "new"})), run(&new, QUERY).await);
@@ -132,14 +132,14 @@ async fn each_engine_has_its_own_document_provider() {
     let add = ids.clone();
     let module = Module::new("test").value("Query.hidden", json!("value"));
     let builder = module.builder("extend type Query { visible: String  hidden: String @tenantLocal @resolver }");
-    let viaduct = builder.with_document_provider_factory(Arc::new(move |id, schema| {
+    let cortenql = builder.with_document_provider_factory(Arc::new(move |id, schema| {
         add.lock().unwrap().push((id.clone(), fields_of_query(schema).len()));
         Arc::new(NoOpPreparsedDocumentProvider)
     }));
-    let viaduct = viaduct.build().await.unwrap();
-    let errors = messages(&viaduct, &SchemaId::Base, "{ hidden }").await;
+    let cortenql = cortenql.build().await.unwrap();
+    let errors = messages(&cortenql, &SchemaId::Base, "{ hidden }").await;
     assert!(errors[0].contains("Field 'hidden' in type 'Query' is undefined"), "{errors:?}");
-    let engine = viaduct.engine_registry().full_schema_engine().unwrap();
+    let engine = cortenql.engine_registry().full_schema_engine().unwrap();
     let result = engine.execute(ExecutionInput::new("{ hidden }"), false).await.unwrap();
     assert_eq!(data(json!({"hidden": "value"})), JsonValue::from(result.to_specification()));
     assert_eq!([(SchemaId::Base, 1), (INTERNAL_FULL_SCHEMA, 2)], ids.lock().unwrap()[..]);
@@ -189,12 +189,12 @@ async fn settings_for_selective_resolvers_reach_the_engine() {
     let settings = MatSettings { is_enabled: true, ..MatSettings::default() };
     let custom = MatSettings { field_value_reader: Arc::new(AddsResponseKey), ..settings.clone() };
     for (settings, selected, other) in [(settings, "value", "value"), (custom, "value:selected", "value:other")] {
-        let viaduct = module.builder(sdl).with_mat_settings(settings).build().await.unwrap();
+        let cortenql = module.builder(sdl).with_mat_settings(settings).build().await.unwrap();
         let query = "{ outer { inner { selected: name nullableName } inners { other: name } } }";
         let expected = json!({
             "outer": {"inner": {"selected": selected, "nullableName": null}, "inners": [{ "other": other }]},
         });
-        assert_eq!(data(expected), run(&viaduct, query).await);
+        assert_eq!(data(expected), run(&cortenql, query).await);
     }
     assert_eq!(2, calls.load(SeqCst));
 }
@@ -207,8 +207,8 @@ async fn the_error_reporter_hears_of_failed_resolvers() {
         add.lock().unwrap().push((metadata.field_name.clone(), error.to_string()));
     };
     let module = Module::new("test").field("Query.field", |_, _| async { Err(failure("broken")) });
-    let viaduct = module.builder(FIELD).with_resolver_error_reporter(Arc::new(reporter)).build().await.unwrap();
-    assert_eq!(json!({"field": null}), run(&viaduct, QUERY).await["data"]);
+    let cortenql = module.builder(FIELD).with_resolver_error_reporter(Arc::new(reporter)).build().await.unwrap();
+    assert_eq!(json!({"field": null}), run(&cortenql, QUERY).await["data"]);
     let reports = reports.lock().unwrap();
     let [(field, error)] = &reports[..] else { panic!("{reports:?}") };
     assert_eq!(Some("field"), field.as_deref());
@@ -222,8 +222,8 @@ async fn the_error_builder_decides_how_failures_look() {
         let is_expected = error.to_string().contains("secret");
         is_expected.then(|| vec![ErrorBuilder::from_metadata(metadata).message("Sorry").extension("code", 7).build()])
     };
-    let viaduct = module.builder(FIELD).with_resolver_error_builder(Arc::new(builder)).build().await.unwrap();
-    let result = run(&viaduct, QUERY).await;
+    let cortenql = module.builder(FIELD).with_resolver_error_builder(Arc::new(builder)).build().await.unwrap();
+    let result = run(&cortenql, QUERY).await;
     let error = &result["errors"][0];
     assert_eq!((&json!("Sorry"), &json!(["field"])), (&error["message"], &error["path"]));
     assert_eq!(json!(7), error["extensions"]["code"]);

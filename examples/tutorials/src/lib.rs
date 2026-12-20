@@ -5,7 +5,7 @@
 //! - [`batching`]: resolvers that get several objects or nodes at once
 //! - [`scopes`]: different schemas for different clients
 //! - [`variables`]: variables in the selections that a resolver requires
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 pub mod batching;
 pub mod scopes;
@@ -13,8 +13,8 @@ pub mod users;
 pub mod variables;
 
 /// Starts a service. Fails if the schema is invalid, or if a resolver is missing.
-pub async fn start(schema: SchemaConfiguration, modules: Vec<TenantModule>) -> Result<StandardViaduct> {
-    let builder = StandardViaduct::builder().with_schema_configuration(schema);
+pub async fn start(schema: SchemaConfiguration, modules: Vec<TenantModule>) -> Result<Cortenql> {
+    let builder = Cortenql::builder().with_schema_configuration(schema);
     builder.with_modules(load_modules(modules)?).build().await
 }
 

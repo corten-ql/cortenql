@@ -1,5 +1,5 @@
 [package]
-name = "viaduct-rs"
+name = "cortenql"
 description = "A GraphQL framework for services that many teams contribute to, ported from Airbnb Viaduct"
 version.workspace = true
 edition.workspace = true
@@ -9,19 +9,19 @@ rust-version.workspace = true
 keywords = ["graphql", "server", "framework", "async"]
 categories = ["web-programming", "asynchronous"]
 readme = "README.md"
-documentation = "https://docs.rs/viaduct-rs"
+documentation = "https://docs.rs/cortenql"
 
 [lib]
-name = "viaduct"
+name = "cortenql"
 
 [dependencies]
-viaduct_macros.workspace = true
-viaduct_engine.workspace = true
-viaduct_errors.workspace = true
-viaduct_graphql.workspace = true
-viaduct_service.workspace = true
-viaduct_tenant_api.workspace = true
-viaduct_tenant_runtime.workspace = true
+cortenql_macros.workspace = true
+cortenql_engine.workspace = true
+cortenql_errors.workspace = true
+cortenql_graphql.workspace = true
+cortenql_service.workspace = true
+cortenql_tenant_api.workspace = true
+cortenql_tenant_runtime.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

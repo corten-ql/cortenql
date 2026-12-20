@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_graphql::ast_node::InvalidSyntaxException;
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
-use viaduct_graphql::ast_node::InvalidSyntaxException;
 
 use super::{compact, failure, map};
 use crate::api::document_parser::parse_document;

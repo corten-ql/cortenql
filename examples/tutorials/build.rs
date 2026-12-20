@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let schema = format!("schemas/{name}.graphqls");
         println!("cargo::rerun-if-changed={schema}");
         let code = out.join(format!("{name}.rs"));
-        viaduct_codegen::generate_from_files(&[schema], &code).map_err(|error| error.to_string())?;
+        cortenql_codegen::generate_from_files(&[schema], &code).map_err(|error| error.to_string())?;
     }
     Ok(())
 }

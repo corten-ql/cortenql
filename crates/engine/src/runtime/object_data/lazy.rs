@@ -8,8 +8,8 @@ use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{ready, BoxFuture, FutureExt};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};

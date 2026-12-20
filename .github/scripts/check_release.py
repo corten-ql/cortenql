@@ -40,22 +40,22 @@ def check_archives(directory):
             for dep, config in normalized.get("dependencies", {}).items():
                 if "path" in config or "version" not in config:
                     raise ValueError(f"{name}: {dep} must resolve through the registry")
-            if name == "viaduct-rs" and normalized["lib"]["name"] != "viaduct":
-                raise ValueError("The public library must be imported as viaduct")
+            if name == "cortenql" and normalized["lib"]["name"] != "cortenql":
+                raise ValueError("The public library must be imported as cortenql")
         # Cargo unpacks each archive here during verification.
         packages[name] = directory / stem
     return packages
 
 
 def run_consumer(packages, toolchain):
-    readme = (packages["viaduct-rs"] / "README.md").read_text()
+    readme = (packages["cortenql"] / "README.md").read_text()
     with tempfile.TemporaryDirectory() as work:
         app = Path(work)
         (app / "src").mkdir()
         for language, filename in (("toml", "Cargo.toml"), ("graphql", "schema.graphqls"), ("rust", "src/main.rs")):
             content = re.search(r"```" + language + r"\n(.*?)```", readme, re.S)[1]
             if language == "toml":
-                content = '[package]\nname = "hello-viaduct"\nversion = "0.1.0"\nedition = "2024"\n' + content
+                content = '[package]\nname = "hello-cortenql"\nversion = "0.1.0"\nedition = "2024"\n' + content
                 # Only the test harness supplies these overrides. Never resolve to the source checkout.
                 content += "\n[patch.crates-io]\n"
                 for name, path in packages.items():
@@ -71,13 +71,13 @@ def run_consumer(packages, toolchain):
 
         # An explicitly renamed dependency needs a crate-root alias for generated code.
         manifest = app / "Cargo.toml"
-        renamed, count = re.subn(r'^viaduct-rs = "([^"]+)"$', r'graph = { package = "viaduct-rs", version = "\1" }',
+        renamed, count = re.subn(r'^cortenql = "([^"]+)"$', r'graph = { package = "cortenql", version = "\1" }',
                                  manifest.read_text(), flags=re.M)
         if count != 1:
-            raise ValueError("Expected the one-line viaduct-rs dependency in the README")
+            raise ValueError("Expected the one-line cortenql dependency in the README")
         manifest.write_text(renamed)
         main = app / "src/main.rs"
-        main.write_text("extern crate graph as viaduct;\n" + main.read_text())
+        main.write_text("extern crate graph as cortenql;\n" + main.read_text())
         subprocess.run([*cargo, "run", "--locked", "--quiet"], cwd=app, check=True)
         print("Renamed dependency passed")
 

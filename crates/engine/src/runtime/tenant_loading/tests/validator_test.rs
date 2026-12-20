@@ -2,7 +2,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 use crate::runtime::tenant_loading::validator::{Invalid, Unvalidated, Validator};
 use crate::runtime::tests::failure;

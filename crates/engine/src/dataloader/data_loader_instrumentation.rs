@@ -7,8 +7,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 /// Caller-supplied data attached to one key.
 pub type KeyContext = Arc<dyn Any + Send + Sync>;

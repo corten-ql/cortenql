@@ -1,8 +1,8 @@
 // Ported from RequiredSelectionsDoNotUseDeferTest.kt, RequiredSelectionsAreSchematicallyValidTest.kt
 // and RequiredSelectionsAreAcyclicTest.kt
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::validation::ValidationErrorType::{self, *};
 use serde_json::json;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::validation::ValidationErrorType::{self, *};
 
 use super::{assert_contains, at, registry, schema, Variables};
 use crate::api::selection_set_variable::SelectionSetVariable;

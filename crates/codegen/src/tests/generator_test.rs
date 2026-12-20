@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::{generate_from_files, generate_from_sdl, generate_from_sources};
 
@@ -18,7 +18,7 @@ fn the_code_for_the_tests_is_up_to_date() {
     for name in ["starwars", "contracts"] {
         let schema = directory.join(format!("{name}.graphqls"));
         let file = directory.join(format!("{name}.rs"));
-        // The tenant crates cannot depend on `viaduct`, so their copy names the API crate itself.
+        // The tenant crates cannot depend on `cortenql`, so their copy names the API crate itself.
         let registry = TypeDefinitionRegistry::parse_files(&[schema]).unwrap();
         let code = crate::generate(&crate::with_defaults(registry).unwrap()).unwrap();
         if std::env::var_os("UPDATE_GENERATED").is_some() {
@@ -32,11 +32,11 @@ fn the_code_for_the_tests_is_up_to_date() {
 #[test]
 fn types_with_names_of_the_standard_library_do_not_hide_it() {
     let code = generate("extend type Query { option: Option vec: [Int] } type Option { string: String }");
-    let result = "-> ::viaduct_tenant_api::Result<::std::option::Option";
+    let result = "-> ::cortenql_tenant_api::Result<::std::option::Option";
     assert!(code.contains(&format!("pub fn string(&self) {result}<::std::string::String>>")));
     assert!(code.contains(&format!("pub fn vec(&self) {result}<::std::vec::Vec<")));
     let code = generate("extend type Query { a: [String] }");
-    assert!(code.contains("pub fn a(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Option<String>>>>"));
+    assert!(code.contains("pub fn a(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<String>>>>"));
 }
 
 #[test]
@@ -100,28 +100,28 @@ fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
 #[test]
 fn services_get_the_path_of_the_facade_and_texts_of_the_schema_stay_as_they_are() {
     let sdl = r#"extend type Query {
-        "Not ::viaduct_tenant_api::scalars but a text"
-        cast: BackingData @backingData(class: "crate::viaduct_tenant_api::Cast")
+        "Not ::cortenql_tenant_api::scalars but a text"
+        cast: BackingData @backingData(class: "crate::cortenql_tenant_api::Cast")
     }"#;
     let code = generate_from_sources(&[("query.graphqls", sdl)]).unwrap();
-    assert!(code.contains("/// Not ::viaduct_tenant_api::scalars but a text"), "{code}");
-    assert!(code.contains("::viaduct::tenant_api::scalars::BackingData<crate::viaduct_tenant_api::Cast>"), "{code}");
+    assert!(code.contains("/// Not ::cortenql_tenant_api::scalars but a text"), "{code}");
+    assert!(code.contains("::cortenql::tenant_api::scalars::BackingData<crate::cortenql_tenant_api::Cast>"), "{code}");
     let from_the_schema =
-        code.matches("Not ::viaduct_tenant_api").count() + code.matches("crate::viaduct_tenant_api").count();
-    assert_eq!(from_the_schema, code.matches("viaduct_tenant_api").count());
-    assert!(!generate(sdl).contains("::viaduct::"));
+        code.matches("Not ::cortenql_tenant_api").count() + code.matches("crate::cortenql_tenant_api").count();
+    assert_eq!(from_the_schema, code.matches("cortenql_tenant_api").count());
+    assert!(!generate(sdl).contains("::cortenql::"));
 }
 
 #[test]
 fn files_for_a_build_script_refer_to_the_facade() {
-    let directory = std::env::temp_dir().join(format!("viaduct-codegen-files-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("cortenql-codegen-files-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let (schema, output) = (directory.join("schema.graphqls"), directory.join("schema.rs"));
     std::fs::write(&schema, "extend type Query { a: Int }").unwrap();
     generate_from_files(&[&schema], &output).unwrap();
     let code = std::fs::read_to_string(&output).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
-    assert!(code.contains("::viaduct::tenant_api::graphql_object!") && !code.contains("viaduct_tenant_api"));
+    assert!(code.contains("::cortenql::tenant_api::graphql_object!") && !code.contains("cortenql_tenant_api"));
 }
 
 #[test]

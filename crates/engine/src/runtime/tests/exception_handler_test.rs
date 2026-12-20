@@ -2,11 +2,11 @@
 // errors are those of the response.
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value as JsonValue};
-use viaduct_errors::exceptions::{
+use cortenql_errors::exceptions::{
     ErroneousFieldException, FieldError, FrameworkException, PathSegment as ErrorPathSegment, TenantResolverException,
 };
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{error, Setup};
 use crate::api::error_reporter::{ErrorReporter, Metadata};

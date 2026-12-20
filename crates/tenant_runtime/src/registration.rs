@@ -6,7 +6,7 @@ use std::any::{type_name, Any, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::tenant_module::TenantModule;
 
@@ -112,14 +112,14 @@ macro_rules! tenant_module {
         $crate::tenant_module!($name, $crate::registration::Services::default())
     };
     ($name:expr, $services:expr $(,)?) => {
-        $crate::registration::collect($name, $crate::__viaduct_registration_path!(), &$services)
+        $crate::registration::collect($name, $crate::__cortenql_registration_path!(), &$services)
     };
 }
 
 /// Shared by the resolver attribute and tenant_module! so both use the caller's package identity.
 #[doc(hidden)]
 #[macro_export]
-macro_rules! __viaduct_registration_path {
+macro_rules! __cortenql_registration_path {
     () => {
         ::core::concat!(
             ::core::env!("CARGO_PKG_NAME"),

@@ -1,4 +1,4 @@
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 use crate::tests::schema;
 use crate::type_relations::{GraphQLTypeRelation, GraphQLTypeRelations};

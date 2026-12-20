@@ -39,9 +39,9 @@ pub(crate) fn registration(services: Punctuated<Ident, Token![,]>, item: &ItemIm
         (quote!(services), quote!(#resolver { #(#names: services.require(stringify!(#resolver))?),* }))
     };
     Ok(quote! {
-        ::viaduct::tenant_runtime::registration::inventory::submit! {
-            ::viaduct::tenant_runtime::registration::Registration::new(
-                ::viaduct::tenant_runtime::__viaduct_registration_path!(),
+        ::cortenql::tenant_runtime::registration::inventory::submit! {
+            ::cortenql::tenant_runtime::registration::Registration::new(
+                ::cortenql::tenant_runtime::__cortenql_registration_path!(),
                 |module, #parameter| Ok(module.#register::<#target, _>(#value)),
             )
         }

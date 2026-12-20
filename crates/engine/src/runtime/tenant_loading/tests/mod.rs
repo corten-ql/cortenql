@@ -23,8 +23,8 @@ use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::VariablesResolver;
 use crate::api::JsonMap;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use super::TypeOrFieldCoordinate;
 use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;

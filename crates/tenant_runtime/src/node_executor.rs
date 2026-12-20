@@ -4,22 +4,22 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_engine::api::batch_execution_context::invocation_context_for;
-use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
-use viaduct_engine::api::engine_object_data::EngineObjectData;
-use viaduct_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
-use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use viaduct_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
-use viaduct_errors::exceptions::{
+use cortenql_engine::api::batch_execution_context::invocation_context_for;
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_engine::api::engine_object_data::EngineObjectData;
+use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
+use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
+use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
+use cortenql_errors::exceptions::{
     handle_tenant_errors_suspend, FrameworkException, TenantResolverException, TenantUsageException,
 };
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::parsed_selections::FragmentDefinitions;
-use viaduct_tenant_api::object::{EngineObjectRef, Object};
-use viaduct_tenant_api::resolver::{BatchNodeResolver, BatchedNode, NodeResolver, ResolverNode, UnbatchedNode};
-use viaduct_tenant_api::resolver_context::{NodeContext, ResolverContext};
-use viaduct_tenant_api::support::node_batch::{execute_node_batch, NodeBatchContext};
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_tenant_api::object::{EngineObjectRef, Object};
+use cortenql_tenant_api::resolver::{BatchNodeResolver, BatchedNode, NodeResolver, ResolverNode, UnbatchedNode};
+use cortenql_tenant_api::resolver_context::{NodeContext, ResolverContext};
+use cortenql_tenant_api::support::node_batch::{execute_node_batch, NodeBatchContext};
+use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::field_executor::{attributed_to_resolver, single, Batched, Unbatched};
 

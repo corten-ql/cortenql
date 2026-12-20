@@ -1,7 +1,7 @@
 //! Exceptions of the engine that have a message and an optional cause.
 use std::fmt;
 
-use viaduct_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{Throwable, ViaductException};
 
 /// Defines an exception type with a message and an optional cause, and implements `ViaductException`
 /// for it.

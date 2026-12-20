@@ -13,7 +13,7 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::{Component, ComponentName, ExtendedType};
 use apollo_compiler::validation::Valid;
 use apollo_compiler::{Name, Node, Schema};
-use viaduct_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{Throwable, ViaductException};
 
 use crate::type_definition_registry::TypeDefinitionRegistry;
 

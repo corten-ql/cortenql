@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Debug;
 use std::sync::{Arc, Mutex};
 
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::dataloader::data_loader::*;
 use crate::dataloader::data_loader_stats_collector::DataLoaderStatsCollector;

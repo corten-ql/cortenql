@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::deferred::coroutine_context::current_request_parent_job_or_null;
 use crate::deferred::deferred::{AnyDeferred, Deferred, Outcome};

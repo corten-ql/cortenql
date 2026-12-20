@@ -3,8 +3,8 @@
 //! All of them are `EngineSelectionSetImpl`s on the full schema, whatever schema the client sees.
 use std::sync::Arc;
 
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::parsed_selections::ParsedSelections;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use super::selection_set::{is_composite, EngineSelectionSetImpl};
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;

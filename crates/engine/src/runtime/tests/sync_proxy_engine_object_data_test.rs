@@ -1,7 +1,7 @@
 // Ported from SyncProxyEngineObjectDataTest.kt
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use cortenql_errors::throwable::Throwable;
 use serde_json::json;
-use viaduct_errors::throwable::Throwable;
 
 use super::execution_test_helpers::error;
 use super::{object_type, plain_schema};

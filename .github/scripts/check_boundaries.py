@@ -9,34 +9,36 @@ import json
 import subprocess
 import sys
 
-# Framework package -> the framework packages it may depend on directly. docs/architecture.md has the same table.
+# Framework package -> the framework packages it may depend on directly. docs/architecture.md has the same tables.
 FRAMEWORK = {
-    "viaduct-rs": {"engine", "errors", "graphql", "macros", "service", "tenant_api", "tenant_runtime"},
-    "viaduct_service": {"engine", "errors", "graphql"},
-    "viaduct_tenant_runtime": {"engine", "errors", "graphql", "macros", "tenant_api"},
-    "viaduct_tenant_api": {"engine", "errors", "graphql"},
-    "viaduct_engine": {"errors", "graphql"},
-    "viaduct_graphql": {"errors"},
-    "viaduct_errors": set(),
-    "viaduct_macros": {"codegen"},
-    "viaduct_codegen": {"errors", "graphql"},
-    # The oracles must not share code with what they judge.
-    "viaduct_conformance_model": set(),
-    "viaduct_conformance": {"conformance_model", "engine", "errors", "graphql"},
+    "cortenql": {"engine", "errors", "graphql", "macros", "service", "tenant_api", "tenant_runtime"},
+    "cortenql_service": {"engine", "errors", "graphql"},
+    "cortenql_tenant_runtime": {"engine", "errors", "graphql", "macros", "tenant_api"},
+    "cortenql_tenant_api": {"engine", "errors", "graphql"},
+    "cortenql_engine": {"errors", "graphql"},
+    "cortenql_graphql": {"errors"},
+    "cortenql_errors": set(),
+    "cortenql_macros": {"codegen"},
+    "cortenql_codegen": {"errors", "graphql"},
+}
+# The packages under conformance/, in the same form. The oracles must not share code with what they judge.
+CONFORMANCE = {
+    "cortenql_conformance_model": set(),
+    "cortenql_conformance": {"conformance_model", "engine", "errors", "graphql"},
 }
 # Example and fixture packages -> the local packages they may depend on directly.
 EXAMPLES = {
-    "cli_starter": {"viaduct-rs"},
-    "tutorials": {"viaduct-rs"},
-    "starwars_contract": {"viaduct-rs"},
-    "filmography": {"viaduct-rs", "starwars_contract"},
-    "universe": {"viaduct-rs", "starwars_contract"},
-    "starwars": {"viaduct-rs", "starwars_contract", "filmography", "universe"},
+    "cli_starter": {"cortenql"},
+    "tutorials": {"cortenql"},
+    "starwars_contract": {"cortenql"},
+    "filmography": {"cortenql", "starwars_contract"},
+    "universe": {"cortenql", "starwars_contract"},
+    "starwars": {"cortenql", "starwars_contract", "filmography", "universe"},
 }
 CONSUMER = {
-    "characters": {"viaduct-rs"},
-    "planets": {"viaduct-rs"},
-    "starwars-consumer": {"viaduct-rs", "characters", "planets"},
+    "characters": {"cortenql"},
+    "planets": {"cortenql"},
+    "starwars-consumer": {"cortenql", "characters", "planets"},
 }
 
 
@@ -70,11 +72,11 @@ def main():
         problems.append("the independent consumer must be excluded from the root workspace")
 
     # A second checkout with the same package names must not satisfy the fixture's dependency.
-    expected = {name: {"viaduct_" + dep for dep in deps} for name, deps in FRAMEWORK.items()}
+    expected = {name: {"cortenql_" + dep for dep in deps} for name, deps in {**FRAMEWORK, **CONFORMANCE}.items()}
     expected.update(EXAMPLES)
     for rules, ids, edges in [
         (expected, root, framework_edges),
-        (CONSUMER, {**fixture, "viaduct-rs": root.get("viaduct-rs")}, consumer_edges),
+        (CONSUMER, {**fixture, "cortenql": root.get("cortenql")}, consumer_edges),
     ]:
         for name, deps in rules.items():
             if name not in edges:
@@ -85,7 +87,8 @@ def main():
     for problem in problems:
         print("boundary:", problem)
     if not problems:
-        print(f"boundaries ok: {len(FRAMEWORK)} framework packages, {len(EXAMPLES) + len(CONSUMER)} example and fixture packages")
+        print(f"boundaries ok: {len(FRAMEWORK)} framework packages, {len(CONFORMANCE)} conformance packages, "
+              f"{len(EXAMPLES) + len(CONSUMER)} example and fixture packages")
     return 1 if problems else 0
 
 

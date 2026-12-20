@@ -2,8 +2,8 @@
 use apollo_compiler::ast::DirectiveLocation;
 use apollo_compiler::schema::{Component, ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node};
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 fn invalid(message: String) -> Throwable {
     IllegalArgumentException(message).into()

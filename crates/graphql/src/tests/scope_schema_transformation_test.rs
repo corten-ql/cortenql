@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use apollo_compiler::ast::DirectiveDefinition;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;

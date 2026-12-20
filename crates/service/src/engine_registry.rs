@@ -2,11 +2,11 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_engine::api::engine::Engine;
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::schema_id::SchemaId;
+use cortenql_errors::throwable::Throwable;
 use log::info;
-use viaduct_engine::api::engine::Engine;
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_engine::api::schema_id::SchemaId;
-use viaduct_errors::throwable::Throwable;
 
 use crate::schema_registry::{Lazy, SchemaNotFoundException, SchemaRegistry};
 

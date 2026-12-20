@@ -6,8 +6,8 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use apollo_compiler::ast::Document;
 use apollo_compiler::parser::Parser;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::ast_node::InvalidSyntaxException;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::ast_node::InvalidSyntaxException;
 
 /// How deeply selections and values can be nested.
 ///

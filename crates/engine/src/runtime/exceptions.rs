@@ -6,10 +6,10 @@
 use std::fmt;
 use std::sync::Arc;
 
-use viaduct_errors::exceptions::TenantResolverException;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
-use viaduct_graphql::scalars::{CoercingException, CoercionStage};
-use viaduct_graphql::source_location::SourceLocation;
+use cortenql_errors::exceptions::TenantResolverException;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_graphql::scalars::{CoercingException, CoercionStage};
+use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::result_path::ResultPath;

@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType, Selection};
 use apollo_compiler::parser::LineColumn;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::source_location::SourceLocation;
-use viaduct_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::source_location::SourceLocation;
+use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};

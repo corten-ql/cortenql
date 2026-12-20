@@ -19,7 +19,7 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 pub(crate) fn transform_schema(
     schema: &crate::graphql_schema::GraphQLSchema,
     transformations: &SchemaTransformations,
-) -> Result<crate::graphql_schema::GraphQLSchema, viaduct_errors::throwable::Throwable> {
+) -> Result<crate::graphql_schema::GraphQLSchema, cortenql_errors::throwable::Throwable> {
     let registry = transform_registry(schema.registry(), transformations);
     crate::graphql_schema::GraphQLSchema::make_unexecutable_schema(registry)
 }

@@ -1,12 +1,12 @@
 //! The cache of parsed and validated documents that each engine uses by default.
 use std::sync::Arc;
 
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::schema_id::SchemaId;
+use cortenql_engine::api::ExecutionInput;
+use cortenql_engine::wiring::document_provider::{PreparsedDocument, PreparsedDocumentProvider};
+use cortenql_errors::throwable::Throwable;
 use moka::sync::Cache;
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_engine::api::schema_id::SchemaId;
-use viaduct_engine::api::ExecutionInput;
-use viaduct_engine::wiring::document_provider::{PreparsedDocument, PreparsedDocumentProvider};
-use viaduct_errors::throwable::Throwable;
 
 /// Creates the document provider for the engine of a schema.
 pub type DocumentProviderFactory =
