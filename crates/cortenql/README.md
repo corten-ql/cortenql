@@ -56,6 +56,6 @@ Run `cargo run`. Cargo tracks the schema inputs to `schema!`. You can list multi
 
 For independent tenant libraries, return a `Tenant` from each and pass them to `compose`. When types reference each other across tenants, generate the shared types once in a contract library and use `CortenQL::builder()`.
 
-See the [examples](https://github.com/CortenQL/cortenql/tree/main/examples), from a small starter to a [service with a shared schema](https://github.com/CortenQL/cortenql/tree/main/examples/starwars).
+See the [examples](https://github.com/corten-ql/cortenql/tree/main/examples), from a small starter to a [service with a shared schema](https://github.com/corten-ql/cortenql/tree/main/examples/starwars).
 
 This Apache-2.0 licensed port of [Airbnb Viaduct](https://github.com/airbnb/viaduct) is not affiliated with or endorsed by Airbnb.

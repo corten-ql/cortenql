@@ -8,9 +8,9 @@ A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb
 >
 > - The API will change between 0.1 versions without a deprecation period.
 > - It differs from upstream in [known ways](docs/differences-from-upstream.md), and the conformance tests have [open findings](conformance/suite/findings/known.toml).
-> - It is not on crates.io yet. Until it is, depend on this repository: `cortenql = { git = "https://github.com/CortenQL/cortenql", tag = "v0.1.0" }`.
+> - It is not on crates.io yet. Until it is, depend on this repository: `cortenql = { git = "https://github.com/corten-ql/cortenql", tag = "v0.1.0" }`.
 >
-> Please report what breaks as an [issue](https://github.com/CortenQL/cortenql/issues).
+> Please report what breaks as an [issue](https://github.com/corten-ql/cortenql/issues).
 
 ## Try it
 
