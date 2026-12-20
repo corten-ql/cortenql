@@ -55,6 +55,9 @@ pub struct InvalidVariableException {
     pub variable: Name,
     /// The message of the underlying coercion failure.
     pub message: String,
+    /// Whether the failure was a null where the type is non-null. graphql-java then keeps the class
+    /// `NonNullableValueCoercedAsNullException`, and so does [`class_name`](CortenQLException::class_name).
+    pub coerced_null: bool,
 }
 impl fmt::Display for InvalidVariableException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -62,7 +65,11 @@ impl fmt::Display for InvalidVariableException {
     }
 }
 impl std::error::Error for InvalidVariableException {}
-impl CortenQLException for InvalidVariableException {}
+impl CortenQLException for InvalidVariableException {
+    fn class_name(&self) -> &'static str {
+        if self.coerced_null { "NonNullableValueCoercedAsNullException" } else { "InvalidVariableException" }
+    }
+}
 
 /// The values of the defined arguments. An argument that has neither a value nor a default is left out.
 /// `variables` must be coerced already, and the document should be valid.
@@ -262,7 +269,8 @@ pub fn coerce_variable_values<'a>(
             if !is_parse_failure && !failure.is::<NonNullableValueCoercedAsNullException>() {
                 return failure;
             }
-            InvalidVariableException { variable: name.clone(), message: (*failure).to_string() }.into()
+            let coerced_null = failure.is::<NonNullableValueCoercedAsNullException>();
+            InvalidVariableException { variable: name.clone(), message: (*failure).to_string(), coerced_null }.into()
         })?;
         coerced.insert(name.to_string(), value);
     }
