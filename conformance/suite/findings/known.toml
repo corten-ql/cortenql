@@ -39,14 +39,8 @@ examples = [
 
 [[finding]]
 id = "009-default-values"
-title = "A schema may have default values that do not fit, which graphql-java refuses"
+title = "graphql-java refuses a few schemas that are valid by the specification"
 examples = [
-    'default: type Query { a(x: Int = "a"): Int }',
-    'default: input I { a: Int = "a" } type Query { a(x: I): Int }',
-    'default: enum E { A } type Query { a(x: E = B): Int }',
-    'default: type Query { a(x: Int! = null): Int }',
-    'default: input I { a: Int } type Query { a(x: I = {b: 1}): Int }',
-    'default: input I @oneOf { a: Int b: Int } type Query { a(x: I = {a: 1, b: 1}): Int }',
     # A valid schema that graphql-java refuses.
     "jvm: spec-18",
     "jvm: viaduct-18",

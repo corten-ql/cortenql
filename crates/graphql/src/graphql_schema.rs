@@ -8,16 +8,84 @@ use std::fmt;
 use std::ops::Deref;
 use std::sync::{Arc, LazyLock};
 
-use apollo_compiler::ast::{Definition, EnumValueDefinition, FieldDefinition, InputValueDefinition};
+use apollo_compiler::ast::{Definition, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::diagnostic::{Diagnostic, ToCliReport};
-use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::schema::{Component, ComponentName, ExtendedType};
 use apollo_compiler::validation::Valid;
+use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{Name, Node, Schema};
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
+use crate::scalars::{literal_text, scalar_type};
 use crate::type_definition_registry::TypeDefinitionRegistry;
+
+/// Fails if a default value of an argument or input field does not fit its type, which `apollo-compiler` does
+/// not check. graphql-java: `DefaultValuesAreValid`.
+fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
+    let mut inputs: Vec<(String, &InputValueDefinition)> = Vec::new();
+    for (type_name, ty) in &schema.types {
+        let fields = match ty {
+            ExtendedType::Object(object) => object.fields.values().collect(),
+            ExtendedType::Interface(interface) => interface.fields.values().collect(),
+            ExtendedType::InputObject(input) => {
+                inputs.extend(input.fields.values().map(|field| (format!("{type_name}.{}", field.name), &***field)));
+                Vec::new()
+            }
+            _ => Vec::new(),
+        };
+        for field in fields {
+            let arguments = field.arguments.iter();
+            inputs.extend(arguments.map(|argument| (format!("{type_name}.{}", field.name), &**argument)));
+        }
+    }
+    for (name, directive) in &schema.directive_definitions {
+        inputs.extend(directive.arguments.iter().map(|argument| (format!("@{name}"), &**argument)));
+    }
+    for (owner, input) in inputs {
+        let Some(default) = &input.default_value else { continue };
+        if !fits(schema, &input.ty, default) {
+            let (literal, ty, name) = (literal_text(default), &input.ty, &input.name);
+            return Err(SchemaProblem::new(format!(
+                "Invalid default value {literal} for type {ty} of '{name}' in '{owner}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Whether a literal without variables is a valid value of the type. graphql-java: `ValidationUtil.isValidLiteralValue`.
+fn fits(schema: &Schema, ty: &Type, literal: &Value) -> bool {
+    match (literal, ty) {
+        (Value::Variable(_), _) => false,
+        (Value::Null, _) => !ty.is_non_null(),
+        (Value::List(items), Type::List(item) | Type::NonNullList(item)) => {
+            items.iter().all(|value| fits(schema, item, value))
+        }
+        (_, Type::List(item) | Type::NonNullList(item)) => fits(schema, item, literal),
+        (_, Type::Named(name) | Type::NonNullNamed(name)) => match schema.types.get(name) {
+            Some(ExtendedType::Scalar(_)) => scalar_type(name).parse_literal(literal, &Default::default()).is_ok(),
+            Some(ExtendedType::Enum(definition)) => {
+                matches!(literal, Value::Enum(value) if definition.values.contains_key(value))
+            }
+            Some(ExtendedType::InputObject(definition)) => {
+                let Value::Object(fields) = literal else { return false };
+                let known = fields.iter().all(|(name, value)| {
+                    definition.fields.get(name).is_some_and(|field| fits(schema, &field.ty, value))
+                });
+                let complete = definition.fields.values().all(|field| {
+                    !field.ty.is_non_null()
+                        || field.default_value.is_some()
+                        || fields.iter().any(|(name, _)| *name == field.name)
+                });
+                let one_of = !definition.directives.has("oneOf")
+                    || matches!(&fields[..], [(_, value)] if !matches!(**value, Value::Null));
+                known && complete && one_of
+            }
+            _ => false,
+        },
+    }
+}
 
 /// SDL that does not parse or does not form a valid schema.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +154,20 @@ impl GraphQLSchema {
     /// The definitions of `@defer`, `@experimental_disableErrorPropagation` and `@oneOf` are added to the
     /// registry unless it has its own. Fails with a [`SchemaProblem`] that lists every error when the
     /// definitions do not form a valid schema.
-    pub fn make_unexecutable_schema(mut registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
+    pub fn make_unexecutable_schema(registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
+        let schema = Self::assemble(registry)?;
+        check_default_values(&schema.schema)?;
+        Ok(schema)
+    }
+
+    /// [`make_unexecutable_schema`](Self::make_unexecutable_schema) for a scoped view of a schema that was
+    /// checked already. Its defaults are not checked again, since they can name what the view hides, and
+    /// graphql-java does not check a transformed schema either.
+    pub fn make_view(registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
+        Self::assemble(registry)
+    }
+
+    fn assemble(mut registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
         registry.add_sources(GRAPHQL_JAVA_DIRECTIVES.sources());
         for directive in GRAPHQL_JAVA_DIRECTIVES.directive_definitions() {
             if registry.directive_definition(&directive.name).is_none() {

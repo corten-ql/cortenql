@@ -34,3 +34,9 @@ The first is in `golden/engine.jsonl` as `spec-18` and in four other cases. A fi
 ## Effect on generation
 
 Nothing is left out. Generated schemas only have defaults that fit.
+
+## Partly fixed
+
+`GraphQLSchema::make_unexecutable_schema` refuses a default that does not fit its type, by the rules of graphql-java's `DefaultValuesAreValid`: no unknown or missing required fields, `@oneOf` with exactly one non-null field, and scalars and enum values that parse. A scoped view is not checked again, see finding 027.
+
+The second part is accepted: graphql-java refuses those two schemas against the specification, and the port accepts them.
