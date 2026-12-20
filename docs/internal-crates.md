@@ -7,6 +7,6 @@ It is a package of its own because it runs at another time, such as in the compi
 The minimum Rust version is 1.89. There are no feature flags.
 
 - [Documentation](https://cortenql.dev)
-- [What each package does](https://github.com/CortenQL/cortenql/blob/main/docs/architecture.md)
+- [What each package does](https://github.com/corten-ql/cortenql/blob/main/docs/architecture.md)
 
 CortenQL is a port of [Airbnb Viaduct](https://github.com/airbnb/viaduct) and has the Apache 2.0 license, like the original. It is not affiliated with or endorsed by Airbnb. `NOTICE` has the details.

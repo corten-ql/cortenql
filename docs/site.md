@@ -48,7 +48,7 @@ If either answer is no, `site/book` is a directory of plain files that any stati
 
 ### Steps
 
-1. **Verify the domains for the organization**, before anything points to GitHub, so that nobody else can claim them there. In the settings of the organization, under *Pages*, choose *Add a domain*, enter `cortenql.dev`, and create the `TXT` record that GitHub shows, with a name like `_github-pages-challenge-CortenQL.cortenql.dev`. Keep the record. Do the same for `cortenql.com` if it will ever point to GitHub.
+1. **Verify the domains for the organization**, before anything points to GitHub, so that nobody else can claim them there. In the settings of the organization, under *Pages*, choose *Add a domain*, enter `cortenql.dev`, and create the `TXT` record that GitHub shows, with a name like `_github-pages-challenge-corten-ql.cortenql.dev`. Keep the record. Do the same for `cortenql.com` if it will ever point to GitHub.
 2. **Publish the branch** with `tools/publish-site.sh`.
 3. **Enable Pages.** In the repository, *Settings → Pages*, set *Source* to *Deploy from a branch* and choose `gh-pages` and `/ (root)`.
 4. **Set the domain.** On the same page, *Custom domain* should show `cortenql.dev`, from the `CNAME` file. Enter it if it does not.
@@ -58,7 +58,7 @@ If either answer is no, `site/book` is a directory of plain files that any stati
    | --- | --- | --- |
    | `A` | `@` | `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153` |
    | `AAAA` | `@` | `2606:50c0:8000::153`, `2606:50c0:8001::153`, `2606:50c0:8002::153`, `2606:50c0:8003::153` |
-   | `CNAME` | `www` | `cortenql.github.io` |
+   | `CNAME` | `www` | `corten-ql.github.io` |
 
    Compare the addresses with [GitHub's page](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site), since they can change. `dig cortenql.dev +noall +answer -t A` shows what the world sees.
 6. **Enforce HTTPS** on the same settings page. The box can be checked once GitHub has a certificate, which can take some time after the DNS change. Browsers only open `.dev` domains with HTTPS, so nobody can read the site before that.
