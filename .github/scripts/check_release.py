@@ -13,12 +13,21 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def published():
+    """The manifests of the packages that are released, by package name."""
+    manifests = {}
+    for manifest in sorted((ROOT / "crates").glob("*/Cargo.toml")):
+        package = tomllib.loads(manifest.read_text())["package"]
+        if package.get("publish", True):
+            manifests[package["name"]] = manifest
+    return manifests
+
+
 def check_archives(directory):
     """Check manifests, license data and local dependency versions in the actual tarballs."""
     packages = {}
     version = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-    for manifest in sorted((ROOT / "crates").glob("*/Cargo.toml")):
-        name = tomllib.loads(manifest.read_text())["package"]["name"]
+    for name in published():
         stem = f"{name}-{version}"
         with tarfile.open(directory / f"{stem}.crate") as archive:
             def read(path):
@@ -80,7 +89,9 @@ def main():
     args = parser.parse_args()
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["CARGO_TARGET_DIR"] = str(target)
-    command = ["cargo", "package", "--locked", "-p", "viaduct*"]
+    command = ["cargo", "package", "--locked"]
+    for name in published():
+        command += ["-p", name]
     if args.allow_dirty:
         command.append("--allow-dirty")
     subprocess.run(command, cwd=ROOT, check=True)

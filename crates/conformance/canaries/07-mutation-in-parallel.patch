@@ -1,0 +1,13 @@
+The fields of a mutation start together.
+
+--- a/crates/engine/src/runtime/execution/field_resolver.rs
++++ b/crates/engine/src/runtime/execution/field_resolver.rs
+@@ -191,7 +191,7 @@
+ ) -> Outcome<Dispatch<()>> {
+     let object_type = parameters.current_object_engine_result.object_type().clone();
+     let collected = collect_fields(&object_type, parameters)?;
+-    if mode == ExecutionMode::Serial {
++    if false && mode == ExecutionMode::Serial {
+         let fields = collected.fields.values().cloned().collect();
+         return dispatch_serially(parameters.clone(), object_type, reader.cloned(), fields);
+     }

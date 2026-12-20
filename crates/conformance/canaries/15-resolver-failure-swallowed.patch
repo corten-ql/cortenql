@@ -1,0 +1,12 @@
+A failed field becomes null without an error.
+
+--- a/crates/engine/src/runtime/execution/field_completer.rs
++++ b/crates/engine/src/runtime/execution/field_completer.rs
+@@ -395,7 +395,6 @@
+     parameters: &Arc<ExecutionParameters>,
+     result: &FieldResolutionResult,
+ ) -> Outcome<Completed> {
+-    parameters.error_accumulator.add_all(result.errors.iter().cloned());
+     let completed = match &result.engine_result {
+         EngineResult::Null => completed_null(),
+         EngineResult::Leaf(value) => match complete_leaf(parameters, value) {

@@ -1,0 +1,79 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "A1",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "x",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "a1",
+                "ty": "A1"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "a1": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v0",
+            "ty": "Boolean",
+            "default": {
+              "Boolean": true
+            }
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "__typename",
+              "conditions": [
+                {
+                  "kind": "Skip",
+                  "value": {
+                    "Variable": "v0"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v0": null
+  }
+}

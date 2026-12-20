@@ -5,6 +5,7 @@
 ```sh
 cargo test                 # all crates and examples
 cargo test -p viaduct_engine
+cargo test -p viaduct_conformance   # generated requests, see crates/conformance/README.md
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo bench -p tutorials   # the benchmarks

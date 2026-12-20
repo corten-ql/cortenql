@@ -1,0 +1,101 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Inp",
+        "kind": {
+          "Input": {
+            "fields": [
+              {
+                "name": "d",
+                "ty": "Int!",
+                "default": {
+                  "Int": 0
+                }
+              },
+              {
+                "name": "inp",
+                "ty": "Inp"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "x",
+                "arguments": [
+                  {
+                    "name": "inp",
+                    "ty": "Inp"
+                  }
+                ],
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "x": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v1",
+            "ty": "Int",
+            "default": "Null"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "x",
+              "arguments": [
+                [
+                  "inp",
+                  {
+                    "Object": [
+                      [
+                        "inp",
+                        {
+                          "Object": [
+                            [
+                              "d",
+                              {
+                                "Variable": "v1"
+                              }
+                            ]
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

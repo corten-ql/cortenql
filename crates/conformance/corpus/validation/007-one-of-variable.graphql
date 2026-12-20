@@ -1,0 +1,4 @@
+input Inp @oneOf { d: [Inp!] }
+type Query { s(inp: Inp): String }
+# document
+query($v0: [Inp!]) { s(inp: {d: $v0}) }

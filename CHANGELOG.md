@@ -19,6 +19,11 @@
 ### Fixed
 - Linking multiple versions of the same tenant keeps their registrations separate.
 - Required selections that define their own fragment can use the named fragments of their module.
+- A request with a selective resolver is freed at its end.
+- A request on several threads is freed at its end, also if a field failed or background work was cancelled.
+- A denied access check on a node that cannot be loaded fails its field and not the whole response.
+- A selective resolver finds its data again below an argument with a whole `BigDecimal` from a variable.
+- A variable with a wrong `DateTime`, `@oneOf` input or unknown input field gives a response with an error.
 
 ## 0.1.0
 

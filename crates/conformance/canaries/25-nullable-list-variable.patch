@@ -1,0 +1,13 @@
+A nullable variable is accepted for a list that must not be null.
+
+--- a/crates/graphql/src/validation.rs
++++ b/crates/graphql/src/validation.rs
+@@ -1262,7 +1262,7 @@
+ 
+ /// Whether a variable of one type can be used where the other one is expected.
+ fn is_assignable(actual: &Type, expected: &Type) -> bool {
+-    if expected.is_non_null() && !actual.is_non_null() {
++    if expected.is_non_null() && !actual.is_non_null() && !expected.is_list() {
+         return false;
+     }
+     match (actual, expected) {

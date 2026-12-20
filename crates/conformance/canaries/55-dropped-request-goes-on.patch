@@ -1,0 +1,13 @@
+A request that was dropped goes on.
+
+--- a/crates/engine/src/runtime/execution/request_scope.rs
++++ b/crates/engine/src/runtime/execution/request_scope.rs
+@@ -292,7 +292,7 @@
+ struct CancelOnDrop(Job);
+ impl Drop for CancelOnDrop {
+     fn drop(&mut self) {
+-        self.0.cancel(cancellation("The request was dropped"));
++        let _ = (&self.0, cancellation("The request was dropped"));
+     }
+ }
+ 

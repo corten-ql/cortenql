@@ -1,0 +1,186 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Node"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "Union0"
+              },
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj1",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "i11",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face1",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i11",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Union0",
+        "kind": {
+          "Union": {
+            "members": [
+              "Obj1"
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "root",
+                "ty": "Face1"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Mutation",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "root",
+                "ty": "Obj0"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj0",
+          "id": "1"
+        },
+        "fields": {
+          "i00": "Null",
+          "id": {
+            "Scalar": "1"
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "root": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Mutation",
+          "id": "root"
+        },
+        "fields": {
+          "root": {
+            "Object": {
+              "type": "Obj0",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "type_name": "Obj0",
+      "is_selective": true
+    }
+  ],
+  "data": [
+    {
+      "object": {
+        "type": "Obj0",
+        "id": "1"
+      },
+      "field": "i00",
+      "result": {
+        "Fail": ""
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Mutation",
+        "selections": [
+          {
+            "Field": {
+              "name": "root",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i00",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "__typename"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+Introspection always lists what is deprecated.
+
+--- a/crates/engine/src/runtime/execution/introspection.rs
++++ b/crates/engine/src/runtime/execution/introspection.rs
+@@ -84,7 +84,7 @@
+                 };
+                 let source = source.ok_or_else(|| illegal_state("Expected a part of the schema"))?;
+                 let include_deprecated = environment.arguments().get("includeDeprecated");
+-                source.read(name, schema, include_deprecated == Some(&JsonValue::Bool(true)))
++                source.read(name, schema, include_deprecated.is_some())
+             }
+         }))
+     }

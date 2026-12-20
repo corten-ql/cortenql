@@ -1,0 +1,13 @@
+A directive can be at any place.
+
+--- a/crates/graphql/src/validation.rs
++++ b/crates/graphql/src/validation.rs
+@@ -633,7 +633,7 @@
+                     self.error(E::UnknownDirective, [directive.location()], &message)?;
+                 }
+                 Some(definition) => {
+-                    if !definition.locations.contains(&location) {
++                    if !definition.locations.contains(&location) && definition.locations.is_empty() {
+                         let message = format!("Directive '{name}' not allowed here");
+                         self.error(E::MisplacedDirective, [directive.location()], &message)?;
+                     }

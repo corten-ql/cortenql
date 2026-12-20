@@ -1,0 +1,85 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "nodes",
+                "ty": "[Node]"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "nodes": {
+            "List": [
+              "Null"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Query.nodes",
+      "result": {
+        "Raw": {
+          "at": [
+            0
+          ],
+          "value": {
+            "Scalar": "1.5"
+          }
+        }
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "nodes",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "id"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

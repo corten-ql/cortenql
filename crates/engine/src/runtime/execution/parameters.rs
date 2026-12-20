@@ -372,7 +372,7 @@ impl ExecutionParameters {
                 return fork.clone();
             }
             let fork = ObjectEngineResult::new(ObjectEngineResult::object_type(result).clone(), None);
-            request.add_root_result(&fork);
+            request.add_result(&fork);
             results.push((result, fork.clone()));
             fork
         };

@@ -1,0 +1,13 @@
+A resolver can read required data that its access checks deny.
+
+--- a/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
++++ b/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
+@@ -151,7 +151,7 @@
+         instrumentation: Option<&'a ResolverInstrumentationContext>,
+     ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+         async move {
+-            let reader = Reader { error_message: self.error_message, skip_access_check: false, instrumentation };
++            let reader = Reader { error_message: self.error_message, skip_access_check: true, instrumentation };
+             let data = reader.read(&self.result, self.selections.as_ref(), self.path.as_ref()).await?;
+             Ok(Arc::new(data) as Arc<dyn SyncEngineObjectData>)
+         }

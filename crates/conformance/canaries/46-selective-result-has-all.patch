@@ -1,0 +1,13 @@
+The first result of a selective resolver counts for all fields.
+
+--- a/crates/engine/src/runtime/mat/ledger_impl.rs
++++ b/crates/engine/src/runtime/mat/ledger_impl.rs
+@@ -90,7 +90,7 @@
+     }
+     /// The first result that has the field of the object at `path`.
+     fn result_for(&self, path: &MatPath, key: &Key) -> Option<Arc<MatResult>> {
+-        self.results.iter().find(|recorded| recorded.has(path, key)).map(|recorded| recorded.result.clone())
++        self.results.iter().find(|recorded| recorded.has(path, key) || true).map(|recorded| recorded.result.clone())
+     }
+     /// Whether an earlier result might have the field without being asked for it.
+     fn needs_inspection(&self, path: &MatPath, key: &Key) -> bool {

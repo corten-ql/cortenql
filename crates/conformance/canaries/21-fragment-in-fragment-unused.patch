@@ -1,0 +1,15 @@
+A fragment counts as unused if only another fragment spreads it.
+
+--- a/crates/graphql/src/validation.rs
++++ b/crates/graphql/src/validation.rs
+@@ -982,9 +982,7 @@
+         let mut used: HashSet<&Name> = HashSet::new();
+         let mut pending = std::mem::take(&mut self.spreads_in_operations);
+         while let Some(name) = pending.pop() {
+-            if used.insert(name) {
+-                pending.extend(self.spreads_in_definition.get(name).into_iter().flatten());
+-            }
++            used.insert(name);
+         }
+         let document = self.document;
+         for fragment in document.definitions.iter().filter_map(Definition::as_fragment_definition) {

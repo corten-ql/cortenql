@@ -1,0 +1,92 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "node",
+                "arguments": [
+                  {
+                    "name": "id",
+                    "ty": "ID!"
+                  }
+                ],
+                "ty": "Node"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "node": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v4",
+            "ty": "ID",
+            "default": {
+              "String": ""
+            }
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "node",
+              "arguments": [
+                [
+                  "id",
+                  {
+                    "Variable": "v4"
+                  }
+                ]
+              ],
+              "selections": [
+                {
+                  "Field": {
+                    "name": "id"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v4": null
+  }
+}
