@@ -21,7 +21,7 @@ Upstream gives another answer, so parity alone says to change the port. All are 
 
 030 is the largest, since the parsers have to report a position. The rest are hours, not days.
 
-## Decide: upstream has the same mistake
+## Upstream has the same mistake
 
 The port copies upstream faithfully, and upstream is wrong by the specification or by its own design. Fixing these makes CortenQL differ from Viaduct on purpose, so each fix also needs a line in `differences-from-upstream.md`, and the recorded answers of the Kotlin engine stop matching for these cases.
 
@@ -38,7 +38,7 @@ The port copies upstream faithfully, and upstream is wrong by the specification 
 | 011 scopes in a circle | Whether a scoped view exists depends on type names. Upstream not run, only read | Wrong schema view |
 | 017 selective list of several types | Resolvers run that nothing needs. The port answers; the Kotlin engine did not within 15 s | Wasted work |
 
-Proposed rule: fix where a valid request hangs, gets no response or loses data that the specification says it keeps (022, 001, 002, 021, 018, 016, 006), and record each as a difference on purpose. Keep the rest as upstream does until upstream changes, and check upstream's issue tracker first, since a fix there keeps parity.
+Rule, decided on 20 December: fix where a valid request hangs, gets no response or loses data that the specification says it keeps (022, 001, 002, 021, 018, 016, 006), and record each as a difference on purpose. Keep the rest as upstream does until upstream changes, and check upstream's issue tracker first, since a fix there keeps parity.
 
 ## Accept: no change in the port
 
