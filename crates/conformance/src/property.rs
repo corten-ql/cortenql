@@ -20,6 +20,10 @@ const CASES: u32 = 500;
 
 /// The features that a case exercised, or how the engine's answer differs from the one of oracle A.
 pub fn verdict(case: &Case) -> Result<BTreeSet<&'static str>, String> {
+    // A stack overflow ends the process at once, and then this file has the case.
+    if let Ok(path) = env::var("CONFORMANCE_LAST") {
+        std::fs::write(path, case.to_json()).expect("the file can be written");
+    }
     let expected = reference::execute(case);
     if expected.is_too_large() {
         return Ok(BTreeSet::from(["too_large"]));
@@ -108,6 +112,14 @@ fn number(variable: &str) -> Option<u64> {
     Some(text.parse().unwrap_or_else(|_| panic!("{variable}={text} is not a number")))
 }
 
+fn how(is_batching: bool, is_selective: bool) -> &'static str {
+    match (is_batching, is_selective) {
+        (false, false) => "",
+        (true, false) => " in batches",
+        (false, true) => " selectively",
+        (true, true) => " in batches, selectively",
+    }
+}
 fn requirement(requires: &Requirement, line: &mut impl FnMut(&str, &dyn Display)) {
     for (on, selections) in [("its object", &requires.object), ("Query", &requires.query)] {
         if !selections.is_empty() {
@@ -128,12 +140,12 @@ pub fn describe(case: &Case) -> String {
         line("object", &format!("{} {}", object.id, fields.join(" ")));
     }
     for resolver in &case.resolvers {
-        let batching = if resolver.is_batching { " in batches" } else { "" };
+        let batching = how(resolver.is_batching, resolver.is_selective);
         line("resolver", &format!("{} {:?} {:?}{batching}", resolver.coordinate, resolver.result, resolver.timing));
         requirement(&resolver.requires, &mut line);
     }
     for node in &case.nodes {
-        let batching = if node.is_batching { " in batches" } else { "" };
+        let batching = how(node.is_batching, node.is_selective);
         line("node", &format!("{} without {:?} {:?}{batching}", node.type_name, node.missing, node.timing));
     }
     for checker in &case.checkers {

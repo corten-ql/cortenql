@@ -1,0 +1,13 @@
+The checker of a type is ignored if the field has an interface or a union.
+
+--- a/crates/engine/src/runtime/resolvers/access_check_runner.rs
++++ b/crates/engine/src/runtime/resolvers/access_check_runner.rs
+@@ -101,7 +101,7 @@
+     let Type::Named(type_name) = field_type else { return Ok(field_check) };
+     let can_have_check = match parameters.schema().schema().types.get(type_name) {
+         Some(ExtendedType::Object(_)) => parameters.request.dispatcher_registry.type_checker(type_name).is_some(),
+-        Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => true,
++        Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => false,
+         _ => false,
+     };
+     if !can_have_check {

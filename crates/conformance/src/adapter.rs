@@ -23,6 +23,7 @@ use viaduct_engine::api::engine_object_data::{
     EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData,
 };
 use viaduct_engine::api::engine_schema::{EngineSchema, FullSchema};
+use viaduct_engine::api::engine_selection_set::EngineSelectionSet;
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use viaduct_engine::api::graphql_error::{ErrorClassification, GraphQLError};
@@ -53,7 +54,8 @@ const DENIAL: &str = "access denied: ";
 type Context = Arc<dyn EngineExecutionContext>;
 
 /// Parts of the messages for a value that the type of its field does not allow. The engine has no other sign for it.
-const WRONG_VALUE: [&str; 5] = [
+const WRONG_VALUE: [&str; 6] = [
+    "has an invalid value: Variable '",
     "Can't serialize value (",
     "is not a possible type for",
     "Invariant: expected engine result to be",
@@ -110,6 +112,7 @@ pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwabl
                 requires: spec
                     .map_or(Ok(Required::default()), |spec| Required::new(&ty.name, &spec.requires, false))?,
                 is_batching: spec.is_some_and(|spec| spec.is_batching),
+                is_selective: spec.is_some_and(|spec| spec.is_selective),
             };
             resolvers.push(((ty.name.clone(), field.name.clone()), Arc::new(resolver)));
         }
@@ -128,7 +131,9 @@ pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwabl
         checkers.0.insert(spec.on.clone(), Arc::new(Checker { shared, spec, requires }));
     }
     let module = ModuleResolvers::of_executors("conformance", resolvers, nodes);
-    let config = EngineConfiguration::default();
+    let mut config = EngineConfiguration::default();
+    config.mat.is_enabled =
+        case.resolvers.iter().any(|resolver| resolver.is_selective) || case.nodes.iter().any(|node| node.is_selective);
     let factory = DispatcherRegistryFactory {
         checker_executor_factory: Arc::new(checkers),
         ..DispatcherRegistryFactory::new(&schema, config.resolver_instrumentation.clone())
@@ -148,24 +153,29 @@ async fn wait(timing: Timing) {
         Timing::Ticks(count) => tokio::time::sleep(Duration::from_millis(count.into())).await,
     }
 }
-fn to_result(shared: &Arc<Shared>, context: &Context, produced: Produced) -> Result<EngineValue, Throwable> {
+fn to_result(
+    shared: &Arc<Shared>,
+    context: &Context,
+    produced: Produced,
+    selected: &Selected,
+) -> Result<EngineValue, Throwable> {
     match produced {
-        Produced::Value(value) => Ok(to_engine_value(shared, context, value)),
+        Produced::Value(value) => Ok(to_engine_value(shared, context, value, selected)),
         Produced::Failed(message) => Err(IllegalStateException(format!("{FAILURE}{message}")).into()),
     }
 }
-fn to_engine_value(shared: &Arc<Shared>, context: &Context, value: WorldValue) -> EngineValue {
+fn to_engine_value(shared: &Arc<Shared>, context: &Context, value: WorldValue, selected: &Selected) -> EngineValue {
     match value {
         WorldValue::Null => EngineValue::Null,
         WorldValue::Scalar(value) => EngineValue::Scalar(value),
         WorldValue::List(items) => {
-            items.into_iter().map(|item| to_engine_value(shared, context, item)).collect::<Vec<_>>().into()
+            items.into_iter().map(|item| to_engine_value(shared, context, item, selected)).collect::<Vec<_>>().into()
         }
         WorldValue::Object(id) if shared.case.node(&id.type_name).is_some() => {
             let object_type = shared.schema.schema().get_object(&id.type_name).expect("the case is valid");
             EngineValue::NodeReference(context.create_node_reference(&id.id, object_type))
         }
-        WorldValue::Object(id) => Object::of(shared, context, id).into(),
+        WorldValue::Object(id) => Object::of(shared, context, id, selected.clone()).into(),
     }
 }
 
@@ -178,6 +188,7 @@ struct Resolver {
     metadata: ResolverMetadata,
     requires: Required,
     is_batching: bool,
+    is_selective: bool,
 }
 impl Resolver {
     async fn resolve(&self, selector: &FieldSelector, context: &Context) -> Result<EngineValue, Throwable> {
@@ -192,7 +203,8 @@ impl Resolver {
         }
         let (produced, timing) = self.shared.case.resolve(&self.type_name, &self.field, arguments, &read);
         wait(timing).await;
-        to_result(&self.shared, context, produced)
+        let selected = selector.selections.clone().filter(|_| self.is_selective);
+        to_result(&self.shared, context, produced, &selected)
     }
 }
 impl FieldResolverExecutor for Resolver {
@@ -203,7 +215,7 @@ impl FieldResolverExecutor for Resolver {
         self.requires.query.as_ref()
     }
     fn is_selective(&self) -> bool {
-        false
+        self.is_selective
     }
     fn resolver_id(&self) -> &str {
         &self.coordinate
@@ -273,14 +285,16 @@ struct NodeResolver {
     metadata: ResolverMetadata,
 }
 impl NodeResolver {
-    async fn load(&self, id: &str, context: &Context) -> Result<Arc<dyn EngineObjectData>, Throwable> {
+    async fn load(&self, selector: &NodeSelector, context: &Context) -> Result<Arc<dyn EngineObjectData>, Throwable> {
+        let id = selector.id.as_str();
         let arguments = JsonMap::from_iter([("id".to_owned(), id.into())]);
         let _running = self.shared.journal.start(&self.spec.type_name, &arguments);
         wait(self.spec.timing).await;
         if self.spec.missing.iter().any(|missing| missing == id) {
             return Err(IllegalStateException(format!("{FAILURE}there is no {}#{id}", self.spec.type_name)).into());
         }
-        Ok(Object::of(&self.shared, context, ObjectId::new(&self.spec.type_name, id)))
+        let selected = self.spec.is_selective.then(|| selector.selections.clone());
+        Ok(Object::of(&self.shared, context, ObjectId::new(&self.spec.type_name, id), selected))
     }
 }
 impl NodeResolverExecutor for NodeResolver {
@@ -294,7 +308,7 @@ impl NodeResolverExecutor for NodeResolver {
         self.spec.is_batching
     }
     fn is_selective(&self) -> bool {
-        false
+        self.spec.is_selective
     }
     fn resolve<'a>(
         &'a self,
@@ -305,7 +319,7 @@ impl NodeResolverExecutor for NodeResolver {
         assert!(self.spec.is_batching || selectors.len() == 1, "{} does not accept batches", self.spec.type_name);
         let load = |selector: &'a NodeSelector| async move {
             let context = invocation_context_for(context, selector).expect("it is in the batch");
-            (selector.clone(), self.load(&selector.id, &context).await)
+            (selector.clone(), self.load(selector, &context).await)
         };
         join_all(selectors.iter().map(load)).map(|results| Ok(results.into_iter().collect())).boxed()
     }
@@ -387,15 +401,22 @@ struct Object {
     context: Context,
     id: ObjectId,
     object_type: GraphQLObjectType,
+    selected: Selected,
 }
+/// What a selective resolver gives. It has no other fields, and the engine must not need them. `None` is for everything.
+type Selected = Option<Arc<dyn EngineSelectionSet>>;
 impl Object {
-    fn of(shared: &Arc<Shared>, context: &Context, id: ObjectId) -> Arc<dyn EngineObjectData> {
+    fn of(shared: &Arc<Shared>, context: &Context, id: ObjectId, selected: Selected) -> Arc<dyn EngineObjectData> {
         let object_type = shared.schema.schema().get_object(&id.type_name).expect("the case is valid").clone();
-        Arc::new(Self { shared: shared.clone(), context: context.clone(), id, object_type })
+        Arc::new(Self { shared: shared.clone(), context: context.clone(), id, object_type, selected })
     }
     fn is_plain(&self, field: &str) -> bool {
         let case = &self.shared.case;
-        case.schema.field(&self.id.type_name, field).is_some() && !case.has_resolver(&self.id.type_name, field)
+        let type_name = &self.id.type_name;
+        let is_selected = |selected: &Arc<dyn EngineSelectionSet>| selected.contains_field(type_name, field);
+        case.schema.field(type_name, field).is_some()
+            && !case.has_resolver(type_name, field)
+            && self.selected.as_ref().is_none_or(|selected| is_selected(selected).expect("the field exists"))
     }
     fn fields(&self) -> Vec<String> {
         let fields = self.shared.case.schema.fields(&self.id.type_name).iter();
@@ -404,7 +425,12 @@ impl Object {
     /// `None` for a field that the object does not have, or that has a resolver.
     fn read(&self, field: &str) -> Option<(Result<EngineValue, Throwable>, Timing)> {
         let (produced, timing) = self.is_plain(field).then(|| self.shared.case.read(&self.id, field))?;
-        Some((to_result(&self.shared, &self.context, produced), timing))
+        let (case, type_name) = (&self.shared.case, &self.id.type_name);
+        let below = self.selected.as_ref().filter(|_| {
+            case.schema.field(type_name, field).is_some_and(|field| case.schema.is_composite(field.ty.name()))
+        });
+        let below = below.map(|selected| selected.selection_set_for_field(type_name, field).expect("it is selected"));
+        Some((to_result(&self.shared, &self.context, produced, &below), timing))
     }
     fn unset(&self, field: &str) -> Throwable {
         IllegalStateException(format!("{}.{field} is not set", self.id)).into()

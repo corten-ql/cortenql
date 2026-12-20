@@ -119,6 +119,8 @@ pub struct GenConfig {
     pub requirement_weight: f64,
     /// That a resolver accepts batches.
     pub batching_weight: f64,
+    /// That a resolver is selective.
+    pub selective_weight: f64,
     /// Features that a finding excludes. The decisions for them are still drawn, so that a seed gives the same
     /// case otherwise.
     pub excluded: BTreeSet<String>,
@@ -153,6 +155,7 @@ impl Default for GenConfig {
             checker_weight: 0.0,
             requirement_weight: 0.0,
             batching_weight: 0.0,
+            selective_weight: 0.0,
             excluded: BTreeSet::new(),
         }
     }
@@ -172,17 +175,11 @@ impl GenConfig {
         let (operation, variables) = operation::generate(self, &schema, &mut draw);
         let mut case = Case { schema, world, resolvers, nodes, checkers: Vec::new(), data, operation, variables };
         requirements::generate(self, &mut case, &mut own);
-        if self.excluded.contains(exclusion::CHECKED_MISSING_NODE) {
-            exclusion::correct_nodes(&mut case);
-        }
-        if self.excluded.contains(exclusion::SAME_KEY) {
-            exclusion::correct_keys(&mut case);
-        }
-        if self.excluded.contains(exclusion::VARIABLE_WITHOUT_RESPONSE) {
-            exclusion::correct_variables(&mut case);
-        }
-        if self.excluded.contains(exclusion::WRONG_ITEM) {
-            exclusion::correct_items(&mut case);
+        exclusion::limit_repetition(&mut case);
+        for (feature, correct) in exclusion::CORRECTIONS {
+            if self.excluded.contains(*feature) {
+                correct(&mut case);
+            }
         }
         case
     }

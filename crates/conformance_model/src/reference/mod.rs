@@ -76,8 +76,8 @@ pub enum ErrorKind {
 /// A call of a resolver.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
-    /// The field in the response that it is for.
-    pub path: Path,
+    /// The fields in the response that it is for. Only the first one counts if it is optional.
+    pub paths: Vec<Path>,
     /// `Type.field`.
     pub coordinate: String,
     /// The coerced arguments.
@@ -86,6 +86,8 @@ pub struct Call {
     pub is_optional: bool,
     /// Whether something may go on without it: the call is for a node or for what is required.
     pub is_detached: bool,
+    /// Whether the resolver can be called again, since it is selective.
+    pub is_repeatable: bool,
 }
 
 /// The response that the specification describes, and what led to it.
@@ -160,6 +162,8 @@ struct Denial {
     kind: ErrorKind,
     /// Whether resolvers can read what is denied.
     is_for_clients_only: bool,
+    /// Whether the checker could not read what it requires.
+    is_unread: bool,
 }
 
 /// A place where an object is: the way to it through fields with their arguments. Each place has its own results.
@@ -462,11 +466,32 @@ impl<'a> Reference<'a> {
     fn call(&mut self, coordinate: String, arguments: &JsonMap, path: &Path) -> usize {
         let (path, arguments) = (path.clone(), arguments.clone());
         let is_detached = self.is_required || !coordinate.contains('.') || coordinate.starts_with("check ");
-        self.response.calls.push(Call { path, coordinate, arguments, is_optional: self.is_hidden, is_detached });
+        let case = self.case;
+        let is_repeatable = match coordinate.split_once('.') {
+            Some((type_name, field)) => case.resolver(type_name, field).is_some_and(|resolver| resolver.is_selective),
+            None => case.node(&coordinate).is_some_and(|node| node.is_selective),
+        };
+        self.saw_if(is_repeatable, "selective");
+        let is_optional = self.is_hidden;
+        self.response.calls.push(Call {
+            paths: vec![path],
+            coordinate,
+            arguments,
+            is_optional,
+            is_detached,
+            is_repeatable,
+        });
         self.response.calls.len() - 1
     }
-    fn call_again(&mut self, call: usize) {
-        self.response.calls[call].is_optional &= self.is_hidden;
+    fn call_again(&mut self, call: usize, path: &Path) {
+        let call = &mut self.response.calls[call];
+        if self.is_hidden {
+            return;
+        }
+        if std::mem::take(&mut call.is_optional) {
+            call.paths.clear();
+        }
+        call.paths.push(path.clone());
     }
 
     /// The value that a resolver or the object gives. A place is fetched once.
@@ -481,7 +506,7 @@ impl<'a> Reference<'a> {
     ) -> Fetched {
         if let Some((fetched, call)) = self.fetched.get(own).cloned() {
             self.saw("fetched_before");
-            call.into_iter().for_each(|call| self.call_again(call));
+            call.into_iter().for_each(|call| self.call_again(call, path));
             return fetched;
         }
         let case = self.case;
@@ -521,7 +546,7 @@ impl<'a> Reference<'a> {
         self.saw("node");
         if let Some(call) = self.nodes.get(object).copied() {
             self.saw("node.again");
-            self.call_again(call);
+            self.call_again(call, path);
         } else {
             let arguments = JsonMap::from_iter([("id".to_owned(), object.id.as_str().into())]);
             let call = self.call(object.type_name.clone(), &arguments, path);
@@ -547,12 +572,15 @@ impl<'a> Reference<'a> {
         path: &Path,
     ) -> Result<JsonMap, Unread> {
         let was_required = std::mem::replace(&mut self.is_required, true);
-        let optional: Vec<_> = self.response.calls.iter().map(|call| call.is_optional).collect();
+        let before: Vec<_> = self.response.calls.iter().map(|call| (call.is_optional, call.paths.len())).collect();
         let read = self.read_all(requires, object, place, arguments, is_checked, path);
         if read.is_err() {
             // Nothing waits for the rest, so the response can be there before it.
-            let optional = optional.into_iter().chain(std::iter::repeat(true));
-            self.response.calls.iter_mut().zip(optional).for_each(|(call, optional)| call.is_optional = optional);
+            let before = before.into_iter().chain(std::iter::repeat((true, 1)));
+            for (call, (is_optional, paths)) in self.response.calls.iter_mut().zip(before) {
+                call.is_optional = is_optional;
+                call.paths.truncate(paths);
+            }
         }
         self.is_required = was_required;
         read
@@ -572,19 +600,21 @@ impl<'a> Reference<'a> {
                 continue;
             }
             self.saw(if name == "object" { "requires.object" } else { "requires.query" });
-            let data = match self.variables_for(selections, requires, object, place, arguments, is_checked, path) {
-                Err(kind) => Err(Unread::Variables(kind)),
-                Ok(variables) => {
-                    let outer = std::mem::replace(&mut self.variables, variables);
-                    let sets = [(&selections[..], false)];
-                    let data = match name {
-                        "object" => self.read(object, place, &sets, is_checked, path),
-                        _ => self.read(&ObjectId::root(QUERY), &QUERY.to_owned(), &sets, is_checked, path),
-                    };
-                    self.variables = outer;
-                    data.map_err(Unread::Data)
-                }
-            };
+            let type_name = if name == "object" { &object.type_name } else { "Query" };
+            let data =
+                match self.variables_for(type_name, selections, requires, object, place, arguments, is_checked, path) {
+                    Err(kind) => Err(Unread::Variables(kind)),
+                    Ok(variables) => {
+                        let outer = std::mem::replace(&mut self.variables, variables);
+                        let sets = [(&selections[..], false)];
+                        let data = match name {
+                            "object" => self.read(object, place, &sets, is_checked, path),
+                            _ => self.read(&ObjectId::root(QUERY), &QUERY.to_owned(), &sets, is_checked, path),
+                        };
+                        self.variables = outer;
+                        data.map_err(Unread::Data)
+                    }
+                };
             read.push((name, data));
         }
         // All variables are needed before any data is read.
@@ -597,6 +627,7 @@ impl<'a> Reference<'a> {
     #[allow(clippy::too_many_arguments)]
     fn variables_for(
         &mut self,
+        type_name: &str,
         selections: &[Selection],
         requires: &'a Requirement,
         object: &ObjectId,
@@ -605,7 +636,7 @@ impl<'a> Reference<'a> {
         is_checked: bool,
         path: &Path,
     ) -> Result<JsonMap, ErrorKind> {
-        let used = used_variables(&without_dead(selections), &[]);
+        let used = used_variables(&without_dead(&self.case.schema, &[type_name], selections), &[]);
         let (mut variables, mut definitions, mut failure) = (JsonMap::new(), Vec::new(), None);
         for variable in requires.variables.iter().filter(|variable| used.contains(&variable.name)) {
             self.saw("requires.variable");
@@ -750,14 +781,19 @@ impl<'a> Reference<'a> {
     fn check_value(&mut self, value: &WorldValue, place: &Place, of_field: Verdict, path: &Path) -> Verdict {
         let WorldValue::Object(object) = value else { return of_field };
         let own = format!("{place}:");
-        let of_type = self.check(&object.type_name, object, place, &own, &JsonMap::new(), path);
+        let check = |this: &mut Self| this.check(&object.type_name, object, place, &own, &JsonMap::new(), path);
+        let of_type = match &of_field {
+            // Nothing waits for it then.
+            Some(denial) if denial.is_unread => self.hidden(check),
+            _ => check(self),
+        };
         match (of_field, of_type) {
             (Some(field), Some(ty)) => {
                 self.saw("checker.both");
                 // Upstream: `AccessCheckRunner.combineWithTypeCheck`. A checker that fails wins over one that denies.
                 let is_for_clients_only = field.is_for_clients_only && ty.is_for_clients_only;
                 let kind = if field.kind == ErrorKind::Checker { ty.kind } else { field.kind };
-                Some(Denial { kind, is_for_clients_only })
+                Some(Denial { kind, is_for_clients_only, is_unread: field.is_unread || ty.is_unread })
             }
             (of_field, of_type) => of_field.or(of_type),
         }
@@ -773,17 +809,19 @@ impl<'a> Reference<'a> {
     ) -> Verdict {
         let checker = self.case.checker(on)?;
         if let Some((verdict, call)) = self.checked.get(own).cloned() {
-            call.into_iter().for_each(|call| self.call_again(call));
+            call.into_iter().for_each(|call| self.call_again(call, path));
             return verdict;
         }
         let read = self.read_requirement(&checker.requires, object, place, arguments, false, path);
         let is_called = !matches!(read, Err(Unread::Variables(_)));
         let call = is_called.then(|| self.call(format!("check {on}"), arguments, path));
         let verdict = match read {
-            Err(unread) => Some(Denial { kind: unread.kind(), is_for_clients_only: false }),
-            Ok(read) => checker
-                .denies(arguments, &read)
-                .then_some(Denial { kind: ErrorKind::Checker, is_for_clients_only: checker.is_for_clients_only }),
+            Err(unread) => Some(Denial { kind: unread.kind(), is_for_clients_only: false, is_unread: true }),
+            Ok(read) => checker.denies(arguments, &read).then_some(Denial {
+                kind: ErrorKind::Checker,
+                is_for_clients_only: checker.is_for_clients_only,
+                is_unread: false,
+            }),
         };
         self.saw(if verdict.is_some() { "checker.denied" } else { "checker.allowed" });
         self.checked.insert(own.clone(), (verdict.clone(), call));
@@ -911,25 +949,35 @@ impl<'a> Reference<'a> {
 #[cfg(test)]
 mod tests;
 
-/// The selections without those that are never included. The variables of these are not needed.
-fn without_dead(selections: &[Selection]) -> Vec<Selection> {
+/// The selections on an object of one of these types, without those that are never included and those on types that
+/// the object cannot have. The variables of these are not needed.
+fn without_dead(schema: &SchemaSpec, types: &[&str], selections: &[Selection]) -> Vec<Selection> {
     let is_dead = |conditions: &[Condition]| {
         conditions.iter().any(|condition| condition.value == InputValue::Boolean(condition.kind == ConditionKind::Skip))
     };
     let mut kept = Vec::new();
     for selection in selections {
         let mut selection = selection.clone();
-        match &mut selection {
-            Selection::Field(FieldSelection { conditions, selections, .. })
-            | Selection::Inline { conditions, selections, .. } => {
-                if is_dead(conditions) {
+        let (conditions, selections, types) = match &mut selection {
+            Selection::Field(FieldSelection { name, conditions, selections, .. }) => {
+                let field = types.iter().find_map(|type_name| schema.field(type_name, name));
+                let below = field.map(|field| schema.possible_types(field.ty.name())).unwrap_or_default();
+                (conditions, selections, below)
+            }
+            Selection::Inline { on, conditions, selections } => {
+                let is_possible = |ty: &&&str| on.as_ref().is_none_or(|on| schema.is_possible(on, ty));
+                let types: Vec<_> = types.iter().filter(is_possible).copied().collect();
+                if types.is_empty() {
                     continue;
                 }
-                *selections = without_dead(selections);
+                (conditions, selections, types)
             }
-            Selection::Spread { .. } => {}
+            Selection::Spread { .. } => unreachable!("required selections have no named fragments"),
+        };
+        if !is_dead(conditions) {
+            *selections = without_dead(schema, &types, selections);
+            kept.push(selection);
         }
-        kept.push(selection);
     }
     kept
 }

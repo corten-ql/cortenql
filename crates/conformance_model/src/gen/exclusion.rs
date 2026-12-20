@@ -1,9 +1,13 @@
 //! What generators leave out because of a finding that is not fixed.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value as JsonValue;
 
-use crate::case::{Behaviour, Case, JsonMap, SchemaSpec, Selection, TypeKind, TypeRef};
+use crate::case::MUTATION;
+use crate::case::{
+    Behaviour, Case, FragmentDefinition, InputSpec, JsonMap, ObjectId, OperationDefinition, Requirement, SchemaSpec,
+    Selection, TypeKind, TypeRef, WorldValue,
+};
 use crate::scalars;
 
 /// A nullable variable where null is not allowed, which a default makes valid, gets the value null.
@@ -23,6 +27,14 @@ pub const LOST_CIRCLE: &str = "lost_circle";
 pub const SAME_KEY: &str = "same_key";
 /// Access to a node that cannot be loaded can be denied.
 pub const CHECKED_MISSING_NODE: &str = "checked_missing_node";
+/// There is a selective resolver, and an object fails when a field with objects is read.
+pub const FAILING_FIELD_IN_SELECTIVE_RESULT: &str = "failing_field_in_selective_result";
+/// There is a selective resolver, and a list has objects of several types.
+pub const MIXED_LIST_IN_SELECTIVE_RESULT: &str = "mixed_list_in_selective_result";
+/// There is a selective resolver, and a field requires something whose object can come from a field with the same name.
+pub const REQUIREMENT_OF_FIELD_IN_ITSELF: &str = "requirement_of_field_in_itself";
+/// There is a selective resolver, and an argument or a field of an input is a `BigDecimal`.
+pub const BIG_DECIMAL_WITH_SELECTIVE: &str = "big_decimal_argument_with_selective_resolver";
 /// Every feature that [`super::GenConfig::excluded`] can have.
 pub const EXCLUDABLE: &[&str] = &[
     NULL_FOR_NON_NULL_POSITION,
@@ -33,22 +45,34 @@ pub const EXCLUDABLE: &[&str] = &[
     LOST_CIRCLE,
     SAME_KEY,
     CHECKED_MISSING_NODE,
+    FAILING_FIELD_IN_SELECTIVE_RESULT,
+    MIXED_LIST_IN_SELECTIVE_RESULT,
+    REQUIREMENT_OF_FIELD_IN_ITSELF,
+    BIG_DECIMAL_WITH_SELECTIVE,
+];
+
+/// How to take a feature out of a case. Says whether the case had it.
+type Correction = fn(&mut Case) -> bool;
+/// The features that can be taken out of a finished case, in the order in which that is done.
+pub const CORRECTIONS: &[(&str, Correction)] = &[
+    (BIG_DECIMAL_WITH_SELECTIVE, correct_big_decimals),
+    (FAILING_FIELD_IN_SELECTIVE_RESULT, correct_failures),
+    (MIXED_LIST_IN_SELECTIVE_RESULT, correct_lists),
+    (REQUIREMENT_OF_FIELD_IN_ITSELF, correct_recursion),
+    (CHECKED_MISSING_NODE, correct_nodes),
+    (SAME_KEY, correct_keys),
+    (VARIABLE_WITHOUT_RESPONSE, correct_variables),
+    (WRONG_ITEM, correct_items),
 ];
 
 /// Whether the case has the feature. Shrinking can lead from one problem to another one, and a known one would hide
-/// what was found. It does not make values null, so this only knows the other features.
+/// what was found. It does not make values null, so this only knows features with a correction.
 pub fn shows(case: &Case, feature: &str) -> bool {
-    match feature {
-        VARIABLE_WITHOUT_RESPONSE => correct_variables(&mut case.clone()),
-        CHECKED_MISSING_NODE => correct_nodes(&mut case.clone()),
-        SAME_KEY => correct_keys(&mut case.clone()),
-        WRONG_ITEM => correct_items(&mut case.clone()),
-        _ => false,
-    }
+    CORRECTIONS.iter().any(|(name, correct)| *name == feature && correct(&mut case.clone()))
 }
 
 /// Takes back the behaviours of the case that give such an item. Says whether there were any.
-pub fn correct_items(case: &mut Case) -> bool {
+fn correct_items(case: &mut Case) -> bool {
     let Case { schema, resolvers, data, .. } = case;
     let resolvers = resolvers.iter_mut().filter_map(|spec| Some((spec.coordinate.split_once('.')?, &mut spec.result)));
     let data = data.iter_mut().map(|spec| ((&*spec.object.type_name, &*spec.field), &mut spec.result));
@@ -68,8 +92,122 @@ pub fn correct_items(case: &mut Case) -> bool {
     is_changed
 }
 
+/// Makes such fields readable. Says whether there were any.
+fn correct_failures(case: &mut Case) -> bool {
+    let is_selective = is_selective(case);
+    let Case { schema, data, .. } = case;
+    let mut is_changed = false;
+    for spec in data.iter_mut().filter(|spec| is_selective && matches!(spec.result, Behaviour::Fail(_))) {
+        let field = schema.field(&spec.object.type_name, &spec.field);
+        if field.is_some_and(|field| schema.is_composite(field.ty.name())) {
+            spec.result = Behaviour::World;
+            is_changed = true;
+        }
+    }
+    is_changed
+}
+
+/// Puts the first object of such a list in place of those of other types. Says whether there were any.
+fn correct_lists(case: &mut Case) -> bool {
+    fn visit(value: &mut WorldValue, first: &mut Option<ObjectId>) -> bool {
+        match value {
+            WorldValue::List(items) => items.iter_mut().fold(false, |is_changed, item| visit(item, first) | is_changed),
+            WorldValue::Object(id) => {
+                let first = first.get_or_insert_with(|| id.clone());
+                let is_changed = first.type_name != id.type_name;
+                if is_changed {
+                    id.clone_from(first);
+                }
+                is_changed
+            }
+            WorldValue::Null | WorldValue::Scalar(_) => false,
+        }
+    }
+    if !is_selective(case) {
+        return false;
+    }
+    let values = case.world.objects.iter_mut().flat_map(|object| object.fields.values_mut());
+    values.fold(false, |is_changed, value| visit(value, &mut None) | is_changed)
+}
+/// Takes such requirements away. Says whether there were any.
+fn correct_recursion(case: &mut Case) -> bool {
+    if !is_selective(case) {
+        return false;
+    }
+    let Case { schema, resolvers, checkers, .. } = case;
+    let resolvers = resolvers.iter_mut().map(|resolver| (&*resolver.coordinate, &mut resolver.requires));
+    let checkers = checkers.iter_mut().map(|checker| (&*checker.on, &mut checker.requires));
+    let mut is_changed = false;
+    for (on, requires) in resolvers.chain(checkers).filter(|(_, requires)| !requires.is_empty()) {
+        let Some((type_name, name)) = on.split_once('.') else { continue };
+        let mut above = schema.types.iter().filter_map(|ty| schema.field(&ty.name, name));
+        if above.any(|field| schema.is_possible(field.ty.name(), type_name)) {
+            *requires = Requirement::default();
+            is_changed = true;
+        }
+    }
+    is_changed
+}
+/// Makes no resolver selective in such a case. Says whether it is one.
+fn correct_big_decimals(case: &mut Case) -> bool {
+    let is_big = |inputs: &[InputSpec]| inputs.iter().any(|input| input.ty.name() == "BigDecimal");
+    let is_found = is_selective(case)
+        && case.schema.types.iter().any(|ty| match &ty.kind {
+            TypeKind::Object { fields, .. } | TypeKind::Interface { fields, .. } => {
+                fields.iter().any(|field| is_big(&field.arguments))
+            }
+            TypeKind::Input { fields, .. } => is_big(fields),
+            TypeKind::Union { .. } | TypeKind::Enum { .. } => false,
+        });
+    if is_found {
+        make_unselective(case);
+    }
+    is_found
+}
+/// Finding 020: the time that a selective resolver takes grows with the product of how often the fields around a field
+/// are repeated. Nothing else ends such a case, so this is always left out.
+pub fn limit_repetition(case: &mut Case) {
+    const LIMIT: usize = 8;
+    let operations = &case.operation;
+    let repeats = |operation: &OperationDefinition| copies(&[&operation.selections], &operations.fragments) > LIMIT;
+    if is_selective(case) && operations.operations.iter().any(repeats) {
+        make_unselective(case);
+    }
+}
+/// How many times the most repeated field is there, if each occurrence of a field gets everything that all of them
+/// select.
+fn copies(sets: &[&Vec<Selection>], fragments: &[FragmentDefinition]) -> usize {
+    fn collect<'a>(
+        selections: &'a [Selection],
+        fragments: &'a [FragmentDefinition],
+        fields: &mut BTreeMap<&'a str, Vec<&'a Vec<Selection>>>,
+    ) {
+        for selection in selections {
+            match selection {
+                Selection::Field(field) if field.selections.is_empty() => {}
+                Selection::Field(field) => fields.entry(field.key()).or_default().push(&field.selections),
+                Selection::Inline { selections, .. } => collect(selections, fragments, fields),
+                Selection::Spread { fragment, .. } => {
+                    let found = fragments.iter().find(|candidate| candidate.name == *fragment);
+                    found.into_iter().for_each(|found| collect(&found.selections, fragments, fields));
+                }
+            }
+        }
+    }
+    let mut fields = BTreeMap::new();
+    sets.iter().for_each(|selections| collect(selections, fragments, &mut fields));
+    fields.values().map(|below| below.len() * copies(below, fragments)).max().unwrap_or(1)
+}
+fn make_unselective(case: &mut Case) {
+    case.resolvers.iter_mut().for_each(|resolver| resolver.is_selective = false);
+    case.nodes.iter_mut().for_each(|node| node.is_selective = false);
+}
+fn is_selective(case: &Case) -> bool {
+    case.resolvers.iter().any(|resolver| resolver.is_selective) || case.nodes.iter().any(|node| node.is_selective)
+}
+
 /// Makes such nodes loadable. Says whether there were any.
-pub fn correct_nodes(case: &mut Case) -> bool {
+fn correct_nodes(case: &mut Case) -> bool {
     let Case { schema, nodes, checkers, .. } = case;
     let mut is_changed = false;
     for node in nodes.iter_mut().filter(|node| !node.missing.is_empty()) {
@@ -89,7 +227,7 @@ pub fn correct_nodes(case: &mut Case) -> bool {
 
 /// Gives such fields another key. Says whether there were any. Required fields have aliases that nothing else uses, so
 /// this is about names.
-pub fn correct_keys(case: &mut Case) -> bool {
+fn correct_keys(case: &mut Case) -> bool {
     fn visit(selections: &mut [Selection], change: &mut impl FnMut(&str, &mut Option<String>)) {
         for selection in selections {
             match selection {
@@ -119,11 +257,22 @@ pub fn correct_keys(case: &mut Case) -> bool {
     let operations = case.operation.operations.iter_mut().map(|operation| &mut operation.selections);
     let fragments = case.operation.fragments.iter_mut().map(|fragment| &mut fragment.selections);
     operations.chain(fragments).for_each(|selections| visit(selections, &mut change));
+    // Below a field of the mutation, a field of the query with the same name can have the same path.
+    let Case { schema, resolvers, checkers, .. } = case;
+    let resolvers = resolvers.iter_mut().map(|resolver| &mut resolver.requires);
+    for requires in resolvers.chain(checkers.iter_mut().map(|checker| &mut checker.requires)) {
+        visit(&mut requires.query, &mut |name, alias| {
+            if alias.is_none() && schema.field(MUTATION, name).is_some() {
+                *alias = Some(format!("{name}_of_query"));
+                is_changed = true;
+            }
+        });
+    }
     is_changed
 }
 
 /// Replaces what is wrong in this way in the variables of the case. Says whether there was anything.
-pub fn correct_variables(case: &mut Case) -> bool {
+fn correct_variables(case: &mut Case) -> bool {
     let Case { schema, operation, variables, .. } = case;
     let operations = operation.operations.iter();
     let definitions: Vec<_> = operations.flat_map(|operation| &operation.variables).collect();

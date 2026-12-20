@@ -212,6 +212,7 @@ fn edit_behaviours(case: &mut Case, countdown: &mut Countdown) {
         countdown.remove_one(&mut node.missing, 0);
         countdown.replace(&mut node.timing, Timing::Ready);
         countdown.replace(&mut node.is_batching, false);
+        countdown.replace(&mut node.is_selective, false);
     }
     for checker in &mut case.checkers {
         countdown.replace(&mut checker.timing, Timing::Ready);
@@ -221,7 +222,10 @@ fn edit_behaviours(case: &mut Case, countdown: &mut Countdown) {
             countdown.replace(&mut checker.denies, Denies::Everything);
         }
     }
-    case.resolvers.iter_mut().for_each(|resolver| countdown.replace(&mut resolver.is_batching, false));
+    for resolver in &mut case.resolvers {
+        countdown.replace(&mut resolver.is_batching, false);
+        countdown.replace(&mut resolver.is_selective, false);
+    }
     countdown.remove_one(&mut case.resolvers, 0);
     countdown.remove_one(&mut case.data, 0);
     let resolvers = case.resolvers.iter_mut().map(|resolver| (&mut resolver.result, &mut resolver.timing));

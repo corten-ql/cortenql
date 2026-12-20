@@ -1,0 +1,296 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Enum0",
+        "kind": {
+          "Enum": {
+            "values": [
+              "A"
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face0"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "Boolean"
+              },
+              {
+                "name": "i01",
+                "ty": "Obj0"
+              },
+              {
+                "name": "i12",
+                "ty": "[Obj2!]"
+              },
+              {
+                "name": "f2",
+                "ty": "Enum0"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj2",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face0"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "Boolean"
+              },
+              {
+                "name": "i01",
+                "ty": "Obj0"
+              },
+              {
+                "name": "i11",
+                "ty": "[[[ID]]!]"
+              },
+              {
+                "name": "i13",
+                "ty": "[[[Face0]]!]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face0",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i01",
+                "ty": "Obj0"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q0",
+                "ty": "Boolean"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Mutation",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "root",
+                "ty": "Face0"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj0",
+          "id": "3"
+        },
+        "fields": {
+          "f2": "Null",
+          "i00": "Null",
+          "i01": "Null",
+          "i12": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Obj2",
+                  "id": "1"
+                }
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Obj2",
+          "id": "1"
+        },
+        "fields": {
+          "i00": "Null",
+          "i01": {
+            "Object": {
+              "type": "Obj0",
+              "id": "3"
+            }
+          },
+          "i11": "Null",
+          "i13": {
+            "List": [
+              {
+                "List": [
+                  {
+                    "List": [
+                      {
+                        "Object": {
+                          "type": "Obj2",
+                          "id": "1"
+                        }
+                      },
+                      {
+                        "Object": {
+                          "type": "Obj0",
+                          "id": "3"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q0": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Mutation",
+          "id": "root"
+        },
+        "fields": {
+          "root": {
+            "Object": {
+              "type": "Obj2",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Obj0.i01",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i00"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "coordinate": "Obj0.i12",
+      "result": "World",
+      "is_selective": true
+    },
+    {
+      "coordinate": "Obj2.i00",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i13",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i01",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "f2"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "checkers": [
+    {
+      "on": "Obj2.i11",
+      "denies": "Nothing",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i00"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Mutation",
+        "selections": [
+          {
+            "Field": {
+              "name": "root",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i01",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "i12",
+                          "selections": [
+                            {
+                              "Field": {
+                                "name": "i11"
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

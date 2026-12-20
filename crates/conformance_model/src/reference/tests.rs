@@ -96,6 +96,7 @@ fn propagates_null_to_the_nearest_nullable_place() {
             timing: Timing::Ready,
             requires: Default::default(),
             is_batching: false,
+            is_selective: false,
         });
         let response = execute(&case);
         assert_eq!(expected, response.data.as_ref().unwrap().to_string(), "{ty}");

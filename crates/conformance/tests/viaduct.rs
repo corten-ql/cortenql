@@ -3,16 +3,19 @@
 use viaduct_conformance::property::check;
 use viaduct_conformance_model::gen::GenConfig;
 
-#[test]
-fn requirements_nodes_batches_and_checkers() {
-    let config = GenConfig {
+fn config() -> GenConfig {
+    GenConfig {
         undeclared_field_resolver_weight: 0.35,
         requirement_weight: 0.7,
         batching_weight: 0.4,
         node_weight: 0.3,
         checker_weight: 0.2,
         ..GenConfig::default()
-    };
+    }
+}
+
+#[test]
+fn requirements_nodes_batches_and_checkers() {
     let required = [
         ("requires.object", 8),
         ("requires.query", 8),
@@ -26,5 +29,12 @@ fn requirements_nodes_batches_and_checkers() {
         ("checker.lets_resolver_read", 1),
         ("checker.mutation", 1),
     ];
-    check("viaduct", config, &required);
+    check("viaduct", config(), &required);
+}
+
+/// Selective resolvers give only what is selected, and the engine asks again for what something requires later.
+#[test]
+fn selective_resolvers() {
+    let required = [("selective", 20), ("node", 8)];
+    check("selective", GenConfig { selective_weight: 0.6, ..config() }, &required);
 }

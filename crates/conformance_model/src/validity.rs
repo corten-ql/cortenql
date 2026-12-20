@@ -3,7 +3,7 @@
 //!
 //! `apollo-compiler` judges the schema and the document. It does not know `@oneOf` or the scalars of Viaduct, so
 //! the rules for their literals are here.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use apollo_compiler::ast::Document;
 use apollo_compiler::diagnostic::Diagnostic;
@@ -33,7 +33,8 @@ pub fn check(case: &Case) -> Result<(), String> {
     check_nodes(case)?;
     let resolvers = case.resolvers.iter().map(|resolver| (&resolver.coordinate, &resolver.requires));
     let mut all = resolvers.chain(case.checkers.iter().map(|checker| (&checker.on, &checker.requires)));
-    all.try_for_each(|(on, requires)| check_requirement(case, on, requires))
+    all.try_for_each(|(on, requires)| check_requirement(case, on, requires))?;
+    check_cycles(case)
 }
 
 fn check_nodes(case: &Case) -> Result<(), String> {
@@ -53,7 +54,47 @@ fn check_nodes(case: &Case) -> Result<(), String> {
     case.data.iter().find(is_id).map_or(Ok(()), |data| Err(format!("{} behaves differently", data.object)))
 }
 
-/// Checks required selections as part of an operation. That they lead to no cycle is up to the generator.
+/// Fails if a field can require itself, through any of the types that an object can have.
+fn check_cycles(case: &Case) -> Result<(), String> {
+    fn add(schema: &SchemaSpec, parent: &str, selections: &[Selection], needs: &mut BTreeSet<String>) {
+        for selection in selections {
+            match selection {
+                Selection::Field(field) => {
+                    let possible = schema.possible_types(parent);
+                    needs.extend(possible.iter().map(|object| format!("{object}.{}", field.name)));
+                    if let Some(definition) = schema.field(parent, &field.name) {
+                        add(schema, definition.ty.name(), &field.selections, needs);
+                    }
+                }
+                Selection::Inline { on, selections, .. } => {
+                    add(schema, on.as_deref().unwrap_or(parent), selections, needs);
+                }
+                Selection::Spread { .. } => {}
+            }
+        }
+    }
+    let resolvers = case.resolvers.iter().map(|resolver| (&resolver.coordinate, &resolver.requires));
+    let checkers = case.checkers.iter().map(|checker| (&checker.on, &checker.requires));
+    let mut open: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (on, requires) in resolvers.chain(checkers) {
+        let needs = open.entry(on).or_default();
+        add(&case.schema, on.split('.').next().unwrap_or(on), &requires.object, needs);
+        add(&case.schema, QUERY, &requires.query, needs);
+    }
+    // Takes away what needs nothing that is left, until nothing changes.
+    loop {
+        let left: BTreeSet<_> = open.keys().map(|on| (*on).to_owned()).collect();
+        open.retain(|_, needs| !needs.is_disjoint(&left));
+        if open.len() == left.len() {
+            return match open.keys().next() {
+                Some(on) => Err(format!("{on} is in a cycle of requirements")),
+                None => Ok(()),
+            };
+        }
+    }
+}
+
+/// Checks required selections as part of an operation.
 fn check_requirement(case: &Case, on: &str, requires: &Requirement) -> Result<(), String> {
     if requires.is_empty() {
         return if requires.variables.is_empty() { Ok(()) } else { Err(format!("{on} has unused variables")) };
@@ -229,7 +270,7 @@ fn check_raw(case: &Case, behaviour: &Behaviour, type_name: &str, field: &str) -
 }
 
 /// A literal for a `@oneOf` input has exactly one field, which is not null, and neither is its variable. One for a
-/// scalar can be parsed.
+/// scalar can be parsed. `apollo-compiler` judges the rest, but not for the defaults of the schema.
 fn check_literals(
     schema: &SchemaSpec,
     document: &OperationSpec,
@@ -265,9 +306,16 @@ fn check_literals(
             Ok(())
         }
         fn inputs(&self, definitions: &[InputSpec], given: &[(String, InputValue)]) -> Result<(), String> {
+            let is_missing = |input: &&InputSpec| {
+                input.ty.is_non_null() && input.default.is_none() && !given.iter().any(|(name, _)| *name == input.name)
+            };
+            if let Some(input) = definitions.iter().find(is_missing) {
+                return Err(format!("{} has no value", input.name));
+            }
             given.iter().try_for_each(|(name, value)| {
                 let definition = definitions.iter().find(|definition| definition.name == *name);
-                definition.map_or(Ok(()), |definition| self.value(&definition.ty, value))
+                let definition = definition.ok_or_else(|| format!("there is no {name} to give {value} to"))?;
+                self.value(&definition.ty, value)
             })
         }
         fn value(&self, ty: &TypeRef, value: &InputValue) -> Result<(), String> {
@@ -300,7 +348,12 @@ fn check_literals(
                     let literal = scalars::from_literal(ty.name(), value);
                     literal.map(|_| ()).ok_or_else(|| format!("{value} is not a {ty}"))
                 }
-                _ => Ok(()),
+                (ty, value) => match (self.schema.get(ty.name()), value) {
+                    (Some(TypeKind::Enum { values }), InputValue::Enum(name)) if !values.contains(name) => {
+                        Err(format!("{ty} has no {name}"))
+                    }
+                    _ => Ok(()),
+                },
             }
         }
         fn defaults(&self, definitions: &[InputSpec]) -> Result<(), String> {

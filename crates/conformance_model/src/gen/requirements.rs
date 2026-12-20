@@ -32,7 +32,8 @@ pub fn nodes(config: &GenConfig, schema: &mut SchemaSpec, draw: &mut Draw) -> Ve
         let missing = ["1", "2", "3"].into_iter().filter(|_| draw.chance(config.resolver_exception_weight));
         let missing = missing.map(str::to_owned).collect();
         let (timing, is_batching) = (super::behaviours::timing(config, draw), draw.chance(0.5));
-        nodes.push(NodeSpec { type_name: ty.name.clone(), missing, timing, is_batching });
+        let is_selective = draw.chance(config.selective_weight);
+        nodes.push(NodeSpec { type_name: ty.name.clone(), missing, timing, is_batching, is_selective });
     }
     if !nodes.is_empty() && schema.get(NODE).is_none() {
         let kind = TypeKind::Interface { implements: Vec::new(), fields: vec![id] };
@@ -77,6 +78,8 @@ pub fn generate(config: &GenConfig, case: &mut Case, draw: &mut Draw) {
     let mut resolvers = std::mem::take(&mut case.resolvers);
     for resolver in &mut resolvers {
         resolver.is_batching = draw.chance(config.batching_weight);
+        let is_mutation = resolver.coordinate.starts_with("Mutation.");
+        resolver.is_selective = draw.chance(config.selective_weight) && !is_mutation;
         // Upstream does not allow it for mutations, which use subqueries.
         if draw.chance(config.requirement_weight) && !resolver.coordinate.starts_with("Mutation.") {
             let (type_name, field) = resolver.coordinate.split_once('.').expect("it is a field");
@@ -217,11 +220,11 @@ impl<'a> Generator<'a> {
     }
     /// A variable with the value of an argument or of a leaf of the object, if one fits.
     fn variable(&mut self, position: Position<'_>, object: Option<&'a str>, draw: &mut Draw) -> Option<String> {
-        if !draw.chance(0.6) {
+        // The variable gets the type of its place, which is nullable in a `@oneOf` input.
+        if !draw.chance(0.6) || position.is_one_of {
             return None;
         }
         let fits = |ty: &TypeRef| *ty == *position.ty || *ty == position.ty.clone().non_null();
-        let fits = |ty: &TypeRef| fits(ty) && (!position.is_one_of || ty.is_non_null());
         let mut sources: Vec<(Option<&InputSpec>, &str)> = Vec::new();
         sources.extend(self.arguments.iter().filter(|a| fits(&a.ty)).map(|a| (Some(a), &a.name[..])));
         for field in object.into_iter().flat_map(|object| self.case.schema.fields(object)) {

@@ -94,10 +94,11 @@ fn compare_calls(expected: &Response, observed: &Observed) -> Result<(), String>
     };
     // How many calls are required, and how many are allowed.
     let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    for Call { path, coordinate, arguments, is_optional, .. } in &expected.calls {
+    let is_kept = |path: &Path| !expected.nulled.iter().any(|nulled| path.is_below(nulled));
+    for Call { paths, coordinate, arguments, is_optional, is_repeatable, .. } in &expected.calls {
         let count = counts.entry(key(coordinate, arguments)).or_default();
-        count.0 += usize::from(!is_optional && !expected.nulled.iter().any(|nulled| path.is_below(nulled)));
-        count.1 += 1;
+        count.0 += usize::from(!is_optional && paths.iter().any(is_kept));
+        count.1 = if *is_repeatable { usize::MAX } else { count.1.saturating_add(1) };
     }
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for event in &observed.journal {
@@ -123,10 +124,11 @@ fn compare_calls(expected: &Response, observed: &Observed) -> Result<(), String>
 /// The fields of a mutation are executed in their order, and each one only after everything below the one before
 /// it has finished.
 fn check_order_of_mutation(expected: &Response, observed: &Observed) -> Result<(), String> {
-    // The engine does not wait for what nothing needs, if that is a node or a required selection. See finding 012.
+    // The engine does not wait for what nothing needs, if that is a node or a required selection. See finding
+    // 012. A selective resolver can run again for such a thing.
     let is_detached = |coordinate: &str, arguments: &serde_json::Map<String, JsonValue>| {
         let is_it = |call: &&Call| call.coordinate == coordinate && call.arguments == *arguments;
-        expected.calls.iter().filter(is_it).any(|call| call.is_detached)
+        expected.calls.iter().filter(is_it).any(|call| call.is_detached || call.is_repeatable)
     };
     let is_of_root = |coordinate: &str| coordinate.starts_with("Mutation.");
     let next = expected.calls.iter().filter(|call| !call.is_optional && is_of_root(&call.coordinate));

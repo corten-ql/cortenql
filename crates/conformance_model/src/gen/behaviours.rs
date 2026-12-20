@@ -32,6 +32,7 @@ pub fn generate(
                         timing,
                         requires: Requirement::default(),
                         is_batching: false,
+                        is_selective: false,
                     });
                 }
                 continue;

@@ -396,6 +396,9 @@ pub struct ResolverSpec {
     /// Whether it accepts several calls at once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_batching: bool,
+    /// Whether it gives only what is selected. The engine can run it again for more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_selective: bool,
 }
 /// What a resolver or a checker reads before it runs. It reads everything that it selects, in this order, and fails
 /// with the first failure. The selections have no named fragments.
@@ -452,6 +455,9 @@ pub struct NodeSpec {
     /// Whether it accepts several ids at once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_batching: bool,
+    /// Whether it gives only what is selected. The engine can run it again for more.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_selective: bool,
 }
 /// How an access checker behaves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
