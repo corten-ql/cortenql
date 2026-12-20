@@ -117,13 +117,6 @@ cases = ["018-selective-field-in-itself.json"]
 excludes = ["requirement_of_field_in_itself"]
 
 [[finding]]
-id = "019-whole-big-decimal"
-title = "A selective resolver loses data below an argument with a whole BigDecimal from a variable"
-cases = ["019-whole-big-decimal.json"]
-examples = ["jvm: 019-whole-big-decimal"]
-excludes = ["big_decimal_argument_with_selective_resolver"]
-
-[[finding]]
 id = "021-reference-without-selections"
 title = "A reference to a root field fails if everything below it is skipped"
 cases = ["021-reference-without-selections.json"]

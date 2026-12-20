@@ -339,7 +339,9 @@ impl ScalarType {
                 JsonValue::Bool(value) => Value::Boolean(value),
                 number => {
                     let text = number.to_string();
-                    if matches!(self.kind, Kind::Float | Kind::BigDecimal) {
+                    // The digits of a BigDecimal are part of its value: 5 and 5.0 are different arguments.
+                    let is_whole = self.kind == Kind::BigDecimal && !text.contains(['.', 'e', 'E']);
+                    if matches!(self.kind, Kind::Float | Kind::BigDecimal) && !is_whole {
                         float_literal(&text)
                     } else {
                         Value::Int(IntValue::new_parsed(&text))

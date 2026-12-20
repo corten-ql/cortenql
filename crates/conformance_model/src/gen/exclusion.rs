@@ -5,8 +5,8 @@ use serde_json::Value as JsonValue;
 
 use crate::case::MUTATION;
 use crate::case::{
-    Behaviour, Case, FieldSelection, FragmentDefinition, InputSpec, JsonMap, ObjectId, OperationDefinition,
-    Requirement, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue,
+    Behaviour, Case, FieldSelection, FragmentDefinition, JsonMap, ObjectId, OperationDefinition, Requirement,
+    SchemaSpec, Selection, TypeKind, TypeRef, WorldValue,
 };
 use crate::scalars;
 
@@ -36,8 +36,6 @@ pub const FAILING_FIELD_IN_SELECTIVE_RESULT: &str = "failing_field_in_selective_
 pub const MIXED_LIST_IN_SELECTIVE_RESULT: &str = "mixed_list_in_selective_result";
 /// There is a selective resolver, and a field requires something whose object can come from a field with the same name.
 pub const REQUIREMENT_OF_FIELD_IN_ITSELF: &str = "requirement_of_field_in_itself";
-/// There is a selective resolver, and an argument or a field of an input is a `BigDecimal`.
-pub const BIG_DECIMAL_WITH_SELECTIVE: &str = "big_decimal_argument_with_selective_resolver";
 /// Resolvers give references, and an object can be without any selection.
 pub const REFERENCE_WITHOUT_SELECTIONS: &str = "reference_without_selections";
 /// An object in a subquery can be without any selection.
@@ -56,7 +54,6 @@ pub const EXCLUDABLE: &[&str] = &[
     FAILING_FIELD_IN_SELECTIVE_RESULT,
     MIXED_LIST_IN_SELECTIVE_RESULT,
     REQUIREMENT_OF_FIELD_IN_ITSELF,
-    BIG_DECIMAL_WITH_SELECTIVE,
     REFERENCE_WITHOUT_SELECTIONS,
     SUBQUERY_WITH_EMPTY_OBJECT,
 ];
@@ -65,7 +62,6 @@ pub const EXCLUDABLE: &[&str] = &[
 type Correction = fn(&mut Case) -> bool;
 /// The features that can be taken out of a finished case, in the order in which that is done.
 pub const CORRECTIONS: &[(&str, Correction)] = &[
-    (BIG_DECIMAL_WITH_SELECTIVE, correct_big_decimals),
     (FAILING_FIELD_IN_SELECTIVE_RESULT, correct_failures),
     (MIXED_LIST_IN_SELECTIVE_RESULT, correct_lists),
     (REQUIREMENT_OF_FIELD_IN_ITSELF, correct_recursion),
@@ -217,22 +213,6 @@ fn correct_recursion(case: &mut Case) -> bool {
         }
     }
     is_changed
-}
-/// Makes no resolver selective in such a case. Says whether it is one.
-fn correct_big_decimals(case: &mut Case) -> bool {
-    let is_big = |inputs: &[InputSpec]| inputs.iter().any(|input| input.ty.name() == "BigDecimal");
-    let is_found = is_selective(case)
-        && case.schema.types.iter().any(|ty| match &ty.kind {
-            TypeKind::Object { fields, .. } | TypeKind::Interface { fields, .. } => {
-                fields.iter().any(|field| is_big(&field.arguments))
-            }
-            TypeKind::Input { fields, .. } => is_big(fields),
-            TypeKind::Union { .. } | TypeKind::Enum { .. } => false,
-        });
-    if is_found {
-        make_unselective(case);
-    }
-    is_found
 }
 /// Finding 020: the time that a selective resolver takes grows with the product of how often the fields around a field
 /// are repeated. Nothing else ends such a case, so this is always left out.

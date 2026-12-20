@@ -22,3 +22,7 @@ Oracle: A, the specification executor. Found by `selective` in `tests/viaduct.rs
 ## Effect on generation
 
 `known.toml` excludes `big_decimal_argument_with_selective_resolver`: if an argument can have a `BigDecimal`, no resolver is selective.
+
+## Fixed
+
+The cause was the probable one. `ScalarType::value_to_literal` now gives an int literal for a whole `BigDecimal`, which prints and coerces like the `FloatValue` of `VariableInliner`. Only `Float` still gets `.0`. Nothing is excluded any more.
