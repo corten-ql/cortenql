@@ -22,12 +22,12 @@ fn schema_id((id, scopes): ClientSchema) -> Result<SchemaId> {
 }
 
 /// Builds the service with both client schemas and both tenant modules.
-async fn create_cortenql() -> Result<Cortenql> {
+async fn create_cortenql() -> Result<CortenQL> {
     let mut scopes = vec![];
     for (id, names) in [PUBLIC, PUBLIC_WITH_EXTRAS] {
         scopes.push(ScopeConfig::scoped(id, names.iter().copied())?);
     }
-    Cortenql::builder()
+    CortenQL::builder()
         .with_schema_configuration(SchemaConfiguration::from_sdl(SDL).with_scopes(scopes))
         .with_modules(load_modules([filmography::module()?, universe::module()?])?)
         // Selective resolvers run again if more of their fields are needed.

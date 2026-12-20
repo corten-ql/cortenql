@@ -78,7 +78,7 @@ fn random_schemas_are_interesting() {
                 (ty, depth) = (item, depth + 1);
             }
             features.extend(["named", "list", "list.two", "list.three"].get(depth));
-            features.extend((scalars::VIADUCT.iter().chain(scalars::BUILT_IN)).find(|name| **name == ty.name()));
+            features.extend((scalars::CORTENQL.iter().chain(scalars::BUILT_IN)).find(|name| **name == ty.name()));
         };
         for ty in &schema.types {
             let inputs = match &ty.kind {
@@ -127,5 +127,5 @@ fn random_schemas_are_interesting() {
         ("union", 30),
     ];
     coverage.check(&required).unwrap();
-    coverage.check(&scalars::VIADUCT.iter().map(|name| (*name, 15)).collect::<Vec<_>>()).unwrap();
+    coverage.check(&scalars::CORTENQL.iter().map(|name| (*name, 15)).collect::<Vec<_>>()).unwrap();
 }

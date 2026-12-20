@@ -6,7 +6,7 @@ Build a service with two greeting fields in a new binary package. The [CLI start
 
 ```toml
 [dependencies]
-cortenql = { path = "../cortenql/crates/viaduct" }
+cortenql = { path = "../cortenql/crates/cortenql" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -74,14 +74,14 @@ use cortenql::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let cortenql: Cortenql = compose([resolvers::module()?])?.build().await?;
+    let cortenql: CortenQL = compose([resolvers::module()?])?.build().await?;
     let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
     println!("{:?}", result.to_specification());
     Ok(())
 }
 ```
 
-`Cortenql` is the running service. `to_specification()` gives the response as the GraphQL specification describes it, ready to send as JSON.
+`CortenQL` is the running service. `to_specification()` gives the response as the GraphQL specification describes it, ready to send as JSON.
 
 ## 6. Split the service into tenants
 

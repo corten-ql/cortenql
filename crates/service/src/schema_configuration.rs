@@ -70,7 +70,7 @@ pub(crate) enum SchemaSource {
 ///
 /// The full schema is the SDL of all modules. Resolvers always work on it. Clients get only the base schema,
 /// unless [`with_scopes`](Self::with_scopes) says otherwise. Scoped schemas can use the scopes that occur in
-/// the schema. The schema is read and built by `Builder::build`, not here.
+/// the schema. The schema is read and built by `CortenQLBuilder::build`, not here.
 ///
 /// Upstream also has a deprecated way to add prebuilt schemas later.
 ///

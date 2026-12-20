@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::SystemTime;
 
-use cortenql::errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql::errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 
 /// Another system. Each tenant module has its own implementation.
 pub trait ExternalDataClient: Send + Sync {
@@ -63,7 +63,7 @@ impl fmt::Display for SecurityException {
     }
 }
 impl std::error::Error for SecurityException {}
-impl ViaductException for SecurityException {}
+impl CortenQLException for SecurityException {}
 
 /// Fails if the client is not an admin.
 pub fn require_admin(ctx: &Context) -> Result<()> {

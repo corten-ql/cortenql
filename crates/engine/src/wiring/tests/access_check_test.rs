@@ -14,7 +14,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::resolver_error::GraphQLError;
 use crate::api::variables_resolver::FromField;
-use crate::runtime::resolvers::exception_handler::ViaductDataFetcherExceptionHandler;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 const SDL: &str = "extend type Query {
         string1: String string2: String boo: Boo baz: Baz bazList: [Baz] nonNullBaz: Baz!
@@ -251,7 +251,7 @@ async fn errors_of_checkers_are_reported_and_built() {
         _ => Ok(()),
     });
     let handler =
-        ViaductDataFetcherExceptionHandler { error_reporter: Arc::new(report), error_builder: Arc::new(build) };
+        CortenQLDataFetcherExceptionHandler { error_reporter: Arc::new(report), error_builder: Arc::new(build) };
     let runner = nodes()
         .value("Query.string1", json!("hello"))
         .checker("Query.string1", Checker::denying("permission denied"))

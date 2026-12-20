@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalStateException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throwable};
 
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
 use crate::api::engine_object_data::GraphQLObjectType;
@@ -326,7 +326,7 @@ impl fmt::Display for AlreadyResolvedException {
     }
 }
 impl std::error::Error for AlreadyResolvedException {}
-impl ViaductException for AlreadyResolvedException {
+impl CortenQLException for AlreadyResolvedException {
     fn throwable_cause(&self) -> Option<&Throwable> {
         self.cause.as_ref()
     }

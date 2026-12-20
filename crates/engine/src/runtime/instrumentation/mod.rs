@@ -7,7 +7,7 @@
 //!   the step has dispatched its work and when it is complete. An `instrument_*` method replaces a value, such
 //!   as the input, the result or a data fetcher. [`chained::ChainedInstrumentation`] combines several, and
 //!   `tagged_metric` is one that records timings.
-//! - `ViaductResolverInstrumentation` (in `api`) follows resolvers: their execution, batches, and the reads of
+//! - `CortenQLResolverInstrumentation` (in `api`) follows resolvers: their execution, batches, and the reads of
 //!   their required selections. The wrappers in `dispatchers` and `engine_object_data` call it, and
 //!   [`chained_resolver::ChainedResolverInstrumentation`] combines several.
 //!

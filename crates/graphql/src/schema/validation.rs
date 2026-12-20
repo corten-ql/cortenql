@@ -1,6 +1,6 @@
 //! Walks a schema and lets rules report what is wrong with it.
 //!
-//! A [`SchemaValidator`] runs lists of [`ValidationRule`]s over a `ViaductSchema` and returns the
+//! A [`SchemaValidator`] runs lists of [`ValidationRule`]s over a `CortenQLSchema` and returns the
 //! [`SchemaValidationError`]s they report through the [`ValidationContext`]. The submodules hold the rules,
 //! and [`default_schema_validator`] puts the standard set together.
 pub mod connection_rules;
@@ -15,9 +15,9 @@ use std::cell::OnceCell;
 use std::fmt;
 use std::rc::Rc;
 
-use crate::schema::viaduct_reverse_schema::ViaductReverseSchema;
-use crate::schema::viaduct_schema::{
-    Arg, Definition, Directive, EnumValue, Field, TypeDef, TypeDefKind, ViaductSchema,
+use crate::schema::cortenql_reverse_schema::CortenQLReverseSchema;
+use crate::schema::cortenql_schema::{
+    Arg, CortenQLSchema, Definition, Directive, EnumValue, Field, TypeDef, TypeDefKind,
 };
 
 /// How serious a [`SchemaValidationError`] is.
@@ -124,22 +124,22 @@ pub trait ValidationRule: Send + Sync {
 
 /// The schema, and the errors found so far.
 pub struct ValidationContext<'s> {
-    schema: &'s ViaductSchema,
-    reverse_schema: OnceCell<Rc<ViaductReverseSchema<'s>>>,
+    schema: &'s CortenQLSchema,
+    reverse_schema: OnceCell<Rc<CortenQLReverseSchema<'s>>>,
     errors: Vec<SchemaValidationError>,
 }
 impl<'s> ValidationContext<'s> {
     /// A context for `schema` without errors.
-    pub fn new(schema: &'s ViaductSchema) -> Self {
+    pub fn new(schema: &'s CortenQLSchema) -> Self {
         Self { schema, reverse_schema: OnceCell::new(), errors: vec![] }
     }
     /// The schema being validated.
-    pub fn schema(&self) -> &'s ViaductSchema {
+    pub fn schema(&self) -> &'s CortenQLSchema {
         self.schema
     }
     /// Made when a rule first needs it.
-    pub fn reverse_schema(&self) -> Rc<ViaductReverseSchema<'s>> {
-        self.reverse_schema.get_or_init(|| Rc::new(ViaductReverseSchema::new(self.schema))).clone()
+    pub fn reverse_schema(&self) -> Rc<CortenQLReverseSchema<'s>> {
+        self.reverse_schema.get_or_init(|| Rc::new(CortenQLReverseSchema::new(self.schema))).clone()
     }
     /// The errors and warnings reported so far, in the order they were reported.
     pub fn errors(&self) -> &[SchemaValidationError] {
@@ -208,7 +208,7 @@ impl SchemaValidator {
     /// The errors and warnings of all rules, in the order they were reported.
     ///
     /// All phases run, also if an earlier one found errors.
-    pub fn validate(&self, schema: &ViaductSchema) -> Vec<SchemaValidationError> {
+    pub fn validate(&self, schema: &CortenQLSchema) -> Vec<SchemaValidationError> {
         let mut context = ValidationContext::new(schema);
         self.phases.iter().for_each(|rules| context.walk_schema(rules));
         context.into_errors()

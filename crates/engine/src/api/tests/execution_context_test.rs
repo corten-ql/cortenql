@@ -8,7 +8,7 @@ use serde_json::json;
 use super::stubs::{context, selections, StubContext, StubEnvironment};
 use super::{failure, map};
 use crate::api::batch_execution_context::invocation_context_for;
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::document_parser::parse_document;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::node_resolver_executor::NodeSelector;
@@ -72,7 +72,7 @@ fn field_selection_combines_merged_fields_with_the_scope() {
 #[test]
 fn execution_conditions() {
     let environment = StubEnvironment { context: context(), merged_field: Vec::new() };
-    let only_for_fields = |environment: Option<&dyn ViaductDataFetchingEnvironment>| environment.is_some();
+    let only_for_fields = |environment: Option<&dyn CortenQLDataFetchingEnvironment>| environment.is_some();
     assert!(AlwaysExecute.should_execute(None));
     assert!(AlwaysExecute.should_execute(Some(&environment)));
     assert!(!only_for_fields.should_execute(None));

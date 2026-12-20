@@ -10,7 +10,7 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::wiring::schema_factory;
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use cortenql_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 use log::info;
 
@@ -28,7 +28,7 @@ impl fmt::Display for SchemaNotFoundException {
     }
 }
 impl std::error::Error for SchemaNotFoundException {}
-impl ViaductException for SchemaNotFoundException {}
+impl CortenQLException for SchemaNotFoundException {}
 
 /// A value that is created when it is first needed. If that fails, the next one tries again.
 pub(crate) struct Lazy<T>(Mutex<Option<T>>);

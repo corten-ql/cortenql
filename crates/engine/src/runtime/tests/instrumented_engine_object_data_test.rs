@@ -10,15 +10,15 @@ use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::resolver_instrumentation::{
-    InstrumentFetchSelectionParameters, InstrumentationState, NoState, ResolverInstrumentationContext,
-    SyncFetchFunction, ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, InstrumentFetchSelectionParameters, InstrumentationState, NoState,
+    ResolverInstrumentationContext, SyncFetchFunction,
 };
 use crate::runtime::instrumentation::engine_object_data::InstrumentedEngineObjectData;
 
 /// Writes down the reads, like `Foo.x`. Reading `forbidden` fails.
 #[derive(Default)]
 struct Reads(Mutex<Vec<String>>);
-impl ViaductResolverInstrumentation for Reads {
+impl CortenQLResolverInstrumentation for Reads {
     fn instrument_read_selection<'a>(
         &'a self,
         fetch: SyncFetchFunction<'a>,

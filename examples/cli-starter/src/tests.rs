@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::*;
 
-async fn data(cortenql: &Cortenql, query: &str) -> Value {
+async fn data(cortenql: &CortenQL, query: &str) -> Value {
     let mut result = run(cortenql, query).await.unwrap();
     assert!(!result.contains_key("errors"), "{query}: {result:?}");
     result.remove("data").unwrap()
@@ -15,7 +15,7 @@ async fn valid_operations() {
     for (query, expected) in [
         ("{ greeting }", json!({ "greeting": "Hello, World!" })),
         ("query { greeting author }", json!({ "greeting": "Hello, World!", "author": "Brian Kernighan" })),
-        ("{ greet(name: \"Cortenql\") }", json!({ "greet": "Hello, Cortenql!" })),
+        ("{ greet(name: \"CortenQL\") }", json!({ "greet": "Hello, CortenQL!" })),
         ("mutation { echo(message: \"hello world\") }", json!({ "echo": "hello world" })),
     ] {
         assert_eq!(expected, data(&cortenql, query).await, "{query}");

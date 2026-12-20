@@ -1,7 +1,7 @@
 //! Whether a case makes sense: its schema and document are valid, and its data conforms to the schema. The
 //! generator must only make such cases, and the shrinker drops the others.
 //!
-//! `apollo-compiler` judges the schema and the document. It does not know `@oneOf` or the scalars of Viaduct, so
+//! `apollo-compiler` judges the schema and the document. It does not know `@oneOf` or the scalars of CortenQL, so
 //! the rules for their literals are here.
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -204,7 +204,7 @@ pub fn messages(errors: &DiagnosticList) -> String {
 
 /// The schema with what `apollo-compiler` does not know, and the engine does.
 pub fn sdl_for_apollo(schema: &SchemaSpec) -> String {
-    let scalars: String = scalars::VIADUCT.iter().map(|name| format!("scalar {name}\n")).collect();
+    let scalars: String = scalars::CORTENQL.iter().map(|name| format!("scalar {name}\n")).collect();
     schema.to_sdl() + "directive @oneOf on INPUT_OBJECT\n" + &scalars
 }
 

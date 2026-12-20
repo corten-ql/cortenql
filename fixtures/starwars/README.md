@@ -22,7 +22,7 @@ From this directory run `cargo run` to query `{ hero planet }`. Expect Leia and 
 
 ## Use this layout in another repository
 
-1. Copy this workspace. Its only reference to the framework checkout is the `cortenql` path in the root manifest. Point it at your checkout of `crates/viaduct`. Once the changes are pushed, you can use the Git dependency below instead. Regenerate the lockfile after changing source.
+1. Copy this workspace. Its only reference to the framework checkout is the `cortenql` path in the root manifest. Point it at your checkout of `crates/cortenql`. Once the changes are pushed, you can use the Git dependency below instead. Regenerate the lockfile after changing source.
 2. Each tenant inherits `cortenql.workspace = true`. The host also uses Tokio to run asynchronous operations. Generated code uses `::cortenql`. If you rename the dependency to `graph`, add `extern crate graph as cortenql;` at the crate root.
 3. For a new tenant, copy `characters/`, change the package name, field, generated marker and tenant name, then add the package to the workspace members and host dependencies. Add its `module()?` to the host's `compose` call.
 
@@ -41,4 +41,4 @@ Commit the macro invocation. The generated types exist only in the compiler. Lis
 
 From the root of the framework checkout, `bash fixtures/consumer-checks.sh` copies this workspace to a temporary directory, points it at the checkout by an absolute path and checks it there: the tests, a change to a second schema file without a clean build, and the compiler's messages for mistakes such as a missing schema file or a resolver for a field that does not exist.
 
-Each tenant must generate against a complete schema fragment plus Cortenql defaults. For types that refer to each other across tenants, use the [full demo's shared contract](../../examples/starwars/README.md).
+Each tenant must generate against a complete schema fragment plus CortenQL defaults. For types that refer to each other across tenants, use the [full demo's shared contract](../../examples/starwars/README.md).

@@ -23,7 +23,7 @@ use crate::schema_rules::{
 const STANDARD_TYPES: [(&str, &str); 3] =
     [("Option", "::std::option::Option"), ("Vec", "::std::vec::Vec"), ("String", "::std::string::String")];
 
-/// Where the generated code finds the API of Cortenql.
+/// Where the generated code finds the API of CortenQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ApiPath {
     /// `::cortenql::tenant_api`: for services, which depend on the `cortenql` crate alone.
@@ -42,7 +42,7 @@ impl ApiPath {
 
 /// Generates the code for all types of a schema, as one string that refers to `cortenql_tenant_api` directly.
 ///
-/// The schema must already include Cortenql's defaults. For application code, use
+/// The schema must already include CortenQL's defaults. For application code, use
 /// [`generate_from_sources`](crate::generate_from_sources) or [`generate_from_files`](crate::generate_from_files).
 pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
     generate_with(schema, ApiPath::Internal)
@@ -50,7 +50,7 @@ pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
 
 /// Generates the code for all types of a schema, as one string.
 ///
-/// The schema must already have Cortenql's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
+/// The schema must already have CortenQL's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
 /// them. Fails if a directive is used in a way that no code can be generated for, such as `@idOf` with a type
 /// that is not a node.
 pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath) -> Result<String, Throwable> {

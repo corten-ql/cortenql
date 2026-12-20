@@ -1,9 +1,9 @@
 use super::try_schema;
-use crate::schema::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
+use crate::schema::invariants::{check_cortenql_schema_invariants, SchemaInvariantOptions, Violations};
 
 fn labels(sdl: &str, options: SchemaInvariantOptions) -> Vec<String> {
     let mut check = Violations::default();
-    check_viaduct_schema_invariants(&try_schema(sdl).unwrap(), &mut check, options);
+    check_cortenql_schema_invariants(&try_schema(sdl).unwrap(), &mut check, options);
     check.iter().map(|failure| failure.label.clone()).collect()
 }
 

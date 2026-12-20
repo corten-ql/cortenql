@@ -1,4 +1,4 @@
-//! The scalars Cortenql supports and how their values are converted.
+//! The scalars CortenQL supports and how their values are converted.
 //!
 //! Kotlin coerces to Java objects. Here coerced values stay [`serde_json::Value`]s: `Date`, `DateTime` and
 //! `Time` are checked strings, and numbers keep all their digits.
@@ -11,7 +11,7 @@ use std::fmt;
 use apollo_compiler::ast::{FloatValue, IntValue, Value};
 use apollo_compiler::schema::EnumType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use serde_json::{Map, Number, Value as JsonValue};
 
 use crate::temporal::{format_date_time, parse_date_time, Date, OffsetTime};
@@ -44,7 +44,7 @@ impl fmt::Display for CoercingException {
     }
 }
 impl std::error::Error for CoercingException {}
-impl ViaductException for CoercingException {}
+impl CortenQLException for CoercingException {}
 
 /// An `Err` holding a [`CoercingException`].
 fn fail<T>(stage: CoercionStage, message: String) -> Result<T, Throwable> {
@@ -108,7 +108,7 @@ scalars! {
     DATE_TIME = "DateTime", DateTime, "A slightly refined version of RFC-3339 compliant DateTime Scalar";
     /// `Time`: a string with a time of day and an offset.
     TIME = "Time", Time, "An RFC-3339 compliant Full Time Scalar";
-    /// A number within Cortenql but a string in responses, since JavaScript loses precision above 2^53.
+    /// A number within CortenQL but a string in responses, since JavaScript loses precision above 2^53.
     LONG = "Long", Long, "Long type that serializes/deserializes to/from a string.";
     /// `Short`: a signed 16-bit integer.
     SHORT = "Short", Short, "A 16-bit signed integer";
@@ -124,8 +124,8 @@ scalars! {
     BACKING_DATA = "BackingData", BackingData, "Custom scalar type for private fields";
 }
 
-/// The scalars supported by Cortenql, not including the built-in ones.
-pub static VIADUCT_STANDARD_SCALARS: [&ScalarType; 10] =
+/// The scalars supported by CortenQL, not including the built-in ones.
+pub static CORTENQL_STANDARD_SCALARS: [&ScalarType; 10] =
     [&DATE, &BIG_DECIMAL, &BIG_INTEGER, &BYTE, &SHORT, &JSON, &TIME, &BACKING_DATA, &DATE_TIME, &LONG];
 
 /// The scalars of the GraphQL specification.
@@ -133,7 +133,7 @@ static BUILT_IN_SCALARS: [&ScalarType; 5] = [&INT, &FLOAT, &STRING, &BOOLEAN, &I
 
 /// The scalar with this name. Scalars that only a schema knows about accept any value, like `JSON`.
 pub fn scalar_type(name: &str) -> &'static ScalarType {
-    let known = BUILT_IN_SCALARS.iter().chain(&VIADUCT_STANDARD_SCALARS);
+    let known = BUILT_IN_SCALARS.iter().chain(&CORTENQL_STANDARD_SCALARS);
     known.copied().find(|scalar| scalar.name == name).unwrap_or(&JSON)
 }
 
@@ -390,7 +390,7 @@ impl ScalarType {
         }
     }
 
-    /// The error for an input of the wrong type, worded differently for built-in and Cortenql scalars.
+    /// The error for an input of the wrong type, worded differently for built-in and CortenQL scalars.
     fn mismatch<T>(&self, input: &JsonValue, stage: CoercionStage) -> Result<T, Throwable> {
         let (name, actual) = (self.name, type_name(input));
         fail(

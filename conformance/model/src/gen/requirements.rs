@@ -1,4 +1,4 @@
-//! What only Viaduct has: nodes, access checkers, and the selections that resolvers and checkers require.
+//! What only CortenQL has: nodes, access checkers, and the selections that resolvers and checkers require.
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::values::{self, Position};

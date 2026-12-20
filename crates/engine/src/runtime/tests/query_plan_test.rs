@@ -14,7 +14,7 @@ use serde_json::json;
 
 use super::mock_registry::MockRegistry;
 use super::{failure, name, plain_schema, schema, select};
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
@@ -624,7 +624,7 @@ fn execution_conditions() {
     let registry = MockRegistry::default().field_resolver("Query.x", "y", vec![]);
     let mut fixture = Fixture::new("type Query { x: Int, y: Int }", registry);
     assert!(fixture.plan("{ x }").execution_condition.should_execute(None));
-    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn ViaductDataFetchingEnvironment>| false);
+    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn CortenQLDataFetchingEnvironment>| false);
     fixture.parameters.execution_condition = never;
     let plan = fixture.plan("{ x }");
     assert!(!plan.execution_condition.should_execute(None));
@@ -743,7 +743,7 @@ fn cached_subqueries() {
     };
     let x = parse_selections("Query", "x").unwrap();
     let default = ExecutionAttribution::default();
-    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn ViaductDataFetchingEnvironment>| false);
+    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn CortenQLDataFetchingEnvironment>| false);
     let plan = build(&x, &default, &always_execute());
     assert!(Arc::ptr_eq(&plan, &build(&x, &default, &always_execute())));
     let patched = build(&x, &ExecutionAttribution::from_resolver("One"), &never);

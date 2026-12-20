@@ -11,6 +11,8 @@ Oracle: `golden/codecs.jsonl`, written by the JDK, Guava and the standard librar
 | A global ID with such digits in an escape, `:%１１` | the character 0x11 | refused |
 | A global ID whose escapes are the UTF-8 form of a surrogate, `%ED%BC%91` | one U+FFFD | three U+FFFD |
 
+The cursors here have upstream's prefix, with which the test runs the codec.
+
 Everything that either codec writes is read correctly by the other, and every other text of the 6,200 in the file too.
 
 ## Upstream

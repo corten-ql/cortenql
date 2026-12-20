@@ -1,11 +1,11 @@
 use super::{get, names, schema};
-use crate::schema::viaduct_reverse_schema::ViaductReverseSchema;
-use crate::schema::viaduct_schema::{Def, Definition, ViaductSchema};
+use crate::schema::cortenql_reverse_schema::CortenQLReverseSchema;
+use crate::schema::cortenql_schema::{CortenQLSchema, Def, Definition};
 
 /// What refers to a type or, with `@`, to a directive. Coordinates of fields and arguments include
 /// what they are in.
-fn inbound(schema: &ViaductSchema, target: &str) -> Vec<String> {
-    let reverse = ViaductReverseSchema::new(schema);
+fn inbound(schema: &CortenQLSchema, target: &str) -> Vec<String> {
+    let reverse = CortenQLReverseSchema::new(schema);
     let show = |def: &Def<'_>| match def {
         Def::Field(field) => field.coordinate(),
         Def::EnumValue(value) => format!("{}.{}", value.containing_def().name(), value.name()),
@@ -16,13 +16,13 @@ fn inbound(schema: &ViaductSchema, target: &str) -> Vec<String> {
     all.sort();
     all
 }
-fn top_level(schema: &ViaductSchema, target: &str) -> Vec<String> {
-    let reverse = ViaductReverseSchema::new(schema);
+fn top_level(schema: &CortenQLSchema, target: &str) -> Vec<String> {
+    let reverse = CortenQLReverseSchema::new(schema);
     let mut all = names(reverse.referencing_top_level_defs(find(schema, target)).unwrap());
     all.sort_unstable();
     all.into_iter().map(Into::into).collect()
 }
-fn find<'s>(schema: &'s ViaductSchema, target: &str) -> Def<'s> {
+fn find<'s>(schema: &'s CortenQLSchema, target: &str) -> Def<'s> {
     match target.strip_prefix('@') {
         Some(directive) => schema.get_directive(directive).unwrap().into(),
         None => get(schema, target).into(),
@@ -60,7 +60,7 @@ fn the_methods_for_one_kind_split_the_inbound_definitions() {
          directive @d(e: E) on OBJECT
          type Query implements I { id: ID! i: I f(e: E): E }",
     );
-    let reverse = ViaductReverseSchema::new(&schema);
+    let reverse = CortenQLReverseSchema::new(&schema);
     let i = get(&schema, "I");
     assert_eq!(names(reverse.inbound_fields(i).unwrap()), ["ref", "i"]);
     assert_eq!(names(reverse.inbound_type_defs(i).unwrap()), ["Obj", "Query"]);
@@ -116,11 +116,11 @@ fn a_definition_with_many_references_is_listed_once() {
 fn definitions_of_other_schemas_are_rejected() {
     let sdl = "type Query { f: String }";
     let (mine, other) = (schema(sdl), schema(sdl));
-    let reverse = ViaductReverseSchema::new(&mine);
+    let reverse = CortenQLReverseSchema::new(&mine);
     let foreign = get(&other, "Query");
     assert!(reverse.inbound_defs(foreign).is_err());
     assert!(reverse.inbound_fields(foreign).is_err());
     assert!(reverse.referencing_top_level_defs(foreign).is_err());
-    let empty = ViaductSchema::empty();
-    assert!(ViaductReverseSchema::new(&empty).schema().is_same(&empty));
+    let empty = CortenQLSchema::empty();
+    assert!(CortenQLReverseSchema::new(&empty).schema().is_same(&empty));
 }

@@ -1,29 +1,29 @@
 //! Writes a schema as GraphQL syntax.
 //!
-//! This is the way back from a `ViaductSchema` to a document or SDL text, the inverse of
+//! This is the way back from a `CortenQLSchema` to a document or SDL text, the inverse of
 //! `type_definition_registry_decoder`. It adds `to_document` and `to_sdl` to the schema.
 use apollo_compiler::ast::{
     self, Definition as Syntax, Document, FloatValue, InputValueDefinition, IntValue, OperationType, Type, Value,
 };
 use apollo_compiler::{name, Name, Node};
 
-use crate::schema::literal::Literal;
-use crate::schema::viaduct_schema::{
-    AppliedDirective, Arg, Definition, Directive, EnumValue, Extension, Field, TypeDef, TypeDefKind, TypeExpr,
-    ViaductSchema, VIADUCT_IGNORE_SYMBOL,
+use crate::schema::cortenql_schema::{
+    AppliedDirective, Arg, CortenQLSchema, Definition, Directive, EnumValue, Extension, Field, TypeDef, TypeDefKind,
+    TypeExpr, CORTENQL_IGNORE_SYMBOL,
 };
+use crate::schema::literal::Literal;
 
-/// Options of [`ViaductSchema::to_document`] and [`ViaductSchema::to_sdl`].
+/// Options of [`CortenQLSchema::to_document`] and [`CortenQLSchema::to_sdl`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct DocumentOptions {
-    /// Gives objects, interfaces and unions a member named `VIADUCT_IGNORE`. GraphQL does not allow
-    /// them to be empty, and [`ViaductSchema`] leaves this member out when it reads the document.
+    /// Gives objects, interfaces and unions a member named `CORTENQL_IGNORE`. GraphQL does not allow
+    /// them to be empty, and [`CortenQLSchema`] leaves this member out when it reads the document.
     pub add_stubs: bool,
     /// Writes one definition for each type, and no extensions.
     pub merge_extensions: bool,
 }
 
-impl ViaductSchema {
+impl CortenQLSchema {
     /// Has a `schema` definition only if the root types do not follow from the names of the types.
     /// The names of the source files are lost.
     ///
@@ -44,7 +44,7 @@ impl ViaductSchema {
         }
         if options.add_stubs {
             let fields = vec![stub_field()];
-            let name = Name::new_static_unchecked(VIADUCT_IGNORE_SYMBOL);
+            let name = Name::new_static_unchecked(CORTENQL_IGNORE_SYMBOL);
             let stub = ast::ObjectTypeDefinition {
                 description: None,
                 name,
@@ -57,7 +57,7 @@ impl ViaductSchema {
         document.definitions.extend(self.directives().map(directive));
         document
     }
-    /// The schema as SDL text. See [`ViaductSchema::to_document`].
+    /// The schema as SDL text. See [`CortenQLSchema::to_document`].
     pub fn to_sdl(&self, options: DocumentOptions) -> String {
         self.to_document(options).to_string()
     }
@@ -92,7 +92,7 @@ fn is_empty(extension: Extension<'_>) -> bool {
         && extension.supers().next().is_none()
 }
 fn stub_field() -> Node<ast::FieldDefinition> {
-    let name = Name::new_static_unchecked(VIADUCT_IGNORE_SYMBOL);
+    let name = Name::new_static_unchecked(CORTENQL_IGNORE_SYMBOL);
     let ty = Type::Named(name!("String"));
     ast::FieldDefinition { description: None, name, arguments: vec![], ty, directives: Default::default() }.into()
 }
@@ -128,7 +128,7 @@ fn definition(def: TypeDef<'_>, extensions: &[Extension<'_>], options: DocumentO
         Parts::of(def, extensions);
     if options.add_stubs {
         fields.push(stub_field());
-        members.push(Name::new_static_unchecked(VIADUCT_IGNORE_SYMBOL));
+        members.push(Name::new_static_unchecked(CORTENQL_IGNORE_SYMBOL));
     }
     match def.kind() {
         TypeDefKind::Scalar => {
@@ -171,11 +171,11 @@ fn extension(extension: Extension<'_>) -> Syntax {
     }
 }
 
-fn applied_to<'s>(schema: &ViaductSchema, def: impl Definition<'s>) -> ast::DirectiveList {
+fn applied_to<'s>(schema: &CortenQLSchema, def: impl Definition<'s>) -> ast::DirectiveList {
     def.applied_directives().into_iter().map(|it| applied(schema, it)).collect()
 }
 /// A null that was not written has no default value that it could replace, so it is left out.
-fn applied(schema: &ViaductSchema, applied: &AppliedDirective) -> Node<ast::Directive> {
+fn applied(schema: &CortenQLSchema, applied: &AppliedDirective) -> Node<ast::Directive> {
     let definition = schema.get_directive(&applied.name);
     let has_default = |name: &str| {
         let mut args = definition.into_iter().flat_map(Directive::args);

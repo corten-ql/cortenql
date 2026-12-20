@@ -14,7 +14,7 @@ rust-version = "1.89"
 apollo-compiler = "1.34.0"
 # arbitrary_precision keeps every digit of BigInteger and BigDecimal values.
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
-cortenql = { path = "crates/viaduct", version = "0.1.0" }
+cortenql = { path = "crates/cortenql", version = "0.1.0" }
 cortenql_codegen = { path = "crates/codegen", version = "0.1.0" }
 cortenql_engine = { path = "crates/engine", version = "0.1.0" }
 cortenql_errors = { path = "crates/errors", version = "0.1.0" }

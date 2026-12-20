@@ -2,10 +2,10 @@
 use std::collections::BTreeSet;
 
 use super::{SchemaLocation, ValidationContext, ValidationRule};
+use crate::schema::cortenql_schema::{Arg, Definition, Directive, Field, TypeDef, TypeDefKind};
 use crate::schema::schema_provenance::SchemaProvenance;
-use crate::schema::viaduct_schema::{Arg, Definition, Directive, Field, TypeDef, TypeDefKind};
 
-/// Cortenql has no subscriptions. Reports each field that is not the placeholder `_`, so that the
+/// CortenQL has no subscriptions. Reports each field that is not the placeholder `_`, so that the
 /// location is the file that added it.
 pub struct NoSubscriptionsRule;
 impl ValidationRule for NoSubscriptionsRule {
@@ -19,7 +19,7 @@ impl ValidationRule for NoSubscriptionsRule {
         let Some(subscription) = context.schema().subscription_type() else { return };
         for field in subscription.fields().filter(|field| field.name() != "_") {
             let message = format!(
-                "Subscription type '{}' is not allowed. Viaduct does not support GraphQL subscriptions.",
+                "Subscription type '{}' is not allowed. CortenQL does not support GraphQL subscriptions.",
                 subscription.name()
             );
             context.report_error("SUBSCRIPTION_NOT_ALLOWED", message, SchemaLocation::of_field(field));

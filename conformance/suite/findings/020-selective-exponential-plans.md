@@ -1,6 +1,6 @@
 # 020: A short query can keep the engine busy without end if a resolver is selective
 
-Oracle: the bound on real time in `src/runtime.rs`. Found by `selective` in `tests/viaduct.rs` with `CONFORMANCE_SEED=1 CONFORMANCE_CASES=60000`.
+Oracle: the bound on real time in `src/runtime.rs`. Found by `selective` in `tests/cortenql.rs` with `CONFORMANCE_SEED=1 CONFORMANCE_CASES=60000`.
 
 ## Case
 

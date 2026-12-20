@@ -28,7 +28,7 @@ use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 pub use generator::generate;
 use generator::{generate_with, ApiPath};
 
-/// Reads a schema that does not contain Cortenql's own definitions, and writes the code to `output`.
+/// Reads a schema that does not contain CortenQL's own definitions, and writes the code to `output`.
 ///
 /// For build scripts. The code refers to the `cortenql` crate, like the code of `cortenql::schema!`.
 pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
