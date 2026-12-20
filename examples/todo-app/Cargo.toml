@@ -1,0 +1,20 @@
+[package]
+name = "todo_app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+axum = "0.8"
+cortenql.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json.workspace = true
+tasks = { path = "modules/tasks" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true
