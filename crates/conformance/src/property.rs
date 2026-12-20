@@ -18,14 +18,10 @@ use crate::runtime;
 /// The number of cases of a property, unless `CONFORMANCE_CASES` has another one.
 const CASES: u32 = 500;
 
-/// The size of the largest cases that are executed, in decisions of oracle A. Nested lists of objects that refer to
-/// each other can make a response of many megabytes, for which the engine needs minutes without optimization.
-const LARGEST: usize = 20_000;
-
 /// The features that a case exercised, or how the engine's answer differs from the one of oracle A.
 pub fn verdict(case: &Case) -> Result<BTreeSet<&'static str>, String> {
     let expected = reference::execute(case);
-    if expected.features.values().sum::<usize>() > LARGEST {
+    if expected.is_too_large() {
         return Ok(BTreeSet::from(["too_large"]));
     }
     let observed = runtime::run(case).map_err(|problem| problem.to_string())?;

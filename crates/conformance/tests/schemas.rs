@@ -2,13 +2,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
-use apollo_compiler::ast::{FieldDefinition, InputValueDefinition, Type};
+use apollo_compiler::ast::{FieldDefinition, InputValueDefinition};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Node, Schema};
 use viaduct_conformance::adapter;
 use viaduct_conformance::corpus::Known;
 use viaduct_conformance::property::check_by;
 use viaduct_conformance_model::case::{Case, SchemaSpec};
+use viaduct_conformance_model::gen::exclusion::LOST_CIRCLE;
 use viaduct_conformance_model::gen::{Draw, GenConfig};
 use viaduct_conformance_model::scope::{self, Scopes, Scoping, SCOPES};
 use viaduct_conformance_model::validity;
@@ -88,17 +89,13 @@ fn text() {
 }
 
 /// Whether a field has an argument of a type that the view does not have. Upstream does not look at arguments, so
-/// there is no rule.
-fn has_lost_argument(schema: &Shape, view: &SchemaSpec) -> bool {
-    let is_there =
-        |ty: &Type| !schema.contains_key(ty.inner_named_type().as_str()) || view.get(ty.inner_named_type()).is_some();
-    let fields = view.types.iter().flat_map(|ty| view.fields(&ty.name));
-    fields.flat_map(|field| &field.arguments).any(|argument| {
-        let ty = Type::parse(argument.ty.to_string(), "type").expect("it is one");
-        !is_there(&ty)
-    })
+/// there is no rule for such a field.
+fn has_lost_argument(schema: &SchemaSpec, view: &SchemaSpec) -> bool {
+    let fields = schema.types.iter().flat_map(|ty| schema.fields(&ty.name));
+    let mut names = fields.flat_map(|field| &field.arguments).map(|argument| argument.ty.name());
+    names.any(|name| schema.get(name).is_some() && view.get(name).is_none())
 }
-fn judge_scopes(case: &Case, number: u64) -> Result<&'static str, String> {
+fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static str, String> {
     let mut draw = Draw::new(number);
     let scoping = Scoping::generate(&case.schema, &mut draw);
     let selected = scope::some(&Scopes::from(SCOPES), 0.3, &mut draw);
@@ -122,13 +119,14 @@ fn judge_scopes(case: &Case, number: u64) -> Result<&'static str, String> {
         };
     }
     let expected = scoping.view(&case.schema, &selected);
-    if has_lost_argument(&complete, &expected) {
+    if has_lost_argument(&case.schema, &expected) {
         return Ok("lost_argument");
     }
     let actual = match (actual, expected_shape(&expected)) {
         (Ok(actual), _) => actual,
         // Nothing is left that could be a schema.
         (Err(_), Err(_)) => return Ok("no_view"),
+        (Err(_), Ok(_)) if is_excluded && scoping.loses_circle(&case.schema, &selected) => return Ok("lost_circle"),
         (Err(error), Ok(_)) => return Err(with_schema(format!("there is a view, but: {error}"))),
     };
     let view = shape(&actual.filtered, &case.schema);
@@ -169,8 +167,30 @@ fn leads_nowhere(member: &str, view: &Shape, expected: &Shape) -> bool {
 #[test]
 fn scopes() {
     let required = [("a_part", 15), ("broken_rule", 3), ("no_view", 1)];
-    let judge = |case: &Case, number| judge_scopes(case, number).map(|feature| [feature]);
+    let is_excluded = Known::load().excluded().contains(LOST_CIRCLE);
+    let judge = |case: &Case, number| judge_scopes(case, number, is_excluded).map(|feature| [feature]);
     check_by("scopes", GenConfig::default(), &required, judge, |_| String::new());
+}
+
+/// `U` only leads to `A`, which leads to nothing that is visible. With other names `U` is removed as well.
+#[test]
+fn scopes_in_a_circle() {
+    let mut different = Vec::new();
+    for names in [["A", "B", "U"], ["U", "B", "A"]] {
+        let [a, b, u] = names;
+        let sdl = format!(
+            "type {a} @scope(to: [\"*\"]) {{ b: {b} }} type {b} @scope(to: [\"partner\"]) {{ u: {u} }} \
+             union {u} @scope(to: [\"*\"]) = {a} type Query @scope(to: [\"*\"]) {{ q: Int }}"
+        );
+        let spec = SchemaSpec { types: Vec::new() };
+        let schema = adapter::schema_of(&spec, sdl).expect("it is valid");
+        let mode = SchemaScopingMode::scope_aware(SCOPES).expect("these are scopes");
+        let view = SchemaView::scoped(["internal"]).expect("it is a scope");
+        if let Err(error) = ScopedSchemaBuilder::new(schema.schema().clone(), mode).build(&view) {
+            different.push((names.concat(), error.to_string()));
+        }
+    }
+    Known::load().compare("circle: ", &different);
 }
 
 /// Wrong text gives an error, whatever characters it has.

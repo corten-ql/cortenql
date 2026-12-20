@@ -223,6 +223,9 @@ pub fn json(config: &GenConfig, schema: &SchemaSpec, ty: &TypeRef, depth: usize,
                 let ty = if *one_of { field.ty.clone().non_null() } else { field.ty.clone() };
                 given.insert(field.name.clone(), json(config, schema, &ty, depth.saturating_sub(1), draw));
             }
+            if *one_of && draw.chance(config.wrong_variable_weight) {
+                given.values_mut().for_each(|value| *value = JsonValue::Null);
+            }
             if draw.chance(config.wrong_variable_weight) {
                 given.insert("unknown".to_owned(), json!(1));
             }

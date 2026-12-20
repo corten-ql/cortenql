@@ -12,16 +12,19 @@ pub const NULL_FOR_CONDITION: &str = "null_variable_in_condition";
 pub const VARIABLE_WITHOUT_RESPONSE: &str = "variable_without_response";
 /// An item of a list is not an object or a list where it has to be, or an object of an impossible type.
 pub const WRONG_ITEM: &str = "wrong_item";
-/// A document gives a nullable variable to the field of a `@oneOf` input. Generated cases never do. The constant is
+/// A document gives null or a nullable variable to the field of a `@oneOf` input. Generated cases never do. The constant is
 /// also in the message of `validity::check_document`.
-pub const NULLABLE_VARIABLE_FOR_ONE_OF: &str = "nullable_variable_for_one_of";
+pub const NULL_FOR_ONE_OF: &str = "null_for_one_of";
+/// A view of some scopes loses a circle of types. `tests/schemas.rs` then accepts that there is no view.
+pub const LOST_CIRCLE: &str = "lost_circle";
 /// Every feature that [`super::GenConfig::excluded`] can have.
 pub const EXCLUDABLE: &[&str] = &[
     NULL_FOR_NON_NULL_POSITION,
     NULL_FOR_CONDITION,
     VARIABLE_WITHOUT_RESPONSE,
     WRONG_ITEM,
-    NULLABLE_VARIABLE_FOR_ONE_OF,
+    NULL_FOR_ONE_OF,
+    LOST_CIRCLE,
 ];
 
 /// Whether the case has the feature. Shrinking can lead from one problem to another one, and a known one would hide

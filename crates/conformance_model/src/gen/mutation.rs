@@ -171,6 +171,20 @@ fn value(draw: &mut Draw) -> Value {
     ];
     draw.pick(&values).clone()
 }
+/// Changes the value or something in it. What is added to a list or an object comes after parts that are right.
+fn spoil(old: &mut Value, draw: &mut Draw) {
+    match old {
+        Value::List(items) if draw.chance(0.7) => match chosen(items, draw) {
+            Some(item) if draw.chance(0.5) => spoil(item.make_mut(), draw),
+            _ => items.push(value(draw).into()),
+        },
+        Value::Object(fields) if draw.chance(0.7) => match chosen(fields, draw) {
+            Some((_, field)) if draw.chance(0.7) => spoil(field.make_mut(), draw),
+            _ => fields.push((name(draw.pick(&["a", "b", "nope"])), value(draw).into())),
+        },
+        old => *old = value(draw),
+    }
+}
 /// Some type of the schema, or one that it does not have.
 fn type_name(schema: &SchemaSpec, draw: &mut Draw) -> Name {
     let types = schema.types.iter().map(|ty| ty.name.as_str());
@@ -186,9 +200,8 @@ fn unknown_field(document: &mut Document, schema: &SchemaSpec, draw: &mut Draw) 
 }
 fn wrong_argument(document: &mut Document, _: &SchemaSpec, draw: &mut Draw) -> Option<()> {
     let change = |field: &mut Field, draw: &mut Draw| {
-        let value = value(draw);
         if let Some(argument) = chosen(&mut field.arguments, draw) {
-            argument.make_mut().value = value.into();
+            spoil(argument.make_mut().value.make_mut(), draw);
         }
     };
     change_field(document, draw, |field| !field.arguments.is_empty(), change)
@@ -291,6 +304,15 @@ fn change_variable(
     change(chosen(&mut variables, draw)?.make_mut(), draw);
     Some(())
 }
+/// Allows or excludes null, for the type or for items at some depth.
+fn change_nullability(ty: Type, draw: &mut Draw) -> Type {
+    match ty {
+        Type::List(item) if draw.chance(0.6) => Type::List(Box::new(change_nullability(*item, draw))),
+        Type::NonNullList(item) if draw.chance(0.6) => Type::NonNullList(Box::new(change_nullability(*item, draw))),
+        ty if ty.is_non_null() => ty.nullable(),
+        ty => ty.non_null(),
+    }
+}
 fn variable_position(document: &mut Document, schema: &SchemaSpec, draw: &mut Draw) -> Option<()> {
     change_variable(document, draw, |variable, draw| {
         let ty = (*variable.ty).clone();
@@ -298,15 +320,20 @@ fn variable_position(document: &mut Document, schema: &SchemaSpec, draw: &mut Dr
             0 => Type::Named(type_name(schema, draw)),
             1 => ty.list(),
             2 => ty.item_type().clone(),
-            _ if ty.is_non_null() => ty.nullable(),
-            _ => ty.non_null(),
+            _ => change_nullability(ty, draw),
         };
         variable.ty = ty.into();
     })
 }
 fn variable_default(document: &mut Document, _: &SchemaSpec, draw: &mut Draw) -> Option<()> {
     change_variable(document, draw, |variable, draw| {
-        variable.default_value = if draw.chance(0.3) { None } else { Some(value(draw).into()) };
+        variable.default_value = match variable.default_value.take() {
+            Some(mut old) if draw.chance(0.5) => {
+                spoil(old.make_mut(), draw);
+                Some(old)
+            }
+            _ => draw.chance(0.7).then(|| value(draw).into()),
+        };
     })
 }
 /// A directive that is unknown, in a wrong place, there twice, or without its argument.

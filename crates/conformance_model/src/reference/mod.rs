@@ -96,6 +96,16 @@ pub struct Response {
     pub features: BTreeMap<&'static str, usize>,
 }
 
+/// The size of the largest response that is complete, in features. Nested lists of objects that refer to each other can
+/// make one of many gigabytes, so a larger one is cut off, and only good for `Response::is_too_large`.
+const LARGEST: usize = 20_000;
+
+impl Response {
+    pub fn is_too_large(&self) -> bool {
+        self.features.values().sum::<usize>() > LARGEST
+    }
+}
+
 /// A null that the position does not allow.
 struct Propagates;
 type Complete = Result<JsonValue, Propagates>;
@@ -287,6 +297,9 @@ impl<'a> Reference<'a> {
     /// `ExecuteSelectionSet`
     fn execute_selection_set(&mut self, object: &ObjectId, sets: &[(&'a [Selection], bool)], path: &Path) -> Complete {
         let mut result = Ok(Map::new());
+        if self.response.is_too_large() {
+            return result.map(JsonValue::Object);
+        }
         for (key, fields) in self.collect_fields(&object.type_name, sets) {
             let value = self.execute_field(object, &fields, &path.key(key));
             match (&mut result, value) {

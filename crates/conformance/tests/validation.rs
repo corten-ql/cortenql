@@ -15,14 +15,14 @@ use viaduct_conformance_model::gen::exclusion::{shows, NULL_FOR_CONDITION, NULL_
 use viaduct_conformance_model::gen::{mutation, schemas, Draw, GenConfig};
 use viaduct_conformance_model::reference::ErrorKind;
 use viaduct_conformance_model::validity;
+use viaduct_engine::api::engine_schema::EngineSchema;
 use viaduct_graphql::validation::validate_document;
 
 /// More than enough for a small document, also without optimization and on a busy machine.
 const TIME: Duration = Duration::from_secs(10);
 
 /// What the engine finds wrong with a document. `Err` if it does not answer properly.
-fn mistakes(case: &Case, document: &str) -> Result<Vec<String>, String> {
-    let schema = adapter::schema(case).map_err(|error| error.to_string())?;
+fn mistakes(case: &Case, schema: &EngineSchema, document: &str) -> Result<Vec<String>, String> {
     let parsed = match Document::parse(document, "document") {
         Ok(parsed) => parsed,
         // The engine has the parser of `apollo-compiler`, so there is nothing to compare.
@@ -38,9 +38,9 @@ fn mistakes(case: &Case, document: &str) -> Result<Vec<String>, String> {
 }
 
 /// The verdict that both judges have about a document, or how they differ.
-fn compare(case: &Case, document: &str) -> Result<&'static str, String> {
+fn compare(case: &Case, schema: &EngineSchema, document: &str) -> Result<&'static str, String> {
     let expected = validity::check_document(&case.schema, document);
-    match (expected, &mistakes(case, document)?[..]) {
+    match (expected, &mistakes(case, schema, document)?[..]) {
         (Ok(()), []) => Ok("valid"),
         (Err(_), [_, ..]) => Ok("invalid"),
         (Ok(()), errors) => Err(format!("only the engine rejects it: {errors:#?}")),
@@ -49,19 +49,31 @@ fn compare(case: &Case, document: &str) -> Result<&'static str, String> {
 }
 
 /// Both judges agree, and what they accept can be executed.
-fn judge(case: &Case, number: u64, excluded: &BTreeSet<String>) -> Result<Vec<&'static str>, String> {
+fn judge(case: &Case, number: u64, excluded: &BTreeSet<String>) -> Result<BTreeSet<&'static str>, String> {
+    let schema = adapter::schema(case).map_err(|error| error.to_string())?;
+    let mut draw = Draw::new(number);
+    // The schema is most of the work, so it is used for several documents.
+    let results: Result<Vec<_>, _> = (0..8).map(|_| judge_mutation(case, &schema, &mut draw, excluded)).collect();
+    Ok(results?.into_iter().flatten().collect())
+}
+fn judge_mutation(
+    case: &Case,
+    schema: &EngineSchema,
+    draw: &mut Draw,
+    excluded: &BTreeSet<String>,
+) -> Result<[&'static str; 2], String> {
     let mut document = Document::parse(case.operation.to_document(), "document").expect("the case is valid");
-    let mutation = mutation::mutate(&mut document, &case.schema, &mut Draw::new(number));
+    let mutation = mutation::mutate(&mut document, &case.schema, draw);
     let document = document.to_string();
     let with_document = |problem: String| format!("after the mutation '{mutation}': {problem}\n{document}");
-    let verdict = match compare(case, &document) {
+    let verdict = match compare(case, schema, &document) {
         Err(problem) if excluded.iter().any(|feature| problem.contains(feature)) => "known difference",
         verdict => verdict.map_err(with_document)?,
     };
     if verdict == "valid" {
         execute(case, &document, excluded).map_err(with_document)?;
     }
-    Ok(vec![mutation, verdict])
+    Ok([mutation, verdict])
 }
 /// The mutation can change what a resolver gets and what is selected, so there is no expected response. But none of
 /// the errors is one of the engine itself.
@@ -92,7 +104,7 @@ fn may_show_null_findings(case: &Case, excluded: &BTreeSet<String>) -> bool {
 
 #[test]
 fn verdicts() {
-    let required: Vec<_> = mutation::names().map(|name| (name, 1)).chain([("valid", 10), ("invalid", 40)]).collect();
+    let required: Vec<_> = mutation::names().map(|name| (name, 10)).chain([("valid", 60), ("invalid", 90)]).collect();
     let excluded = Known::load().excluded();
     let judge = |case: &Case, number| judge(case, number, &excluded);
     check_by("verdicts", GenConfig::default(), &required, judge, |_| String::new());
@@ -109,7 +121,27 @@ fn stored_documents() {
         let mut case = GenConfig::default().generate(0);
         case.schema = schemas::parse(sdl);
         let name = path.file_name().expect("it is a file").to_string_lossy().into_owned();
-        differences.extend(compare(&case, document).err().map(|why| (name, why)));
+        differences.extend(
+            compare(&case, &adapter::schema(&case).expect("it is valid"), document).err().map(|why| (name, why)),
+        );
     }
     Known::load().compare("validation: ", &differences);
+}
+
+/// Fields that are merged at every level double at each one if a check follows them one by one.
+#[test]
+fn deep_merging_is_fast() {
+    const DEPTH: usize = 40;
+    let mut case = GenConfig::default().generate(0);
+    case.schema = schemas::parse("type Query { a: Query b: Int }");
+    let fragment = |level: usize| {
+        let next = if level + 1 < DEPTH { format!("...F{}", level + 1) } else { "b".to_owned() };
+        format!("fragment F{level} on Query {{ a {{ {next} }} a {{ {next} }} }}\n")
+    };
+    let spreads = "{ ...F0 ...F0 a { ...F1 } }\n".to_owned() + &(0..DEPTH).map(fragment).collect::<String>();
+    let nested = (0..10).fold("b".to_owned(), |inner, _| format!("a {{ {inner} }} a {{ {inner} }}"));
+    let schema = adapter::schema(&case).expect("it is valid");
+    for document in [spreads, format!("{{ {nested} }}")] {
+        assert_eq!(Ok(Vec::new()), mistakes(&case, &schema, &document));
+    }
 }

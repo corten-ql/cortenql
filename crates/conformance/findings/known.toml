@@ -39,10 +39,10 @@ cases = ["006-wrong-item.json"]
 excludes = ["wrong_item"]
 
 [[finding]]
-id = "007-one-of-variable"
-title = "A nullable variable in a @oneOf literal is valid, as in graphql-java"
-examples = ["validation: 007-one-of-variable.graphql"]
-excludes = ["nullable_variable_for_one_of"]
+id = "007-one-of-null"
+title = "The field of a @oneOf literal can be null or a nullable variable, as in graphql-java"
+examples = ["validation: 007-one-of-null.graphql", "validation: 007-one-of-variable.graphql"]
+excludes = ["null_for_one_of"]
 
 [[finding]]
 id = "008-codec-details"
@@ -77,3 +77,9 @@ examples = [
 id = "010-panic-in-schema-error"
 title = "A mistake in a schema of several files can panic instead of being reported, if it has text like emoji"
 examples = ["text: two files 😀", "text: two files \U0010FFFF", "text: two files 漢字漢字"]
+
+[[finding]]
+id = "011-scopes-in-a-circle"
+title = "Whether a scoped view exists can depend on the names of types, if these refer to each other in a circle"
+examples = ["circle: ABU"]
+excludes = ["lost_circle"]

@@ -12,7 +12,7 @@ use apollo_compiler::{ExecutableDocument, Schema};
 
 use crate::case::{Behaviour, Case, InputSpec, InputValue, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue};
 use crate::case::{ObjectId, OperationDefinition, OperationSpec, MUTATION, QUERY};
-use crate::gen::exclusion::NULLABLE_VARIABLE_FOR_ONE_OF;
+use crate::gen::exclusion::NULL_FOR_ONE_OF;
 use crate::scalars;
 
 /// Says what is wrong with the case.
@@ -212,9 +212,10 @@ fn check_literals(
                     match &given[..] {
                         _ if !one_of => {}
                         [(_, InputValue::Variable(name))] if is_nullable(name) => {
-                            return Err(format!("{value}: {NULLABLE_VARIABLE_FOR_ONE_OF}"));
+                            return Err(format!("{value}: {NULL_FOR_ONE_OF}"));
                         }
-                        [(_, given)] if *given != InputValue::Null => {}
+                        [(_, InputValue::Null)] => return Err(format!("{value}: {NULL_FOR_ONE_OF}")),
+                        [_] => {}
                         _ => return Err(format!("{value} does not have exactly one field")),
                     }
                     self.inputs(fields, given)

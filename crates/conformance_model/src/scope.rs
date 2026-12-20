@@ -102,6 +102,24 @@ impl Scoping {
         });
         SchemaSpec { types: types.collect() }
     }
+
+    /// Whether a type that has something for these scopes is not in the view, and refers to itself through others.
+    /// Upstream removes types in one pass, so whether it notices in time depends on the names.
+    pub fn loses_circle(&self, schema: &SchemaSpec, selected: &Scopes) -> bool {
+        let view = self.view(schema, selected);
+        let lost =
+            schema.types.iter().zip(&self.0).filter(|(ty, scopes)| {
+                view.get(&ty.name).is_none() && !members(&visible(ty, scopes, selected)).is_empty()
+            });
+        lost.into_iter().any(|(ty, _)| {
+            let (mut reached, mut pending) = (BTreeSet::new(), vec![ty.name.clone()]);
+            while let Some(ty) = pending.pop().and_then(|name| schema.types.iter().find(|ty| ty.name == name)) {
+                let names = references(ty).into_iter().map(|(_, name)| name).filter(|name| !scalars::is_scalar(name));
+                pending.extend(names.filter(|name| reached.insert(name.clone())));
+            }
+            reached.contains(&ty.name)
+        })
+    }
 }
 
 fn visible(ty: &TypeSpec, scopes: &TypeScopes, selected: &Scopes) -> TypeSpec {
