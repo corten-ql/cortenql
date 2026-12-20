@@ -246,7 +246,7 @@ pub struct ResolverOutputMissingFieldException {
 }
 impl ResolverOutputMissingFieldException {
     /// The `code` extension of the error that the client sees.
-    pub const GRAPHQL_ERROR_CODE: &'static str = "VIADUCT_RESOLVER_OUTPUT_MISSING_FIELD";
+    pub const GRAPHQL_ERROR_CODE: &'static str = "CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD";
 }
 impl fmt::Display for ResolverOutputMissingFieldException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

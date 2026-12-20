@@ -150,7 +150,7 @@ async fn complete(parameters: Arc<ExecutionParameters>, fields: Arc<CollectedFie
         logger::<ExecutionGroupTask>().error(message);
         let error = GraphQLError {
             path: Some(path.clone()),
-            error_type: ErrorClassification::new("VIADUCT_INTERNAL_ENGINE_EXCEPTION"),
+            error_type: ErrorClassification::new("CORTENQL_INTERNAL_ENGINE_EXCEPTION"),
             ..GraphQLError::new("Instrumentation of execution group failed")
         };
         Ok(ExecutionGroupResult::failed(errors.into_iter().chain([error]).collect()))

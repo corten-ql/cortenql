@@ -508,7 +508,7 @@ async fn fields_that_a_resolver_left_out_are_reported() {
         assert_eq!(if errors_enabled { vec![expected] } else { vec![] }, errors(&result));
         if errors_enabled {
             let extensions = result.errors[0].extensions.as_ref().unwrap();
-            assert_eq!("VIADUCT_RESOLVER_OUTPUT_MISSING_FIELD", extensions["code"]);
+            assert_eq!("CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD", extensions["code"]);
         }
     }
 }
