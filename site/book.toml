@@ -15,7 +15,7 @@ before = ["links"]
 
 [output.html]
 site-url = "/"
-git-repository-url = "https://github.com/CortenQL/cortenql"
+git-repository-url = "https://github.com/corten-ql/cortenql"
 additional-css = ["theme/site.css"]
 no-section-label = true
 
