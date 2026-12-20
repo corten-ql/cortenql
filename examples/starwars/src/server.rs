@@ -42,7 +42,7 @@ pub async fn router() -> Result<Router> {
 /// Executes the operation of a request against one schema, with the `security-access` header as the request
 /// context. The response has the status 400 without a query and 500 if the engine fails.
 async fn execute(
-    cortenql: &Cortenql,
+    cortenql: &CortenQL,
     schema_id: &SchemaId,
     headers: &HeaderMap,
     mut request: Map<String, Value>,

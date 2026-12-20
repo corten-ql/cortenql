@@ -8,12 +8,12 @@ use serde_json::{json, Value as JsonValue};
 use super::harness::{Module, Resolver};
 use crate::api::engine_schema::EngineSchema;
 use crate::wiring::schema_factory::{
-    from_files, from_prebuilt_type_definition_registry, from_sdl, from_sources, ViaductSchemaLoadException,
+    from_files, from_prebuilt_type_definition_registry, from_sdl, from_sources, CortenQLSchemaLoadException,
 };
 
-const MODULE: &str = "viaduct/final-schema/module/catalog/source/types.graphqls";
-const GENERATED: &str = "viaduct/final-schema/module/catalog/generated/dev.generator/types.graphqls";
-const PLUGIN: &str = "viaduct/final-schema/plugin/dev.plugin/source/types.graphqls";
+const MODULE: &str = "cortenql/final-schema/module/catalog/source/types.graphqls";
+const GENERATED: &str = "cortenql/final-schema/module/catalog/generated/dev.generator/types.graphqls";
+const PLUGIN: &str = "cortenql/final-schema/plugin/dev.plugin/source/types.graphqls";
 
 fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Throwable> {
     from_sources(files.iter().map(|(name, content)| (name.to_string(), content.to_string())).collect())
@@ -21,7 +21,7 @@ fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Throwable> {
 /// The message of a load error and, if there is one, of its cause.
 fn load_error(result: Result<EngineSchema, Throwable>) -> (String, String) {
     let error = result.expect_err("the schema is invalid");
-    let error = error.downcast_ref::<ViaductSchemaLoadException>().unwrap_or_else(|| panic!("{error}"));
+    let error = error.downcast_ref::<CortenQLSchemaLoadException>().unwrap_or_else(|| panic!("{error}"));
     let cause = error.cause.as_ref().map(|cause| (**cause).to_string());
     (error.message.clone(), cause.unwrap_or_default())
 }
@@ -138,7 +138,7 @@ fn errors_in_files_name_them_all_and_the_plugin_to_blame() {
         ("\n\ntype Shared { value: String }", "type Shared { value: Int }"),
     ] {
         let (message, cause) = load_error(load_all(&[(PLUGIN, plugin), (GENERATED, generated)]));
-        let place = "viaduct/final-schema/plugin/dev.plugin/source/types.graphqls:3:";
+        let place = "cortenql/final-schema/plugin/dev.plugin/source/types.graphqls:3:";
         for part in [PLUGIN, GENERATED, "Internal framework/plugin error", place] {
             assert!(message.contains(part), "{part} in {message}");
         }
@@ -173,5 +173,5 @@ fn scalars_of_plugins_are_only_for_the_plugin() {
     let error = load_all(&[(PLUGIN, "scalar FieldSet"), (MODULE, "extend type Query { a(b: FieldSet): Int }")]);
     let (message, cause) = load_error(error);
     assert!(message.contains("FieldSet"), "{message}");
-    assert!(cause.starts_with("viaduct/final-schema/module/catalog/source/types.graphqls:Query.a"), "{cause}");
+    assert!(cause.starts_with("cortenql/final-schema/module/catalog/source/types.graphqls:Query.a"), "{cause}");
 }

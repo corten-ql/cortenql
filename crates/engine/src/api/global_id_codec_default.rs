@@ -15,7 +15,7 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
         .with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
 
-/// Viaduct's standard format: Base64 of `<type name>:<URL-encoded local ID>`.
+/// The standard format: Base64 of `<type name>:<URL-encoded local ID>`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct GlobalIDCodecDefault;
 

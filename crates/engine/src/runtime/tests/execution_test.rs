@@ -10,7 +10,7 @@ use serde_json::{json, Value as JsonValue};
 use super::execution_test_helpers::{data, denied, error, errors, Setup, TestChecker, TestNodeResolver, TestResolver};
 use super::{object_type, plain_schema};
 use crate::api::checker_result::CheckerResult;
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::{ErrorReporter, Metadata};
@@ -508,7 +508,7 @@ async fn fields_that_a_resolver_left_out_are_reported() {
         assert_eq!(if errors_enabled { vec![expected] } else { vec![] }, errors(&result));
         if errors_enabled {
             let extensions = result.errors[0].extensions.as_ref().unwrap();
-            assert_eq!("VIADUCT_RESOLVER_OUTPUT_MISSING_FIELD", extensions["code"]);
+            assert_eq!("CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD", extensions["code"]);
         }
     }
 }
@@ -587,7 +587,7 @@ async fn required_selections_can_have_a_condition() {
         let count = fetches.clone();
         let selections = parse_selections("User", "extra").unwrap();
         let required = RequiredSelectionSet::new(selections, vec![], true).unwrap();
-        let condition = move |_: Option<&dyn ViaductDataFetchingEnvironment>| is_required;
+        let condition = move |_: Option<&dyn CortenQLDataFetchingEnvironment>| is_required;
         let required = required.with_execution_condition(Arc::new(condition));
         let checker = TestChecker::new(move |_, data| {
             let extra = data["key"].get_or_null("extra");

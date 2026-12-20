@@ -5,11 +5,11 @@ use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
-use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, ViaductResolverInstrumentation};
+use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, DefaultResolverInstrumentation};
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::mat::MatSettings;
 use crate::runtime::query_plan::cached::MeterRegistry;
-use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler};
+use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
 use crate::runtime::resolvers::resolver_data_fetcher::{NoTenantNames, TenantNameResolver};
 
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
@@ -34,7 +34,7 @@ pub struct EngineConfiguration {
     /// Several can be combined with `ChainedInstrumentation`.
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Observes resolvers. The default does nothing.
-    pub resolver_instrumentation: Arc<dyn ViaductResolverInstrumentation>,
+    pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
     /// Shared by all tenant APIs, so they can read each other's IDs. The default is the standard format.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
     /// Finds the tenant that owns a field. The default knows no tenants.
@@ -48,7 +48,7 @@ impl Default for EngineConfiguration {
             field_rss_origin_filtering_kill_switch_enabled: false,
             mat: MatSettings::default(),
             resolver_error_reporter: Arc::new(NoopErrorReporter),
-            data_fetcher_exception_handler: Arc::new(ViaductDataFetcherExceptionHandler {
+            data_fetcher_exception_handler: Arc::new(CortenQLDataFetcherExceptionHandler {
                 error_reporter: Arc::new(NoopErrorReporter),
                 error_builder: Arc::new(NoopResolverErrorBuilder),
             }),

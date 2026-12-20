@@ -20,7 +20,7 @@ use std::task::Poll;
 
 use serde_json::{Map, Value};
 
-use crate::throwable::{PanicException, Throwable, ViaductException};
+use crate::throwable::{CortenQLException, PanicException, Throwable};
 
 macro_rules! message_and_cause_exception {
     ($(#[$doc:meta])* $name:ident { $($marker:ident),* }) => {
@@ -44,7 +44,7 @@ macro_rules! message_and_cause_exception {
             }
         }
         impl std::error::Error for $name {}
-        impl ViaductException for $name {
+        impl CortenQLException for $name {
             $(fn $marker(&self) -> bool { true })*
             fn throwable_cause(&self) -> Option<&Throwable> {
                 self.cause.as_ref()
@@ -97,7 +97,7 @@ impl fmt::Display for TenantResolverException {
     }
 }
 impl std::error::Error for TenantResolverException {}
-impl ViaductException for TenantResolverException {
+impl CortenQLException for TenantResolverException {
     fn is_passthrough(&self) -> bool {
         true
     }
@@ -156,7 +156,7 @@ impl fmt::Display for ErroneousFieldException {
     }
 }
 impl std::error::Error for ErroneousFieldException {}
-impl ViaductException for ErroneousFieldException {
+impl CortenQLException for ErroneousFieldException {
     fn is_tenant(&self) -> bool {
         true
     }

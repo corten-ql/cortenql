@@ -1,6 +1,6 @@
 # 018: A selective resolver loses data if a field with a requirement is directly below a field with the same key
 
-Oracle: A, the specification executor. Found by `selective` in `tests/viaduct.rs`.
+Oracle: A, the specification executor. Found by `selective` in `tests/cortenql.rs`.
 
 ## Case
 

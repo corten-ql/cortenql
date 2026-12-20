@@ -1,10 +1,10 @@
 //! The error reported when a schema uses `@scope` incorrectly.
 //!
 //! `scope_directive_parser` creates it while reading and checking `@scope` directives, and `scope_visitors`
-//! while filtering a schema to a set of scopes. It is a `ViaductException`, so it can be raised as a `Throwable`.
+//! while filtering a schema to a set of scopes. It is a `CortenQLException`, so it can be raised as a `Throwable`.
 use std::fmt;
 
-use cortenql_errors::throwable::ViaductException;
+use cortenql_errors::throwable::CortenQLException;
 
 use crate::source_location::SourceLocation;
 
@@ -46,4 +46,4 @@ impl fmt::Display for SchemaScopeValidationError {
     }
 }
 impl std::error::Error for SchemaScopeValidationError {}
-impl ViaductException for SchemaScopeValidationError {}
+impl CortenQLException for SchemaScopeValidationError {}

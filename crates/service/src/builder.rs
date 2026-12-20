@@ -1,4 +1,4 @@
-//! [`Builder`]: the settings of a service, and how a `StandardViaduct` is built from them.
+//! [`CortenQLBuilder`]: the settings of a service, and how a `CortenQL` is built from them.
 use std::sync::Arc;
 
 use cortenql_engine::api::checker_executor::{CheckerExecutorFactory, NoOpCheckerExecutorFactory};
@@ -8,13 +8,13 @@ use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
-use cortenql_engine::api::resolver_instrumentation::ViaductResolverInstrumentation;
+use cortenql_engine::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_engine::runtime::query_plan::cached::MeterRegistry;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::runtime::resolvers::exception_handler::{
-    DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
+    CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler,
 };
 use cortenql_engine::runtime::resolvers::resolver_data_fetcher::TenantNameResolver;
 use cortenql_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
@@ -28,17 +28,17 @@ use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
+use crate::cortenql::CortenQL;
 use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory};
 use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::SchemaConfiguration;
 use crate::schema_registry::SchemaRegistry;
-use crate::standard_viaduct::StandardViaduct;
 
 /// Creates the factory of access checks once the full schema is known.
 type CheckerExecutorFactoryCreator =
     Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync>;
 
-/// The settings of a service. Create one with `StandardViaduct::builder()`.
+/// The settings of a service. Create one with `CortenQL::builder()`.
 ///
 /// It needs at least its schema ([`with_schema_configuration`](Self::with_schema_configuration)), and normally
 /// the resolvers of its tenant modules ([`with_modules`](Self::with_modules)). Everything else has a default.
@@ -48,14 +48,14 @@ type CheckerExecutorFactoryCreator =
 /// Upstream reads some of the settings from a flag manager.
 ///
 /// ```ignore
-/// let cortenql = StandardViaduct::builder()
+/// let cortenql = CortenQL::builder()
 ///     .with_schema_configuration(SchemaConfiguration::from_sdl(include_str!("../schema.graphqls")))
 ///     .with_modules(load_modules([resolvers::module()?])?)
 ///     .build()
 ///     .await?;
 /// ```
 #[derive(Clone)]
-pub struct Builder {
+pub struct CortenQLBuilder {
     engine_configuration: EngineConfiguration,
     data_fetcher_exception_handler: Option<Arc<dyn DataFetcherExceptionHandler>>,
     resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
@@ -68,7 +68,7 @@ pub struct Builder {
     proxy_resolver_factory: Arc<dyn ProxyResolverFactory>,
     lenient_resolver_validation: bool,
 }
-impl Default for Builder {
+impl Default for CortenQLBuilder {
     fn default() -> Self {
         Self {
             engine_configuration: EngineConfiguration::default(),
@@ -86,7 +86,7 @@ impl Default for Builder {
     }
 }
 
-impl Builder {
+impl CortenQLBuilder {
     /// The schema, and which schemas clients can use. Required.
     pub fn with_schema_configuration(mut self, schema_configuration: SchemaConfiguration) -> Self {
         self.schema_configuration = Some(schema_configuration);
@@ -160,7 +160,7 @@ impl Builder {
         self
     }
     /// Observes the calls of resolvers, for example for metrics, tracing or logs.
-    pub fn with_resolver_instrumentation(mut self, instrumentation: Arc<dyn ViaductResolverInstrumentation>) -> Self {
+    pub fn with_resolver_instrumentation(mut self, instrumentation: Arc<dyn CortenQLResolverInstrumentation>) -> Self {
         self.engine_configuration.resolver_instrumentation = instrumentation;
         self
     }
@@ -204,7 +204,7 @@ impl Builder {
     /// if it is invalid, and with a `GraphQLBuildError` if the modules do not fit the schema: a field or type
     /// with `@resolver` has no resolver (unless validation is lenient), a required selection is invalid, or the
     /// schema has subscriptions, which are not supported.
-    pub async fn build(self) -> Result<StandardViaduct, Throwable> {
+    pub async fn build(self) -> Result<CortenQL, Throwable> {
         let Some(schema_configuration) = &self.schema_configuration else {
             let message = "A service needs a schema: call with_schema_configuration";
             return Err(IllegalArgumentException(message.into()).into());
@@ -214,12 +214,12 @@ impl Builder {
     }
 
     /// Uses the schemas of another service, also those that are not built yet. Everything else is new.
-    pub async fn build_with_reused_schemas(self, existing: &StandardViaduct) -> Result<StandardViaduct, Throwable> {
+    pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Throwable> {
         self.build_with(existing.engine_registry().schemas().clone()).await
     }
 
     /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
-    async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<StandardViaduct, Throwable> {
+    async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
         let full_schema = schemas.full_schema().clone();
         let resolver_instrumentation = self.engine_configuration.resolver_instrumentation.clone();
         let mut factory = DispatcherRegistryFactory {
@@ -235,7 +235,7 @@ impl Builder {
 
         let mut configuration = self.engine_configuration;
         configuration.data_fetcher_exception_handler = self.data_fetcher_exception_handler.unwrap_or_else(|| {
-            Arc::new(ViaductDataFetcherExceptionHandler {
+            Arc::new(CortenQLDataFetcherExceptionHandler {
                 error_reporter: configuration.resolver_error_reporter.clone(),
                 error_builder: self.resolver_error_builder,
             })
@@ -247,10 +247,10 @@ impl Builder {
             engine_factory.create_with_document_provider(schema, provider)
         });
         if !self.allow_subscriptions && schemas.base_schema()?.schema().schema_definition.subscription.is_some() {
-            let message = "Viaduct does not currently support subscriptions.";
+            let message = "CortenQL does not currently support subscriptions.";
             return Err(GraphQLBuildError::new(message, None).into());
         }
-        Ok(StandardViaduct::new(engines))
+        Ok(CortenQL::new(engines))
     }
 
     /// The executors of all resolvers by field and node type, with the built-in ones unless they are turned off.

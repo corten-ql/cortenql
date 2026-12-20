@@ -13,7 +13,7 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 
 use crate::default_schema_factory::is_default_scalar;
 use crate::schema::schema_provenance::SchemaProvenance;
@@ -35,7 +35,7 @@ impl fmt::Display for SchemaDefinitionException {
     }
 }
 impl std::error::Error for SchemaDefinitionException {}
-impl ViaductException for SchemaDefinitionException {}
+impl CortenQLException for SchemaDefinitionException {}
 
 /// Parses one file without a name. Problems are `IllegalArgumentException`s.
 ///

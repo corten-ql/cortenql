@@ -1,9 +1,9 @@
 //! What the canonical path of a schema file says about its origin.
 use crate::default_schema_factory::is_default_scalar;
-use crate::schema::resource_paths::ViaductResourcePaths;
-use crate::schema::viaduct_schema::{Definition, TypeDef, TypeDefKind};
+use crate::schema::cortenql_schema::{Definition, TypeDef, TypeDefKind};
+use crate::schema::resource_paths::CortenQLResourcePaths;
 
-/// Where a schema file comes from, read from its path `viaduct/<artifact>/<owner>/<origin>/<file>`.
+/// Where a schema file comes from, read from its path `cortenql/<artifact>/<owner>/<origin>/<file>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct SchemaProvenance {
     /// `application`, `module` or `plugin`.
@@ -20,7 +20,7 @@ impl SchemaProvenance {
     /// `None` if this is not a canonical resource path.
     pub fn parse(source_name: Option<&str>) -> Option<Self> {
         let source_name = source_name?;
-        ViaductResourcePaths::validate(source_name).ok()?;
+        CortenQLResourcePaths::validate(source_name).ok()?;
         let parts: Vec<_> = source_name.split('/').collect();
         let is_application = parts[2] == "application";
         let origin = if is_application { 3 } else { 4 };

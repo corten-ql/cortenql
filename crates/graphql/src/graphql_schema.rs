@@ -13,7 +13,7 @@ use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::{Component, ComponentName, ExtendedType};
 use apollo_compiler::validation::Valid;
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
@@ -32,7 +32,7 @@ impl fmt::Display for SchemaProblem {
     }
 }
 impl std::error::Error for SchemaProblem {}
-impl ViaductException for SchemaProblem {}
+impl CortenQLException for SchemaProblem {}
 
 /// Directives graphql-java puts in every schema and `apollo-compiler` does not.
 static GRAPHQL_JAVA_DIRECTIVES: LazyLock<TypeDefinitionRegistry> = LazyLock::new(|| {

@@ -23,7 +23,7 @@ fn cases() -> Vec<(String, Case)> {
     let mut cases: Vec<_> = files.map(|path| (name(&path), load(&path))).collect();
     cases.sort_by(|(a, _), (b, _)| a.cmp(b));
     let spec = GenConfig { excluded: Known::load().excluded(), ..GenConfig::default() };
-    let viaduct = GenConfig {
+    let checked = GenConfig {
         undeclared_field_resolver_weight: 0.35,
         requirement_weight: 0.7,
         batching_weight: 0.4,
@@ -32,8 +32,8 @@ fn cases() -> Vec<(String, Case)> {
         reference_weight: 0.3,
         ..spec.clone()
     };
-    let selective = GenConfig { selective_weight: 0.6, ..viaduct.clone() };
-    for (name, config) in [("spec", spec), ("viaduct", viaduct), ("selective", selective)] {
+    let selective = GenConfig { selective_weight: 0.6, ..checked.clone() };
+    for (name, config) in [("spec", spec), ("viaduct", checked), ("selective", selective)] {
         cases.extend((0..60).map(|seed| (format!("{name}-{seed}"), config.generate(seed))));
     }
     // These are mostly wrong, so they are about the messages of validation.

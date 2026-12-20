@@ -41,9 +41,9 @@ fn only_allowed_scalars_are_defined() {
     assert_eq!(errors[0].location.to_string(), "custom_scalar.graphqls:DateTime");
 }
 
-const PLUGIN: &str = "viaduct/schema/plugin/dev.federation/source/scalars.graphqls";
-const PLUGIN_TOO: &str = "viaduct/schema/plugin/dev.federation/source/types.graphqls";
-const TENANT: &str = "viaduct/schema/module/catalog/source/types.graphqls";
+const PLUGIN: &str = "cortenql/schema/plugin/dev.federation/source/scalars.graphqls";
+const PLUGIN_TOO: &str = "cortenql/schema/plugin/dev.federation/source/types.graphqls";
+const TENANT: &str = "cortenql/schema/module/catalog/source/types.graphqls";
 
 fn plugin_scalar_errors(files: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     let allowed = NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS.into_iter().chain(DEFAULT_SCALARS));
@@ -58,9 +58,9 @@ fn plugin_scalars_are_for_arguments_of_the_same_plugin() {
         (PLUGIN, "scalar FieldSet"),
         (PLUGIN_TOO, "directive @key(fields: [FieldSet!]) on OBJECT"),
         (TENANT, "type Product @key(fields: [\"id\"]) { id: ID }"),
-        ("viaduct/schema/application/source/schemabase/query.graphqls", "type Query { product: Product }"),
+        ("cortenql/schema/application/source/schemabase/query.graphqls", "type Query { product: Product }"),
         (
-            "viaduct/schema/plugin/other.owner/generated/dev.federation/fields.graphqls",
+            "cortenql/schema/plugin/other.owner/generated/dev.federation/fields.graphqls",
             "extend type Query { entities(representations: [FieldSet!]!): String }",
         ),
     ];
@@ -77,8 +77,8 @@ fn plugin_scalars_are_for_arguments_of_the_same_plugin() {
 
 #[test]
 fn the_file_of_the_reference_decides_which_plugin_it_is_from() {
-    let other = "viaduct/schema/plugin/dev.other/source/extension.graphqls";
-    let generated = "viaduct/schema/plugin/dev.federation/generated/dev.other/directive.graphqls";
+    let other = "cortenql/schema/plugin/dev.other/source/extension.graphqls";
+    let generated = "cortenql/schema/plugin/dev.federation/generated/dev.other/directive.graphqls";
     let errors = plugin_scalar_errors(&[
         (PLUGIN, "scalar FieldSet  type Query { own(arg: FieldSet): String }"),
         (TENANT, "extend type Query { tenant(arg: [FieldSet!]): String }"),
@@ -95,7 +95,7 @@ fn the_file_of_the_reference_decides_which_plugin_it_is_from() {
 
 #[test]
 fn only_plugins_add_scalars() {
-    let application = "viaduct/schema/application/source/schemabase/types.graphqls";
+    let application = "cortenql/schema/application/source/schemabase/types.graphqls";
     let errors = plugin_scalar_errors(&[
         (application, "scalar Custom  type Query { json: JSON }  scalar JSON"),
         (TENANT, "scalar Tenant"),

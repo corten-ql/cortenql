@@ -1,6 +1,6 @@
 //! A model of a GraphQL schema that remembers which extension and which file each part came from.
 //!
-//! A [`ViaductSchema`] is immutable and cheap to clone. Its parts are small handles that borrow from
+//! A [`CortenQLSchema`] is immutable and cheap to clone. Its parts are small handles that borrow from
 //! it and can be copied. Two handles are equal if they stand for the same part of the same schema.
 //! Upstream has a class for each kind of type; here there is one [`TypeDef`] with a kind.
 use std::fmt;
@@ -14,7 +14,7 @@ use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException
 use crate::schema::literal::Literal;
 
 /// An object, field or union member with this name is left out of the schema.
-pub const VIADUCT_IGNORE_SYMBOL: &str = "VIADUCT_IGNORE";
+pub const CORTENQL_IGNORE_SYMBOL: &str = "CORTENQL_IGNORE";
 
 /// The kind of a named type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -128,7 +128,7 @@ impl fmt::Display for AppliedDirective {
 
 // The data that schemas are made of. References to other types are names.
 
-/// The plain data of a whole schema, from which a [`ViaductSchema`] is made.
+/// The plain data of a whole schema, from which a [`CortenQLSchema`] is made.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SchemaData {
     /// The types by name, in the order they are listed.
@@ -232,7 +232,7 @@ pub struct DirectiveData {
 /// Cloning shares the data. Parts are reached through handles such as [`TypeDef`] and [`Field`], which
 /// borrow from the schema.
 #[derive(Clone)]
-pub struct ViaductSchema(Arc<Inner>);
+pub struct CortenQLSchema(Arc<Inner>);
 /// The data of a schema with the indexes computed from it.
 struct Inner {
     data: SchemaData,
@@ -241,13 +241,13 @@ struct Inner {
     /// The unions of each object.
     unions: IndexMap<String, IndexSet<String>>,
 }
-impl fmt::Debug for ViaductSchema {
+impl fmt::Debug for CortenQLSchema {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.types()).finish()
     }
 }
 
-impl ViaductSchema {
+impl CortenQLSchema {
     /// A schema of `data`, after checking its references.
     ///
     /// Fails if a name refers to nothing, or to a type of the wrong kind: with an `IllegalStateException`
@@ -318,7 +318,7 @@ impl ViaductSchema {
     }
 }
 
-/// Checks that every name in `data` refers to something of the right kind. See [`ViaductSchema::new`].
+/// Checks that every name in `data` refers to something of the right kind. See [`CortenQLSchema::new`].
 fn check_references(data: &SchemaData) -> Result<(), Throwable> {
     let state = |message: String| Throwable::from(IllegalStateException::new(message));
     let argument = |message: String| Throwable::from(IllegalArgumentException::new(message));
@@ -426,13 +426,13 @@ macro_rules! handle {
 /// A named type of a schema.
 #[derive(Clone, Copy)]
 pub struct TypeDef<'s> {
-    schema: &'s ViaductSchema,
+    schema: &'s CortenQLSchema,
     data: &'s TypeData,
 }
 handle!(TypeDef, TypeData);
 impl<'s> TypeDef<'s> {
     /// The schema this type belongs to.
-    pub fn schema(self) -> &'s ViaductSchema {
+    pub fn schema(self) -> &'s CortenQLSchema {
         self.schema
     }
     /// What kind of type this is.
@@ -759,13 +759,13 @@ impl<'s> Definition<'s> for EnumValue<'s> {
 /// A directive definition.
 #[derive(Clone, Copy)]
 pub struct Directive<'s> {
-    schema: &'s ViaductSchema,
+    schema: &'s CortenQLSchema,
     data: &'s DirectiveData,
 }
 handle!(Directive, DirectiveData);
 impl<'s> Directive<'s> {
     /// The schema this directive belongs to.
-    pub fn schema(self) -> &'s ViaductSchema {
+    pub fn schema(self) -> &'s CortenQLSchema {
         self.schema
     }
     /// The arguments the directive declares, in the order of the schema.
@@ -846,7 +846,7 @@ macro_rules! def_from {
 def_from!(Type = TypeDef, Directive = Directive, Field = Field, EnumValue = EnumValue, Arg = Arg);
 impl<'s> Def<'s> {
     /// The schema this part belongs to.
-    pub fn schema(self) -> &'s ViaductSchema {
+    pub fn schema(self) -> &'s CortenQLSchema {
         match self {
             Self::Type(def) => def.schema,
             Self::Directive(directive) => directive.schema,

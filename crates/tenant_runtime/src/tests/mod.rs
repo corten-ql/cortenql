@@ -18,10 +18,10 @@ use cortenql_engine::api::execution_input::ExecutionInput;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::api::schema_id::SchemaId;
-use cortenql_service::api::viaduct::Viaduct;
-use cortenql_service::builder::Builder;
+use cortenql_service::api::cortenql_service::CortenQLService;
+use cortenql_service::builder::CortenQLBuilder;
+use cortenql_service::cortenql::CortenQL;
 use cortenql_service::schema_configuration::SchemaConfiguration;
-use cortenql_service::standard_viaduct::StandardViaduct;
 use cortenql_tenant_api::global_id::GlobalID;
 use cortenql_tenant_api::resolver::*;
 use cortenql_tenant_api::resolver_context::{FieldContext, NodeContext};
@@ -173,14 +173,14 @@ impl ModuleFns for TenantModule {
 fn module() -> TenantModule {
     TenantModule::new("test")
 }
-async fn service(modules: impl IntoIterator<Item = TenantModule>) -> Result<StandardViaduct> {
+async fn service(modules: impl IntoIterator<Item = TenantModule>) -> Result<CortenQL> {
     builder(modules)?.build().await
 }
-fn builder(modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
+fn builder(modules: impl IntoIterator<Item = TenantModule>) -> Result<CortenQLBuilder> {
     builder_for(STARWARS, modules)
 }
-fn builder_for(sdl: &str, modules: impl IntoIterator<Item = TenantModule>) -> Result<Builder> {
-    let builder = StandardViaduct::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
+fn builder_for(sdl: &str, modules: impl IntoIterator<Item = TenantModule>) -> Result<CortenQLBuilder> {
+    let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     // Each test only has the resolvers that it needs.
     Ok(builder.with_modules(load_modules(modules)?).with_lenient_resolver_validation(true))
 }

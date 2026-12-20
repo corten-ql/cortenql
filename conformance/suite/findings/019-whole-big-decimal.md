@@ -1,6 +1,6 @@
 # 019: A selective resolver loses data below an argument with a whole `BigDecimal` from a variable
 
-Oracle: A, the specification executor. Found by `selective` in `tests/viaduct.rs`.
+Oracle: A, the specification executor. Found by `selective` in `tests/cortenql.rs`.
 
 ## Case
 

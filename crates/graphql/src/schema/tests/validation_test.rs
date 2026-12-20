@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use super::{get, schema, schema_of_files};
+use crate::schema::cortenql_schema::{Arg, CortenQLSchema, Definition, Directive, EnumValue, Field, TypeDef};
 use crate::schema::validation::{SchemaLocation, SchemaValidator, Severity, ValidationContext, ValidationRule};
-use crate::schema::viaduct_schema::{Arg, Definition, Directive, EnumValue, Field, TypeDef, ViaductSchema};
 
 type Log = Arc<Mutex<Vec<String>>>;
 type Context<'s> = ValidationContext<'s>;
@@ -61,7 +61,7 @@ impl ValidationRule for Recorder {
         self.add("arg", &format!("{}.{}", field.coordinate(), arg.name()));
     }
 }
-fn calls(phases: &[&[&'static str]], schema: &ViaductSchema) -> Vec<String> {
+fn calls(phases: &[&[&'static str]], schema: &CortenQLSchema) -> Vec<String> {
     let log = Log::default();
     let rule = |name: &&'static str| Box::new(Recorder { name, log: log.clone() }) as Box<dyn ValidationRule>;
     let validator = SchemaValidator::new(phases.iter().map(|rules| rules.iter().map(rule).collect()).collect());

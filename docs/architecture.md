@@ -2,7 +2,7 @@
 
 ## Crates
 
-Framework packages live directly under `crates/`. A directory `x` holds the package `cortenql_x`, except for the facade in `crates/viaduct`. Its package and its library are `cortenql`.
+Framework packages live directly under `crates/`. A directory `x` holds the package `cortenql_x`, except for the facade in `crates/cortenql`. Its package and its library are `cortenql`.
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ What follows from them:
 
 ## Composing a service
 
-There are two patterns, and `crates/viaduct/src/tenant.rs` documents both.
+There are two patterns, and `crates/cortenql/src/tenant.rs` documents both.
 
 **Independent tenants.** Each tenant crate calls `schema!` for its own files, so its generated types are private to it. Its entry point returns a `Tenant`: the SDL and the module of resolvers together. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `fixtures/starwars` is this pattern, as a workspace of its own so that it only works if a consumer really needs nothing but `cortenql`.
 
@@ -49,7 +49,7 @@ In both, the generated types exist at compile time and the service builds and va
 
 ## What happens to a request
 
-1. **Service.** `StandardViaduct::execute`, which services know as `Cortenql`, picks the schema for the `SchemaId` of the request. Each schema of a scope has its own engine, and all of them share the full schema for resolvers.
+1. **Service.** `CortenQL::execute` picks the schema for the `SchemaId` of the request. Each schema of a scope has its own engine, and all of them share the full schema for resolvers.
 2. **Document.** The engine parses and validates the operation against the client's schema. Prepared documents are cached by their text.
 3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached.
 4. **Execution.** `runtime::execution` walks the plan. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.
@@ -88,4 +88,4 @@ Both macros use the caller's Cargo package name, version and Rust module path. T
 
 ## Schemas and scopes
 
-A schema is the SDL of all modules plus Cortenql's own definitions (`Node`, `Query`, directives, scalars). `@scope` on a type or field says which clients see it. `SchemaConfiguration::with_scopes` declares the client schemas, and a request names one with its `SchemaId`. Resolvers always work on the full schema.
+A schema is the SDL of all modules plus CortenQL's own definitions (`Node`, `Query`, directives, scalars). `@scope` on a type or field says which clients see it. `SchemaConfiguration::with_scopes` declares the client schemas, and a request names one with its `SchemaId`. Resolvers always work on the full schema.

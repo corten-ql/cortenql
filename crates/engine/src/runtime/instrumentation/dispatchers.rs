@@ -1,6 +1,6 @@
 //! Dispatchers that tell the resolver instrumentation what happens.
 //!
-//! Each wrapper holds a dispatcher from `resolvers` and a `ViaductResolverInstrumentation`. For every call it
+//! Each wrapper holds a dispatcher from `resolvers` and a `CortenQLResolverInstrumentation`. For every call it
 //! creates a fresh instrumentation state, lets the instrumentation wrap the call, and makes the reads of required
 //! selections observable. Resolvers also get an execution context that attributes what they execute to them.
 use std::sync::Arc;
@@ -19,7 +19,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::{
-    InstrumentExecuteResolverParameters, ResolverInstrumentationContext, ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverInstrumentationContext,
 };
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::JsonMap;
@@ -31,7 +31,7 @@ use crate::runtime::resolvers::dispatcher::{
 };
 
 /// The resolver instrumentation of a request.
-type Instrumentation = Arc<dyn ViaductResolverInstrumentation>;
+type Instrumentation = Arc<dyn CortenQLResolverInstrumentation>;
 
 /// A context with a new state, for one call of a resolver or a checker.
 fn new_context(instrumentation: &Instrumentation) -> ResolverInstrumentationContext {

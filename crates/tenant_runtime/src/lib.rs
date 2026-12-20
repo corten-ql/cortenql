@@ -14,7 +14,7 @@
 //!     tenant_module!("users", Services::default().with(database))
 //! }
 //!
-//! let builder = StandardViaduct::builder().with_schema_configuration(schema);
+//! let builder = CortenQL::builder().with_schema_configuration(schema);
 //! let cortenql = builder.with_modules(load_modules([module(database)?])?).build().await?;
 //! ```
 //!

@@ -20,7 +20,7 @@ use crate::api::exceptions::TenantModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
-use crate::api::resolver_instrumentation::ViaductResolverInstrumentation;
+use crate::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use crate::runtime::instrumentation::dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
@@ -43,7 +43,7 @@ pub struct DispatcherRegistryFactory {
     /// Asked for the checker of every field and every object type of the schema.
     pub checker_executor_factory: Arc<dyn CheckerExecutorFactory>,
     /// Wrapped around the node resolvers and the checkers of the registry.
-    pub resolver_instrumentation: Arc<dyn ViaductResolverInstrumentation>,
+    pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
     /// May replace an executor by another one. The replacement is what is registered and validated.
     pub proxy_resolver_factory: Arc<dyn ProxyResolverFactory>,
 }
@@ -51,7 +51,7 @@ impl DispatcherRegistryFactory {
     /// A factory with all validations, except that resolvers may be missing.
     ///
     /// It creates no checkers and replaces no executors.
-    pub fn new(schema: &EngineSchema, resolver_instrumentation: Arc<dyn ViaductResolverInstrumentation>) -> Self {
+    pub fn new(schema: &EngineSchema, resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>) -> Self {
         Self {
             validator: Arc::new(ExecutorValidator::new(schema)),
             missing_resolver_validator: Arc::new(Unvalidated),

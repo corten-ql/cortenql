@@ -4,7 +4,7 @@ use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 
 use super::{failure, map};
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets, UnboundVariablesException};
 use crate::api::selections_parser::parse_selections;
@@ -44,7 +44,7 @@ fn defaults() {
     let required = required("x", None).unwrap();
     assert_eq!(Some(&ExecutionAttribution::default()), required.attribution());
     assert!(required.execution_condition().should_execute(None));
-    let never = |_: Option<&dyn ViaductDataFetchingEnvironment>| false;
+    let never = |_: Option<&dyn CortenQLDataFetchingEnvironment>| false;
     let required = required.with_execution_condition(Arc::new(never));
     assert!(!required.execution_condition().should_execute(None));
 }

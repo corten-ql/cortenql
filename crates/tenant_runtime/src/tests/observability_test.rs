@@ -1,7 +1,7 @@
 // Ported from BatchResolverMetricsTest.kt, FieldBatchResolverExecutorImplTest.kt and BatchResolverExecutorTest.kt
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::api::resolver_instrumentation::{
-    InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
 };
 use cortenql_engine::api::resolver_metadata::ResolverMetadata;
 use cortenql_engine::runtime::mat::MatSettings;
@@ -34,7 +34,7 @@ impl Recorder {
         self.batches.add(format!("{event} {:?} {size}", metadata.resolver_type));
     }
 }
-impl ViaductResolverInstrumentation for Recorder {
+impl CortenQLResolverInstrumentation for Recorder {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(SomeState)
     }
