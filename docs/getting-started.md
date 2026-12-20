@@ -124,10 +124,12 @@ If the types of tenants refer to each other, they cannot be generated tenant by 
 | To do this | Look at |
 | --- | --- |
 | Serve GraphQL over HTTP with GraphiQL | `examples/cli-starter/src/server.rs` |
+| Use a database, with one statement per batch | `examples/backend/src/accounts.rs` |
 | Give resolvers a database or a client | `#[resolver(database)]` in `examples/tutorials/src/users.rs` |
 | Load objects by ID | `NodeResolver` in `examples/tutorials/src/users.rs` |
 | Fetch many objects with one call | `examples/tutorials/src/batching.rs` |
 | Compute a field from other fields | `Requirements::object(..)` in `examples/starwars/modules/filmography/src/character_fields.rs` |
 | Page through a list | `ConnectionBuilder` in `examples/starwars/modules/universe/src/` |
 | Give clients different schemas | `examples/tutorials/src/scopes.rs` |
-| Check who the caller is | `require_admin` in `examples/starwars/modules/contract/src/common.rs` |
+| Check who the caller is | `AccessChecks` in `examples/backend/src/access.rs` |
+| Give clients a message and a code for an error | `FieldError` in `examples/backend/src/errors.rs` |

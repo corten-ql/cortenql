@@ -2,8 +2,7 @@
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use axum::Router;
-use cortenql::service::api::global_id_codec::GlobalIDCodec;
-use cortenql::service::api::global_id_codec_default::GlobalIDCodecDefault;
+use cortenql::{GlobalIDCodec, GlobalIDCodecDefault};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
