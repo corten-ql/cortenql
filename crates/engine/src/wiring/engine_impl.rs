@@ -234,7 +234,7 @@ impl EngineImpl {
         }
         let new_result = |object_type: &GraphQLObjectType| {
             let result = ObjectEngineResult::new(object_type.clone(), None);
-            parameters.request.add_root_result(&result);
+            parameters.request.add_result(&result);
             result
         };
         let is_shared = target.is_some();

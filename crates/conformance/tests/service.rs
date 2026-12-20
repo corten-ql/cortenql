@@ -1,6 +1,5 @@
 //! Sections 6.5 and 6.7 of `docs/test-system-design.md`: one engine and many requests. Oracle A knows every answer, and
 //! the runtime makes sure that nothing is left of a request.
-use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -203,14 +202,14 @@ fn deferred_parts() {
     check_by("deferred", config(), &required, judge, |_| String::new());
 }
 
-/// The runtime looks for leaks after every request of every property, except for those of finding 028. Finding 023 was
-/// about selective resolvers.
+/// The runtime looks for leaks after every request of every property. Finding 023 was about selective resolvers, and
+/// finding 028 about several threads.
 #[test]
 fn requests_are_freed() {
     let excluded = Known::load().excluded();
     let schemas = vec!["merge_unions", "merge_interfaces", "star_wars"];
     let config = GenConfig { node_weight: 1.0, random_schema_weight: 0.0, schemas, excluded, ..GenConfig::default() };
-    let (mut requests, mut kept) = (0, BTreeSet::new());
+    let mut requests = 0;
     for mut case in (0..60).map(|seed| config.generate(seed)) {
         for is_selective in [false, true] {
             case.nodes.iter_mut().for_each(|node| node.is_selective = is_selective);
@@ -221,10 +220,8 @@ fn requests_are_freed() {
         }
     }
     assert!(requests > 30, "only {requests} requests have selective resolvers");
-    if !frees_on_threads(&corpus::load(&corpus::directory("corpus/threads").join("028-failing-field.json"))) {
-        kept.insert(("failing field on threads".to_owned(), "it is kept".to_owned()));
-    }
-    Known::load().compare("leak: ", &kept.into_iter().collect::<Vec<_>>());
+    let case = corpus::load(&corpus::directory("corpus/threads").join("028-failing-field.json"));
+    assert!(frees_on_threads(&case), "a request with a failing field is not freed on several threads");
 }
 /// Whether each of many requests is freed. It depends on chance how many are not.
 fn frees_on_threads(case: &Case) -> bool {

@@ -419,7 +419,6 @@ impl MatLedger for MatLedgerImpl {
         // Dropping the data can run code of tenants, so not under the lock.
         let state = std::mem::take(&mut *self.state());
         drop(state);
-        self.mat.clear();
     }
 
     fn subtree_at<'a>(&'a self, path: &'a MatPath) -> BoxFuture<'a, Outcome<KeyTree>> {

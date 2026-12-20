@@ -18,7 +18,7 @@ use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
 use crate::runtime::cell::{Cell, SlotSetter};
-use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
+use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
 use crate::runtime::mat::MatSource;
 use crate::runtime::value::Value;
 
@@ -203,26 +203,15 @@ impl ObjectEngineResult {
         cells.entry(key.clone()).or_insert_with(new_cell).clone()
     }
 
-    /// Forgets the fields of this object and of all objects below it, and what was materialized for them.
-    /// Such an object can contain itself, in which case nothing else frees it.
+    /// Forgets the fields of this object and what was materialized for it, at the end of the request. The object
+    /// can contain itself, in which case nothing else frees it.
     pub fn clear(&self) {
-        let mut objects = vec![self.clone()];
-        while let Some(object) = objects.pop() {
-            if let Some(source) = object.mat_source() {
-                source.clear();
-            }
-            let cells = std::mem::take(&mut *object.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
-            let mut cells: Vec<_> = cells.into_values().collect();
-            while let Some(cell) = cells.pop() {
-                let raw = cell.get_value(RAW_VALUE_SLOT).and_then(|raw| raw.get_completed());
-                let Ok(SlotValue::Raw(result)) = raw else { continue };
-                match &result.engine_result {
-                    EngineResult::Object(nested) => objects.push(nested.clone()),
-                    EngineResult::List(items) => cells.extend(items.iter().cloned()),
-                    EngineResult::Null | EngineResult::Leaf(_) => {}
-                }
-            }
+        if let Some(source) = self.mat_source() {
+            source.clear();
         }
+        // Dropping the fields can run code of tenants, so not under the lock.
+        let cells = std::mem::take(&mut *self.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
+        drop(cells);
     }
 
     /// Waits until this object is resolved and gives its failure, if any.

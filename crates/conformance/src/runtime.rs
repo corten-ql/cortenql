@@ -2,20 +2,18 @@
 //! polls, and without blocking the thread.
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::pin;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 use std::task::Poll;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use tokio::runtime::RuntimeFlavor;
 use viaduct_conformance_model::case::Case;
-use viaduct_conformance_model::gen::exclusion::FREED_REQUEST_ON_THREADS;
 use viaduct_conformance_model::normalize::{Event, Observed};
 use viaduct_conformance_model::reference::{ErrorKind, Path};
 use viaduct_engine::api::engine::Engine;
@@ -29,7 +27,6 @@ use viaduct_engine::api::ExecutionInput;
 use viaduct_errors::throwable::Throwable;
 
 use crate::adapter;
-use crate::corpus::Known;
 use crate::observe::Journal;
 
 /// In virtual time, which only passes when nothing else can be done. A request that waits for something that
@@ -240,11 +237,8 @@ impl Service {
 
 /// Waits until everything that had the journal is gone. What was cancelled may need a moment.
 async fn released(journal: &Journal) -> Result<(), NoAnswer> {
-    static KNOWN: LazyLock<BTreeSet<String>> = LazyLock::new(|| Known::load().excluded());
-    let is_on_threads = tokio::runtime::Handle::current().runtime_flavor() != RuntimeFlavor::CurrentThread;
-    let is_kept = KNOWN.contains(FREED_REQUEST_ON_THREADS) && is_on_threads;
     for turn in 0..5000 {
-        if !journal.is_used() || is_kept && turn == 100 {
+        if !journal.is_used() {
             let events = journal.events();
             let ends = events.iter().filter(|event| matches!(event, Event::End { .. })).count();
             return match ends * 2 == events.len() {

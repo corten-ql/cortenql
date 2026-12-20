@@ -40,7 +40,7 @@ use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::engine_object_data::InstrumentedEngineObjectData;
 use crate::runtime::mat::MatSettings;
-use crate::runtime::object_data::lazy::{NodeEngineObjectDataImpl, ObjectRootFieldReference};
+use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeEngineObjectDataImpl, ObjectRootFieldReference};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldDataLoader, NodeDataLoader};
 use crate::runtime::resolvers::resolver_data_fetcher::TenantNameResolver;
@@ -81,23 +81,25 @@ pub struct RequestState {
     pub engine: Arc<dyn RuntimeEngine>,
     /// Encodes and decodes global IDs.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
-    /// The data loaders and root results of this request.
+    /// The data loaders and results of this request.
     pub caches: RequestCaches,
 }
 
-/// What a request remembers: its data loaders and its root results. The default is empty.
+/// What a request remembers: its data loaders and its results. The default is empty.
 #[derive(Default)]
 pub struct RequestCaches {
     /// By resolver ID and by how deep the resolver is in runs that repeat it.
     field_loaders: Mutex<HashMap<(String, usize), Arc<FieldDataLoader>>>,
     /// By the name of the node type.
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
-    /// The objects that contain all other results.
-    root_results: Mutex<Vec<ObjectEngineResult>>,
+    /// All objects that fields are fetched into.
+    results: Mutex<Vec<ObjectEngineResult>>,
+    /// All references that were resolved.
+    references: Mutex<Vec<LazyEngineObjectData>>,
 }
 
 impl RequestState {
-    /// The same request without what it remembers: the copy has its own data loaders and root results.
+    /// The same request without what it remembers: the copy has its own data loaders and results.
     pub(crate) fn fork(&self) -> Self {
         Self {
             full_schema: self.full_schema.clone(),
@@ -142,17 +144,26 @@ impl RequestState {
     }
 
     /// Remembers a result so that `release` can clear it. Must be called for every object that fields are
-    /// fetched into and that is not below another.
-    pub fn add_root_result(&self, result: &ObjectEngineResult) {
-        lock(&self.caches.root_results).push(result.clone());
+    /// fetched into.
+    ///
+    /// Also for one that is below another: if the request ends while its field is being resolved, nothing
+    /// refers to it from above, but it can refer to itself already.
+    pub fn add_result(&self, result: &ObjectEngineResult) {
+        lock(&self.caches.results).push(result.clone());
     }
-    /// Clears the root results and drops the data loaders. Must be called at the end of a request.
+    /// Remembers a reference so that `release` can clear it. Must be called for every one that is resolved.
+    pub fn add_reference(&self, reference: LazyEngineObjectData) {
+        lock(&self.caches.references).push(reference);
+    }
+    /// Clears the results and references and drops the data loaders. Must be called at the end of a request.
     ///
     /// Results can refer to the request: through a `@parent` field, or if a resolver returned something that
     /// has its context. Without this, such a cycle would never be freed.
     pub fn release(&self) {
-        let results = std::mem::take(&mut *lock(&self.caches.root_results));
+        let results = std::mem::take(&mut *lock(&self.caches.results));
         results.iter().for_each(ObjectEngineResult::clear);
+        let references = std::mem::take(&mut *lock(&self.caches.references));
+        references.iter().for_each(LazyEngineObjectData::clear);
         lock(&self.caches.field_loaders).clear();
         lock(&self.caches.node_loaders).clear();
     }

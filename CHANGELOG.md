@@ -20,6 +20,7 @@
 - Linking multiple versions of the same tenant keeps their registrations separate.
 - Required selections that define their own fragment can use the named fragments of their module.
 - A request with a selective resolver is freed at its end.
+- A request on several threads is freed at its end, also if a field failed or background work was cancelled.
 
 ## 0.1.0
 

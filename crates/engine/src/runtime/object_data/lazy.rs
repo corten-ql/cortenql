@@ -56,6 +56,22 @@ impl LazyEngineObjectData {
             Self::RootField(reference) => reference.resolve_data(selections, context).boxed(),
         }
     }
+    /// Forgets the data that the reference was resolved to, at the end of the request.
+    ///
+    /// Objects can share a reference. If one was reached from a field of another, the context of the data refers
+    /// to that field and so to the reference, and then nothing else frees either.
+    pub fn clear(&self) {
+        match self {
+            Self::Node(node) => {
+                let mut state = node.state.lock().unwrap_or_else(PoisonError::into_inner);
+                let data = std::mem::replace(&mut *state, State::Pending);
+                drop(state);
+                // Dropping it can run code of tenants, so not under the lock.
+                drop(data);
+            }
+            Self::RootField(reference) => reference.result.forget(cancelled()),
+        }
+    }
 }
 
 /// The object that a value stands for, if it is one. References made by this engine are objects too.
@@ -142,6 +158,9 @@ impl NodeEngineObjectDataImpl {
         context: &EngineExecutionContextImpl,
     ) -> Result<ObjectData, Throwable> {
         let is_first = !self.resolution_started.swap(true, Ordering::AcqRel);
+        if is_first {
+            context.request.add_reference(LazyEngineObjectData::Node(self.clone()));
+        }
         let _fail_if_dropped = OnDrop(|| {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             if is_first && matches!(*state, State::Pending) {
@@ -162,13 +181,6 @@ impl NodeEngineObjectDataImpl {
         }
         self.ready.complete(());
         result
-    }
-
-    /// Forgets the data of all resolutions, at the end of the request. The context of the data can refer to this
-    /// node, and then nothing else frees either.
-    pub fn clear(&self) {
-        let state = std::mem::replace(&mut *self.state.lock().unwrap_or_else(PoisonError::into_inner), State::Pending);
-        drop(state);
     }
 
     /// Calls the node resolver of the type, with the creator of the reference as the caller. If the
@@ -328,11 +340,12 @@ impl ObjectRootFieldReference {
     /// The first call resolves the field with its selections, and the others wait for it. `None` if
     /// the field is null. The selections of later calls are not used.
     pub async fn resolve_data(
-        &self,
+        self: &Arc<Self>,
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
     ) -> Result<Option<ObjectData>, Throwable> {
         if !self.resolution_started.swap(true, Ordering::AcqRel) {
+            context.request.add_reference(LazyEngineObjectData::RootField(self.clone()));
             let _fail_if_dropped = OnDrop(|| {
                 // Has no effect on a result.
                 self.result.complete_exceptionally(cancelled());

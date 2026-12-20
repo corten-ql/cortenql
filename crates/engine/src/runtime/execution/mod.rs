@@ -251,8 +251,8 @@ fn root_parameters(
         _ => new_result(OperationType::Query)?,
     };
 
-    request.add_root_result(&root_result);
-    request.add_root_result(&query_result);
+    request.add_result(&root_result);
+    request.add_result(&query_result);
 
     let operation_name = definition.name.as_ref().map(ToString::to_string);
     let attribution = ExecutionAttribution::from_operation(operation_name.as_deref());

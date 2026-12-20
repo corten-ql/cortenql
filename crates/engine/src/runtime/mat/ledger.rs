@@ -24,9 +24,6 @@ pub trait Mat: Send + Sync {
         requested: &'a KeyTree,
         selection_handle: &'a Arc<dyn ExecutionHandle>,
     ) -> BoxFuture<'a, Outcome<MatResult>>;
-
-    /// Forgets what was fetched, at the end of the request. Only for a `Mat` that keeps it.
-    fn clear(&self) {}
 }
 
 /// Always gives null.
