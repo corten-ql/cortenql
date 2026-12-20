@@ -2,8 +2,8 @@
 // FromFieldVariablesAreNotConditionsTest.kt
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::json;
-use viaduct_errors::throwable::Throwable;
 
 use super::{at, registry, Variables};
 use crate::api::selection_set_variable::SelectionSetVariable;

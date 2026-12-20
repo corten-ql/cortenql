@@ -1,7 +1,7 @@
 //! Checks the data of an input object against its type.
 use apollo_compiler::schema::InputObjectType;
-use viaduct_engine::api::JsonMap;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_engine::api::JsonMap;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 /// Checks that all required fields have a value, and that a `@oneOf` type has exactly one field.
 /// Does not look into nested inputs, since those are validated when they are built.

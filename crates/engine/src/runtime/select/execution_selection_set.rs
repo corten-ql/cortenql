@@ -10,10 +10,10 @@ use std::sync::Arc;
 use apollo_compiler::ast::{self, Argument};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::masked_set::MaskedSet;
-use viaduct_graphql::type_relations::GraphQLTypeRelation;
-use viaduct_graphql::values_resolver::argument_values;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::masked_set::MaskedSet;
+use cortenql_graphql::type_relations::GraphQLTypeRelation;
+use cortenql_graphql::values_resolver::argument_values;
 
 use super::extensions::to_document;
 use super::field_selection_directives::FieldSelectionDirectives;

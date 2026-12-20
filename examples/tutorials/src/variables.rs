@@ -1,7 +1,7 @@
 //! The selections that a resolver requires can have variables, for arguments and for `@include` and
 //! `@skip`.
+use cortenql::prelude::*;
 use schema::*;
-use viaduct::prelude::*;
 
 /// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/variables.graphqls");

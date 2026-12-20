@@ -5,9 +5,9 @@ use std::fmt;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::Throwable;
+use cortenql_errors::unset_field_exception::{ObjectTypeInfo, UnsetFieldException};
 use futures_util::future::{ready, BoxFuture, FutureExt};
-use viaduct_errors::throwable::Throwable;
-use viaduct_errors::unset_field_exception::{ObjectTypeInfo, UnsetFieldException};
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;

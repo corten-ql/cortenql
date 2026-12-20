@@ -6,7 +6,7 @@ use apollo_compiler::ast::{
 };
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::schema::literal::Literal;
 use crate::schema::viaduct_schema::{

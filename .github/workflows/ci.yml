@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --locked -p viaduct_macros -p viaduct-rs
+      - run: cargo test --locked -p cortenql_macros -p cortenql
       - run: cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
 
   check:

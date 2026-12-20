@@ -1,6 +1,6 @@
 use apollo_compiler::ast::{Definition, DirectiveList, FieldDefinition, ObjectTypeDefinition, Type};
 use apollo_compiler::Node;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::default_schema_factory::{
     add_defaults, get_default_sdl, get_default_sdl_for_files, is_default_scalar, AddDefaults, DefaultDirective,
@@ -297,7 +297,7 @@ fn default_sdl_round_trips() {
 
 #[test]
 fn default_sdl_complements_existing_files() {
-    let directory = std::env::temp_dir().join(format!("viaduct-default-sdl-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("cortenql-default-sdl-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let (existing, defaults) = (directory.join("existing.graphqls"), directory.join("defaults.graphqls"));
 

@@ -2,7 +2,7 @@ use serde_json::{json, Value};
 
 use super::*;
 
-async fn run(service: &StandardViaduct, query: &str) -> Result<Value> {
+async fn run(service: &Cortenql, query: &str) -> Result<Value> {
     let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     Ok(Value::Object(result.to_specification()))
 }

@@ -85,7 +85,7 @@ macro_rules! message_exceptions {
             }
         }
         impl std::error::Error for $name {}
-        impl viaduct_errors::throwable::ViaductException for $name {})*
+        impl cortenql_errors::throwable::ViaductException for $name {})*
     };
 }
 use message_exceptions;

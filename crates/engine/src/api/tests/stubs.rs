@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Argument, Field, FieldDefinition, Selection};
 use apollo_compiler::Node;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
 use crate::api::engine::Engine;

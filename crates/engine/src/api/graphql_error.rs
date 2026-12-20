@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use cortenql_graphql::source_location::SourceLocation;
 use serde_json::{json, Value};
-use viaduct_graphql::source_location::SourceLocation;
 
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;

@@ -1,6 +1,6 @@
 // Ported from InputDataValidatorTest.kt and InputTypeFactoryContractTest.kt
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
 use serde_json::{json, Value};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
 use super::schema;
 use crate::support::input_data_validator::validate_fields;

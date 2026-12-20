@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};

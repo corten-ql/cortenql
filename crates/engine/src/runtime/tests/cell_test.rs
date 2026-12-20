@@ -2,7 +2,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
 
 use super::{failure, TestException};
 use crate::deferred::deferred_extensions::as_deferred;

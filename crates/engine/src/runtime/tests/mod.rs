@@ -50,11 +50,11 @@ use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet};
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
 use apollo_compiler::Name;
+use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::{Throwable, ViaductException};
-use viaduct_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use viaduct_graphql::graphql_schema::GraphQLSchema;
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::select::EngineSelectionSetImpl;

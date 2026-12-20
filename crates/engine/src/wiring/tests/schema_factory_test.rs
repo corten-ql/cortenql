@@ -1,9 +1,9 @@
 use std::sync::{Arc, Mutex};
 
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::graphql_schema::SchemaProblem;
+use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::graphql_schema::SchemaProblem;
-use viaduct_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use super::harness::{Module, Resolver};
 use crate::api::engine_schema::EngineSchema;
@@ -111,7 +111,7 @@ fn an_invalid_schema_is_a_schema_problem() {
 
 #[test]
 fn files_are_read() {
-    let directory = std::env::temp_dir().join(format!("viaduct_schema_factory_{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("cortenql_schema_factory_{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let [first, second, empty] = ["a", "b", "c"].map(|name| directory.join(format!("{name}.graphqls")));
     std::fs::write(&first, "extend type Query { a: String }").unwrap();

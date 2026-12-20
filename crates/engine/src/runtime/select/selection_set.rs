@@ -15,10 +15,10 @@ use apollo_compiler::ast::{
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
-use viaduct_graphql::type_relations::GraphQLTypeRelation;
-use viaduct_graphql::values_resolver::argument_values;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use cortenql_graphql::type_relations::GraphQLTypeRelation;
+use cortenql_graphql::values_resolver::argument_values;
 
 use super::extensions::to_document;
 use super::field_selection_directives::FieldSelectionDirectives;

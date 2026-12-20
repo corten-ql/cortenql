@@ -1,4 +1,4 @@
-//! [`Throwable`], the error value of Viaduct, and [`ViaductException`], the trait of the errors behind it.
+//! [`Throwable`], the error value of Cortenql, and [`ViaductException`], the trait of the errors behind it.
 //!
 //! The framework decides what to do with a failure from its class: whether it was already attributed
 //! (passthrough), whether tenant code is to blame, whether it is a failure of data, or a cancellation.
@@ -62,7 +62,7 @@ pub trait ViaductException: Error + Any + Send + Sync {
     }
 }
 
-/// The error value of Viaduct: a shared, cheaply clonable [`ViaductException`].
+/// The error value of Cortenql: a shared, cheaply clonable [`ViaductException`].
 ///
 /// Every fallible call of the framework and every resolver returns `Result<T, Throwable>`. Any type that
 /// implements [`ViaductException`] converts with `into()` or `?`. Use [`Throwable::message`] for a plain message
@@ -230,7 +230,7 @@ impl ViaductException for CancellationException {
     }
 }
 
-/// A standard error without a Viaduct classification. Created by [`Throwable::from_error`].
+/// A standard error without a Cortenql classification. Created by [`Throwable::from_error`].
 #[derive(Debug)]
 struct ForeignException(Box<dyn Error + Send + Sync>);
 impl fmt::Display for ForeignException {

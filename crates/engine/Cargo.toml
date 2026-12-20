@@ -1,11 +1,11 @@
 [package]
-name = "viaduct_engine"
+name = "cortenql_engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "The engine of Viaduct: plans and executes GraphQL operations"
+description = "The engine of Cortenql: plans and executes GraphQL operations"
 keywords = ["graphql", "async"]
 
 [dependencies]
@@ -20,8 +20,8 @@ serde_json.workspace = true
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "sync"] }
 uuid = { version = "1", features = ["v4"] }
-viaduct_errors.workspace = true
-viaduct_graphql.workspace = true
+cortenql_errors.workspace = true
+cortenql_graphql.workspace = true
 
 [dev-dependencies]
 metrics-util = { version = "0.21", default-features = false, features = ["debugging"] }

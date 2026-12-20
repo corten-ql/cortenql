@@ -26,7 +26,7 @@
 //! through the generated types.
 /// The generated code refers to this crate by name.
 #[cfg(test)]
-extern crate self as viaduct_tenant_api;
+extern crate self as cortenql_tenant_api;
 
 pub mod batching;
 pub mod connection;
@@ -53,10 +53,10 @@ pub mod variables;
 pub mod reexports {
     pub use crate::support::input_type_factory::{arguments_input_type, input_object_type};
     pub use apollo_compiler::ast::Type;
+    pub use cortenql_engine::api::engine_schema::EngineSchema;
+    pub use cortenql_engine::api::engine_value::EngineValue;
+    pub use cortenql_engine::api::JsonMap;
     pub use serde_json::Value as JsonValue;
-    pub use viaduct_engine::api::engine_schema::EngineSchema;
-    pub use viaduct_engine::api::engine_value::EngineValue;
-    pub use viaduct_engine::api::JsonMap;
 
     pub type InputObjectType = apollo_compiler::Node<apollo_compiler::schema::InputObjectType>;
 }
@@ -64,7 +64,7 @@ pub mod reexports {
 pub use crate::support::connection_arguments_support::OffsetLimit;
 /// The failure of a resolver. Any error can become one with [`Throwable::from_error`], and a message with
 /// [`Throwable::message`].
-pub use viaduct_errors::throwable::Throwable;
+pub use cortenql_errors::throwable::Throwable;
 
 /// The result of a resolver and of most calls of the tenant API: `Result<T>` fails with a [`Throwable`].
 pub type Result<T, E = Throwable> = std::result::Result<T, E>;

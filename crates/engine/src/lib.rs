@@ -1,4 +1,4 @@
-//! The engine of Viaduct: it plans and executes GraphQL operations against the resolvers of tenant modules.
+//! The engine of Cortenql: it plans and executes GraphQL operations against the resolvers of tenant modules.
 //!
 //! - [`api`] has the traits and values that the service and the tenant runtime use.
 //! - [`runtime`] plans operations, executes them and calls the resolvers.

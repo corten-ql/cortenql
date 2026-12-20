@@ -1,7 +1,7 @@
 // Ported from ObjectBaseTest.kt, ViaductObjectBuilderTest.kt, DynamicValueBuilderTypeCheckerTest.kt and
 // EODBuilderWrapperTest.kt
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 
 use super::starwars::*;
 use super::*;

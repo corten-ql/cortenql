@@ -1,8 +1,8 @@
 // Ported from the cases about invalid modules in RequiredSelectionsContract.kt, FromFieldVariablesContract.kt,
 // BasicFeatureExecutionContract.kt, VariablesResolverContract.kt, ResolverValidationContract.kt and
 // CycleDetectorFeatureTest.kt. Invalid syntax is tested with `parse_selections`.
+use cortenql_errors::throwable::{Throwable, ViaductException};
 use serde_json::{json, Value};
-use viaduct_errors::throwable::{Throwable, ViaductException};
 
 use super::harness::*;
 use crate::api::selection_set_variable::SelectionSetVariable;

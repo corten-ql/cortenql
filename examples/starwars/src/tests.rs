@@ -2,10 +2,10 @@
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
 use axum::Router;
+use cortenql::service::api::global_id_codec::GlobalIDCodec;
+use cortenql::service::api::global_id_codec_default::GlobalIDCodecDefault;
 use serde_json::{json, Value};
 use tower::ServiceExt;
-use viaduct::service::api::global_id_codec::GlobalIDCodec;
-use viaduct::service::api::global_id_codec_default::GlobalIDCodecDefault;
 
 struct App(Router);
 impl App {

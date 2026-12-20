@@ -6,7 +6,7 @@
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::{ComponentName, ExtendedType};
 use apollo_compiler::{Name, Schema};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::masked_set::MaskedSet;
 

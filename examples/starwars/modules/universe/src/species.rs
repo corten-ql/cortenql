@@ -1,6 +1,6 @@
 //! Species and their fields that have a resolver. Some fields are only in the scope `extras`.
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, species, Planet, Species, SpeciesConnection, SpeciesEdge};

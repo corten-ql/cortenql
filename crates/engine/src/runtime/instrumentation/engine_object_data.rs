@@ -6,8 +6,8 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{ready, BoxFuture, FutureExt};
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;

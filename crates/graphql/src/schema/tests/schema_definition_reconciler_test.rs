@@ -1,5 +1,5 @@
 use apollo_compiler::ast::Definition;
-use viaduct_errors::throwable::IllegalArgumentException;
+use cortenql_errors::throwable::IllegalArgumentException;
 
 use crate::schema::schema_definition_reconciler::{
     parse, parse_sources, parse_sources_with_locations, SchemaDefinitionException,

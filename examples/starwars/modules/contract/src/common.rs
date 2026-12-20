@@ -1,10 +1,10 @@
 //! What both tenant modules use.
+use cortenql::prelude::*;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::SystemTime;
-use viaduct::prelude::*;
 
-use viaduct::errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql::errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
 
 /// Another system. Each tenant module has its own implementation.
 pub trait ExternalDataClient: Send + Sync {

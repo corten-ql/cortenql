@@ -5,8 +5,8 @@ mod data;
 mod films;
 mod mutations;
 
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use data::{Cast, Characters};
 use starwars_contract::common::ExternalDataClient;

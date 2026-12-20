@@ -1,7 +1,7 @@
 //! Executes a field a second time, to compare the results while a resolver is being replaced.
 use std::sync::Arc;
 
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;

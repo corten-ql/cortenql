@@ -1,6 +1,6 @@
 // Generated from the GraphQL schema. Do not edit.
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// Is reached through `Query.statistics`.
     pub struct Statistics = "Statistics", StatisticsBuilder;
 }
@@ -9,40 +9,40 @@ impl Statistics {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn latest_film(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn latest_film(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read("latestFilm", None)
     }
     /// Like [`latest_film`](Self::latest_film), but gives the failure if there was one.
-    pub fn latest_film_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn latest_film_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read_or_throw("latestFilm", None)
     }
     /// The field `filmCount`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn film_count(&self) -> ::viaduct_tenant_api::Result<Option<i32>> {
+    pub fn film_count(&self) -> ::cortenql_tenant_api::Result<Option<i32>> {
         self.0.read("filmCount", None)
     }
     /// Like [`film_count`](Self::film_count), but gives the failure if there was one.
-    pub fn film_count_or_throw(&self) -> ::viaduct_tenant_api::Result<i32> {
+    pub fn film_count_or_throw(&self) -> ::cortenql_tenant_api::Result<i32> {
         self.0.read_or_throw("filmCount", None)
     }
 }
 impl StatisticsBuilder {
     /// Sets the field `latestFilm`.
-    pub fn latest_film(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
+    pub fn latest_film(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
         self.0.put("latestFilm", value.into_field());
         self
     }
     /// Sets the field `filmCount`.
-    pub fn film_count(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<i32>) -> Self {
+    pub fn film_count(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<i32>) -> Self {
         self.0.put("filmCount", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`Statistics`], which name a field in resolvers and selections.
 pub mod statistics {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `latestFilm` of [`Statistics`](super::Statistics).
         pub LatestFilm: super::Statistics, "latestFilm" => Option<super::Film>, composite super::Film;
         /// The field `filmCount` of [`Statistics`](super::Statistics).
@@ -52,50 +52,50 @@ pub mod statistics {
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Statistics.latestFilm`.
     pub struct StatisticsLatestFilmArguments = "Statistics_LatestFilm_Arguments", StatisticsLatestFilmArgumentsBuilder, arguments of "Statistics", "latestFilm";
 }
 impl StatisticsLatestFilmArguments {
     /// The value of `episode`.
-    pub fn episode(&self) -> ::viaduct_tenant_api::Result<Option<Episode>> {
+    pub fn episode(&self) -> ::cortenql_tenant_api::Result<Option<Episode>> {
         self.0.read("episode")
     }
 }
 impl StatisticsLatestFilmArgumentsBuilder {
     /// Sets the field `episode`.
-    pub fn episode(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Episode>>) -> Self {
+    pub fn episode(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Episode>>) -> Self {
         self.0.put("episode", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`StatisticsLatestFilmArguments`], which name a field in resolvers and selections.
 pub mod statistics_latest_film_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `episode` of [`StatisticsLatestFilmArguments`](super::StatisticsLatestFilmArguments).
         pub Episode: super::StatisticsLatestFilmArguments, "episode";
     }
 }
-impl ::viaduct_tenant_api::reflect::RootObjectField for statistics::LatestFilm {
+impl ::cortenql_tenant_api::reflect::RootObjectField for statistics::LatestFilm {
     type Arguments = StatisticsLatestFilmArguments;
     const PATH: &'static [&'static str] = &["statistics", "latestFilm"];
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for statistics::LatestFilm {
+impl ::cortenql_tenant_api::resolver::ResolverField for statistics::LatestFilm {
     type Query = Query;
     type Arguments = StatisticsLatestFilmArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for statistics::LatestFilm {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for statistics::LatestFilm {}
-impl ::viaduct_tenant_api::resolver::ResolverField for statistics::FilmCount {
+impl ::cortenql_tenant_api::resolver::UnbatchedField for statistics::LatestFilm {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for statistics::LatestFilm {}
+impl ::cortenql_tenant_api::resolver::ResolverField for statistics::FilmCount {
     type Query = Query;
-    type Arguments = ::viaduct_tenant_api::input::NoArguments;
+    type Arguments = ::cortenql_tenant_api::input::NoArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for statistics::FilmCount {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for statistics::FilmCount {}
+impl ::cortenql_tenant_api::resolver::UnbatchedField for statistics::FilmCount {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for statistics::FilmCount {}
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// A film.
     ///
     /// It can have several characters.
@@ -106,182 +106,182 @@ impl Film {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::global_id::GlobalID<Film>>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::global_id::GlobalID<Film>>> {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::global_id::GlobalID<Film>> {
+    pub fn id_or_throw(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::global_id::GlobalID<Film>> {
         self.0.read_or_throw("id", None)
     }
     /// Never empty.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn title(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn title(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("title", None)
     }
     /// Like [`title`](Self::title), but gives the failure if there was one.
-    pub fn title_or_throw(&self) -> ::viaduct_tenant_api::Result<::std::string::String> {
+    pub fn title_or_throw(&self) -> ::cortenql_tenant_api::Result<::std::string::String> {
         self.0.read_or_throw("title", None)
     }
     /// The field `episode`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn episode(&self) -> ::viaduct_tenant_api::Result<Option<Episode>> {
+    pub fn episode(&self) -> ::cortenql_tenant_api::Result<Option<Episode>> {
         self.0.read("episode", None)
     }
     /// Like [`episode`](Self::episode), but gives the failure if there was one.
-    pub fn episode_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Episode>> {
+    pub fn episode_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Episode>> {
         self.0.read_or_throw("episode", None)
     }
     /// The field `directorId`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn director_id(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::global_id::GlobalID<Human>>> {
+    pub fn director_id(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::global_id::GlobalID<Human>>> {
         self.0.read("directorId", None)
     }
     /// Like [`director_id`](Self::director_id), but gives the failure if there was one.
-    pub fn director_id_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::global_id::GlobalID<Human>>> {
+    pub fn director_id_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::global_id::GlobalID<Human>>> {
         self.0.read_or_throw("directorId", None)
     }
     /// The field `director`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn director(&self) -> ::viaduct_tenant_api::Result<Option<Human>> {
+    pub fn director(&self) -> ::cortenql_tenant_api::Result<Option<Human>> {
         self.0.read("director", None)
     }
     /// Like [`director`](Self::director), but gives the failure if there was one.
-    pub fn director_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Human>> {
+    pub fn director_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Human>> {
         self.0.read_or_throw("director", None)
     }
     /// The field `characters`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn characters(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Character>>> {
+    pub fn characters(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Character>>> {
         self.0.read("characters", None)
     }
     /// Like [`characters`](Self::characters), but gives the failure if there was one.
-    pub fn characters_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Character>>> {
+    pub fn characters_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Character>>> {
         self.0.read_or_throw("characters", None)
     }
     /// The type of the characters.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn type_(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn type_(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("type", None)
     }
     /// Like [`type_`](Self::type_), but gives the failure if there was one.
-    pub fn type_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn type_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("type", None)
     }
     /// The field `summary`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn summary(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn summary(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("summary", None)
     }
     /// Like [`summary`](Self::summary), but gives the failure if there was one.
-    pub fn summary_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn summary_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("summary", None)
     }
     /// The field `rating`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn rating(&self) -> ::viaduct_tenant_api::Result<Option<f64>> {
+    pub fn rating(&self) -> ::cortenql_tenant_api::Result<Option<f64>> {
         self.0.read("rating", None)
     }
     /// Like [`rating`](Self::rating), but gives the failure if there was one.
-    pub fn rating_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<f64>> {
+    pub fn rating_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<f64>> {
         self.0.read_or_throw("rating", None)
     }
     /// The field `notes`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn notes(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BackingData<crate::tests::Notes>>> {
+    pub fn notes(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BackingData<crate::tests::Notes>>> {
         self.0.read("notes", None)
     }
     /// Like [`notes`](Self::notes), but gives the failure if there was one.
-    pub fn notes_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BackingData<crate::tests::Notes>>> {
+    pub fn notes_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BackingData<crate::tests::Notes>>> {
         self.0.read_or_throw("notes", None)
     }
 }
 impl FilmBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::viaduct_tenant_api::global_id::GlobalID<Film>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::cortenql_tenant_api::global_id::GlobalID<Film>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
     /// Sets the field `title`.
-    pub fn title(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
+    pub fn title(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
         self.0.put("title", value.into_field());
         self
     }
     /// Sets the field `episode`.
-    pub fn episode(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Episode>>) -> Self {
+    pub fn episode(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Episode>>) -> Self {
         self.0.put("episode", value.into_field());
         self
     }
     /// Sets the field `directorId`.
-    pub fn director_id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::global_id::GlobalID<Human>>>) -> Self {
+    pub fn director_id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::global_id::GlobalID<Human>>>) -> Self {
         self.0.put("directorId", value.into_field());
         self
     }
     /// Sets the field `director`.
-    pub fn director(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Human>>) -> Self {
+    pub fn director(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Human>>) -> Self {
         self.0.put("director", value.into_field());
         self
     }
     /// Sets the field `characters`.
-    pub fn characters(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Vec<Character>>>) -> Self {
+    pub fn characters(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Vec<Character>>>) -> Self {
         self.0.put("characters", value.into_field());
         self
     }
     /// Sets the field `type`.
-    pub fn type_(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn type_(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("type", value.into_field());
         self
     }
     /// Sets the field `summary`.
-    pub fn summary(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn summary(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("summary", value.into_field());
         self
     }
     /// Sets the field `rating`.
-    pub fn rating(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<f64>>) -> Self {
+    pub fn rating(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<f64>>) -> Self {
         self.0.put("rating", value.into_field());
         self
     }
     /// Sets the field `notes`.
-    pub fn notes(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::BackingData<crate::tests::Notes>>>) -> Self {
+    pub fn notes(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::BackingData<crate::tests::Notes>>>) -> Self {
         self.0.put("notes", value.into_field());
         self
     }
 }
-impl ::viaduct_tenant_api::reflect::NodeOutput for Film {}
-impl ::viaduct_tenant_api::reflect::NodeObject for Film {}
-impl ::viaduct_tenant_api::resolver::ResolverNode for Film {
+impl ::cortenql_tenant_api::reflect::NodeOutput for Film {}
+impl ::cortenql_tenant_api::reflect::NodeObject for Film {}
+impl ::cortenql_tenant_api::resolver::ResolverNode for Film {
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedNode for Film {}
+impl ::cortenql_tenant_api::resolver::UnbatchedNode for Film {}
 /// Markers for the fields of [`Film`], which name a field in resolvers and selections.
 pub mod film {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`Film`](super::Film).
-        pub Id: super::Film, "id" => ::viaduct_tenant_api::global_id::GlobalID<super::Film>;
+        pub Id: super::Film, "id" => ::cortenql_tenant_api::global_id::GlobalID<super::Film>;
         /// The field `title` of [`Film`](super::Film).
         pub Title: super::Film, "title" => ::std::string::String;
         /// The field `episode` of [`Film`](super::Film).
         pub Episode: super::Film, "episode" => Option<super::Episode>;
         /// The field `directorId` of [`Film`](super::Film).
-        pub DirectorId: super::Film, "directorId" => Option<::viaduct_tenant_api::global_id::GlobalID<super::Human>>;
+        pub DirectorId: super::Film, "directorId" => Option<::cortenql_tenant_api::global_id::GlobalID<super::Human>>;
         /// The field `director` of [`Film`](super::Film).
         pub Director: super::Film, "director" => Option<super::Human>, composite super::Human;
         /// The field `characters` of [`Film`](super::Film).
@@ -293,93 +293,93 @@ pub mod film {
         /// The field `rating` of [`Film`](super::Film).
         pub Rating: super::Film, "rating" => Option<f64>;
         /// The field `notes` of [`Film`](super::Film).
-        pub Notes: super::Film, "notes" => Option<::viaduct_tenant_api::scalars::BackingData<crate::tests::Notes>>;
+        pub Notes: super::Film, "notes" => Option<::cortenql_tenant_api::scalars::BackingData<crate::tests::Notes>>;
         /// The name of the object type, for selections.
         pub Typename: super::Film, "__typename";
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Film.characters`.
     pub struct FilmCharactersArguments = "Film_Characters_Arguments", FilmCharactersArgumentsBuilder, arguments of "Film", "characters";
 }
 impl FilmCharactersArguments {
     /// The value of `limit`.
-    pub fn limit(&self) -> ::viaduct_tenant_api::Result<Option<i32>> {
+    pub fn limit(&self) -> ::cortenql_tenant_api::Result<Option<i32>> {
         self.0.read("limit")
     }
 }
 impl FilmCharactersArgumentsBuilder {
     /// Sets the field `limit`.
-    pub fn limit(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
+    pub fn limit(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
         self.0.put("limit", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`FilmCharactersArguments`], which name a field in resolvers and selections.
 pub mod film_characters_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `limit` of [`FilmCharactersArguments`](super::FilmCharactersArguments).
         pub Limit: super::FilmCharactersArguments, "limit";
     }
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for film::Characters {
+impl ::cortenql_tenant_api::resolver::ResolverField for film::Characters {
     type Query = Query;
     type Arguments = FilmCharactersArguments;
     const IS_SELECTIVE: bool = true;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for film::Characters {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for film::Characters {}
-impl ::viaduct_tenant_api::resolver::SelectiveField for film::Characters {}
-impl ::viaduct_tenant_api::resolver::ResolverField for film::Summary {
+impl ::cortenql_tenant_api::resolver::UnbatchedField for film::Characters {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for film::Characters {}
+impl ::cortenql_tenant_api::resolver::SelectiveField for film::Characters {}
+impl ::cortenql_tenant_api::resolver::ResolverField for film::Summary {
     type Query = Query;
-    type Arguments = ::viaduct_tenant_api::input::NoArguments;
+    type Arguments = ::cortenql_tenant_api::input::NoArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for film::Summary {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for film::Summary {}
-impl ::viaduct_tenant_api::resolver::ResolverField for film::Rating {
+impl ::cortenql_tenant_api::resolver::UnbatchedField for film::Summary {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for film::Summary {}
+impl ::cortenql_tenant_api::resolver::ResolverField for film::Rating {
     type Query = Query;
-    type Arguments = ::viaduct_tenant_api::input::NoArguments;
+    type Arguments = ::cortenql_tenant_api::input::NoArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::BatchedField for film::Rating {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for film::Rating {}
+impl ::cortenql_tenant_api::resolver::BatchedField for film::Rating {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for film::Rating {}
 
-::viaduct_tenant_api::graphql_abstract! {
+::cortenql_tenant_api::graphql_abstract! {
     /// The interface `Character` of the schema.
     pub enum Character = "Character" { Human, Droid }
 }
-impl ::viaduct_tenant_api::reflect::NodeOutput for Character {}
+impl ::cortenql_tenant_api::reflect::NodeOutput for Character {}
 impl Character {
     /// The field `id`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::global_id::GlobalID<Character>>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::global_id::GlobalID<Character>>> {
         self.base().read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::global_id::GlobalID<Character>> {
+    pub fn id_or_throw(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::global_id::GlobalID<Character>> {
         self.base().read_or_throw("id", None)
     }
     /// The field `name`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn name(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn name(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.base().read("name", None)
     }
     /// Like [`name`](Self::name), but gives the failure if there was one.
-    pub fn name_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn name_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.base().read_or_throw("name", None)
     }
 }
 /// Markers for the fields of [`Character`], which name a field in resolvers and selections.
 pub mod character {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`Character`](super::Character).
-        pub Id: super::Character, "id" => ::viaduct_tenant_api::global_id::GlobalID<super::Character>;
+        pub Id: super::Character, "id" => ::cortenql_tenant_api::global_id::GlobalID<super::Character>;
         /// The field `name` of [`Character`](super::Character).
         pub Name: super::Character, "name" => Option<::std::string::String>;
         /// The name of the object type, for selections.
@@ -387,7 +387,7 @@ pub mod character {
     }
 }
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// The type `Human` of the schema.
     pub struct Human = "Human", HumanBuilder;
 }
@@ -396,97 +396,97 @@ impl Human {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::global_id::GlobalID<Human>>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::global_id::GlobalID<Human>>> {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::global_id::GlobalID<Human>> {
+    pub fn id_or_throw(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::global_id::GlobalID<Human>> {
         self.0.read_or_throw("id", None)
     }
     /// The field `name`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn name(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn name(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("name", None)
     }
     /// Like [`name`](Self::name), but gives the failure if there was one.
-    pub fn name_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn name_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("name", None)
     }
     /// The field `friends`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn friends(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Character>>> {
+    pub fn friends(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Character>>> {
         self.0.read("friends", None)
     }
     /// Like [`friends`](Self::friends), but gives the failure if there was one.
-    pub fn friends_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Character>>> {
+    pub fn friends_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Character>>> {
         self.0.read_or_throw("friends", None)
     }
     /// The field `homeworld`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn homeworld(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn homeworld(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("homeworld", None)
     }
     /// Like [`homeworld`](Self::homeworld), but gives the failure if there was one.
-    pub fn homeworld_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn homeworld_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("homeworld", None)
     }
     /// The field `scores`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn scores(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Option<Vec<i32>>>>> {
+    pub fn scores(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<Vec<i32>>>>> {
         self.0.read("scores", None)
     }
     /// Like [`scores`](Self::scores), but gives the failure if there was one.
-    pub fn scores_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Option<Vec<i32>>>>> {
+    pub fn scores_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<Vec<i32>>>>> {
         self.0.read_or_throw("scores", None)
     }
 }
 impl HumanBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::viaduct_tenant_api::global_id::GlobalID<Human>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::cortenql_tenant_api::global_id::GlobalID<Human>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
     /// Sets the field `name`.
-    pub fn name(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn name(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("name", value.into_field());
         self
     }
     /// Sets the field `friends`.
-    pub fn friends(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Vec<Character>>>) -> Self {
+    pub fn friends(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Vec<Character>>>) -> Self {
         self.0.put("friends", value.into_field());
         self
     }
     /// Sets the field `homeworld`.
-    pub fn homeworld(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn homeworld(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("homeworld", value.into_field());
         self
     }
     /// Sets the field `scores`.
-    pub fn scores(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Vec<Option<Vec<i32>>>>>) -> Self {
+    pub fn scores(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Vec<Option<Vec<i32>>>>>) -> Self {
         self.0.put("scores", value.into_field());
         self
     }
 }
-impl ::viaduct_tenant_api::reflect::NodeOutput for Human {}
-impl ::viaduct_tenant_api::reflect::NodeObject for Human {}
-impl ::viaduct_tenant_api::resolver::ResolverNode for Human {
+impl ::cortenql_tenant_api::reflect::NodeOutput for Human {}
+impl ::cortenql_tenant_api::reflect::NodeObject for Human {}
+impl ::cortenql_tenant_api::resolver::ResolverNode for Human {
     const IS_SELECTIVE: bool = true;
 }
-impl ::viaduct_tenant_api::resolver::BatchedNode for Human {}
-impl ::viaduct_tenant_api::resolver::SelectiveNode for Human {}
+impl ::cortenql_tenant_api::resolver::BatchedNode for Human {}
+impl ::cortenql_tenant_api::resolver::SelectiveNode for Human {}
 /// Markers for the fields of [`Human`], which name a field in resolvers and selections.
 pub mod human {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`Human`](super::Human).
-        pub Id: super::Human, "id" => ::viaduct_tenant_api::global_id::GlobalID<super::Human>;
+        pub Id: super::Human, "id" => ::cortenql_tenant_api::global_id::GlobalID<super::Human>;
         /// The field `name` of [`Human`](super::Human).
         pub Name: super::Human, "name" => Option<::std::string::String>;
         /// The field `friends` of [`Human`](super::Human).
@@ -500,7 +500,7 @@ pub mod human {
     }
 }
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// The type `Droid` of the schema.
     pub struct Droid = "Droid", DroidBuilder;
 }
@@ -509,64 +509,64 @@ impl Droid {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::global_id::GlobalID<Droid>>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::global_id::GlobalID<Droid>>> {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::global_id::GlobalID<Droid>> {
+    pub fn id_or_throw(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::global_id::GlobalID<Droid>> {
         self.0.read_or_throw("id", None)
     }
     /// The field `name`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn name(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn name(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("name", None)
     }
     /// Like [`name`](Self::name), but gives the failure if there was one.
-    pub fn name_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn name_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("name", None)
     }
     /// The field `function`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn function(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn function(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("function", None)
     }
     /// Like [`function`](Self::function), but gives the failure if there was one.
-    pub fn function_or_throw(&self) -> ::viaduct_tenant_api::Result<::std::string::String> {
+    pub fn function_or_throw(&self) -> ::cortenql_tenant_api::Result<::std::string::String> {
         self.0.read_or_throw("function", None)
     }
 }
 impl DroidBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::viaduct_tenant_api::global_id::GlobalID<Droid>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::cortenql_tenant_api::global_id::GlobalID<Droid>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
     /// Sets the field `name`.
-    pub fn name(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn name(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("name", value.into_field());
         self
     }
     /// Sets the field `function`.
-    pub fn function(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
+    pub fn function(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
         self.0.put("function", value.into_field());
         self
     }
 }
-impl ::viaduct_tenant_api::reflect::NodeOutput for Droid {}
-impl ::viaduct_tenant_api::reflect::NodeObject for Droid {}
-impl ::viaduct_tenant_api::resolver::ResolverNode for Droid {
+impl ::cortenql_tenant_api::reflect::NodeOutput for Droid {}
+impl ::cortenql_tenant_api::reflect::NodeObject for Droid {}
+impl ::cortenql_tenant_api::resolver::ResolverNode for Droid {
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedNode for Droid {}
+impl ::cortenql_tenant_api::resolver::UnbatchedNode for Droid {}
 /// Markers for the fields of [`Droid`], which name a field in resolvers and selections.
 pub mod droid {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`Droid`](super::Droid).
-        pub Id: super::Droid, "id" => ::viaduct_tenant_api::global_id::GlobalID<super::Droid>;
+        pub Id: super::Droid, "id" => ::cortenql_tenant_api::global_id::GlobalID<super::Droid>;
         /// The field `name` of [`Droid`](super::Droid).
         pub Name: super::Droid, "name" => Option<::std::string::String>;
         /// The field `function` of [`Droid`](super::Droid).
@@ -576,19 +576,19 @@ pub mod droid {
     }
 }
 
-::viaduct_tenant_api::graphql_abstract! {
+::cortenql_tenant_api::graphql_abstract! {
     /// The union `SearchResult` of the schema.
     pub enum SearchResult = "SearchResult" { Film, Human, Droid }
 }
 /// Markers for the fields of [`SearchResult`], which name a field in resolvers and selections.
 pub mod search_result {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The name of the object type, for selections.
         pub Typename: super::SearchResult, "__typename";
     }
 }
 
-::viaduct_tenant_api::graphql_enum! {
+::cortenql_tenant_api::graphql_enum! {
     /// The enum `Episode` of the schema.
     pub enum Episode = "Episode" {
         /// Episode four.
@@ -600,53 +600,53 @@ pub mod search_result {
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The input type `SearchFilter` of the schema.
     pub struct SearchFilter = "SearchFilter", SearchFilterBuilder;
 }
 impl SearchFilter {
     /// The value of `text`.
-    pub fn text(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn text(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("text")
     }
     /// The value of `episode`.
-    pub fn episode(&self) -> ::viaduct_tenant_api::Result<Option<Episode>> {
+    pub fn episode(&self) -> ::cortenql_tenant_api::Result<Option<Episode>> {
         self.0.read("episode")
     }
     /// The value of `ids`.
-    pub fn ids(&self) -> ::viaduct_tenant_api::Result<Option<Vec<::viaduct_tenant_api::global_id::GlobalID<Character>>>> {
+    pub fn ids(&self) -> ::cortenql_tenant_api::Result<Option<Vec<::cortenql_tenant_api::global_id::GlobalID<Character>>>> {
         self.0.read("ids")
     }
     /// The value of `nested`.
-    pub fn nested(&self) -> ::viaduct_tenant_api::Result<Option<SearchFilter>> {
+    pub fn nested(&self) -> ::cortenql_tenant_api::Result<Option<SearchFilter>> {
         self.0.read("nested")
     }
 }
 impl SearchFilterBuilder {
     /// Sets the field `text`.
-    pub fn text(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn text(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("text", value.into_field());
         self
     }
     /// Sets the field `episode`.
-    pub fn episode(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Episode>>) -> Self {
+    pub fn episode(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Episode>>) -> Self {
         self.0.put("episode", value.into_field());
         self
     }
     /// Sets the field `ids`.
-    pub fn ids(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Vec<::viaduct_tenant_api::global_id::GlobalID<Character>>>>) -> Self {
+    pub fn ids(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Vec<::cortenql_tenant_api::global_id::GlobalID<Character>>>>) -> Self {
         self.0.put("ids", value.into_field());
         self
     }
     /// Sets the field `nested`.
-    pub fn nested(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<SearchFilter>>) -> Self {
+    pub fn nested(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<SearchFilter>>) -> Self {
         self.0.put("nested", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`SearchFilter`], which name a field in resolvers and selections.
 pub mod search_filter {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `text` of [`SearchFilter`](super::SearchFilter).
         pub Text: super::SearchFilter, "text";
         /// The field `episode` of [`SearchFilter`](super::SearchFilter).
@@ -658,35 +658,35 @@ pub mod search_filter {
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The input type `RenameFilmInput` of the schema.
     pub struct RenameFilmInput = "RenameFilmInput", RenameFilmInputBuilder;
 }
 impl RenameFilmInput {
     /// The value of `byId`.
-    pub fn by_id(&self) -> ::viaduct_tenant_api::Result<Option<RenameById>> {
+    pub fn by_id(&self) -> ::cortenql_tenant_api::Result<Option<RenameById>> {
         self.0.read("byId")
     }
     /// The value of `title`.
-    pub fn title(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn title(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("title")
     }
 }
 impl RenameFilmInputBuilder {
     /// Sets the field `byId`.
-    pub fn by_id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<RenameById>>) -> Self {
+    pub fn by_id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<RenameById>>) -> Self {
         self.0.put("byId", value.into_field());
         self
     }
     /// Sets the field `title`.
-    pub fn title(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn title(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("title", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`RenameFilmInput`], which name a field in resolvers and selections.
 pub mod rename_film_input {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `byId` of [`RenameFilmInput`](super::RenameFilmInput).
         pub ById: super::RenameFilmInput, "byId";
         /// The field `title` of [`RenameFilmInput`](super::RenameFilmInput).
@@ -694,35 +694,35 @@ pub mod rename_film_input {
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The input type `RenameById` of the schema.
     pub struct RenameById = "RenameById", RenameByIdBuilder;
 }
 impl RenameById {
     /// The value of `id`.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::global_id::GlobalID<Film>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::global_id::GlobalID<Film>> {
         self.0.read("id")
     }
     /// The value of `title`.
-    pub fn title(&self) -> ::viaduct_tenant_api::Result<::std::string::String> {
+    pub fn title(&self) -> ::cortenql_tenant_api::Result<::std::string::String> {
         self.0.read("title")
     }
 }
 impl RenameByIdBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::viaduct_tenant_api::global_id::GlobalID<Film>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::cortenql_tenant_api::global_id::GlobalID<Film>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
     /// Sets the field `title`.
-    pub fn title(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
+    pub fn title(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
         self.0.put("title", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`RenameById`], which name a field in resolvers and selections.
 pub mod rename_by_id {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`RenameById`](super::RenameById).
         pub Id: super::RenameById, "id";
         /// The field `title` of [`RenameById`](super::RenameById).
@@ -730,7 +730,7 @@ pub mod rename_by_id {
     }
 }
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// The type `FilmConnection` of the schema.
     pub struct FilmConnection = "FilmConnection", FilmConnectionBuilder;
 }
@@ -739,49 +739,49 @@ impl FilmConnection {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn edges(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Option<FilmEdge>>>> {
+    pub fn edges(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<FilmEdge>>>> {
         self.0.read("edges", None)
     }
     /// Like [`edges`](Self::edges), but gives the failure if there was one.
-    pub fn edges_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Option<FilmEdge>>>> {
+    pub fn edges_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<FilmEdge>>>> {
         self.0.read_or_throw("edges", None)
     }
     /// The field `pageInfo`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn page_info(&self) -> ::viaduct_tenant_api::Result<Option<PageInfo>> {
+    pub fn page_info(&self) -> ::cortenql_tenant_api::Result<Option<PageInfo>> {
         self.0.read("pageInfo", None)
     }
     /// Like [`page_info`](Self::page_info), but gives the failure if there was one.
-    pub fn page_info_or_throw(&self) -> ::viaduct_tenant_api::Result<PageInfo> {
+    pub fn page_info_or_throw(&self) -> ::cortenql_tenant_api::Result<PageInfo> {
         self.0.read_or_throw("pageInfo", None)
     }
 }
 impl FilmConnectionBuilder {
     /// Sets the field `edges`.
-    pub fn edges(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Vec<Option<FilmEdge>>>>) -> Self {
+    pub fn edges(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Vec<Option<FilmEdge>>>>) -> Self {
         self.0.put("edges", value.into_field());
         self
     }
     /// Sets the field `pageInfo`.
-    pub fn page_info(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<PageInfo>) -> Self {
+    pub fn page_info(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<PageInfo>) -> Self {
         self.0.put("pageInfo", value.into_field());
         self
     }
 }
-impl ::viaduct_tenant_api::reflect::Connection for FilmConnection {
+impl ::cortenql_tenant_api::reflect::Connection for FilmConnection {
     type Edge = FilmEdge;
 }
-impl ::viaduct_tenant_api::connection::ConnectionBuilder for FilmConnectionBuilder {
+impl ::cortenql_tenant_api::connection::ConnectionBuilder for FilmConnectionBuilder {
     type Connection = FilmConnection;
-    fn object_builder(&mut self) -> &mut ::viaduct_tenant_api::object_builder::ObjectBuilder<FilmConnection> {
+    fn object_builder(&mut self) -> &mut ::cortenql_tenant_api::object_builder::ObjectBuilder<FilmConnection> {
         &mut self.0
     }
 }
 /// Markers for the fields of [`FilmConnection`], which name a field in resolvers and selections.
 pub mod film_connection {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `edges` of [`FilmConnection`](super::FilmConnection).
         pub Edges: super::FilmConnection, "edges" => Option<Vec<Option<super::FilmEdge>>>, composite super::FilmEdge;
         /// The field `pageInfo` of [`FilmConnection`](super::FilmConnection).
@@ -791,7 +791,7 @@ pub mod film_connection {
     }
 }
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// The type `FilmEdge` of the schema.
     pub struct FilmEdge = "FilmEdge", FilmEdgeBuilder;
 }
@@ -800,43 +800,43 @@ impl FilmEdge {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn node(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn node(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read("node", None)
     }
     /// Like [`node`](Self::node), but gives the failure if there was one.
-    pub fn node_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn node_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read_or_throw("node", None)
     }
     /// The field `cursor`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn cursor(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn cursor(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("cursor", None)
     }
     /// Like [`cursor`](Self::cursor), but gives the failure if there was one.
-    pub fn cursor_or_throw(&self) -> ::viaduct_tenant_api::Result<::std::string::String> {
+    pub fn cursor_or_throw(&self) -> ::cortenql_tenant_api::Result<::std::string::String> {
         self.0.read_or_throw("cursor", None)
     }
 }
 impl FilmEdgeBuilder {
     /// Sets the field `node`.
-    pub fn node(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
+    pub fn node(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
         self.0.put("node", value.into_field());
         self
     }
     /// Sets the field `cursor`.
-    pub fn cursor(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
+    pub fn cursor(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
         self.0.put("cursor", value.into_field());
         self
     }
 }
-impl ::viaduct_tenant_api::reflect::Edge for FilmEdge {
+impl ::cortenql_tenant_api::reflect::Edge for FilmEdge {
     type Node = Film;
 }
 /// Markers for the fields of [`FilmEdge`], which name a field in resolvers and selections.
 pub mod film_edge {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `node` of [`FilmEdge`](super::FilmEdge).
         pub Node: super::FilmEdge, "node" => Option<super::Film>, composite super::Film;
         /// The field `cursor` of [`FilmEdge`](super::FilmEdge).
@@ -846,7 +846,7 @@ pub mod film_edge {
     }
 }
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// The type `Scalars` of the schema.
     pub struct Scalars = "Scalars", ScalarsBuilder;
 }
@@ -855,232 +855,232 @@ impl Scalars {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn int(&self) -> ::viaduct_tenant_api::Result<Option<i32>> {
+    pub fn int(&self) -> ::cortenql_tenant_api::Result<Option<i32>> {
         self.0.read("int", None)
     }
     /// Like [`int`](Self::int), but gives the failure if there was one.
-    pub fn int_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<i32>> {
+    pub fn int_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<i32>> {
         self.0.read_or_throw("int", None)
     }
     /// The field `short`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn short(&self) -> ::viaduct_tenant_api::Result<Option<i16>> {
+    pub fn short(&self) -> ::cortenql_tenant_api::Result<Option<i16>> {
         self.0.read("short", None)
     }
     /// Like [`short`](Self::short), but gives the failure if there was one.
-    pub fn short_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<i16>> {
+    pub fn short_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<i16>> {
         self.0.read_or_throw("short", None)
     }
     /// The field `byte`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn byte(&self) -> ::viaduct_tenant_api::Result<Option<i8>> {
+    pub fn byte(&self) -> ::cortenql_tenant_api::Result<Option<i8>> {
         self.0.read("byte", None)
     }
     /// Like [`byte`](Self::byte), but gives the failure if there was one.
-    pub fn byte_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<i8>> {
+    pub fn byte_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<i8>> {
         self.0.read_or_throw("byte", None)
     }
     /// The field `long`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn long(&self) -> ::viaduct_tenant_api::Result<Option<i64>> {
+    pub fn long(&self) -> ::cortenql_tenant_api::Result<Option<i64>> {
         self.0.read("long", None)
     }
     /// Like [`long`](Self::long), but gives the failure if there was one.
-    pub fn long_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<i64>> {
+    pub fn long_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<i64>> {
         self.0.read_or_throw("long", None)
     }
     /// The field `float`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn float(&self) -> ::viaduct_tenant_api::Result<Option<f64>> {
+    pub fn float(&self) -> ::cortenql_tenant_api::Result<Option<f64>> {
         self.0.read("float", None)
     }
     /// Like [`float`](Self::float), but gives the failure if there was one.
-    pub fn float_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<f64>> {
+    pub fn float_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<f64>> {
         self.0.read_or_throw("float", None)
     }
     /// The field `boolean`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn boolean(&self) -> ::viaduct_tenant_api::Result<Option<bool>> {
+    pub fn boolean(&self) -> ::cortenql_tenant_api::Result<Option<bool>> {
         self.0.read("boolean", None)
     }
     /// Like [`boolean`](Self::boolean), but gives the failure if there was one.
-    pub fn boolean_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<bool>> {
+    pub fn boolean_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<bool>> {
         self.0.read_or_throw("boolean", None)
     }
     /// The field `string`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn string(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn string(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("string", None)
     }
     /// Like [`string`](Self::string), but gives the failure if there was one.
-    pub fn string_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn string_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("string", None)
     }
     /// The field `id`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn id_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("id", None)
     }
     /// The field `date`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn date(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::NaiveDate>> {
+    pub fn date(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::NaiveDate>> {
         self.0.read("date", None)
     }
     /// Like [`date`](Self::date), but gives the failure if there was one.
-    pub fn date_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::NaiveDate>> {
+    pub fn date_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::NaiveDate>> {
         self.0.read_or_throw("date", None)
     }
     /// The field `dateTime`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn date_time(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::UtcDateTime>> {
+    pub fn date_time(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::UtcDateTime>> {
         self.0.read("dateTime", None)
     }
     /// Like [`date_time`](Self::date_time), but gives the failure if there was one.
-    pub fn date_time_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::UtcDateTime>> {
+    pub fn date_time_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::UtcDateTime>> {
         self.0.read_or_throw("dateTime", None)
     }
     /// The field `time`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn time(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::OffsetTime>> {
+    pub fn time(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::OffsetTime>> {
         self.0.read("time", None)
     }
     /// Like [`time`](Self::time), but gives the failure if there was one.
-    pub fn time_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::OffsetTime>> {
+    pub fn time_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::OffsetTime>> {
         self.0.read_or_throw("time", None)
     }
     /// The field `bigInteger`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn big_integer(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BigInteger>> {
+    pub fn big_integer(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BigInteger>> {
         self.0.read("bigInteger", None)
     }
     /// Like [`big_integer`](Self::big_integer), but gives the failure if there was one.
-    pub fn big_integer_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BigInteger>> {
+    pub fn big_integer_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BigInteger>> {
         self.0.read_or_throw("bigInteger", None)
     }
     /// The field `bigDecimal`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn big_decimal(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BigDecimal>> {
+    pub fn big_decimal(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BigDecimal>> {
         self.0.read("bigDecimal", None)
     }
     /// Like [`big_decimal`](Self::big_decimal), but gives the failure if there was one.
-    pub fn big_decimal_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BigDecimal>> {
+    pub fn big_decimal_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BigDecimal>> {
         self.0.read_or_throw("bigDecimal", None)
     }
     /// The field `json`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn json(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::JsonValue>> {
+    pub fn json(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::JsonValue>> {
         self.0.read("json", None)
     }
     /// Like [`json`](Self::json), but gives the failure if there was one.
-    pub fn json_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::JsonValue>> {
+    pub fn json_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::JsonValue>> {
         self.0.read_or_throw("json", None)
     }
 }
 impl ScalarsBuilder {
     /// Sets the field `int`.
-    pub fn int(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
+    pub fn int(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
         self.0.put("int", value.into_field());
         self
     }
     /// Sets the field `short`.
-    pub fn short(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i16>>) -> Self {
+    pub fn short(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i16>>) -> Self {
         self.0.put("short", value.into_field());
         self
     }
     /// Sets the field `byte`.
-    pub fn byte(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i8>>) -> Self {
+    pub fn byte(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i8>>) -> Self {
         self.0.put("byte", value.into_field());
         self
     }
     /// Sets the field `long`.
-    pub fn long(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i64>>) -> Self {
+    pub fn long(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i64>>) -> Self {
         self.0.put("long", value.into_field());
         self
     }
     /// Sets the field `float`.
-    pub fn float(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<f64>>) -> Self {
+    pub fn float(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<f64>>) -> Self {
         self.0.put("float", value.into_field());
         self
     }
     /// Sets the field `boolean`.
-    pub fn boolean(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<bool>>) -> Self {
+    pub fn boolean(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<bool>>) -> Self {
         self.0.put("boolean", value.into_field());
         self
     }
     /// Sets the field `string`.
-    pub fn string(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn string(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("string", value.into_field());
         self
     }
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
     /// Sets the field `date`.
-    pub fn date(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::NaiveDate>>) -> Self {
+    pub fn date(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::NaiveDate>>) -> Self {
         self.0.put("date", value.into_field());
         self
     }
     /// Sets the field `dateTime`.
-    pub fn date_time(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::UtcDateTime>>) -> Self {
+    pub fn date_time(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::UtcDateTime>>) -> Self {
         self.0.put("dateTime", value.into_field());
         self
     }
     /// Sets the field `time`.
-    pub fn time(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::OffsetTime>>) -> Self {
+    pub fn time(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::OffsetTime>>) -> Self {
         self.0.put("time", value.into_field());
         self
     }
     /// Sets the field `bigInteger`.
-    pub fn big_integer(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::BigInteger>>) -> Self {
+    pub fn big_integer(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::BigInteger>>) -> Self {
         self.0.put("bigInteger", value.into_field());
         self
     }
     /// Sets the field `bigDecimal`.
-    pub fn big_decimal(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::BigDecimal>>) -> Self {
+    pub fn big_decimal(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::BigDecimal>>) -> Self {
         self.0.put("bigDecimal", value.into_field());
         self
     }
     /// Sets the field `json`.
-    pub fn json(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::JsonValue>>) -> Self {
+    pub fn json(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::JsonValue>>) -> Self {
         self.0.put("json", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`Scalars`], which name a field in resolvers and selections.
 pub mod scalars {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `int` of [`Scalars`](super::Scalars).
         pub Int: super::Scalars, "int" => Option<i32>;
         /// The field `short` of [`Scalars`](super::Scalars).
@@ -1098,159 +1098,159 @@ pub mod scalars {
         /// The field `id` of [`Scalars`](super::Scalars).
         pub Id: super::Scalars, "id" => Option<::std::string::String>;
         /// The field `date` of [`Scalars`](super::Scalars).
-        pub Date: super::Scalars, "date" => Option<::viaduct_tenant_api::scalars::NaiveDate>;
+        pub Date: super::Scalars, "date" => Option<::cortenql_tenant_api::scalars::NaiveDate>;
         /// The field `dateTime` of [`Scalars`](super::Scalars).
-        pub DateTime: super::Scalars, "dateTime" => Option<::viaduct_tenant_api::scalars::UtcDateTime>;
+        pub DateTime: super::Scalars, "dateTime" => Option<::cortenql_tenant_api::scalars::UtcDateTime>;
         /// The field `time` of [`Scalars`](super::Scalars).
-        pub Time: super::Scalars, "time" => Option<::viaduct_tenant_api::scalars::OffsetTime>;
+        pub Time: super::Scalars, "time" => Option<::cortenql_tenant_api::scalars::OffsetTime>;
         /// The field `bigInteger` of [`Scalars`](super::Scalars).
-        pub BigInteger: super::Scalars, "bigInteger" => Option<::viaduct_tenant_api::scalars::BigInteger>;
+        pub BigInteger: super::Scalars, "bigInteger" => Option<::cortenql_tenant_api::scalars::BigInteger>;
         /// The field `bigDecimal` of [`Scalars`](super::Scalars).
-        pub BigDecimal: super::Scalars, "bigDecimal" => Option<::viaduct_tenant_api::scalars::BigDecimal>;
+        pub BigDecimal: super::Scalars, "bigDecimal" => Option<::cortenql_tenant_api::scalars::BigDecimal>;
         /// The field `json` of [`Scalars`](super::Scalars).
-        pub Json: super::Scalars, "json" => Option<::viaduct_tenant_api::scalars::JsonValue>;
+        pub Json: super::Scalars, "json" => Option<::cortenql_tenant_api::scalars::JsonValue>;
         /// The name of the object type, for selections.
         pub Typename: super::Scalars, "__typename";
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The input type `ScalarsInput` of the schema.
     pub struct ScalarsInput = "ScalarsInput", ScalarsInputBuilder;
 }
 impl ScalarsInput {
     /// The value of `int`.
-    pub fn int(&self) -> ::viaduct_tenant_api::Result<Option<i32>> {
+    pub fn int(&self) -> ::cortenql_tenant_api::Result<Option<i32>> {
         self.0.read("int")
     }
     /// The value of `short`.
-    pub fn short(&self) -> ::viaduct_tenant_api::Result<Option<i16>> {
+    pub fn short(&self) -> ::cortenql_tenant_api::Result<Option<i16>> {
         self.0.read("short")
     }
     /// The value of `byte`.
-    pub fn byte(&self) -> ::viaduct_tenant_api::Result<Option<i8>> {
+    pub fn byte(&self) -> ::cortenql_tenant_api::Result<Option<i8>> {
         self.0.read("byte")
     }
     /// The value of `long`.
-    pub fn long(&self) -> ::viaduct_tenant_api::Result<Option<i64>> {
+    pub fn long(&self) -> ::cortenql_tenant_api::Result<Option<i64>> {
         self.0.read("long")
     }
     /// The value of `float`.
-    pub fn float(&self) -> ::viaduct_tenant_api::Result<Option<f64>> {
+    pub fn float(&self) -> ::cortenql_tenant_api::Result<Option<f64>> {
         self.0.read("float")
     }
     /// The value of `boolean`.
-    pub fn boolean(&self) -> ::viaduct_tenant_api::Result<Option<bool>> {
+    pub fn boolean(&self) -> ::cortenql_tenant_api::Result<Option<bool>> {
         self.0.read("boolean")
     }
     /// The value of `string`.
-    pub fn string(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn string(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("string")
     }
     /// The value of `id`.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("id")
     }
     /// The value of `date`.
-    pub fn date(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::NaiveDate>> {
+    pub fn date(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::NaiveDate>> {
         self.0.read("date")
     }
     /// The value of `dateTime`.
-    pub fn date_time(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::UtcDateTime>> {
+    pub fn date_time(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::UtcDateTime>> {
         self.0.read("dateTime")
     }
     /// The value of `time`.
-    pub fn time(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::OffsetTime>> {
+    pub fn time(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::OffsetTime>> {
         self.0.read("time")
     }
     /// The value of `bigInteger`.
-    pub fn big_integer(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BigInteger>> {
+    pub fn big_integer(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BigInteger>> {
         self.0.read("bigInteger")
     }
     /// The value of `bigDecimal`.
-    pub fn big_decimal(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::BigDecimal>> {
+    pub fn big_decimal(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::BigDecimal>> {
         self.0.read("bigDecimal")
     }
     /// The value of `json`.
-    pub fn json(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::scalars::JsonValue>> {
+    pub fn json(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::scalars::JsonValue>> {
         self.0.read("json")
     }
 }
 impl ScalarsInputBuilder {
     /// Sets the field `int`.
-    pub fn int(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
+    pub fn int(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
         self.0.put("int", value.into_field());
         self
     }
     /// Sets the field `short`.
-    pub fn short(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i16>>) -> Self {
+    pub fn short(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i16>>) -> Self {
         self.0.put("short", value.into_field());
         self
     }
     /// Sets the field `byte`.
-    pub fn byte(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i8>>) -> Self {
+    pub fn byte(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i8>>) -> Self {
         self.0.put("byte", value.into_field());
         self
     }
     /// Sets the field `long`.
-    pub fn long(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i64>>) -> Self {
+    pub fn long(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i64>>) -> Self {
         self.0.put("long", value.into_field());
         self
     }
     /// Sets the field `float`.
-    pub fn float(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<f64>>) -> Self {
+    pub fn float(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<f64>>) -> Self {
         self.0.put("float", value.into_field());
         self
     }
     /// Sets the field `boolean`.
-    pub fn boolean(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<bool>>) -> Self {
+    pub fn boolean(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<bool>>) -> Self {
         self.0.put("boolean", value.into_field());
         self
     }
     /// Sets the field `string`.
-    pub fn string(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn string(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("string", value.into_field());
         self
     }
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
     /// Sets the field `date`.
-    pub fn date(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::NaiveDate>>) -> Self {
+    pub fn date(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::NaiveDate>>) -> Self {
         self.0.put("date", value.into_field());
         self
     }
     /// Sets the field `dateTime`.
-    pub fn date_time(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::UtcDateTime>>) -> Self {
+    pub fn date_time(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::UtcDateTime>>) -> Self {
         self.0.put("dateTime", value.into_field());
         self
     }
     /// Sets the field `time`.
-    pub fn time(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::OffsetTime>>) -> Self {
+    pub fn time(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::OffsetTime>>) -> Self {
         self.0.put("time", value.into_field());
         self
     }
     /// Sets the field `bigInteger`.
-    pub fn big_integer(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::BigInteger>>) -> Self {
+    pub fn big_integer(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::BigInteger>>) -> Self {
         self.0.put("bigInteger", value.into_field());
         self
     }
     /// Sets the field `bigDecimal`.
-    pub fn big_decimal(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::BigDecimal>>) -> Self {
+    pub fn big_decimal(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::BigDecimal>>) -> Self {
         self.0.put("bigDecimal", value.into_field());
         self
     }
     /// Sets the field `json`.
-    pub fn json(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::viaduct_tenant_api::scalars::JsonValue>>) -> Self {
+    pub fn json(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::cortenql_tenant_api::scalars::JsonValue>>) -> Self {
         self.0.put("json", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`ScalarsInput`], which name a field in resolvers and selections.
 pub mod scalars_input {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `int` of [`ScalarsInput`](super::ScalarsInput).
         pub Int: super::ScalarsInput, "int";
         /// The field `short` of [`ScalarsInput`](super::ScalarsInput).
@@ -1282,7 +1282,7 @@ pub mod scalars_input {
     }
 }
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// Information about pagination in a connection.
     /// Part of the Relay Connection specification.
     pub struct PageInfo = "PageInfo", PageInfoBuilder;
@@ -1292,72 +1292,72 @@ impl PageInfo {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn has_next_page(&self) -> ::viaduct_tenant_api::Result<Option<bool>> {
+    pub fn has_next_page(&self) -> ::cortenql_tenant_api::Result<Option<bool>> {
         self.0.read("hasNextPage", None)
     }
     /// Like [`has_next_page`](Self::has_next_page), but gives the failure if there was one.
-    pub fn has_next_page_or_throw(&self) -> ::viaduct_tenant_api::Result<bool> {
+    pub fn has_next_page_or_throw(&self) -> ::cortenql_tenant_api::Result<bool> {
         self.0.read_or_throw("hasNextPage", None)
     }
     /// When paginating backwards, are there more items?
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn has_previous_page(&self) -> ::viaduct_tenant_api::Result<Option<bool>> {
+    pub fn has_previous_page(&self) -> ::cortenql_tenant_api::Result<Option<bool>> {
         self.0.read("hasPreviousPage", None)
     }
     /// Like [`has_previous_page`](Self::has_previous_page), but gives the failure if there was one.
-    pub fn has_previous_page_or_throw(&self) -> ::viaduct_tenant_api::Result<bool> {
+    pub fn has_previous_page_or_throw(&self) -> ::cortenql_tenant_api::Result<bool> {
         self.0.read_or_throw("hasPreviousPage", None)
     }
     /// When paginating backwards, the cursor to continue.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn start_cursor(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn start_cursor(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("startCursor", None)
     }
     /// Like [`start_cursor`](Self::start_cursor), but gives the failure if there was one.
-    pub fn start_cursor_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn start_cursor_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("startCursor", None)
     }
     /// When paginating forwards, the cursor to continue.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn end_cursor(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn end_cursor(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("endCursor", None)
     }
     /// Like [`end_cursor`](Self::end_cursor), but gives the failure if there was one.
-    pub fn end_cursor_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn end_cursor_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("endCursor", None)
     }
 }
 impl PageInfoBuilder {
     /// Sets the field `hasNextPage`.
-    pub fn has_next_page(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<bool>) -> Self {
+    pub fn has_next_page(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<bool>) -> Self {
         self.0.put("hasNextPage", value.into_field());
         self
     }
     /// Sets the field `hasPreviousPage`.
-    pub fn has_previous_page(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<bool>) -> Self {
+    pub fn has_previous_page(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<bool>) -> Self {
         self.0.put("hasPreviousPage", value.into_field());
         self
     }
     /// Sets the field `startCursor`.
-    pub fn start_cursor(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn start_cursor(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("startCursor", value.into_field());
         self
     }
     /// Sets the field `endCursor`.
-    pub fn end_cursor(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn end_cursor(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("endCursor", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`PageInfo`], which name a field in resolvers and selections.
 pub mod page_info {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `hasNextPage` of [`PageInfo`](super::PageInfo).
         pub HasNextPage: super::PageInfo, "hasNextPage" => bool;
         /// The field `hasPreviousPage` of [`PageInfo`](super::PageInfo).
@@ -1371,35 +1371,35 @@ pub mod page_info {
     }
 }
 
-::viaduct_tenant_api::graphql_abstract! {
+::cortenql_tenant_api::graphql_abstract! {
     /// The interface `Node` of the schema.
     pub enum Node = "Node" { Film, Human, Droid }
 }
-impl ::viaduct_tenant_api::reflect::NodeOutput for Node {}
+impl ::cortenql_tenant_api::reflect::NodeOutput for Node {}
 impl Node {
     /// The field `id`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<Option<::viaduct_tenant_api::global_id::GlobalID<Node>>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<Option<::cortenql_tenant_api::global_id::GlobalID<Node>>> {
         self.base().read("id", None)
     }
     /// Like [`id`](Self::id), but gives the failure if there was one.
-    pub fn id_or_throw(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::global_id::GlobalID<Node>> {
+    pub fn id_or_throw(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::global_id::GlobalID<Node>> {
         self.base().read_or_throw("id", None)
     }
 }
 /// Markers for the fields of [`Node`], which name a field in resolvers and selections.
 pub mod node {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`Node`](super::Node).
-        pub Id: super::Node, "id" => ::viaduct_tenant_api::global_id::GlobalID<super::Node>;
+        pub Id: super::Node, "id" => ::cortenql_tenant_api::global_id::GlobalID<super::Node>;
         /// The name of the object type, for selections.
         pub Typename: super::Node, "__typename";
     }
 }
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// The type `Query` of the schema.
     pub struct Query = "Query", QueryBuilder;
 }
@@ -1408,137 +1408,137 @@ impl Query {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn film(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn film(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read("film", None)
     }
     /// Like [`film`](Self::film), but gives the failure if there was one.
-    pub fn film_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn film_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read_or_throw("film", None)
     }
     /// The field `films`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn films(&self) -> ::viaduct_tenant_api::Result<Option<FilmConnection>> {
+    pub fn films(&self) -> ::cortenql_tenant_api::Result<Option<FilmConnection>> {
         self.0.read("films", None)
     }
     /// Like [`films`](Self::films), but gives the failure if there was one.
-    pub fn films_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<FilmConnection>> {
+    pub fn films_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<FilmConnection>> {
         self.0.read_or_throw("films", None)
     }
     /// The field `search`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn search(&self) -> ::viaduct_tenant_api::Result<Option<Vec<SearchResult>>> {
+    pub fn search(&self) -> ::cortenql_tenant_api::Result<Option<Vec<SearchResult>>> {
         self.0.read("search", None)
     }
     /// Like [`search`](Self::search), but gives the failure if there was one.
-    pub fn search_or_throw(&self) -> ::viaduct_tenant_api::Result<Vec<SearchResult>> {
+    pub fn search_or_throw(&self) -> ::cortenql_tenant_api::Result<Vec<SearchResult>> {
         self.0.read_or_throw("search", None)
     }
     /// The field `heroes`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn heroes(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Option<Character>>>> {
+    pub fn heroes(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<Character>>>> {
         self.0.read("heroes", None)
     }
     /// Like [`heroes`](Self::heroes), but gives the failure if there was one.
-    pub fn heroes_or_throw(&self) -> ::viaduct_tenant_api::Result<Vec<Option<Character>>> {
+    pub fn heroes_or_throw(&self) -> ::cortenql_tenant_api::Result<Vec<Option<Character>>> {
         self.0.read_or_throw("heroes", None)
     }
     /// The field `statistics`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn statistics(&self) -> ::viaduct_tenant_api::Result<Option<Statistics>> {
+    pub fn statistics(&self) -> ::cortenql_tenant_api::Result<Option<Statistics>> {
         self.0.read("statistics", None)
     }
     /// Like [`statistics`](Self::statistics), but gives the failure if there was one.
-    pub fn statistics_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Statistics>> {
+    pub fn statistics_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Statistics>> {
         self.0.read_or_throw("statistics", None)
     }
     /// The field `echo`.
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn echo(&self) -> ::viaduct_tenant_api::Result<Option<Scalars>> {
+    pub fn echo(&self) -> ::cortenql_tenant_api::Result<Option<Scalars>> {
         self.0.read("echo", None)
     }
     /// Like [`echo`](Self::echo), but gives the failure if there was one.
-    pub fn echo_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Scalars>> {
+    pub fn echo_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Scalars>> {
         self.0.read_or_throw("echo", None)
     }
     /// Fetches an object given its ID
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn node(&self) -> ::viaduct_tenant_api::Result<Option<Node>> {
+    pub fn node(&self) -> ::cortenql_tenant_api::Result<Option<Node>> {
         self.0.read("node", None)
     }
     /// Like [`node`](Self::node), but gives the failure if there was one.
-    pub fn node_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Node>> {
+    pub fn node_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Node>> {
         self.0.read_or_throw("node", None)
     }
     /// Fetches objects given their IDs
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn nodes(&self) -> ::viaduct_tenant_api::Result<Option<Vec<Option<Node>>>> {
+    pub fn nodes(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<Node>>>> {
         self.0.read("nodes", None)
     }
     /// Like [`nodes`](Self::nodes), but gives the failure if there was one.
-    pub fn nodes_or_throw(&self) -> ::viaduct_tenant_api::Result<Vec<Option<Node>>> {
+    pub fn nodes_or_throw(&self) -> ::cortenql_tenant_api::Result<Vec<Option<Node>>> {
         self.0.read_or_throw("nodes", None)
     }
 }
 impl QueryBuilder {
     /// Sets the field `film`.
-    pub fn film(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
+    pub fn film(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
         self.0.put("film", value.into_field());
         self
     }
     /// Sets the field `films`.
-    pub fn films(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<FilmConnection>>) -> Self {
+    pub fn films(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<FilmConnection>>) -> Self {
         self.0.put("films", value.into_field());
         self
     }
     /// Sets the field `search`.
-    pub fn search(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Vec<SearchResult>>) -> Self {
+    pub fn search(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Vec<SearchResult>>) -> Self {
         self.0.put("search", value.into_field());
         self
     }
     /// Sets the field `heroes`.
-    pub fn heroes(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Vec<Option<Character>>>) -> Self {
+    pub fn heroes(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Vec<Option<Character>>>) -> Self {
         self.0.put("heroes", value.into_field());
         self
     }
     /// Sets the field `statistics`.
-    pub fn statistics(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Statistics>>) -> Self {
+    pub fn statistics(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Statistics>>) -> Self {
         self.0.put("statistics", value.into_field());
         self
     }
     /// Sets the field `echo`.
-    pub fn echo(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Scalars>>) -> Self {
+    pub fn echo(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Scalars>>) -> Self {
         self.0.put("echo", value.into_field());
         self
     }
     /// Sets the field `node`.
-    pub fn node(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Node>>) -> Self {
+    pub fn node(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Node>>) -> Self {
         self.0.put("node", value.into_field());
         self
     }
     /// Sets the field `nodes`.
-    pub fn nodes(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Vec<Option<Node>>>) -> Self {
+    pub fn nodes(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Vec<Option<Node>>>) -> Self {
         self.0.put("nodes", value.into_field());
         self
     }
 }
-impl ::viaduct_tenant_api::reflect::Query for Query {}
+impl ::cortenql_tenant_api::reflect::Query for Query {}
 /// Markers for the fields of [`Query`], which name a field in resolvers and selections.
 pub mod query {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `film` of [`Query`](super::Query).
         pub Film: super::Query, "film" => Option<super::Film>, composite super::Film;
         /// The field `films` of [`Query`](super::Query).
@@ -1560,89 +1560,89 @@ pub mod query {
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Query.film`.
     pub struct QueryFilmArguments = "Query_Film_Arguments", QueryFilmArgumentsBuilder, arguments of "Query", "film";
 }
 impl QueryFilmArguments {
     /// The value of `id`.
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::global_id::GlobalID<Film>> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::global_id::GlobalID<Film>> {
         self.0.read("id")
     }
 }
 impl QueryFilmArgumentsBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::viaduct_tenant_api::global_id::GlobalID<Film>>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::cortenql_tenant_api::global_id::GlobalID<Film>>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`QueryFilmArguments`], which name a field in resolvers and selections.
 pub mod query_film_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`QueryFilmArguments`](super::QueryFilmArguments).
         pub Id: super::QueryFilmArguments, "id";
     }
 }
-impl ::viaduct_tenant_api::reflect::RootObjectField for query::Film {
+impl ::cortenql_tenant_api::reflect::RootObjectField for query::Film {
     type Arguments = QueryFilmArguments;
     const PATH: &'static [&'static str] = &["film"];
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for query::Film {
+impl ::cortenql_tenant_api::resolver::ResolverField for query::Film {
     type Query = Query;
     type Arguments = QueryFilmArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for query::Film {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for query::Film {}
+impl ::cortenql_tenant_api::resolver::UnbatchedField for query::Film {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for query::Film {}
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Query.films`.
     pub struct QueryFilmsArguments = "Query_Films_Arguments", QueryFilmsArgumentsBuilder, arguments of "Query", "films";
 }
 impl QueryFilmsArguments {
     /// The value of `first`.
-    pub fn first(&self) -> ::viaduct_tenant_api::Result<Option<i32>> {
+    pub fn first(&self) -> ::cortenql_tenant_api::Result<Option<i32>> {
         self.0.read("first")
     }
     /// The value of `after`.
-    pub fn after(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn after(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("after")
     }
     /// The value of `last`.
-    pub fn last(&self) -> ::viaduct_tenant_api::Result<Option<i32>> {
+    pub fn last(&self) -> ::cortenql_tenant_api::Result<Option<i32>> {
         self.0.read("last")
     }
     /// The value of `before`.
-    pub fn before(&self) -> ::viaduct_tenant_api::Result<Option<::std::string::String>> {
+    pub fn before(&self) -> ::cortenql_tenant_api::Result<Option<::std::string::String>> {
         self.0.read("before")
     }
 }
 impl QueryFilmsArgumentsBuilder {
     /// Sets the field `first`.
-    pub fn first(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
+    pub fn first(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
         self.0.put("first", value.into_field());
         self
     }
     /// Sets the field `after`.
-    pub fn after(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn after(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("after", value.into_field());
         self
     }
     /// Sets the field `last`.
-    pub fn last(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
+    pub fn last(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<i32>>) -> Self {
         self.0.put("last", value.into_field());
         self
     }
     /// Sets the field `before`.
-    pub fn before(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
+    pub fn before(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<::std::string::String>>) -> Self {
         self.0.put("before", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`QueryFilmsArguments`], which name a field in resolvers and selections.
 pub mod query_films_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `first` of [`QueryFilmsArguments`](super::QueryFilmsArguments).
         pub First: super::QueryFilmsArguments, "first";
         /// The field `after` of [`QueryFilmsArguments`](super::QueryFilmsArguments).
@@ -1653,9 +1653,9 @@ pub mod query_films_arguments {
         pub Before: super::QueryFilmsArguments, "before";
     }
 }
-impl ::viaduct_tenant_api::input::ConnectionArguments for QueryFilmsArguments {
-    fn paging(&self) -> ::viaduct_tenant_api::Result<::viaduct_tenant_api::input::Paging> {
-        Ok(::viaduct_tenant_api::input::Paging::Multidirectional {
+impl ::cortenql_tenant_api::input::ConnectionArguments for QueryFilmsArguments {
+    fn paging(&self) -> ::cortenql_tenant_api::Result<::cortenql_tenant_api::input::Paging> {
+        Ok(::cortenql_tenant_api::input::Paging::Multidirectional {
             first: self.first()?,
             after: self.after()?,
             last: self.last()?,
@@ -1663,173 +1663,173 @@ impl ::viaduct_tenant_api::input::ConnectionArguments for QueryFilmsArguments {
         })
     }
 }
-impl ::viaduct_tenant_api::reflect::RootObjectField for query::Films {
+impl ::cortenql_tenant_api::reflect::RootObjectField for query::Films {
     type Arguments = QueryFilmsArguments;
     const PATH: &'static [&'static str] = &["films"];
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for query::Films {
+impl ::cortenql_tenant_api::resolver::ResolverField for query::Films {
     type Query = Query;
     type Arguments = QueryFilmsArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for query::Films {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for query::Films {}
+impl ::cortenql_tenant_api::resolver::UnbatchedField for query::Films {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for query::Films {}
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Query.search`.
     pub struct QuerySearchArguments = "Query_Search_Arguments", QuerySearchArgumentsBuilder, arguments of "Query", "search";
 }
 impl QuerySearchArguments {
     /// The value of `filter`.
-    pub fn filter(&self) -> ::viaduct_tenant_api::Result<SearchFilter> {
+    pub fn filter(&self) -> ::cortenql_tenant_api::Result<SearchFilter> {
         self.0.read("filter")
     }
     /// The value of `limit`.
-    pub fn limit(&self) -> ::viaduct_tenant_api::Result<i32> {
+    pub fn limit(&self) -> ::cortenql_tenant_api::Result<i32> {
         self.0.read("limit")
     }
 }
 impl QuerySearchArgumentsBuilder {
     /// Sets the field `filter`.
-    pub fn filter(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<SearchFilter>) -> Self {
+    pub fn filter(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<SearchFilter>) -> Self {
         self.0.put("filter", value.into_field());
         self
     }
     /// Sets the field `limit`.
-    pub fn limit(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<i32>) -> Self {
+    pub fn limit(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<i32>) -> Self {
         self.0.put("limit", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`QuerySearchArguments`], which name a field in resolvers and selections.
 pub mod query_search_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `filter` of [`QuerySearchArguments`](super::QuerySearchArguments).
         pub Filter: super::QuerySearchArguments, "filter";
         /// The field `limit` of [`QuerySearchArguments`](super::QuerySearchArguments).
         pub Limit: super::QuerySearchArguments, "limit";
     }
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for query::Search {
+impl ::cortenql_tenant_api::resolver::ResolverField for query::Search {
     type Query = Query;
     type Arguments = QuerySearchArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for query::Search {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for query::Search {}
-impl ::viaduct_tenant_api::resolver::ResolverField for query::Heroes {
+impl ::cortenql_tenant_api::resolver::UnbatchedField for query::Search {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for query::Search {}
+impl ::cortenql_tenant_api::resolver::ResolverField for query::Heroes {
     type Query = Query;
-    type Arguments = ::viaduct_tenant_api::input::NoArguments;
+    type Arguments = ::cortenql_tenant_api::input::NoArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for query::Heroes {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for query::Heroes {}
-impl ::viaduct_tenant_api::reflect::RootObjectField for query::Statistics {
-    type Arguments = ::viaduct_tenant_api::input::NoArguments;
+impl ::cortenql_tenant_api::resolver::UnbatchedField for query::Heroes {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for query::Heroes {}
+impl ::cortenql_tenant_api::reflect::RootObjectField for query::Statistics {
+    type Arguments = ::cortenql_tenant_api::input::NoArguments;
     const PATH: &'static [&'static str] = &["statistics"];
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Query.echo`.
     pub struct QueryEchoArguments = "Query_Echo_Arguments", QueryEchoArgumentsBuilder, arguments of "Query", "echo";
 }
 impl QueryEchoArguments {
     /// The value of `scalars`.
-    pub fn scalars(&self) -> ::viaduct_tenant_api::Result<Option<ScalarsInput>> {
+    pub fn scalars(&self) -> ::cortenql_tenant_api::Result<Option<ScalarsInput>> {
         self.0.read("scalars")
     }
 }
 impl QueryEchoArgumentsBuilder {
     /// Sets the field `scalars`.
-    pub fn scalars(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<ScalarsInput>>) -> Self {
+    pub fn scalars(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<ScalarsInput>>) -> Self {
         self.0.put("scalars", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`QueryEchoArguments`], which name a field in resolvers and selections.
 pub mod query_echo_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `scalars` of [`QueryEchoArguments`](super::QueryEchoArguments).
         pub Scalars: super::QueryEchoArguments, "scalars";
     }
 }
-impl ::viaduct_tenant_api::reflect::RootObjectField for query::Echo {
+impl ::cortenql_tenant_api::reflect::RootObjectField for query::Echo {
     type Arguments = QueryEchoArguments;
     const PATH: &'static [&'static str] = &["echo"];
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for query::Echo {
+impl ::cortenql_tenant_api::resolver::ResolverField for query::Echo {
     type Query = Query;
     type Arguments = QueryEchoArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for query::Echo {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for query::Echo {}
+impl ::cortenql_tenant_api::resolver::UnbatchedField for query::Echo {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for query::Echo {}
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Query.node`.
     pub struct QueryNodeArguments = "Query_Node_Arguments", QueryNodeArgumentsBuilder, arguments of "Query", "node";
 }
 impl QueryNodeArguments {
     /// The ID of an object
-    pub fn id(&self) -> ::viaduct_tenant_api::Result<::std::string::String> {
+    pub fn id(&self) -> ::cortenql_tenant_api::Result<::std::string::String> {
         self.0.read("id")
     }
 }
 impl QueryNodeArgumentsBuilder {
     /// Sets the field `id`.
-    pub fn id(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
+    pub fn id(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<::std::string::String>) -> Self {
         self.0.put("id", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`QueryNodeArguments`], which name a field in resolvers and selections.
 pub mod query_node_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `id` of [`QueryNodeArguments`](super::QueryNodeArguments).
         pub Id: super::QueryNodeArguments, "id";
     }
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for query::Node {
+impl ::cortenql_tenant_api::resolver::ResolverField for query::Node {
     type Query = Query;
     type Arguments = QueryNodeArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for query::Node {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for query::Node {}
+impl ::cortenql_tenant_api::resolver::UnbatchedField for query::Node {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for query::Node {}
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Query.nodes`.
     pub struct QueryNodesArguments = "Query_Nodes_Arguments", QueryNodesArgumentsBuilder, arguments of "Query", "nodes";
 }
 impl QueryNodesArguments {
     /// The IDs of objects
-    pub fn ids(&self) -> ::viaduct_tenant_api::Result<Vec<::std::string::String>> {
+    pub fn ids(&self) -> ::cortenql_tenant_api::Result<Vec<::std::string::String>> {
         self.0.read("ids")
     }
 }
 impl QueryNodesArgumentsBuilder {
     /// Sets the field `ids`.
-    pub fn ids(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Vec<::std::string::String>>) -> Self {
+    pub fn ids(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Vec<::std::string::String>>) -> Self {
         self.0.put("ids", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`QueryNodesArguments`], which name a field in resolvers and selections.
 pub mod query_nodes_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `ids` of [`QueryNodesArguments`](super::QueryNodesArguments).
         pub Ids: super::QueryNodesArguments, "ids";
     }
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for query::Nodes {
+impl ::cortenql_tenant_api::resolver::ResolverField for query::Nodes {
     type Query = Query;
     type Arguments = QueryNodesArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for query::Nodes {}
-impl ::viaduct_tenant_api::resolver::HasObjectValue for query::Nodes {}
+impl ::cortenql_tenant_api::resolver::UnbatchedField for query::Nodes {}
+impl ::cortenql_tenant_api::resolver::HasObjectValue for query::Nodes {}
 
-::viaduct_tenant_api::graphql_object! {
+::cortenql_tenant_api::graphql_object! {
     /// The type `Mutation` of the schema.
     pub struct Mutation = "Mutation", MutationBuilder;
 }
@@ -1838,25 +1838,25 @@ impl Mutation {
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
-    pub fn rename_film(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn rename_film(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read("renameFilm", None)
     }
     /// Like [`rename_film`](Self::rename_film), but gives the failure if there was one.
-    pub fn rename_film_or_throw(&self) -> ::viaduct_tenant_api::Result<Option<Film>> {
+    pub fn rename_film_or_throw(&self) -> ::cortenql_tenant_api::Result<Option<Film>> {
         self.0.read_or_throw("renameFilm", None)
     }
 }
 impl MutationBuilder {
     /// Sets the field `renameFilm`.
-    pub fn rename_film(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
+    pub fn rename_film(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<Option<Film>>) -> Self {
         self.0.put("renameFilm", value.into_field());
         self
     }
 }
-impl ::viaduct_tenant_api::reflect::Mutation for Mutation {}
+impl ::cortenql_tenant_api::reflect::Mutation for Mutation {}
 /// Markers for the fields of [`Mutation`], which name a field in resolvers and selections.
 pub mod mutation {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `renameFilm` of [`Mutation`](super::Mutation).
         pub RenameFilm: super::Mutation, "renameFilm" => Option<super::Film>, composite super::Film;
         /// The name of the object type, for selections.
@@ -1864,34 +1864,34 @@ pub mod mutation {
     }
 }
 
-::viaduct_tenant_api::graphql_input! {
+::cortenql_tenant_api::graphql_input! {
     /// The arguments of `Mutation.renameFilm`.
     pub struct MutationRenameFilmArguments = "Mutation_RenameFilm_Arguments", MutationRenameFilmArgumentsBuilder, arguments of "Mutation", "renameFilm";
 }
 impl MutationRenameFilmArguments {
     /// The value of `input`.
-    pub fn input(&self) -> ::viaduct_tenant_api::Result<RenameFilmInput> {
+    pub fn input(&self) -> ::cortenql_tenant_api::Result<RenameFilmInput> {
         self.0.read("input")
     }
 }
 impl MutationRenameFilmArgumentsBuilder {
     /// Sets the field `input`.
-    pub fn input(mut self, value: impl ::viaduct_tenant_api::output_value::IntoField<RenameFilmInput>) -> Self {
+    pub fn input(mut self, value: impl ::cortenql_tenant_api::output_value::IntoField<RenameFilmInput>) -> Self {
         self.0.put("input", value.into_field());
         self
     }
 }
 /// Markers for the fields of [`MutationRenameFilmArguments`], which name a field in resolvers and selections.
 pub mod mutation_rename_film_arguments {
-    ::viaduct_tenant_api::graphql_fields! {
+    ::cortenql_tenant_api::graphql_fields! {
         /// The field `input` of [`MutationRenameFilmArguments`](super::MutationRenameFilmArguments).
         pub Input: super::MutationRenameFilmArguments, "input";
     }
 }
-impl ::viaduct_tenant_api::resolver::ResolverField for mutation::RenameFilm {
+impl ::cortenql_tenant_api::resolver::ResolverField for mutation::RenameFilm {
     type Query = Query;
     type Arguments = MutationRenameFilmArguments;
     const IS_SELECTIVE: bool = false;
 }
-impl ::viaduct_tenant_api::resolver::UnbatchedField for mutation::RenameFilm {}
-impl ::viaduct_tenant_api::resolver::MutationField for mutation::RenameFilm {}
+impl ::cortenql_tenant_api::resolver::UnbatchedField for mutation::RenameFilm {}
+impl ::cortenql_tenant_api::resolver::MutationField for mutation::RenameFilm {}

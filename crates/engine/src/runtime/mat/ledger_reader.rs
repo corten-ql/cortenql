@@ -4,8 +4,8 @@
 //! fields, and uses it instead of a resolver for the fields that the reader can fetch.
 use std::sync::Arc;
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::Throwable;
 
 use super::{KeyTree, LedgerSource, MatLedger, MatPath};
 use crate::api::engine_value::EngineValue;

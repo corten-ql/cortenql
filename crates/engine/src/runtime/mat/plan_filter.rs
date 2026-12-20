@@ -8,10 +8,10 @@ use std::sync::Arc;
 use apollo_compiler::ast;
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{name, Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException};
-use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::masked_set::MaskedSet;
-use viaduct_graphql::value_extensions::collect_variable_references;
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
+use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::masked_set::MaskedSet;
+use cortenql_graphql::value_extensions::collect_variable_references;
 
 use super::key_tree_builder::PlanContext;
 use super::{Fields, KeyTree};

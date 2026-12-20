@@ -3,9 +3,9 @@ use std::future::ready;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::Throwable;
 
 use super::execution_test_helpers::{data, denied, error, errors, Setup, TestChecker, TestNodeResolver, TestResolver};
 use super::{object_type, plain_schema};

@@ -4,9 +4,9 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use cortenql_errors::throwable::{MessageException, Throwable};
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::{MessageException, Throwable};
-use viaduct_graphql::parsed_selections::FragmentDefinitions;
 
 use crate::api::batch_execution_context::BatchExecutionContext;
 use crate::api::caller::Caller;

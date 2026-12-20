@@ -1,14 +1,16 @@
 //! Object types: what the generated struct of each object type consists of, and how its fields are read.
 use std::sync::Arc;
 
-use viaduct_engine::api::engine_object_data::{EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference};
-use viaduct_engine::api::engine_value::EngineValue;
-use viaduct_engine::api::resolved_engine_object_data::TypeInfo;
-use viaduct_errors::exceptions::{
+use cortenql_engine::api::engine_object_data::{
+    EngineObjectData, GraphQLObjectType, NodeReference, RootFieldReference,
+};
+use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::resolved_engine_object_data::TypeInfo;
+use cortenql_errors::exceptions::{
     handle_accessor_errors, handle_framework_errors, null_on_data_failure, FrameworkException,
 };
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_errors::unset_field_exception::UnsetFieldException;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::unset_field_exception::UnsetFieldException;
 
 use crate::context::Context;
 use crate::output_value::{usage_error, OutputValue};

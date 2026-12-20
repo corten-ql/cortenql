@@ -1,6 +1,6 @@
 //! A builder for the GraphQL errors that a `ResolverErrorBuilder` returns.
+use cortenql_graphql::source_location::SourceLocation;
 use serde_json::{Map, Value};
-use viaduct_graphql::source_location::SourceLocation;
 
 use crate::api::error_reporter::Metadata;
 use crate::api::resolver_error::{GraphQLError, PathSegment};

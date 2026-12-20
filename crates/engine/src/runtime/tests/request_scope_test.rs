@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 use tokio::sync::Notify;
-use viaduct_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
 use super::failure;
 use crate::deferred::deferred::Outcome;

@@ -3,7 +3,7 @@
 //! A [`Validator`] looks at one value, such as an executor with its coordinate, and fails if it breaks a rule.
 use std::sync::Arc;
 
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 /// A rule that a value of type `T` must follow.
 ///

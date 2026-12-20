@@ -1,4 +1,4 @@
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {

@@ -2,8 +2,8 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
-use viaduct_graphql::parsed_selections::ParsedSelections;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};

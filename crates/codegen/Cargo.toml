@@ -1,17 +1,17 @@
 [package]
-name = "viaduct_codegen"
+name = "cortenql_codegen"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "Generates Rust types from a GraphQL schema for Viaduct services, for use in build scripts"
+description = "Generates Rust types from a GraphQL schema for Cortenql services, for use in build scripts"
 keywords = ["graphql", "codegen"]
 
 [dependencies]
 apollo-compiler.workspace = true
-viaduct_errors.workspace = true
-viaduct_graphql.workspace = true
+cortenql_errors.workspace = true
+cortenql_graphql.workspace = true
 
 [lints]
 workspace = true

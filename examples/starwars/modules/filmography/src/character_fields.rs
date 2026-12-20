@@ -1,6 +1,6 @@
 //! The fields of a character that have a resolver.
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use super::data::{Cast, Characters};
 use crate::schema::{

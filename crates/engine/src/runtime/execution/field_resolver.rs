@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
-use viaduct_errors::throwable::Throwable;
-use viaduct_graphql::extensions::is_parent_field;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::extensions::is_parent_field;
 
 use crate::api::checker_result::CheckerResult;
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
@@ -352,7 +352,7 @@ pub async fn resolve_shallow_field_result(
     resolve_field(parameters, field, None, false)?.deep.wait().await?;
     let object = &parameters.current_object_engine_result;
     let type_name = object.object_type().name.as_str();
-    let selections = viaduct_graphql::parsed_selections::ParsedSelections {
+    let selections = cortenql_graphql::parsed_selections::ParsedSelections {
         type_name: type_name.to_owned(),
         selections: parameters.selection_set.to_ast(parameters.schema().schema()),
         fragments: (*parameters.query_plan.fragments.source).clone(),

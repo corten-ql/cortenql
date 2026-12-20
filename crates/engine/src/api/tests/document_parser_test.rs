@@ -1,7 +1,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use viaduct_graphql::ast_node::InvalidSyntaxException;
+use cortenql_graphql::ast_node::InvalidSyntaxException;
 
 use super::failure;
 use crate::api::document_parser::{add_to_cache, parse_document, parse_document_cached, MAX_DEPTH};

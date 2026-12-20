@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::Throwable;
 
 use super::execution_test_helpers::{data, error, errors, later, value, Setup, TestChecker};
 use super::mock_registry::MockRegistry;
