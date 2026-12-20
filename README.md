@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="assets/logo/ql-logo-horizontal-light.svg" alt="QL by Corten" width="420">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/ql-logo-horizontal-dark.svg">
+    <img src="assets/logo/ql-logo-horizontal-light.svg" alt="QL by Corten" width="420">
+  </picture>
 </p>
 
 # CortenQL

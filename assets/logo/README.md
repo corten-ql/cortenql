@@ -13,8 +13,8 @@ The "slotted tower": five rust steel plates slotted through one beam, tallest in
 Type is Space Grotesk ("QL" Bold, "BY CORTEN" Medium). Text in the SVGs is converted to outlines.
 
 ## Files
-- `ql-logo-horizontal-light.svg` / `.png`: the full logo for light backgrounds (used in the top-level README).
-- `ql-logo-horizontal-dark.svg`: the full logo for dark backgrounds.
+- `ql-logo-horizontal-light.svg` / `.png`: the full logo for light backgrounds (the top-level README shows it in light mode).
+- `ql-logo-horizontal-dark.svg`: the full logo for dark backgrounds (the top-level README shows it in dark mode).
 - `ql-logo-stacked-light.svg`: the stacked logo for light backgrounds.
 - `ql-mark-light.svg`, `ql-mark-dark.svg`: the mark alone, transparent background.
 - `ql-app-icon.svg`, `ql-app-icon-512.png`: rounded-square app icon (512 px PNG, also suits an organization avatar).
