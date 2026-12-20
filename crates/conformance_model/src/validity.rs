@@ -5,7 +5,7 @@
 //! the rules for their literals are here.
 use std::collections::{BTreeMap, BTreeSet};
 
-use apollo_compiler::ast::Document;
+use apollo_compiler::ast::{self, Document};
 use apollo_compiler::diagnostic::Diagnostic;
 use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{ExecutableDocument, Schema};
@@ -13,7 +13,7 @@ use apollo_compiler::{ExecutableDocument, Schema};
 use crate::case::{Behaviour, Case, InputSpec, InputValue, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue};
 use crate::case::{DataSpec, FieldSpec, RequiredVariable, Requirement, VariableSource};
 use crate::case::{ObjectId, OperationDefinition, OperationSpec, MUTATION, QUERY};
-use crate::gen::exclusion::NULL_FOR_ONE_OF;
+use crate::gen::exclusion::{NULL_FOR_ONE_OF, SHAPE_OF_TYPENAME};
 use crate::scalars;
 
 /// Says what is wrong with the case.
@@ -154,12 +154,41 @@ pub fn check_document(schema: &SchemaSpec, document: &str) -> Result<(), String>
     let sdl = sdl_for_apollo(schema);
     let parsed =
         Schema::parse_and_validate(&sdl, "schema.graphqls").map_err(|e| format!("{}\n{sdl}", messages(&e.errors)))?;
-    ExecutableDocument::parse_and_validate(&parsed, document, "operation.graphql")
-        .map_err(|e| format!("{}\n{document}", messages(&e.errors)))?;
+    let judge = |document: &str| {
+        ExecutableDocument::parse_and_validate(&parsed, document, "operation.graphql").map(|_| ()).map_err(|e| e.errors)
+    };
+    judge(document).map_err(|errors| {
+        let is_typename = without_typename_keys(document).is_some_and(|document| judge(&document).is_ok());
+        let feature = if is_typename { SHAPE_OF_TYPENAME } else { "" };
+        format!("{}\n{feature}\n{document}", messages(&errors))
+    })?;
     // The document can be parsed, or it would not be valid.
     let document = Document::parse(document, "operation.graphql").map_err(|e| messages(&e.errors))?;
     let spec = OperationSpec::from_ast(&document);
     spec.operations.iter().try_for_each(|operation| check_literals(schema, &spec, operation))
+}
+
+/// The document with all `__typename` under their own name. If that makes it valid, only their keys were wrong.
+fn without_typename_keys(document: &str) -> Option<String> {
+    fn rename(selections: &mut [ast::Selection]) {
+        for selection in selections {
+            match selection {
+                ast::Selection::Field(field) if field.name == "__typename" => field.make_mut().alias = None,
+                ast::Selection::Field(field) => rename(&mut field.make_mut().selection_set),
+                ast::Selection::InlineFragment(fragment) => rename(&mut fragment.make_mut().selection_set),
+                ast::Selection::FragmentSpread(_) => {}
+            }
+        }
+    }
+    let mut document = Document::parse(document, "operation.graphql").ok()?;
+    for definition in &mut document.definitions {
+        match definition {
+            ast::Definition::OperationDefinition(operation) => rename(&mut operation.make_mut().selection_set),
+            ast::Definition::FragmentDefinition(fragment) => rename(&mut fragment.make_mut().selection_set),
+            _ => {}
+        }
+    }
+    Some(document.to_string())
 }
 
 /// The errors of `apollo-compiler`. Its own way to print them shows the source, and panics for some text that is not

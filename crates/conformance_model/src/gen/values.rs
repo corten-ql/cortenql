@@ -227,6 +227,10 @@ pub fn json(config: &GenConfig, schema: &SchemaSpec, ty: &TypeRef, depth: usize,
                 given.values_mut().for_each(|value| *value = JsonValue::Null);
             }
             if draw.chance(config.wrong_variable_weight) {
+                let first = given.keys().next().cloned();
+                first.map(|name| given.remove(&name));
+            }
+            if draw.chance(config.wrong_variable_weight) {
                 given.insert("unknown".to_owned(), json!(1));
             }
             if draw.chance(config.wrong_variable_weight) {

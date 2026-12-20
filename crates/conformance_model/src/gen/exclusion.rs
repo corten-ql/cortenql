@@ -23,6 +23,9 @@ pub const WRONG_ITEM: &str = "wrong_item";
 /// A document gives null or a nullable variable to the field of a `@oneOf` input. Generated cases never do. The constant is
 /// also in the message of `validity::check_document`.
 pub const NULL_FOR_ONE_OF: &str = "null_for_one_of";
+/// Two object types have different kinds of fields with the same key, and one of them is `__typename`. The constant is
+/// also in the message of `validity::check_document`.
+pub const SHAPE_OF_TYPENAME: &str = "shape_of_typename";
 /// A view of some scopes loses a circle of types. `tests/schemas.rs` then accepts that there is no view.
 pub const LOST_CIRCLE: &str = "lost_circle";
 /// An operation gives a field the key that a required field has, though it is another one.
@@ -43,6 +46,8 @@ pub const REFERENCE_WITHOUT_SELECTIONS: &str = "reference_without_selections";
 pub const SUBQUERY_WITH_EMPTY_OBJECT: &str = "subquery_with_empty_object";
 /// A request with a selective resolver is freed. This is about the runtime of the tests and not about cases.
 pub const FREED_SELECTIVE_REQUEST: &str = "freed_selective_request";
+/// A request is freed if several threads work on it. This is about the runtime of the tests too.
+pub const FREED_REQUEST_ON_THREADS: &str = "freed_request_on_threads";
 /// Every feature that [`super::GenConfig::excluded`] can have.
 pub const EXCLUDABLE: &[&str] = &[
     NULL_FOR_NON_NULL_POSITION,
@@ -51,6 +56,7 @@ pub const EXCLUDABLE: &[&str] = &[
     VARIABLE_WITHOUT_RESPONSE,
     WRONG_ITEM,
     NULL_FOR_ONE_OF,
+    SHAPE_OF_TYPENAME,
     LOST_CIRCLE,
     SAME_KEY,
     CHECKED_MISSING_NODE,
@@ -61,6 +67,7 @@ pub const EXCLUDABLE: &[&str] = &[
     REFERENCE_WITHOUT_SELECTIONS,
     SUBQUERY_WITH_EMPTY_OBJECT,
     FREED_SELECTIVE_REQUEST,
+    FREED_REQUEST_ON_THREADS,
 ];
 
 /// How to take a feature out of a case. Says whether the case had it.

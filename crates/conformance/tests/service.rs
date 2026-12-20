@@ -2,11 +2,12 @@
 //! the runtime makes sure that nothing is left of a request.
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use apollo_compiler::ast::{Definition, Directive, Document, InlineFragment, OperationType, Selection};
 use apollo_compiler::{Name, Node};
 use futures_util::future::join_all;
-use viaduct_conformance::corpus::Known;
+use viaduct_conformance::corpus::{self, Known};
 use viaduct_conformance::property::check_by;
 use viaduct_conformance::runtime::{on_one_thread, stopped, without_panic, NoAnswer, Service};
 use viaduct_conformance_model::case::{Case, MUTATION};
@@ -95,9 +96,12 @@ fn many_requests() {
     let required = [("answered", 90), ("given_up", 25), ("other_variables", 10), ("threads", 6)];
     check_by("many_requests", config(), &required, judge, |_| String::new());
 }
-fn on_threads(case: &Case, variants: Vec<Case>) -> Result<(), String> {
+fn threads() -> tokio::runtime::Runtime {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_time().build();
-    runtime.expect("a runtime can be created").block_on(async {
+    runtime.expect("a runtime can be created")
+}
+fn on_threads(case: &Case, variants: Vec<Case>) -> Result<(), String> {
+    threads().block_on(async {
         let service = Arc::new(Service::new(case).map_err(|problem| problem.to_string())?);
         let requests = variants.into_iter().map(|case| {
             let service = service.clone();
@@ -199,9 +203,10 @@ fn deferred_parts() {
     check_by("deferred", config(), &required, judge, |_| String::new());
 }
 
-/// The runtime looks for leaks after every request of every property, except for those of finding 023.
+/// The runtime looks for leaks after every request of every property, except for those of the findings 023 and
+/// 028.
 #[test]
-fn selective_requests_are_freed() {
+fn requests_are_freed() {
     let excluded = Known::load().excluded();
     let schemas = vec!["merge_unions", "merge_interfaces", "star_wars"];
     let config = GenConfig { node_weight: 1.0, random_schema_weight: 0.0, schemas, excluded, ..GenConfig::default() };
@@ -209,7 +214,7 @@ fn selective_requests_are_freed() {
     for mut case in (0..60).map(|seed| config.generate(seed)) {
         for is_selective in [false, true] {
             case.nodes.iter_mut().for_each(|node| node.is_selective = is_selective);
-            let frees = || on_one_thread(async { Ok(Service::new(&case)?.frees(&case).await) });
+            let frees = || on_one_thread(async { Ok(Service::new(&case)?.frees(&case, Duration::ZERO).await) });
             let is_freed = without_panic(&case, frees).and_then(|result| result).expect("it answers");
             assert!(is_freed || is_selective, "a request without selective resolvers is not freed");
             requests += usize::from(is_selective && !case.nodes.is_empty());
@@ -217,5 +222,27 @@ fn selective_requests_are_freed() {
         }
     }
     assert!(requests > 30, "only {requests} requests have selective resolvers");
+    if !frees_on_threads(&corpus::load(&corpus::directory("corpus/threads").join("028-failing-field.json"))) {
+        kept.insert(("failing field on threads".to_owned(), "it is kept".to_owned()));
+    }
     Known::load().compare("leak: ", &kept.into_iter().collect::<Vec<_>>());
+}
+/// Whether each of many requests is freed. It depends on chance how many are not.
+fn frees_on_threads(case: &Case) -> bool {
+    threads().block_on(async {
+        let service = Arc::new(Service::new(case).expect("the case is valid"));
+        let clients = (0..4).map(|_| {
+            let (service, case) = (service.clone(), case.clone());
+            tokio::spawn(async move {
+                for _ in 0..1_000 {
+                    if !service.frees(&case, Duration::from_secs(1)).await {
+                        return false;
+                    }
+                }
+                true
+            })
+        });
+        let results = join_all(clients.collect::<Vec<_>>()).await;
+        results.into_iter().all(|is_freed| is_freed.expect("it does not panic"))
+    })
 }

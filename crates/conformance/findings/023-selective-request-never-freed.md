@@ -1,6 +1,6 @@
 # 023: A request with a selective resolver is never freed
 
-Oracle: the request context, which must have no other owner after the answer. Found by `many_requests` in `tests/service.rs`. `selective_requests_are_freed` there shows it.
+Oracle: the request context, which must have no other owner after the answer. Found by `many_requests` in `tests/service.rs`. `requests_are_freed` there shows it.
 
 ## Case
 

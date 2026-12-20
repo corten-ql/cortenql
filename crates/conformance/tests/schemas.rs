@@ -312,6 +312,10 @@ fn clients_with_scopes() {
         let Ok(visible) = ScopedSchemaBuilder::new(schema.schema().clone(), mode).build(&scoped) else {
             return Ok(None);
         };
+        // Finding 027: a default can have what the view hides. Then no document is valid for the model.
+        if validity::check_document(&view, "{ __typename }").is_err() {
+            return Ok(None);
+        }
         let document = case.operation.to_document();
         let is_allowed = validity::check_document(&view, &document).is_ok();
         let result = without_panic(case, || {

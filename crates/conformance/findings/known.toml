@@ -165,3 +165,15 @@ examples = [
 id = "026-cycle-overflows-upstream"
 title = "A cycle of fragments can overflow the stack of the Kotlin engine, while the port reports it"
 examples = ["jvm: mistake-75"]
+
+[[finding]]
+id = "028-request-kept-by-threads"
+title = "On several threads, some requests with a failing field are never freed"
+examples = ["leak: failing field on threads"]
+excludes = ["freed_request_on_threads"]
+
+[[finding]]
+id = "029-shape-of-typename"
+title = "`__typename` can have the key of an object field of another type"
+examples = ["validation: 029-typename-and-object.graphql"]
+excludes = ["shape_of_typename"]

@@ -137,7 +137,7 @@ fn depth_limit() {
     let schema = adapter::schema(&case).expect("it is valid");
     let nested = |open: &str, depth: usize, middle: &str| open.repeat(depth) + middle + &"}".repeat(depth);
     // Each gives a document of this depth. Every pair of braces is a level, also the one of a fragment.
-    let shapes: [&dyn Fn(usize) -> String; 4] = [
+    let shapes: [&dyn Fn(usize) -> String; 5] = [
         &|depth| nested("{ a ", depth - 1, "{ b }"),
         &|depth| format!("{{ {} }}", nested("... {", depth - 1, "b")),
         &|depth| {
@@ -150,6 +150,8 @@ fn depth_limit() {
             let used = format!("fragment F on Query {{ {} }}", nested("a {", 100, "b"));
             format!("{{ ...F {} }} {unused} {used}", nested("a {", depth - 102, "...F"))
         },
+        // A cycle has no depth, so what is written counts.
+        &|depth| format!("{{ {} }} fragment F on Query {{ a {{ ...F }} }}", nested("a {", depth - 3, "...F")),
     ];
     for (number, shape) in shapes.iter().enumerate() {
         let is_too_deep = |depth: usize| {

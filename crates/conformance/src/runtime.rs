@@ -2,7 +2,7 @@
 //! polls, and without blocking the thread.
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -13,8 +13,9 @@ use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
+use tokio::runtime::RuntimeFlavor;
 use viaduct_conformance_model::case::Case;
-use viaduct_conformance_model::gen::exclusion::FREED_SELECTIVE_REQUEST;
+use viaduct_conformance_model::gen::exclusion::{FREED_REQUEST_ON_THREADS, FREED_SELECTIVE_REQUEST};
 use viaduct_conformance_model::normalize::{Event, Observed};
 use viaduct_conformance_model::reference::{ErrorKind, Path};
 use viaduct_engine::api::engine::Engine;
@@ -167,13 +168,17 @@ impl Service {
         let result = result.map_err(|error| NoAnswer::Failed(format!("{error:?}")))?;
         Ok((result.to_specification().into(), journal.events()))
     }
-    /// Whether nothing is left of the request of the case once it has been answered.
-    pub async fn frees(&self, case: &Case) -> bool {
+    /// Whether nothing is left of the request of the case once it has been answered. With several threads that can
+    /// need some real time, at most `patience`.
+    pub async fn frees(&self, case: &Case, patience: Duration) -> bool {
         let journal = Journal::default();
         let result = within_bounds(self.request(case, &case.operation.to_document(), &journal, false)).await;
         assert!(result.is_ok_and(|result| result.is_ok()), "there is no answer");
         for _ in 0..100 {
             tokio::task::yield_now().await;
+        }
+        if journal.is_used() {
+            tokio::time::sleep(patience).await;
         }
         !journal.is_used()
     }
@@ -235,8 +240,10 @@ impl Service {
 
 /// Waits until everything that had the journal is gone. What was cancelled may need a moment.
 async fn released(case: &Case, journal: &Journal) -> Result<(), NoAnswer> {
-    static IS_KNOWN: LazyLock<bool> = LazyLock::new(|| Known::load().excluded().contains(FREED_SELECTIVE_REQUEST));
-    let is_kept = *IS_KNOWN && case.is_selective();
+    static KNOWN: LazyLock<BTreeSet<String>> = LazyLock::new(|| Known::load().excluded());
+    let is_on_threads = tokio::runtime::Handle::current().runtime_flavor() != RuntimeFlavor::CurrentThread;
+    let is_kept = KNOWN.contains(FREED_SELECTIVE_REQUEST) && case.is_selective()
+        || KNOWN.contains(FREED_REQUEST_ON_THREADS) && is_on_threads;
     for turn in 0..5000 {
         if !journal.is_used() || is_kept && turn == 100 {
             let events = journal.events();

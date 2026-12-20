@@ -75,6 +75,8 @@ pub fn check_by<F: IntoIterator<Item = &'static str>>(
         failure_persistence: None,
         rng_seed: RngSeed::Fixed(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ salt),
         max_shrink_iters: 20_000,
+        // Each step can wait seconds for a leak.
+        max_shrink_time: 120_000,
         ..Config::default()
     });
     let coverage = Mutex::new(Coverage::default());
