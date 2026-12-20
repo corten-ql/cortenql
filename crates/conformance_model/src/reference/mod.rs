@@ -7,7 +7,7 @@
 //! executes every field, and it keeps the places that became null, so that `normalize` can allow for it.
 pub mod coercion;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
 use serde_json::{Map, Value as JsonValue};
@@ -149,6 +149,8 @@ struct Reference<'a> {
     checked: HashMap<Place, (Verdict, Option<usize>)>,
     /// The calls for nodes.
     nodes: HashMap<ObjectId, usize>,
+    /// Where values are that a selective resolver gave. Their objects are never references.
+    selected: HashSet<Place>,
     /// Where the query type is that requirements are read from.
     query: Place,
     /// Whether nobody sees what is executed now.
@@ -213,6 +215,7 @@ pub fn execute(case: &Case) -> Response {
         fetched: HashMap::new(),
         checked: HashMap::new(),
         nodes: HashMap::new(),
+        selected: HashSet::new(),
         query: QUERY.to_owned(),
         is_hidden: false,
         is_required: false,
@@ -447,8 +450,9 @@ impl<'a> Reference<'a> {
     ) -> Complete {
         let Some(mut denial) = denial else { return self.complete_value(ty, value, fields, place, path) };
         if let WorldValue::Object(object) = value {
-            // That the node cannot be loaded is more important. Upstream: `FieldCompleter.combineValues`
-            if let Err(kind) = self.load(object, path) {
+            // That there is no object is more important. Upstream: `FieldCompleter.combineValues`
+            let referred = self.hidden(|this| this.refer(object, place, path));
+            if let Err(kind) = self.load(object, path).and(referred) {
                 denial.kind = kind;
             }
         }
@@ -553,8 +557,35 @@ impl<'a> Reference<'a> {
                 Produced::Failed(_) => Err(ErrorKind::Resolver),
             }
         });
+        let is_selected = match case.resolver(type_name, field) {
+            Some(resolver) => resolver.is_selective,
+            None => !case.has_resolver(type_name, field) && self.is_selected(object, place),
+        };
+        if is_selected {
+            self.selected.insert(own.clone());
+        }
         self.fetched.insert(own.clone(), (fetched.clone(), call));
         fetched
+    }
+    /// Whether the object at the place is from a selective resolver.
+    fn is_selected(&self, object: &ObjectId, place: &Place) -> bool {
+        match self.case.node(&object.type_name) {
+            Some(node) => node.is_selective,
+            // Without the indexes of the item.
+            None => self.selected.contains(place.trim_end_matches(|c: char| c.is_ascii_digit() || "[]".contains(c))),
+        }
+    }
+    /// Resolves the object if it is a reference to a root field. The type of that field is checked as for a resolver,
+    /// so that nobody can read what is denied, not even a checker. Upstream: `FieldResolver.resolveShallowFieldResult`
+    fn refer(&mut self, object: &ObjectId, place: &Place, path: &Path) -> Result<(), ErrorKind> {
+        let case = self.case;
+        if !case.is_by_reference || case.node(&object.type_name).is_some() || self.is_selected(object, place) {
+            return Ok(());
+        }
+        match self.check(&object.type_name, object, place, &format!("{place}:"), &JsonMap::new(), path) {
+            Some(denial) if !denial.is_for_clients_only => Err(denial.kind),
+            _ => Ok(()),
+        }
     }
     /// Loads a node. Other objects are there.
     fn load(&mut self, object: &ObjectId, path: &Path) -> Result<(), ErrorKind> {
@@ -780,7 +811,9 @@ impl<'a> Reference<'a> {
             WorldValue::Object(object) => {
                 let sets: Vec<_> =
                     fields.iter().map(|collected| (&collected.field.selections[..], collected.in_fragment)).collect();
-                if let Err(kind) = self.load(object, path) {
+                // With `is_checked`, the check of the type was made before.
+                let referred = if is_checked { Ok(()) } else { self.refer(object, place, path) };
+                if let Err(kind) = self.load(object, path).and(referred) {
                     let _ = self.hidden(|this| this.read(object, place, &sets, is_checked, path));
                     return Err(Unreadable::Itself(kind));
                 }
