@@ -78,6 +78,9 @@ fn answer(case: &Case) -> JsonValue {
     json!({ "response": response, "calls": calls.collect::<BTreeSet<_>>() })
 }
 
+/// The packages of classes that are left out, since the port has none.
+const PACKAGES: [&str; 3] = ["java.", "viaduct.", "graphql."];
+
 /// The answer with sorted errors, with classes without their packages, and with only the kind of what is no response.
 fn normal(mut answer: JsonValue) -> JsonValue {
     let problem = answer["problem"].as_str().unwrap_or_default();
@@ -92,7 +95,7 @@ fn normal(mut answer: JsonValue) -> JsonValue {
             for text in ["/message", "/extensions/fullyQualifiedErrorClass"] {
                 let Some(JsonValue::String(text)) = error.pointer_mut(text) else { continue };
                 let words = text.split(' ').map(|word| match word.rsplit_once('.') {
-                    Some((package, class)) if ["java.", "viaduct.", "graphql."].iter().any(|it| package.starts_with(it)) => class,
+                    Some((package, class)) if PACKAGES.iter().any(|it| package.starts_with(it)) => class,
                     _ => word,
                 });
                 *text = words.collect::<Vec<_>>().join(" ");

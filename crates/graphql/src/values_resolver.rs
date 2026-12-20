@@ -67,7 +67,11 @@ impl fmt::Display for InvalidVariableException {
 impl std::error::Error for InvalidVariableException {}
 impl CortenQLException for InvalidVariableException {
     fn class_name(&self) -> &'static str {
-        if self.coerced_null { "NonNullableValueCoercedAsNullException" } else { "InvalidVariableException" }
+        if self.coerced_null {
+            "NonNullableValueCoercedAsNullException"
+        } else {
+            "InvalidVariableException"
+        }
     }
 }
 
