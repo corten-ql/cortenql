@@ -65,7 +65,7 @@ Each property in `tests/spec.rs` names the features that its cases must have exe
 
 ## Every night
 
-`.github/workflows/conformance.yml` searches with a new seed, applies all canaries, fuzzes, and runs mutation testing on validation, scalars and coercion. It can also be started by hand. On 2026-12-20 the tests caught 329 of the 364 mutants that compile. Of the 35 others, 14 are in code for subscriptions, which Viaduct does not have, and most of the rest change nothing that a client can see.
+`.github/workflows/conformance.yml` searches with a new seed, applies all canaries, fuzzes, and runs mutation testing on validation, scalars and coercion. It can also be started by hand. On 2026-12-20 the tests caught 329 of the 364 mutants that compile. Of the 35 others, 15 are in code for subscriptions, which Viaduct does not have, and most of the rest change nothing that a client can see.
 
 ## What was left out
 
