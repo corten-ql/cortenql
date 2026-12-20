@@ -318,9 +318,10 @@ impl ScalarType {
                 let number = if self.kind == Kind::BigInteger { exact_integer(text) } else { decimal(text) };
                 match number.and_then(|text| text.parse::<Number>().ok()) {
                     Some(number) => Ok(number.into()),
-                    None => {
-                        fail(stage, format!("Unable to turn AST input into a '{}' : '{}'", self.name, literal_text(input)))
-                    }
+                    None => fail(
+                        stage,
+                        format!("Unable to turn AST input into a '{}' : '{}'", self.name, literal_text(input)),
+                    ),
                 }
             }
             (Kind::BigInteger | Kind::BigDecimal, _) => expected("'IntValue', 'StringValue' or 'FloatValue'"),
@@ -692,7 +693,11 @@ fn java_big_decimal(text: &str) -> String {
         let exponent = if adjusted == 0 { String::new() } else { format!("E{sign}{adjusted}") };
         format!("{first}{point}{exponent}")
     };
-    if negative && digits != "0" { format!("-{body}") } else { body }
+    if negative && digits != "0" {
+        format!("-{body}")
+    } else {
+        body
+    }
 }
 
 /// A literal as it appears in the messages of graphql-java.
