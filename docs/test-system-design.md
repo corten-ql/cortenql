@@ -1,6 +1,6 @@
 # Conformance test system: design
 
-Status: milestone 1 is implemented, see `crates/conformance/README.md`. Audience: the engineer or agent that implements it.
+Status: milestones 1 and 2 are implemented, see `crates/conformance/README.md`. Audience: the engineer or agent that implements it.
 
 The goal is to find out whether the Rust engine behaves like Airbnb Viaduct at the commit in `NOTICE`, and whether it has faults that only Rust can have (panics, hangs, leaks, stack overflow, scheduling races). The system generates schemas, resolvers, checkers and operations, runs them through the real engine, and compares the result with oracles that share no code with the engine.
 
@@ -115,7 +115,7 @@ A field without a `ResolverSpec` is plain data of its parent object, as in upstr
 | `timing` | ready immediately, or after `n` yields, or after `n` ticks of virtual time |
 | `per_object` | optional overrides keyed by object id, so that one resolver can succeed for one parent and fail for another |
 
-`Digest` is the important one. A field with `Digest` must be a `String` (or `ID`); its expected value is computable by the model from the world alone, and it changes if the engine delivers any wrong input.
+`Digest` is the important one. Its text is the coordinate, `#`, and the first 8 bytes of a SHA-256 in hexadecimal, so that a wrong one can still be read. A field with `Digest` must be a `String` (or `ID`); its expected value is computable by the model from the world alone, and it changes if the engine delivers any wrong input.
 
 A `CheckerSpec` has required selection sets by key, and a decision: `Allow`, `Deny { message }`, `DenyIf { key, path, equals }` (deny when a value read through the required selections equals a constant), with optional `bypassed_by` directive and the same `timing`. Type checkers are the same with a type name as key.
 
@@ -140,11 +140,11 @@ Shrinking order: fewer root fields, shallower selections, fewer fragments, fewer
 
 ### A. Specification executor
 
-`reference::execute(schema, world_with_behaviours_resolved, operation, variables) -> Response`. A direct transcription of the GraphQL specification (October 2021 plus `@oneOf`): CoerceVariableValues, CollectFields, ExecuteField, CompleteValue, null propagation, serial execution of mutations, response key order. Written for clarity, synchronous, recursive, no caching, no plan. Start from the `Reference` struct of the existing test and extend it; do not read `crates/engine/src/runtime/execution/` while writing it.
+`reference::execute(schema, world_with_behaviours_resolved, operation, variables) -> Response`. A direct transcription of the GraphQL specification (October 2021 plus `@oneOf`): CoerceVariableValues, CollectFields, ExecuteField, CompleteValue, null propagation, serial execution of mutations, response key order. Written for clarity, synchronous, recursive, no caching, no plan. Start from the `Reference` struct of the existing test and extend it; do not read `crates/engine/src/runtime/execution/` while writing it. Upstream differs from the specification in what it accepts for variables (`LegacyInputInterceptor`) and in how it turns scalars into text. There the oracle follows upstream, as recorded from graphql-java in `crates/conformance/golden/`.
 
 Introspection is not transcribed. `apollo-compiler` executes introspection itself (`apollo_compiler::introspection`); use that as the oracle for `__schema` and `__type`, against the client schema of the request.
 
-Validation has its own oracle: `apollo_compiler::ExecutableDocument::parse_and_validate`. Compare accept/reject only, not messages.
+Validation has its own oracle: `apollo_compiler::ExecutableDocument::parse_and_validate`. Compare accept/reject only, not messages. It does not know `@oneOf` and accepts any literal for a custom scalar, so the model has rules for both.
 
 ### B. Viaduct model
 

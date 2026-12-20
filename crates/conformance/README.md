@@ -1,19 +1,31 @@
 # viaduct_conformance
 
-Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) has the whole plan; this is milestone 1 of it. The package is not published.
+Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) has the whole plan; milestones 1 and 2 of it are done. The package is not published.
 
 A *case* is data: a schema, a world of objects, how resolvers behave, a document and its variables. `viaduct_conformance_model` generates cases, shrinks them, and has oracle A, an executor written from the GraphQL specification. It does not know the engine. This crate builds a real engine from a case, runs it, and compares data, errors, resolver calls and the order of mutations.
 
 ```text
 cargo test -p viaduct_conformance                             # the corpus and a fixed set of cases
 CONFORMANCE_SEED=7 CONFORMANCE_CASES=20000 \
-    cargo test -p viaduct_conformance --test spec             # a larger search, with other cases
+    cargo test --release -p viaduct_conformance               # a larger search, with other cases
 CONFORMANCE_CASE=002-argument.json \
     cargo test -p viaduct_conformance --test spec replay -- --nocapture
 python3 crates/conformance/canaries/run.py                    # does the suite notice bugs?
 ```
 
 The seed is fixed unless it is set, so that a run of CI only fails because of a change.
+
+## The tests
+
+| File | What | Oracle |
+| --- | --- | --- |
+| `spec.rs` | whole requests, on curated and random schemas | the executor of `viaduct_conformance_model` |
+| `coercion.rs` | variables, also those that a finding keeps out of `spec.rs` | the same |
+| `validation.rs` | documents with one mutation each | `apollo-compiler`, with rules for `@oneOf` and Viaduct's scalars |
+| `scalars.rs`, `codecs.rs` | scalars, global IDs and cursors | graphql-java and the JDK, see `golden/` |
+| `schemas.rs` | SDL that is printed and read again, `@scope`, mistakes in schemas | the model, and graphql-java for defaults |
+
+A resolver here cannot see its parent object. The engine only gives it to resolvers with required selections, which come with milestone 3. Until then such a resolver of a nested field gives the value of the first object of its type.
 
 ## When a property fails
 
@@ -25,9 +37,21 @@ The smallest case that still fails is now in `corpus/`, and the output has the c
 
 Do not change an oracle, the comparison or a generator to make a failure disappear. If a finding keeps hiding others, its entry in `known.toml` can exclude a feature from generation. The features that can be excluded are in `EXCLUDABLE` of the generator.
 
+A test without stored cases names what is different in `examples` of `known.toml`, and fails for anything else.
+
+## Fuzzing
+
+`fuzz/` has targets for `cargo fuzz`: `document`, `variables`, `global_id`, `cursor` and `schema`. It is a workspace of its own, since it needs a nightly toolchain:
+
+```text
+cd crates/conformance && cargo +nightly fuzz run document -- -max_total_time=600
+```
+
+A stable toolchain works too if `RUSTC_BOOTSTRAP=1` is set.
+
 ## Canaries
 
-Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by one to a copy of the repository and requires that a generated case notices. If a change of the engine makes a patch stale, make the same mistake again in the new code.
+Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by one to a copy of the repository and requires that a test notices. If a change of the engine makes a patch stale, make the same mistake again in the new code.
 
 ## Coverage
 
