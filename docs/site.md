@@ -21,6 +21,8 @@ Then open `http://localhost:8000`. The first command tests the code of the pages
 | Getting started, architecture, contributing, changelog and other documents | their own files: `{{#document docs/architecture.md}}` puts one into a page, and `#Heading` after the path only one section |
 | Code, requests and responses | `site/snippets`, a crate that the tests of the workspace run |
 | Generated numbers of the conformance tests | `conformance/suite/README.md` |
+| The looks: colours, the bar at the top, the sidebar, the first page | `site/theme/site.css` and `site/theme/site.js`, on top of the default theme of mdBook. The icon is a copy of `assets/logo/ql-app-icon.svg` |
+| The looks of the API reference | `site/theme/rustdoc.css` and `site/theme/rustdoc-header.html`, which `tools/build-site.sh` gives to rustdoc |
 
 `site/documents.py` describes these tags and the links `repo:` and `api:`. A page has no code of its own, and `site/check.py` fails if one has. If a response changes, `UPDATE_RESPONSES=1 cargo test -p docs_snippets` writes the files in `site/snippets/requests` again.
 

@@ -13,7 +13,7 @@ cortenql.workspace = true
 serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
-# The program of docs/getting-started.md. Its schema is in `schema/`, since paths start at this file.
+# The app of docs/getting-started.md. Its schema is in `schema/`, since paths start at this file.
 [[bin]]
 name = "getting_started"
 path = "getting-started/main.rs"
