@@ -3,7 +3,7 @@ use cortenql::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use cortenql::tenant_api::batching::selections;
+use cortenql::batching::selections;
 use schema::*;
 
 /// The schema of this tutorial.

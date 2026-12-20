@@ -7,7 +7,11 @@
 - `schema!`, `Tenant` and `compose` support independent tenants without consumer build scripts.
 - The `cortenql` crate, which re-exports what a service needs and has a prelude.
 - `#[resolver]` and `tenant_module!`, which register resolvers without a list.
-- The examples `cli-starter`, `starwars` and `tutorials`.
+- `ResolverContext` in the prelude, for helpers that make objects with references to nodes.
+- `AccessChecks`, which guards fields by the request context without the types of the engine.
+- `FieldError` and `ErroneousFieldException` at the root of `cortenql`, for errors that reach the client as they are.
+- `batching`, `CortenQLException`, `IllegalArgumentException`, `GlobalIDCodec` and `GlobalIDCodecDefault` at the root of `cortenql`.
+- The examples `cli-starter`, `backend`, `starwars` and `tutorials`.
 - Benchmarks of the engine in `examples/tutorials/benches`.
 - CI, `rustfmt` and `clippy` settings, and the documents in `docs/`.
 

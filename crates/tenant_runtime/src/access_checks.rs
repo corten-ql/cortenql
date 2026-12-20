@@ -1,0 +1,105 @@
+//! [`AccessChecks`]: access checks on fields that only need the request.
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use apollo_compiler::collections::IndexMap;
+use cortenql_engine::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerType};
+use cortenql_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::JsonMap;
+use cortenql_errors::throwable::Throwable;
+use cortenql_tenant_api::context::Context;
+use cortenql_tenant_api::reflect::{GraphQLType, OutputField};
+use futures_util::future::{ready, BoxFuture, FutureExt};
+
+/// Allows access with `Ok`, and denies it with the error that the client gets.
+type Check = Arc<dyn Fn(&Context) -> Result<(), Throwable> + Send + Sync>;
+
+/// Who may use which field, decided from the request context. For the builder of a service:
+///
+/// ```ignore
+/// fn signed_in(ctx: &Context) -> Result<()> {
+///     ctx.request_context::<Viewer>().map(|_| ()).ok_or_else(|| Throwable::message("Sign in first"))
+/// }
+///
+/// let checks = AccessChecks::new().field(mutation::CreatePost, signed_in).field(author::Email, signed_in);
+/// CortenQL::builder().with_checker_executor_factory(Arc::new(checks))
+/// ```
+///
+/// A denied field is null and has the error of the check. It is also denied to a resolver that requires it. A denied
+/// mutation does not run. The resolver of any other field can run, but the client does not get its value.
+///
+/// For a check that needs fields of the object or guards a whole type, implement the [`CheckerExecutorFactory`] of
+/// the engine.
+#[derive(Clone, Default)]
+pub struct AccessChecks {
+    /// By the names of the type and the field.
+    fields: HashMap<(&'static str, &'static str), Vec<Check>>,
+}
+impl AccessChecks {
+    /// Without checks, everything is allowed.
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Guards the field of an object type, by its marker such as `mutation::CreatePost`. If a field has several
+    /// checks, all of them must allow access, and the first one that does not gives the error.
+    pub fn field<F: OutputField>(
+        mut self,
+        _field: F,
+        check: impl Fn(&Context) -> Result<(), Throwable> + Send + Sync + 'static,
+    ) -> Self {
+        self.fields.entry((F::Parent::NAME, F::NAME)).or_default().push(Arc::new(check));
+        self
+    }
+}
+impl CheckerExecutorFactory for AccessChecks {
+    fn checker_executor_for_field(
+        &self,
+        _: &EngineSchema,
+        type_name: &str,
+        field_name: &str,
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+        let checks = self.fields.iter().find(|(field, _)| **field == (type_name, field_name));
+        Ok(checks.map(|(_, checks)| Arc::new(FieldChecks(checks.clone())) as Arc<dyn CheckerExecutor>))
+    }
+    fn checker_executor_for_type(
+        &self,
+        _: &EngineSchema,
+        _: &str,
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+        Ok(None)
+    }
+}
+
+/// The checks of one field.
+struct FieldChecks(Vec<Check>);
+impl CheckerExecutor for FieldChecks {
+    fn execute<'a>(
+        &'a self,
+        _: &'a JsonMap,
+        _: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
+        context: &'a Arc<dyn EngineExecutionContext>,
+        _: CheckerType,
+    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
+        let context = Context::from_engine(&**context);
+        let result = self.0.iter().try_for_each(|check| check(&context));
+        let denied = |error| CheckerResult::Error(Arc::new(Denied(error)));
+        ready(Ok(result.map_or_else(denied, |()| CheckerResult::Success))).boxed()
+    }
+}
+
+/// The error of a check.
+struct Denied(Throwable);
+impl CheckerError for Denied {
+    fn error(&self) -> Throwable {
+        self.0.clone()
+    }
+    fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
+        true
+    }
+    fn combine(self: Arc<Self>, field_result: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
+        field_result
+    }
+}

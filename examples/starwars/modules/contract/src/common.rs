@@ -1,10 +1,9 @@
 //! What both tenant modules use.
 use cortenql::prelude::*;
+use cortenql::{CortenQLException, IllegalArgumentException};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::SystemTime;
-
-use cortenql::errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 
 /// Another system. Each tenant module has its own implementation.
 pub trait ExternalDataClient: Send + Sync {
