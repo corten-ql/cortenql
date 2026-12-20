@@ -29,3 +29,7 @@ So the port differs from upstream. Only the first row seems worth a change.
 ## Effect on generation
 
 Nothing is left out.
+
+## Partly fixed
+
+A cursor whose padding is there but incomplete is refused, as for global IDs. The other rows are accepted: they are differences between the standard libraries, for text that no codec writes.
