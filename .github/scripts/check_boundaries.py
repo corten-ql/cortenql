@@ -29,6 +29,7 @@ CONFORMANCE = {
 # Example packages -> the local packages they may depend on directly.
 EXAMPLES = {
     "cli_starter": {"cortenql"},
+    "web_ui": {"cortenql"},
     "backend": {"cortenql"},
     "tutorials": {"cortenql"},
     "starwars_contract": {"cortenql"},
