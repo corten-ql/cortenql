@@ -11,20 +11,19 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo bench -p tutorials   # the benchmarks
 ```
 
-The consumer in `fixtures/starwars` is a workspace of its own and not a member of the root one, so that it fails if a consumer would need more than the `cortenql` crate. Check it separately:
+Two scripts check what the tests cannot:
 
 ```sh
-cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
-bash fixtures/consumer-checks.sh               # a copy outside the repository, incremental builds, compile errors
+bash .github/scripts/check_consumer.sh         # a copy of the CLI starter outside the repository, incremental builds, compile errors
 python3 .github/scripts/check_boundaries.py    # which package may depend on which
 ```
 
-CI runs the format check, clippy, the tests, the docs and these three on every push.
+The first one fails if a project needs more than the `cortenql` crate. CI runs the format check, clippy, the tests, the docs and these two on every push.
 
 ## Where things go
 
 - A change of behaviour belongs in the crate that owns it. `docs/architecture.md` says which crate does what.
-- Put unit tests in `src/tests/` or beside the code they cover. Use `crates/cortenql/tests/` for public API integration tests and `fixtures/starwars/` for independent consumer checks.
+- Put unit tests in `src/tests/` or beside the code they cover. Use `crates/cortenql/tests/` for public API integration tests and `.github/scripts/check_consumer.sh` for what only a project outside the repository can show.
 - Something a service needs to call should be exported from `crates/cortenql`, and from its prelude if most services need it.
 - A new dependency between framework packages needs a reason, and a change of the tables in `docs/architecture.md` and in `.github/scripts/check_boundaries.py`.
 - The conformance tests are in `conformance/`, outside of `crates/`, which holds the framework and nothing else.

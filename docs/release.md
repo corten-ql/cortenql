@@ -22,11 +22,11 @@ The release check calls `cargo package` for the nine library packages, checks th
 
 For local iteration only, pass `--allow-dirty` to the release check. Rebuild from a clean commit before release. Cargo places archives in the target directory under `package/`. Check their file lists with `cargo package --list -p 'cortenql*'`. Confirm the README links, version, changelog, attribution, package ownership and registry availability again. Names are never reserved by these checks.
 
-Run the [workspace and consumer suites](../CONTRIBUTING.md) and confirm both Linux and Windows CI. A successful rehearsal validates local artifacts. Registry acceptance, indexing and installation without patches can only be confirmed after an authorized release.
+Run the [workspace tests and the consumer check](../CONTRIBUTING.md) and confirm both Linux and Windows CI. A successful rehearsal validates local artifacts. Registry acceptance, indexing and installation without patches can only be confirmed after an authorized release.
 
 ## Package dependency order
 
-All nine packages use the release version from the root manifest. Update workspace dependency versions and both lockfiles together. Keep copies of LICENSE and NOTICE in every package synchronized with the root.
+All nine packages use the release version from the root manifest. Update the workspace dependency versions and the lockfile together. Keep copies of LICENSE and NOTICE in every package synchronized with the root.
 
 | Stage | Packages |
 | --- | --- |
@@ -37,4 +37,4 @@ All nine packages use the release version from the root manifest. Update workspa
 | 5 | `cortenql_tenant_runtime` |
 | 6 | `cortenql` |
 
-Wait for dependencies to be indexed before releasing their dependents. The application examples, shared contract and independent fixture stay unpublished. After release, repeat the package README in a fresh directory without any path overrides and check the docs.rs build.
+Wait for dependencies to be indexed before releasing their dependents. The examples stay unpublished. After release, repeat the package README in a fresh directory without any path overrides and check the docs.rs build.
