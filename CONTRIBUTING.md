@@ -5,7 +5,7 @@
 ```sh
 cargo test                 # all crates and examples
 cargo test -p viaduct_engine
-cargo test -p viaduct_conformance   # generated requests, see crates/conformance/README.md
+cargo test -p viaduct_conformance   # generated requests, see conformance/suite/README.md
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo bench -p tutorials   # the benchmarks
@@ -26,7 +26,8 @@ CI runs the format check, clippy, the tests, the docs and these three on every p
 - A change of behaviour belongs in the crate that owns it. `docs/architecture.md` says which crate does what.
 - Put unit tests in `src/tests/` or beside the code they cover. Use `crates/viaduct/tests/` for public API integration tests and `fixtures/starwars/` for independent consumer checks.
 - Something a service needs to call should be exported from `crates/viaduct`, and from its prelude if most services need it.
-- A new dependency between framework packages needs a reason, and a change of the table in `docs/architecture.md` and in `.github/scripts/check_boundaries.py`.
+- A new dependency between framework packages needs a reason, and a change of the tables in `docs/architecture.md` and in `.github/scripts/check_boundaries.py`.
+- The conformance tests are in `conformance/`, outside of `crates/`, which holds the framework and nothing else.
 - The examples must keep running. `examples/starwars` has tests that send HTTP requests to its router.
 
 ## Generated code in the tests

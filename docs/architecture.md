@@ -15,18 +15,27 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 | `errors` | the shared errors | none |
 | `macros` | `schema!` and `#[resolver]`, which run in the compiler | codegen |
 | `codegen` | the generator of Rust types, for the macros and for build scripts | errors, graphql |
-| `conformance_model` | test cases as data, their generators, the oracles; not published | none |
-| `conformance` | runs the cases through the engine and compares; not published | conformance_model, engine, errors, graphql |
 
-These are the normal dependencies; tests may use more. `python3 .github/scripts/check_boundaries.py` compares the table with `cargo metadata`, and CI runs it.
+### Not part of the framework
 
-What follows from the table:
+The conformance tests live under `conformance/`. They are members of the same workspace and are not published. `conformance/suite/README.md` explains them.
+
+| Directory | Package | Owns | Direct dependencies in this repository |
+| --- | --- | --- | --- |
+| `conformance/model` | `viaduct_conformance_model` | test cases as data, their generators, the oracles | none |
+| `conformance/suite` | `viaduct_conformance` | runs the cases through the engine and compares | conformance_model, engine, errors, graphql |
+
+### What the tables say
+
+These are the normal dependencies; tests may use more. `python3 .github/scripts/check_boundaries.py` compares both tables with `cargo metadata`, and CI runs it.
+
+What follows from them:
 
 - The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `viaduct_engine::api`.
 - The service does not depend on the crates that tenants are written with.
 - Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time.
 - No framework package depends on an example or a fixture.
-- The oracles of `conformance_model` cannot share a mistake with the engine, since they share no code with it.
+- The oracles of `conformance/model` cannot share a mistake with the engine, since they share no code with it.
 
 ## Composing a service
 

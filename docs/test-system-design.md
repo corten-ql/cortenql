@@ -1,6 +1,6 @@
 # Conformance test system: design
 
-Status: implemented, in a smaller form than planned, see `crates/conformance/README.md`. Audience: the engineer or agent that implements it.
+Status: implemented, in a smaller form than planned, see `conformance/suite/README.md`. Audience: the engineer or agent that implements it.
 
 The goal is to find out whether the Rust engine behaves like Airbnb Viaduct at the commit in `NOTICE`, and whether it has faults that only Rust can have (panics, hangs, leaks, stack overflow, scheduling races). The system generates schemas, resolvers, checkers and operations, runs them through the real engine, and compares the result with oracles that share no code with the engine.
 
@@ -52,8 +52,8 @@ Read these before implementing; they are the closest prior art and are in `.port
 ## 3. Layout
 
 ```text
-crates/
-  conformance_model/        package viaduct_conformance_model, publish = false
+conformance/
+  model/                    package viaduct_conformance_model, publish = false
     src/
       case.rs               Case and its parts, serde
       gen/                  proptest strategies: schema, world, behaviours, operation, variables, config
@@ -62,7 +62,7 @@ crates/
       rewrite/              metamorphic rewrites of operations and cases
       normalize.rs          comparison of responses and errors
       coverage.rs           feature counters
-  conformance/              package viaduct_conformance, publish = false
+  suite/                    package viaduct_conformance, publish = false
     src/
       adapter.rs            Case -> engine (FieldResolverExecutor, NodeResolverExecutor, CheckerExecutor)
       observe.rs            the journal that witnesses write
@@ -140,7 +140,7 @@ Shrinking order: fewer root fields, shallower selections, fewer fragments, fewer
 
 ### A. Specification executor
 
-`reference::execute(schema, world_with_behaviours_resolved, operation, variables) -> Response`. A direct transcription of the GraphQL specification (October 2021 plus `@oneOf`): CoerceVariableValues, CollectFields, ExecuteField, CompleteValue, null propagation, serial execution of mutations, response key order. Written for clarity, synchronous, recursive, no caching, no plan. Start from the `Reference` struct of the existing test and extend it; do not read `crates/engine/src/runtime/execution/` while writing it. Upstream differs from the specification in what it accepts for variables (`LegacyInputInterceptor`) and in how it turns scalars into text. There the oracle follows upstream, as recorded from graphql-java in `crates/conformance/golden/`.
+`reference::execute(schema, world_with_behaviours_resolved, operation, variables) -> Response`. A direct transcription of the GraphQL specification (October 2021 plus `@oneOf`): CoerceVariableValues, CollectFields, ExecuteField, CompleteValue, null propagation, serial execution of mutations, response key order. Written for clarity, synchronous, recursive, no caching, no plan. Start from the `Reference` struct of the existing test and extend it; do not read `crates/engine/src/runtime/execution/` while writing it. Upstream differs from the specification in what it accepts for variables (`LegacyInputInterceptor`) and in how it turns scalars into text. There the oracle follows upstream, as recorded from graphql-java in `conformance/suite/golden/`.
 
 Introspection is not transcribed. `apollo-compiler` executes introspection itself (`apollo_compiler::introspection`); use that as the oracle for `__schema` and `__type`, against the client schema of the request.
 
@@ -187,7 +187,7 @@ Each takes a case, produces a second case, and states how the two responses rela
 
 ### D. The Kotlin engine
 
-`tools/jvm-oracle` holds one Kotlin test class that reads cases as JSON from a directory, builds each with upstream's `FeatureTest`/`MockTenantModuleDSL` fixtures by interpreting the same behaviour specs, executes it, and writes `{data, errors (message, path, locations, extensions), journal}` as JSON. A script copies the class into `.port/upstream/core/engine/runtime/src/test/kotlin/`, runs it with Gradle, and copies results to `crates/conformance/golden/`. `tests/jvm_golden.rs` replays every golden and compares everything, including messages and the order of errors, minus the documented differences (parser messages). The test is skipped with a visible notice when `golden/` is empty.
+`tools/jvm-oracle` holds one Kotlin test class that reads cases as JSON from a directory, builds each with upstream's `FeatureTest`/`MockTenantModuleDSL` fixtures by interpreting the same behaviour specs, executes it, and writes `{data, errors (message, path, locations, extensions), journal}` as JSON. A script copies the class into `.port/upstream/core/engine/runtime/src/test/kotlin/`, runs it with Gradle, and copies results to `conformance/suite/golden/`. `tests/jvm_golden.rs` replays every golden and compares everything, including messages and the order of errors, minus the documented differences (parser messages). The test is skipped with a visible notice when `golden/` is empty.
 
 A second, cheaper source of goldens: upstream's own `Arb.viaductExecutionInput` with `arbRuntimeWiring` already generates cases whose data depends only on a seed. Export `(sdl, seed, document, variables, result)` from a Kotlin test and implement the same seeded wiring in the adapter. This needs a bit-exact port of the value generator, so do it only if the interpreter above proves too limited.
 
@@ -204,7 +204,7 @@ The interpreter on the Kotlin side must be small and obviously right. Its `Diges
 
 ## 6. Properties
 
-Each property is one proptest in `crates/conformance/tests/`, runs on curated and random schemas, and ends by asserting its coverage counters.
+Each property is one proptest in `conformance/suite/tests/`, runs on curated and random schemas, and ends by asserting its coverage counters.
 
 ### 6.1 Specification conformance (`spec.rs`)
 No resolvers with requirements, no checkers; plain data and `World`/`Null`/`Fail` behaviours. Engine response equals oracle A. Sub-properties with focused generators: field merging; fragments and type conditions; `@skip`/`@include`; null propagation through nested lists; variable coercion (every scalar, enums, input objects, `@oneOf`, defaults, null versus absent, list coercion of a single value, out-of-range integers, non-finite floats); result coercion (a resolver returning a value of the wrong kind, an enum value not in the type, an integer outside 32 bits); abstract types whose resolved type is not a possible type; mutations run one after another; introspection.

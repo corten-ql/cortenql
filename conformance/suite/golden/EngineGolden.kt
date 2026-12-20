@@ -48,7 +48,7 @@ private val json = ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_
 
 /**
  * Answers the requests of `tests/jvm_golden.rs` with the Kotlin engine. `engine.sh` runs it. It plays the resolvers
- * as `src/adapter.rs` does, and `crates/conformance_model/src/behaviour.rs` says what they give.
+ * as `src/adapter.rs` does, and `conformance/model/src/behaviour.rs` says what they give.
  */
 class EngineGolden {
     @Test
