@@ -22,4 +22,14 @@ curl http://localhost:8080/graphql -H 'Content-Type: application/json' \
   -d '{"query": "query ($name: String!) { greet(name: $name) }", "variables": {"name": "CortenQL"}}'
 ```
 
-To add a field, put it in `schema.graphqls` with `@resolver`, and add a resolver with `#[resolver]` in one of the files in `src/resolvers`. It does not have to be listed anywhere. The service does not start if one is missing.
+## Layout
+
+| Path | What it has |
+| --- | --- |
+| `modules/greetings/schema/` | the schema |
+| `modules/greetings/src/` | the resolvers, and `module()`, which gives them to the app |
+| `src/` | the app: it composes the modules, runs queries and serves HTTP. It has no schema and no resolvers |
+
+To add a field, put it in `modules/greetings/schema/greetings.graphqls` with `@resolver`, and add a resolver with `#[resolver]` in one of the files next to `lib.rs`. It does not have to be listed anywhere. The service does not start if one is missing.
+
+For another subject, add a crate next to `greetings` and its `module()` to `compose` in `src/main.rs`. [Getting started](../../docs/getting-started.md#6-add-another-module) has the steps.

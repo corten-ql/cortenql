@@ -29,7 +29,7 @@ cd "$work/consumer"
 cat >Cargo.toml <<TOML
 [workspace]
 resolver = "2"
-members = ["app"]
+members = ["app", "app/modules/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -43,6 +43,7 @@ serde_json = "1"
 [workspace.lints]
 TOML
 cp -r app "$work/app.orig"
+module=app/modules/greetings
 
 restore() {
   rm -rf app
@@ -78,17 +79,17 @@ must_print() {
 
 echo "== a copy outside of the framework workspace"
 cargo metadata --format-version 1 >/dev/null 2>"$work/out.log" || { cat "$work/out.log"; exit 1; }
-[[ $(cargo tree --locked --depth 1 --prefix none | grep -c '^cortenql') == 1 ]] ||
+[[ $(cargo tree --locked --depth 1 --prefix none | grep -o '^cortenql[a-z_]*' | sort -u) == cortenql ]] ||
   { cargo tree --locked --depth 1; echo "FAIL: the starter must depend on cortenql and no other framework crate"; exit 1; }
 cargo test --locked >"$work/out.log" 2>&1 || { tail -30 "$work/out.log"; echo "FAIL: tests of the copy"; exit 1; }
 grep -E "^test result: ok. [1-9]" "$work/out.log" | sed 's/^/ok: /'
 must_print '{ greeting }' '"greeting": "Hello, World!"'
 
 echo "== a change to the second schema file, without a clean build"
-printf '\n# No final newline' >>app/schema.graphqls
-printf 'extend type Query {\n  sidekick: String! @resolver\n}\n' >app/extra.graphqls
-sed -i 's/schema!("schema.graphqls")/schema!("schema.graphqls", "extra.graphqls")/' app/src/main.rs
-cat >>app/src/resolvers/starter.rs <<'RUST'
+printf '\n# No final newline' >>$module/schema/greetings.graphqls
+printf 'extend type Query {\n  sidekick: String! @resolver\n}\n' >$module/schema/extra.graphqls
+sed -i 's|schema!("schema/greetings.graphqls")|schema!("schema/greetings.graphqls", "schema/extra.graphqls")|' $module/src/lib.rs
+cat >>$module/src/starter.rs <<'RUST'
 
 struct Sidekick;
 #[resolver]
@@ -102,34 +103,34 @@ must_print '{ greeting sidekick }' '"sidekick": "Chewbacca"'
 # Populate the check artifacts too. A first-time check after the edit would
 # see the new schema even if Cargo had no record of the second input.
 cargo check --locked --quiet
-sed -i 's/sidekick/companion/' app/extra.graphqls
+sed -i 's/sidekick/companion/' $module/schema/extra.graphqls
 must_fail "stale marker after the second file changed" "Sidekick"
-sed -i 's/query::Sidekick/query::Companion/g' app/src/resolvers/starter.rs
+sed -i 's/query::Sidekick/query::Companion/g' $module/src/starter.rs
 must_print '{ greeting companion }' '"companion": "Chewbacca"'
 
 echo "== sources that must not compile"
 restore
-sed -i 's/schema!("schema.graphqls")/schema!()/' app/src/main.rs
+sed -i 's|schema!("schema/greetings.graphqls")|schema!()|' $module/src/lib.rs
 must_fail "schema! without files" "schema! needs at least one schema file"
 
 restore
-sed -i 's/schema!("schema.graphqls")/schema!("missing.graphqls")/' app/src/main.rs
+sed -i 's|schema!("schema/greetings.graphqls")|schema!("missing.graphqls")|' $module/src/lib.rs
 must_fail "a schema file that is not there" "cannot read the schema file \`missing.graphqls\`"
 
 restore
-sed -i "s|schema!(\"schema.graphqls\")|schema!(\"$work/consumer/app/schema.graphqls\")|" app/src/main.rs
+sed -i "s|schema!(\"schema/greetings.graphqls\")|schema!(\"$work/consumer/$module/schema/greetings.graphqls\")|" $module/src/lib.rs
 must_fail "an absolute path" "is an absolute path"
 
 restore
-printf 'extend type Query {\n  greeting: String @resolver\n' >app/schema.graphqls
-must_fail "SDL that is not valid" "the schema is not valid" "schema.graphqls"
+printf 'extend type Query {\n  greeting: String @resolver\n' >$module/schema/greetings.graphqls
+must_fail "SDL that is not valid" "the schema is not valid" "greetings.graphqls"
 
 restore
-sed -i 's/query::Author/query::Villain/g' app/src/resolvers/starter.rs
+sed -i 's/query::Author/query::Villain/g' $module/src/starter.rs
 must_fail "a marker of a field that the schema does not have" "Villain"
 
 restore
-sed -i 's/Ok(Some("Brian Kernighan".into()))/Ok(Some(1))/; /query::Author/s/String/i32/' app/src/resolvers/starter.rs
+sed -i 's/Ok(Some("Brian Kernighan".into()))/Ok(Some(1))/; /query::Author/s/String/i32/' $module/src/starter.rs
 must_fail "a resolver with the wrong result type" "i32" "String"
 
 echo "== two versions of one tenant crate"
