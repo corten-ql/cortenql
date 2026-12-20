@@ -10,6 +10,8 @@ use std::sync::{Arc, LazyLock};
 
 use apollo_compiler::ast::{Definition, EnumValueDefinition, FieldDefinition, InputValueDefinition};
 use apollo_compiler::collections::{IndexMap, IndexSet};
+use apollo_compiler::diagnostic::{Diagnostic, ToCliReport};
+use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::schema::{Component, ComponentName, ExtendedType};
 use apollo_compiler::validation::Valid;
 use apollo_compiler::{Name, Node, Schema};
@@ -24,6 +26,22 @@ impl SchemaProblem {
     /// A problem with the given message.
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
+    }
+
+    /// A problem that lists `errors`, each with its file, line and column.
+    ///
+    /// The errors are not drawn with their source: `ariadne` panics on text that is not ASCII in any file but
+    /// the first.
+    fn of(errors: &DiagnosticList) -> Self {
+        let line = |error: Diagnostic<'_, DiagnosticData>| {
+            let at = error.error.location().and_then(|span| {
+                let start = span.line_column_range(error.sources)?.start;
+                let file = error.sources.get(&span.file_id())?;
+                Some(format!(" at {}:{}:{}", file.path().display(), start.line, start.column))
+            });
+            format!("Error: {}{}", error.error, at.unwrap_or_default())
+        };
+        Self(errors.iter().map(line).collect::<Vec<_>>().join("\n"))
     }
 }
 impl fmt::Display for SchemaProblem {
@@ -79,9 +97,9 @@ impl GraphQLSchema {
             .ignore_builtin_redefinitions()
             .add_ast(&registry.to_document())
             .build()
-            .map_err(|e| SchemaProblem::new(e.errors.to_string()))?
+            .map_err(|e| SchemaProblem::of(&e.errors))?
             .validate()
-            .map_err(|e| SchemaProblem::new(e.errors.to_string()))?;
+            .map_err(|e| SchemaProblem::of(&e.errors))?;
         Ok(Self { registry: Arc::new(registry), schema: Arc::new(schema) })
     }
 
