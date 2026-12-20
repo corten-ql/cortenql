@@ -74,11 +74,6 @@ examples = [
 ]
 
 [[finding]]
-id = "010-panic-in-schema-error"
-title = "A mistake in a schema of several files can panic instead of being reported, if it has text like emoji"
-examples = ["text: two files 😀", "text: two files \U0010FFFF", "text: two files 漢字漢字"]
-
-[[finding]]
 id = "011-scopes-in-a-circle"
 title = "Whether a scoped view exists can depend on the names of types, if these refer to each other in a circle"
 examples = ["circle: ABU"]
