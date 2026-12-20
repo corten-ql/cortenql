@@ -6,7 +6,7 @@ members = ["crates/*", "conformance/*", "examples/*", "examples/*/modules/*", "s
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-repository = "https://github.com/CortenQL/cortenql"
+repository = "https://github.com/corten-ql/cortenql"
 rust-version = "1.89"
 homepage = "https://cortenql.dev"
 # For the packages under crates/ that services do not use directly.
