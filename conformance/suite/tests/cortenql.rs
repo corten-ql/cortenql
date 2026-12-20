@@ -1,4 +1,4 @@
-//! Section 6.3 of `docs/test-system-design.md`: what Viaduct adds to GraphQL. Resolvers and checkers read what they
+//! Section 6.3 of `docs/test-system-design.md`: what CortenQL adds to GraphQL. Resolvers and checkers read what they
 //! require, and their result depends on all of it, so a wrong value there changes the response.
 use cortenql_conformance::adapter;
 use cortenql_conformance::property::{check, check_by};
@@ -34,7 +34,7 @@ fn requirements_nodes_batches_and_checkers() {
         ("checker.mutation", 1),
         ("subquery", 4),
     ];
-    check("viaduct", config(), &required);
+    check("cortenql", config(), &required);
 }
 
 /// Selective resolvers give only what is selected, and the engine asks again for what something requires later.

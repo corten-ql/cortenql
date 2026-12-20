@@ -1,8 +1,8 @@
 // Ported from BlackBoxToRegistryTest.kt
 use super::*;
 use crate::graphql_schema::GraphQLSchema;
+use crate::schema::cortenql_schema::SchemaData;
 use crate::schema::to_document::DocumentOptions;
-use crate::schema::viaduct_schema::SchemaData;
 
 /// Between them they have every kind of definition, in all its forms.
 const SCHEMAS: [&str; 6] = [
@@ -62,7 +62,7 @@ pub(super) fn all_schemas() -> Vec<String> {
 }
 
 /// Written schemas do not know the files that definitions came from.
-fn without_sources(schema: &ViaductSchema) -> SchemaData {
+fn without_sources(schema: &CortenQLSchema) -> SchemaData {
     let mut data = schema.data().clone();
     data.types.values_mut().flat_map(|it| &mut it.extensions).for_each(|it| it.source_name = None);
     data.directives.values_mut().for_each(|it| it.source_name = None);
@@ -75,7 +75,7 @@ fn written_schemas_can_be_read_again() {
         let original = schema(&sdl);
         for add_stubs in [false, true] {
             let written = original.to_sdl(DocumentOptions { add_stubs, merge_extensions: false });
-            assert_eq!(add_stubs, written.contains("VIADUCT_IGNORE"), "{written}");
+            assert_eq!(add_stubs, written.contains("CORTENQL_IGNORE"), "{written}");
             let copy = try_schema(&written).unwrap_or_else(|error| panic!("{error} in {written}"));
             assert_eq!(without_sources(&original), without_sources(&copy), "{written}");
         }

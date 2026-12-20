@@ -2,9 +2,9 @@
 use std::collections::HashSet;
 use std::fmt;
 
-use crate::schema::viaduct_schema::{Definition, TypeDef, TypeDefKind, ViaductSchema};
+use crate::schema::cortenql_schema::{CortenQLSchema, Definition, TypeDef, TypeDefKind};
 
-/// Options of [`check_viaduct_schema_invariants`].
+/// Options of [`check_cortenql_schema_invariants`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SchemaInvariantOptions {
     /// Whether objects, interfaces, inputs and unions may have no members.
@@ -18,9 +18,9 @@ pub struct SchemaInvariantOptions {
 /// directive must allow at least one location.
 ///
 /// Upstream also checks that the parts of a schema refer to each other consistently. Here they cannot
-/// do otherwise: a [`ViaductSchema`] with dangling names does not exist, and it derives the rest.
-pub fn check_viaduct_schema_invariants(
-    schema: &ViaductSchema,
+/// do otherwise: a [`CortenQLSchema`] with dangling names does not exist, and it derives the rest.
+pub fn check_cortenql_schema_invariants(
+    schema: &CortenQLSchema,
     check: &mut Violations,
     options: SchemaInvariantOptions,
 ) {

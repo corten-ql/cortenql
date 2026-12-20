@@ -24,8 +24,8 @@ CI runs the format check, clippy, the tests, the docs and these three on every p
 ## Where things go
 
 - A change of behaviour belongs in the crate that owns it. `docs/architecture.md` says which crate does what.
-- Put unit tests in `src/tests/` or beside the code they cover. Use `crates/viaduct/tests/` for public API integration tests and `fixtures/starwars/` for independent consumer checks.
-- Something a service needs to call should be exported from `crates/viaduct`, and from its prelude if most services need it.
+- Put unit tests in `src/tests/` or beside the code they cover. Use `crates/cortenql/tests/` for public API integration tests and `fixtures/starwars/` for independent consumer checks.
+- Something a service needs to call should be exported from `crates/cortenql`, and from its prelude if most services need it.
 - A new dependency between framework packages needs a reason, and a change of the tables in `docs/architecture.md` and in `.github/scripts/check_boundaries.py`.
 - The conformance tests are in `conformance/`, outside of `crates/`, which holds the framework and nothing else.
 - The examples must keep running. `examples/starwars` has tests that send HTTP requests to its router.

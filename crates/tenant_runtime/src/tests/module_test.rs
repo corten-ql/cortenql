@@ -43,7 +43,7 @@ async fn resolvers_are_named_in_errors() {
 async fn missing_resolvers_are_reported() {
     let modules = load_modules([module().with_node::<Film, _>(Nothing)]).unwrap();
     let sdl = include_str!("../../../codegen/testdata/starwars.graphqls");
-    let builder = StandardViaduct::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
+    let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     let error = builder.with_modules(modules).build().await.err().unwrap().to_string();
     assert!(error.contains("Query.echo") || error.contains("Query.film"), "{error}");
 }

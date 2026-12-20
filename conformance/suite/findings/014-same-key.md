@@ -1,6 +1,6 @@
 # 014: The error of a required field is lost if its key is the one of the field that requires it
 
-Oracle: A, the specification executor. Found by `checkers` in `tests/viaduct.rs`.
+Oracle: A, the specification executor. Found by `checkers` in `tests/cortenql.rs`.
 
 ## Case
 

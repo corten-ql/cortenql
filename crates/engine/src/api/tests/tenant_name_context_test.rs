@@ -2,13 +2,13 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use futures_util::future::{join, poll_immediate, FutureExt};
 
-use crate::api::tenant_name_context::ViaductTenantNameContext;
+use crate::api::tenant_name_context::CortenQLTenantNameContext;
 
 fn current() -> Option<String> {
-    ViaductTenantNameContext::get_current().map(|context| context.tenant_name.clone().unwrap_or("none".into()))
+    CortenQLTenantNameContext::get_current().map(|context| context.tenant_name.clone().unwrap_or("none".into()))
 }
-fn tenant(name: Option<&str>) -> std::sync::Arc<ViaductTenantNameContext> {
-    ViaductTenantNameContext::new(name.map(str::to_owned))
+fn tenant(name: Option<&str>) -> std::sync::Arc<CortenQLTenantNameContext> {
+    CortenQLTenantNameContext::new(name.map(str::to_owned))
 }
 
 #[tokio::test]

@@ -142,7 +142,7 @@ fn fields(config: &GenConfig, schema: &SchemaSpec, names: &Names, prefix: &str, 
     fields
 }
 fn scalar(draw: &mut Draw) -> String {
-    let all = if draw.chance(0.6) { scalars::BUILT_IN } else { scalars::VIADUCT };
+    let all = if draw.chance(0.6) { scalars::BUILT_IN } else { scalars::CORTENQL };
     (*draw.pick(all)).to_owned()
 }
 /// The type in up to three lists, with null allowed or not at each level.

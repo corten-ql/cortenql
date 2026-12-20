@@ -18,7 +18,7 @@ use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::extensions::is_parent_field;
 
 use crate::api::checker_result::CheckerResult;
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
@@ -416,7 +416,7 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
 pub fn launch_query_plan(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
-    condition_environment: Option<&dyn ViaductDataFetchingEnvironment>,
+    condition_environment: Option<&dyn CortenQLDataFetchingEnvironment>,
     target: ChildQueryPlanTarget,
     seen: &[RequiredSelectionSetId],
 ) -> Outcome<()> {
@@ -433,7 +433,7 @@ pub fn launch_query_plan(
 fn launch_unconditionally(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
-    condition_environment: Option<&dyn ViaductDataFetchingEnvironment>,
+    condition_environment: Option<&dyn CortenQLDataFetchingEnvironment>,
     target: ChildQueryPlanTarget,
     seen: &[RequiredSelectionSetId],
 ) -> Outcome<()> {

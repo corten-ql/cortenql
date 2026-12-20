@@ -1,16 +1,16 @@
 mod builder_test;
 mod cancellation_test;
+mod cortenql_test;
 mod document_provider_test;
 mod execution_result_test;
 mod graphiql_html_test;
 mod schema_registry_test;
 mod scoped_schema_test;
-mod standard_viaduct_test;
 
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::api::viaduct::Viaduct;
+use crate::api::cortenql_service::CortenQLService;
 use cortenql_engine::api::engine::Engine;
 use cortenql_engine::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle};
 use cortenql_engine::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
@@ -31,11 +31,11 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
-use crate::builder::Builder;
+use crate::builder::CortenQLBuilder;
+use crate::cortenql::CortenQL;
 use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::SchemaConfiguration;
 use crate::schema_registry::SchemaRegistry;
-use crate::standard_viaduct::StandardViaduct;
 
 type Outcome<T> = Result<T, Throwable>;
 type Context = Arc<dyn EngineExecutionContext>;
@@ -114,8 +114,8 @@ impl Module {
         )
     }
     /// A service with only this module and only the base schema.
-    fn builder(&self, sdl: &str) -> Builder {
-        StandardViaduct::builder()
+    fn builder(&self, sdl: &str) -> CortenQLBuilder {
+        CortenQL::builder()
             .with_schema_configuration(SchemaConfiguration::from_sdl(sdl))
             .with_modules([self.resolvers()])
     }
@@ -200,13 +200,13 @@ impl Engine for FakeEngine {
     }
 }
 /// Executes all requests with this function. It gets whether the result can be incremental.
-fn cortenql_over<F>(execute: impl Fn(ExecutionInput, bool) -> F + Send + Sync + 'static) -> StandardViaduct
+fn cortenql_over<F>(execute: impl Fn(ExecutionInput, bool) -> F + Send + Sync + 'static) -> CortenQL
 where
     F: Future<Output = Outcome<EngineExecutionResult>> + Send + 'static,
 {
     let execute: Execute = Arc::new(move |input, is_incremental| execute(input, is_incremental).boxed());
     let schemas = schemas(&SchemaConfiguration::from_sdl("extend type Query { test: String }")).unwrap();
-    StandardViaduct::new(EngineRegistry::new(Arc::new(schemas), move |_, schema| {
+    CortenQL::new(EngineRegistry::new(Arc::new(schemas), move |_, schema| {
         Arc::new(FakeEngine { schema, execute: execute.clone() })
     }))
 }
@@ -224,14 +224,14 @@ fn map(value: JsonValue) -> JsonMap {
     }
 }
 
-async fn run_for(cortenql: &StandardViaduct, id: &SchemaId, query: &str) -> JsonValue {
+async fn run_for(cortenql: &CortenQL, id: &SchemaId, query: &str) -> JsonValue {
     cortenql.execute(ExecutionInput::new(query), id).await.unwrap().to_specification().into()
 }
-async fn run(cortenql: &StandardViaduct, query: &str) -> JsonValue {
+async fn run(cortenql: &CortenQL, query: &str) -> JsonValue {
     run_for(cortenql, &SchemaId::Base, query).await
 }
 /// The response with only the messages of the errors.
-async fn messages(cortenql: &StandardViaduct, id: &SchemaId, query: &str) -> Vec<String> {
+async fn messages(cortenql: &CortenQL, id: &SchemaId, query: &str) -> Vec<String> {
     let result = cortenql.execute(ExecutionInput::new(query), id).await.unwrap();
     assert!(result.data().is_none(), "{:?}", result.data());
     result.errors().iter().map(|error| error.message.clone()).collect()

@@ -18,12 +18,12 @@ use serde_json::{Map, Value};
 const DEFAULT_PORT: &str = "8080";
 
 /// Builds the service from the schema file and the resolvers of this crate.
-async fn create_cortenql() -> Result<Cortenql> {
+async fn create_cortenql() -> Result<CortenQL> {
     compose([resolvers::module()?])?.build().await
 }
 
 /// Executes a query against the base schema and gives the response as JSON.
-async fn run(cortenql: &Cortenql, query: &str) -> Result<Map<String, Value>> {
+async fn run(cortenql: &CortenQL, query: &str) -> Result<Map<String, Value>> {
     let result = cortenql.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     Ok(result.to_specification())
 }

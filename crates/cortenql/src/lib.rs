@@ -1,6 +1,6 @@
-//! Cortenql: a GraphQL framework for one schema that many teams contribute to.
+//! CortenQL: a GraphQL framework for one schema that many teams contribute to.
 //!
-//! Each team writes a *tenant module*: a part of the schema and the resolvers for it. Cortenql plans
+//! Each team writes a *tenant module*: a part of the schema and the resolvers for it. CortenQL plans
 //! each operation, runs the resolvers that it needs, batches them and puts the response together.
 //!
 //! Install the `cortenql` package and import the library as `cortenql`. If you rename the dependency
@@ -37,9 +37,9 @@
 //!
 //! # Main entry points
 //!
-//! - [`Cortenql`]: the service. [`Cortenql::builder`](StandardViaduct::builder) takes a [`SchemaConfiguration`] and the
-//!   modules, and `build()` validates both.
-//! - [`Viaduct`]: the trait with `execute` and `reactive_execute`. A request is an [`ExecutionInput`] and the
+//! - [`CortenQL`]: the service. [`CortenQL::builder`] gives a [`CortenQLBuilder`], which takes a
+//!   [`SchemaConfiguration`] and the modules, and `build()` validates both.
+//! - [`CortenQLService`]: the trait with `execute` and `reactive_execute`. A request is an [`ExecutionInput`] and the
 //!   [`SchemaId`] of the schema it runs against.
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
 //! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`.
@@ -76,12 +76,13 @@ mod tenant;
 
 pub use cortenql_engine::runtime::mat::MatSettings;
 pub use cortenql_macros::schema;
+pub use cortenql_service::api::cortenql_service::CortenQLService;
 pub use cortenql_service::api::execution_input::ExecutionInput;
 pub use cortenql_service::api::schema_id::SchemaId;
-pub use cortenql_service::api::viaduct::Viaduct;
+pub use cortenql_service::builder::CortenQLBuilder;
+pub use cortenql_service::cortenql::CortenQL;
 pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
-pub use cortenql_service::standard_viaduct::StandardViaduct;
 pub use cortenql_tenant_api::{Result, Throwable};
 pub use cortenql_tenant_runtime::registration::Services;
 /// Registers a resolver, so that [`tenant_module!`] finds it.
@@ -89,10 +90,6 @@ pub use cortenql_tenant_runtime::resolver;
 pub use cortenql_tenant_runtime::tenant_module;
 pub use cortenql_tenant_runtime::tenant_module::{load_modules, TenantModule};
 pub use tenant::{compose, Tenant};
-
-/// The service that executes operations, under the name of this project. [`StandardViaduct`] is what upstream calls
-/// it; both are the same type.
-pub type Cortenql = StandardViaduct;
 
 /// What most services and resolvers need: `use cortenql::prelude::*;`
 pub mod prelude {
@@ -109,8 +106,7 @@ pub mod prelude {
     pub use cortenql_tenant_api::variables::Variables;
 
     pub use crate::{
-        compose, load_modules, resolver, tenant_module, Cortenql, ExecutionInput, MatSettings, Result,
-        SchemaConfiguration, SchemaId, ScopeConfig, Services, StandardViaduct, Tenant, TenantModule, Throwable,
-        Viaduct,
+        compose, load_modules, resolver, tenant_module, CortenQL, CortenQLBuilder, CortenQLService, ExecutionInput,
+        MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant, TenantModule, Throwable,
     };
 }

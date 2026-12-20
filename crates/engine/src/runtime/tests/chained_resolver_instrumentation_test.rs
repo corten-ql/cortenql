@@ -7,8 +7,8 @@ use serde_json::json;
 
 use super::execution_test_helpers::error;
 use crate::api::resolver_instrumentation::{
-    FetchSelectionInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
-    InstrumentationState, ResolverFunction, SyncFetchFunction, ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, FetchSelectionInstrumentation, InstrumentExecuteResolverParameters,
+    InstrumentFetchSelectionParameters, InstrumentationState, ResolverFunction, SyncFetchFunction,
 };
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::instrumentation::chained_resolver::ChainedResolverInstrumentation;
@@ -31,7 +31,7 @@ impl Recording {
         self.events.lock().unwrap().push(format!("{event} {}", self.number));
     }
 }
-impl ViaductResolverInstrumentation for Recording {
+impl CortenQLResolverInstrumentation for Recording {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(Numbered(self.number))
     }
@@ -85,7 +85,7 @@ impl ViaductResolverInstrumentation for Recording {
 
 fn chain(numbers: &[usize]) -> (Events, ChainedResolverInstrumentation) {
     let events = Events::default();
-    let recording = |number: &usize| -> Arc<dyn ViaductResolverInstrumentation> {
+    let recording = |number: &usize| -> Arc<dyn CortenQLResolverInstrumentation> {
         Arc::new(Recording { number: *number, events: events.clone() })
     };
     let instrumentations = numbers.iter().map(recording).collect();

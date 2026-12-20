@@ -21,8 +21,8 @@ export CARGO_TARGET_DIR="${CONSUMER_TARGET_DIR:-$work/target}"
 mkdir "$work/consumer"
 (cd "$root/fixtures/starwars" && tar --exclude=./target -cf - .) | (cd "$work/consumer" && tar -xf -)
 cd "$work/consumer"
-sed -i "s|path = \"../../crates/viaduct\"|path = \"$root/crates/viaduct\"|" Cargo.toml
-grep -q "path = \"$root/crates/viaduct\"" Cargo.toml || { echo "FAIL: the framework path was not replaced"; exit 1; }
+sed -i "s|path = \"../../crates/cortenql\"|path = \"$root/crates/cortenql\"|" Cargo.toml
+grep -q "path = \"$root/crates/cortenql\"" Cargo.toml || { echo "FAIL: the framework path was not replaced"; exit 1; }
 cp -r characters "$work/characters.orig"
 cp src/main.rs "$work/main.orig"
 
@@ -122,7 +122,7 @@ echo "ok: the restored copy builds and runs"
 # crate name in both libraries. Registration must distinguish the two versions.
 cp -r characters "$work/previous"
 sed -i 's/version = "0.1.0"/version = "0.0.9"/; /cortenql.workspace = true/d' "$work/previous/Cargo.toml"
-printf 'cortenql = { path = "%s/crates/viaduct" }\n' "$root" >>"$work/previous/Cargo.toml"
+printf 'cortenql = { path = "%s/crates/cortenql" }\n' "$root" >>"$work/previous/Cargo.toml"
 sed -i 's/"Leia"/"Padme"/' "$work/previous/src/lib.rs"
 sed -i '/^\[dependencies\]$/a previous = { package = "characters", path = "../previous" }' Cargo.toml
 sed -i '/^    let service = compose/i\    let old = compose([previous::module()?])?.build().await?;\n    let result = old.execute(ExecutionInput::new("{ hero }"), \&SchemaId::Base).await?;\n    assert_eq!(result.to_specification()["data"]["hero"], "Padme");' src/main.rs

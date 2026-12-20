@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "The error types that the Cortenql crates share"
+description = "The error types that the CortenQL crates share"
 keywords = ["graphql", "error"]
 
 [dependencies]

@@ -27,7 +27,7 @@ fn assert_fails(result: Result<JsonValue, Throwable>, stage: CoercionStage, mess
 
 #[test]
 fn standard_scalars() {
-    let mut names: Vec<&str> = VIADUCT_STANDARD_SCALARS.iter().map(|scalar| scalar.name).collect();
+    let mut names: Vec<&str> = CORTENQL_STANDARD_SCALARS.iter().map(|scalar| scalar.name).collect();
     let mut defaults = DEFAULT_SCALARS.to_vec();
     names.sort_unstable();
     defaults.sort_unstable();

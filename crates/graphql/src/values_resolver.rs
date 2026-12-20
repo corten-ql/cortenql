@@ -5,7 +5,7 @@ use std::fmt;
 use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::schema::{ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_errors::throwable::{IllegalStateException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throwable};
 use serde_json::{Map, Value as JsonValue};
 
 use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage};
@@ -24,7 +24,7 @@ impl fmt::Display for NonNullableValueCoercedAsNullException {
     }
 }
 impl std::error::Error for NonNullableValueCoercedAsNullException {}
-impl ViaductException for NonNullableValueCoercedAsNullException {}
+impl CortenQLException for NonNullableValueCoercedAsNullException {}
 
 /// The value of a `@oneOf` input does not have exactly one field, or that field is null.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,7 @@ impl fmt::Display for OneOfException {
     }
 }
 impl std::error::Error for OneOfException {}
-impl ViaductException for OneOfException {}
+impl CortenQLException for OneOfException {}
 
 /// The value of an input object has a field that its type does not define.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,7 +46,7 @@ impl fmt::Display for InputMapDefinesTooManyFieldsException {
     }
 }
 impl std::error::Error for InputMapDefinesTooManyFieldsException {}
-impl ViaductException for InputMapDefinesTooManyFieldsException {}
+impl CortenQLException for InputMapDefinesTooManyFieldsException {}
 
 /// The value of a variable does not fit its type, or it is missing.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +62,7 @@ impl fmt::Display for InvalidVariableException {
     }
 }
 impl std::error::Error for InvalidVariableException {}
-impl ViaductException for InvalidVariableException {}
+impl CortenQLException for InvalidVariableException {}
 
 /// The values of the defined arguments. An argument that has neither a value nor a default is left out.
 /// `variables` must be coerced already, and the document should be valid.

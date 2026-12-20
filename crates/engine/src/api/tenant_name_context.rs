@@ -8,16 +8,16 @@ use std::task::{Context, Poll};
 
 thread_local! {
     /// The context of the code that this thread is running right now.
-    static CURRENT: RefCell<Option<Arc<ViaductTenantNameContext>>> = const { RefCell::new(None) };
+    static CURRENT: RefCell<Option<Arc<CortenQLTenantNameContext>>> = const { RefCell::new(None) };
 }
 
 /// The tenant whose code is running, available to synchronous and asynchronous code.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ViaductTenantNameContext {
+pub struct CortenQLTenantNameContext {
     /// The name of the tenant. `None` if the tenant of the field is unknown.
     pub tenant_name: Option<String>,
 }
-impl ViaductTenantNameContext {
+impl CortenQLTenantNameContext {
     /// A context for this tenant. Use [`scope`](Self::scope) to make it current.
     pub fn new(tenant_name: Option<String>) -> Arc<Self> {
         Arc::new(Self { tenant_name })
@@ -33,10 +33,10 @@ impl ViaductTenantNameContext {
     }
 }
 
-/// A future that runs inside a [`ViaductTenantNameContext`]. The context is current during every poll,
+/// A future that runs inside a [`CortenQLTenantNameContext`]. The context is current during every poll,
 /// and the one before is restored after it.
 pub struct TenantScope<F> {
-    context: Arc<ViaductTenantNameContext>,
+    context: Arc<CortenQLTenantNameContext>,
     future: Pin<Box<F>>,
 }
 impl<F: Future> Future for TenantScope<F> {
@@ -48,7 +48,7 @@ impl<F: Future> Future for TenantScope<F> {
 }
 
 /// Restores the previous context, also when a poll panics.
-struct Restore(Option<Arc<ViaductTenantNameContext>>);
+struct Restore(Option<Arc<CortenQLTenantNameContext>>);
 impl Drop for Restore {
     fn drop(&mut self) {
         CURRENT.set(self.0.take());

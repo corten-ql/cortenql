@@ -3,7 +3,7 @@
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/UnsetFieldException.kt
 use std::fmt;
 
-use crate::throwable::ViaductException;
+use crate::throwable::CortenQLException;
 
 /// What [`UnsetFieldException`] needs to know about an object type.
 /// The GraphQL crate sits above this one, so it supplies the implementation.
@@ -46,7 +46,7 @@ impl fmt::Display for UnsetFieldException {
     }
 }
 impl std::error::Error for UnsetFieldException {}
-impl ViaductException for UnsetFieldException {
+impl CortenQLException for UnsetFieldException {
     fn is_tenant(&self) -> bool {
         true
     }

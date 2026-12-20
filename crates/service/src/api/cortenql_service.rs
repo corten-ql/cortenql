@@ -1,4 +1,4 @@
-//! The [`Viaduct`] trait: how a service executes operations.
+//! The [`CortenQLService`] trait: how a service executes operations.
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -13,8 +13,8 @@ use crate::api::execution_result::{ExecutionResult, StandardResult};
 /// The entry point for executing GraphQL operations. A service normally creates one at startup
 /// and sends all requests through it.
 ///
-/// `StandardViaduct` implements it. The trait must be in scope to call its methods.
-pub trait Viaduct: Send + Sync {
+/// `CortenQL` implements it. The trait must be in scope to call its methods.
+pub trait CortenQLService: Send + Sync {
     /// Executes an operation against the schema `schema_id` and waits for its complete result.
     ///
     /// Invalid operations and failed resolvers are not an `Err`: they are errors in the result, and a failed

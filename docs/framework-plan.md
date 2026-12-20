@@ -8,7 +8,7 @@ The framework already had a public facade, internal crates for the engine and te
 
 | Consumer requirement | Implementation | Verification |
 | --- | --- | --- |
-| One Cortenql dependency per package | The facade exports `schema!`, `Tenant` and `compose`. Code generation runs on the compiler host. | Resolve the [external workspace](../fixtures/starwars) independently and test it in CI. |
+| One CortenQL dependency per package | The facade exports `schema!`, `Tenant` and `compose`. Code generation runs on the compiler host. | Resolve the [external workspace](../fixtures/starwars) independently and test it in CI. |
 | Remove a tenant without leaving fields behind | Each independent tenant supplies SDL and scoped registrations together. | Query both fields, then omit planets while its crate is still linked and check the field is rejected. |
 | Keep implementation details private | Separate Cargo packages own resolver code, services and schema files. | Check neither tenant has a dependency on its peer. |
 | Support a graph with cycles | One shared contract generates both sides of the graph once. The host installs both resolver modules. | Run the existing Star Wars HTTP tests, including scopes, mutations and cross-tenant queries. |
@@ -22,7 +22,7 @@ All ten criteria in the [implementation brief](fable-handoff.md#acceptance-matri
 | Check | Evidence |
 | --- | --- |
 | A1–A3 | [Standalone tests](../fixtures/starwars/src/tests.rs) compare structured responses in both tenant orders, assert omitted fields by name and exercise concurrent service lifetimes. |
-| A4–A5 | [Facade integration tests](../crates/viaduct/tests/compose.rs) exercise service injection, separate state, duplicate names, conflicting definitions, multiple resolvers and missing resolvers. |
+| A4–A5 | [Facade integration tests](../crates/cortenql/tests/compose.rs) exercise service injection, separate state, duplicate names, conflicting definitions, multiple resolvers and missing resolvers. |
 | A6–A7 | [Consumer script](../fixtures/consumer-checks.sh) verified six invalid inputs, a comment without a final newline, rejection of a stale marker after a second-file edit, and the corrected live response. The script warms the same Cargo check before editing. |
 | A8 | All 18 [Star Wars HTTP tests](../examples/starwars/src/tests.rs) passed. In a temporary workspace, adding a field to Film after a successful check caused Cargo to recheck the contract, both tenants and the host. |
 | A9 | The [boundary check](../.github/scripts/check_boundaries.py) verified 18 packages by Cargo identity. A temporary external copy ran successfully with a local facade path. |

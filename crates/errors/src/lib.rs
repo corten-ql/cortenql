@@ -1,9 +1,9 @@
-//! The error type of Cortenql and the classes of errors that the framework tells apart.
+//! The error type of CortenQL and the classes of errors that the framework tells apart.
 //!
 //! Every fallible call in the framework returns `Result<T, Throwable>`:
 //!
 //! - [`throwable`]: [`throwable::Throwable`], a cheaply clonable error value, and
-//!   [`throwable::ViaductException`], the trait that the error types behind it implement. The trait says how an
+//!   [`throwable::CortenQLException`], the trait that the error types behind it implement. The trait says how an
 //!   error is classified: whether tenant code or the framework is to blame, and whether it is a failure of data.
 //! - [`exceptions`]: the error types of the framework, and the functions that attribute a failure to tenant code
 //!   or to the framework at the borders between them.

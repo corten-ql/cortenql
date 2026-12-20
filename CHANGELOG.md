@@ -5,7 +5,6 @@
 ### Added
 - The `cortenql` package and library, for Rust 1.89 and newer.
 - `schema!`, `Tenant` and `compose` support independent tenants without consumer build scripts.
-- `Cortenql`, an alias of `StandardViaduct`, in the `cortenql` crate and its prelude.
 - The `cortenql` crate, which re-exports what a service needs and has a prelude.
 - `#[resolver]` and `tenant_module!`, which register resolvers without a list.
 - The examples `cli-starter`, `starwars` and `tutorials`.
@@ -13,7 +12,8 @@
 - CI, `rustfmt` and `clippy` settings, and the documents in `docs/`.
 
 ### Changed
-- The project is named Cortenql. The packages were `viaduct-rs` and `viaduct_*` and are now `cortenql` and `cortenql_*`, and services import `cortenql` in place of `viaduct`. Types that are named after upstream keep their names, and so do directives, metrics and messages.
+- The project is named CortenQL. The packages were `viaduct-rs` and `viaduct_*` and are now `cortenql` and `cortenql_*`, and services import `cortenql` in place of `viaduct`.
+- The code has the new name too: `StandardViaduct` is `CortenQL` with a `CortenQLBuilder`, the trait `Viaduct` is `CortenQLService`, and other types named `Viaduct…` are `CortenQL…`. Metrics are named `cortenql.…`, canonical schema paths start with `cortenql/`, and the placeholder member in printed schemas is `CORTENQL_IGNORE`. Error codes and the format of cursors stay.
 - The workspace has nine crates in place of one for each module of upstream.
 - Tenant modules are Rust values that a service passes to its builder. Loading modules, schema files and `scopes.yaml` from resources is gone.
 - The modules of the engine are grouped by what they do, and most of them are private.

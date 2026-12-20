@@ -33,7 +33,7 @@ use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::{ResolverInstrumentationContext, ViaductResolverInstrumentation};
+use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, ResolverInstrumentationContext};
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
@@ -62,7 +62,7 @@ pub struct RequestState {
     /// The resolvers and checkers of fields and nodes.
     pub dispatcher_registry: Arc<DispatcherRegistry>,
     /// Observes the calls of resolvers.
-    pub resolver_instrumentation: Arc<dyn ViaductResolverInstrumentation>,
+    pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
     /// Finds the tenant that owns a field.
     pub tenant_name_resolver: Arc<dyn TenantNameResolver>,
     /// Turns off the rule that a field only keeps the child plans that were made for it. See `CollectContext`.
@@ -372,11 +372,11 @@ impl EngineExecutionContextImpl {
     }
 }
 
-/// Counts the operations within operations in the metric `viaduct.subquery.execution`, by whether they
+/// Counts the operations within operations in the metric `cortenql.subquery.execution`, by whether they
 /// succeeded.
 async fn counted<T>(operation: BoxFuture<'_, Result<T, Throwable>>) -> Result<T, Throwable> {
     let result = operation.await;
-    metrics::counter!("viaduct.subquery.execution", "success" => result.is_ok().to_string()).increment(1);
+    metrics::counter!("cortenql.subquery.execution", "success" => result.is_ok().to_string()).increment(1);
     result
 }
 

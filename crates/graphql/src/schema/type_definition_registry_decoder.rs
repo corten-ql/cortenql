@@ -1,4 +1,4 @@
-//! Makes a [`ViaductSchema`] from parsed SDL.
+//! Makes a [`CortenQLSchema`] from parsed SDL.
 use std::sync::LazyLock;
 
 use apollo_compiler::ast::{
@@ -8,11 +8,11 @@ use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
-use crate::schema::literal::Literal;
-use crate::schema::viaduct_schema::{
-    AppliedDirective, ArgData, DirectiveData, EnumValueData, ExtensionData, FieldData, SchemaData, TypeData,
-    TypeDefKind, TypeExpr, ViaductSchema, VIADUCT_IGNORE_SYMBOL,
+use crate::schema::cortenql_schema::{
+    AppliedDirective, ArgData, CortenQLSchema, DirectiveData, EnumValueData, ExtensionData, FieldData, SchemaData,
+    TypeData, TypeDefKind, TypeExpr, CORTENQL_IGNORE_SYMBOL,
 };
+use crate::schema::literal::Literal;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 /// Every schema has these.
@@ -26,7 +26,7 @@ static STANDARD_DIRECTIVES: LazyLock<TypeDefinitionRegistry> = LazyLock::new(|| 
     TypeDefinitionRegistry::parse(sdl, "standard directives").expect("the standard directives parse")
 });
 
-impl ViaductSchema {
+impl CortenQLSchema {
     /// The registry is not validated, but names in it must refer to something. The root types are those
     /// of the `schema` definition, or else the types with the usual names.
     pub fn from_type_definition_registry(registry: &TypeDefinitionRegistry) -> Result<Self, Throwable> {
@@ -38,11 +38,11 @@ struct Decoder<'a> {
     registry: &'a TypeDefinitionRegistry,
 }
 impl Decoder<'_> {
-    fn decode(&self) -> Result<ViaductSchema, Throwable> {
+    fn decode(&self) -> Result<CortenQLSchema, Throwable> {
         let mut types = IndexMap::default();
         for definition in self.registry.type_definitions() {
             let Some((kind, name, description)) = header_of(definition) else { continue };
-            if name == VIADUCT_IGNORE_SYMBOL {
+            if name == CORTENQL_IGNORE_SYMBOL {
                 continue;
             }
             let all = std::iter::once(definition).chain(self.registry.type_extensions(name));
@@ -60,7 +60,7 @@ impl Decoder<'_> {
             let declared = operations.find(|it| it.0 == operation).map(|it| it.1.to_string());
             declared.or_else(|| types.contains_key(usual).then(|| usual.to_owned()))
         };
-        ViaductSchema::new(SchemaData {
+        CortenQLSchema::new(SchemaData {
             query_type: root(OperationType::Query, "Query"),
             mutation_type: root(OperationType::Mutation, "Mutation"),
             subscription_type: root(OperationType::Subscription, "Subscription"),
@@ -73,7 +73,7 @@ impl Decoder<'_> {
         let source_name = self.registry.source_location(definition.location()).and_then(|it| it.source_name);
         let empty = || ExtensionData { source_name: source_name.clone(), ..ExtensionData::default() };
         let output = |directives, supers: &[Name], fields: &[Node<FieldDefinition>]| {
-            let fields = fields.iter().filter(|field| field.name != VIADUCT_IGNORE_SYMBOL);
+            let fields = fields.iter().filter(|field| field.name != CORTENQL_IGNORE_SYMBOL);
             Ok(ExtensionData {
                 applied_directives: self.applied(directives)?,
                 supers: supers.iter().map(ToString::to_string).collect(),
@@ -96,7 +96,7 @@ impl Decoder<'_> {
             })
         };
         let union = |directives, members: &[Name]| {
-            let members = members.iter().filter(|name| *name != VIADUCT_IGNORE_SYMBOL);
+            let members = members.iter().filter(|name| *name != CORTENQL_IGNORE_SYMBOL);
             Ok(ExtensionData {
                 applied_directives: self.applied(directives)?,
                 union_members: members.map(ToString::to_string).collect(),

@@ -11,7 +11,7 @@ use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::fragment::Fragment;
 use crate::api::JsonMap;
@@ -140,7 +140,7 @@ pub trait EngineSelectionSetFactory: Send + Sync {
     /// field cannot have selections.
     fn from_environment(
         &self,
-        environment: &dyn ViaductDataFetchingEnvironment,
+        environment: &dyn CortenQLDataFetchingEnvironment,
     ) -> Result<Option<Arc<dyn EngineSelectionSet>>, Throwable>;
 }
 

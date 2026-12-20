@@ -1,9 +1,9 @@
 //! Exceptions of the engine that have a message and an optional cause.
 use std::fmt;
 
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 
-/// Defines an exception type with a message and an optional cause, and implements `ViaductException`
+/// Defines an exception type with a message and an optional cause, and implements `CortenQLException`
 /// for it.
 macro_rules! exception_with_cause {
     ($($(#[$doc:meta])* $name:ident,)*) => {
@@ -27,7 +27,7 @@ macro_rules! exception_with_cause {
             }
         }
         impl std::error::Error for $name {}
-        impl ViaductException for $name {
+        impl CortenQLException for $name {
             fn throwable_cause(&self) -> Option<&Throwable> {
                 self.cause.as_ref()
             }

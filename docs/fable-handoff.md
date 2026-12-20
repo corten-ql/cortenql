@@ -1,4 +1,4 @@
-# Cortenql implementation brief for Fable
+# CortenQL implementation brief for Fable
 
 ## Assignment
 
@@ -17,11 +17,11 @@ Read this entire brief, `CONTRIBUTING.md`, `NOTICE`, `docs/architecture.md` and 
 
 Keep a single flat `crates/` directory and the existing package names. Cargo accepts member paths and globs, including nested paths. The directory label is conventional. A crate boundary earns its place through dependency direction, compilation role or a distinct API. A folder grouping alone enforces none of these. See [Cargo workspaces](https://doc.rust-lang.org/cargo/reference/workspaces.html) and [Cargo targets](https://doc.rust-lang.org/cargo/reference/cargo-targets.html).
 
-Use this map in contributor documentation. The left column is the existing directory under `crates/`. Dependency entries cover direct Cortenql production dependencies, excluding development dependencies. The package name is `cortenql_<directory>` except for the facade itself.
+Use this map in contributor documentation. The left column is the existing directory under `crates/`. Dependency entries cover direct CortenQL production dependencies, excluding development dependencies. The package name is `cortenql_<directory>` except for the facade itself.
 
 | Directory | Owns | Direct internal dependencies |
 | --- | --- | --- |
-| viaduct | Consumer imports, prelude, tenant composition | engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
+| cortenql | Consumer imports, prelude, tenant composition | engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
 | service | Startup, schema registry, scopes, request API | engine, errors, graphql |
 | tenant_runtime | Registration, services, adapters into engine executors | engine, errors, graphql, macros, tenant_api |
 | tenant_api | Resolver traits, contexts, generated type support | engine, errors, graphql |
@@ -74,7 +74,7 @@ The root manifest of the consumer should declare one framework source under `[wo
 
 ```toml
 [workspace.dependencies]
-cortenql = { path = "../../crates/viaduct" }
+cortenql = { path = "../../crates/cortenql" }
 ```
 
 Each consuming package uses `cortenql.workspace = true`. The host depends on both tenant libraries and an async runtime. Each tenant should require only the facade for this example. No direct internal framework dependencies, build dependency, framework CLI, build script, network service, environment-specific absolute path or repository source include. Keep the name `cortenql` for generated paths. Document that dependency renaming is unsupported unless separately implemented and tested.
@@ -106,7 +106,7 @@ The host should never enumerate SDL files, import a resolver, discover all linke
 
 ### 3. Harden schema generation and composition
 
-Start in `crates/macros/src/lib.rs`, `crates/codegen/src/lib.rs`, `crates/viaduct/src/lib.rs` and `crates/tenant_runtime/src/registration.rs`.
+Start in `crates/macros/src/lib.rs`, `crates/codegen/src/lib.rs`, `crates/cortenql/src/lib.rs` and `crates/tenant_runtime/src/registration.rs`.
 
 - Keep the single- and multiple-file macro forms, including a trailing comma. Resolve literal UTF-8 paths from the invoking package manifest. Reject absolute paths and missing inputs with an actionable diagnostic. Preserve relative sibling paths used by the full contract. Never scan the whole repository.
 - Ensure listed files are tracked by stable Rust, including edits to a non-first file without a clean rebuild. Newly created files must be explicitly listed. Use the same ordered, newline-separated text for generation and runtime. Cover a file ending in a GraphQL comment without a trailing newline. Preserve useful filenames and locations in diagnostics. Do not silently ignore malformed SDL.
@@ -131,7 +131,7 @@ The full demo is a connected graph. Film refers to Planet and Planet refers back
 
 The draft examples still contain many imports through `cortenql::tenant_api`, `cortenql::tenant_runtime` and `cortenql::service`. Migrate ordinary example code to the existing facade and prelude. Use explicit imports when glob imports cause ambiguity. Make a small, additive re-export only where a common example needs it. Keep advanced codec, batching and exception APIs explicitly qualified where appropriate. Report remaining deep imports with a reason. Do not add a wildcard export of an internal crate, remove compatibility paths or make existing modules private.
 
-For navigation, separate the two macro implementations into private source modules under `crates/macros/src/` if the added diagnostics and tests warrant it. Keep proc-macro entry points in `lib.rs`. Move composition implementation and its focused tests into `crates/viaduct/src/tenant.rs` and re-export `Tenant` and `compose` at their current paths. Keep the facade's crate-level guide, re-exports and prelude easy to find. No additional crates are needed.
+For navigation, separate the two macro implementations into private source modules under `crates/macros/src/` if the added diagnostics and tests warrant it. Keep proc-macro entry points in `lib.rs`. Move composition implementation and its focused tests into `crates/cortenql/src/tenant.rs` and re-export `Tenant` and `compose` at their current paths. Keep the facade's crate-level guide, re-exports and prelude easy to find. No additional crates are needed.
 
 ### 6. Documentation and CI
 

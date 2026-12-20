@@ -1,6 +1,6 @@
 # 012: The next field of a mutation does not wait for a node of which nothing is needed
 
-Oracle: A, the order of calls. Found by `checkers` in `tests/viaduct.rs`.
+Oracle: A, the order of calls. Found by `checkers` in `tests/cortenql.rs`.
 
 ## Case
 

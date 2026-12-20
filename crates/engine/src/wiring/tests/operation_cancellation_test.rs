@@ -17,7 +17,7 @@ use crate::api::error_reporter::Metadata;
 use crate::api::execution_result::ExecutionResult;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::api::ExecutionInput;
-use crate::runtime::resolvers::exception_handler::ViaductDataFetcherExceptionHandler;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 /// Something that happens once, and can be waited for.
 struct Event(Semaphore);
@@ -414,7 +414,7 @@ async fn a_resolver_stops_waiting_for_its_query() {
         let report = move |failure: &Throwable, _: &str, metadata: &Metadata| {
             reported.lock().unwrap().push(format!("{:?}: {failure}", metadata.field_name));
         };
-        let handler = ViaductDataFetcherExceptionHandler {
+        let handler = CortenQLDataFetcherExceptionHandler {
             error_reporter: Arc::new(report),
             error_builder: Arc::new(NoopResolverErrorBuilder),
         };

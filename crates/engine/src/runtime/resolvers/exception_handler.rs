@@ -2,7 +2,7 @@
 //!
 //! Field completion calls the [`DataFetcherExceptionHandler`] of the engine when the value of a field is a
 //! failure. The handler returns the errors that the response gets for the field.
-//! [`ViaductDataFetcherExceptionHandler`] is the normal one, and [`SimpleDataFetcherExceptionHandler`] is the
+//! [`CortenQLDataFetcherExceptionHandler`] is the normal one, and [`SimpleDataFetcherExceptionHandler`] is the
 //! fallback for when a handler fails itself.
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, T
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::source_location::SourceLocation;
 
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::error_reporter::{ErrorReporter, Metadata};
 use crate::api::exceptions::TenantModuleException;
 use crate::api::graphql_error::GraphQLError;
@@ -41,13 +41,13 @@ impl DataFetcherExceptionHandler for SimpleDataFetcherExceptionHandler {
 }
 
 /// Reports every failure, and lets the error builder decide what the client sees.
-pub struct ViaductDataFetcherExceptionHandler {
+pub struct CortenQLDataFetcherExceptionHandler {
     /// Gets every failure, with metadata about the field and the operation.
     pub error_reporter: Arc<dyn ErrorReporter>,
     /// May turn a failure into errors of its own. If it returns `None`, the defaults below apply.
     pub error_builder: Arc<dyn ResolverErrorBuilder>,
 }
-impl DataFetcherExceptionHandler for ViaductDataFetcherExceptionHandler {
+impl DataFetcherExceptionHandler for CortenQLDataFetcherExceptionHandler {
     fn handle(&self, exception: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
         // The outer exceptions say where the failure comes from, the innermost what it is.
         let metadata = metadata(unwrap_concurrency_wrappers(exception), environment);
@@ -58,7 +58,7 @@ impl DataFetcherExceptionHandler for ViaductDataFetcherExceptionHandler {
         Ok(errors)
     }
 }
-impl ViaductDataFetcherExceptionHandler {
+impl CortenQLDataFetcherExceptionHandler {
     /// The errors that the client sees. The first rule that applies wins:
     ///
     /// 1. what the error builder makes of it, with the path of the field where the builder gave none;

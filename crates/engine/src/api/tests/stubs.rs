@@ -6,7 +6,7 @@ use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle, FieldExecutionScope};
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
@@ -182,7 +182,7 @@ pub struct StubEnvironment {
     pub context: Arc<dyn EngineExecutionContext>,
     pub merged_field: Vec<Node<Field>>,
 }
-impl ViaductDataFetchingEnvironment for StubEnvironment {
+impl CortenQLDataFetchingEnvironment for StubEnvironment {
     fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext> {
         &self.context
     }

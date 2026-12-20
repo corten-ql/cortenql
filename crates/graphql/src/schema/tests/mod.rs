@@ -1,4 +1,6 @@
 mod connection_rules_test;
+mod cortenql_reverse_schema_test;
+mod cortenql_schema_test;
 mod default_schema_validator_test;
 mod invariants_test;
 mod literal_test;
@@ -13,41 +15,39 @@ mod to_document_test;
 mod type_expr_test;
 mod type_rules_test;
 mod validation_test;
-mod viaduct_reverse_schema_test;
-mod viaduct_schema_test;
 
 use crate::type_definition_registry::TypeDefinitionRegistry;
 use cortenql_errors::throwable::Throwable;
 
-use crate::schema::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
+use crate::schema::cortenql_schema::{CortenQLSchema, Definition, TypeDef};
+use crate::schema::invariants::{check_cortenql_schema_invariants, SchemaInvariantOptions, Violations};
 use crate::schema::validation::{SchemaValidationError, SchemaValidator, ValidationRule};
-use crate::schema::viaduct_schema::{Definition, TypeDef, ViaductSchema};
 
-fn try_schema(sdl: &str) -> Result<ViaductSchema, Throwable> {
-    ViaductSchema::from_type_definition_registry(&TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)
+fn try_schema(sdl: &str) -> Result<CortenQLSchema, Throwable> {
+    CortenQLSchema::from_type_definition_registry(&TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)
 }
 /// The schema, which has to satisfy the invariants.
-fn schema(sdl: &str) -> ViaductSchema {
+fn schema(sdl: &str) -> CortenQLSchema {
     let schema = try_schema(sdl).unwrap();
     let mut check = Violations::default();
-    check_viaduct_schema_invariants(&schema, &mut check, SchemaInvariantOptions::default());
+    check_cortenql_schema_invariants(&schema, &mut check, SchemaInvariantOptions::default());
     check.assert_empty();
     schema
 }
 /// The schema in files, each with its name and SDL.
-fn schema_of_files(files: &[(&str, &str)]) -> ViaductSchema {
+fn schema_of_files(files: &[(&str, &str)]) -> CortenQLSchema {
     let mut registry = TypeDefinitionRegistry::new();
     files.iter().for_each(|(name, sdl)| registry.parse_more(sdl, name).unwrap());
-    ViaductSchema::from_type_definition_registry(&registry).unwrap()
+    CortenQLSchema::from_type_definition_registry(&registry).unwrap()
 }
-fn get<'s>(schema: &'s ViaductSchema, name: &str) -> TypeDef<'s> {
+fn get<'s>(schema: &'s CortenQLSchema, name: &str) -> TypeDef<'s> {
     schema.get_type(name).unwrap_or_else(|| panic!("no type {name}"))
 }
 fn names<'s, D: Definition<'s>>(defs: impl IntoIterator<Item = D>) -> Vec<&'s str> {
     defs.into_iter().map(D::name).collect()
 }
 
-fn validate(rule: impl ValidationRule + 'static, schema: &ViaductSchema) -> Vec<SchemaValidationError> {
+fn validate(rule: impl ValidationRule + 'static, schema: &CortenQLSchema) -> Vec<SchemaValidationError> {
     SchemaValidator::new(vec![vec![Box::new(rule)]]).validate(schema)
 }
 /// An error that a test expects: its code, and what its message should contain.

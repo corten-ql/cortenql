@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::Selection;
 use apollo_compiler::collections::IndexSet;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
@@ -131,7 +131,7 @@ impl fmt::Debug for RequiredSelectionsAreInvalid {
     }
 }
 impl std::error::Error for RequiredSelectionsAreInvalid {}
-impl ViaductException for RequiredSelectionsAreInvalid {}
+impl CortenQLException for RequiredSelectionsAreInvalid {}
 
 /// Validates that nothing depends on itself. See [`RequiredSelectionSetGraph`] for what counts as a
 /// dependency.

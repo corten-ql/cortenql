@@ -1,9 +1,9 @@
-//! The public API for running a Cortenql service, and the interfaces a service can implement.
+//! The public API for running a CortenQL service, and the interfaces a service can implement.
 //!
 //! Left out: `FlagManager`, because this port has one engine and nothing to switch, and the
 //! adapters that exist only for Java callers (`executeAsync`, `JavaTenantModuleInjectorFactory`).
+pub mod cortenql_service;
 pub mod execution_result;
-pub mod viaduct;
 
 // What callers of a service use, which the engine defines.
 pub use cortenql_engine::api::{
