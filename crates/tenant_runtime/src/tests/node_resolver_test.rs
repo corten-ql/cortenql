@@ -1,6 +1,6 @@
 // Ported from KotlinNodeResolverContractTest.kt, BatchResolverErrorHandlingContractTest.kt and
 // BatchResolverExecutorTest.kt
-use viaduct_tenant_api::batching::{batch_by_own_fields, selections};
+use cortenql_tenant_api::batching::{batch_by_own_fields, selections};
 
 use super::starwars::*;
 use super::*;

@@ -3,7 +3,7 @@
 use base64::alphabet::URL_SAFE;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::Engine;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 const PREFIX: &str = "__viaduct:idx:";
 /// Reads like `java.util.Base64`: padding is optional and unused bits are ignored.

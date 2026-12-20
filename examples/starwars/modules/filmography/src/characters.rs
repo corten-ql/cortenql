@@ -1,6 +1,6 @@
 //! Finds characters.
+use cortenql::prelude::*;
 use std::sync::Arc;
-use viaduct::prelude::*;
 
 use super::character_fields::summary;
 use super::data::Characters;

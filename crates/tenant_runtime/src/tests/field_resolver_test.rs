@@ -2,10 +2,10 @@
 // KotlinIdOfContractTest.kt, NestedListsContractTest.kt, BackingDataContractTest.kt, AccessorFormsContractTest.kt
 use std::sync::Arc;
 
-use viaduct_tenant_api::connection::ConnectionBuilder;
-use viaduct_tenant_api::input::InputObject;
-use viaduct_tenant_api::object::Object;
-use viaduct_tenant_api::scalars::BackingData;
+use cortenql_tenant_api::connection::ConnectionBuilder;
+use cortenql_tenant_api::input::InputObject;
+use cortenql_tenant_api::object::Object;
+use cortenql_tenant_api::scalars::BackingData;
 
 use super::starwars::*;
 use super::*;
@@ -55,7 +55,7 @@ async fn input_objects_tell_apart_null_missing_and_default() {
                 ctx.arguments().limit()?,
                 filter.text()?,
                 filter.is_present(search_filter::Text),
-                filter.episode()?.map(viaduct_tenant_api::enums::Enum::name),
+                filter.episode()?.map(cortenql_tenant_api::enums::Enum::name),
                 filter.is_present(search_filter::Episode),
                 ids,
                 nested.map(|nested| nested.text()).transpose()?,

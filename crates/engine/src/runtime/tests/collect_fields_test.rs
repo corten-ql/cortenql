@@ -3,9 +3,9 @@
 use std::sync::{Arc, Mutex};
 
 use apollo_compiler::Name;
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_graphql::ast_node::parse_document;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
-use viaduct_graphql::ast_node::parse_document;
 
 use super::defer_usage_test::usage;
 use super::mock_registry::MockRegistry;

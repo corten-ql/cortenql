@@ -1,18 +1,18 @@
 [package]
-name = "viaduct_macros"
+name = "cortenql_macros"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "The schema! and #[resolver] macros of Viaduct"
+description = "The schema! and #[resolver] macros of Cortenql"
 keywords = ["graphql", "macros"]
 
 [lib]
 proc-macro = true
 
 [dependencies]
-viaduct_codegen.workspace = true
+cortenql_codegen.workspace = true
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }

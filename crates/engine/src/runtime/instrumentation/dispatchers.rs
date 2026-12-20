@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerType};
 use crate::api::checker_result::CheckerResult;

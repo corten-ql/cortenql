@@ -14,7 +14,7 @@ use std::collections::HashSet;
 use std::fmt;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use viaduct_errors::throwable::ViaductException;
+use cortenql_errors::throwable::ViaductException;
 
 use super::TypeOrFieldCoordinate;
 

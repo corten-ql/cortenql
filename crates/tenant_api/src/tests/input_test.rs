@@ -1,5 +1,5 @@
 // Ported from InputLikeBaseTest.kt and InputTypeFactoryTest.kt
-use viaduct_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 
 use super::starwars::*;
 use super::*;

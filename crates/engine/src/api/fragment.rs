@@ -5,9 +5,9 @@ use std::sync::{Arc, OnceLock};
 use apollo_compiler::ast::{Document, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::{Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
-use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::extensions::add_type_name;
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
+use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::extensions::add_type_name;
 
 use crate::api::document_parser::parse_document_cached;
 use crate::api::JsonMap;

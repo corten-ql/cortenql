@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::Duration;
 
-use viaduct_errors::throwable::{MessageException, Throwable};
+use cortenql_errors::throwable::{MessageException, Throwable};
 
 use crate::deferred::coroutine_context::CoroutineContext;
 use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};

@@ -1,7 +1,7 @@
 //! One service with different schemas for different clients. Types and fields with `@scope` are only
 //! in the schemas that have this scope.
+use cortenql::prelude::*;
 use schema::*;
-use viaduct::prelude::*;
 
 /// The schema of this tutorial.
 pub const SCHEMA: &str = include_str!("../schemas/scopes.graphqls");

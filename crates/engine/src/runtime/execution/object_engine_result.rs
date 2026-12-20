@@ -10,7 +10,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::Name;
-use viaduct_errors::throwable::{IllegalStateException, Throwable, ViaductException};
+use cortenql_errors::throwable::{IllegalStateException, Throwable, ViaductException};
 
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
 use crate::api::engine_object_data::GraphQLObjectType;

@@ -45,7 +45,7 @@ pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) 
         );
     }
     let sources: Vec<_> = sources.iter().map(|(file, text)| (file, text.as_str())).collect();
-    let code = viaduct_codegen::generate_from_sources(&sources)
+    let code = cortenql_codegen::generate_from_sources(&sources)
         .map_err(|error| Error::new(Span::call_site(), format!("the schema is not valid: {error}")))?;
     let items: Tokens = code.parse().map_err(|error| {
         Error::new(Span::call_site(), format!("the code generated for the schema is not valid Rust: {error}"))
@@ -68,7 +68,7 @@ mod tests {
     struct Package(PathBuf);
     impl Package {
         fn new(name: &str, files: &[(&str, &str)]) -> Self {
-            let directory = std::env::temp_dir().join(format!("viaduct-macros-{}-{name}", std::process::id()));
+            let directory = std::env::temp_dir().join(format!("cortenql-macros-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&directory).unwrap();
             for (file, text) in files {
                 std::fs::write(directory.join(file), text).unwrap();
@@ -93,7 +93,7 @@ mod tests {
         for arguments in [r#""query.graphqls", "film.graphqls""#, r#""query.graphqls", "film.graphqls","#] {
             let code = package.expand(arguments).unwrap();
             assert!(code.contains("pub struct Film ="), "{code}");
-            assert!(code.contains(":: viaduct :: tenant_api :: graphql_object !"), "{code}");
+            assert!(code.contains(":: cortenql :: tenant_api :: graphql_object !"), "{code}");
             let (query, film) = (code.find("\"query.graphqls\"").unwrap(), code.find("\"film.graphqls\"").unwrap());
             assert!(query < film && code.matches("include_str !").count() == 2, "{code}");
             assert!(code.contains("\"/\" , \"query.graphqls\")) , \"\\n\" ,"), "{code}");

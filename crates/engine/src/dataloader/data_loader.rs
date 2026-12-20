@@ -8,8 +8,8 @@ use std::fmt::Debug;
 use std::sync::Arc;
 use std::time::Instant;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
-use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::data_loader_instrumentation::{DataLoaderInstrumentation, DefaultInstrumentation, KeyContext};
 use crate::dataloader::data_loader_stats_collector::DataLoaderStatsCollector;

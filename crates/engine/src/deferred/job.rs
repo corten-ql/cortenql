@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use viaduct_errors::throwable::{CancellationException, Throwable};
+use cortenql_errors::throwable::{CancellationException, Throwable};
 
 /// Called with the cause when the job is cancelled.
 type Handler = Box<dyn FnOnce(&Throwable) + Send>;

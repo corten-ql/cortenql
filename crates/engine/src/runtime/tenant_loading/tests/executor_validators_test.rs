@@ -2,7 +2,7 @@
 // CheckerSelectionSetsAreProperlyTypedTest.kt and CheckerSelectionSetsDoNotSelectParentFieldsTest.kt
 use std::sync::Arc;
 
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use super::{assert_contains, at, required_with, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::CheckerSelectionSets;

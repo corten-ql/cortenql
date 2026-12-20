@@ -3,10 +3,10 @@
 //! which computes the variables of child plans.
 use std::sync::Arc;
 
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_graphql::parsed_selections::ParsedSelections;
+use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
-use viaduct_graphql::parsed_selections::ParsedSelections;
-use viaduct_graphql::values_resolver::coerce_variable_values;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};

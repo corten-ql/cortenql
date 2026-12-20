@@ -4,8 +4,8 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use apollo_compiler::schema::ExtendedType;
-use viaduct_engine::api::engine_selection_set::EngineSelectionSet;
-use viaduct_errors::throwable::Throwable;
+use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
+use cortenql_errors::throwable::Throwable;
 
 use crate::output_value::usage_error;
 use crate::reflect::{CompositeField, CompositeOutput, Field, GraphQLType};

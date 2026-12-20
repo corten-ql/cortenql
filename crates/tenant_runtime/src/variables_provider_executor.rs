@@ -2,19 +2,19 @@
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexSet;
+use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
+use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
+use cortenql_engine::api::required_selection_set_support::parse_variable_type_entries;
+use cortenql_engine::api::variable_definitions::VariableFromFunctionDefinitions;
+use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
+use cortenql_engine::api::JsonMap;
+use cortenql_errors::exceptions::handle_tenant_errors_suspend;
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_tenant_api::context::Context;
+use cortenql_tenant_api::input::Arguments;
+use cortenql_tenant_api::resolver::VariablesProvider;
+use cortenql_tenant_api::resolver_context::VariablesContext;
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
-use viaduct_engine::api::engine_object_data::SyncEngineObjectData;
-use viaduct_engine::api::required_selection_set_support::parse_variable_type_entries;
-use viaduct_engine::api::variable_definitions::VariableFromFunctionDefinitions;
-use viaduct_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
-use viaduct_engine::api::JsonMap;
-use viaduct_errors::exceptions::handle_tenant_errors_suspend;
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
-use viaduct_tenant_api::context::Context;
-use viaduct_tenant_api::input::Arguments;
-use viaduct_tenant_api::resolver::VariablesProvider;
-use viaduct_tenant_api::resolver_context::VariablesContext;
 
 /// Computes variables with a function of the tenant.
 pub(crate) struct VariablesProviderExecutor<A> {

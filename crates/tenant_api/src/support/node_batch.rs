@@ -5,9 +5,9 @@ use std::future::Future;
 use std::hash::Hash;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::exceptions::{handle_tenant_errors_result_suspend, TenantResolverException, TenantUsageException};
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::join_all;
-use viaduct_errors::exceptions::{handle_tenant_errors_result_suspend, TenantResolverException, TenantUsageException};
-use viaduct_errors::throwable::Throwable;
 
 use crate::support::unique_key_partition::partition_by_unique_key;
 

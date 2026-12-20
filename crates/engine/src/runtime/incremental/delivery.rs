@@ -11,11 +11,11 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{abortable, select, BoxFuture, Either, FutureExt};
 use futures_util::stream::{self, FuturesUnordered, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::execution_result::{
     CompletedEntry, EngineExecutionResult, ExecutionResult, IncrementalEntry, IncrementalExecutionResult,

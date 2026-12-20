@@ -1,6 +1,6 @@
 //! Upstream: `ParsedSelectionsTest`, `SelectionsParserUtilsTest` and `DeferUsageTest`.
 use apollo_compiler::ast::Document;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::ast_node::{parse_document, InvalidSyntaxException};
 use crate::defer_usage::find_defer_usages;

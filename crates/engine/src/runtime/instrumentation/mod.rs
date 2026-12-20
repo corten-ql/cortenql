@@ -21,9 +21,9 @@ pub(crate) mod tagged_metric;
 use std::sync::Arc;
 
 use apollo_compiler::ast::Document;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::checker_executor::CheckerType;
 use crate::api::checker_metadata::CheckerMetadata;

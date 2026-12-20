@@ -1,5 +1,5 @@
-use viaduct_graphql::source_location::SourceLocation;
-use viaduct_graphql::validation::{ValidationError, ValidationErrorType};
+use cortenql_graphql::source_location::SourceLocation;
+use cortenql_graphql::validation::{ValidationError, ValidationErrorType};
 
 use super::plain_schema;
 use crate::api::engine_schema::EngineSchema;

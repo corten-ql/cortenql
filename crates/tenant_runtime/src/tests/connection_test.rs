@@ -1,6 +1,6 @@
 // Ported from ConnectionsContractTest.kt
-use viaduct_tenant_api::connection::{ConnectionBuilder, OffsetCursor};
-use viaduct_tenant_api::input::ConnectionArguments;
+use cortenql_tenant_api::connection::{ConnectionBuilder, OffsetCursor};
+use cortenql_tenant_api::input::ConnectionArguments;
 
 use super::starwars::*;
 use super::*;

@@ -5,8 +5,8 @@ use std::fmt;
 use apollo_compiler::ast::{Argument, InputValueDefinition, Type, Value, VariableDefinition};
 use apollo_compiler::schema::{ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node, Schema};
+use cortenql_errors::throwable::{IllegalStateException, Throwable, ViaductException};
 use serde_json::{Map, Value as JsonValue};
-use viaduct_errors::throwable::{IllegalStateException, Throwable, ViaductException};
 
 use crate::scalars::{parse_enum_literal, parse_enum_value, scalar_type, type_name, CoercingException, CoercionStage};
 

@@ -10,8 +10,8 @@ use std::fmt;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::EngineObjectData;

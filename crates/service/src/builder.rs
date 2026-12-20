@@ -1,32 +1,32 @@
 //! [`Builder`]: the settings of a service, and how a `StandardViaduct` is built from them.
 use std::sync::Arc;
 
-use viaduct_engine::api::checker_executor::{CheckerExecutorFactory, NoOpCheckerExecutorFactory};
-use viaduct_engine::api::engine_schema::EngineSchema;
-use viaduct_engine::api::error_reporter::ErrorReporter;
-use viaduct_engine::api::exceptions::GraphQLBuildError;
-use viaduct_engine::api::global_id_codec::GlobalIDCodec;
-use viaduct_engine::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
-use viaduct_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
-use viaduct_engine::api::resolver_instrumentation::ViaductResolverInstrumentation;
-use viaduct_engine::runtime::instrumentation::Instrumentation;
-use viaduct_engine::runtime::mat::MatSettings;
-use viaduct_engine::runtime::query_plan::cached::MeterRegistry;
-use viaduct_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
-use viaduct_engine::runtime::resolvers::exception_handler::{
+use cortenql_engine::api::checker_executor::{CheckerExecutorFactory, NoOpCheckerExecutorFactory};
+use cortenql_engine::api::engine_schema::EngineSchema;
+use cortenql_engine::api::error_reporter::ErrorReporter;
+use cortenql_engine::api::exceptions::GraphQLBuildError;
+use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
+use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
+use cortenql_engine::api::resolver_instrumentation::ViaductResolverInstrumentation;
+use cortenql_engine::runtime::instrumentation::Instrumentation;
+use cortenql_engine::runtime::mat::MatSettings;
+use cortenql_engine::runtime::query_plan::cached::MeterRegistry;
+use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
+use cortenql_engine::runtime::resolvers::exception_handler::{
     DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler,
 };
-use viaduct_engine::runtime::resolvers::resolver_data_fetcher::TenantNameResolver;
-use viaduct_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use viaduct_engine::runtime::tenant_loading::missing_resolver_validator::{
+use cortenql_engine::runtime::resolvers::resolver_data_fetcher::TenantNameResolver;
+use cortenql_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use cortenql_engine::runtime::tenant_loading::missing_resolver_validator::{
     MissingResolverValidator, MissingResolversException,
 };
-use viaduct_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
-use viaduct_engine::runtime::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
-use viaduct_engine::wiring::builtin_resolvers::builtin_modules;
-use viaduct_engine::wiring::engine_configuration::EngineConfiguration;
-use viaduct_engine::wiring::engine_factory::EngineFactory;
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
+use cortenql_engine::runtime::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
+use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
+use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
+use cortenql_engine::wiring::engine_factory::EngineFactory;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory};
 use crate::engine_registry::EngineRegistry;
@@ -48,7 +48,7 @@ type CheckerExecutorFactoryCreator =
 /// Upstream reads some of the settings from a flag manager.
 ///
 /// ```ignore
-/// let viaduct = StandardViaduct::builder()
+/// let cortenql = StandardViaduct::builder()
 ///     .with_schema_configuration(SchemaConfiguration::from_sdl(include_str!("../schema.graphqls")))
 ///     .with_modules(load_modules([resolvers::module()?])?)
 ///     .build()

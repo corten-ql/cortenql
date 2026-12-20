@@ -1,8 +1,8 @@
 // Ported from EngineRegistryTest.kt and SchemaConfigurationDeclaredScopesTest.kt
 use std::sync::Mutex;
 
-use viaduct_errors::throwable::IllegalArgumentException;
-use viaduct_graphql::scoped_schema_builder::SchemaScopingMode;
+use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_graphql::scoped_schema_builder::SchemaScopingMode;
 
 use super::*;
 use crate::engine_registry::INTERNAL_FULL_SCHEMA;

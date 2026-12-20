@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use apollo_compiler::Name;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::caller::Caller;
 use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;

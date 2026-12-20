@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{OperationType, Type};
 use apollo_compiler::Name;
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_graphql::default_schema_factory::DefaultDirective;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
-use viaduct_graphql::default_schema_factory::DefaultDirective;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::GraphQLObjectType;

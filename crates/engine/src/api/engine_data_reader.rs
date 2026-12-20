@@ -4,7 +4,7 @@
 //! arguments is `input_value_reader`.
 use std::sync::Arc;
 
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_value::EngineValue;

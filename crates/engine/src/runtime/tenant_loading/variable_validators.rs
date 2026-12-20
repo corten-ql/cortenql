@@ -11,11 +11,11 @@ use std::sync::Arc;
 use apollo_compiler::ast::{FieldDefinition, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Name;
-use viaduct_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
-use viaduct_graphql::ast_node::AstNode;
-use viaduct_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
-use viaduct_graphql::type_relations::GraphQLTypeRelation;
-use viaduct_graphql::variable_usage_info_visitor::{collect_all_variable_usages, VariableUsageInfo, VariableUsages};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
+use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+use cortenql_graphql::type_relations::GraphQLTypeRelation;
+use cortenql_graphql::variable_usage_info_visitor::{collect_all_variable_usages, VariableUsageInfo, VariableUsages};
 
 use super::executor_validator::RequiredSelectionsValidationCtx;
 use super::type_compatibility::{are_types_compatible, TypeInfo};

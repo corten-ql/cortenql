@@ -17,7 +17,7 @@ mod viaduct_reverse_schema_test;
 mod viaduct_schema_test;
 
 use crate::type_definition_registry::TypeDefinitionRegistry;
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::schema::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
 use crate::schema::validation::{SchemaValidationError, SchemaValidator, ValidationRule};

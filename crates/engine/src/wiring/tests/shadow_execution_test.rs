@@ -3,9 +3,9 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 use tokio::sync::Notify;
-use viaduct_errors::throwable::Throwable;
 
 use super::harness::*;
 use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};

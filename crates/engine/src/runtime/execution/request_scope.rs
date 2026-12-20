@@ -10,10 +10,10 @@ use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
-use viaduct_errors::throwable::Throwable;
 
 use crate::dataloader::next_tick_dispatcher::{NextTickDispatcher, NextTickOptions};
 use crate::deferred::coroutine_context::{current_request_parent_job_or_null, CoroutineContext};

@@ -14,7 +14,7 @@ use std::sync::RwLock;
 use std::task::{Context, Poll};
 
 #[cfg(test)]
-use viaduct_errors::throwable::IllegalStateException;
+use cortenql_errors::throwable::IllegalStateException;
 
 use crate::deferred::job::Job;
 

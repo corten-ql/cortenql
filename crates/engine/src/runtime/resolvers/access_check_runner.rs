@@ -8,8 +8,8 @@ use std::sync::Arc;
 use apollo_compiler::ast::Type;
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::ExtendedType;
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
-use viaduct_errors::throwable::Throwable;
 
 use crate::api::checker_executor::CheckerType;
 use crate::api::engine_execution_context::EngineExecutionContext;

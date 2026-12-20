@@ -1,7 +1,7 @@
 //! The resolvers of the upstream starter.
 
 use crate::schema::{mutation, query};
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 struct Greeting;
 #[resolver]

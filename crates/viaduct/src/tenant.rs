@@ -10,8 +10,8 @@
 //!   with [`load_modules`]. [`compose`] is not used, since it would add the shared schema once per tenant.
 use std::collections::HashSet;
 
-use viaduct_errors::throwable::IllegalArgumentException;
-use viaduct_service::builder::Builder;
+use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_service::builder::Builder;
 
 use crate::{load_modules, Result, SchemaConfiguration, StandardViaduct, TenantModule};
 
@@ -19,11 +19,11 @@ use crate::{load_modules, Result, SchemaConfiguration, StandardViaduct, TenantMo
 ///
 /// ```ignore
 /// mod generated {
-///     viaduct::schema!("schema/query.graphqls");
+///     cortenql::schema!("schema/query.graphqls");
 /// }
 ///
-/// pub fn module() -> viaduct::Result<viaduct::Tenant> {
-///     Ok(viaduct::Tenant::new(generated::SDL, viaduct::tenant_module!("characters")?))
+/// pub fn module() -> cortenql::Result<cortenql::Tenant> {
+///     Ok(cortenql::Tenant::new(generated::SDL, cortenql::tenant_module!("characters")?))
 /// }
 /// ```
 pub struct Tenant {
@@ -44,7 +44,7 @@ impl Tenant {
         self.module.name()
     }
 
-    /// The schema of the tenant, without Viaduct's own definitions.
+    /// The schema of the tenant, without Cortenql's own definitions.
     pub fn sdl(&self) -> &'static str {
         self.sdl
     }

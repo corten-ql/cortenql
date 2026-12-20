@@ -1,7 +1,7 @@
 use apollo_compiler::ast::{Definition, Document, Type, Value};
 use apollo_compiler::{name, Node};
+use cortenql_errors::throwable::IllegalStateException;
 use serde_json::{json, Value as JsonValue};
-use viaduct_errors::throwable::IllegalStateException;
 
 use crate::ast_node::{parse_document, AstNode};
 use crate::extensions::is_parent_field;

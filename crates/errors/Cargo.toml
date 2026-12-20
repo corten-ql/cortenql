@@ -1,11 +1,11 @@
 [package]
-name = "viaduct_errors"
+name = "cortenql_errors"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "The error types that the Viaduct crates share"
+description = "The error types that the Cortenql crates share"
 keywords = ["graphql", "error"]
 
 [dependencies]

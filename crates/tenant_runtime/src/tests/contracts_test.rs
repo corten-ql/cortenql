@@ -1,6 +1,6 @@
 // Ported from DefaultsContractTest.kt, RootTypesSchemaClauseContractTest.kt, ParentFieldsContractTest.kt,
 // IncludeDirectiveContractTest.kt, TempOneOfViolationContractTest.kt and SubqueryExecutionContractTest.kt
-use viaduct_tenant_api::variables::Variables;
+use cortenql_tenant_api::variables::Variables;
 
 use super::contracts::*;
 use super::*;

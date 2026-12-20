@@ -1,5 +1,5 @@
 // Ported from ConnectionArgumentsSupportTest.kt
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::support::connection_arguments_support::*;
 use crate::support::offset_cursor_codec::encode;

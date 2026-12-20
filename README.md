@@ -1,8 +1,8 @@
-# Viaduct in Rust
+# Cortenql
 
-Viaduct lets several teams build one GraphQL service. Each team owns a Rust library with its schema and resolvers. The host selects the libraries to serve.
+Cortenql lets several teams build one GraphQL service. Each team owns a Rust library with its schema and resolvers. The host selects the libraries to serve.
 
-This project ports the original engine from [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It has not been used in production.
+A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb/viaduct/tree/d5f17d42d3683b207a495b6b54f209517aafe463). It is not affiliated with or endorsed by Airbnb, and it has not been used in production.
 
 ## Try it
 
@@ -33,10 +33,10 @@ extend type Query {
 `src/lib.rs`:
 
 ```rust
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
 mod generated {
-    viaduct::schema!("schema/query.graphqls");
+    cortenql::schema!("schema/query.graphqls");
 }
 
 struct Lookup;
@@ -56,9 +56,9 @@ pub fn module() -> Result<Tenant> {
 The host composes the tenants that it wants, and runs operations:
 
 ```rust
-use viaduct::prelude::*;
+use cortenql::prelude::*;
 
-let service = compose([characters::module()?, planets::module()?])?.build().await?;
+let service: Cortenql = compose([characters::module()?, planets::module()?])?.build().await?;
 let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId::Base).await?;
 ```
 
@@ -66,17 +66,17 @@ let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId
 
 ### Installation
 
-The public package is **`viaduct-rs`** and its Rust library is **`viaduct`**. The crates.io package named `viaduct` belongs to another project. Use Rust 1.89 or newer for consumers and current stable Rust for development.
+The public package and its Rust library are both named **`cortenql`**. Types that come from upstream keep their names, so that the sources can be compared: `Cortenql` is an alias of `StandardViaduct`. Use Rust 1.89 or newer for consumers and current stable Rust for development.
 
-After the first release, add `viaduct-rs = "0.1"` under `[dependencies]` or run `cargo add viaduct-rs`. The [package quickstart](crates/viaduct/README.md) includes a complete application.
+After the first release, add `cortenql = "0.1"` under `[dependencies]` or run `cargo add cortenql`. The [package quickstart](crates/viaduct/README.md) includes a complete application.
 
-- **One framework dependency.** Import the library with `use viaduct::prelude::*;`. Generated code uses `::viaduct`. If your manifest uses another alias such as `graph`, add `extern crate graph as viaduct;` at your crate root.
-- **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every tenant have `viaduct.workspace = true`.
+- **One framework dependency.** Import the library with `use cortenql::prelude::*;`. Generated code uses `::cortenql`. If your manifest uses another alias such as `graph`, add `extern crate graph as cortenql;` at your crate root.
+- **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every tenant have `cortenql.workspace = true`.
 - **Application dependencies.** The host starts an async runtime such as Tokio. Add an HTTP server such as Axum to serve requests over the network.
 
 ```toml
 [workspace.dependencies]
-viaduct = { package = "viaduct-rs", path = "../viaduct-rs/crates/viaduct" }
+cortenql = { path = "../cortenql/crates/viaduct" }
 ```
 
 Until publication, use the checkout path above. See the [release checks](docs/release.md) for local verification.
@@ -87,7 +87,7 @@ Until publication, use the checkout path above. See the [release checks](docs/re
 | --- | --- | --- |
 | When | tenants do not refer to each other's types | types of tenants refer to each other |
 | Types are generated | in each tenant, from its own files | once, in a contract crate that lists all files |
-| The host calls | `compose([a::module()?, b::module()?])` | `StandardViaduct::builder()` with the contract's `SDL` and `load_modules` |
+| The host calls | `compose([a::module()?, b::module()?])` | `Cortenql::builder()` with the contract's `SDL` and `load_modules` |
 | Leaving a tenant out | removes its fields and resolvers | is not possible: the graph needs all of it |
 | Example | [fixtures/starwars](fixtures/starwars/README.md) | [examples/starwars](examples/starwars/README.md) |
 
@@ -101,7 +101,7 @@ cargo run -p cli_starter -- serve
 
 `examples/starwars` is the larger demo of upstream, with two tenant modules, batching, pages, scopes and mutations.
 
-`examples/tutorials` has the advanced topics, and generates its types in a build script with `viaduct_codegen` for services that want the generated files on disk: resolvers, mutations, batching, scopes and variables. Resolvers that need something, like a database, get it from the services of their module with `#[resolver(database)]`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
+`examples/tutorials` has the advanced topics, and generates its types in a build script with `cortenql_codegen` for services that want the generated files on disk: resolvers, mutations, batching, scopes and variables. Resolvers that need something, like a database, get it from the services of their module with `#[resolver(database)]`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
 
 ## Layout
 
@@ -109,7 +109,7 @@ cargo run -p cli_starter -- serve
 crates/
   viaduct/         what a service depends on: re-exports of the crates below, and a prelude
   errors/          the errors that the other crates share
-  graphql/         GraphQL documents and schemas, and the checks of Viaduct's schemas
+  graphql/         GraphQL documents and schemas, and the checks of Cortenql's schemas
   engine/          planning and executing operations, with its async results and batching
   service/         the public API of a service and its setup
   tenant_api/      what resolver authors use

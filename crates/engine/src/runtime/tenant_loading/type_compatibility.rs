@@ -5,7 +5,7 @@
 use std::fmt;
 
 use apollo_compiler::ast::Type;
-use viaduct_graphql::variable_usage_info_visitor::VariableUsageInfo;
+use cortenql_graphql::variable_usage_info_visitor::VariableUsageInfo;
 
 /// A type, with what else decides whether null can occur or is acceptable.
 #[derive(Debug, Clone, PartialEq, Eq)]

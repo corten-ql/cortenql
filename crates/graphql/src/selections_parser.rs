@@ -8,7 +8,7 @@ use std::collections::{HashSet, VecDeque};
 
 use apollo_compiler::ast::{Definition, Document, FragmentDefinition, Selection};
 use apollo_compiler::{name, Name, Node};
-use viaduct_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::parsed_selections::{add_sources, type_name as to_type_name, FragmentDefinitions, ParsedSelections};
 

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use apollo_compiler::Name;
-use viaduct_errors::throwable::Throwable;
+use cortenql_errors::throwable::Throwable;
 
 use crate::graphql_schema::ChildKey;
 use crate::schema_scope_validation_error::SchemaScopeValidationError;

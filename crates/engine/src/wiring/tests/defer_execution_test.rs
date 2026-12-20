@@ -4,10 +4,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use cortenql_errors::throwable::Throwable;
 use futures_util::StreamExt;
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::Semaphore;
-use viaduct_errors::throwable::Throwable;
 
 use super::harness::*;
 use crate::api::engine_object_data::EngineObjectData;

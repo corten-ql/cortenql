@@ -1,1 +1,1 @@
-viaduct::schema!("schema/query.graphqls");
+cortenql::schema!("schema/query.graphqls");
