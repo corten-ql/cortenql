@@ -24,7 +24,7 @@ The seed is fixed unless it is set, so that a run of CI only fails because of a 
 | `service.rs` | one engine for many requests: at once, on several threads, given up halfway, with `@defer`, and what is left afterwards | A, and the answer of a second engine |
 | `jvm_golden.rs` | 399 requests, 147 of them invalid: the whole response, with messages, places and order | D: the Kotlin engine, see `golden/` |
 | `hostile.rs` | deep and large requests, each in a process of its own with a stack of 2 MiB | that there is an answer |
-| `coercion.rs` | variables, also those that a finding keeps out of `spec.rs` | A |
+| `coercion.rs` | variables as a function, also what no resolver gets to see | A |
 | `validation.rs` | documents with one mutation each, and the limits of depth and errors | `apollo-compiler`, with rules for `@oneOf` and Viaduct's scalars |
 | `scalars.rs`, `codecs.rs` | scalars, global IDs and cursors | graphql-java and the JDK, see `golden/` |
 | `schemas.rs` | SDL that is printed and read again, `@scope` and clients with scopes, introspection, mistakes in schemas | the model, `apollo-compiler` for introspection, and graphql-java for defaults |

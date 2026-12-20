@@ -32,3 +32,11 @@ The Kotlin engine as a whole gives such responses too, see `golden/engine.jsonl`
 ## Effect on generation
 
 `known.toml` excludes `variable_without_response`: such a value in a variable is replaced by a valid one, and a case that gets one while it is shrunk does not count as a failure. `tests/coercion.rs` still checks that the function rejects all of them.
+
+## Fixed
+
+There were two causes. `variable_error` now makes a response of an `OneOfException` and an `InputMapDefinesTooManyFieldsException` too, with their plain message and without `locations`.
+
+For `DateTime` the cause was `legacy_input_interceptor`, which failed at the `Serialize` stage. The Kotlin engine answers "Variable 'v3' has an invalid value: …" and not what is under "Upstream" above. Its interceptor compares the type with `Scalars.DateTimeScalar` by identity, and a schema that was read from SDL has a copy of the scalar, so the value goes to `parseValue`. This was run with graphql-java 26.2. Now a wrong value fails like that here. What is accepted has not changed.
+
+Nothing is excluded any more. The end of the message for a `DateTime` is finding 030.

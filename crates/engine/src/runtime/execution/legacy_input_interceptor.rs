@@ -19,7 +19,12 @@ pub fn legacy_input_interceptor(schema: &Schema, ty: &Type, value: &Value) -> Re
     match schema.types.get(name) {
         Some(ExtendedType::Enum(_)) => Ok(java_string(value).into()),
         Some(ExtendedType::Scalar(_)) if name == LONG.name => Ok(java_string(value).into()),
-        Some(ExtendedType::Scalar(_)) if name == DATE_TIME.name => DATE_TIME.serialize(value),
+        Some(ExtendedType::Scalar(_)) if name == DATE_TIME.name => {
+            // Upstream, a schema that was read from SDL has a copy of the scalar, which its interceptor does not
+            // recognize. So a wrong value fails as any other value of a variable does.
+            DATE_TIME.parse_value(value)?;
+            DATE_TIME.serialize(value)
+        }
         Some(ExtendedType::Scalar(_)) => Ok(scalar_type(name).migrate_legacy_value(value)),
         _ => Ok(value.clone()),
     }

@@ -59,7 +59,9 @@ use futures_util::future::FutureExt;
 use serde_json::Value as JsonValue;
 use viaduct_errors::throwable::Throwable;
 use viaduct_graphql::parsed_selections::FragmentDefinitions;
-use viaduct_graphql::values_resolver::{coerce_variable_values, InvalidVariableException};
+use viaduct_graphql::values_resolver::{
+    coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException, OneOfException,
+};
 
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -343,8 +345,13 @@ fn find_operation<'a>(
 }
 
 /// The error for the client if a variable is wrong, which is the client's mistake. It points at the
-/// definition of the variable. `None` for any other failure.
+/// definition of the variable, except for a wrong `@oneOf` input or an unknown input field, as in
+/// graphql-java. `None` for any other failure.
 fn variable_error(failure: &Throwable, document: &Document, definition: &OperationDefinition) -> Option<GraphQLError> {
+    if failure.is::<OneOfException>() || failure.is::<InputMapDefinesTooManyFieldsException>() {
+        let error_type = ErrorClassification::VALIDATION_ERROR;
+        return Some(GraphQLError { locations: None, error_type, ..GraphQLError::new((**failure).to_string()) });
+    }
     let invalid = failure.downcast_ref::<InvalidVariableException>()?;
     let variable = definition.variables.iter().find(|variable| variable.name == invalid.variable);
     let sources = FragmentDefinitions::of_document(document);

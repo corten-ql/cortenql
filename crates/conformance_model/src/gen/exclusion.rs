@@ -1,14 +1,11 @@
 //! What generators leave out because of a finding that is not fixed.
 use std::collections::{BTreeMap, BTreeSet};
 
-use serde_json::Value as JsonValue;
-
 use crate::case::MUTATION;
 use crate::case::{
-    Behaviour, Case, FieldSelection, FragmentDefinition, JsonMap, ObjectId, OperationDefinition, Requirement,
-    SchemaSpec, Selection, TypeKind, TypeRef, WorldValue,
+    Behaviour, Case, FieldSelection, FragmentDefinition, ObjectId, OperationDefinition, Requirement, Selection,
+    TypeKind, TypeRef, WorldValue,
 };
-use crate::scalars;
 
 /// A nullable variable where null is not allowed, which a default makes valid, gets the value null.
 pub const NULL_FOR_NON_NULL_POSITION: &str = "null_variable_in_non_null_position";
@@ -16,8 +13,6 @@ pub const NULL_FOR_NON_NULL_POSITION: &str = "null_variable_in_non_null_position
 pub const DEFAULT_ONLY_IN_INTERFACE: &str = "default_only_in_interface";
 /// The same for the `if` of `@skip` and `@include`.
 pub const NULL_FOR_CONDITION: &str = "null_variable_in_condition";
-/// A variable has something else than a `DateTime`, not one field for `@oneOf`, or a field that its type does not have.
-pub const VARIABLE_WITHOUT_RESPONSE: &str = "variable_without_response";
 /// An item of a list is not an object or a list where it has to be, or an object of an impossible type.
 pub const WRONG_ITEM: &str = "wrong_item";
 /// A document gives null or a nullable variable to the field of a `@oneOf` input. Generated cases never do. The constant is
@@ -45,7 +40,6 @@ pub const EXCLUDABLE: &[&str] = &[
     NULL_FOR_NON_NULL_POSITION,
     DEFAULT_ONLY_IN_INTERFACE,
     NULL_FOR_CONDITION,
-    VARIABLE_WITHOUT_RESPONSE,
     WRONG_ITEM,
     NULL_FOR_ONE_OF,
     SHAPE_OF_TYPENAME,
@@ -66,7 +60,6 @@ pub const CORRECTIONS: &[(&str, Correction)] = &[
     (MIXED_LIST_IN_SELECTIVE_RESULT, correct_lists),
     (REQUIREMENT_OF_FIELD_IN_ITSELF, correct_recursion),
     (SAME_KEY, correct_keys),
-    (VARIABLE_WITHOUT_RESPONSE, correct_variables),
     (WRONG_ITEM, correct_items),
     (REFERENCE_WITHOUT_SELECTIONS, correct_references),
     (SUBQUERY_WITH_EMPTY_OBJECT, correct_subqueries),
@@ -300,65 +293,4 @@ fn correct_keys(case: &mut Case) -> bool {
         });
     }
     is_changed
-}
-
-/// Replaces what is wrong in this way in the variables of the case. Says whether there was anything.
-fn correct_variables(case: &mut Case) -> bool {
-    let Case { schema, operation, variables, .. } = case;
-    let operations = operation.operations.iter();
-    let definitions: Vec<_> = operations.flat_map(|operation| &operation.variables).collect();
-    correct_fields(schema, &definitions.iter().map(|input| (&*input.name, &input.ty)).collect::<Vec<_>>(), variables)
-}
-fn correct_fields(schema: &SchemaSpec, definitions: &[(&str, &TypeRef)], values: &mut JsonMap) -> bool {
-    let mut is_changed = false;
-    for (name, ty) in definitions {
-        if let Some(value) = values.get_mut(*name) {
-            is_changed |= correct(schema, ty, value);
-        }
-    }
-    is_changed
-}
-fn correct(schema: &SchemaSpec, ty: &TypeRef, value: &mut JsonValue) -> bool {
-    match (ty.nullable(), value) {
-        (_, JsonValue::Null) => false,
-        (TypeRef::List(item), JsonValue::Array(items)) => {
-            // All of them, so not `any`.
-            items.iter_mut().filter_map(|value| correct(schema, item, value).then_some(())).count() > 0
-        }
-        (TypeRef::List(item), single) => correct(schema, item, single),
-        (TypeRef::Named(name), value) if name == "DateTime" => {
-            let is_wrong = scalars::from_variable(name, value).is_none();
-            if is_wrong {
-                *value = "2020-01-01T10:00:00Z".into();
-            }
-            is_wrong
-        }
-        (TypeRef::Named(name), JsonValue::Object(values)) => {
-            let Some(TypeKind::Input { one_of, fields }) = schema.get(name) else { return false };
-            let before = values.clone();
-            values.retain(|name, _| fields.iter().any(|field| field.name == *name));
-            if *one_of && (values.len() != 1 || values.values().all(JsonValue::is_null)) {
-                values.clear();
-                // Generated types have a field for which this finds something. Otherwise the case stays wrong.
-                let simple = fields.iter().find_map(|field| Some((field.name.clone(), simple(schema, &field.ty)?)));
-                values.extend(simple);
-            }
-            let fields: Vec<_> = fields.iter().map(|field| (&*field.name, &field.ty)).collect();
-            correct_fields(schema, &fields, values) || *values != before
-        }
-        _ => false,
-    }
-}
-
-/// A value of the type that has no input objects.
-fn simple(schema: &SchemaSpec, ty: &TypeRef) -> Option<JsonValue> {
-    let TypeRef::Named(name) = ty.nullable() else { return Some(JsonValue::Array(Vec::new())) };
-    match schema.get(name) {
-        Some(TypeKind::Enum { values }) => Some(values[0].as_str().into()),
-        Some(_) => None,
-        None => {
-            let values = ["1", "\"2020-01-01\"", "\"2020-01-01T10:00:00Z\"", "\"10:00:00Z\""];
-            values.iter().find_map(|value| scalars::from_variable(name, &serde_json::from_str(value).ok()?))
-        }
-    }
 }

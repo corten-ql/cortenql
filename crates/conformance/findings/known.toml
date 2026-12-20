@@ -13,13 +13,6 @@ cases = ["002-argument.json", "002-default-of-interface.json", "002-null-default
 excludes = ["null_variable_in_non_null_position", "default_only_in_interface"]
 
 [[finding]]
-id = "003-rejected-variable"
-title = "Some wrong variables fail the whole request without a response: DateTime, @oneOf, unknown fields"
-cases = ["003-date-time.json", "003-one-of.json", "003-unknown-field.json"]
-examples = ["jvm: 003-date-time", "jvm: 003-one-of", "jvm: 003-unknown-field"]
-excludes = ["variable_without_response"]
-
-[[finding]]
 id = "004-negative-zero-id"
 title = "The literal -0 for an ID becomes \"-0\", while graphql-java gives \"0\""
 examples = ['scalar: ID parseLiteral "-0"']
@@ -151,3 +144,8 @@ id = "029-shape-of-typename"
 title = "`__typename` can have the key of an object field of another type"
 examples = ["validation: 029-typename-and-object.graphql"]
 excludes = ["shape_of_typename"]
+
+[[finding]]
+id = "030-detail-of-date-message"
+title = "The message for a wrong date does not say where it is wrong"
+examples = ["jvm: 003-date-time"]
