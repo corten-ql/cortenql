@@ -11,6 +11,8 @@ import tomllib
 
 
 ROOT = Path(__file__).resolve().parents[2]
+# The crates.io categories that the packages use, from https://crates.io/category_slugs. Others are ignored there.
+CATEGORIES = {"asynchronous", "development-tools::build-utils", "web-programming"}
 
 
 def published():
@@ -21,6 +23,41 @@ def published():
         if package.get("publish", True):
             manifests[package["name"]] = manifest
     return manifests
+
+
+def check_manifests():
+    """Check that nothing else can be published, and that the packages require exactly each other."""
+    workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
+    version = workspace["package"]["version"]
+    names = published()
+    for name in names:
+        if workspace["dependencies"][name]["version"] != f"={version}":
+            raise ValueError(f"{name}: the workspace must require ={version}")
+    metadata = ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"]
+    for package in json.loads(subprocess.check_output(metadata, cwd=ROOT))["packages"]:
+        # An empty list is `publish = false`.
+        if package["name"] not in names and package["publish"] != []:
+            raise ValueError(f"{package['manifest_path']}: needs publish = false")
+
+
+def check_package(name, package, files, readme):
+    """Check what crates.io and docs.rs show of a package, and that the archive has no tests."""
+    for key in ("description", "license", "repository", "homepage", "documentation", "readme", "rust-version"):
+        if not package.get(key):
+            raise ValueError(f"{name}: no {key}")
+    if not 1 <= len(package["keywords"]) <= 5 or any(len(keyword) > 20 for keyword in package["keywords"]):
+        raise ValueError(f"{name}: crates.io takes up to five keywords of up to 20 characters")
+    if not package["categories"] or not CATEGORIES.issuperset(package["categories"]):
+        raise ValueError(f"{name}: unknown category in {package['categories']}")
+    unneeded = [file for file in files if re.search(r"(^|/)(tests|testdata)/|^schema.graphqls$", file)]
+    if unneeded:
+        raise ValueError(f"{name}: the archive has {unneeded}")
+    # crates.io resolves relative links against the repository, where the packaged README does not exist.
+    relative = re.findall(r"\]\((?!https://|#)[^)]*\)", readme)
+    if relative:
+        raise ValueError(f"{name}: relative links in the README: {relative}")
+    if f"Rust {package['rust-version']}" not in readme and f"version is {package['rust-version']}" not in readme:
+        raise ValueError(f"{name}: the README must state the minimum Rust version")
 
 
 def check_archives(directory):
@@ -38,8 +75,11 @@ def check_archives(directory):
                     raise ValueError(f"{name}: stale {path}")
             normalized = tomllib.loads(read("Cargo.toml").decode())
             for dep, config in normalized.get("dependencies", {}).items():
-                if "path" in config or "version" not in config:
+                if "path" in config or "git" in config or "version" not in config:
                     raise ValueError(f"{name}: {dep} must resolve through the registry")
+            files = [member.name.removeprefix(f"{stem}/") for member in archive.getmembers()]
+            package = normalized["package"]
+            check_package(name, package, files, read(package["readme"]).decode())
             if name == "cortenql" and normalized["lib"]["name"] != "cortenql":
                 raise ValueError("The public library must be imported as cortenql")
         # Cargo unpacks each archive here during verification.
@@ -87,6 +127,7 @@ def main():
     parser.add_argument("--allow-dirty", action="store_true")
     parser.add_argument("--consumer-toolchain", help="rustup toolchain for the fresh consumer")
     args = parser.parse_args()
+    check_manifests()
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
     os.environ["CARGO_TARGET_DIR"] = str(target)
     command = ["cargo", "package", "--locked"]
