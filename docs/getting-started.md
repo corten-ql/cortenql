@@ -99,13 +99,13 @@ The host lists the tenants and nothing else: no schema files and no resolvers.
 let service = compose([characters::module()?, planets::module()?])?.build().await?;
 ```
 
-The [standalone Star Wars workspace](../fixtures/starwars/README.md) is this layout, ready to copy. To add a third tenant to it:
+To add a third tenant, `films`, to a workspace like this:
 
 | Step | File |
 | --- | --- |
 | Create the library with `cortenql.workspace = true` | `films/Cargo.toml` |
 | Write its part of the schema | `films/schema/query.graphqls` |
-| Declare the generated module: `cortenql::schema!("schema/query.graphqls");` | `films/src/generated/mod.rs` |
+| Generate the types: `mod generated { cortenql::schema!("schema/query.graphqls"); }` | `films/src/lib.rs` |
 | Write the resolvers and `pub fn module()` | `films/src/lib.rs` |
 | Add the member and the dependency | the root `Cargo.toml` |
 | Add `films::module()?` to `compose` | `src/main.rs` |
@@ -124,10 +124,13 @@ If the types of tenants refer to each other, they cannot be generated tenant by 
 | To do this | Look at |
 | --- | --- |
 | Serve GraphQL over HTTP with GraphiQL | `examples/cli-starter/src/server.rs` |
+| Call it from a page in the browser | `examples/web-ui/static/app.js` |
+| Use a database, with one statement per batch | `examples/backend/src/accounts.rs` |
 | Give resolvers a database or a client | `#[resolver(database)]` in `examples/tutorials/src/users.rs` |
 | Load objects by ID | `NodeResolver` in `examples/tutorials/src/users.rs` |
 | Fetch many objects with one call | `examples/tutorials/src/batching.rs` |
 | Compute a field from other fields | `Requirements::object(..)` in `examples/starwars/modules/filmography/src/character_fields.rs` |
 | Page through a list | `ConnectionBuilder` in `examples/starwars/modules/universe/src/` |
 | Give clients different schemas | `examples/tutorials/src/scopes.rs` |
-| Check who the caller is | `require_admin` in `examples/starwars/modules/contract/src/common.rs` |
+| Check who the caller is | `AccessChecks` in `examples/backend/src/access.rs` |
+| Give clients a message and a code for an error | `FieldError` in `examples/backend/src/errors.rs` |

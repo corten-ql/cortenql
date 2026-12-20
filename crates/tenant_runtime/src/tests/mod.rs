@@ -1,3 +1,4 @@
+mod access_checks_test;
 mod batching_test;
 mod connection_test;
 mod contracts_test;

@@ -20,13 +20,13 @@ jobs:
       - run: python3 .github/scripts/check_release.py --consumer-toolchain 1.89.0
 
   windows:
-    name: Windows consumer and schema paths
+    name: Windows macros and schema paths
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked -p cortenql_macros -p cortenql
-      - run: cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
+      - run: cargo test --locked -p cli_starter -p starwars
 
   check:
     name: Format, lint and test
@@ -45,14 +45,8 @@ jobs:
         run: cargo test --workspace --locked
       - name: Package boundaries
         run: python3 .github/scripts/check_boundaries.py
-      - name: Standalone consumer, format
-        run: cargo fmt --manifest-path fixtures/starwars/Cargo.toml --all -- --check
-      - name: Standalone consumer, lint
-        run: cargo clippy --manifest-path fixtures/starwars/Cargo.toml --workspace --all-targets --locked -- -D warnings
-      - name: Standalone consumer, test
-        run: cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
       - name: Consumer outside of the workspace, incremental builds and compile errors
-        run: bash fixtures/consumer-checks.sh
+        run: bash .github/scripts/check_consumer.sh
       - name: Docs
         run: cargo doc --workspace --no-deps --locked
         env:
