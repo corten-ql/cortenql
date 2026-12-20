@@ -164,6 +164,13 @@ impl NodeEngineObjectDataImpl {
         result
     }
 
+    /// Forgets the data of all resolutions, at the end of the request. The context of the data can refer to this
+    /// node, and then nothing else frees either.
+    pub fn clear(&self) {
+        let state = std::mem::replace(&mut *self.state.lock().unwrap_or_else(PoisonError::into_inner), State::Pending);
+        drop(state);
+    }
+
     /// Calls the node resolver of the type, with the creator of the reference as the caller. If the
     /// resolver returns another reference, that is resolved too, until there is an object.
     ///

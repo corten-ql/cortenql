@@ -203,11 +203,14 @@ impl ObjectEngineResult {
         cells.entry(key.clone()).or_insert_with(new_cell).clone()
     }
 
-    /// Forgets the fields of this object and of all objects below it. Such an object can contain
-    /// itself, in which case nothing else frees it.
+    /// Forgets the fields of this object and of all objects below it, and what was materialized for them.
+    /// Such an object can contain itself, in which case nothing else frees it.
     pub fn clear(&self) {
         let mut objects = vec![self.clone()];
         while let Some(object) = objects.pop() {
+            if let Some(source) = object.mat_source() {
+                source.clear();
+            }
             let cells = std::mem::take(&mut *object.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
             let mut cells: Vec<_> = cells.into_values().collect();
             while let Some(cell) = cells.pop() {

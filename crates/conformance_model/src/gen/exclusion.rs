@@ -44,9 +44,7 @@ pub const BIG_DECIMAL_WITH_SELECTIVE: &str = "big_decimal_argument_with_selectiv
 pub const REFERENCE_WITHOUT_SELECTIONS: &str = "reference_without_selections";
 /// An object in a subquery can be without any selection.
 pub const SUBQUERY_WITH_EMPTY_OBJECT: &str = "subquery_with_empty_object";
-/// A request with a selective resolver is freed. This is about the runtime of the tests and not about cases.
-pub const FREED_SELECTIVE_REQUEST: &str = "freed_selective_request";
-/// A request is freed if several threads work on it. This is about the runtime of the tests too.
+/// A request is freed if several threads work on it. This is about the runtime of the tests and not about cases.
 pub const FREED_REQUEST_ON_THREADS: &str = "freed_request_on_threads";
 /// Every feature that [`super::GenConfig::excluded`] can have.
 pub const EXCLUDABLE: &[&str] = &[
@@ -66,7 +64,6 @@ pub const EXCLUDABLE: &[&str] = &[
     BIG_DECIMAL_WITH_SELECTIVE,
     REFERENCE_WITHOUT_SELECTIONS,
     SUBQUERY_WITH_EMPTY_OBJECT,
-    FREED_SELECTIVE_REQUEST,
     FREED_REQUEST_ON_THREADS,
 ];
 

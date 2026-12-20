@@ -144,12 +144,6 @@ cases = ["022-subquery-with-empty-object.json"]
 excludes = ["subquery_with_empty_object"]
 
 [[finding]]
-id = "023-selective-request-never-freed"
-title = "A request with a selective resolver is never freed"
-examples = ["leak: selective node"]
-excludes = ["freed_selective_request"]
-
-[[finding]]
 id = "024-messages-of-scalars"
 title = "A few messages about scalars are not those of graphql-java"
 examples = [

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use futures_util::StreamExt;
 use tokio::runtime::RuntimeFlavor;
 use viaduct_conformance_model::case::Case;
-use viaduct_conformance_model::gen::exclusion::{FREED_REQUEST_ON_THREADS, FREED_SELECTIVE_REQUEST};
+use viaduct_conformance_model::gen::exclusion::FREED_REQUEST_ON_THREADS;
 use viaduct_conformance_model::normalize::{Event, Observed};
 use viaduct_conformance_model::reference::{ErrorKind, Path};
 use viaduct_engine::api::engine::Engine;
@@ -157,7 +157,7 @@ impl Service {
                 return Err(NoAnswer::Failed("an incremental result was not asked for".into()));
             }
         };
-        released(case, &journal).await?;
+        released(&journal).await?;
         Ok(observed)
     }
     /// The whole response to the case as clients get it, and what was called.
@@ -198,7 +198,7 @@ impl Service {
         let starts = |events: &[Event]| events.iter().filter(|event| matches!(event, Event::Start { .. })).count();
         let before = starts(&journal.events());
         drop(request);
-        released(case, &journal).await?;
+        released(&journal).await?;
         let events = journal.events();
         if starts(&events) > before {
             return Err(NoAnswer::Leaks(format!("something starts after the request was given up: {events:?}")));
@@ -233,17 +233,16 @@ impl Service {
         if payloads.is_none() {
             client.finish()?;
         }
-        released(case, &journal).await?;
+        released(&journal).await?;
         Ok((Observed { journal: journal.events(), ..client.observed }, count))
     }
 }
 
 /// Waits until everything that had the journal is gone. What was cancelled may need a moment.
-async fn released(case: &Case, journal: &Journal) -> Result<(), NoAnswer> {
+async fn released(journal: &Journal) -> Result<(), NoAnswer> {
     static KNOWN: LazyLock<BTreeSet<String>> = LazyLock::new(|| Known::load().excluded());
     let is_on_threads = tokio::runtime::Handle::current().runtime_flavor() != RuntimeFlavor::CurrentThread;
-    let is_kept = KNOWN.contains(FREED_SELECTIVE_REQUEST) && case.is_selective()
-        || KNOWN.contains(FREED_REQUEST_ON_THREADS) && is_on_threads;
+    let is_kept = KNOWN.contains(FREED_REQUEST_ON_THREADS) && is_on_threads;
     for turn in 0..5000 {
         if !journal.is_used() || is_kept && turn == 100 {
             let events = journal.events();

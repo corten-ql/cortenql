@@ -21,6 +21,6 @@ On the JVM this is no leak, since the garbage collector frees cycles. **Only the
 
 `crates/engine/src/runtime/execution/context.rs`, `RequestState::release`, breaks the cycles of a request on purpose, "if a resolver returned something that has its context". It calls `ObjectEngineResult::clear` in `object_engine_result.rs`, which forgets the cells of the objects, but not their `mat_source`. Its ledger (`mat/ledger_impl.rs`, `State::results`) has what the selective resolver returned. The cycle is: object, `mat_source`, ledger, returned data, context, execution parameters, object.
 
-## Effect on the tests
+## Fixed
 
-`known.toml` excludes `freed_selective_request`: the runtime does not look for this leak if a resolver of the case is selective. Tasks and calls that go on are still found.
+The cause was the probable one, and a second cycle next to it: a node reference keeps what its resolver returned, the context of that has the execution parameters of the node, and their source is the reference. `ObjectEngineResult::clear` now also clears the ledger of the object (`MatLedger::clear`) and with it the reference (`Mat::clear`, `NodeEngineObjectDataImpl::clear`), so the end of the request breaks these cycles like the others. Nothing is excluded any more: the runtime looks for this leak after every request, and `requests_are_freed` still has the case.

@@ -415,6 +415,13 @@ impl MatLedger for MatLedgerImpl {
         Ok(Some(LedgerSource::Resolved(Some(object))))
     }
 
+    fn clear(&self) {
+        // Dropping the data can run code of tenants, so not under the lock.
+        let state = std::mem::take(&mut *self.state());
+        drop(state);
+        self.mat.clear();
+    }
+
     fn subtree_at<'a>(&'a self, path: &'a MatPath) -> BoxFuture<'a, Outcome<KeyTree>> {
         async move {
             self.inspect_returned_coverage().await?;

@@ -101,4 +101,8 @@ impl Mat for NodeMat {
         }
         .boxed()
     }
+
+    fn clear(&self) {
+        self.reference.clear();
+    }
 }

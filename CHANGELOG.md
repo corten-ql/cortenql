@@ -19,6 +19,7 @@
 ### Fixed
 - Linking multiple versions of the same tenant keeps their registrations separate.
 - Required selections that define their own fragment can use the named fragments of their module.
+- A request with a selective resolver is freed at its end.
 
 ## 0.1.0
 

@@ -24,6 +24,9 @@ pub trait Mat: Send + Sync {
         requested: &'a KeyTree,
         selection_handle: &'a Arc<dyn ExecutionHandle>,
     ) -> BoxFuture<'a, Outcome<MatResult>>;
+
+    /// Forgets what was fetched, at the end of the request. Only for a `Mat` that keeps it.
+    fn clear(&self) {}
 }
 
 /// Always gives null.
@@ -89,6 +92,10 @@ pub trait MatLedger: Send + Sync {
     fn covers(&self, _requested: &KeyTree) -> bool {
         false
     }
+
+    /// Forgets all materializations, at the end of the request. What a resolver returned can refer to the
+    /// object that has this ledger, and then nothing else frees either.
+    fn clear(&self) {}
 }
 
 /// Where to read a field: the answer of `MatLedger::resolve_source`.

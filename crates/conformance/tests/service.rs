@@ -203,8 +203,8 @@ fn deferred_parts() {
     check_by("deferred", config(), &required, judge, |_| String::new());
 }
 
-/// The runtime looks for leaks after every request of every property, except for those of the findings 023 and
-/// 028.
+/// The runtime looks for leaks after every request of every property, except for those of finding 028. Finding 023 was
+/// about selective resolvers.
 #[test]
 fn requests_are_freed() {
     let excluded = Known::load().excluded();
@@ -216,9 +216,8 @@ fn requests_are_freed() {
             case.nodes.iter_mut().for_each(|node| node.is_selective = is_selective);
             let frees = || on_one_thread(async { Ok(Service::new(&case)?.frees(&case, Duration::ZERO).await) });
             let is_freed = without_panic(&case, frees).and_then(|result| result).expect("it answers");
-            assert!(is_freed || is_selective, "a request without selective resolvers is not freed");
+            assert!(is_freed, "a request is not freed. Its resolvers are selective: {is_selective}");
             requests += usize::from(is_selective && !case.nodes.is_empty());
-            kept.extend((!is_freed).then(|| ("selective node".to_owned(), "it is kept".to_owned())));
         }
     }
     assert!(requests > 30, "only {requests} requests have selective resolvers");
