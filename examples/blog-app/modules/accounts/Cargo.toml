@@ -1,0 +1,14 @@
+[package]
+name = "accounts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+blog_contract = { path = "../contract" }
+cortenql.workspace = true
+sqlx = { version = "0.8", default-features = false, features = ["macros", "sqlite"] }
+
+[lints]
+workspace = true

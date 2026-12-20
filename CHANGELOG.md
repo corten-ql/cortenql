@@ -11,7 +11,7 @@
 - `AccessChecks`, which guards fields by the request context without the types of the engine.
 - `FieldError` and `ErroneousFieldException` at the root of `cortenql`, for errors that reach the client as they are.
 - `batching`, `CortenQLException`, `IllegalArgumentException`, `GlobalIDCodec` and `GlobalIDCodecDefault` at the root of `cortenql`.
-- The examples `cli-starter`, `web-ui`, `backend`, `starwars` and `tutorials`.
+- The examples `cli-starter`, `todo-app`, `blog-app`, `starwars` and `tutorials`.
 - Benchmarks of the engine in `examples/tutorials/benches`.
 - CI, `rustfmt` and `clippy` settings, and the documents in `docs/`.
 

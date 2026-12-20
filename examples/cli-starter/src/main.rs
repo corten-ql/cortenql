@@ -1,10 +1,5 @@
 //! Runs a query and prints the result, or serves GraphQL over HTTP. Upstream: `demoapps/cli-starter`,
 //! which has no server.
-mod resolvers;
-#[allow(dead_code)]
-mod schema {
-    cortenql::schema!("schema.graphqls");
-}
 mod server;
 #[cfg(test)]
 mod tests;
@@ -17,9 +12,9 @@ use serde_json::{Map, Value};
 /// The port of `serve` without a port argument.
 const DEFAULT_PORT: &str = "8080";
 
-/// Builds the service from the schema file and the resolvers of this crate.
+/// Builds the service from its modules. This one has a single module.
 async fn create_cortenql() -> Result<CortenQL> {
-    compose([resolvers::module()?])?.build().await
+    compose([greetings::module()?])?.build().await
 }
 
 /// Executes a query against the base schema and gives the response as JSON.

@@ -1,0 +1,136 @@
+//! HTTP requests to the router, each test with a database of its own in memory.
+use axum::body::{to_bytes, Body};
+use axum::http::{Request, StatusCode};
+use axum::Router;
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+use super::*;
+
+struct App {
+    router: Router,
+    database: Arc<Database>,
+}
+impl App {
+    async fn new() -> Self {
+        let database = Arc::new(database::open("sqlite::memory:").await.unwrap());
+        Self { router: server::router(create_cortenql(database.clone()).await.unwrap()), database }
+    }
+    /// The response to a request, of this author if there is one.
+    async fn send(&self, author_id: Option<&str>, query: &str, variables: Value) -> Value {
+        let mut request = Request::post("/graphql").header("content-type", "application/json");
+        if let Some(id) = author_id {
+            request = request.header("x-author-id", id);
+        }
+        let body = Body::from(json!({ "query": query, "variables": variables }).to_string());
+        let response = self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap();
+        assert_eq!(StatusCode::OK, response.status());
+        serde_json::from_slice(&to_bytes(response.into_body(), usize::MAX).await.unwrap()).unwrap()
+    }
+    async fn data(&self, author_id: Option<&str>, query: &str, variables: Value) -> Value {
+        let mut response = self.send(author_id, query, variables).await;
+        assert!(response.get("errors").is_none(), "{query}: {response}");
+        response["data"].take()
+    }
+    /// The code and the message of the only error.
+    async fn error(&self, author_id: Option<&str>, query: &str, variables: Value) -> (String, String) {
+        let response = self.send(author_id, query, variables).await;
+        let errors = response["errors"].as_array().unwrap_or_else(|| panic!("{query}: {response}"));
+        assert_eq!(1, errors.len(), "{errors:?}");
+        let text = |value: &Value| value.as_str().unwrap_or_else(|| panic!("{response}")).to_owned();
+        (text(&errors[0]["extensions"]["code"]), text(&errors[0]["message"]))
+    }
+}
+fn error(code: &str, message: &str) -> (String, String) {
+    (code.into(), message.into())
+}
+
+#[tokio::test]
+async fn more_posts_do_not_need_more_statements() {
+    let app = App::new().await;
+    let query = "query ($first: Int) { posts(first: $first) { edges { node {
+        byline author { name postCount } comments { text author { name } }
+    } } } }";
+    // The posts, their comments, the authors of the posts, those of the comments, and the counts. The five posts have
+    // all authors, so those of the comments are there already.
+    for (first, statements) in [(2, 5), (5, 4)] {
+        let before = app.database.statements();
+        let data = app.data(None, query, json!({ "first": first })).await;
+        assert_eq!(first, data["posts"]["edges"].as_array().unwrap().len());
+        let expected = json!({
+            "byline": "Nanoseconds, by Grace",
+            "author": { "name": "Grace", "postCount": 2 },
+            "comments": [
+                { "text": "May I have one?", "author": { "name": "Ada" } },
+                { "text": "Elegant.", "author": { "name": "Edsger" } },
+            ],
+        });
+        assert_eq!(expected, data["posts"]["edges"][0]["node"]);
+        assert_eq!(statements, app.database.statements() - before, "{first} posts");
+    }
+}
+
+#[tokio::test]
+async fn pages_of_posts() {
+    let app = App::new().await;
+    let query = "query ($after: String) { posts(first: 2, after: $after) {
+        edges { node { title } } pageInfo { hasNextPage hasPreviousPage endCursor }
+    } }";
+    let mut after = Value::Null;
+    for (titles, has_next_page) in [
+        (vec!["Nanoseconds", "The first loop"], true),
+        (vec!["On go to", "A bug in the relay"], true),
+        (vec!["Notes on the engine"], false),
+    ] {
+        let has_previous_page = !after.is_null();
+        let page = app.data(None, query, json!({ "after": after })).await["posts"].take();
+        let edges: Vec<_> = titles.iter().map(|title| json!({ "node": { "title": title } })).collect();
+        assert_eq!(json!(edges), page["edges"]);
+        assert_eq!(has_next_page, page["pageInfo"]["hasNextPage"]);
+        assert_eq!(has_previous_page, page["pageInfo"]["hasPreviousPage"]);
+        after = page["pageInfo"]["endCursor"].clone();
+    }
+    let too_many = app.error(None, "{ posts(first: 101) { edges { cursor } } }", json!({})).await;
+    assert_eq!(error("BAD_USER_INPUT", "A page has at most 100 posts"), too_many);
+}
+
+#[tokio::test]
+async fn only_signed_in_clients_see_emails_and_publish() {
+    let app = App::new().await;
+    let email = "{ posts(first: 1) { edges { node { author { name email } } } } }";
+    let response = app.send(None, email, json!({})).await;
+    let author = &response["data"]["posts"]["edges"][0]["node"]["author"];
+    assert_eq!(&json!({ "name": "Grace", "email": null }), author);
+    let sign_in = error("UNAUTHENTICATED", "Sign in first");
+    assert_eq!(sign_in, app.error(None, email, json!({})).await);
+    let data = app.data(Some("1"), email, json!({})).await;
+    assert_eq!("grace@example.com", data["posts"]["edges"][0]["node"]["author"]["email"]);
+
+    let create = "mutation ($title: String!) {
+        createPost(input: { title: $title, body: \"Text\" }) { id byline author { postCount } }
+    }";
+    let before = app.database.statements();
+    assert_eq!(sign_in, app.error(None, create, json!({ "title": "Mine" })).await);
+    assert_eq!(before, app.database.statements());
+    let empty = app.error(Some("3"), create, json!({ "title": " " })).await;
+    assert_eq!(error("BAD_USER_INPUT", "The title must not be empty"), empty);
+    let created = app.data(Some("3"), create, json!({ "title": "Mine" })).await["createPost"].take();
+    assert_eq!("Mine, by Edsger", created["byline"]);
+    assert_eq!(2, created["author"]["postCount"]);
+
+    // The ID that clients got finds the post again, with its new comment.
+    let comment = "mutation ($id: ID!) { addComment(input: { postId: $id, text: \"First!\" }) { author { name } } }";
+    let id = json!({ "id": created["id"] });
+    assert_eq!("Ada", app.data(Some("1"), comment, id.clone()).await["addComment"]["author"]["name"]);
+    let node = "query ($id: ID!) { node(id: $id) { id ... on Post { title comments { text } } } }";
+    let expected = json!({ "id": created["id"], "title": "Mine", "comments": [{ "text": "First!" }] });
+    assert_eq!(expected, app.data(None, node, id).await["node"]);
+}
+
+#[tokio::test]
+async fn errors_do_not_tell_clients_about_the_database() {
+    let app = App::new().await;
+    // There is no such author, so the statement fails.
+    let create = "mutation { createPost(input: { title: \"T\", body: \"B\" }) { id } }";
+    assert_eq!(error("INTERNAL", "Something went wrong"), app.error(Some("99"), create, json!({})).await);
+}

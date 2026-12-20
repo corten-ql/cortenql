@@ -1,0 +1,59 @@
+type Post implements Node @resolver(isBatching: true) {
+  id: ID!
+  title: String!
+  body: String!
+  author: Author!
+  "The title and the name of the author, such as `On go to, by Edsger`."
+  byline: String! @resolver
+  "The oldest one first."
+  comments: [Comment!]! @resolver(isBatching: true)
+}
+
+type Comment {
+  text: String!
+  author: Author!
+}
+
+# A field that this module adds to a type of the accounts.
+extend type Author {
+  postCount: Int! @resolver(isBatching: true)
+}
+
+extend type Query {
+  "All posts, the newest one first."
+  posts(first: Int, after: String): PostConnection! @resolver
+}
+
+type PostConnection @connection {
+  edges: [PostEdge!]!
+  pageInfo: PageInfo!
+}
+
+type PostEdge @edge {
+  node: Post!
+  cursor: String!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+extend type Mutation {
+  "Publishes a post of the client, who must be signed in."
+  createPost(input: CreatePostInput!): Post @resolver
+  "Adds a comment of the client, who must be signed in."
+  addComment(input: AddCommentInput!): Comment @resolver
+}
+
+input CreatePostInput {
+  title: String!
+  body: String!
+}
+
+input AddCommentInput {
+  postId: ID! @idOf(type: "Post")
+  text: String!
+}
