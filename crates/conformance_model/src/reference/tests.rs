@@ -31,7 +31,16 @@ fn query(sdl: &str, objects: Vec<WorldObject>, selections: Vec<Selection>) -> Ca
     let operation = OperationDefinition { kind: OperationKind::Query, name: None, variables: vec![], selections };
     let operation = OperationSpec { operations: vec![operation], fragments: vec![], operation_name: None };
     let (resolvers, data, variables) = Default::default();
-    Case { schema: parse(sdl), world: World { objects }, resolvers, data, operation, variables }
+    Case {
+        schema: parse(sdl),
+        world: World { objects },
+        resolvers,
+        nodes: vec![],
+        checkers: vec![],
+        data,
+        operation,
+        variables,
+    }
 }
 fn data(case: &Case) -> String {
     crate::validity::check(case).unwrap();
@@ -81,7 +90,13 @@ fn propagates_null_to_the_nearest_nullable_place() {
         let objects = vec![object(&ObjectId::root("Query"), &[("x", x)])];
         let mut case = query(&format!("type Query {{ x: {ty} }}"), objects, vec![leaf("x")]);
         let result = Behaviour::NullItem(vec![1]);
-        case.resolvers.push(ResolverSpec { coordinate: "Query.x".into(), result, timing: Timing::Ready });
+        case.resolvers.push(ResolverSpec {
+            coordinate: "Query.x".into(),
+            result,
+            timing: Timing::Ready,
+            requires: Default::default(),
+            is_batching: false,
+        });
         let response = execute(&case);
         assert_eq!(expected, response.data.as_ref().unwrap().to_string(), "{ty}");
         assert_eq!(nulled, response.nulled.iter().map(ToString::to_string).collect::<Vec<_>>());

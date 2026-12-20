@@ -9,8 +9,8 @@ use std::collections::BTreeSet;
 use serde_json::Value as JsonValue;
 
 use crate::case::{
-    Behaviour, Case, Condition, FieldSelection, InputSpec, InputValue, ObjectId, SchemaSpec, Selection, Timing,
-    TypeKind, TypeRef, WorldValue,
+    Behaviour, Case, Condition, Denies, FieldSelection, InputSpec, InputValue, ObjectId, Requirement, SchemaSpec,
+    Selection, Timing, TypeKind, TypeRef, WorldValue, QUERY,
 };
 use crate::gen::used_variables;
 use crate::{scalars, validity};
@@ -145,6 +145,15 @@ fn for_each_set(case: &mut Case, visit: &mut impl FnMut(&mut Vec<Selection>)) {
     }
     case.operation.operations.iter_mut().for_each(|operation| walk(&mut operation.selections, visit));
     case.operation.fragments.iter_mut().for_each(|fragment| walk(&mut fragment.selections, visit));
+    for requires in requirements(case) {
+        walk(&mut requires.object, visit);
+        walk(&mut requires.query, visit);
+    }
+}
+
+fn requirements(case: &mut Case) -> impl Iterator<Item = &mut Requirement> {
+    let resolvers = case.resolvers.iter_mut().map(|resolver| &mut resolver.requires);
+    resolvers.chain(case.checkers.iter_mut().map(|checker| &mut checker.requires))
 }
 
 fn typename() -> Selection {
@@ -194,6 +203,25 @@ fn edit_structure(case: &mut Case, countdown: &mut Countdown) {
 fn edit_behaviours(case: &mut Case, countdown: &mut Countdown) {
     countdown.remove_all(&mut case.resolvers);
     countdown.remove_all(&mut case.data);
+    countdown.remove_all(&mut case.checkers);
+    countdown.remove_all(&mut case.nodes);
+    countdown.remove_one(&mut case.checkers, 0);
+    countdown.remove_one(&mut case.nodes, 0);
+    requirements(case).for_each(|requires| countdown.replace(requires, Requirement::default()));
+    for node in &mut case.nodes {
+        countdown.remove_one(&mut node.missing, 0);
+        countdown.replace(&mut node.timing, Timing::Ready);
+        countdown.replace(&mut node.is_batching, false);
+    }
+    for checker in &mut case.checkers {
+        countdown.replace(&mut checker.timing, Timing::Ready);
+        countdown.replace(&mut checker.is_for_clients_only, false);
+        if checker.denies == Denies::Some {
+            countdown.replace(&mut checker.denies, Denies::Nothing);
+            countdown.replace(&mut checker.denies, Denies::Everything);
+        }
+    }
+    case.resolvers.iter_mut().for_each(|resolver| countdown.replace(&mut resolver.is_batching, false));
     countdown.remove_one(&mut case.resolvers, 0);
     countdown.remove_one(&mut case.data, 0);
     let resolvers = case.resolvers.iter_mut().map(|resolver| (&mut resolver.result, &mut resolver.timing));
@@ -418,6 +446,21 @@ fn repair_behaviours(case: &mut Case) {
     case.resolvers.retain(|resolver| {
         resolver.coordinate.split_once('.').is_some_and(|(type_name, field)| is_field(type_name, field))
     });
+    case.nodes.retain(|node| is_field(&node.type_name, "id"));
+    case.checkers.retain(|checker| match checker.on.split_once('.') {
+        Some((type_name, field)) => is_field(type_name, field),
+        None => schema.is_object(&checker.on),
+    });
+    let fragments = BTreeSet::new();
+    let resolvers = case.resolvers.iter_mut().map(|resolver| (&resolver.coordinate, &mut resolver.requires));
+    for (on, requires) in resolvers.chain(case.checkers.iter_mut().map(|checker| (&checker.on, &mut checker.requires)))
+    {
+        repair_selections(schema, &fragments, on.split('.').next().unwrap_or_default(), &mut requires.object);
+        repair_selections(schema, &fragments, QUERY, &mut requires.query);
+        let used = [&requires.object, &requires.query].into_iter().flat_map(|set| used_variables(set, &[]));
+        let used: BTreeSet<_> = used.collect();
+        requires.variables.retain(|variable| used.contains(&variable.name));
+    }
     let mut data = std::mem::take(&mut case.data);
     data.retain(|data| {
         let type_name = &data.object.type_name;
@@ -452,7 +495,7 @@ fn repair_operation(case: &mut Case) {
     document.fragments.retain(|fragment| spread.contains(&fragment.name));
     let mut defined = BTreeSet::new();
     for operation in &mut document.operations {
-        let used = used_variables(operation, &document.fragments);
+        let used = used_variables(&operation.selections, &document.fragments);
         operation.variables.retain(|variable| used.contains(&variable.name));
         defined.extend(operation.variables.iter().map(|variable| variable.name.clone()));
     }

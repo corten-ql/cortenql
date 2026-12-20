@@ -218,6 +218,7 @@ fn replay() {
     let expected = reference::execute(&case);
     println!("expected data: {:?}", expected.data.as_ref().map(ToString::to_string));
     println!("expected errors: {:?}", expected.errors);
+    expected.calls.iter().for_each(|call| println!("  {call:?}"));
     match runtime::run(&case) {
         Ok(observed) => {
             println!("observed data: {:?}", observed.data.as_ref().map(ToString::to_string));

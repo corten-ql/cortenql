@@ -11,6 +11,7 @@ use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{ExecutableDocument, Schema};
 
 use crate::case::{Behaviour, Case, InputSpec, InputValue, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue};
+use crate::case::{DataSpec, FieldSpec, RequiredVariable, Requirement, VariableSource};
 use crate::case::{ObjectId, OperationDefinition, OperationSpec, MUTATION, QUERY};
 use crate::gen::exclusion::NULL_FOR_ONE_OF;
 use crate::scalars;
@@ -21,8 +22,82 @@ pub fn check(case: &Case) -> Result<(), String> {
     if case.operation.selected().is_none() {
         return Err("no operation is selected".into());
     }
+    let info: Vec<_> = case.schema.fields("PageInfo").iter().map(|f| format!("{}: {}", f.name, f.ty)).collect();
+    let relay = ["hasNextPage: Boolean!", "hasPreviousPage: Boolean!", "startCursor: String", "endCursor: String"];
+    if case.schema.get("PageInfo").is_some() && (info.len() != 4 || !relay.iter().all(|f| info.iter().any(|i| i == f)))
+    {
+        return Err("the engine wants the PageInfo of Relay".into());
+    }
     check_world(case)?;
-    check_behaviours(case)
+    check_behaviours(case)?;
+    check_nodes(case)?;
+    let resolvers = case.resolvers.iter().map(|resolver| (&resolver.coordinate, &resolver.requires));
+    let mut all = resolvers.chain(case.checkers.iter().map(|checker| (&checker.on, &checker.requires)));
+    all.try_for_each(|(on, requires)| check_requirement(case, on, requires))
+}
+
+fn check_nodes(case: &Case) -> Result<(), String> {
+    for node in &case.nodes {
+        let is_id = |field: &FieldSpec| field.ty.to_string() == "ID!" && field.arguments.is_empty();
+        let has_id = case.schema.field(&node.type_name, "id").is_some_and(is_id);
+        if !case.schema.is_possible("Node", &node.type_name) || !has_id || case.has_resolver(&node.type_name, "id") {
+            return Err(format!("{} cannot be a node", node.type_name));
+        }
+        for object in case.world.objects.iter().filter(|object| object.id.type_name == node.type_name) {
+            if object.fields.get("id") != Some(&WorldValue::Scalar(object.id.id.as_str().into())) {
+                return Err(format!("{} has another id", object.id));
+            }
+        }
+    }
+    let is_id = |data: &&DataSpec| data.field == "id" && case.node(&data.object.type_name).is_some();
+    case.data.iter().find(is_id).map_or(Ok(()), |data| Err(format!("{} behaves differently", data.object)))
+}
+
+/// Checks required selections as part of an operation. That they lead to no cycle is up to the generator.
+fn check_requirement(case: &Case, on: &str, requires: &Requirement) -> Result<(), String> {
+    if requires.is_empty() {
+        return if requires.variables.is_empty() { Ok(()) } else { Err(format!("{on} has unused variables")) };
+    }
+    let (type_name, field) = on.split_once('.').unwrap_or((on, ""));
+    if type_name == MUTATION {
+        return Err("a mutation must not require anything".into());
+    }
+    let arguments = case.schema.field(type_name, field).map_or(&[][..], |field| &field.arguments);
+    for RequiredVariable { name, ty, from } in &requires.variables {
+        let fits = |source: &TypeRef| source == ty || *source == ty.clone().non_null();
+        let is_there = match from {
+            VariableSource::Argument(name) => arguments.iter().any(|input| input.name == *name && fits(&input.ty)),
+            VariableSource::Object(key) => requires.object.iter().any(|selection| match selection {
+                Selection::Field(field) => {
+                    let definition = case.schema.field(type_name, &field.name);
+                    let has_type = definition.is_some_and(|definition| fits(&definition.ty));
+                    field.key() == key && has_type && field.arguments.is_empty() && field.conditions.is_empty()
+                }
+                _ => false,
+            }),
+        };
+        if !is_there {
+            return Err(format!("${name} of {on} comes from nowhere"));
+        }
+    }
+    let mut schema = case.schema.clone();
+    for ty in &mut schema.types {
+        if let (QUERY, TypeKind::Object { fields, .. }) = (ty.name.as_str(), &mut ty.kind) {
+            for (name, ty) in [("the_object", type_name), ("the_query", QUERY)] {
+                fields.push(FieldSpec { name: name.into(), arguments: Vec::new(), ty: TypeRef::named(ty) });
+            }
+        }
+    }
+    let variables: Vec<_> =
+        requires.variables.iter().map(|variable| format!("${}: {}", variable.name, variable.ty)).collect();
+    let variables = if variables.is_empty() { String::new() } else { format!("({})", variables.join(", ")) };
+    let set = |name: &str, selections: &[Selection]| match selections {
+        [] => String::new(),
+        selections => format!("{name} {{\n{}}}\n", OperationSpec::print(selections)),
+    };
+    let sets = set("the_object", &requires.object) + &set("the_query", &requires.query);
+    check_document(&schema, &format!("query{variables} {{\n{sets}}}"))
+        .map_err(|problem| format!("{on} requires: {problem}"))
 }
 
 /// Says what is wrong with a document for the schema.

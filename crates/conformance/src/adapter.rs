@@ -1,13 +1,22 @@
 //! Turns a case into a real engine, using only what `viaduct_engine` exports. Kotlin: `MockTenantModuleDSL`.
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::future::{BoxFuture, FutureExt};
+use apollo_compiler::collections::IndexMap;
+use futures_util::future::{join_all, BoxFuture, FutureExt};
+use serde_json::Value as JsonValue;
 use viaduct_conformance_model::behaviour::Produced;
 use viaduct_conformance_model::case::{
-    Case, JsonMap, ObjectId, SchemaSpec, Timing, TypeKind, WorldValue, MUTATION, QUERY,
+    Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, Requirement, SchemaSpec, Selection, Timing,
+    TypeKind, VariableSource, WorldValue, MUTATION, QUERY,
 };
 use viaduct_conformance_model::reference::{ErrorKind, Path, Segment};
+use viaduct_engine::api::batch_execution_context::invocation_context_for;
+use viaduct_engine::api::checker_executor::{
+    CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType,
+};
+use viaduct_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use viaduct_engine::api::engine::Engine;
 use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
 use viaduct_engine::api::engine_object_data::{
@@ -17,12 +26,16 @@ use viaduct_engine::api::engine_schema::{EngineSchema, FullSchema};
 use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use viaduct_engine::api::graphql_error::{ErrorClassification, GraphQLError};
+use viaduct_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use viaduct_engine::api::required_selection_set::RequiredSelectionSet;
 use viaduct_engine::api::resolver_error::PathSegment;
 use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use viaduct_engine::api::resolver_metadata::ResolverMetadata;
+use viaduct_engine::api::selection_set_variable::SelectionSetVariable;
+use viaduct_engine::api::selections_parser::parse_selections;
+use viaduct_engine::api::variables_resolver::from_selection_set_variables;
 use viaduct_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use viaduct_engine::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
+use viaduct_engine::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use viaduct_engine::wiring::engine_configuration::EngineConfiguration;
 use viaduct_engine::wiring::engine_factory::EngineFactory;
 use viaduct_errors::throwable::{IllegalStateException, Throwable};
@@ -34,6 +47,10 @@ use crate::observe::Journal;
 
 /// Begins the message of every failure that a case asks for, so that it is not mistaken for one of the engine.
 const FAILURE: &str = "requested failure: ";
+/// Begins the message of every checker that denies access.
+const DENIAL: &str = "access denied: ";
+
+type Context = Arc<dyn EngineExecutionContext>;
 
 /// Parts of the messages for a value that the type of its field does not allow. The engine has no other sign for it.
 const WRONG_VALUE: [&str; 5] = [
@@ -83,19 +100,39 @@ pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwabl
         let TypeKind::Object { fields, .. } = &ty.kind else { continue };
         let is_root = ty.name == QUERY || ty.name == MUTATION;
         for field in fields.iter().filter(|field| is_root || case.has_resolver(&ty.name, &field.name)) {
+            let spec = case.resolver(&ty.name, &field.name);
             let resolver = Resolver {
                 shared: shared.clone(),
                 type_name: ty.name.clone(),
                 field: field.name.clone(),
                 coordinate: format!("{}.{}", ty.name, field.name),
                 metadata: ResolverMetadata::for_mock("conformance"),
+                requires: spec
+                    .map_or(Ok(Required::default()), |spec| Required::new(&ty.name, &spec.requires, false))?,
+                is_batching: spec.is_some_and(|spec| spec.is_batching),
             };
             resolvers.push(((ty.name.clone(), field.name.clone()), Arc::new(resolver)));
         }
     }
-    let module = ModuleResolvers::of_executors("conformance", resolvers, Vec::new());
+    let mut nodes: NodeExecutors = Vec::new();
+    for spec in &case.nodes {
+        let (shared, spec, metadata) = (shared.clone(), spec.clone(), ResolverMetadata::for_mock("conformance"));
+        nodes.push((spec.type_name.clone(), Arc::new(NodeResolver { shared, spec, metadata })));
+    }
+    let mut checkers = Checkers(HashMap::new());
+    for spec in &case.checkers {
+        let type_name = spec.on.split('.').next().expect("there is a first part");
+        let required = Required::new(type_name, &spec.requires, true)?;
+        let requires = required.object.map(|object| ("object".to_owned(), Some(object))).into_iter().collect();
+        let (shared, spec) = (shared.clone(), spec.clone());
+        checkers.0.insert(spec.on.clone(), Arc::new(Checker { shared, spec, requires }));
+    }
+    let module = ModuleResolvers::of_executors("conformance", resolvers, nodes);
     let config = EngineConfiguration::default();
-    let factory = DispatcherRegistryFactory::new(&schema, config.resolver_instrumentation.clone());
+    let factory = DispatcherRegistryFactory {
+        checker_executor_factory: Arc::new(checkers),
+        ..DispatcherRegistryFactory::new(&schema, config.resolver_instrumentation.clone())
+    };
     let registry = factory.create(&schema, &[module], &[])?;
     Ok(EngineFactory::new(FullSchema::from(schema.clone()), config, registry).create(schema))
 }
@@ -111,24 +148,24 @@ async fn wait(timing: Timing) {
         Timing::Ticks(count) => tokio::time::sleep(Duration::from_millis(count.into())).await,
     }
 }
-fn to_result(shared: &Arc<Shared>, produced: Produced) -> Result<EngineValue, Throwable> {
+fn to_result(shared: &Arc<Shared>, context: &Context, produced: Produced) -> Result<EngineValue, Throwable> {
     match produced {
-        Produced::Value(value) => Ok(to_engine_value(shared, value)),
+        Produced::Value(value) => Ok(to_engine_value(shared, context, value)),
         Produced::Failed(message) => Err(IllegalStateException(format!("{FAILURE}{message}")).into()),
     }
 }
-fn to_engine_value(shared: &Arc<Shared>, value: WorldValue) -> EngineValue {
+fn to_engine_value(shared: &Arc<Shared>, context: &Context, value: WorldValue) -> EngineValue {
     match value {
         WorldValue::Null => EngineValue::Null,
         WorldValue::Scalar(value) => EngineValue::Scalar(value),
         WorldValue::List(items) => {
-            items.into_iter().map(|item| to_engine_value(shared, item)).collect::<Vec<_>>().into()
+            items.into_iter().map(|item| to_engine_value(shared, context, item)).collect::<Vec<_>>().into()
         }
-        WorldValue::Object(id) => {
-            let object_type = shared.schema.schema().get_object(&id.type_name).expect("the case is valid").clone();
-            let object: Arc<dyn EngineObjectData> = Arc::new(Object { shared: shared.clone(), id, object_type });
-            object.into()
+        WorldValue::Object(id) if shared.case.node(&id.type_name).is_some() => {
+            let object_type = shared.schema.schema().get_object(&id.type_name).expect("the case is valid");
+            EngineValue::NodeReference(context.create_node_reference(&id.id, object_type))
         }
+        WorldValue::Object(id) => Object::of(shared, context, id).into(),
     }
 }
 
@@ -139,21 +176,31 @@ struct Resolver {
     field: String,
     coordinate: String,
     metadata: ResolverMetadata,
+    requires: Required,
+    is_batching: bool,
 }
 impl Resolver {
-    async fn resolve(&self, arguments: &JsonMap) -> Result<EngineValue, Throwable> {
+    async fn resolve(&self, selector: &FieldSelector, context: &Context) -> Result<EngineValue, Throwable> {
+        let arguments = &selector.arguments;
         let _running = self.shared.journal.start(&self.coordinate, arguments);
-        let (produced, timing) = self.shared.case.resolve(&self.type_name, &self.field, arguments);
+        let mut read = JsonMap::new();
+        if self.requires.object.is_some() {
+            read.insert("object".into(), read_all(&*(selector.sync_object_value_getter)().await?)?);
+        }
+        if self.requires.query.is_some() {
+            read.insert("query".into(), read_all(&*(selector.sync_query_value_getter)().await?)?);
+        }
+        let (produced, timing) = self.shared.case.resolve(&self.type_name, &self.field, arguments, &read);
         wait(timing).await;
-        to_result(&self.shared, produced)
+        to_result(&self.shared, context, produced)
     }
 }
 impl FieldResolverExecutor for Resolver {
     fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
-        None
+        self.requires.object.as_ref()
     }
     fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
-        None
+        self.requires.query.as_ref()
     }
     fn is_selective(&self) -> bool {
         false
@@ -165,30 +212,187 @@ impl FieldResolverExecutor for Resolver {
         &self.metadata
     }
     fn is_batching(&self) -> bool {
-        false
+        self.is_batching
     }
     fn batch_resolve<'a>(
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
-        _: &'a Arc<dyn EngineExecutionContext>,
+        context: &'a Context,
         _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+        assert!(self.is_batching || selectors.len() == 1, "{} does not accept batches", self.coordinate);
+        let resolve = |selector: &'a Arc<FieldSelector>| async move {
+            let context = invocation_context_for(context, &**selector).expect("it is in the batch");
+            let result = self.resolve(selector, &context).await;
+            (selector.clone(), result)
+        };
+        join_all(selectors.iter().map(resolve)).map(|results| Ok(results.into_iter().collect())).boxed()
+    }
+}
+
+/// What a resolver or a checker requires, as the engine wants it.
+#[derive(Default)]
+struct Required {
+    object: Option<Arc<RequiredSelectionSet>>,
+    query: Option<Arc<RequiredSelectionSet>>,
+}
+impl Required {
+    fn new(type_name: &str, requires: &Requirement, for_checker: bool) -> Result<Self, Throwable> {
+        let parse = |type_name: &str, selections: &[Selection]| {
+            let text = || OperationSpec::print(selections);
+            (!selections.is_empty()).then(|| parse_selections(type_name, &text())).transpose()
+        };
+        let (object, query) = (parse(type_name, &requires.object)?, parse(QUERY, &requires.query)?);
+        let variables = requires.variables.iter().map(|variable| match &variable.from {
+            VariableSource::Argument(name) => SelectionSetVariable::from_argument(&variable.name, name),
+            VariableSource::Object(key) => SelectionSetVariable::from_object_field(&variable.name, key),
+        });
+        let variables: Vec<_> = variables.collect();
+        let variables = from_selection_set_variables(object.as_ref(), query.as_ref(), &variables, for_checker, None)?;
+        let build = |selections| RequiredSelectionSet::new(selections, variables.clone(), for_checker).map(Arc::new);
+        Ok(Self { object: object.map(build).transpose()?, query: query.map(build).transpose()? })
+    }
+}
+/// All that was selected, or the first failure in it.
+fn read_all(data: &dyn SyncEngineObjectData) -> Result<JsonValue, Throwable> {
+    fn read(value: EngineValue) -> Result<JsonValue, Throwable> {
+        match value {
+            EngineValue::List(items) => items.iter().cloned().map(read).collect::<Result<_, _>>().map(JsonValue::Array),
+            EngineValue::Object(object) => read_all(object.as_sync().expect("the engine has resolved it")),
+            value => Ok(value.to_json().unwrap_or_else(|| panic!("a resolver cannot read {value:?}"))),
+        }
+    }
+    let fields = data.get_selections()?.into_iter().map(|key| Ok((key.clone(), read(data.get(&key)?)?)));
+    fields.collect::<Result<_, Throwable>>().map(JsonValue::Object)
+}
+
+/// Plays the resolver of a node type.
+struct NodeResolver {
+    shared: Arc<Shared>,
+    spec: NodeSpec,
+    metadata: ResolverMetadata,
+}
+impl NodeResolver {
+    async fn load(&self, id: &str, context: &Context) -> Result<Arc<dyn EngineObjectData>, Throwable> {
+        let arguments = JsonMap::from_iter([("id".to_owned(), id.into())]);
+        let _running = self.shared.journal.start(&self.spec.type_name, &arguments);
+        wait(self.spec.timing).await;
+        if self.spec.missing.iter().any(|missing| missing == id) {
+            return Err(IllegalStateException(format!("{FAILURE}there is no {}#{id}", self.spec.type_name)).into());
+        }
+        Ok(Object::of(&self.shared, context, ObjectId::new(&self.spec.type_name, id)))
+    }
+}
+impl NodeResolverExecutor for NodeResolver {
+    fn type_name(&self) -> &str {
+        &self.spec.type_name
+    }
+    fn metadata(&self) -> &ResolverMetadata {
+        &self.metadata
+    }
+    fn is_batching(&self) -> bool {
+        self.spec.is_batching
+    }
+    fn is_selective(&self) -> bool {
+        false
+    }
+    fn resolve<'a>(
+        &'a self,
+        selectors: &'a [NodeSelector],
+        context: &'a Context,
+        _: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
+        assert!(self.spec.is_batching || selectors.len() == 1, "{} does not accept batches", self.spec.type_name);
+        let load = |selector: &'a NodeSelector| async move {
+            let context = invocation_context_for(context, selector).expect("it is in the batch");
+            (selector.clone(), self.load(&selector.id, &context).await)
+        };
+        join_all(selectors.iter().map(load)).map(|results| Ok(results.into_iter().collect())).boxed()
+    }
+}
+
+/// Plays a checker.
+struct Checker {
+    shared: Arc<Shared>,
+    spec: CheckerSpec,
+    requires: CheckerSelectionSets,
+}
+impl CheckerExecutor for Checker {
+    fn required_selection_sets(&self) -> &CheckerSelectionSets {
+        &self.requires
+    }
+    fn execute<'a>(
+        &'a self,
+        arguments: &'a JsonMap,
+        data: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
+        _: &'a Context,
+        _: CheckerType,
+    ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
         async move {
-            assert_eq!(1, selectors.len(), "{} does not accept batches", self.coordinate);
-            let result = self.resolve(&selectors[0].arguments).await;
-            Ok(FieldResults::from_iter([(selectors[0].clone(), result)]))
+            let _running = self.shared.journal.start(&format!("check {}", self.spec.on), arguments);
+            let mut read = JsonMap::new();
+            for (key, data) in data {
+                read.insert(key.clone(), read_all(&**data)?);
+            }
+            wait(self.spec.timing).await;
+            if !self.spec.denies(arguments, &read) {
+                return Ok(CheckerResult::Success);
+            }
+            let error = Denied { on: self.spec.on.clone(), is_for_clients_only: self.spec.is_for_clients_only };
+            Ok(CheckerResult::Error(Arc::new(error)))
         }
         .boxed()
+    }
+}
+struct Denied {
+    on: String,
+    is_for_clients_only: bool,
+}
+impl CheckerError for Denied {
+    fn error(&self) -> Throwable {
+        IllegalStateException(format!("{DENIAL}{}", self.on)).into()
+    }
+    fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
+        !self.is_for_clients_only
+    }
+    fn combine(self: Arc<Self>, of_field: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
+        let context = CheckerResultContext::default();
+        let is_for_clients_only = self.is_for_clients_only && !of_field.is_error_for_resolver(&context);
+        Arc::new(Self { on: format!("{} and its field", self.on), is_for_clients_only })
+    }
+}
+struct Checkers(HashMap<String, Arc<dyn CheckerExecutor>>);
+impl CheckerExecutorFactory for Checkers {
+    fn checker_executor_for_field(
+        &self,
+        _: &EngineSchema,
+        type_name: &str,
+        field: &str,
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+        Ok(self.0.get(&format!("{type_name}.{field}")).cloned())
+    }
+    fn checker_executor_for_type(
+        &self,
+        _: &EngineSchema,
+        type_name: &str,
+    ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
+        Ok(self.0.get(type_name).cloned())
     }
 }
 
 /// An object of the world. It is created when something refers to it, since objects form cycles.
 struct Object {
     shared: Arc<Shared>,
+    /// The one of the resolver that gave the object. References to nodes come from it.
+    context: Context,
     id: ObjectId,
     object_type: GraphQLObjectType,
 }
 impl Object {
+    fn of(shared: &Arc<Shared>, context: &Context, id: ObjectId) -> Arc<dyn EngineObjectData> {
+        let object_type = shared.schema.schema().get_object(&id.type_name).expect("the case is valid").clone();
+        Arc::new(Self { shared: shared.clone(), context: context.clone(), id, object_type })
+    }
     fn is_plain(&self, field: &str) -> bool {
         let case = &self.shared.case;
         case.schema.field(&self.id.type_name, field).is_some() && !case.has_resolver(&self.id.type_name, field)
@@ -200,7 +404,7 @@ impl Object {
     /// `None` for a field that the object does not have, or that has a resolver.
     fn read(&self, field: &str) -> Option<(Result<EngineValue, Throwable>, Timing)> {
         let (produced, timing) = self.is_plain(field).then(|| self.shared.case.read(&self.id, field))?;
-        Some((to_result(&self.shared, produced), timing))
+        Some((to_result(&self.shared, &self.context, produced), timing))
     }
     fn unset(&self, field: &str) -> Throwable {
         IllegalStateException(format!("{}.{field} is not set", self.id)).into()
@@ -258,6 +462,8 @@ pub fn classify(error: &GraphQLError) -> (Path, ErrorKind) {
     let path = Path(segments.map(to_segment).collect());
     let kind = if error.error_type == ErrorClassification::NULL_VALUE_IN_NON_NULLABLE_FIELD {
         ErrorKind::NonNull
+    } else if error.message.contains(DENIAL) {
+        ErrorKind::Checker
     } else if error.message.contains(FAILURE) {
         ErrorKind::Resolver
     } else if WRONG_VALUE.iter().any(|part| error.message.contains(part)) {

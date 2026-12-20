@@ -83,3 +83,15 @@ id = "011-scopes-in-a-circle"
 title = "Whether a scoped view exists can depend on the names of types, if these refer to each other in a circle"
 examples = ["circle: ABU"]
 excludes = ["lost_circle"]
+
+[[finding]]
+id = "014-same-key"
+title = "The error of a required field is lost if its key is the one of the field that requires it"
+cases = ["014-same-key.json"]
+excludes = ["same_key"]
+
+[[finding]]
+id = "015-denied-missing-node"
+title = "The whole response is lost if access is denied to a node that cannot be loaded"
+cases = ["015-denied-missing-node.json"]
+excludes = ["checked_missing_node"]

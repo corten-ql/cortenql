@@ -2,7 +2,10 @@
 //! to play the resolver, so that there is one definition of the truth. The engine is not involved.
 use serde_json::Value as JsonValue;
 
-use crate::case::{Behaviour, Case, JsonMap, ObjectId, Timing, WorldValue, MUTATION, QUERY};
+use crate::case::{
+    Behaviour, Case, CheckerSpec, Denies, JsonMap, NodeSpec, ObjectId, ResolverSpec, Timing, WorldValue,
+};
+use crate::case::{MUTATION, QUERY};
 use crate::scalars::canonical;
 
 /// What a field gives.
@@ -20,19 +23,33 @@ impl Case {
         let is_root = type_name == QUERY || type_name == MUTATION;
         is_root || self.resolver(type_name, field).is_some()
     }
-    fn resolver(&self, type_name: &str, field: &str) -> Option<(&Behaviour, Timing)> {
+    /// The resolver of the field, if it is listed.
+    pub fn resolver(&self, type_name: &str, field: &str) -> Option<&ResolverSpec> {
         let is_it = |coordinate: &str| coordinate.split_once('.') == Some((type_name, field));
-        let spec = self.resolvers.iter().find(|resolver| is_it(&resolver.coordinate))?;
-        Some((&spec.result, spec.timing))
+        self.resolvers.iter().find(|resolver| is_it(&resolver.coordinate))
     }
-    /// What the resolver of the field gives for the arguments, and when.
-    pub fn resolve(&self, type_name: &str, field: &str, arguments: &JsonMap) -> (Produced, Timing) {
-        let (behaviour, timing) = self.resolver(type_name, field).unwrap_or((&Behaviour::World, Timing::Ready));
+    /// The resolver of the node type.
+    pub fn node(&self, type_name: &str) -> Option<&NodeSpec> {
+        self.nodes.iter().find(|node| node.type_name == type_name)
+    }
+    /// The checker on the field or type.
+    pub fn checker(&self, on: &str) -> Option<&CheckerSpec> {
+        self.checkers.iter().find(|checker| checker.on == on)
+    }
+    /// What the resolver of the field gives for the arguments, and when. `read` has the data of the selections that
+    /// it requires, if it requires any.
+    pub fn resolve(&self, type_name: &str, field: &str, arguments: &JsonMap, read: &JsonMap) -> (Produced, Timing) {
+        let spec = self.resolver(type_name, field);
+        let (behaviour, timing) = spec.map_or((&Behaviour::World, Timing::Ready), |spec| (&spec.result, spec.timing));
+        let coordinate = format!("{type_name}.{field}");
         let produced = match behaviour {
-            Behaviour::Digest => {
-                Produced::Value(WorldValue::Scalar(digest(&format!("{type_name}.{field}"), arguments).into()))
+            Behaviour::Digest => Produced::Value(WorldValue::Scalar(digest(&coordinate, arguments, read).into())),
+            other => {
+                let objects = self.world.objects.iter().filter(|object| object.id.type_name == type_name);
+                let objects: Vec<_> = objects.collect();
+                let index = if read.is_empty() { 0 } else { hash(&coordinate, arguments, read)[0] as usize };
+                self.produce(other, objects.get(index % objects.len().max(1)).map(|object| &object.id), field)
             }
-            other => self.produce(other, self.world.first(type_name).map(|object| &object.id), field),
         };
         (produced, timing)
     }
@@ -77,12 +94,29 @@ fn item_mut<'a>(value: &'a mut WorldValue, indexes: &[usize]) -> Option<&'a mut 
     }
 }
 
-/// The text that a resolver with [`Behaviour::Digest`] gives: its coordinate and a hash of its arguments. The
-/// comparison of calls shows the arguments themselves.
-fn digest(coordinate: &str, arguments: &JsonMap) -> String {
+impl CheckerSpec {
+    /// Whether it denies access after it has read this.
+    pub fn denies(&self, arguments: &JsonMap, read: &JsonMap) -> bool {
+        match self.denies {
+            Denies::Nothing => false,
+            Denies::Everything => true,
+            Denies::Some => hash(&self.on, arguments, read)[0].is_multiple_of(2),
+        }
+    }
+}
+
+fn hash(coordinate: &str, arguments: &JsonMap, read: &JsonMap) -> Vec<u8> {
     use sha2::{Digest as _, Sha256};
-    let hash = Sha256::digest(format!("{coordinate}{}", canonical(&JsonValue::Object(arguments.clone()))));
-    let hash: String = hash.iter().take(8).map(|byte| format!("{byte:02x}")).collect();
+    let mut text = format!("{coordinate}{}", canonical(&JsonValue::Object(arguments.clone())));
+    if !read.is_empty() {
+        text += &canonical(&JsonValue::Object(read.clone()));
+    }
+    Sha256::digest(text).to_vec()
+}
+/// The text that a resolver with [`Behaviour::Digest`] gives: its coordinate and a hash of all that it got. The
+/// comparison of calls shows the arguments themselves.
+fn digest(coordinate: &str, arguments: &JsonMap, read: &JsonMap) -> String {
+    let hash: String = hash(coordinate, arguments, read).iter().take(8).map(|byte| format!("{byte:02x}")).collect();
     format!("{coordinate}#{hash}")
 }
 
@@ -95,7 +129,8 @@ mod tests {
     /// The Kotlin side of oracle D has to give the same.
     #[test]
     fn digests_are_fixed() {
-        let digest = |coordinate, arguments: JsonValue| digest(coordinate, arguments.as_object().unwrap());
+        let digest =
+            |coordinate, arguments: JsonValue| digest(coordinate, arguments.as_object().unwrap(), &Default::default());
         assert_eq!("Query.x#b40114098054b3f0", digest("Query.x", json!({})));
         assert_eq!("Query.x#5e267563b759553d", digest("Query.x", json!({"b": 1.50, "a": ["é", null, true]})));
         assert_eq!("Foo.bar#b6b1956a18f1169e", digest("Foo.bar", json!({"a": {"z": 1e3, "y": "\"\n"}})));

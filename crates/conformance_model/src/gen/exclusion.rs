@@ -1,7 +1,9 @@
 //! What generators leave out because of a finding that is not fixed.
+use std::collections::BTreeSet;
+
 use serde_json::Value as JsonValue;
 
-use crate::case::{Behaviour, Case, JsonMap, SchemaSpec, TypeKind, TypeRef};
+use crate::case::{Behaviour, Case, JsonMap, SchemaSpec, Selection, TypeKind, TypeRef};
 use crate::scalars;
 
 /// A nullable variable where null is not allowed, which a default makes valid, gets the value null.
@@ -17,6 +19,10 @@ pub const WRONG_ITEM: &str = "wrong_item";
 pub const NULL_FOR_ONE_OF: &str = "null_for_one_of";
 /// A view of some scopes loses a circle of types. `tests/schemas.rs` then accepts that there is no view.
 pub const LOST_CIRCLE: &str = "lost_circle";
+/// An operation gives a field the key that a required field has, though it is another one.
+pub const SAME_KEY: &str = "same_key";
+/// Access to a node that cannot be loaded can be denied.
+pub const CHECKED_MISSING_NODE: &str = "checked_missing_node";
 /// Every feature that [`super::GenConfig::excluded`] can have.
 pub const EXCLUDABLE: &[&str] = &[
     NULL_FOR_NON_NULL_POSITION,
@@ -25,6 +31,8 @@ pub const EXCLUDABLE: &[&str] = &[
     WRONG_ITEM,
     NULL_FOR_ONE_OF,
     LOST_CIRCLE,
+    SAME_KEY,
+    CHECKED_MISSING_NODE,
 ];
 
 /// Whether the case has the feature. Shrinking can lead from one problem to another one, and a known one would hide
@@ -32,6 +40,8 @@ pub const EXCLUDABLE: &[&str] = &[
 pub fn shows(case: &Case, feature: &str) -> bool {
     match feature {
         VARIABLE_WITHOUT_RESPONSE => correct_variables(&mut case.clone()),
+        CHECKED_MISSING_NODE => correct_nodes(&mut case.clone()),
+        SAME_KEY => correct_keys(&mut case.clone()),
         WRONG_ITEM => correct_items(&mut case.clone()),
         _ => false,
     }
@@ -55,6 +65,60 @@ pub fn correct_items(case: &mut Case) -> bool {
             is_changed = true;
         }
     }
+    is_changed
+}
+
+/// Makes such nodes loadable. Says whether there were any.
+pub fn correct_nodes(case: &mut Case) -> bool {
+    let Case { schema, nodes, checkers, .. } = case;
+    let mut is_changed = false;
+    for node in nodes.iter_mut().filter(|node| !node.missing.is_empty()) {
+        let is_for_it = |on: &str| match on.split_once('.') {
+            Some((type_name, field)) => {
+                schema.field(type_name, field).is_some_and(|field| schema.is_possible(field.ty.name(), &node.type_name))
+            }
+            None => on == node.type_name,
+        };
+        if checkers.iter().any(|checker| is_for_it(&checker.on)) {
+            node.missing.clear();
+            is_changed = true;
+        }
+    }
+    is_changed
+}
+
+/// Gives such fields another key. Says whether there were any. Required fields have aliases that nothing else uses, so
+/// this is about names.
+pub fn correct_keys(case: &mut Case) -> bool {
+    fn visit(selections: &mut [Selection], change: &mut impl FnMut(&str, &mut Option<String>)) {
+        for selection in selections {
+            match selection {
+                Selection::Field(field) => {
+                    change(&field.name, &mut field.alias);
+                    visit(&mut field.selections, change);
+                }
+                Selection::Inline { selections, .. } => visit(selections, change),
+                Selection::Spread { .. } => {}
+            }
+        }
+    }
+    let mut names = BTreeSet::new();
+    let resolvers = case.resolvers.iter_mut().map(|resolver| &mut resolver.requires);
+    for requires in resolvers.chain(case.checkers.iter_mut().map(|checker| &mut checker.requires)) {
+        for selections in [&mut requires.object, &mut requires.query] {
+            visit(selections, &mut |name, alias| names.extend(alias.is_none().then(|| name.to_owned())));
+        }
+    }
+    let mut is_changed = false;
+    let mut change = |name: &str, alias: &mut Option<String>| {
+        if let Some(alias) = alias.as_mut().filter(|alias| *alias != name && names.contains(*alias)) {
+            alias.push('_');
+            is_changed = true;
+        }
+    };
+    let operations = case.operation.operations.iter_mut().map(|operation| &mut operation.selections);
+    let fragments = case.operation.fragments.iter_mut().map(|fragment| &mut fragment.selections);
+    operations.chain(fragments).for_each(|selections| visit(selections, &mut change));
     is_changed
 }
 

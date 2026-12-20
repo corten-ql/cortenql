@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock};
 
 use proptest::prelude::{any, Strategy};
 use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunner};
-use viaduct_conformance_model::case::Case;
+use viaduct_conformance_model::case::{Case, OperationSpec, Requirement};
 use viaduct_conformance_model::coverage::Coverage;
 use viaduct_conformance_model::gen::exclusion::shows;
 use viaduct_conformance_model::gen::{Cases, GenConfig};
@@ -108,6 +108,17 @@ fn number(variable: &str) -> Option<u64> {
     Some(text.parse().unwrap_or_else(|_| panic!("{variable}={text} is not a number")))
 }
 
+fn requirement(requires: &Requirement, line: &mut impl FnMut(&str, &dyn Display)) {
+    for (on, selections) in [("its object", &requires.object), ("Query", &requires.query)] {
+        if !selections.is_empty() {
+            line("  requires", &format!("on {on}\n{}", OperationSpec::print(selections).trim_end()));
+        }
+    }
+    for variable in &requires.variables {
+        line("  with", &format!("${}: {} from {:?}", variable.name, variable.ty, variable.from));
+    }
+}
+
 /// The case as a person reads it.
 pub fn describe(case: &Case) -> String {
     let mut text = case.schema.to_sdl() + &case.operation.to_document();
@@ -117,7 +128,18 @@ pub fn describe(case: &Case) -> String {
         line("object", &format!("{} {}", object.id, fields.join(" ")));
     }
     for resolver in &case.resolvers {
-        line("resolver", &format!("{} {:?} {:?}", resolver.coordinate, resolver.result, resolver.timing));
+        let batching = if resolver.is_batching { " in batches" } else { "" };
+        line("resolver", &format!("{} {:?} {:?}{batching}", resolver.coordinate, resolver.result, resolver.timing));
+        requirement(&resolver.requires, &mut line);
+    }
+    for node in &case.nodes {
+        let batching = if node.is_batching { " in batches" } else { "" };
+        line("node", &format!("{} without {:?} {:?}{batching}", node.type_name, node.missing, node.timing));
+    }
+    for checker in &case.checkers {
+        let clients = if checker.is_for_clients_only { " but not to resolvers" } else { "" };
+        line("checker", &format!("{} denies {:?}{clients} {:?}", checker.on, checker.denies, checker.timing));
+        requirement(&checker.requires, &mut line);
     }
     for data in &case.data {
         line("data", &format!("{}.{} {:?} {:?}", data.object, data.field, data.result, data.timing));

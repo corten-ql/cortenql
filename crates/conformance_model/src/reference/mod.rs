@@ -7,17 +7,18 @@
 //! executes every field, and it keeps the places that became null, so that `normalize` can allow for it.
 pub mod coercion;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
 use serde_json::{Map, Value as JsonValue};
 
 use crate::behaviour::Produced;
 use crate::case::{
-    Case, Condition, ConditionKind, FieldSelection, InputValue, JsonMap, ObjectId, OperationDefinition, OperationKind,
-    SchemaSpec, Selection, TypeKind, TypeRef, WorldValue,
+    Case, Condition, ConditionKind, FieldSelection, InputSpec, InputValue, JsonMap, ObjectId, OperationDefinition,
+    OperationKind, Requirement, SchemaSpec, Selection, TypeKind, TypeRef, VariableSource, WorldValue, MUTATION, QUERY,
 };
-use crate::scalars;
+use crate::gen::used_variables;
+use crate::scalars::{self, canonical};
 use coercion::{coerce_argument_values, coerce_variable_values};
 
 /// One step of a path in the response.
@@ -62,6 +63,8 @@ pub enum ErrorKind {
     Resolver,
     /// A null where the schema excludes it.
     NonNull,
+    /// A checker denied access.
+    Checker,
     /// The arguments do not fit, once the variables are known.
     Coercion,
     /// The request was rejected before any field was executed.
@@ -79,6 +82,10 @@ pub struct Call {
     pub coordinate: String,
     /// The coerced arguments.
     pub arguments: JsonMap,
+    /// Whether an implementation can do without it, since nobody sees the result.
+    pub is_optional: bool,
+    /// Whether something may go on without it: the call is for a node or for what is required.
+    pub is_detached: bool,
 }
 
 /// The response that the specification describes, and what led to it.
@@ -101,6 +108,7 @@ pub struct Response {
 const LARGEST: usize = 20_000;
 
 impl Response {
+    /// Whether it was cut off.
     pub fn is_too_large(&self) -> bool {
         self.features.values().sum::<usize>() > LARGEST
     }
@@ -133,6 +141,51 @@ struct Reference<'a> {
     case: &'a Case,
     variables: JsonMap,
     response: Response,
+    /// The fields that were fetched, by object, response key and arguments, and the calls for them.
+    fetched: HashMap<Place, (Fetched, Option<usize>)>,
+    /// What the checkers said about places.
+    checked: HashMap<Place, (Verdict, Option<usize>)>,
+    /// The calls for nodes.
+    nodes: HashMap<ObjectId, usize>,
+    /// Whether nobody sees what is executed now.
+    is_hidden: bool,
+    /// Whether a requirement is being read.
+    is_required: bool,
+}
+
+/// What a checker says. `None` if it allows access.
+type Verdict = Option<Denial>;
+#[derive(Clone)]
+struct Denial {
+    kind: ErrorKind,
+    /// Whether resolvers can read what is denied.
+    is_for_clients_only: bool,
+}
+
+/// A place where an object is: the way to it through fields with their arguments. Each place has its own results.
+type Place = String;
+/// The value of a field before it is completed.
+type Fetched = Result<WorldValue, ErrorKind>;
+/// Why a resolver cannot read a value.
+#[derive(Clone)]
+enum Unreadable {
+    /// The value is an error.
+    Itself(ErrorKind),
+    /// A field of an object in it is an error.
+    Below(ErrorKind),
+}
+/// Why a requirement cannot be read.
+enum Unread {
+    /// Its variables have no value.
+    Variables(ErrorKind),
+    /// A field has no value.
+    Data(ErrorKind),
+}
+impl Unread {
+    fn kind(self) -> ErrorKind {
+        let (Self::Variables(kind) | Self::Data(kind)) = self;
+        kind
+    }
 }
 
 /// Executes the request of the case.
@@ -147,7 +200,16 @@ pub fn execute(case: &Case) -> Response {
         response.features.insert("variable.rejected", 1);
         return response;
     };
-    let mut reference = Reference { case, variables, response: Response::default() };
+    let mut reference = Reference {
+        case,
+        variables,
+        response: Response::default(),
+        fetched: HashMap::new(),
+        checked: HashMap::new(),
+        nodes: HashMap::new(),
+        is_hidden: false,
+        is_required: false,
+    };
     reference.note_variables(operation);
     reference.execute_operation(operation);
     reference.response
@@ -186,7 +248,7 @@ impl<'a> Reference<'a> {
         let sets = [(&operation.selections[..], false)];
         let root_fields = self.collect_fields(&root.type_name, &sets).len();
         self.saw_if(operation.kind == OperationKind::Mutation && root_fields > 1, "mutation.serial");
-        let data = self.execute_selection_set(&root, &sets, &Path::default());
+        let data = self.execute_selection_set(&root, &root.type_name.clone(), &sets, &Path::default());
         self.response.data = Some(data.unwrap_or_else(|Propagates| {
             self.saw("propagation.root");
             self.response.nulled.insert(Path::default());
@@ -295,13 +357,19 @@ impl<'a> Reference<'a> {
     }
 
     /// `ExecuteSelectionSet`
-    fn execute_selection_set(&mut self, object: &ObjectId, sets: &[(&'a [Selection], bool)], path: &Path) -> Complete {
+    fn execute_selection_set(
+        &mut self,
+        object: &ObjectId,
+        place: &Place,
+        sets: &[(&'a [Selection], bool)],
+        path: &Path,
+    ) -> Complete {
         let mut result = Ok(Map::new());
         if self.response.is_too_large() {
             return result.map(JsonValue::Object);
         }
         for (key, fields) in self.collect_fields(&object.type_name, sets) {
-            let value = self.execute_field(object, &fields, &path.key(key));
+            let value = self.execute_field(object, place, &fields, &path.key(key));
             match (&mut result, value) {
                 (Ok(data), Ok(value)) => {
                     data.insert(key.to_owned(), value);
@@ -314,7 +382,7 @@ impl<'a> Reference<'a> {
     }
 
     /// `ExecuteField`
-    fn execute_field(&mut self, object: &ObjectId, fields: &[Collected<'a>], path: &Path) -> Complete {
+    fn execute_field(&mut self, object: &ObjectId, place: &Place, fields: &[Collected<'a>], path: &Path) -> Complete {
         let field = fields[0].field;
         self.saw_if(field.alias.is_some(), "alias");
         if field.name == "__typename" {
@@ -334,23 +402,392 @@ impl<'a> Reference<'a> {
             argument.default.is_some() && !field.arguments.iter().any(|(name, _)| *name == argument.name)
         };
         self.saw_if(definition.arguments.iter().any(is_defaulted), "argument.default");
-        let (produced, timing) = if case.has_resolver(&object.type_name, &field.name) {
-            let coordinate = format!("{}.{}", object.type_name, field.name);
-            self.response.calls.push(Call { path: path.clone(), coordinate, arguments: arguments.clone() });
+        let own = format!("{place}/{}:{}{}", field.key(), field.name, canonical(&arguments.clone().into()));
+        let check = |this: &mut Self| this.check_field(object, place, &own, &field.name, &arguments, path);
+        // Only the checkers of mutations run before the resolver, which must not run if they deny access.
+        let mut denial = None;
+        if object.type_name == MUTATION {
+            denial = check(self);
+            if let Some(denial) = denial {
+                self.saw("checker.mutation");
+                return self.handle_field_error(&definition.ty, path, denial.kind);
+            }
+        }
+        let value = match self.fetch(object, place, &own, &field.name, &arguments, path) {
+            Ok(value) => value,
+            Err(kind) => {
+                self.saw("failure");
+                // Nothing waits for the checker.
+                self.hidden(check);
+                return self.handle_field_error(&definition.ty, path, kind);
+            }
+        };
+        if object.type_name != MUTATION {
+            denial = check(self);
+        }
+        let denial = self.check_value(&value, &own, denial, path);
+        self.complete_unless_denied(denial, &definition.ty, &value, fields, &own, path)
+    }
+    /// The value of a denied field is not seen, but what is below it may be executed.
+    fn complete_unless_denied(
+        &mut self,
+        denial: Verdict,
+        ty: &TypeRef,
+        value: &WorldValue,
+        fields: &[Collected<'a>],
+        place: &Place,
+        path: &Path,
+    ) -> Complete {
+        let Some(mut denial) = denial else { return self.complete_value(ty, value, fields, place, path) };
+        if let WorldValue::Object(object) = value {
+            // That the node cannot be loaded is more important. Upstream: `FieldCompleter.combineValues`
+            if let Err(kind) = self.load(object, path) {
+                denial.kind = kind;
+            }
+        }
+        let _ = self.hidden(|this| this.complete_value(ty, value, fields, place, path));
+        self.saw("checker.denies");
+        self.handle_field_error(ty, path, denial.kind)
+    }
+
+    /// Executes something without errors. The calls can be missing.
+    fn hidden<T>(&mut self, execute: impl FnOnce(&mut Self) -> T) -> T {
+        let (errors, nulled) = (self.response.errors.clone(), self.response.nulled.clone());
+        let was_hidden = std::mem::replace(&mut self.is_hidden, true);
+        let result = execute(self);
+        self.is_hidden = was_hidden;
+        (self.response.errors, self.response.nulled) = (errors, nulled);
+        result
+    }
+    fn call(&mut self, coordinate: String, arguments: &JsonMap, path: &Path) -> usize {
+        let (path, arguments) = (path.clone(), arguments.clone());
+        let is_detached = self.is_required || !coordinate.contains('.') || coordinate.starts_with("check ");
+        self.response.calls.push(Call { path, coordinate, arguments, is_optional: self.is_hidden, is_detached });
+        self.response.calls.len() - 1
+    }
+    fn call_again(&mut self, call: usize) {
+        self.response.calls[call].is_optional &= self.is_hidden;
+    }
+
+    /// The value that a resolver or the object gives. A place is fetched once.
+    fn fetch(
+        &mut self,
+        object: &ObjectId,
+        place: &Place,
+        own: &Place,
+        field: &str,
+        arguments: &JsonMap,
+        path: &Path,
+    ) -> Fetched {
+        if let Some((fetched, call)) = self.fetched.get(own).cloned() {
+            self.saw("fetched_before");
+            call.into_iter().for_each(|call| self.call_again(call));
+            return fetched;
+        }
+        let case = self.case;
+        let type_name = &object.type_name;
+        let (produced, call) = if case.has_resolver(type_name, field) {
+            let requires = case.resolver(type_name, field).map(|resolver| &resolver.requires);
+            let read = match requires {
+                Some(requires) => self.read_requirement(requires, object, place, arguments, true, path),
+                None => Ok(JsonMap::new()),
+            };
             self.saw("resolver");
-            case.resolve(&object.type_name, &field.name, &arguments)
+            self.saw_if(read.is_err(), "requires.failed");
+            // Without the variables, the resolver is not called.
+            let is_called = !matches!(read, Err(Unread::Variables(_)));
+            let call = is_called.then(|| self.call(format!("{type_name}.{field}"), arguments, path));
+            let produced = read.map(|read| case.resolve(type_name, field, arguments, &read)).map_err(Unread::kind);
+            (produced, call)
         } else {
             self.saw("data");
-            case.read(object, &field.name)
+            // The reference to a node has its id. Everything else has to be loaded.
+            let loaded = if field == "id" { Ok(()) } else { self.load(object, path) };
+            (loaded.map(|()| case.read(object, field)), None)
         };
-        self.saw_if(!timing.is_ready(), "timing.later");
-        match produced {
-            Produced::Failed(_) => {
-                self.saw("failure");
-                self.handle_field_error(&definition.ty, path, ErrorKind::Resolver)
+        let fetched = produced.and_then(|(produced, timing)| {
+            self.saw_if(!timing.is_ready(), "timing.later");
+            match produced {
+                Produced::Value(value) => Ok(value),
+                Produced::Failed(_) => Err(ErrorKind::Resolver),
             }
-            Produced::Value(value) => self.complete_value(&definition.ty, &value, fields, path),
+        });
+        self.fetched.insert(own.clone(), (fetched.clone(), call));
+        fetched
+    }
+    /// Loads a node. Other objects are there.
+    fn load(&mut self, object: &ObjectId, path: &Path) -> Result<(), ErrorKind> {
+        let Some(node) = self.case.node(&object.type_name) else { return Ok(()) };
+        self.saw("node");
+        if let Some(call) = self.nodes.get(object).copied() {
+            self.saw("node.again");
+            self.call_again(call);
+        } else {
+            let arguments = JsonMap::from_iter([("id".to_owned(), object.id.as_str().into())]);
+            let call = self.call(object.type_name.clone(), &arguments, path);
+            self.nodes.insert(object.clone(), call);
         }
+        let is_missing = node.missing.contains(&object.id);
+        self.saw_if(is_missing, "node.missing");
+        if is_missing {
+            Err(ErrorKind::Resolver)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Reads what a resolver or a checker requires. Everything is fetched, also after a failure.
+    fn read_requirement(
+        &mut self,
+        requires: &'a Requirement,
+        object: &ObjectId,
+        place: &Place,
+        arguments: &JsonMap,
+        is_checked: bool,
+        path: &Path,
+    ) -> Result<JsonMap, Unread> {
+        let was_required = std::mem::replace(&mut self.is_required, true);
+        let optional: Vec<_> = self.response.calls.iter().map(|call| call.is_optional).collect();
+        let read = self.read_all(requires, object, place, arguments, is_checked, path);
+        if read.is_err() {
+            // Nothing waits for the rest, so the response can be there before it.
+            let optional = optional.into_iter().chain(std::iter::repeat(true));
+            self.response.calls.iter_mut().zip(optional).for_each(|(call, optional)| call.is_optional = optional);
+        }
+        self.is_required = was_required;
+        read
+    }
+    fn read_all(
+        &mut self,
+        requires: &'a Requirement,
+        object: &ObjectId,
+        place: &Place,
+        arguments: &JsonMap,
+        is_checked: bool,
+        path: &Path,
+    ) -> Result<JsonMap, Unread> {
+        let mut read = Vec::new();
+        for (name, selections) in [("object", &requires.object), ("query", &requires.query)] {
+            if selections.is_empty() {
+                continue;
+            }
+            self.saw(if name == "object" { "requires.object" } else { "requires.query" });
+            let data = match self.variables_for(selections, requires, object, place, arguments, is_checked, path) {
+                Err(kind) => Err(Unread::Variables(kind)),
+                Ok(variables) => {
+                    let outer = std::mem::replace(&mut self.variables, variables);
+                    let sets = [(&selections[..], false)];
+                    let data = match name {
+                        "object" => self.read(object, place, &sets, is_checked, path),
+                        _ => self.read(&ObjectId::root(QUERY), &QUERY.to_owned(), &sets, is_checked, path),
+                    };
+                    self.variables = outer;
+                    data.map_err(Unread::Data)
+                }
+            };
+            read.push((name, data));
+        }
+        // All variables are needed before any data is read.
+        if let Some(at) = read.iter().position(|(_, data)| matches!(data, Err(Unread::Variables(_)))) {
+            read.swap(0, at);
+        }
+        read.into_iter().map(|(name, read)| Ok((name.to_owned(), read?.into()))).collect()
+    }
+    /// The variables that one set of selections uses.
+    #[allow(clippy::too_many_arguments)]
+    fn variables_for(
+        &mut self,
+        selections: &[Selection],
+        requires: &'a Requirement,
+        object: &ObjectId,
+        place: &Place,
+        arguments: &JsonMap,
+        is_checked: bool,
+        path: &Path,
+    ) -> Result<JsonMap, ErrorKind> {
+        let used = used_variables(&without_dead(selections), &[]);
+        let (mut variables, mut definitions, mut failure) = (JsonMap::new(), Vec::new(), None);
+        for variable in requires.variables.iter().filter(|variable| used.contains(&variable.name)) {
+            self.saw("requires.variable");
+            let value = match &variable.from {
+                VariableSource::Argument(name) => arguments.get(name).cloned(),
+                VariableSource::Object(key) => {
+                    let is_it =
+                        |selection: &&Selection| matches!(selection, Selection::Field(field) if field.key() == key);
+                    let source = requires.object.iter().find(is_it).map(std::slice::from_ref).unwrap_or_default();
+                    match self.read(object, place, &[(source, false)], is_checked, path) {
+                        Ok(mut data) => data.shift_remove(key),
+                        Err(kind) => {
+                            failure.get_or_insert(kind);
+                            None
+                        }
+                    }
+                }
+            };
+            let (name, ty) = (variable.name.clone(), variable.ty.clone());
+            variables.insert(name.clone(), value.unwrap_or_default());
+            definitions.push(InputSpec { name, ty, default: None });
+        }
+        if let Some(kind) = failure {
+            return Err(kind);
+        }
+        // Upstream: `FieldExecutionHelpers.resolveVariables`. Arguments are coerced once more.
+        coerce_variable_values(&self.case.schema, &definitions, &variables).map_err(|_| ErrorKind::Coercion)
+    }
+    /// The data of an object as a resolver sees it: values are not completed, and the first failure counts.
+    /// Upstream: `SyncEngineObjectDataFactory`
+    fn read(
+        &mut self,
+        object: &ObjectId,
+        place: &Place,
+        sets: &[(&'a [Selection], bool)],
+        is_checked: bool,
+        path: &Path,
+    ) -> Result<JsonMap, ErrorKind> {
+        let case = self.case;
+        let mut result = Ok(JsonMap::new());
+        for (key, fields) in self.collect_fields(&object.type_name, sets) {
+            let field = fields[0].field;
+            let Some(definition) = case.schema.field(&object.type_name, &field.name) else {
+                // It is `__typename`.
+                let type_name = object.type_name.as_str().into();
+                result
+                    .iter_mut()
+                    .for_each(|data: &mut JsonMap| drop(data.insert(key.to_owned(), JsonValue::clone(&type_name))));
+                continue;
+            };
+            let value = match coerce_argument_values(&case.schema, definition, field, &self.variables) {
+                Err(_) => Err(ErrorKind::Coercion),
+                Ok(arguments) => {
+                    let own = format!("{place}/{key}:{}{}", field.name, canonical(&arguments.clone().into()));
+                    let value = self.fetch(object, place, &own, &field.name, &arguments, path);
+                    let denial = self.check_for_reader(is_checked && value.is_ok(), |this| {
+                        this.check_field(object, place, &own, &field.name, &arguments, path)
+                    });
+                    value.and_then(|value| {
+                        let of_value =
+                            self.check_for_reader(is_checked, |this| this.check_value(&value, &own, denial, path));
+                        self.read_unless_denied(of_value, &value, &fields, &own, is_checked, path)
+                            .map_err(|(Unreadable::Itself(kind) | Unreadable::Below(kind))| kind)
+                    })
+                }
+            };
+            match (&mut result, value) {
+                (Ok(data), Ok(value)) => {
+                    data.insert(key.to_owned(), value);
+                }
+                (Ok(_), Err(kind)) => result = Err(kind),
+                (Err(_), _) => {}
+            }
+        }
+        result
+    }
+    fn check_for_reader(&mut self, is_checked: bool, check: impl FnOnce(&mut Self) -> Verdict) -> Verdict {
+        if is_checked {
+            check(self)
+        } else {
+            // The check may run, but its result does not matter.
+            self.hidden(check);
+            None
+        }
+    }
+    fn read_unless_denied(
+        &mut self,
+        denial: Verdict,
+        value: &WorldValue,
+        fields: &[Collected<'a>],
+        place: &Place,
+        is_checked: bool,
+        path: &Path,
+    ) -> Result<JsonValue, Unreadable> {
+        if let Some(denial) = denial {
+            self.saw(if denial.is_for_clients_only { "checker.lets_resolver_read" } else { "checker.denies_resolver" });
+            if !denial.is_for_clients_only {
+                let _ = self.hidden(|this| this.read_unless_denied(None, value, fields, place, is_checked, path));
+                return Err(Unreadable::Itself(denial.kind));
+            }
+        }
+        match value {
+            WorldValue::Null => Ok(JsonValue::Null),
+            WorldValue::Scalar(value) => Ok(value.clone()),
+            WorldValue::List(items) => {
+                let mut read = Vec::new();
+                for (index, item) in items.iter().enumerate() {
+                    let own = format!("{place}[{index}]");
+                    let denial = self.check_for_reader(is_checked, |this| this.check_value(item, &own, None, path));
+                    read.push(self.read_unless_denied(denial, item, fields, &own, is_checked, path));
+                }
+                // A list with an item that is an error is one too. That something in an item fails is only seen later.
+                if let Some(Err(itself)) = read.iter().find(|item| matches!(item, Err(Unreadable::Itself(_)))) {
+                    return Err(itself.clone());
+                }
+                read.into_iter().collect::<Result<Vec<_>, _>>().map(JsonValue::Array)
+            }
+            WorldValue::Object(object) => {
+                let sets: Vec<_> =
+                    fields.iter().map(|collected| (&collected.field.selections[..], collected.in_fragment)).collect();
+                if let Err(kind) = self.load(object, path) {
+                    let _ = self.hidden(|this| this.read(object, place, &sets, is_checked, path));
+                    return Err(Unreadable::Itself(kind));
+                }
+                self.read(object, place, &sets, is_checked, path).map(JsonValue::Object).map_err(Unreadable::Below)
+            }
+        }
+    }
+
+    fn check_field(
+        &mut self,
+        object: &ObjectId,
+        place: &Place,
+        own: &Place,
+        field: &str,
+        arguments: &JsonMap,
+        path: &Path,
+    ) -> Verdict {
+        self.check(&format!("{}.{field}", object.type_name), object, place, own, arguments, path)
+    }
+    /// Combines what the checker of a field said with the one of the type, if the value is an object.
+    fn check_value(&mut self, value: &WorldValue, place: &Place, of_field: Verdict, path: &Path) -> Verdict {
+        let WorldValue::Object(object) = value else { return of_field };
+        let own = format!("{place}:");
+        let of_type = self.check(&object.type_name, object, place, &own, &JsonMap::new(), path);
+        match (of_field, of_type) {
+            (Some(field), Some(ty)) => {
+                self.saw("checker.both");
+                // Upstream: `AccessCheckRunner.combineWithTypeCheck`. A checker that fails wins over one that denies.
+                let is_for_clients_only = field.is_for_clients_only && ty.is_for_clients_only;
+                let kind = if field.kind == ErrorKind::Checker { ty.kind } else { field.kind };
+                Some(Denial { kind, is_for_clients_only })
+            }
+            (of_field, of_type) => of_field.or(of_type),
+        }
+    }
+    fn check(
+        &mut self,
+        on: &str,
+        object: &ObjectId,
+        place: &Place,
+        own: &Place,
+        arguments: &JsonMap,
+        path: &Path,
+    ) -> Verdict {
+        let checker = self.case.checker(on)?;
+        if let Some((verdict, call)) = self.checked.get(own).cloned() {
+            call.into_iter().for_each(|call| self.call_again(call));
+            return verdict;
+        }
+        let read = self.read_requirement(&checker.requires, object, place, arguments, false, path);
+        let is_called = !matches!(read, Err(Unread::Variables(_)));
+        let call = is_called.then(|| self.call(format!("check {on}"), arguments, path));
+        let verdict = match read {
+            Err(unread) => Some(Denial { kind: unread.kind(), is_for_clients_only: false }),
+            Ok(read) => checker
+                .denies(arguments, &read)
+                .then_some(Denial { kind: ErrorKind::Checker, is_for_clients_only: checker.is_for_clients_only }),
+        };
+        self.saw(if verdict.is_some() { "checker.denied" } else { "checker.allowed" });
+        self.checked.insert(own.clone(), (verdict.clone(), call));
+        verdict
     }
     fn note_argument(&mut self, value: &InputValue, is_whole: bool) {
         match value {
@@ -383,7 +820,14 @@ impl<'a> Reference<'a> {
     }
 
     /// `CompleteValue`
-    fn complete_value(&mut self, ty: &TypeRef, value: &WorldValue, fields: &[Collected<'a>], path: &Path) -> Complete {
+    fn complete_value(
+        &mut self,
+        ty: &TypeRef,
+        value: &WorldValue,
+        fields: &[Collected<'a>],
+        place: &Place,
+        path: &Path,
+    ) -> Complete {
         if *value == WorldValue::Null {
             return if ty.is_non_null() {
                 self.saw("null.not_allowed");
@@ -399,7 +843,9 @@ impl<'a> Reference<'a> {
                 self.saw_if(matches!(item_type.nullable(), TypeRef::List(_)), "list.nested");
                 let mut completed = Ok(Vec::new());
                 for (index, item) in items.iter().enumerate() {
-                    let item = self.complete_value(item_type, item, fields, &path.index(index));
+                    let (place, path) = (format!("{place}[{index}]"), path.index(index));
+                    let denial = self.check_value(item, &place, None, &path);
+                    let item = self.complete_unless_denied(denial, item_type, item, fields, &place, &path);
                     match (&mut completed, item) {
                         (Ok(completed), Ok(item)) => completed.push(item),
                         (completed, Err(Propagates)) => *completed = Err(Propagates),
@@ -416,8 +862,14 @@ impl<'a> Reference<'a> {
                     return self.handle_field_error(ty, path, ErrorKind::Coercion);
                 }
                 self.saw_if(*name != object.type_name, "abstract_type");
-                let sets = fields.iter().map(|collected| (&collected.field.selections[..], collected.in_fragment));
-                let completed = self.execute_selection_set(object, &sets.collect::<Vec<_>>(), path);
+                let sets: Vec<_> =
+                    fields.iter().map(|collected| (&collected.field.selections[..], collected.in_fragment)).collect();
+                if let Err(kind) = self.load(object, path) {
+                    // Fields with resolvers do not need the node.
+                    let _ = self.hidden(|this| this.execute_selection_set(object, place, &sets, path));
+                    return self.handle_field_error(ty, path, kind);
+                }
+                let completed = self.execute_selection_set(object, place, &sets, path);
                 self.saw_if(completed.is_err(), "propagation.from_field");
                 completed
             }
@@ -458,3 +910,26 @@ impl<'a> Reference<'a> {
 
 #[cfg(test)]
 mod tests;
+
+/// The selections without those that are never included. The variables of these are not needed.
+fn without_dead(selections: &[Selection]) -> Vec<Selection> {
+    let is_dead = |conditions: &[Condition]| {
+        conditions.iter().any(|condition| condition.value == InputValue::Boolean(condition.kind == ConditionKind::Skip))
+    };
+    let mut kept = Vec::new();
+    for selection in selections {
+        let mut selection = selection.clone();
+        match &mut selection {
+            Selection::Field(FieldSelection { conditions, selections, .. })
+            | Selection::Inline { conditions, selections, .. } => {
+                if is_dead(conditions) {
+                    continue;
+                }
+                *selections = without_dead(selections);
+            }
+            Selection::Spread { .. } => {}
+        }
+        kept.push(selection);
+    }
+    kept
+}

@@ -1,6 +1,8 @@
 //! How the resolvers and the objects of a case behave.
 use super::{values, Draw, GenConfig};
-use crate::case::{Behaviour, DataSpec, ResolverSpec, SchemaSpec, Timing, TypeRef, World, WorldValue, MUTATION, QUERY};
+use crate::case::{
+    Behaviour, DataSpec, Requirement, ResolverSpec, SchemaSpec, Timing, TypeRef, World, WorldValue, MUTATION, QUERY,
+};
 
 /// Resolvers for some fields, and faults and waiting times for resolvers and plain data.
 pub fn generate(
@@ -24,7 +26,13 @@ pub fn generate(
                 let timing = timing(config, draw);
                 if result != Behaviour::World || !timing.is_ready() || !is_root {
                     let coordinate = format!("{type_name}.{}", field.name);
-                    resolvers.push(ResolverSpec { coordinate, result, timing });
+                    resolvers.push(ResolverSpec {
+                        coordinate,
+                        result,
+                        timing,
+                        requires: Requirement::default(),
+                        is_batching: false,
+                    });
                 }
                 continue;
             }
@@ -74,7 +82,7 @@ fn fault(config: &GenConfig, schema: &SchemaSpec, world: &World, ty: &TypeRef, d
     Some(if indexes.is_empty() { Behaviour::Null } else { Behaviour::NullItem(indexes) })
 }
 
-fn timing(config: &GenConfig, draw: &mut Draw) -> Timing {
+pub(super) fn timing(config: &GenConfig, draw: &mut Draw) -> Timing {
     let (is_later, is_yield, amount) = (draw.chance(config.latency_weight), draw.chance(0.5), draw.below(5) as u8 + 1);
     match (is_later, is_yield) {
         (false, _) => Timing::Ready,

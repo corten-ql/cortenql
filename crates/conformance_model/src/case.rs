@@ -25,6 +25,12 @@ pub struct Case {
     /// gives the value of the world at once.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resolvers: Vec<ResolverSpec>,
+    /// The object types whose objects are nodes: a field gives only a reference, and a resolver loads the data.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub nodes: Vec<NodeSpec>,
+    /// Who may see what.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checkers: Vec<CheckerSpec>,
     /// Plain data that does not behave like the world says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<DataSpec>,
@@ -373,7 +379,7 @@ impl World {
 // ------------------------------------------------------------------------------------------ behaviour
 
 /// How the resolver of a field behaves. It is the same for all objects of the type, since a resolver only knows
-/// its arguments and the selections it requires. Required selections come with milestone 3 of the design.
+/// its arguments and the selections it requires.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResolverSpec {
@@ -384,6 +390,96 @@ pub struct ResolverSpec {
     /// When it gives it.
     #[serde(default, skip_serializing_if = "Timing::is_ready")]
     pub timing: Timing,
+    /// What it reads first.
+    #[serde(default, skip_serializing_if = "Requirement::is_empty")]
+    pub requires: Requirement,
+    /// Whether it accepts several calls at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_batching: bool,
+}
+/// What a resolver or a checker reads before it runs. It reads everything that it selects, in this order, and fails
+/// with the first failure. The selections have no named fragments.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Requirement {
+    /// Selections on its own object.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub object: Vec<Selection>,
+    /// Selections on `Query`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub query: Vec<Selection>,
+    /// The variables in both.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variables: Vec<RequiredVariable>,
+}
+impl Requirement {
+    /// Whether nothing is read.
+    pub fn is_empty(&self) -> bool {
+        self.object.is_empty() && self.query.is_empty()
+    }
+}
+/// A variable of required selections.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RequiredVariable {
+    /// Its name.
+    pub name: String,
+    /// Its type, which is the one of the place that it comes from.
+    pub ty: TypeRef,
+    /// The argument of the field, or the response key in the required selections on the object, that has its value.
+    pub from: VariableSource,
+}
+/// Where the value of a variable is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum VariableSource {
+    /// An argument of the field.
+    Argument(String),
+    /// A leaf that is selected on the object.
+    Object(String),
+}
+/// How the resolver of a node type behaves. It gives the object of the world with the id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NodeSpec {
+    /// The object type. Its objects have their id in the field `id`.
+    pub type_name: String,
+    /// The ids for which it fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    /// When it gives the object.
+    #[serde(default, skip_serializing_if = "Timing::is_ready")]
+    pub timing: Timing,
+    /// Whether it accepts several ids at once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_batching: bool,
+}
+/// How an access checker behaves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckerSpec {
+    /// `Type.field`, or `Type` for all objects of the type.
+    pub on: String,
+    /// What it decides.
+    pub denies: Denies,
+    /// Whether a resolver can read what is denied.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_for_clients_only: bool,
+    /// When it decides.
+    #[serde(default, skip_serializing_if = "Timing::is_ready")]
+    pub timing: Timing,
+    /// What it reads first. It only has object selections, and no checker applies to them.
+    #[serde(default, skip_serializing_if = "Requirement::is_empty")]
+    pub requires: Requirement,
+}
+/// When a checker denies access.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Denies {
+    /// Never.
+    Nothing,
+    /// Always.
+    Everything,
+    /// For half of the arguments and data that it can read.
+    Some,
 }
 /// How a field without resolver behaves when the engine reads it from one object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -402,7 +498,8 @@ pub struct DataSpec {
 /// What a resolver or an object gives for a field.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Behaviour {
-    /// The value of the world. For a resolver it is the one of [`World::first`].
+    /// The value of the world. For a resolver without required selections it is the one of [`World::first`]. What
+    /// another one read decides which object of its type it uses.
     World,
     /// For a field of type `String` or `ID`: a text that contains all that the resolver got from the engine.
     Digest,
@@ -630,6 +727,12 @@ impl OperationSpec {
             (None, _) => None,
             (name, operations) => operations.iter().find(|operation| operation.name == *name),
         }
+    }
+    /// A document for selections that stand alone.
+    pub fn print(selections: &[Selection]) -> String {
+        let mut text = String::new();
+        print_selections(selections, 1, &mut text);
+        text
     }
     /// The fragment with this name.
     pub fn fragment(&self, name: &str) -> Option<&FragmentDefinition> {

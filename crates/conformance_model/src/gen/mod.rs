@@ -8,6 +8,7 @@ pub mod exclusion;
 pub mod mutation;
 mod operation;
 mod random;
+mod requirements;
 pub mod schemas;
 mod values;
 mod world;
@@ -110,6 +111,14 @@ pub struct GenConfig {
     pub wrong_kind_weight: f64,
     /// That a variable, or a part of it, has a value that need not fit.
     pub wrong_variable_weight: f64,
+    /// That an object type is a node.
+    pub node_weight: f64,
+    /// That a field or an object type has a checker.
+    pub checker_weight: f64,
+    /// That a resolver requires selections.
+    pub requirement_weight: f64,
+    /// That a resolver accepts batches.
+    pub batching_weight: f64,
     /// Features that a finding excludes. The decisions for them are still drawn, so that a seed gives the same
     /// case otherwise.
     pub excluded: BTreeSet<String>,
@@ -140,6 +149,10 @@ impl Default for GenConfig {
             latency_weight: 0.3,
             wrong_kind_weight: 0.0,
             wrong_variable_weight: 0.0,
+            node_weight: 0.0,
+            checker_weight: 0.0,
+            requirement_weight: 0.0,
+            batching_weight: 0.0,
             excluded: BTreeSet::new(),
         }
     }
@@ -150,10 +163,21 @@ impl GenConfig {
         let mut draw = Draw::new(seed);
         let is_random = draw.chance(self.random_schema_weight);
         let schema = if is_random { random::schema(self, &mut draw) } else { schemas::get(draw.pick(&self.schemas)) };
+        // These draw on their own, so that the cases of other properties stay the same.
+        let mut own = Draw::new(!seed);
+        let mut schema = schema;
+        let nodes = requirements::nodes(self, &mut schema, &mut own);
         let world = world::generate(self, &schema, &mut draw);
         let (resolvers, data) = behaviours::generate(self, &schema, &world, &mut draw);
         let (operation, variables) = operation::generate(self, &schema, &mut draw);
-        let mut case = Case { schema, world, resolvers, data, operation, variables };
+        let mut case = Case { schema, world, resolvers, nodes, checkers: Vec::new(), data, operation, variables };
+        requirements::generate(self, &mut case, &mut own);
+        if self.excluded.contains(exclusion::CHECKED_MISSING_NODE) {
+            exclusion::correct_nodes(&mut case);
+        }
+        if self.excluded.contains(exclusion::SAME_KEY) {
+            exclusion::correct_keys(&mut case);
+        }
         if self.excluded.contains(exclusion::VARIABLE_WITHOUT_RESPONSE) {
             exclusion::correct_variables(&mut case);
         }

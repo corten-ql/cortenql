@@ -69,7 +69,7 @@ pub fn generate(config: &GenConfig, schema: &SchemaSpec, draw: &mut Draw) -> (Op
         definition.default.take_if(|default| *default == InputValue::Null && is_excluded(if_null));
     }
     for operation in &mut operations {
-        let used = used_variables(operation, &fragments);
+        let used = used_variables(&operation.selections, &fragments);
         let definitions = pool.iter().map(|variable| &variable.definition);
         operation.variables = definitions.filter(|definition| used.contains(&definition.name)).cloned().collect();
     }
@@ -85,8 +85,8 @@ pub fn generate(config: &GenConfig, schema: &SchemaSpec, draw: &mut Draw) -> (Op
     (OperationSpec { operations, fragments, operation_name }, variables)
 }
 
-/// The variables of an operation and of the fragments that it reaches.
-pub fn used_variables(operation: &OperationDefinition, fragments: &[FragmentDefinition]) -> BTreeSet<String> {
+/// The variables of selections and of the fragments that they reach.
+pub fn used_variables(selections: &[Selection], fragments: &[FragmentDefinition]) -> BTreeSet<String> {
     fn collect<'a>(
         selections: &'a [Selection],
         fragments: &'a [FragmentDefinition],
@@ -119,7 +119,7 @@ pub fn used_variables(operation: &OperationDefinition, fragments: &[FragmentDefi
         }
     }
     let mut used = BTreeSet::new();
-    collect(&operation.selections, fragments, &mut BTreeSet::new(), &mut used);
+    collect(selections, fragments, &mut BTreeSet::new(), &mut used);
     used
 }
 

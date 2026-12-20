@@ -94,9 +94,9 @@ fn compare_calls(expected: &Response, observed: &Observed) -> Result<(), String>
     };
     // How many calls are required, and how many are allowed.
     let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-    for Call { path, coordinate, arguments } in &expected.calls {
+    for Call { path, coordinate, arguments, is_optional, .. } in &expected.calls {
         let count = counts.entry(key(coordinate, arguments)).or_default();
-        count.0 += usize::from(!expected.nulled.iter().any(|nulled| path.is_below(nulled)));
+        count.0 += usize::from(!is_optional && !expected.nulled.iter().any(|nulled| path.is_below(nulled)));
         count.1 += 1;
     }
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
@@ -123,23 +123,30 @@ fn compare_calls(expected: &Response, observed: &Observed) -> Result<(), String>
 /// The fields of a mutation are executed in their order, and each one only after everything below the one before
 /// it has finished.
 fn check_order_of_mutation(expected: &Response, observed: &Observed) -> Result<(), String> {
+    // The engine does not wait for what nothing needs, if that is a node or a required selection. See finding 012.
+    let is_detached = |coordinate: &str, arguments: &serde_json::Map<String, JsonValue>| {
+        let is_it = |call: &&Call| call.coordinate == coordinate && call.arguments == *arguments;
+        expected.calls.iter().filter(is_it).any(|call| call.is_detached)
+    };
     let is_of_root = |coordinate: &str| coordinate.starts_with("Mutation.");
-    let expected = expected.calls.iter().filter(|call| call.path.0.len() == 1 && is_of_root(&call.coordinate));
-    let mut expected = expected.map(|call| call.coordinate.as_str());
+    let next = expected.calls.iter().filter(|call| !call.is_optional && is_of_root(&call.coordinate));
+    let mut next = next.map(|call| call.coordinate.as_str());
     let mut running = std::collections::BTreeSet::new();
     for event in &observed.journal {
         match event {
-            Event::Start { call, coordinate, .. } => {
+            Event::Start { call, coordinate, arguments } => {
                 if is_of_root(coordinate) {
                     if !running.is_empty() {
                         return Err(format!("{coordinate} starts before the field before it has finished"));
                     }
-                    let next = expected.next();
+                    let next = next.next();
                     if next != Some(coordinate.as_str()) {
                         return Err(format!("{coordinate} starts instead of {next:?}"));
                     }
                 }
-                running.insert(call);
+                if !is_detached(coordinate, arguments) {
+                    running.insert(call);
+                }
             }
             Event::End { call } => {
                 running.remove(call);
