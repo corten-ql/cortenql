@@ -1,0 +1,75 @@
+# The parts of crates/conformance that take too long for every pull request. Its README says what they are.
+name: Conformance, nightly
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  search:
+    name: Search with a new seed
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      CONFORMANCE_CASES: 20000
+      # Debug builds find overflow. This has both that and the speed.
+      CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+      CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: CONFORMANCE_SEED=$GITHUB_RUN_NUMBER cargo test --release --locked -p viaduct_conformance --no-fail-fast
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smallest-cases
+          path: crates/conformance/corpus
+
+  canaries:
+    name: The suite notices planted bugs
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 crates/conformance/canaries/run.py
+
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [document, variables, global_id, cursor, schema]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: cargo +nightly fuzz run ${{ matrix.target }} -- -max_total_time=600 -timeout=10
+        working-directory: crates/conformance
+
+  mutants:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-mutants --locked
+      # Survivors do not fail the job: some are equivalent. The README has the last numbers.
+      - run: >
+          cargo mutants -p viaduct_graphql --test-package viaduct_conformance --no-times
+          -f crates/graphql/src/validation.rs -f crates/graphql/src/scalars.rs -f crates/graphql/src/values_resolver.rs
+          || test $? -eq 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mutants
+          path: mutants.out

@@ -1,0 +1,13 @@
+Fields are collected by name, so two aliases of a field become one.
+
+--- a/crates/engine/src/runtime/execution/collect_fields.rs
++++ b/crates/engine/src/runtime/execution/collect_fields.rs
+@@ -248,7 +248,7 @@
+             let selections = match selection {
+                 Selection::Field(field) => {
+                     let details = FieldDetails { field: collected(field, object_type, ctx), defer_usage: usage };
+-                    occurrences.entry(field.result_key.clone()).or_default().push(details);
++                    occurrences.entry(field.field.name.clone()).or_default().push(details);
+                     continue;
+                 }
+                 Selection::InlineFragment(fragment) => &fragment.selection_set.selections,

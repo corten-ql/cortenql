@@ -1,0 +1,13 @@
+If a field is selected several times, only the selections of the first one count.
+
+--- a/crates/engine/src/runtime/execution/collect_fields.rs
++++ b/crates/engine/src/runtime/execution/collect_fields.rs
+@@ -110,7 +110,7 @@
+         for occurrence in &self.occurrences {
+             match &occurrence.field.selection_set {
+                 // The same fragment can be spread many times. Its selections are only needed once.
+-                Some(set) if seen.insert(Arc::as_ptr(set)) => sets.push(set.clone()),
++                Some(set) if sets.is_empty() && seen.insert(Arc::as_ptr(set)) => sets.push(set.clone()),
+                 Some(_) => {}
+                 None => is_leaf = true,
+             }

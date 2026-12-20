@@ -1,0 +1,13 @@
+`@include` leaves out what it should keep.
+
+--- a/crates/engine/src/runtime/constraints.rs
++++ b/crates/engine/src/runtime/constraints.rs
+@@ -248,7 +248,7 @@
+         };
+         match condition {
+             None => Resolution::Unsolved,
+-            Some(value) if value == self.is_skip => Resolution::Drop,
++            Some(true) => Resolution::Drop,
+             Some(_) => Resolution::Collect,
+         }
+     }

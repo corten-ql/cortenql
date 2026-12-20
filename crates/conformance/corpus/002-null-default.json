@@ -1,0 +1,70 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "text",
+                "arguments": [
+                  {
+                    "name": "d",
+                    "ty": "Int!",
+                    "default": {
+                      "Int": 0
+                    }
+                  }
+                ],
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "text": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v0",
+            "ty": "Int",
+            "default": "Null"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "text",
+              "arguments": [
+                [
+                  "d",
+                  {
+                    "Variable": "v0"
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

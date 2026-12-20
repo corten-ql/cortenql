@@ -10,6 +10,7 @@ use viaduct_errors::throwable::Throwable;
 use super::harness::*;
 use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
 use crate::api::graphql_error::GraphQLError;
+use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::shadow_field_execution::{ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
@@ -325,6 +326,44 @@ async fn chained_comparisons_share_one_execution() {
         .engine();
     runner.run("{ value compared }").await;
     assert_eq!((2, 1, 1), (calls.load(SeqCst), first.count(), second.count()));
+}
+
+/// Only the second execution of `value` requires the item and resolves it. It ends before `late` reads the item.
+#[tokio::test]
+async fn references_outlive_the_second_execution() {
+    let sdl = "extend type Query { holder: Holder target: Item }
+        type Holder { item: Item value: String late: String } type Item { name: String }";
+    let holder = Resolver::new(|call| async move {
+        let holder_type = call.context.full_schema().schema().get_object("Holder").unwrap().clone();
+        let mut holder = EngineObjectDataBuilder::from(holder_type);
+        holder.put("item", call.root_field("Item", "target", json!({})));
+        Ok(EngineValue::from(holder.build()))
+    });
+    let compared = Compared::default();
+    let ready = compared.clone();
+    let after_comparison =
+        required("Holder", "item @include(if: $ready) { name }").variables_async(&["ready"], None, move |_, _| {
+            let ready = ready.clone();
+            async move {
+                ready.0 .1.notified().await;
+                // The plan and the resolver both wait.
+                ready.0 .1.notify_one();
+                Ok(json!({"ready": true}))
+            }
+        });
+    let late = Resolver::new(|call| async move { child(&call.object, "item")?.json("name") });
+    let calls = AtomicUsize::new(0);
+    // Each execution resolves the variable twice: for the plan and for what the resolver gets.
+    let only_second = required("Holder", "item @include(if: $second) { name }")
+        .variables(&["second"], move |_| Ok(json!({"second": calls.fetch_add(1, SeqCst) >= 2})));
+    let runner = module(sdl)
+        .field("Query.holder", holder)
+        .object("Query.target", json!({"name": "Ada"}))
+        .field("Holder.value", Resolver::value(json!("x")).object(only_second))
+        .field("Holder.late", late.object(after_comparison))
+        .config(|config| config.instrumentation = compared.instrumentation("Holder.value"))
+        .engine();
+    runner.assert_data("{ holder { value late } }", json!({"holder": {"value": "x", "late": "Ada"}})).await;
 }
 
 /// Keeps the errors about second executions, for all tests in this process.

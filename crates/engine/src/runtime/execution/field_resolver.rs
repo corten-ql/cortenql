@@ -846,7 +846,9 @@ impl ResultBuilder {
                 _ => embedded_mat_source(parameters, field, &object_type, indices, policy)?,
             },
         };
-        Ok(Value::Sync(ObjectEngineResult::new(object_type, mat_source)))
+        let result = ObjectEngineResult::new(object_type, mat_source);
+        parameters.request.add_result(&result);
+        Ok(Value::Sync(result))
     }
 
     /// The cell of a list item, with its result and the access check of its type.
@@ -905,6 +907,7 @@ fn resolve_lazy_object(
     lazy: LazyEngineObjectData,
 ) -> ObjectEngineResult {
     let result = ObjectEngineResult::new_pending(object_type.clone(), None);
+    parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().launch(async move {
         match resolve_lazy_data(&parameters, &object_type, &lazy).await {
@@ -928,6 +931,7 @@ fn resolve_selective_node(
 ) -> Value<ObjectEngineResult> {
     let (source, ledger) = NodeMat::source_for(parameters, &node);
     let result = ObjectEngineResult::new_pending(object_type.clone(), Some(Arc::new(source)));
+    parameters.request.add_result(&result);
     let (parameters, value, context) = (parameters.clone(), value.clone(), fetched.local_context.clone());
     Value::from_deferred(parameters.scope().clone().start_deferred(async move {
         let resolve = async {

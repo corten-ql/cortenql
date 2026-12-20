@@ -1,0 +1,13 @@
+Required data is looked up without the arguments of its fields.
+
+--- a/crates/engine/src/runtime/object_data/sync.rs
++++ b/crates/engine/src/runtime/object_data/sync.rs
+@@ -158,7 +158,7 @@
+             let name = selection.selection_name;
+             let resolved = selections.resolve_selection(type_name, &name)?;
+             let arguments = selections.arguments_of_selection(&resolved.type_condition, &name)?.unwrap_or_default();
+-            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
++            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), { drop(arguments); crate::api::JsonMap::default() });
+             let state = SelectionState {
+                 path: parent_path.map(|path| path.segment(name.as_str())),
+                 cell: result.cell_optimistically(&key),

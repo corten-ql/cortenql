@@ -1,0 +1,13 @@
+A variable can have a value that its enum does not have.
+
+--- a/crates/graphql/src/scalars.rs
++++ b/crates/graphql/src/scalars.rs
+@@ -164,7 +164,7 @@
+ /// graphql-java: `GraphQLEnumType.parseValue`.
+ pub fn parse_enum_value(definition: &EnumType, input: &JsonValue) -> Result<JsonValue, Throwable> {
+     let value = java_string(input);
+-    if !definition.values.contains_key(value.as_str()) {
++    if value.is_empty() && !definition.values.contains_key(value.as_str()) {
+         let message = format!("Invalid input for enum '{}'. No value found for name '{value}'", definition.name);
+         return fail(CoercionStage::ParseValue, message);
+     }

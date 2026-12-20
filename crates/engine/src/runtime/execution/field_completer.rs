@@ -343,9 +343,11 @@ fn checked_result(
             };
             // A check can fail because the object turned out to be null. That does not matter then.
             Value::from_deferred(object.lazy_resolution_state().deferred()).then_compose(move |_| {
-                Ok(match object.is_resolved_to_null()? {
-                    true => Value::Sync(result),
-                    false => Value::Failed(failure),
+                Ok(match object.is_resolved_to_null() {
+                    Ok(true) => Value::Sync(result),
+                    Ok(false) => Value::Failed(failure),
+                    // The object could not be loaded. Only this field fails, also if all of this was ready before.
+                    Err(failure) => Value::Failed(failure),
                 })
             })
         })

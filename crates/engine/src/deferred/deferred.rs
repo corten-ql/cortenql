@@ -178,6 +178,13 @@ impl<T: Clone + Send + 'static> CompletableDeferred<T> {
     pub fn complete_with(&self, outcome: Outcome<T>) -> bool {
         self.settle(outcome)
     }
+    /// Replaces the outcome, or sets it, so that this no longer refers to the value.
+    pub fn forget(&self, failure: Throwable) {
+        if !self.settle(Err(failure.clone())) {
+            let outcome = self.state().outcome.replace(Err(failure));
+            drop(outcome);
+        }
+    }
     /// The reading side.
     pub fn deferred(&self) -> Deferred<T> {
         self.0.clone()

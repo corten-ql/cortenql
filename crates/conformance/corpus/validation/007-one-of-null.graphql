@@ -1,0 +1,4 @@
+input Inp @oneOf { a: Int }
+type Query { s(inp: Inp): String }
+# document
+{ s(inp: {a: null}) }

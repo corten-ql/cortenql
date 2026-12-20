@@ -1,0 +1,113 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Face",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "x",
+                "ty": "Int",
+                "arguments": [
+                  {
+                    "name": "a",
+                    "ty": "Int!",
+                    "default": {
+                      "Int": 1
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face"
+            ],
+            "fields": [
+              {
+                "name": "x",
+                "ty": "Int",
+                "arguments": [
+                  {
+                    "name": "a",
+                    "ty": "Int!"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "face",
+                "ty": "Face"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj",
+          "id": "1"
+        },
+        "fields": {
+          "x": {
+            "Scalar": 1
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "face": {
+            "Object": {
+              "type": "Obj",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "face",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "x"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

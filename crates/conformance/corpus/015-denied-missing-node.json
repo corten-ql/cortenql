@@ -1,0 +1,151 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "c",
+                "ty": "C"
+              },
+              {
+                "name": "l",
+                "ty": "[[I!]!]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "I",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "s",
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "C",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Node"
+            ],
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "c": {
+            "Object": {
+              "type": "C",
+              "id": "1"
+            }
+          },
+          "l": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "C",
+          "id": "1"
+        },
+        "fields": {
+          "id": {
+            "Scalar": "1"
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Query.l",
+      "result": "World",
+      "timing": {
+        "Yields": 3
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "type_name": "C",
+      "missing": [
+        "1"
+      ]
+    }
+  ],
+  "checkers": [
+    {
+      "on": "C",
+      "denies": "Everything"
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "l",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "s"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "Field": {
+              "name": "c",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "id"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

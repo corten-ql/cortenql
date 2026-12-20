@@ -1,0 +1,178 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj2",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "i02",
+                "ty": "[ID!]"
+              },
+              {
+                "name": "i21",
+                "ty": "Union0"
+              },
+              {
+                "name": "i23",
+                "arguments": [
+                  {
+                    "name": "a0",
+                    "ty": "[[ID!]]"
+                  }
+                ],
+                "ty": "Date"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Union0",
+        "kind": {
+          "Union": {
+            "members": [
+              "Obj2"
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q1",
+                "ty": "Obj2"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj2",
+          "id": "2"
+        },
+        "fields": {
+          "i02": {
+            "List": [
+              {
+                "Scalar": ""
+              },
+              {
+                "Scalar": ""
+              }
+            ]
+          },
+          "i21": "Null",
+          "i23": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q1": {
+            "Object": {
+              "type": "Obj2",
+              "id": "2"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Obj2.i21",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "alias": "r27_0",
+              "name": "i02"
+            }
+          },
+          {
+            "Field": {
+              "name": "i23",
+              "arguments": [
+                [
+                  "a0",
+                  {
+                    "List": [
+                      {
+                        "Variable": "r0"
+                      }
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "variables": [
+          {
+            "name": "r0",
+            "ty": "[ID!]",
+            "from": {
+              "Object": "r27_0"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "data": [
+    {
+      "object": {
+        "type": "Obj2",
+        "id": "2"
+      },
+      "field": "i02",
+      "result": {
+        "NullItem": [
+          1
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "q1",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i21",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "__typename"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,16 @@
+enum E { A B }
+input In { a: Int = 1 b: [In!] c: E d: OneOf }
+input OneOf @oneOf { a: String b: In }
+interface Face { id: ID! other(x: Int): Face }
+type One implements Face { id: ID! other(x: Int, y: Boolean = true): One only: [[Float]] }
+type Two implements Face { id: ID! other(x: Int): Two time: DateTime big: BigInteger }
+union Either = One | Two
+type Query { a(int: Int, in: In, list: [[E!]]!): String face: Face either: [Either!]! two: Two }
+type Mutation { m(one: OneOf!, long: Long, date: Date, decimal: BigDecimal, short: Short, byte: Byte): Int }
+scalar BigDecimal
+scalar BigInteger
+scalar Byte
+scalar Date
+scalar DateTime
+scalar Long
+scalar Short

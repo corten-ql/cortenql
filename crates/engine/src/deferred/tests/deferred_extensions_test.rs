@@ -62,7 +62,7 @@ fn a_deferred_is_a_direct_child_of_an_active_request_parent() {
     job.cancel(cancellation("request"));
     assert!(c.is_cancelled());
     let late = in_request(&job, completable_deferred::<i32>);
-    assert!(!late.is_completed(), "an inactive parent does not adopt new work");
+    assert!(late.is_cancelled(), "nothing would end new work of a cancelled request");
     assert!(!completable_deferred::<i32>().is_completed());
 }
 

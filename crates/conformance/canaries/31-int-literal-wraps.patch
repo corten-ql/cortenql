@@ -1,0 +1,13 @@
+An integer literal beyond 32 bits wraps around.
+
+--- a/crates/graphql/src/scalars.rs
++++ b/crates/graphql/src/scalars.rs
+@@ -262,7 +262,7 @@
+             (Kind::Json, _) => Ok(json_literal(input, variables)),
+             (Kind::BackingData, _) => self.unsupported("parseLiteral", stage),
+ 
+-            (Kind::Int, Value::Int(int)) => match int.as_str().parse::<i32>() {
++            (Kind::Int, Value::Int(int)) => match int.as_str().parse::<i64>().map(|value| value as i32) {
+                 Ok(value) => Ok(value.into()),
+                 Err(_) => fail(stage, out_of_int_range(int.as_str())),
+             },

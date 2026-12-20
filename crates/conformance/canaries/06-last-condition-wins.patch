@@ -1,0 +1,13 @@
+Of several conditions on a selection only the last one counts.
+
+--- a/crates/engine/src/runtime/constraints.rs
++++ b/crates/engine/src/runtime/constraints.rs
+@@ -87,7 +87,7 @@
+             Self::Drop => Resolution::Drop,
+             Self::Conditions { directives, possible_types } => {
+                 let by_type = solve_types(possible_types.as_ref(), ctx.parent_types);
+-                directives.iter().fold(by_type, |result, directive| result.and(directive.solve(ctx.variables)))
++                directives.iter().fold(by_type, |_, directive| directive.solve(ctx.variables))
+             }
+             Self::And(both) => both.0.solve(ctx).and(both.1.solve(ctx)),
+         }
