@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks the direct dependencies between the packages of this repository.
 
-Reads `cargo metadata` for the framework workspace and for the consumer in fixtures/starwars, and compares
-the normal (not dev, not build) dependencies of each package, by package identity, with the table below.
+Reads `cargo metadata` and compares the normal (not dev, not build) dependencies of each package, by package
+identity, with the table below.
 Run from the root: python3 .github/scripts/check_boundaries.py
 """
 import json
@@ -26,7 +26,7 @@ CONFORMANCE = {
     "cortenql_conformance_model": set(),
     "cortenql_conformance": {"conformance_model", "engine", "errors", "graphql"},
 }
-# Example and fixture packages -> the local packages they may depend on directly.
+# Example packages -> the local packages they may depend on directly.
 EXAMPLES = {
     "cli_starter": {"cortenql"},
     "tutorials": {"cortenql"},
@@ -35,16 +35,11 @@ EXAMPLES = {
     "universe": {"cortenql", "starwars_contract"},
     "starwars": {"cortenql", "starwars_contract", "filmography", "universe"},
 }
-CONSUMER = {
-    "characters": {"cortenql"},
-    "planets": {"cortenql"},
-    "starwars-consumer": {"cortenql", "characters", "planets"},
-}
 
 
-def workspace(manifest):
+def workspace():
     """Return member IDs and their direct local dependencies, keeping Cargo's source identity."""
-    command = ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path", manifest]
+    command = ["cargo", "metadata", "--format-version", "1", "--locked"]
     metadata = json.loads(subprocess.check_output(command))
     members = set(metadata["workspace_members"])
     local = {p["id"]: p["name"] for p in metadata["packages"] if p["source"] is None}
@@ -63,32 +58,23 @@ def workspace(manifest):
 
 def main():
     problems = []
-    root, framework_edges = workspace("Cargo.toml")
-    fixture, consumer_edges = workspace("fixtures/starwars/Cargo.toml")
-
-    if fixture.keys() != CONSUMER.keys():
-        problems.append(f"fixtures/starwars: members are {sorted(fixture)}")
-    if root.keys() & fixture.keys():
-        problems.append("the independent consumer must be excluded from the root workspace")
-
-    # A second checkout with the same package names must not satisfy the fixture's dependency.
+    ids, edges = workspace()
     expected = {name: {"cortenql_" + dep for dep in deps} for name, deps in {**FRAMEWORK, **CONFORMANCE}.items()}
     expected.update(EXAMPLES)
-    for rules, ids, edges in [
-        (expected, root, framework_edges),
-        (CONSUMER, {**fixture, "cortenql": root.get("cortenql")}, consumer_edges),
-    ]:
-        for name, deps in rules.items():
-            if name not in edges:
-                problems.append(f"{name}: missing workspace member")
-            elif edges[name] != {ids.get(dep) for dep in deps}:
-                problems.append(f"{name}: got {sorted(edges[name])}, expected local packages {sorted(deps)}")
+
+    for name in sorted(ids.keys() - expected.keys()):
+        problems.append(f"{name}: this workspace member has no rule")
+    for name, deps in expected.items():
+        if name not in edges:
+            problems.append(f"{name}: missing workspace member")
+        elif edges[name] != {ids.get(dep) for dep in deps}:
+            problems.append(f"{name}: got {sorted(edges[name])}, expected local packages {sorted(deps)}")
 
     for problem in problems:
         print("boundary:", problem)
     if not problems:
         print(f"boundaries ok: {len(FRAMEWORK)} framework packages, {len(CONFORMANCE)} conformance packages, "
-              f"{len(EXAMPLES) + len(CONSUMER)} example and fixture packages")
+              f"{len(EXAMPLES)} example packages")
     return 1 if problems else 0
 
 

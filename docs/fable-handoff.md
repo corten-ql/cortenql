@@ -1,5 +1,7 @@
 # CortenQL implementation brief for Fable
 
+> A finished brief, kept for the record. The separate consumer workspace that it asks for has been removed. `.github/scripts/check_consumer.sh` now checks a copy of `examples/cli-starter` outside of the repository in its place.
+
 ## Assignment
 
 Take the current working tree through a verified consumer integration. Use the small Star Wars app as the acceptance test. Preserve behavior in the full demo and the Kotlin parity suite. Deliver reviewable changes and test evidence. Leave final API review, optional reorganizations and release approval to the maintainer and Codex.
@@ -166,13 +168,8 @@ Run from the framework root on stable Rust. Record toolchain versions, exit stat
 rustc -Vv
 cargo -V
 cargo metadata --format-version 1 --locked
-cargo metadata --manifest-path fixtures/starwars/Cargo.toml --format-version 1 --locked
 cargo fmt --all -- --check
-cargo fmt --manifest-path fixtures/starwars/Cargo.toml --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo clippy --manifest-path fixtures/starwars/Cargo.toml --workspace --all-targets --locked -- -D warnings
-cargo test --manifest-path fixtures/starwars/Cargo.toml --workspace --locked
-cargo run --manifest-path fixtures/starwars/Cargo.toml --locked
 cargo test -p starwars --locked
 cargo test --workspace --locked
 cargo doc --workspace --no-deps --locked

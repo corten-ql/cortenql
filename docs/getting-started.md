@@ -99,13 +99,13 @@ The host lists the tenants and nothing else: no schema files and no resolvers.
 let service = compose([characters::module()?, planets::module()?])?.build().await?;
 ```
 
-The [standalone Star Wars workspace](../fixtures/starwars/README.md) is this layout, ready to copy. To add a third tenant to it:
+To add a third tenant, `films`, to a workspace like this:
 
 | Step | File |
 | --- | --- |
 | Create the library with `cortenql.workspace = true` | `films/Cargo.toml` |
 | Write its part of the schema | `films/schema/query.graphqls` |
-| Declare the generated module: `cortenql::schema!("schema/query.graphqls");` | `films/src/generated/mod.rs` |
+| Generate the types: `mod generated { cortenql::schema!("schema/query.graphqls"); }` | `films/src/lib.rs` |
 | Write the resolvers and `pub fn module()` | `films/src/lib.rs` |
 | Add the member and the dependency | the root `Cargo.toml` |
 | Add `films::module()?` to `compose` | `src/main.rs` |
