@@ -28,3 +28,7 @@ The Kotlin engine gives the expected response for both cases, also when the reso
 ## Effect on generation
 
 `known.toml` excludes `checked_missing_node`: if a checker can be applied to objects of a node type, or to a field that can give them, all nodes of the type can be loaded. If resolvers give references, checkers of types let resolvers read.
+
+## Fixed
+
+The cause was the probable one. In `FieldCompleter.kt` the check is still pending at this point, and `Value.thenCompose` makes what its block throws the failure of the field. In the port the check and the loading can both be done already. The block then runs at once, and its `Err` went past the field. `checked_result` now returns it as the failure of the field in both cases. Nothing is excluded any more.

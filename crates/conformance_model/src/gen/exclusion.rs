@@ -30,8 +30,6 @@ pub const SHAPE_OF_TYPENAME: &str = "shape_of_typename";
 pub const LOST_CIRCLE: &str = "lost_circle";
 /// An operation gives a field the key that a required field has, though it is another one.
 pub const SAME_KEY: &str = "same_key";
-/// Access to a node that cannot be loaded can be denied.
-pub const CHECKED_MISSING_NODE: &str = "checked_missing_node";
 /// There is a selective resolver, and an object fails when a field with objects is read.
 pub const FAILING_FIELD_IN_SELECTIVE_RESULT: &str = "failing_field_in_selective_result";
 /// There is a selective resolver, and a list has objects of several types.
@@ -55,7 +53,6 @@ pub const EXCLUDABLE: &[&str] = &[
     SHAPE_OF_TYPENAME,
     LOST_CIRCLE,
     SAME_KEY,
-    CHECKED_MISSING_NODE,
     FAILING_FIELD_IN_SELECTIVE_RESULT,
     MIXED_LIST_IN_SELECTIVE_RESULT,
     REQUIREMENT_OF_FIELD_IN_ITSELF,
@@ -72,7 +69,6 @@ pub const CORRECTIONS: &[(&str, Correction)] = &[
     (FAILING_FIELD_IN_SELECTIVE_RESULT, correct_failures),
     (MIXED_LIST_IN_SELECTIVE_RESULT, correct_lists),
     (REQUIREMENT_OF_FIELD_IN_ITSELF, correct_recursion),
-    (CHECKED_MISSING_NODE, correct_nodes),
     (SAME_KEY, correct_keys),
     (VARIABLE_WITHOUT_RESPONSE, correct_variables),
     (WRONG_ITEM, correct_items),
@@ -278,31 +274,6 @@ fn make_unselective(case: &mut Case) {
 }
 fn is_selective(case: &Case) -> bool {
     case.resolvers.iter().any(|resolver| resolver.is_selective) || case.nodes.iter().any(|node| node.is_selective)
-}
-
-/// Makes such nodes loadable. Says whether there were any. The type check of a reference is part of loading it, so it
-/// must let resolvers read.
-fn correct_nodes(case: &mut Case) -> bool {
-    let Case { schema, nodes, checkers, is_by_reference, .. } = case;
-    let mut is_changed = false;
-    for checker in checkers.iter_mut().filter(|checker| *is_by_reference && !checker.on.contains('.')) {
-        is_changed |= !checker.is_for_clients_only || !checker.requires.is_empty();
-        checker.is_for_clients_only = true;
-        checker.requires = Requirement::default();
-    }
-    for node in nodes.iter_mut().filter(|node| !node.missing.is_empty()) {
-        let is_for_it = |on: &str| match on.split_once('.') {
-            Some((type_name, field)) => {
-                schema.field(type_name, field).is_some_and(|field| schema.is_possible(field.ty.name(), &node.type_name))
-            }
-            None => on == node.type_name,
-        };
-        if checkers.iter().any(|checker| is_for_it(&checker.on)) {
-            node.missing.clear();
-            is_changed = true;
-        }
-    }
-    is_changed
 }
 
 /// Gives such fields another key. Says whether there were any. Required fields have aliases that nothing else uses, so

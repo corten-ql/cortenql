@@ -21,6 +21,7 @@
 - Required selections that define their own fragment can use the named fragments of their module.
 - A request with a selective resolver is freed at its end.
 - A request on several threads is freed at its end, also if a field failed or background work was cancelled.
+- A denied access check on a node that cannot be loaded fails its field and not the whole response.
 
 ## 0.1.0
 
