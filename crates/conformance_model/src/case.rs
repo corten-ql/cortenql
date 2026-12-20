@@ -34,6 +34,9 @@ pub struct Case {
     /// Plain data that does not behave like the world says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub data: Vec<DataSpec>,
+    /// Whether resolvers give references to root fields that have the objects, instead of the objects.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_by_reference: bool,
     /// The document, and which operation of it to run.
     pub operation: OperationSpec,
     /// The variables as the client sends them.

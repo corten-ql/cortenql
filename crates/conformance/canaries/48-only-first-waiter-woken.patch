@@ -1,0 +1,13 @@
+Only the first task that waits for a value is woken.
+
+--- a/crates/engine/src/deferred/deferred.rs
++++ b/crates/engine/src/deferred/deferred.rs
+@@ -193,7 +193,7 @@
+         if let Some(outcome) = &state.outcome {
+             return Poll::Ready(outcome.clone());
+         }
+-        if !state.wakers.iter().any(|w| w.will_wake(cx.waker())) {
++        if state.wakers.is_empty() {
+             state.wakers.push(cx.waker().clone());
+         }
+         Poll::Pending

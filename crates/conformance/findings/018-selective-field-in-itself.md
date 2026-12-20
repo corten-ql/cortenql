@@ -15,7 +15,7 @@ Any type that refers to itself can have this, such as `parent { parent { … } }
 
 ## Upstream
 
-`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/MatParameters.kt`, `routeFor`: it goes up from the field that requires something to the field that led to its object, and takes the first one with the right key. The field itself is the first one that it looks at. If it has the same key, the object around it is taken for the one further up, which has no ledger, and `prepareMatPlanLaunch` fails. By reading, upstream behaves the same; this was not run on the JVM.
+`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/MatParameters.kt`, `routeFor`: it goes up from the field that requires something to the field that led to its object, and takes the first one with the right key. The field itself is the first one that it looks at. If it has the same key, the object around it is taken for the one further up, which has no ledger, and `prepareMatPlanLaunch` fails. `golden/engine.jsonl` has the answer of the Kotlin engine, which is the same.
 
 ## Probable cause
 

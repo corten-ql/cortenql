@@ -86,7 +86,7 @@ pub struct Call {
     pub is_optional: bool,
     /// Whether something may go on without it: the call is for a node or for what is required.
     pub is_detached: bool,
-    /// Whether the resolver can be called again, since it is selective.
+    /// Whether it can be called again: a selective resolver, or the check of a type that something refers to.
     pub is_repeatable: bool,
 }
 
@@ -149,6 +149,8 @@ struct Reference<'a> {
     checked: HashMap<Place, (Verdict, Option<usize>)>,
     /// The calls for nodes.
     nodes: HashMap<ObjectId, usize>,
+    /// Where the query type is that requirements are read from.
+    query: Place,
     /// Whether nobody sees what is executed now.
     is_hidden: bool,
     /// Whether a requirement is being read.
@@ -211,6 +213,7 @@ pub fn execute(case: &Case) -> Response {
         fetched: HashMap::new(),
         checked: HashMap::new(),
         nodes: HashMap::new(),
+        query: QUERY.to_owned(),
         is_hidden: false,
         is_required: false,
     };
@@ -467,11 +470,14 @@ impl<'a> Reference<'a> {
         let (path, arguments) = (path.clone(), arguments.clone());
         let is_detached = self.is_required || !coordinate.contains('.') || coordinate.starts_with("check ");
         let case = self.case;
-        let is_repeatable = match coordinate.split_once('.') {
+        let is_selective = match coordinate.split_once('.') {
             Some((type_name, field)) => case.resolver(type_name, field).is_some_and(|resolver| resolver.is_selective),
             None => case.node(&coordinate).is_some_and(|node| node.is_selective),
         };
-        self.saw_if(is_repeatable, "selective");
+        self.saw_if(is_selective, "selective");
+        // A reference checks the type of its root field too. Upstream: `FieldResolver.resolveShallowFieldResult`
+        let is_type_check = coordinate.starts_with("check ") && !coordinate.contains('.');
+        let is_repeatable = is_selective || case.is_by_reference && is_type_check;
         let is_optional = self.is_hidden;
         self.response.calls.push(Call {
             paths: vec![path],
@@ -513,14 +519,24 @@ impl<'a> Reference<'a> {
         let type_name = &object.type_name;
         let (produced, call) = if case.has_resolver(type_name, field) {
             let requires = case.resolver(type_name, field).map(|resolver| &resolver.requires);
+            let is_mutation = type_name == MUTATION;
             let read = match requires {
+                // A mutation asks with a subquery, which has its own results.
+                // Upstream: `EngineImpl.resolveSelectionSet`
+                Some(requires) if is_mutation && !requires.is_empty() => {
+                    self.saw("subquery");
+                    let outer = std::mem::replace(&mut self.query, format!("{own}?"));
+                    let read = self.read_requirement(requires, object, place, arguments, true, path);
+                    self.query = outer;
+                    read
+                }
                 Some(requires) => self.read_requirement(requires, object, place, arguments, true, path),
                 None => Ok(JsonMap::new()),
             };
             self.saw("resolver");
             self.saw_if(read.is_err(), "requires.failed");
             // Without the variables, the resolver is not called.
-            let is_called = !matches!(read, Err(Unread::Variables(_)));
+            let is_called = is_mutation || !matches!(read, Err(Unread::Variables(_)));
             let call = is_called.then(|| self.call(format!("{type_name}.{field}"), arguments, path));
             let produced = read.map(|read| case.resolve(type_name, field, arguments, &read)).map_err(Unread::kind);
             (produced, call)
@@ -609,7 +625,10 @@ impl<'a> Reference<'a> {
                         let sets = [(&selections[..], false)];
                         let data = match name {
                             "object" => self.read(object, place, &sets, is_checked, path),
-                            _ => self.read(&ObjectId::root(QUERY), &QUERY.to_owned(), &sets, is_checked, path),
+                            _ => {
+                                let place = self.query.clone();
+                                self.read(&ObjectId::root(QUERY), &place, &sets, is_checked, path)
+                            }
                         };
                         self.variables = outer;
                         data.map_err(Unread::Data)
@@ -661,6 +680,10 @@ impl<'a> Reference<'a> {
         }
         if let Some(kind) = failure {
             return Err(kind);
+        }
+        if object.type_name == MUTATION {
+            // Those of a subquery are used as they are.
+            return Ok(variables);
         }
         // Upstream: `FieldExecutionHelpers.resolveVariables`. Arguments are coerced once more.
         coerce_variable_values(&self.case.schema, &definitions, &variables).map_err(|_| ErrorKind::Coercion)
@@ -790,9 +813,10 @@ impl<'a> Reference<'a> {
         match (of_field, of_type) {
             (Some(field), Some(ty)) => {
                 self.saw("checker.both");
-                // Upstream: `AccessCheckRunner.combineWithTypeCheck`. A checker that fails wins over one that denies.
+                // Upstream: `AccessCheckRunner.combineWithTypeCheck`. A checker that fails wins over one that denies,
+                // and the one of the field over the one of the type.
                 let is_for_clients_only = field.is_for_clients_only && ty.is_for_clients_only;
-                let kind = if field.kind == ErrorKind::Checker { ty.kind } else { field.kind };
+                let kind = if field.is_unread { field.kind } else { ty.kind };
                 Some(Denial { kind, is_for_clients_only, is_unread: field.is_unread || ty.is_unread })
             }
             (of_field, of_type) => of_field.or(of_type),

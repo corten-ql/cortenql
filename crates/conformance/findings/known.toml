@@ -9,13 +9,14 @@ excludes = ["null_variable_in_condition"]
 [[finding]]
 id = "002-null-argument"
 title = "A null variable for a non-null argument fails the whole request without a response"
-cases = ["002-argument.json", "002-null-default.json", "002-input-field.json"]
-excludes = ["null_variable_in_non_null_position"]
+cases = ["002-argument.json", "002-default-of-interface.json", "002-null-default.json", "002-input-field.json"]
+excludes = ["null_variable_in_non_null_position", "default_only_in_interface"]
 
 [[finding]]
 id = "003-rejected-variable"
 title = "Some wrong variables fail the whole request without a response: DateTime, @oneOf, unknown fields"
 cases = ["003-date-time.json", "003-one-of.json", "003-unknown-field.json"]
+examples = ["jvm: 003-date-time", "jvm: 003-one-of", "jvm: 003-unknown-field"]
 excludes = ["variable_without_response"]
 
 [[finding]]
@@ -71,6 +72,10 @@ examples = [
     'default: type Query { a(x: Int! = null): Int }',
     'default: input I { a: Int } type Query { a(x: I = {b: 1}): Int }',
     'default: input I @oneOf { a: Int b: Int } type Query { a(x: I = {a: 1, b: 1}): Int }',
+    # A valid schema that graphql-java refuses.
+    "jvm: spec-18",
+    "jvm: viaduct-18",
+    "jvm: selective-18",
 ]
 
 [[finding]]
@@ -93,7 +98,8 @@ excludes = ["same_key"]
 [[finding]]
 id = "015-denied-missing-node"
 title = "The whole response is lost if access is denied to a node that cannot be loaded"
-cases = ["015-denied-missing-node.json"]
+cases = ["015-denied-missing-node.json", "015-denied-reference.json"]
+examples = ["jvm: 015-denied-missing-node", "jvm: 015-denied-reference"]
 excludes = ["checked_missing_node"]
 
 [[finding]]
@@ -106,6 +112,7 @@ excludes = ["failing_field_in_selective_result"]
 id = "017-selective-list-of-several-types"
 title = "After a selective resolver runs again, resolvers of sibling items run that nothing needs"
 cases = ["017-selective-list-of-several-types.json"]
+examples = ["jvm: 017-selective-list-of-several-types"]
 excludes = ["mixed_list_in_selective_result"]
 
 [[finding]]
@@ -118,4 +125,24 @@ excludes = ["requirement_of_field_in_itself"]
 id = "019-whole-big-decimal"
 title = "A selective resolver loses data below an argument with a whole BigDecimal from a variable"
 cases = ["019-whole-big-decimal.json"]
+examples = ["jvm: 019-whole-big-decimal"]
 excludes = ["big_decimal_argument_with_selective_resolver"]
+
+[[finding]]
+id = "021-reference-without-selections"
+title = "A reference to a root field fails if everything below it is skipped"
+cases = ["021-reference-without-selections.json"]
+examples = ["jvm: 021-reference-without-selections"]
+excludes = ["reference_without_selections"]
+
+[[finding]]
+id = "022-subquery-with-empty-object"
+title = "A subquery never ends if everything below one of its objects is skipped"
+cases = ["022-subquery-with-empty-object.json"]
+excludes = ["subquery_with_empty_object"]
+
+[[finding]]
+id = "023-selective-request-never-freed"
+title = "A request with a selective resolver is never freed"
+examples = ["leak: selective node"]
+excludes = ["freed_selective_request"]

@@ -205,6 +205,7 @@ fn edit_behaviours(case: &mut Case, countdown: &mut Countdown) {
     countdown.remove_all(&mut case.data);
     countdown.remove_all(&mut case.checkers);
     countdown.remove_all(&mut case.nodes);
+    countdown.replace(&mut case.is_by_reference, false);
     countdown.remove_one(&mut case.checkers, 0);
     countdown.remove_one(&mut case.nodes, 0);
     requirements(case).for_each(|requires| countdown.replace(requires, Requirement::default()));

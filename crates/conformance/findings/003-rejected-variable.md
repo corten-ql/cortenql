@@ -23,7 +23,7 @@ These failures are `GraphQLError`s in graphql-java, whose `Execution.execute` tu
 - `{"errors": [{"message": "Exactly one key must be specified for OneOf type 'O'.", "extensions": {"classification": "ValidationError"}}]}`
 - `{"errors": [{"message": "The variables input contains a field name 'z' that is not defined for input object type 'I' ", "extensions": {"classification": "ValidationError"}}]}`
 
-So here the port differs from graphql-java. Viaduct as a whole was not run on the JVM.
+The Kotlin engine as a whole gives such responses too, see `golden/engine.jsonl`. So this is a mistake of the port.
 
 ## Probable cause
 

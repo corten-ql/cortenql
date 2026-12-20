@@ -121,6 +121,8 @@ pub struct GenConfig {
     pub batching_weight: f64,
     /// That a resolver is selective.
     pub selective_weight: f64,
+    /// That resolvers give references to root fields.
+    pub reference_weight: f64,
     /// Features that a finding excludes. The decisions for them are still drawn, so that a seed gives the same
     /// case otherwise.
     pub excluded: BTreeSet<String>,
@@ -156,6 +158,7 @@ impl Default for GenConfig {
             requirement_weight: 0.0,
             batching_weight: 0.0,
             selective_weight: 0.0,
+            reference_weight: 0.0,
             excluded: BTreeSet::new(),
         }
     }
@@ -173,7 +176,9 @@ impl GenConfig {
         let world = world::generate(self, &schema, &mut draw);
         let (resolvers, data) = behaviours::generate(self, &schema, &world, &mut draw);
         let (operation, variables) = operation::generate(self, &schema, &mut draw);
-        let mut case = Case { schema, world, resolvers, nodes, checkers: Vec::new(), data, operation, variables };
+        let checkers = Vec::new();
+        let is_by_reference = own.chance(self.reference_weight);
+        let mut case = Case { schema, world, resolvers, nodes, checkers, data, is_by_reference, operation, variables };
         requirements::generate(self, &mut case, &mut own);
         exclusion::limit_repetition(&mut case);
         for (feature, correct) in exclusion::CORRECTIONS {

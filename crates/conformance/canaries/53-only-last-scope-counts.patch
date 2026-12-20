@@ -1,0 +1,13 @@
+Of several scopes only the last one counts.
+
+--- a/crates/graphql/src/scope_visitors.rs
++++ b/crates/graphql/src/scope_visitors.rs
+@@ -149,7 +149,7 @@
+         let Some(metadata) = (self.metadata)(visited.name)? else { return Ok(()) };
+         let mut in_scope: HashSet<&ChildKey> = HashSet::new();
+         for scope in self.applied_scopes {
+-            in_scope.extend(metadata.elements_for_scopes.get(scope).into_iter().flatten());
++            in_scope = metadata.elements_for_scopes.get(scope).into_iter().flatten().collect();
+             if self.include_tenant_local_fields {
+                 in_scope.extend(metadata.tenant_local_elements_for_scopes.get(scope).into_iter().flatten());
+             }

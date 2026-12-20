@@ -38,6 +38,7 @@ fn query(sdl: &str, objects: Vec<WorldObject>, selections: Vec<Selection>) -> Ca
         nodes: vec![],
         checkers: vec![],
         data,
+        is_by_reference: false,
         operation,
         variables,
     }

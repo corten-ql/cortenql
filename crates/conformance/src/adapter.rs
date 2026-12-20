@@ -8,8 +8,8 @@ use futures_util::future::{join_all, BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 use viaduct_conformance_model::behaviour::Produced;
 use viaduct_conformance_model::case::{
-    Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, Requirement, SchemaSpec, Selection, Timing,
-    TypeKind, VariableSource, WorldValue, MUTATION, QUERY,
+    Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, RequiredVariable, Requirement, SchemaSpec,
+    Selection, Timing, TypeKind, VariableSource, WorldValue, MUTATION, QUERY,
 };
 use viaduct_conformance_model::reference::{ErrorKind, Path, Segment};
 use viaduct_engine::api::batch_execution_context::invocation_context_for;
@@ -28,6 +28,7 @@ use viaduct_engine::api::engine_value::EngineValue;
 use viaduct_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use viaduct_engine::api::graphql_error::{ErrorClassification, GraphQLError};
 use viaduct_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
+use viaduct_engine::api::options::ResolveSelectionSetOptions;
 use viaduct_engine::api::required_selection_set::RequiredSelectionSet;
 use viaduct_engine::api::resolver_error::PathSegment;
 use viaduct_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
@@ -48,6 +49,10 @@ use crate::observe::Journal;
 
 /// Begins the message of every failure that a case asks for, so that it is not mistaken for one of the engine.
 const FAILURE: &str = "requested failure: ";
+/// Begins the names of the root fields that give an object by its id.
+const REFERENCE: &str = "the_";
+/// The defaults would add a definition without the mutations, since they only know types that they add.
+const MUTATIONS: &str = "schema {\n  query: Query\n  mutation: Mutation\n}\n";
 /// Begins the message of every checker that denies access.
 const DENIAL: &str = "access denied: ";
 
@@ -67,20 +72,33 @@ const WRONG_VALUE: [&str; 6] = [
 struct Shared {
     case: Case,
     schema: EngineSchema,
-    journal: Journal,
 }
 
+/// The text of the schema of a case.
+pub fn sdl(case: &Case) -> String {
+    let mut sdl = case.schema.to_sdl();
+    if case.is_by_reference {
+        let fields = case.schema.objects().map(|name| format!("  {REFERENCE}{name}(id: ID!): {name}\n"));
+        sdl += &format!("extend type Query {{\n{}}}\n", fields.collect::<String>());
+    }
+    if case.schema.get(MUTATION).is_some() {
+        sdl += MUTATIONS;
+    }
+    sdl
+}
 /// The schema of a case, with the defaults that every application gets.
 pub fn schema(case: &Case) -> Result<EngineSchema, Throwable> {
-    schema_of(&case.schema, case.schema.to_sdl())
+    parse(&sdl(case))
 }
 /// The same for another text, such as one with directives that a case does not have.
 pub fn schema_of(spec: &SchemaSpec, mut sdl: String) -> Result<EngineSchema, Throwable> {
-    if spec.types.iter().any(|ty| ty.name == MUTATION) {
-        // The defaults would add a definition without the mutations, since they only know types that they add.
-        sdl += "schema {\n  query: Query\n  mutation: Mutation\n}\n";
+    if spec.get(MUTATION).is_some() {
+        sdl += MUTATIONS;
     }
-    let mut registry = TypeDefinitionRegistry::parse(&sdl, "case.graphqls")?;
+    parse(&sdl)
+}
+fn parse(sdl: &str) -> Result<EngineSchema, Throwable> {
+    let mut registry = TypeDefinitionRegistry::parse(sdl, "case.graphqls")?;
     // A case says itself whether it has nodes.
     let defaults = AddDefaults {
         include_node_definition: IncludeNodeSchema::Never,
@@ -92,10 +110,14 @@ pub fn schema_of(spec: &SchemaSpec, mut sdl: String) -> Result<EngineSchema, Thr
     Ok(EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry)?))
 }
 
-/// The engine of a case. The resolvers write to the journal.
-pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwable> {
+/// The engine of a case. The resolvers write to the journal of the request.
+pub fn engine(case: &Case) -> Result<Arc<dyn Engine>, Throwable> {
     let schema = schema(case)?;
-    let shared = Arc::new(Shared { case: case.clone(), schema: schema.clone(), journal });
+    engine_for(case, schema.clone(), schema)
+}
+/// The same for clients that only see a part of the schema.
+pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> Result<Arc<dyn Engine>, Throwable> {
+    let shared = Arc::new(Shared { case: case.clone(), schema: schema.clone() });
 
     let mut resolvers: FieldExecutors = Vec::new();
     for ty in &case.schema.types {
@@ -103,19 +125,29 @@ pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwabl
         let is_root = ty.name == QUERY || ty.name == MUTATION;
         for field in fields.iter().filter(|field| is_root || case.has_resolver(&ty.name, &field.name)) {
             let spec = case.resolver(&ty.name, &field.name);
+            let mut requires = spec.map(|spec| spec.requires.clone()).unwrap_or_default();
+            let subquery = (ty.name == MUTATION && !requires.query.is_empty()).then(|| {
+                let text = OperationSpec::print(&std::mem::take(&mut requires.query));
+                (text, std::mem::take(&mut requires.variables))
+            });
             let resolver = Resolver {
                 shared: shared.clone(),
                 type_name: ty.name.clone(),
                 field: field.name.clone(),
                 coordinate: format!("{}.{}", ty.name, field.name),
                 metadata: ResolverMetadata::for_mock("conformance"),
-                requires: spec
-                    .map_or(Ok(Required::default()), |spec| Required::new(&ty.name, &spec.requires, false))?,
+                requires: Required::new(&ty.name, &requires, false)?,
+                subquery,
                 is_batching: spec.is_some_and(|spec| spec.is_batching),
                 is_selective: spec.is_some_and(|spec| spec.is_selective),
             };
             resolvers.push(((ty.name.clone(), field.name.clone()), Arc::new(resolver)));
         }
+    }
+    for name in case.schema.objects().filter(|_| case.is_by_reference) {
+        let (shared, metadata) = (shared.clone(), ResolverMetadata::for_mock("conformance"));
+        let referred = Referred { shared, type_name: name.to_owned(), metadata };
+        resolvers.push(((QUERY.to_owned(), format!("{REFERENCE}{name}")), Arc::new(referred)));
     }
     let mut nodes: NodeExecutors = Vec::new();
     for spec in &case.nodes {
@@ -127,19 +159,18 @@ pub fn engine(case: &Case, journal: Journal) -> Result<Arc<dyn Engine>, Throwabl
         let type_name = spec.on.split('.').next().expect("there is a first part");
         let required = Required::new(type_name, &spec.requires, true)?;
         let requires = required.object.map(|object| ("object".to_owned(), Some(object))).into_iter().collect();
-        let (shared, spec) = (shared.clone(), spec.clone());
-        checkers.0.insert(spec.on.clone(), Arc::new(Checker { shared, spec, requires }));
+        let spec = spec.clone();
+        checkers.0.insert(spec.on.clone(), Arc::new(Checker { spec, requires }));
     }
     let module = ModuleResolvers::of_executors("conformance", resolvers, nodes);
     let mut config = EngineConfiguration::default();
-    config.mat.is_enabled =
-        case.resolvers.iter().any(|resolver| resolver.is_selective) || case.nodes.iter().any(|node| node.is_selective);
+    config.mat.is_enabled = case.is_selective();
     let factory = DispatcherRegistryFactory {
         checker_executor_factory: Arc::new(checkers),
         ..DispatcherRegistryFactory::new(&schema, config.resolver_instrumentation.clone())
     };
     let registry = factory.create(&schema, &[module], &[])?;
-    Ok(EngineFactory::new(FullSchema::from(schema.clone()), config, registry).create(schema))
+    Ok(EngineFactory::new(FullSchema::from(schema.clone()), config, registry).create(visible))
 }
 
 async fn wait(timing: Timing) {
@@ -175,7 +206,53 @@ fn to_engine_value(shared: &Arc<Shared>, context: &Context, value: WorldValue, s
             let object_type = shared.schema.schema().get_object(&id.type_name).expect("the case is valid");
             EngineValue::NodeReference(context.create_node_reference(&id.id, object_type))
         }
+        WorldValue::Object(id) if shared.case.is_by_reference && selected.is_none() => {
+            let object_type = shared.schema.schema().get_object(&id.type_name).expect("the case is valid");
+            let arguments = JsonMap::from_iter([("id".to_owned(), id.id.into())]);
+            let path = vec![format!("{REFERENCE}{}", id.type_name)];
+            EngineValue::RootFieldReference(context.create_root_field_reference(path, object_type, arguments))
+        }
         WorldValue::Object(id) => Object::of(shared, context, id, selected.clone()).into(),
+    }
+}
+
+/// The resolver of a root field that only exists for references. The journal does not have it.
+struct Referred {
+    shared: Arc<Shared>,
+    type_name: String,
+    metadata: ResolverMetadata,
+}
+impl FieldResolverExecutor for Referred {
+    fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        None
+    }
+    fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
+        None
+    }
+    fn is_selective(&self) -> bool {
+        false
+    }
+    fn is_batching(&self) -> bool {
+        false
+    }
+    fn resolver_id(&self) -> &str {
+        &self.type_name
+    }
+    fn metadata(&self) -> &ResolverMetadata {
+        &self.metadata
+    }
+    fn batch_resolve<'a>(
+        &'a self,
+        selectors: &'a [Arc<FieldSelector>],
+        context: &'a Context,
+        _: Option<&'a ResolverInstrumentationContext>,
+    ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
+        let resolve = |selector: &Arc<FieldSelector>| {
+            let id = ObjectId::new(&self.type_name, selector.arguments["id"].as_str().expect("it is a text"));
+            (selector.clone(), Ok(Object::of(&self.shared, context, id, None).into()))
+        };
+        let results = selectors.iter().map(resolve).collect();
+        async move { Ok(results) }.boxed()
     }
 }
 
@@ -187,19 +264,31 @@ struct Resolver {
     coordinate: String,
     metadata: ResolverMetadata,
     requires: Required,
+    /// What a mutation asks for itself, with the variables in it.
+    subquery: Option<(String, Vec<RequiredVariable>)>,
     is_batching: bool,
     is_selective: bool,
 }
 impl Resolver {
     async fn resolve(&self, selector: &FieldSelector, context: &Context) -> Result<EngineValue, Throwable> {
         let arguments = &selector.arguments;
-        let _running = self.shared.journal.start(&self.coordinate, arguments);
+        let _running = Journal::of(context).start(&self.coordinate, arguments);
         let mut read = JsonMap::new();
         if self.requires.object.is_some() {
             read.insert("object".into(), read_all(&*(selector.sync_object_value_getter)().await?)?);
         }
         if self.requires.query.is_some() {
             read.insert("query".into(), read_all(&*(selector.sync_query_value_getter)().await?)?);
+        }
+        if let Some((selections, variables)) = &self.subquery {
+            let value = |variable: &RequiredVariable| match &variable.from {
+                VariableSource::Argument(name) => arguments.get(name).cloned().unwrap_or_default(),
+                VariableSource::Object(_) => unreachable!("a mutation requires nothing of its object"),
+            };
+            let variables = variables.iter().map(|variable| (variable.name.clone(), value(variable))).collect();
+            let selections = context.engine_selection_set_factory().from_text(QUERY, selections, variables)?;
+            let data = context.resolve_selection_set(&selections, ResolveSelectionSetOptions::default()).await?;
+            read.insert("query".into(), read_all(&*data)?);
         }
         let (produced, timing) = self.shared.case.resolve(&self.type_name, &self.field, arguments, &read);
         wait(timing).await;
@@ -288,7 +377,7 @@ impl NodeResolver {
     async fn load(&self, selector: &NodeSelector, context: &Context) -> Result<Arc<dyn EngineObjectData>, Throwable> {
         let id = selector.id.as_str();
         let arguments = JsonMap::from_iter([("id".to_owned(), id.into())]);
-        let _running = self.shared.journal.start(&self.spec.type_name, &arguments);
+        let _running = Journal::of(context).start(&self.spec.type_name, &arguments);
         wait(self.spec.timing).await;
         if self.spec.missing.iter().any(|missing| missing == id) {
             return Err(IllegalStateException(format!("{FAILURE}there is no {}#{id}", self.spec.type_name)).into());
@@ -327,7 +416,6 @@ impl NodeResolverExecutor for NodeResolver {
 
 /// Plays a checker.
 struct Checker {
-    shared: Arc<Shared>,
     spec: CheckerSpec,
     requires: CheckerSelectionSets,
 }
@@ -339,11 +427,11 @@ impl CheckerExecutor for Checker {
         &'a self,
         arguments: &'a JsonMap,
         data: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
-        _: &'a Context,
+        context: &'a Context,
         _: CheckerType,
     ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
         async move {
-            let _running = self.shared.journal.start(&format!("check {}", self.spec.on), arguments);
+            let _running = Journal::of(context).start(&format!("check {}", self.spec.on), arguments);
             let mut read = JsonMap::new();
             for (key, data) in data {
                 read.insert(key.clone(), read_all(&**data)?);

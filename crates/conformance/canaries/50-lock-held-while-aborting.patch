@@ -1,0 +1,15 @@
+The lock of the tasks is held while they are aborted, though a task that ends needs it.
+
+--- a/crates/engine/src/runtime/execution/request_scope.rs
++++ b/crates/engine/src/runtime/execution/request_scope.rs
+@@ -265,9 +265,7 @@
+     }
+     /// Aborts the tasks that have a handle. A task that is being started is aborted by `started`.
+     fn abort_all(&self) {
+-        // Aborting can drop a task here, which then needs the lock.
+-        let handles: Vec<_> = self.lock().handles.values().flatten().cloned().collect();
+-        handles.iter().for_each(AbortHandle::abort);
++        self.lock().handles.values().flatten().for_each(AbortHandle::abort);
+     }
+     /// Waits until no task is counted.
+     async fn wait_until_stopped(&self) {

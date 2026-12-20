@@ -38,6 +38,9 @@ def failures(output):
     """Returns the tests that noticed a bug. A stored case that behaves differently is not enough, so a test of
     spec.rs counts only if it found a case. The other files do not read the stored cases."""
     caught = set()
+    if "the engine does not give back its thread" in output:
+        # The watch ends the process, so there is no line about the test.
+        caught.add("the watch for blocked threads")
     for part in re.split(r"^ +Running ", output, flags=re.M):
         is_spec = part.startswith("tests/spec.rs")
         caught.update(re.findall(r"^(\w+) fails with CONFORMANCE_SEED" if is_spec else r"^test (\w+) \.\.\. FAILED", part, re.M))

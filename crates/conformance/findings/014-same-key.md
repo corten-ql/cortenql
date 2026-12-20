@@ -15,7 +15,7 @@ Clients choose their aliases freely, so any of them can meet this. The data is r
 
 ## Upstream
 
-`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/exceptions/FieldFetchingException.kt`: `require(cause !is FieldFetchingException || this.path != cause.path)` takes fields with the same path for the same field. By reading, upstream behaves the same; this was not run on the JVM.
+`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/exceptions/FieldFetchingException.kt`: `require(cause !is FieldFetchingException || this.path != cause.path)` takes fields with the same path for the same field. `golden/engine.jsonl` has the answer of the Kotlin engine, which is the same.
 
 ## Probable cause
 

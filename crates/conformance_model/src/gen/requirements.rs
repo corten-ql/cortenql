@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::values::{self, Position};
-use super::{Draw, GenConfig};
+use super::{used_variables, Draw, GenConfig};
 use crate::case::{
     Case, CheckerSpec, Condition, ConditionKind, Denies, FieldSelection, FieldSpec, InputSpec, InputValue, NodeSpec,
     RequiredVariable, Requirement, SchemaSpec, Selection, TypeKind, TypeRef, TypeSpec, VariableSource, WorldValue,
@@ -80,19 +80,24 @@ pub fn generate(config: &GenConfig, case: &mut Case, draw: &mut Draw) {
         resolver.is_batching = draw.chance(config.batching_weight);
         let is_mutation = resolver.coordinate.starts_with("Mutation.");
         resolver.is_selective = draw.chance(config.selective_weight) && !is_mutation;
-        // Upstream does not allow it for mutations, which use subqueries.
-        if draw.chance(config.requirement_weight) && !resolver.coordinate.starts_with("Mutation.") {
+        if draw.chance(config.requirement_weight) {
             let (type_name, field) = resolver.coordinate.split_once('.').expect("it is a field");
             let arguments = &case.schema.field(type_name, field).expect("it exists").arguments;
             let mut generator = Generator::new(config, case, &ranks, ranks[&resolver.coordinate], arguments, "r");
-            let (on_object, on_query) = (draw.chance(0.8), draw.chance(0.4));
-            if on_object && type_name != QUERY {
+            let (on_object, on_query) = (draw.chance(0.8), draw.chance(0.4) || is_mutation);
+            if on_object && type_name != QUERY && !is_mutation {
                 generator.add_to_object(type_name, 3, draw);
             }
             if on_query {
                 generator.requires.query = generator.selections(QUERY, 3, None, draw);
+                if is_mutation {
+                    let (alias, name) = (Some(generator.new_key()), "__typename".to_owned());
+                    let (arguments, conditions, selections) = Default::default();
+                    let field = FieldSelection { alias, name, arguments, conditions, selections };
+                    generator.requires.query.push(Selection::Field(field));
+                }
             }
-            resolver.requires = generator.requires;
+            resolver.requires = generator.finish();
         }
     }
     case.resolvers = resolvers;
@@ -105,7 +110,7 @@ pub fn generate(config: &GenConfig, case: &mut Case, draw: &mut Draw) {
             let (limit, depth) = ranks.get(&on).map_or((0, 1), |rank| (*rank, 3));
             let mut generator = Generator::new(config, case, &ranks, limit, &arguments, "c");
             generator.add_to_object(type_name, depth, draw);
-            requires = generator.requires;
+            requires = generator.finish();
         }
         let denies = *draw.pick(&[Denies::Nothing, Denies::Some, Denies::Some, Denies::Everything]);
         let (is_for_clients_only, timing) = (draw.chance(0.3), super::behaviours::timing(config, draw));
@@ -136,6 +141,13 @@ impl<'a> Generator<'a> {
         prefix: &'static str,
     ) -> Self {
         Self { config, case, ranks, limit, arguments, requires: Requirement::default(), prefix, keys: BTreeSet::new() }
+    }
+    /// What was generated. A selection that came to nothing leaves its variables.
+    fn finish(self) -> Requirement {
+        let Requirement { object, query, mut variables } = self.requires;
+        let used = used_variables(&[&object[..], &query[..]].concat(), &[]);
+        variables.retain(|variable| used.contains(&variable.name));
+        Requirement { object, query, variables }
     }
     fn add_to_object(&mut self, type_name: &'a str, depth: usize, draw: &mut Draw) {
         let selections = self.selections(type_name, depth, Some(type_name), draw);

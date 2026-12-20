@@ -1,6 +1,6 @@
 # Conformance test system: design
 
-Status: milestones 1 and 2 are implemented, see `crates/conformance/README.md`. Audience: the engineer or agent that implements it.
+Status: implemented, in a smaller form than planned, see `crates/conformance/README.md`. Audience: the engineer or agent that implements it.
 
 The goal is to find out whether the Rust engine behaves like Airbnb Viaduct at the commit in `NOTICE`, and whether it has faults that only Rust can have (panics, hangs, leaks, stack overflow, scheduling races). The system generates schemas, resolvers, checkers and operations, runs them through the real engine, and compares the result with oracles that share no code with the engine.
 

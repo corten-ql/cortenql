@@ -32,6 +32,10 @@ impl Case {
     pub fn node(&self, type_name: &str) -> Option<&NodeSpec> {
         self.nodes.iter().find(|node| node.type_name == type_name)
     }
+    /// Whether any resolver gives only what is selected.
+    pub fn is_selective(&self) -> bool {
+        self.resolvers.iter().any(|resolver| resolver.is_selective) || self.nodes.iter().any(|node| node.is_selective)
+    }
     /// The checker on the field or type.
     pub fn checker(&self, on: &str) -> Option<&CheckerSpec> {
         self.checkers.iter().find(|checker| checker.on == on)

@@ -15,7 +15,7 @@ The response is right. The cost is resolver calls that nothing asked for, with t
 
 ## Upstream
 
-`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/QueryPlanFilter.kt`, `projectSelectionSet`: the selections of the object that lacks a field have an object type as their parent type, so they get no type condition. `MatParameters.createFromLedger` has put them below a list that can have other types, and `prepareMatPlanLaunch` then starts the plan on all items. By reading, upstream behaves the same; this was not run on the JVM.
+`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/QueryPlanFilter.kt`, `projectSelectionSet`: the selections of the object that lacks a field have an object type as their parent type, so they get no type condition. `MatParameters.createFromLedger` has put them below a list that can have other types, and `prepareMatPlanLaunch` then starts the plan on all items. By reading, upstream does the same. The Kotlin engine did not answer this case within 15 seconds, see `golden/engine.jsonl`, and why was not examined. The port does answer.
 
 ## Probable cause
 

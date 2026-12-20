@@ -11,16 +11,20 @@ Oracle: A, the specification executor. Found by `viaduct` in `tests/viaduct.rs`.
 | Expected | `{"l": null, "c": null}` and an error at `/c`. |
 | Actual | `{"data": null}` without any error. |
 
+[`corpus/015-denied-reference.json`](../corpus/015-denied-reference.json) has the same without a node: a resolver gives a reference to a root field, and the checker of the type denies access. The check is part of loading the reference, so that fails, and then the field is checked too.
+
 It depends on time. If the resolver of the node takes longer than `l`, the response is the expected one.
 
 ## Upstream
 
-`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/FieldCompleter.kt`, `combineValues`: `surfaceOrSuppress` asks `oer.isResolvedToNull()`, which throws if the loading has failed. If it has failed before, the call is not inside a deferred value, so the exception leaves the completion of the field and of all objects around it. By reading, upstream has the same mistake; this was not run on the JVM, so the response that its clients get is not known.
+The Kotlin engine gives the expected response for both cases, also when the resolvers wait as in the case, see `golden/engine.jsonl`. So this is a mistake of the port.
 
 ## Probable cause
 
-Ported faithfully: `crates/engine/src/runtime/execution/field_completer.rs`, `checked_result`, `object.is_resolved_to_null()?`.
+`crates/engine/src/runtime/execution/field_completer.rs`, `checked_result`: `object.is_resolved_to_null()?` fails if the loading has failed. That failure leaves the completion of the field and of all objects around it, instead of becoming the result of the field.
+
+`combineValues` in `FieldCompleter.kt` reads the same, so the difference must be in what is around it. It was not found.
 
 ## Effect on generation
 
-`known.toml` excludes `checked_missing_node`: if a checker can be applied to objects of a node type, or to a field that can give them, all nodes of the type can be loaded.
+`known.toml` excludes `checked_missing_node`: if a checker can be applied to objects of a node type, or to a field that can give them, all nodes of the type can be loaded. If resolvers give references, checkers of types let resolvers read.

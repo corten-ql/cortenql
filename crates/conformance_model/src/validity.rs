@@ -100,8 +100,16 @@ fn check_requirement(case: &Case, on: &str, requires: &Requirement) -> Result<()
         return if requires.variables.is_empty() { Ok(()) } else { Err(format!("{on} has unused variables")) };
     }
     let (type_name, field) = on.split_once('.').unwrap_or((on, ""));
-    if type_name == MUTATION {
-        return Err("a mutation must not require anything".into());
+    if type_name == MUTATION && !requires.object.is_empty() {
+        return Err("a mutation must not require anything of its object".into());
+    }
+    // Upstream: `QueryPlanFactory.buildFromSelections` does not support an empty subquery.
+    let stays = |selection: &Selection| match selection {
+        Selection::Field(field) => field.conditions.is_empty() && field.selections.is_empty(),
+        _ => false,
+    };
+    if type_name == MUTATION && !requires.query.iter().any(stays) {
+        return Err("a subquery must have a leaf that is never left out".into());
     }
     let arguments = case.schema.field(type_name, field).map_or(&[][..], |field| &field.arguments);
     for RequiredVariable { name, ty, from } in &requires.variables {

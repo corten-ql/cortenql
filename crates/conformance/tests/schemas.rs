@@ -1,19 +1,27 @@
 //! Section 6.8 of `docs/test-system-design.md`: schemas as text, and the parts of them that `@scope` shows.
 use std::collections::{BTreeMap, BTreeSet};
-use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use apollo_compiler::ast::{FieldDefinition, InputValueDefinition};
+use apollo_compiler::introspection::partial_execute;
+use apollo_compiler::request::coerce_variable_values;
+use apollo_compiler::response::JsonMap;
 use apollo_compiler::schema::ExtendedType;
-use apollo_compiler::{Node, Schema};
+use apollo_compiler::validation::Valid;
+use apollo_compiler::{ExecutableDocument, Node, Schema};
+use serde_json::Value as JsonValue;
 use viaduct_conformance::adapter;
 use viaduct_conformance::corpus::Known;
 use viaduct_conformance::property::check_by;
+use viaduct_conformance::runtime::{on_one_thread, without_panic, NoAnswer, Service};
 use viaduct_conformance_model::case::{Case, SchemaSpec};
 use viaduct_conformance_model::gen::exclusion::LOST_CIRCLE;
-use viaduct_conformance_model::gen::{Draw, GenConfig};
+use viaduct_conformance_model::gen::{schemas, Draw, GenConfig};
+use viaduct_conformance_model::normalize::compare;
+use viaduct_conformance_model::reference::{self, ErrorKind};
 use viaduct_conformance_model::scope::{self, Scopes, Scoping, SCOPES};
 use viaduct_conformance_model::validity;
 use viaduct_engine::api::document_parser;
+use viaduct_engine::api::engine_schema::EngineSchema;
 use viaduct_graphql::ast_node;
 use viaduct_graphql::graphql_schema::GraphQLSchema;
 use viaduct_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView, ScopedSchemaBuilder};
@@ -86,6 +94,117 @@ fn text() {
         Ok(["schema"])
     };
     check_by("text", GenConfig::default(), &[("schema", 100)], judge, |_| String::new());
+}
+
+/// All that clients can ask about a schema.
+const INTROSPECTION: &str = "
+    query($all: Boolean = true) {
+      __schema {
+        description queryType { name } mutationType { name } subscriptionType { name } types { ...T }
+        directives { name description isRepeatable locations args(includeDeprecated: $all) { ...I } }
+      }
+      __type(name: \"Query\") { ...T }
+      missing: __type(name: \"Missing\") { name }
+    }
+    fragment T on __Type {
+      kind name description specifiedByURL
+      fields(includeDeprecated: $all) {
+        name description isDeprecated deprecationReason args(includeDeprecated: $all) { ...I } type { ...R }
+      }
+      some: fields { name args { name } }
+      inputFields(includeDeprecated: $all) { ...I }
+      someInput: inputFields { name }
+      interfaces { ...R } possibleTypes { ...R }
+      enumValues(includeDeprecated: $all) { name description isDeprecated deprecationReason }
+      someValues: enumValues { name }
+    }
+    fragment I on __InputValue { name description defaultValue isDeprecated deprecationReason type { ...R } }
+    fragment R on __Type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { name } } } } }";
+/// What `INTROSPECTION` is asked about besides generated schemas, which have no descriptions and directives.
+const DESCRIBED: &str = r#"
+    "Marks" directive @mark("How" level: Int = 1, old: String @deprecated) repeatable on FIELD | OBJECT
+    "A time" scalar Moment @specifiedBy(url: "https://example.com/moment")
+    "A \"shape\"" interface Shape { "Its size" size(unit: Unit = CM): Float, name: String @deprecated(reason: "unused") }
+    type Circle implements Shape { size(unit: Unit = CM): Float, name: String }
+    union Any = Circle | Query
+    enum Unit { CM "Old" INCH @deprecated }
+    input Box { a: [Int!]! = [1, 2], b: Box = {a: 3}, s: String = "q\"é", old: Int @deprecated(reason: "gone") }
+    """
+    Many
+    lines
+    """
+    type Query { x(box: Box = {a: [1]}): Int, all: [[Any!]]! }
+"#;
+
+/// Lists of named things in the order of their names. The specification has no order for them.
+fn in_order(value: JsonValue) -> JsonValue {
+    match value {
+        JsonValue::Array(items) => {
+            let mut items: Vec<_> = items.into_iter().map(in_order).collect();
+            items.sort_by_key(|item| item.get("name").map_or_else(|| item.to_string(), JsonValue::to_string));
+            items.into()
+        }
+        JsonValue::Object(fields) => {
+            JsonValue::Object(fields.into_iter().map(|(name, value)| (name, in_order(value))).collect())
+        }
+        other => other,
+    }
+}
+/// Oracle: the introspection of `apollo-compiler`. The engine has its own.
+fn check_introspection(case: &Case, schema: EngineSchema) -> Result<(), String> {
+    let valid = Valid::assume_valid(Schema::clone(schema.schema()));
+    let document = ExecutableDocument::parse_and_validate(&valid, INTROSPECTION, "introspection.graphql");
+    let document = document.map_err(|error| error.to_string())?;
+    let operation = document.operations.get(None).map_err(|_| "there is no operation")?;
+    let variables = coerce_variable_values(&valid, operation, &JsonMap::new()).map_err(|error| format!("{error:?}"))?;
+    let expected = partial_execute(&valid, &valid.implementers_map(), &document, operation, &variables);
+    let expected = serde_json::to_value(expected.map_err(|error| format!("{error:?}"))?).expect("it is JSON");
+    assert!(expected.get("errors").is_none(), "the oracle fails: {expected}");
+
+    let mut case = case.clone();
+    case.operation.operation_name = None;
+    case.variables.clear();
+    let engine = adapter::engine_for(&case, schema.clone(), schema).map_err(|error| error.to_string())?;
+    let actual = on_one_thread(async { Service::of(engine).answer(&case, INTROSPECTION).await });
+    let actual = actual.map_err(|error| error.to_string())?;
+    let (expected, data) = (in_order(expected["data"].clone()), in_order(actual.data.unwrap_or_default()));
+    let mut differences = Vec::new();
+    differ("", &expected, &data, &mut differences);
+    differences.truncate(5);
+    match differences.is_empty() && actual.errors.is_empty() {
+        true => Ok(()),
+        false => Err(format!("introspection, errors {:?}:\n{}", actual.messages, differences.join("\n"))),
+    }
+}
+fn differ(path: &str, expected: &JsonValue, actual: &JsonValue, differences: &mut Vec<String>) {
+    match (expected, actual) {
+        (JsonValue::Object(a), JsonValue::Object(b)) if a.keys().eq(b.keys()) => {
+            a.iter().for_each(|(key, value)| differ(&format!("{path}.{key}"), value, &b[key], differences));
+        }
+        (JsonValue::Array(a), JsonValue::Array(b)) if a.len() == b.len() => {
+            a.iter().zip(b).enumerate().for_each(|(i, (a, b))| differ(&format!("{path}.{i}"), a, b, differences));
+        }
+        _ if expected == actual => {}
+        _ => differences.push(format!("{path}: expected {expected}, but got {actual}")),
+    }
+}
+
+#[test]
+fn introspection() {
+    let judge = |case: &Case, _| {
+        let schema = adapter::schema(case).map_err(|error| error.to_string())?;
+        check_introspection(case, schema).map(|()| ["schema"])
+    };
+    check_by("introspection", GenConfig::default(), &[("schema", 100)], judge, |_| String::new());
+}
+#[test]
+fn introspection_of_descriptions() {
+    let mut case = GenConfig::default().generate(0);
+    case.schema = schemas::parse("type Query { x: Int }");
+    (case.resolvers, case.nodes, case.checkers) = Default::default();
+    case.data.clear();
+    let schema = adapter::schema_of(&case.schema, DESCRIBED.into()).expect("the schema is valid");
+    check_introspection(&case, schema).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// Whether a field has an argument of a type that the view does not have. Upstream does not look at arguments, so
@@ -172,6 +291,51 @@ fn scopes() {
     check_by("scopes", GenConfig::default(), &required, judge, |_| String::new());
 }
 
+/// Clients that see a part of the schema get the same answers, but only if the operation stays within that part.
+#[test]
+fn clients_with_scopes() {
+    let judge = |case: &Case, number: u64| {
+        let mut draw = Draw::new(number);
+        let scoping = Scoping::generate(&case.schema, &mut draw);
+        let selected = scope::some(&Scopes::from(SCOPES), 0.5, &mut draw);
+        if !scoping.follows_rules(&case.schema) || reference::execute(case).is_too_large() {
+            return Ok(None);
+        }
+        let view = scoping.view(&case.schema, &selected);
+        if has_lost_argument(&case.schema, &view) || scoping.loses_circle(&case.schema, &selected) {
+            return Ok(None);
+        }
+        let Ok(schema) = adapter::schema_of(&case.schema, scoping.to_sdl(&case.schema)) else { return Ok(None) };
+        let mode = SchemaScopingMode::scope_aware(SCOPES).expect("these are scopes");
+        let scoped = SchemaView::scoped(selected.iter().copied()).expect("these are scopes");
+        // The property above says when there has to be a view.
+        let Ok(visible) = ScopedSchemaBuilder::new(schema.schema().clone(), mode).build(&scoped) else {
+            return Ok(None);
+        };
+        let document = case.operation.to_document();
+        let is_allowed = validity::check_document(&view, &document).is_ok();
+        let result = without_panic(case, || {
+            on_one_thread(async {
+                let engine = adapter::engine_for(case, schema, EngineSchema::new(visible.filtered));
+                let engine = engine.map_err(|error| NoAnswer::NotBuilt(error.to_string()))?;
+                Service::of(engine).answer(case, &document).await
+            })
+        });
+        let observed = result.and_then(|result| result).map_err(|problem| problem.to_string())?;
+        let with_view = |problem: String| format!("{problem}\nfor {selected:?} of\n{}", scoping.to_sdl(&case.schema));
+        if is_allowed {
+            compare(&reference::execute(case), &observed).map_err(with_view)?;
+            return Ok(Some("allowed"));
+        }
+        let is_rejected = observed.data.is_none() && observed.errors.iter().all(|(_, e)| *e == ErrorKind::Request);
+        if !is_rejected || !observed.journal.is_empty() {
+            return Err(with_view("an operation is executed that uses what is hidden".into()));
+        }
+        Ok(Some("hidden"))
+    };
+    check_by("client", GenConfig::default(), &[("allowed", 10), ("hidden", 4)], judge, |_| String::new());
+}
+
 /// `U` only leads to `A`, which leads to nothing that is visible. With other names `U` is removed as well.
 #[test]
 fn scopes_in_a_circle() {
@@ -216,12 +380,14 @@ fn mistakes_in_unusual_text() {
         ("ast_node::parse_document", parse_node, &documents),
         ("GraphQLSchema::parse", parse_schema, &schemas),
     ];
+    // The other tests must not take these panics for theirs.
+    let case = GenConfig::default().generate(0);
     let (mut panics, mut accepted) = (Vec::new(), Vec::new());
     for (name, parse, templates) in functions {
         for template in templates {
             for text in texts {
                 let input = template.replace("TEXT", text);
-                match catch_unwind(AssertUnwindSafe(|| parse(&input))) {
+                match without_panic(&case, || parse(&input)) {
                     Ok(is_accepted) => accepted.extend(is_accepted.then(|| format!("{name} {input}"))),
                     Err(_) => panics.push((format!("{name} {input:?}"), "it panics".to_owned())),
                 }
@@ -238,7 +404,7 @@ fn mistakes_in_unusual_text() {
             }
             GraphQLSchema::make_unexecutable_schema(registry).is_ok()
         };
-        match catch_unwind(AssertUnwindSafe(parse)) {
+        match without_panic(&case, parse) {
             Ok(is_accepted) => accepted.extend(is_accepted.then(|| second.clone())),
             Err(_) => panics.push((format!("two files {text}"), "it panics".to_owned())),
         }

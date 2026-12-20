@@ -23,7 +23,7 @@ One may also read the specification as requiring an error for a null in a non-nu
 
 ## Upstream
 
-`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/constraints/Constraints.kt`, `ConditionalDirective.solve`: a variable that is not a `Boolean` gives `Unsolved`. `execution/CollectFields.kt` throws `IllegalStateException("Could not collect selection: …")` for that. By reading, upstream behaves the same; this was not run on the JVM.
+`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/constraints/Constraints.kt`, `ConditionalDirective.solve`: a variable that is not a `Boolean` gives `Unsolved`. `execution/CollectFields.kt` throws `IllegalStateException("Could not collect selection: …")` for that. The Kotlin engine gives no response either, see `golden/engine.jsonl`. There it is a `NullPointerException`.
 
 ## Probable cause
 

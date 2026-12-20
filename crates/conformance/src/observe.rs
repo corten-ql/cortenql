@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use viaduct_conformance_model::case::JsonMap;
 use viaduct_conformance_model::normalize::Event;
+use viaduct_engine::api::engine_execution_context::EngineExecutionContext;
 
 /// Records when resolvers start and end, with the arguments that the engine gave them.
 #[derive(Debug, Clone, Default)]
@@ -15,6 +16,15 @@ impl Journal {
         let call = events.len();
         events.push(Event::Start { call, coordinate: coordinate.to_owned(), arguments: arguments.clone() });
         Running { journal: self.clone(), call }
+    }
+    /// The one of the request that the context belongs to.
+    pub fn of(context: &Arc<dyn EngineExecutionContext>) -> &Self {
+        let context = context.request_context().expect("every request has a journal");
+        context.downcast_ref().expect("the context of a request is its journal")
+    }
+    /// Whether something of the request still has the journal. Its objects and contexts do.
+    pub fn is_used(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
     }
     /// All events so far.
     pub fn events(&self) -> Vec<Event> {

@@ -18,6 +18,15 @@ input I @oneOf { a: Int b: Int } type Query { a(x: I = {a: 1, b: 1}): Int }
 | Expected | `InvalidSchemaException: invalid schema: Invalid default value StringValue{value='a'} for type Int`, and alike. |
 | Actual | `GraphQLSchema::parse` accepts all of them. The mistake only shows when a request needs the default. |
 
+graphql-java also refuses two schemas that are valid by the specification, and that the port accepts:
+
+```graphql
+interface Face { x: U } type Obj implements Face { x: U! } union U = Obj
+interface Face { x(a: Int! = 1): Int } type Obj implements Face { x(a: Int!): Int }
+```
+
+The first is in `golden/engine.jsonl` as `spec-18`, `viaduct-18` and `selective-18`. A field with a union may not become non-null in an object type. This one is a mistake of graphql-java and not of the port.
+
 ## Probable cause
 
 `GraphQLSchema::make_unexecutable_schema` leaves validation to `apollo-compiler`, which does not check defaults. The rule of graphql-java is `graphql.schema.validation.DefaultValuesAreValid`.

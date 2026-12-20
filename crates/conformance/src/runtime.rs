@@ -2,23 +2,33 @@
 //! polls, and without blocking the thread.
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::pin::pin;
-use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Once, PoisonError};
 use std::task::Poll;
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt;
 use viaduct_conformance_model::case::Case;
-use viaduct_conformance_model::normalize::Observed;
+use viaduct_conformance_model::gen::exclusion::FREED_SELECTIVE_REQUEST;
+use viaduct_conformance_model::normalize::{Event, Observed};
 use viaduct_conformance_model::reference::{ErrorKind, Path};
-use viaduct_engine::api::execution_result::{EngineExecutionResult, ExecutionResult};
+use viaduct_engine::api::engine::Engine;
+use viaduct_engine::api::execution_result::{
+    EngineExecutionResult, ExecutionResult, IncrementalEntry, IncrementalUpdate, PendingEntry,
+};
+use viaduct_engine::api::graphql_error::GraphQLError;
+use viaduct_engine::api::resolver_error::PathSegment;
+use viaduct_engine::api::result_path::ResultPath;
 use viaduct_engine::api::ExecutionInput;
+use viaduct_errors::throwable::Throwable;
 
 use crate::adapter;
+use crate::corpus::Known;
 use crate::observe::Journal;
 
 /// In virtual time, which only passes when nothing else can be done. A request that waits for something that
@@ -38,6 +48,10 @@ pub enum NoAnswer {
     Failed(String),
     /// The engine panicked, also if it answered after that.
     Panicked(String),
+    /// Something of the request is left after its end.
+    Leaks(String),
+    /// The parts of an incremental response do not fit together.
+    WrongDelivery(String),
     /// The request neither finished nor could make progress, or it was polled without end.
     Hangs(String),
 }
@@ -47,6 +61,8 @@ impl fmt::Display for NoAnswer {
             Self::NotBuilt(problem) => write!(f, "the engine is not built: {problem}"),
             Self::Failed(problem) => write!(f, "the engine gives no response: {problem}"),
             Self::Panicked(problem) => write!(f, "the engine panics: {problem}"),
+            Self::Leaks(problem) => write!(f, "the engine does not let go of the request: {problem}"),
+            Self::WrongDelivery(problem) => write!(f, "the incremental response is wrong: {problem}"),
             Self::Hangs(problem) => write!(f, "the engine does not answer: {problem}"),
         }
     }
@@ -70,26 +86,223 @@ pub fn without_panic<T>(case: &Case, function: impl FnOnce() -> T) -> Result<T, 
 }
 
 fn run_unwatched(case: &Case, document: &str) -> Result<Observed, NoAnswer> {
+    on_one_thread(async { Service::new(case)?.answer(case, document).await })
+}
+/// Runs the future in virtual time. Nothing may be left of it at the end.
+pub fn on_one_thread<T>(future: impl Future<Output = Result<T, NoAnswer>>) -> Result<T, NoAnswer> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_time().start_paused(true).build();
-    let runtime = runtime.expect("a runtime can be created");
-    let journal = Journal::default();
-    let result = runtime.block_on(async {
-        let engine = adapter::engine(case, journal.clone()).map_err(|e| NoAnswer::NotBuilt(format!("{e:?}")))?;
-        let mut input = ExecutionInput::builder().operation_text(document).variables(case.variables.clone());
+    runtime.expect("a runtime can be created").block_on(async {
+        let result = future.await?;
+        let tasks = tokio::runtime::Handle::current().metrics().num_alive_tasks();
+        if tasks > 0 {
+            return Err(NoAnswer::Leaks(format!("{tasks} tasks are still there")));
+        }
+        Ok(result)
+    })
+}
+
+/// An engine that answers requests.
+pub struct Service(Arc<dyn Engine>);
+impl Service {
+    /// The one that has the resolvers of the case.
+    pub fn new(case: &Case) -> Result<Self, NoAnswer> {
+        adapter::engine(case).map(Self).map_err(|error| NoAnswer::NotBuilt(format!("{error:?}")))
+    }
+    /// One that was built in another way.
+    pub fn of(engine: Arc<dyn Engine>) -> Self {
+        Self(engine)
+    }
+    fn request<'a>(
+        &'a self,
+        case: &Case,
+        document: &str,
+        journal: &Journal,
+        is_incremental: bool,
+    ) -> impl Future<Output = Result<EngineExecutionResult, Throwable>> + Send + 'a {
+        let input = ExecutionInput::builder().operation_text(document).variables(case.variables.clone());
+        let mut input = input.request_context(Arc::new(journal.clone()));
         if let Some(name) = &case.operation.operation_name {
             input = input.operation_name(name.clone());
         }
-        let request = engine.execute(input.build().expect("the input is complete"), false);
-        match within_bounds(request).await {
-            Err(why) => Err(NoAnswer::Hangs(format!("{why}, after {:?}", journal.events()))),
-            Ok(Err(error)) => Err(NoAnswer::Failed(format!("{error:?}"))),
-            Ok(Ok(EngineExecutionResult::Complete(result))) => Ok(result),
+        self.0.execute(input.build().expect("the input is complete"), is_incremental)
+    }
+    /// Sends the request of the case with this document. Nothing of it may be left after the answer.
+    pub async fn answer(&self, case: &Case, document: &str) -> Result<Observed, NoAnswer> {
+        let journal = Journal::default();
+        let observed = match within_bounds(self.request(case, document, &journal, false)).await {
+            Err(why) => return Err(NoAnswer::Hangs(format!("{why}, after {:?}", journal.events()))),
+            Ok(Err(error)) => return Err(NoAnswer::Failed(format!("{error:?}"))),
+            Ok(Ok(EngineExecutionResult::Complete(result))) => observed(&result, &journal),
             Ok(Ok(EngineExecutionResult::Incremental(_))) => {
-                Err(NoAnswer::Failed("an incremental result was not asked for".into()))
+                return Err(NoAnswer::Failed("an incremental result was not asked for".into()));
+            }
+        };
+        released(case, &journal).await?;
+        Ok(observed)
+    }
+    /// The whole response to the case as clients get it, and what was called.
+    pub async fn response(&self, case: &Case) -> Result<(serde_json::Value, Vec<Event>), NoAnswer> {
+        let journal = Journal::default();
+        let result = within_bounds(self.request(case, &case.operation.to_document(), &journal, false)).await;
+        let result = result.map_err(|why| NoAnswer::Hangs(why.to_owned()))?;
+        let result = result.map_err(|error| NoAnswer::Failed(format!("{error:?}")))?;
+        Ok((result.to_specification().into(), journal.events()))
+    }
+    /// Whether nothing is left of the request of the case once it has been answered.
+    pub async fn frees(&self, case: &Case) -> bool {
+        let journal = Journal::default();
+        let result = within_bounds(self.request(case, &case.operation.to_document(), &journal, false)).await;
+        assert!(result.is_ok_and(|result| result.is_ok()), "there is no answer");
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        !journal.is_used()
+    }
+    /// Sends the request and gives it up after it was polled this often. Says whether it was still running. After
+    /// that nothing may start, and nothing may be left.
+    pub async fn cancel(&self, case: &Case, mut polls: usize) -> Result<bool, NoAnswer> {
+        let journal = Journal::default();
+        let mut request = Box::pin(self.request(case, &case.operation.to_document(), &journal, false));
+        let stopped = std::future::poll_fn(|context| {
+            if polls == 0 {
+                return Poll::Ready(true);
+            }
+            polls -= 1;
+            request.as_mut().poll(context).map(|_| false)
+        });
+        let is_stopped = within_bounds(stopped).await.map_err(|why| NoAnswer::Hangs(why.to_owned()))?;
+        let starts = |events: &[Event]| events.iter().filter(|event| matches!(event, Event::Start { .. })).count();
+        let before = starts(&journal.events());
+        drop(request);
+        released(case, &journal).await?;
+        let events = journal.events();
+        if starts(&events) > before {
+            return Err(NoAnswer::Leaks(format!("something starts after the request was given up: {events:?}")));
+        }
+        Ok(is_stopped)
+    }
+    /// Sends the request with a document that has `@defer`, and puts the parts together as a client does. With
+    /// `payloads` it only takes so many of them. Gives what it has and the number of payloads after the first one.
+    pub async fn deferred(
+        &self,
+        case: &Case,
+        document: &str,
+        payloads: Option<usize>,
+    ) -> Result<(Observed, usize), NoAnswer> {
+        let journal = Journal::default();
+        let hangs = |why: &str| NoAnswer::Hangs(format!("{why}, after {:?}", journal.events()));
+        let result = within_bounds(self.request(case, document, &journal, true)).await.map_err(hangs)?;
+        let result = result.map_err(|error| NoAnswer::Failed(format!("{error:?}")))?;
+        let mut client = Client::new(observed(result.result(), &journal));
+        let mut count = 0;
+        if let EngineExecutionResult::Incremental(incremental) = result {
+            client.announce(&incremental.pending)?;
+            client.has_next = incremental.has_next;
+            let mut updates = incremental.into_updates();
+            while payloads.is_none_or(|payloads| count < payloads) {
+                let update = within_bounds(updates.next()).await.map_err(hangs)?;
+                let Some(update) = update else { break };
+                client.receive(update.map_err(|error| NoAnswer::Failed(format!("{error:?}")))?)?;
+                count += 1;
             }
         }
-    })?;
-    Ok(observed(&result, &journal))
+        if payloads.is_none() {
+            client.finish()?;
+        }
+        released(case, &journal).await?;
+        Ok((Observed { journal: journal.events(), ..client.observed }, count))
+    }
+}
+
+/// Waits until everything that had the journal is gone. What was cancelled may need a moment.
+async fn released(case: &Case, journal: &Journal) -> Result<(), NoAnswer> {
+    static IS_KNOWN: LazyLock<bool> = LazyLock::new(|| Known::load().excluded().contains(FREED_SELECTIVE_REQUEST));
+    let is_kept = *IS_KNOWN && case.is_selective();
+    for turn in 0..5000 {
+        if !journal.is_used() || is_kept && turn == 100 {
+            let events = journal.events();
+            let ends = events.iter().filter(|event| matches!(event, Event::End { .. })).count();
+            return match ends * 2 == events.len() {
+                true => Ok(()),
+                false => Err(NoAnswer::Leaks(format!("a call has not ended: {events:?}"))),
+            };
+        }
+        if turn < 100 {
+            tokio::task::yield_now().await;
+        } else {
+            // With several threads, the one that has the rest of the request needs real time.
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+    Err(NoAnswer::Leaks("something still has the context of the request".into()))
+}
+
+/// What a client has received of an incremental response.
+struct Client {
+    observed: Observed,
+    /// The work that was announced and has not ended.
+    open: HashMap<String, PendingEntry>,
+    known: HashSet<String>,
+    has_next: bool,
+}
+impl Client {
+    fn new(observed: Observed) -> Self {
+        Self { observed, open: HashMap::new(), known: HashSet::new(), has_next: false }
+    }
+    fn announce(&mut self, pending: &[PendingEntry]) -> Result<(), NoAnswer> {
+        for entry in pending {
+            if !self.known.insert(entry.id.clone()) {
+                return wrong(format!("{entry:?} is announced twice"));
+            }
+            self.open.insert(entry.id.clone(), entry.clone());
+        }
+        Ok(())
+    }
+    fn receive(&mut self, update: IncrementalUpdate) -> Result<(), NoAnswer> {
+        if !self.has_next {
+            return wrong(format!("there is a payload after the last one: {update:?}"));
+        }
+        self.has_next = update.has_next;
+        self.announce(&update.pending)?;
+        for IncrementalEntry::Object { id, data, errors, sub_path } in update.incremental {
+            let Some(group) = self.open.get(&id) else { return wrong(format!("{id} gives data but is not open")) };
+            let path = group.path.to_vec().into_iter().chain(sub_path.iter().flat_map(ResultPath::to_vec));
+            let data_so_far: Option<&mut serde_json::Value> = self.observed.data.as_mut();
+            let target = path.fold(data_so_far, |target: Option<&mut serde_json::Value>, segment| match segment {
+                PathSegment::Key(key) => target?.get_mut(key),
+                PathSegment::Index(index) => target?.get_mut(index),
+            });
+            let Some(target) = target.and_then(serde_json::Value::as_object_mut) else {
+                return wrong(format!("there is no object for {data:?}"));
+            };
+            for (key, value) in data {
+                if target.insert(key.clone(), value).is_some() {
+                    return wrong(format!("{key} is delivered twice"));
+                }
+            }
+            self.add(&errors);
+        }
+        for entry in update.completed {
+            if self.open.remove(&entry.id).is_none() {
+                return wrong(format!("{} ends but is not open", entry.id));
+            }
+            self.add(&entry.errors);
+        }
+        Ok(())
+    }
+    fn add(&mut self, errors: &[GraphQLError]) {
+        self.observed.errors.extend(errors.iter().map(adapter::classify));
+        self.observed.messages.extend(errors.iter().map(|error| error.message.clone()));
+    }
+    fn finish(&self) -> Result<(), NoAnswer> {
+        match self.has_next || !self.open.is_empty() {
+            true => wrong(format!("the last payload is missing: {:?}", self.open)),
+            false => Ok(()),
+        }
+    }
+}
+fn wrong<T>(problem: String) -> Result<T, NoAnswer> {
+    Err(NoAnswer::WrongDelivery(problem))
 }
 
 /// The output of the future, or why it has none.

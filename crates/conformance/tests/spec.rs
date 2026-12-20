@@ -8,16 +8,12 @@ use viaduct_conformance::{corpus, runtime};
 use viaduct_conformance_model::gen::GenConfig;
 use viaduct_conformance_model::reference;
 
-fn config() -> GenConfig {
-    GenConfig::default()
-}
-
 /// Everything at once, on all schemas.
 #[test]
 fn everything() {
     check(
         "everything",
-        config(),
+        GenConfig::default(),
         &[
             ("abstract_type", 12),
             ("alias", 36),
@@ -42,168 +38,119 @@ fn everything() {
     );
 }
 
+/// Which fields are selected, and how they are merged.
 #[test]
-fn field_merging() {
-    let schemas = vec!["merge_objects", "merge_unions", "merge_interfaces", "merge_unrelated_interfaces", "mixed"];
-    let config = GenConfig { schemas, merge_weight: 0.5, inline_fragment_weight: 0.2, ..config() };
-    check(
-        "field_merging",
-        config,
-        &[
-            ("alias", 37),
-            ("abstract_type", 23),
-            ("merge.across_fragments", 32),
-            ("merge.field", 39),
-            ("merge.selections", 21),
-            ("resolver", 41),
-        ],
-    );
-}
-
-#[test]
-fn fragments_and_type_conditions() {
-    let schemas =
-        vec!["merge_unions", "merge_interfaces", "merge_unrelated_interfaces", "mixed", "complex", "star_wars"];
+fn selections() {
     let config = GenConfig {
-        schemas,
+        schemas: vec![
+            "merge_objects",
+            "merge_unions",
+            "merge_interfaces",
+            "merge_unrelated_interfaces",
+            "mixed",
+            "complex",
+            "star_wars",
+        ],
+        merge_weight: 0.4,
         inline_fragment_weight: 0.25,
         fragment_spread_weight: 0.25,
-        typename_weight: 0.15,
-        ..config()
+        typename_weight: 0.12,
+        condition_weight: 0.25,
+        ..GenConfig::default()
     };
     check(
-        "fragments_and_type_conditions",
+        "selections",
         config,
         &[
-            ("abstract_type", 28),
-            ("condition.on_abstract_type", 22),
-            ("inline.applies", 34),
-            ("inline.does_not_apply", 9),
-            ("inline.untyped", 26),
-            ("spread.applies", 35),
-            ("spread.does_not_apply", 8),
-            ("spread.repeated", 15),
-            ("typename", 39),
-        ],
-    );
-}
-
-#[test]
-fn skip_and_include() {
-    let config =
-        GenConfig { condition_weight: 0.4, inline_fragment_weight: 0.2, fragment_spread_weight: 0.2, ..config() };
-    check(
-        "skip_and_include",
-        config,
-        &[
+            ("abstract_type", 19),
+            ("merge.across_fragments", 33),
+            ("merge.field", 36),
+            ("merge.selections", 18),
+            ("condition.on_abstract_type", 15),
+            ("inline.applies", 31),
+            ("inline.does_not_apply", 5),
+            ("inline.untyped", 22),
+            ("spread.applies", 33),
+            ("spread.does_not_apply", 4),
+            ("spread.repeated", 11),
             ("condition.both", 30),
-            ("condition.kept", 33),
-            ("condition.left_out", 38),
             ("include.literal", 27),
             ("include.variable", 33),
-            ("skip.literal", 27),
+            ("skip.literal", 29),
             ("skip.variable", 33),
         ],
     );
 }
 
+/// Arguments and variables, also those of which parts do not fit, or only fit because upstream is lenient.
 #[test]
-fn null_propagation() {
-    let config = GenConfig {
-        schemas: vec!["null_bubbling", "mixed", "simple", "star_wars"],
-        null_non_nullable_weight: 0.15,
-        resolver_exception_weight: 0.1,
-        ..config()
-    };
-    check(
-        "null_propagation",
-        config,
-        &[
-            ("failure", 13),
-            ("list.nested", 6),
-            ("null.allowed", 17),
-            ("null.not_allowed", 5),
-            ("propagation.from_field", 5),
-            ("propagation.from_list_item", 2),
-            ("propagation.further", 3),
-            ("propagation.root", 4),
-        ],
-    );
-}
-
-#[test]
-fn arguments_and_variables() {
+fn inputs() {
     let config = GenConfig {
         schemas: vec!["input", "complex", "one_of", "mixed", "star_wars"],
-        variable_weight: 0.45,
-        explicit_null_value_weight: 0.2,
-        ..config()
+        random_schema_weight: 0.5,
+        variable_weight: 0.5,
+        explicit_null_value_weight: 0.15,
+        wrong_variable_weight: 0.02,
+        ..GenConfig::default()
     };
     check(
-        "arguments_and_variables",
+        "inputs",
         config,
         &[
-            ("argument.absent_variable", 6),
-            ("argument.default", 15),
+            ("argument.absent_variable", 4),
+            ("argument.default", 11),
             ("argument.list", 10),
-            ("argument.literal", 28),
-            ("argument.nested_variable", 15),
-            ("argument.null", 12),
-            ("argument.object", 17),
-            ("argument.variable", 32),
-            ("variable.absent", 7),
-            ("variable.default", 15),
-            ("variable.null", 4),
-        ],
-    );
-}
-
-/// Variables of which parts do not fit, or only fit because upstream is lenient.
-#[test]
-fn variable_coercion() {
-    let config = GenConfig { variable_weight: 0.6, wrong_variable_weight: 0.04, random_schema_weight: 0.8, ..config() };
-    check(
-        "variable_coercion",
-        config,
-        &[
-            ("variable.custom_scalar", 7),
-            ("variable.default", 10),
-            ("variable.enum", 4),
-            ("variable.input_object", 4),
-            ("variable.null", 2),
-            ("variable.one_of", 2),
-            ("variable.rejected", 4),
-            ("variable.scalar", 24),
+            ("argument.nested_variable", 10),
+            ("argument.null", 6),
+            ("argument.object", 8),
+            ("argument.variable", 24),
+            ("variable.absent", 6),
+            ("variable.default", 12),
+            ("variable.null", 3),
+            ("variable.custom_scalar", 5),
+            ("variable.enum", 3),
+            ("variable.input_object", 6),
+            ("variable.one_of", 4),
+            ("variable.rejected", 3),
+            ("variable.scalar", 29),
             ("variable.single_for_list", 3),
         ],
     );
 }
 
-/// Values that the type of their field does not allow.
+/// What resolvers give: failures, nulls and values that the type of the field does not allow. And when.
 #[test]
-fn result_coercion() {
-    let config = GenConfig { wrong_kind_weight: 0.25, random_schema_weight: 0.8, ..config() };
+fn results() {
+    let config = GenConfig {
+        schemas: vec!["null_bubbling", "mixed", "simple", "mutation", "star_wars"],
+        random_schema_weight: 0.5,
+        mutation_weight: 0.4,
+        latency_weight: 0.4,
+        null_non_nullable_weight: 0.1,
+        resolver_exception_weight: 0.08,
+        wrong_kind_weight: 0.2,
+        ..GenConfig::default()
+    };
     check(
-        "result_coercion",
+        "results",
         config,
         &[
+            ("failure", 11),
+            ("list.nested", 12),
+            ("null.allowed", 15),
+            ("null.not_allowed", 2),
+            ("propagation.from_field", 3),
+            ("propagation.from_list_item", 1),
+            ("propagation.further", 2),
+            ("propagation.root", 4),
             ("result.converted", 5),
-            ("result.custom_scalar", 13),
-            ("result.does_not_fit", 5),
+            ("result.custom_scalar", 8),
+            ("result.does_not_fit", 4),
             ("result.impossible_type", 1),
-            ("result.other_kind", 5),
+            ("result.other_kind", 4),
+            ("mutation.serial", 8),
+            ("timing.later", 30),
         ],
-    );
-}
-
-#[test]
-fn mutations() {
-    let schemas = vec!["simple", "mutation", "null_bubbling", "star_wars"];
-    let config = GenConfig { schemas, mutation_weight: 0.9, latency_weight: 0.6, ..config() };
-    check(
-        "mutations",
-        config,
-        &[("failure", 7), ("mutation.serial", 30), ("propagation.root", 1), ("timing.later", 39)],
     );
 }
 

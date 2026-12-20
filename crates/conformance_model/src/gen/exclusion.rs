@@ -5,13 +5,15 @@ use serde_json::Value as JsonValue;
 
 use crate::case::MUTATION;
 use crate::case::{
-    Behaviour, Case, FragmentDefinition, InputSpec, JsonMap, ObjectId, OperationDefinition, Requirement, SchemaSpec,
-    Selection, TypeKind, TypeRef, WorldValue,
+    Behaviour, Case, FieldSelection, FragmentDefinition, InputSpec, JsonMap, ObjectId, OperationDefinition,
+    Requirement, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue,
 };
 use crate::scalars;
 
 /// A nullable variable where null is not allowed, which a default makes valid, gets the value null.
 pub const NULL_FOR_NON_NULL_POSITION: &str = "null_variable_in_non_null_position";
+/// An argument that may not be null has a default in an interface, but not in an object type that implements it.
+pub const DEFAULT_ONLY_IN_INTERFACE: &str = "default_only_in_interface";
 /// The same for the `if` of `@skip` and `@include`.
 pub const NULL_FOR_CONDITION: &str = "null_variable_in_condition";
 /// A variable has something else than a `DateTime`, not one field for `@oneOf`, or a field that its type does not have.
@@ -35,9 +37,16 @@ pub const MIXED_LIST_IN_SELECTIVE_RESULT: &str = "mixed_list_in_selective_result
 pub const REQUIREMENT_OF_FIELD_IN_ITSELF: &str = "requirement_of_field_in_itself";
 /// There is a selective resolver, and an argument or a field of an input is a `BigDecimal`.
 pub const BIG_DECIMAL_WITH_SELECTIVE: &str = "big_decimal_argument_with_selective_resolver";
+/// Resolvers give references, and an object can be without any selection.
+pub const REFERENCE_WITHOUT_SELECTIONS: &str = "reference_without_selections";
+/// An object in a subquery can be without any selection.
+pub const SUBQUERY_WITH_EMPTY_OBJECT: &str = "subquery_with_empty_object";
+/// A request with a selective resolver is freed. This is about the runtime of the tests and not about cases.
+pub const FREED_SELECTIVE_REQUEST: &str = "freed_selective_request";
 /// Every feature that [`super::GenConfig::excluded`] can have.
 pub const EXCLUDABLE: &[&str] = &[
     NULL_FOR_NON_NULL_POSITION,
+    DEFAULT_ONLY_IN_INTERFACE,
     NULL_FOR_CONDITION,
     VARIABLE_WITHOUT_RESPONSE,
     WRONG_ITEM,
@@ -49,6 +58,9 @@ pub const EXCLUDABLE: &[&str] = &[
     MIXED_LIST_IN_SELECTIVE_RESULT,
     REQUIREMENT_OF_FIELD_IN_ITSELF,
     BIG_DECIMAL_WITH_SELECTIVE,
+    REFERENCE_WITHOUT_SELECTIONS,
+    SUBQUERY_WITH_EMPTY_OBJECT,
+    FREED_SELECTIVE_REQUEST,
 ];
 
 /// How to take a feature out of a case. Says whether the case had it.
@@ -63,12 +75,73 @@ pub const CORRECTIONS: &[(&str, Correction)] = &[
     (SAME_KEY, correct_keys),
     (VARIABLE_WITHOUT_RESPONSE, correct_variables),
     (WRONG_ITEM, correct_items),
+    (REFERENCE_WITHOUT_SELECTIONS, correct_references),
+    (SUBQUERY_WITH_EMPTY_OBJECT, correct_subqueries),
+    (DEFAULT_ONLY_IN_INTERFACE, correct_defaults),
 ];
 
 /// Whether the case has the feature. Shrinking can lead from one problem to another one, and a known one would hide
 /// what was found. It does not make values null, so this only knows features with a correction.
 pub fn shows(case: &Case, feature: &str) -> bool {
     CORRECTIONS.iter().any(|(name, correct)| *name == feature && correct(&mut case.clone()))
+}
+
+/// Selects `__typename` on every object below these selections. Says whether one was without it.
+fn complete(selections: &mut [Selection]) -> bool {
+    let mut is_changed = false;
+    for selection in selections {
+        is_changed |= match selection {
+            Selection::Field(field) if field.selections.is_empty() => false,
+            Selection::Field(FieldSelection { selections, .. }) => {
+                let (alias, name, arguments) = (None, "__typename".to_owned(), Vec::new());
+                let (conditions, below) = Default::default();
+                let own = Selection::Field(FieldSelection { alias, name, arguments, conditions, selections: below });
+                let is_there = selections.contains(&own);
+                if !is_there {
+                    selections.push(own);
+                }
+                complete(selections) || !is_there
+            }
+            Selection::Inline { selections, .. } => complete(selections),
+            Selection::Spread { .. } => false,
+        }
+    }
+    is_changed
+}
+/// Gives the object type the default of the interface. Says whether one was missing.
+fn correct_defaults(case: &mut Case) -> bool {
+    let before = case.schema.clone();
+    let mut is_changed = false;
+    for ty in &mut case.schema.types {
+        let TypeKind::Object { implements, fields } = &mut ty.kind else { continue };
+        for field in fields {
+            for argument in field.arguments.iter_mut().filter(|it| it.default.is_none() && it.ty.is_non_null()) {
+                let above = implements.iter().filter_map(|interface| before.field(interface, &field.name));
+                let mut above = above.flat_map(|field| &field.arguments).filter(|it| it.name == argument.name);
+                argument.default = above.find_map(|it| it.default.clone());
+                is_changed |= argument.default.is_some();
+            }
+        }
+    }
+    is_changed
+}
+/// Completes all selections, if the objects can be references.
+fn correct_references(case: &mut Case) -> bool {
+    if !case.is_by_reference {
+        return false;
+    }
+    let resolvers = case.resolvers.iter_mut().map(|resolver| &mut resolver.requires);
+    let requires = resolvers.chain(case.checkers.iter_mut().map(|checker| &mut checker.requires));
+    let operation = &mut case.operation;
+    let operations = operation.operations.iter_mut().map(|operation| &mut operation.selections);
+    let fragments = operation.fragments.iter_mut().map(|fragment| &mut fragment.selections);
+    let sets = requires.flat_map(|requires| [&mut requires.object, &mut requires.query]);
+    // All of them, so not `any`.
+    sets.chain(operations).chain(fragments).filter_map(|set| complete(set).then_some(())).count() > 0
+}
+fn correct_subqueries(case: &mut Case) -> bool {
+    let mutations = case.resolvers.iter_mut().filter(|resolver| resolver.coordinate.starts_with("Mutation."));
+    mutations.filter_map(|resolver| complete(&mut resolver.requires.query).then_some(())).count() > 0
 }
 
 /// Takes back the behaviours of the case that give such an item. Says whether there were any.
@@ -206,10 +279,16 @@ fn is_selective(case: &Case) -> bool {
     case.resolvers.iter().any(|resolver| resolver.is_selective) || case.nodes.iter().any(|node| node.is_selective)
 }
 
-/// Makes such nodes loadable. Says whether there were any.
+/// Makes such nodes loadable. Says whether there were any. The type check of a reference is part of loading it, so it
+/// must let resolvers read.
 fn correct_nodes(case: &mut Case) -> bool {
-    let Case { schema, nodes, checkers, .. } = case;
+    let Case { schema, nodes, checkers, is_by_reference, .. } = case;
     let mut is_changed = false;
+    for checker in checkers.iter_mut().filter(|checker| *is_by_reference && !checker.on.contains('.')) {
+        is_changed |= !checker.is_for_clients_only || !checker.requires.is_empty();
+        checker.is_for_clients_only = true;
+        checker.requires = Requirement::default();
+    }
     for node in nodes.iter_mut().filter(|node| !node.missing.is_empty()) {
         let is_for_it = |on: &str| match on.split_once('.') {
             Some((type_name, field)) => {

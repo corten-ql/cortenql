@@ -15,7 +15,7 @@ Only fields with an object, an interface or a union are affected, since only the
 
 ## Upstream
 
-`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/EngineObjectDataToKeyTree.kt`: it reads these fields to find out what the resolver gave, and nothing catches a failure of `readForCoverage`. By reading, upstream behaves the same; this was not run on the JVM.
+`core/engine/runtime/src/main/kotlin/viaduct/engine/runtime/execution/EngineObjectDataToKeyTree.kt`: it reads these fields to find out what the resolver gave, and nothing catches a failure of `readForCoverage`. `golden/engine.jsonl` has the answer of the Kotlin engine, which is the same.
 
 ## Probable cause
 

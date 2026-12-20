@@ -1,6 +1,6 @@
 # viaduct_conformance
 
-Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) has the whole plan; milestones 1 and 2 of it are done. The package is not published.
+Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) has the whole plan; the end of this file says what was left out. The package is not published.
 
 A *case* is data: a schema, a world of objects, how resolvers behave, a document and its variables. `viaduct_conformance_model` generates cases, shrinks them, and has oracle A, an executor written from the GraphQL specification. It does not know the engine. This crate builds a real engine from a case, runs it, and compares data, errors, resolver calls and the order of mutations.
 
@@ -19,13 +19,19 @@ The seed is fixed unless it is set, so that a run of CI only fails because of a 
 
 | File | What | Oracle |
 | --- | --- | --- |
-| `spec.rs` | whole requests, on curated and random schemas | the executor of `viaduct_conformance_model` |
-| `coercion.rs` | variables, also those that a finding keeps out of `spec.rs` | the same |
+| `spec.rs` | whole requests, on curated and random schemas | A: the executor of `viaduct_conformance_model` |
+| `viaduct.rs` | required selections, nodes, batches, checkers, subqueries, references and selective resolvers; mistakes that must stop the start | A, which knows these rules too |
+| `service.rs` | one engine for many requests: at once, on several threads, given up halfway, with `@defer`, and what is left afterwards | A, and the answer of a second engine |
+| `jvm_golden.rs` | the whole response, with messages, places and order | D: the Kotlin engine, see `golden/` |
+| `hostile.rs` | deep and large requests, each in a process of its own with a stack of 2 MiB | that there is an answer |
+| `coercion.rs` | variables, also those that a finding keeps out of `spec.rs` | A |
 | `validation.rs` | documents with one mutation each | `apollo-compiler`, with rules for `@oneOf` and Viaduct's scalars |
 | `scalars.rs`, `codecs.rs` | scalars, global IDs and cursors | graphql-java and the JDK, see `golden/` |
-| `schemas.rs` | SDL that is printed and read again, `@scope`, mistakes in schemas | the model, and graphql-java for defaults |
+| `schemas.rs` | SDL that is printed and read again, `@scope` and clients with scopes, introspection, mistakes in schemas | the model, `apollo-compiler` for introspection, and graphql-java for defaults |
 
-A resolver here cannot see its parent object. The engine only gives it to resolvers with required selections, which come with milestone 3. Until then such a resolver of a nested field gives the value of the first object of its type.
+Every request of every property must also end without a panic, within a bound of virtual time and polls, and without leaving a task, a running call or its context behind.
+
+A resolver only knows its arguments and what it requires, so one that requires nothing gives the value of the first object of its type. What others read decides their result, so a wrong value there changes the response.
 
 ## When a property fails
 

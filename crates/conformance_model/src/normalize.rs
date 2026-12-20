@@ -48,6 +48,17 @@ pub fn compare(expected: &Response, observed: &Observed) -> Result<(), String> {
     check_order_of_mutation(expected, observed)
 }
 
+/// The same for a response that was put together from parts. It has no order of keys, and parts of a mutation can be
+/// resolved after the next field has begun.
+pub fn compare_parts(expected: &Response, observed: &Observed) -> Result<(), String> {
+    let data = |data: &Option<JsonValue>| data.as_ref().map(canonical);
+    if data(&expected.data) != data(&observed.data) {
+        // This one says what differs.
+        compare_data(expected, observed)?;
+    }
+    compare_errors(expected, observed)?;
+    compare_calls(expected, observed)
+}
 fn compare_data(expected: &Response, observed: &Observed) -> Result<(), String> {
     let print = |data: &Option<JsonValue>| data.as_ref().map_or("no data".to_owned(), JsonValue::to_string);
     let messages = &observed.messages;
