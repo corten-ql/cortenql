@@ -1,0 +1,328 @@
+/* The API reference of rustdoc in the colours of cortenql.dev. `tools/build-site.sh` gives this file to rustdoc,
+ * together with `rustdoc-header.html`, the bar at the top. `site.css` has the same colours for the pages. */
+
+:root {
+  --cq-bar: 60px;
+  --cq-serif: "Source Serif 4", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --cq-sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+:root[data-theme="light"],
+:root:not([data-theme]) {
+  --cq-raised: #fdfaf3;
+  --cq-sunken: #efe8da;
+  --cq-muted: #6b5f55;
+  --cq-accent: #b4532a;
+  --main-background-color: #f7f2e8;
+  --main-color: #2a2420;
+  --sidebar-background-color: #f7f2e8;
+  --sidebar-background-color-hover: #efe8da;
+  --sidebar-border-color: #e4dccd;
+  --code-block-background-color: #fdfaf3;
+  --scrollbar-track-background-color: transparent;
+  --scrollbar-thumb-background-color: #cfc5b4;
+  --scrollbar-color: #cfc5b4 transparent;
+  --headings-border-bottom-color: #e4dccd;
+  --border-color: #e4dccd;
+  --button-background-color: #fdfaf3;
+  --right-side-color: #6b5f55;
+  --code-attribute-color: #8a7f73;
+  --toggles-color: #8a7f73;
+  --search-input-focused-border-color: #b4532a;
+  --copy-path-button-color: #8a7f73;
+  --type-link-color: #9a3f7a;
+  --trait-link-color: #6549b0;
+  --assoc-item-link-color: #a44a24;
+  --function-link-color: #8f6418;
+  --macro-link-color: #2f7d3a;
+  --keyword-link-color: #a44a24;
+  --attribute-link-color: #a44a24;
+  --mod-link-color: #a44a24;
+  --link-color: #a44a24;
+  --sidebar-link-color: #3d352f;
+  --sidebar-current-link-background-color: #efe8da;
+  --search-result-link-focus-background-color: #efe8da;
+  --search-result-border-color: #e4dccd;
+  --search-tab-button-not-selected-border-top-color: #efe8da;
+  --search-tab-button-not-selected-background: #efe8da;
+  --search-tab-button-selected-border-top-color: #b4532a;
+  --search-tab-button-selected-background: #fdfaf3;
+  --stab-background-color: #f6e7c8;
+  --target-background-color: #f6e7c8;
+  --target-border-color: #b4532a;
+  --src-line-number-highlighted-background-color: #f6e7c8;
+  --src-sidebar-background-selected: #efe8da;
+  --src-sidebar-background-hover: #efe8da;
+  --table-alt-row-background-color: #f1ebde;
+  --codeblock-link-background: #efe8da;
+  --kbd-background: #fdfaf3;
+}
+
+:root[data-theme="dark"],
+:root[data-theme="ayu"] {
+  --cq-raised: #231e1a;
+  --cq-sunken: #272220;
+  --cq-muted: #a39a8f;
+  --cq-accent: #e08a5f;
+  --main-background-color: #1a1613;
+  --main-color: #ece6dd;
+  --sidebar-background-color: #1a1613;
+  --sidebar-background-color-hover: #272220;
+  --sidebar-border-color: #342e29;
+  --code-block-background-color: #231e1a;
+  --scrollbar-track-background-color: transparent;
+  --scrollbar-thumb-background-color: #4a423b;
+  --scrollbar-color: #4a423b transparent;
+  --headings-border-bottom-color: #342e29;
+  --border-color: #342e29;
+  --button-background-color: #231e1a;
+  --right-side-color: #a39a8f;
+  --code-attribute-color: #a39a8f;
+  --toggles-color: #a39a8f;
+  --search-input-focused-border-color: #e08a5f;
+  --copy-path-button-color: #a39a8f;
+  --type-link-color: #e39ac9;
+  --trait-link-color: #b9a4ee;
+  --assoc-item-link-color: #e89a72;
+  --function-link-color: #e0b46a;
+  --macro-link-color: #86c98f;
+  --keyword-link-color: #e89a72;
+  --attribute-link-color: #e89a72;
+  --mod-link-color: #e89a72;
+  --link-color: #e89a72;
+  --sidebar-link-color: #cfc7bc;
+  --sidebar-current-link-background-color: #272220;
+  --search-result-link-focus-background-color: #272220;
+  --search-result-border-color: #342e29;
+  --search-color: #ece6dd;
+  --search-tab-button-not-selected-border-top-color: #272220;
+  --search-tab-button-not-selected-background: #272220;
+  --search-tab-button-selected-border-top-color: #e08a5f;
+  --search-tab-button-selected-background: #231e1a;
+  --stab-background-color: #3a2f1e;
+  --stab-code-color: #ece6dd;
+  --target-background-color: #3a2f1e;
+  --target-border-color: #e08a5f;
+  --src-line-number-highlighted-background-color: #3a2f1e;
+  --src-sidebar-background-selected: #272220;
+  --src-sidebar-background-hover: #272220;
+  --table-alt-row-background-color: #201b18;
+  --codeblock-link-background: #272220;
+  --kbd-background: #231e1a;
+  --kbd-color: #ece6dd;
+}
+
+/* Text */
+
+body {
+  font-family: var(--cq-sans);
+  font-size: 1rem;
+  -webkit-font-smoothing: antialiased;
+}
+.docblock,
+.docblock-short,
+.item-table dd,
+.item-table > li > div.desc {
+  font-family: var(--cq-sans);
+  line-height: 1.65;
+}
+h1,
+h2,
+h3,
+.main-heading h1,
+.docblock h1,
+.docblock h2,
+.docblock h3,
+.section-header {
+  font-family: var(--cq-serif);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.main-heading h1 {
+  font-size: 2.2rem;
+}
+h2.section-header,
+.docblock > h2 {
+  font-size: 1.5rem;
+  padding-bottom: 6px;
+}
+.sidebar,
+.sidebar-elems,
+nav.sub,
+.search-input,
+.item-table dt,
+.stab,
+#crate-search {
+  font-family: var(--cq-sans);
+}
+
+/* Code */
+
+pre,
+.rustdoc.src .example-wrap,
+.item-decl pre {
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+.example-wrap,
+pre.item-decl,
+.item-decl pre {
+  border-radius: 10px;
+}
+.docblock pre,
+.item-decl pre,
+pre.rust {
+  padding: 14px 16px;
+  line-height: 1.55;
+}
+.docblock :not(pre) > code,
+.docblock-short code {
+  padding: 0.12em 0.35em;
+  border-radius: 6px;
+  background: var(--cq-sunken);
+}
+.stab {
+  border: 0;
+  border-radius: 6px;
+}
+.docblock table,
+.docblock table td,
+.docblock table th {
+  border-color: var(--border-color);
+}
+.docblock blockquote {
+  border-left: 3px solid var(--cq-muted);
+  border-radius: 0 10px 10px 0;
+  background: var(--cq-raised);
+  padding: 2px 16px;
+}
+
+/* The layout below the bar */
+
+body.rustdoc {
+  padding-top: var(--cq-bar);
+}
+.sidebar {
+  top: var(--cq-bar);
+  height: calc(100vh - var(--cq-bar));
+  border-right: 1px solid var(--sidebar-border-color);
+}
+.sidebar-resizer {
+  top: var(--cq-bar);
+}
+.rustdoc.src .sidebar {
+  top: var(--cq-bar);
+}
+.mobile-topbar {
+  top: var(--cq-bar);
+}
+.sidebar-crate .logo-container,
+.mobile-topbar .logo-container {
+  display: none;
+}
+.sidebar .sidebar-crate h2 a,
+.sidebar h2 a,
+.sidebar h3 a {
+  font-family: var(--cq-sans);
+  font-weight: 600;
+}
+.sidebar-elems li a,
+.sidebar ul.block a {
+  border-radius: 6px;
+}
+main {
+  scroll-margin-top: var(--cq-bar);
+}
+:target,
+h2,
+h3,
+h4,
+section,
+.impl,
+.method {
+  scroll-margin-top: calc(var(--cq-bar) + 12px);
+}
+.search-input,
+#crate-search,
+nav.sub input {
+  border-radius: 10px;
+}
+.search-form,
+rustdoc-search,
+.search-results-title {
+  font-family: var(--cq-sans);
+}
+
+/* The bar at the top, like that of the pages */
+
+.cq-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: var(--cq-bar);
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border-color);
+  background: var(--main-background-color);
+  font-family: var(--cq-sans);
+}
+.cq-top a {
+  color: var(--main-color);
+  text-decoration: none;
+}
+.cq-top-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: 28px;
+  font-family: var(--cq-serif);
+  font-size: 1.32rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.cq-top-brand svg {
+  width: 26px;
+  height: 26px;
+}
+.cq-top .cq-bar {
+  fill: #b4532a;
+}
+.cq-top .cq-tie {
+  fill: var(--main-color);
+}
+.cq-top nav {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.cq-top nav a,
+.cq-top-repo {
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cq-top nav a:hover,
+.cq-top-repo:hover {
+  background: var(--sidebar-background-color-hover);
+}
+.cq-top nav a.cq-current {
+  background: var(--cq-sunken);
+}
+@media (max-width: 700px) {
+  .cq-top nav a:not(.cq-current),
+  .cq-top-repo {
+    display: none;
+  }
+  .cq-top-brand {
+    margin-right: 12px;
+  }
+}

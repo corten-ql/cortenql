@@ -1,18 +1,42 @@
-# When to use it
+# Why CortenQL
 
-A GraphQL service tends to start with one team and one schema. When more teams add to it, three things get hard: who owns which part, how one part uses data of another without knowing its code, and how a request stays fast when nobody sees all of it. CortenQL is made for that situation.
+Most GraphQL services start with one team and one schema, and that works well. It gets hard when the fifth team adds its part. CortenQL is built for that moment: **one schema and one service, with many teams behind it.**
 
-| Problem | What CortenQL does |
+## What goes wrong without it
+
+- **Nobody knows who owns what.** Types and resolvers of all teams are side by side, and a change to one breaks another.
+- **Teams call each other's code.** A field of one team needs data of another, so it imports its functions. Soon everything depends on everything.
+- **Requests get slow, and nobody sees why.** Each team loads what it needs. The same object is loaded five times, and a list of 100 items makes 100 calls.
+
+## What CortenQL does about it
+
+| You want | CortenQL gives you |
 | --- | --- |
-| Many teams change one service | Each team has a [tenant](concepts/tenants.md), a crate of its own with a part of the schema and its resolvers. Leaving out a tenant removes its fields. |
-| A field needs data that another team owns | The resolver [requires fields](concepts/required-selections.md) of the schema. The engine resolves them first, whoever implements them. |
-| The same object is loaded in many places | One [node resolver](concepts/nodes.md) loads it. Everybody else refers to it by its ID. |
-| A list of 100 items makes 100 calls | A [batch resolver](concepts/batching.md) gets all of them at once. |
-| Clients may not see everything | [Scopes](concepts/scopes.md) give clients different schemas, and [access checks](concepts/access-checks.md) decide for each request. |
+| Clear ownership | Each team has a [tenant](concepts/tenants.md): a crate of its own with its part of the schema and its resolvers. Leaving out a tenant removes its fields, and nothing else changes. |
+| Data of another team, without its code | A resolver [requires fields](concepts/required-selections.md) of the schema. The engine resolves them first, whoever implements them. |
+| One place that loads an object | A [node resolver](concepts/nodes.md) for each type. Everybody else refers to the object by its ID. |
+| One call for a list | A [batch resolver](concepts/batching.md) gets all items at once. |
+| Mistakes found early | The Rust types come [from the schema](concepts/schema.md). A resolver for a field that does not exist does not compile, and a field without a resolver stops the service when it starts. |
+| Different clients, different views | [Scopes](concepts/scopes.md) give clients different schemas, and [access checks](concepts/access-checks.md) decide for each request. |
+
+These ideas are not new. They are those of [Viaduct](project/viaduct.md), which Airbnb built for its own service with many teams, and CortenQL is a port of its engine to Rust.
+
+## How it compares
+
+| | A library that derives the schema from Rust types | A gateway in front of several GraphQL services | CortenQL |
+| --- | --- | --- | --- |
+| The schema is written as | Rust types and attributes | GraphQL files, one set for each service | GraphQL files, one part for each team |
+| Teams are separated by | modules of one program, by agreement | services and the network | crates, one tenant each |
+| Data of another team comes from | a call to its code | another request through the gateway | fields that the resolver requires |
+| It runs as | one program | a gateway and a service for each team | one program |
 
 ## When something else is better
 
-- **A small service of one team.** The schema files, tenants and generated types have a cost that pays off with many contributors. A library that derives the schema from Rust types is simpler.
-- **Resolvers in several languages or processes.** All tenants of a service are Rust crates in one program. CortenQL is not a gateway in front of other GraphQL services.
+- **A small service of one team.** Schema files, tenants and generated types have a cost that pays off with many contributors. A library that derives the schema from Rust types is simpler.
+- **Resolvers in several languages or processes.** All tenants of a service are Rust crates in one program. CortenQL is not a gateway.
 - **Subscriptions.** There are none. A service with a subscription type does not start.
-- **Production, today.** The engine follows one that Airbnb runs, and it is [tested against it](project/correctness.md), but this port has not been used in production.
+- **Production, today.** The engine follows one that Airbnb runs, and it is [tested against it](project/correctness.md), but this port is at version 0.1 and has not been used in production.
+
+## Next
+
+[Getting started](getting-started.md) builds a small app in ten minutes.

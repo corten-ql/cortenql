@@ -12,11 +12,11 @@
     '<g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/>' +
     '<rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>';
   const tabs = [
-    ["Start", "getting-started.html", ["index.html", "when-to-use.html", "getting-started.html"]],
-    ["Concepts", "concepts/schema.html", ["concepts/"]],
+    ["Getting started", "getting-started.html", ["getting-started.html"]],
+    ["Documentation", "concepts/index.html", ["concepts/", "when-to-use.html"]],
     ["Examples", "examples/index.html", ["examples/"]],
+    ["API reference", "api-reference.html", ["api-reference.html"]],
     ["Project", "project/viaduct.html", ["project/", "internals/"]],
-    ["API reference", "api/cortenql/index.html", ["api-reference.html"]],
   ];
 
   function element(tag, className, html) {
