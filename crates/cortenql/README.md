@@ -1,4 +1,4 @@
-# Cortenql
+# CortenQL
 
 Build a GraphQL service from tenant libraries. Each library owns its schema files and resolvers. The host chooses which tenants to serve.
 
@@ -54,7 +54,7 @@ async fn main() -> Result<()> {
 
 Run `cargo run`. Cargo tracks the schema inputs to `schema!`. You can list multiple files in one call. The service validates the combined schema and resolver bindings at startup.
 
-For independent tenant libraries, return a `Tenant` from each and pass them to `compose`. When types reference each other across tenants, generate the shared types once in a contract library and use `Cortenql::builder()`.
+For independent tenant libraries, return a `Tenant` from each and pass them to `compose`. When types reference each other across tenants, generate the shared types once in a contract library and use `CortenQL::builder()`.
 
 See the [standalone consumer](https://github.com/kristileka/cortenql/tree/main/fixtures/starwars) and [shared schema service](https://github.com/kristileka/cortenql/tree/main/examples/starwars).
 

@@ -3,8 +3,8 @@ use serde_json::json;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::resolver_instrumentation::{
-    DefaultResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters, NoState,
-    ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, DefaultResolverInstrumentation, InstrumentExecuteResolverParameters,
+    InstrumentFetchSelectionParameters, NoState,
 };
 use crate::api::resolver_metadata::ResolverMetadata;
 

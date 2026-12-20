@@ -28,7 +28,7 @@ pub trait InstrumentationState: Any + Send + Sync {}
 pub struct NoState;
 impl InstrumentationState for NoState {}
 
-/// Describes the resolver call that [`ViaductResolverInstrumentation::instrument_resolver_execution`] wraps.
+/// Describes the resolver call that [`CortenQLResolverInstrumentation::instrument_resolver_execution`] wraps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstrumentExecuteResolverParameters {
     /// Describes the resolver.
@@ -51,7 +51,7 @@ pub struct InstrumentFetchSelectionParameters {
 }
 
 /// Observes resolvers, for example for metrics, tracing or logs. The defaults do nothing.
-pub trait ViaductResolverInstrumentation: Send + Sync {
+pub trait CortenQLResolverInstrumentation: Send + Sync {
     /// Called once per request.
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(NoState)
@@ -105,13 +105,13 @@ pub trait ViaductResolverInstrumentation: Send + Sync {
 /// Does nothing.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DefaultResolverInstrumentation;
-impl ViaductResolverInstrumentation for DefaultResolverInstrumentation {}
+impl CortenQLResolverInstrumentation for DefaultResolverInstrumentation {}
 
 /// Carries the instrumentation and its state through the execution of a resolver.
 #[derive(Clone)]
 pub struct ResolverInstrumentationContext {
     /// The instrumentation to call.
-    pub instrumentation: Arc<dyn ViaductResolverInstrumentation>,
+    pub instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
     /// The state that the instrumentation created with `create_instrumentation_state`.
     pub state: Arc<dyn InstrumentationState>,
 }

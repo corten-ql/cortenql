@@ -68,7 +68,7 @@ conformance/
       observe.rs            the journal that witnesses write
       runtime.rs            deterministic and adversarial schedulers, cancellation, leak probes
     tests/
-      spec.rs  viaduct.rs  metamorphic.rs  robustness.rs  validation.rs  scopes.rs  defer.rs  jvm_golden.rs  facade.rs
+      spec.rs  cortenql.rs  metamorphic.rs  robustness.rs  validation.rs  scopes.rs  defer.rs  jvm_golden.rs  facade.rs
     corpus/                 regression cases, JSON, one file per finding
     golden/                 results recorded from the Kotlin engine
     canaries/               patches that each insert one bug into the engine
@@ -212,7 +212,7 @@ No resolvers with requirements, no checkers; plain data and `World`/`Null`/`Fail
 ### 6.2 Validation (`validation.rs`)
 Generate valid documents and apply one mutation each (unknown field, wrong argument type, missing required argument, unused or undefined variable or fragment, fragment cycle, conflicting merged fields, a variable in a position it does not fit, a directive in a wrong location, duplicate names, selection on a leaf, missing selection on a composite, type condition that cannot match). `validate_document` and `apollo-compiler` must agree on accept/reject. Every document, valid or not, must return without panic within a time bound. A document the engine accepts must execute without an internal error.
 
-### 6.3 Viaduct semantics (`viaduct.rs`)
+### 6.3 Viaduct semantics (`cortenql.rs`)
 Full cases. Engine response equals oracle B then A. And on the journal:
 
 - **Witness:** every resolver call recorded the data it read; it equals what the model says that resolver reads for that object. (This is asserted outside the resolver, after the request, so that a failure cannot be swallowed as a field error.)
@@ -229,7 +229,7 @@ The table in 5.C, each row a property.
 ### 6.5 Incremental delivery (`defer.rs`)
 Merge equals non-deferred; each label once; `hasNext` false exactly on the last payload; a failure inside a deferred fragment appears in that fragment's payload and does not null the initial result beyond what the specification says; dropping the stream after any payload leaves nothing running (6.7).
 
-### 6.6 Startup validation (`viaduct.rs`)
+### 6.6 Startup validation (`cortenql.rs`)
 Generate invalid modules: a `@resolver` field without resolver, cyclic requirements, requirements that do not validate against the schema, variables with wrong types or paths, selective on a mutation field, a checker requiring an unknown field. Building the engine returns an error, never panics, never succeeds. Building a valid module never fails.
 
 ### 6.7 Robustness (`robustness.rs`)
@@ -296,7 +296,7 @@ Each is one pull request and is useful alone.
 | --- | --- | --- |
 | 1 | Both crates; `Case`; generators for curated schemas, worlds, operations without Viaduct features; oracle A; `spec.rs`; corpus and replay; panic and timeout checks from 6.7 | the existing random test's findings are reproduced by `spec.rs`; 10 canaries in execution and collection are caught |
 | 2 | Random schemas with all scalars, inputs, `@oneOf`; coercion sub-properties; `validation.rs`; 6.8 round trips and fuzz targets | canaries in `validation.rs`, `scalars.rs`, `values_resolver.rs` are caught |
-| 3 | Behaviours with required selections, variables, nodes, batching; witnesses and journal; oracle B rules 1–4, 7; `viaduct.rs` | canaries in `resolvers`, `select`, `query_plan`, `dataloader` are caught |
+| 3 | Behaviours with required selections, variables, nodes, batching; witnesses and journal; oracle B rules 1–4, 7; `cortenql.rs` | canaries in `resolvers`, `select`, `query_plan`, `dataloader` are caught |
 | 4 | Checkers (rule 5), selective and MAT (rule 6), subqueries, root field references, `@parent`; startup validation 6.6 | canaries in `access_check_runner`, `mat`, `tenant_loading` are caught |
 | 5 | `metamorphic.rs`; schedules, cancellation, leaks, depth, isolation, order (rest of 6.7) | canaries for a missing wake, a strong cycle, a held lock and a `HashMap` order are caught |
 | 6 | `@defer` (6.5), `@scope` (rule 8), introspection oracle, `facade.rs` | canaries in `incremental` and scope transformation are caught |

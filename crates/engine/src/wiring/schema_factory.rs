@@ -3,43 +3,43 @@ use std::fmt;
 use std::path::Path;
 
 use apollo_compiler::ast::Definition;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 use cortenql_graphql::default_schema_factory::{add_defaults, is_default_scalar, AddDefaults};
 use cortenql_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
+use cortenql_graphql::schema::cortenql_schema::CortenQLSchema;
 use cortenql_graphql::schema::schema_definition_reconciler;
 use cortenql_graphql::schema::schema_provenance::SchemaProvenance;
 use cortenql_graphql::schema::validation::type_rules::PluginScalarReferencesRule;
 use cortenql_graphql::schema::validation::SchemaValidator;
-use cortenql_graphql::schema::viaduct_schema::ViaductSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::api::engine_schema::EngineSchema;
 
 /// The schema could not be loaded. A schema that loads but is not valid is a [`SchemaProblem`].
 #[derive(Debug, Clone)]
-pub struct ViaductSchemaLoadException {
+pub struct CortenQLSchemaLoadException {
     /// What went wrong, with the names of the files where that helps.
     pub message: String,
     /// The failure of the parser, if there was one.
     pub cause: Option<Throwable>,
 }
-impl fmt::Display for ViaductSchemaLoadException {
+impl fmt::Display for CortenQLSchemaLoadException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
     }
 }
-impl std::error::Error for ViaductSchemaLoadException {}
-impl ViaductException for ViaductSchemaLoadException {
+impl std::error::Error for CortenQLSchemaLoadException {}
+impl CortenQLException for CortenQLSchemaLoadException {
     fn throwable_cause(&self) -> Option<&Throwable> {
         self.cause.as_ref()
     }
 }
-/// A [`ViaductSchemaLoadException`] as a `Throwable`.
+/// A [`CortenQLSchemaLoadException`] as a `Throwable`.
 fn load_error(message: String, cause: Option<Throwable>) -> Throwable {
-    ViaductSchemaLoadException { message, cause }.into()
+    CortenQLSchemaLoadException { message, cause }.into()
 }
 
-/// Adds Cortenql's own definitions, such as the root types, which the SDL only extends.
+/// Adds CortenQL's own definitions, such as the root types, which the SDL only extends.
 pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
     if sdl.trim().is_empty() {
         let message = "GraphQL schema SDL is empty or contains only whitespace. Please provide a valid GraphQL \
@@ -53,7 +53,7 @@ pub fn from_sdl(sdl: &str) -> Result<EngineSchema, Throwable> {
     with_defaults(registry)
 }
 
-/// For a registry that already contains Cortenql's own definitions.
+/// For a registry that already contains CortenQL's own definitions.
 #[cfg(test)]
 pub(crate) fn from_prebuilt_type_definition_registry(
     registry: TypeDefinitionRegistry,
@@ -61,7 +61,7 @@ pub(crate) fn from_prebuilt_type_definition_registry(
     assemble(registry)
 }
 
-/// Reads the schema from files, and adds Cortenql's own definitions like [`from_sdl`].
+/// Reads the schema from files, and adds CortenQL's own definitions like [`from_sdl`].
 pub fn from_files<P: AsRef<Path>>(files: &[P]) -> Result<EngineSchema, Throwable> {
     let read = |file: &P| {
         let path = file.as_ref();
@@ -75,7 +75,7 @@ pub fn from_files<P: AsRef<Path>>(files: &[P]) -> Result<EngineSchema, Throwable
 
 /// Like [`from_files`], with the name and the content of each file.
 ///
-/// A file named like `viaduct/final-schema/plugin/<plugin>/source/<file>` comes from a plugin. Its
+/// A file named like `cortenql/final-schema/plugin/<plugin>/source/<file>` comes from a plugin. Its
 /// scalars need no implementation, and the engine treats them like `JSON`.
 pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Throwable> {
     if sources.is_empty() {
@@ -104,14 +104,14 @@ pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Thro
     })
 }
 
-/// Adds Cortenql's own definitions and builds the schema.
+/// Adds CortenQL's own definitions and builds the schema.
 fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
     add_defaults(&mut registry, AddDefaults::default())
         .map_err(|error| load_error("Failed to add default schema components.".into(), Some(error)))?;
     assemble(registry)
 }
 
-/// Scalars have to be known to Cortenql or be from a plugin. The engine treats the latter like `JSON`.
+/// Scalars have to be known to CortenQL or be from a plugin. The engine treats the latter like `JSON`.
 fn assemble(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
     let mut has_plugin_scalars = false;
     for definition in registry.type_definitions() {
@@ -126,7 +126,7 @@ fn assemble(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable>
     }
     let schema = GraphQLSchema::make_unexecutable_schema(registry)?;
     if has_plugin_scalars {
-        let model = ViaductSchema::from_type_definition_registry(schema.registry())?;
+        let model = CortenQLSchema::from_type_definition_registry(schema.registry())?;
         let errors = SchemaValidator::new(vec![vec![Box::new(PluginScalarReferencesRule)]]).validate(&model);
         if !errors.is_empty() {
             let errors: Vec<_> = errors.iter().map(|it| format!("{}: {}", it.location, it.message)).collect();

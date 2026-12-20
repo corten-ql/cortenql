@@ -2,7 +2,7 @@
 //! the one of the older random test in `cortenql_engine`, and the Star Wars schema of the examples.
 //!
 //! They are written as SDL and read into the typed model once. Subscriptions are left out, since the engine does
-//! not execute them. The Star Wars schema is without Viaduct's directives, which later milestones add, and
+//! not execute them. The Star Wars schema is without CortenQL's directives, which later milestones add, and
 //! without types that repeat the shape of another one.
 use std::sync::LazyLock;
 

@@ -1,12 +1,12 @@
 //! The GraphiQL IDE. It sends its requests to `/graphql`.
 
 /// What the editor shows when the browser has no saved query.
-const DEFAULT_QUERY: &str = "# Welcome to Cortenql GraphiQL!
+const DEFAULT_QUERY: &str = "# Welcome to CortenQL GraphiQL!
 #
 # Start typing your GraphQL query here.
 # Press Ctrl+Space for autocomplete.
 # Click the Docs button to explore the schema.
-# Use the Global ID Utils plugin (key icon) to encode/decode Cortenql Global IDs.
+# Use the Global ID Utils plugin (key icon) to encode/decode CortenQL Global IDs.
 
 query {
   # Your query here
@@ -14,10 +14,10 @@ query {
 ";
 /// The page, with a placeholder configuration between `CONFIG_START` and `CONFIG_END`.
 const HTML: &str = include_str!("../resources/graphiql/index.html");
-const CONFIG_START: &str = "const graphiQLConfig = /* VIADUCT_GRAPHIQL_CONFIG_START */";
-const CONFIG_END: &str = "/* VIADUCT_GRAPHIQL_CONFIG_END */;";
+const CONFIG_START: &str = "const graphiQLConfig = /* CORTENQL_GRAPHIQL_CONFIG_START */";
+const CONFIG_END: &str = "/* CORTENQL_GRAPHIQL_CONFIG_END */;";
 
-/// The settings of the GraphiQL page. The default has the title `GraphiQL - Cortenql` and a welcome query.
+/// The settings of the GraphiQL page. The default has the title `GraphiQL - CortenQL` and a welcome query.
 #[derive(Debug, Clone)]
 pub struct GraphiQLHtmlConfig {
     /// The title of the page.
@@ -29,7 +29,7 @@ pub struct GraphiQLHtmlConfig {
 }
 impl Default for GraphiQLHtmlConfig {
     fn default() -> Self {
-        Self { title: "GraphiQL - Cortenql".into(), default_query: DEFAULT_QUERY.into(), storage_key: None }
+        Self { title: "GraphiQL - CortenQL".into(), default_query: DEFAULT_QUERY.into(), storage_key: None }
     }
 }
 
@@ -54,11 +54,10 @@ pub fn graphiql_html(config: &GraphiQLHtmlConfig) -> String {
     replace_between(&html, "<title>", "</title>", &format!("<title>{}</title>", to_html(&config.title)))
 }
 
-/// A file that the page loads, by its path: `/favicon.ico`, `/favicon.svg` or one in `/js/`.
+/// A file that the page loads, by its path: `/favicon.svg` or one in `/js/`.
 /// Upstream, applications find them on the class path.
 pub fn graphiql_resource(path: &str) -> Option<&'static [u8]> {
     Some(match path {
-        "/favicon.ico" => include_bytes!("../resources/graphiql/favicon.ico"),
         "/favicon.svg" => include_bytes!("../resources/graphiql/favicon.svg"),
         "/js/global-id-plugin.jsx" => include_bytes!("../resources/graphiql/js/global-id-plugin.jsx"),
         "/js/jsx-loader.js" => include_bytes!("../resources/graphiql/js/jsx-loader.js"),

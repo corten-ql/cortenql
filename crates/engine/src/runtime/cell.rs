@@ -6,7 +6,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
 use crate::deferred::deferred_extensions::Value as DeferredValue;
@@ -215,7 +215,7 @@ impl fmt::Display for IndexOutOfBoundsException {
     }
 }
 impl std::error::Error for IndexOutOfBoundsException {}
-impl ViaductException for IndexOutOfBoundsException {}
+impl CortenQLException for IndexOutOfBoundsException {}
 
 /// What readers of a cell get if it could not be written. The failure of the writer is its cause.
 #[derive(Debug, Clone)]
@@ -226,7 +226,7 @@ impl fmt::Display for CellComputeException {
     }
 }
 impl std::error::Error for CellComputeException {}
-impl ViaductException for CellComputeException {
+impl CortenQLException for CellComputeException {
     fn throwable_cause(&self) -> Option<&Throwable> {
         Some(&self.0)
     }

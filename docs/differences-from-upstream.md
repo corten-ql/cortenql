@@ -16,7 +16,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 
 | Upstream | Here |
 | --- | --- |
-| `BasicViaductFactory`, `ViaductBuilder` find everything on the class path | `StandardViaduct::builder()` gets the schema and the modules as values |
+| `BasicViaductFactory`, `ViaductBuilder` find everything on the class path | `CortenQL::builder()` gets the schema and the modules as values |
 | a flag manager | `MatSettings` and plain builder methods |
 | `build()` | `build().await` |
 | `registerSchema` (deprecated) | not there |
@@ -39,6 +39,8 @@ Builders of generated types collect the first error and report it from `build()`
 
 ## Behaviour
 
+- Cursors start with `__cortenql:idx:` in place of `__viaduct:idx:` before they are encoded, and the rest of the format is the same. Cursors of this project and of upstream are not interchangeable: each refuses the other's.
+- The error codes are `CORTENQL_INTERNAL_ENGINE_EXCEPTION`, `CORTENQL_FIELD_FETCHING_EXCEPTION` and `CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD`. Upstream's start with `VIADUCT_`, so a client that matches on them has to know which service it talks to.
 - Syntax errors have other texts, because the parser is another one.
 - An operation name `""` counts as no name when introspection is checked.
 - Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.

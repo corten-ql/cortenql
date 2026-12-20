@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 
 use super::{SchemaLocation, ValidationContext, ValidationRule};
-use crate::schema::viaduct_schema::{AppliedDirective, Definition, Extension, Field, TypeDef, TypeDefKind};
+use crate::schema::cortenql_schema::{AppliedDirective, Definition, Extension, Field, TypeDef, TypeDefKind};
 
 /// The suffix of the private version of a scope.
 const PRIVATE_SUFFIX: &str = ":private";

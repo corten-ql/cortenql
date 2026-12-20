@@ -192,7 +192,7 @@ fn selection_set_variable(variable: Variable) -> SelectionSetVariable {
 /// [`TenantModule::resolvers`].
 ///
 /// ```ignore
-/// let builder = StandardViaduct::builder().with_schema_configuration(schema);
+/// let builder = CortenQL::builder().with_schema_configuration(schema);
 /// builder.with_modules(load_modules([resolvers::module()?])?).build().await
 /// ```
 pub fn load_modules(modules: impl IntoIterator<Item = TenantModule>) -> Result<Vec<ModuleResolvers>, Throwable> {

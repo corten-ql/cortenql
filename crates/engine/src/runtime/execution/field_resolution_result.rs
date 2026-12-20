@@ -7,7 +7,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::ViaductException;
+use cortenql_errors::throwable::CortenQLException;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
@@ -105,7 +105,7 @@ impl fmt::Display for FieldErrorsException {
     }
 }
 impl std::error::Error for FieldErrorsException {}
-impl ViaductException for FieldErrorsException {
+impl CortenQLException for FieldErrorsException {
     fn is_data_failure(&self) -> bool {
         true
     }

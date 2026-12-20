@@ -15,7 +15,7 @@ use serde_json::Value as JsonValue;
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, RootFieldReference, SyncEngineObjectData};
@@ -299,7 +299,7 @@ impl Required {
         let variables = self.variables.iter().map(|create| create(for_checker)).chain(arguments).collect();
         let mut required = RequiredSelectionSet::new(selections, variables, for_checker).unwrap();
         if self.is_disabled {
-            let never = |_: Option<&dyn ViaductDataFetchingEnvironment>| false;
+            let never = |_: Option<&dyn CortenQLDataFetchingEnvironment>| false;
             required = required.with_execution_condition(Arc::new(never));
         }
         Arc::new(required.with_attribution(Some(attribution.unwrap_or_default())))

@@ -1,4 +1,4 @@
-//! The directives, scalars and types that Cortenql adds to every schema.
+//! The directives, scalars and types that CortenQL adds to every schema.
 use std::sync::LazyLock;
 
 use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, Type};
@@ -8,9 +8,9 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use crate::type_definition_registry::{TypeDefinitionRegistry, GRAPHQL_SPECIFICATION_SCALARS};
 
 /// The source name of every definition that comes from here.
-pub const SDL_FILENAME: &str = "viaduct_default_schema.graphqls";
+pub const SDL_FILENAME: &str = "cortenql_default_schema.graphqls";
 
-/// A directive that Cortenql defines itself and adds to every schema.
+/// A directive that CortenQL defines itself and adds to every schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefaultDirective {
     /// `@resolver(isSelective, isBatching)`: the field, or the node type, has a resolver.
@@ -145,11 +145,11 @@ extend type Query @scope(to: ["*"]) {
 static DEFAULTS: LazyLock<TypeDefinitionRegistry> =
     LazyLock::new(|| TypeDefinitionRegistry::parse(DEFAULT_SDL, SDL_FILENAME).expect("the default schema parses"));
 
-/// The scalars Cortenql supports on top of the GraphQL specification.
+/// The scalars CortenQL supports on top of the GraphQL specification.
 pub const DEFAULT_SCALARS: [&str; 10] =
     ["Date", "BigDecimal", "BigInteger", "Byte", "Short", "JSON", "Time", "BackingData", "DateTime", "Long"];
 
-/// Whether a Cortenql schema may use this scalar without defining it.
+/// Whether a CortenQL schema may use this scalar without defining it.
 pub fn is_default_scalar(name: &str) -> bool {
     GRAPHQL_SPECIFICATION_SCALARS.contains(&name) || DEFAULT_SCALARS.contains(&name)
 }
@@ -335,7 +335,7 @@ impl RegistryBuilder<'_> {
                         None => "unknown".to_owned(),
                     };
                     format!(
-                        "Core Viaduct directive @{name} cannot be redefined in user schemas \
+                        "Core CortenQL directive @{name} cannot be redefined in user schemas \
                          (currently defined @ {location}). \
                          This directive is automatically provided by the framework."
                     )
@@ -354,7 +354,7 @@ impl RegistryBuilder<'_> {
             if self.get_type(name).is_some() {
                 self.reject_unless_allowed(|| {
                     format!(
-                        "Standard Viaduct scalar '{name}' cannot be redefined in user schemas. \
+                        "Standard CortenQL scalar '{name}' cannot be redefined in user schemas. \
                          This scalar is automatically provided by the framework."
                     )
                 })?;

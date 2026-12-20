@@ -1,4 +1,4 @@
-//! [`StandardViaduct`]: a service that executes operations with the engines of its schemas.
+//! [`CortenQL`]: a service that executes operations with the engines of its schemas.
 use std::collections::BTreeSet;
 use std::future::ready;
 use std::sync::Arc;
@@ -13,9 +13,9 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use futures_util::stream::{self, BoxStream, StreamExt};
 
+use crate::api::cortenql_service::CortenQLService;
 use crate::api::execution_result::{ExecutionResult, StandardResult};
-use crate::api::viaduct::Viaduct;
-use crate::builder::Builder;
+use crate::builder::CortenQLBuilder;
 use crate::engine_registry::EngineRegistry;
 use crate::execution_result::{initial_result, standard_result, update_result};
 use crate::schema_configuration::scopes_of;
@@ -23,37 +23,37 @@ use crate::schema_registry::SchemaNotFoundException;
 
 /// A service with its schemas and engines. Cheap to clone.
 ///
-/// Create it once at startup with [`StandardViaduct::builder`] and send all requests through it. The
-/// [`Viaduct`] trait has the methods that execute operations, so import it to call them. Each request names
+/// Create it once at startup with [`CortenQL::builder`] and send all requests through it. The
+/// [`CortenQLService`] trait has the methods that execute operations, so import it to call them. Each request names
 /// the schema it runs against with a `SchemaId`.
 ///
 /// Upstream also has entry points for graphql-java, and runs requests on an executor that is
 /// configured. Here they run wherever the caller polls them.
 ///
 /// ```ignore
-/// async fn create_cortenql() -> Result<StandardViaduct> {
+/// async fn create_cortenql() -> Result<CortenQL> {
 ///     let schema = SchemaConfiguration::from_sdl(include_str!("../schema.graphqls"));
-///     let builder = StandardViaduct::builder().with_schema_configuration(schema);
+///     let builder = CortenQL::builder().with_schema_configuration(schema);
 ///     builder.with_modules(load_modules([resolvers::module()?])?).build().await
 /// }
 ///
-/// async fn run(cortenql: &StandardViaduct, query: &str) -> Result<Map<String, Value>> {
+/// async fn run(cortenql: &CortenQL, query: &str) -> Result<Map<String, Value>> {
 ///     let result = cortenql.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
 ///     Ok(result.to_specification())
 /// }
 /// ```
 #[derive(Clone)]
-pub struct StandardViaduct {
+pub struct CortenQL {
     engine_registry: Arc<EngineRegistry>,
 }
-impl StandardViaduct {
+impl CortenQL {
     /// A service over engines that already exist. Services normally use [`builder`](Self::builder) instead.
     pub fn new(engine_registry: EngineRegistry) -> Self {
         Self { engine_registry: Arc::new(engine_registry) }
     }
-    /// Starts the settings of a new service. See [`Builder`].
-    pub fn builder() -> Builder {
-        Builder::default()
+    /// Starts the settings of a new service. See [`CortenQLBuilder`].
+    pub fn builder() -> CortenQLBuilder {
+        CortenQLBuilder::default()
     }
     /// The engines and schemas of the service.
     pub fn engine_registry(&self) -> &EngineRegistry {
@@ -121,7 +121,7 @@ impl StandardViaduct {
         })
     }
 }
-impl Viaduct for StandardViaduct {
+impl CortenQLService for CortenQL {
     fn execute<'a>(
         &'a self,
         execution_input: ExecutionInput,

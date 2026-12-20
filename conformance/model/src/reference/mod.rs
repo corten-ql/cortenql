@@ -134,7 +134,7 @@ fn kind_of_variable(schema: &SchemaSpec, name: &str) -> &'static str {
         Some(TypeKind::Enum { .. }) => "variable.enum",
         Some(TypeKind::Input { one_of: true, .. }) => "variable.one_of",
         Some(_) => "variable.input_object",
-        None if scalars::VIADUCT.contains(&name) => "variable.custom_scalar",
+        None if scalars::CORTENQL.contains(&name) => "variable.custom_scalar",
         None => "variable.scalar",
     }
 }
@@ -980,7 +980,7 @@ impl<'a> Reference<'a> {
                     self.saw("result.does_not_fit");
                     return self.handle_field_error(ty, path, ErrorKind::Coercion);
                 };
-                self.saw_if(scalars::VIADUCT.contains(&name.as_str()), "result.custom_scalar");
+                self.saw_if(scalars::CORTENQL.contains(&name.as_str()), "result.custom_scalar");
                 self.saw_if(converted != *value, "result.converted");
                 Ok(converted)
             }

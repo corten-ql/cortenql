@@ -16,8 +16,8 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_instrumentation::{
-    FetchSelectionInstrumentation, InstrumentExecuteResolverParameters, InstrumentFetchSelectionParameters,
-    InstrumentationState, ResolverFunction, ViaductResolverInstrumentation,
+    CortenQLResolverInstrumentation, FetchSelectionInstrumentation, InstrumentExecuteResolverParameters,
+    InstrumentFetchSelectionParameters, InstrumentationState, ResolverFunction,
 };
 use crate::api::ExecutionInput;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
@@ -284,7 +284,7 @@ async fn instrumentations_can_be_enabled_for_some_requests() {
 /// The meters of this instrumentation with their labels, and how often each was recorded. This takes
 /// the values out of the recorder.
 fn recorded(snapshotter: &Snapshotter) -> BTreeSet<String> {
-    let names = ["viaduct.execution", "viaduct.operation", "viaduct.field"];
+    let names = ["cortenql.execution", "cortenql.operation", "cortenql.field"];
     let metrics = snapshotter.snapshot().into_vec().into_iter().filter(|(key, ..)| names.contains(&key.key().name()));
     let metrics = metrics.map(|(key, _, _, value)| {
         let DebugValue::Histogram(values) = value else { panic!("not a duration") };
@@ -311,29 +311,29 @@ async fn durations_are_recorded() {
     let named = ExecutionInput::builder().operation_text(query).operation_name("Named").build().unwrap();
     runner.run_input(named).await;
     let expected = [
-        "viaduct.execution operation_name=Named success=true x1",
-        "viaduct.operation operation_name=Named success=true x1",
-        "viaduct.field operation_name=Named field=Query.user success=true x2",
-        "viaduct.field operation_name=Named field=User.name success=true x2",
-        "viaduct.field operation_name=Named field=Query.required success=true x1",
+        "cortenql.execution operation_name=Named success=true x1",
+        "cortenql.operation operation_name=Named success=true x1",
+        "cortenql.field operation_name=Named field=Query.user success=true x2",
+        "cortenql.field operation_name=Named field=User.name success=true x2",
+        "cortenql.field operation_name=Named field=Query.required success=true x1",
         // The field that it is in cannot be null.
-        "viaduct.field operation_name=Named field=name success=true x1",
+        "cortenql.field operation_name=Named field=name success=true x1",
     ];
     assert_eq!(BTreeSet::from(expected.map(String::from)), recorded(&snapshotter));
 
     // The name of the operation is only known from the document.
     runner.run("query Named { failing }").await;
     let expected = [
-        "viaduct.execution success=false x1",
-        "viaduct.operation operation_name=Named success=false x1",
-        "viaduct.field operation_name=Named field=Query.failing success=false x1",
+        "cortenql.execution success=false x1",
+        "cortenql.operation operation_name=Named success=false x1",
+        "cortenql.field operation_name=Named field=Query.failing success=false x1",
     ];
     let recorded_now: BTreeSet<_> = recorded(&snapshotter).into_iter().filter(|line| !line.ends_with("x0")).collect();
     assert_eq!(BTreeSet::from(expected.map(String::from)), recorded_now);
 
     runner.run("{ unknown }").await;
     let recorded_now: BTreeSet<_> = recorded(&snapshotter).into_iter().filter(|line| !line.ends_with("x0")).collect();
-    assert_eq!(BTreeSet::from(["viaduct.execution success=false x1".to_owned()]), recorded_now);
+    assert_eq!(BTreeSet::from(["cortenql.execution success=false x1".to_owned()]), recorded_now);
 }
 
 /// Counts the resolvers that are done when an object is fetched.
@@ -491,7 +491,7 @@ fn reader(state: Option<&Arc<dyn InstrumentationState>>) -> &Mutex<String> {
     let state: &dyn std::any::Any = &**state.unwrap();
     &state.downcast_ref::<Reader>().unwrap().0
 }
-impl ViaductResolverInstrumentation for Reads {
+impl CortenQLResolverInstrumentation for Reads {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(Reader(Mutex::new("checker".into())))
     }

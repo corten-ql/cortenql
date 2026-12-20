@@ -14,7 +14,7 @@ use super::*;
 use crate::api::execution_result::ExecutionResult;
 
 /// All payloads of a request that accepts incremental results.
-async fn stream(cortenql: &StandardViaduct, query: &str) -> Vec<Outcome<JsonValue>> {
+async fn stream(cortenql: &CortenQL, query: &str) -> Vec<Outcome<JsonValue>> {
     let results = cortenql.reactive_execute(ExecutionInput::new(query), &SchemaId::Base);
     results.map(|result| result.map(|result| result.to_specification().into())).collect().await
 }
@@ -127,7 +127,7 @@ async fn nothing_runs_before_the_stream_is_read() {
 const DEFERRING: &str = r#"{ initial ... @defer(label: "first") { first } ... @defer(label: "second") { second } }"#;
 
 /// A service where `first` and `second` wait until they are released.
-async fn deferring() -> (StandardViaduct, [Arc<Semaphore>; 2]) {
+async fn deferring() -> (CortenQL, [Arc<Semaphore>; 2]) {
     let releases = [(); 2].map(|_| Arc::new(Semaphore::new(0)));
     let mut module = Module::new("test").value("Query.initial", json!("initial"));
     for (name, release) in ["first", "second"].into_iter().zip(&releases) {

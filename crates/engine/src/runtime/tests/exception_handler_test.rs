@@ -17,7 +17,7 @@ use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
-use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, ViaductDataFetcherExceptionHandler};
+use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
 
 #[derive(Default)]
 struct Reports(Mutex<Vec<(Throwable, String, Metadata)>>);
@@ -28,7 +28,7 @@ impl ErrorReporter for Reports {
 }
 
 /// Passes on this exception itself. A failure of a data fetcher would be wrapped in a `FieldFetchingException`.
-struct Unwrapped(Throwable, ViaductDataFetcherExceptionHandler);
+struct Unwrapped(Throwable, CortenQLDataFetcherExceptionHandler);
 impl DataFetcherExceptionHandler for Unwrapped {
     fn handle(&self, _: &Throwable, environment: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
         self.1.handle(&self.0, environment)
@@ -43,7 +43,7 @@ async fn fail(
     let reports = Arc::new(Reports::default());
     let failure = exception.clone();
     let mut setup = Setup::new("type Query { field: String }").fetch("Query.field", move |_| Err(failure.clone()));
-    let handler = ViaductDataFetcherExceptionHandler { error_reporter: reports.clone(), error_builder };
+    let handler = CortenQLDataFetcherExceptionHandler { error_reporter: reports.clone(), error_builder };
     setup.exception_handler = Arc::new(Unwrapped(exception.clone(), handler));
     let result = setup.run("query Operation { alias: field }").await;
     let mut reports = std::mem::take(&mut *reports.0.lock().unwrap());

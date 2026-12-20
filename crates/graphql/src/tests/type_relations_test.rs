@@ -157,7 +157,7 @@ fn possible_object_types() {
 }
 
 #[test]
-fn ignores_viaduct_ignore_members() {
-    let f = Fixture::new("type VIADUCT_IGNORE { x: Int } union Union = VIADUCT_IGNORE");
+fn ignores_cortenql_ignore_members() {
+    let f = Fixture::new("type CORTENQL_IGNORE { x: Int } union Union = CORTENQL_IGNORE");
     assert!(f.possible("Union").is_empty());
 }

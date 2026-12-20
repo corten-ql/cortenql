@@ -1,6 +1,6 @@
 //! What the engine knows about the field it is fetching, as tenant APIs and instrumentation see it.
 //!
-//! The runtime implements [`ViaductDataFetchingEnvironment`]. Selection set factories and query plan
+//! The runtime implements [`CortenQLDataFetchingEnvironment`]. Selection set factories and query plan
 //! conditions take it as input.
 use std::any::Any;
 use std::sync::Arc;
@@ -17,8 +17,8 @@ use crate::api::JsonMap;
 /// Describes the field that is being fetched.
 ///
 /// Upstream this extends graphql-java's `DataFetchingEnvironment`, and code has to check which of
-/// the two it was given. Here every environment is a Viaduct one, and it has only what is used.
-pub trait ViaductDataFetchingEnvironment: Any + Send + Sync {
+/// the two it was given. Here every environment is a CortenQL one, and it has only what is used.
+pub trait CortenQLDataFetchingEnvironment: Any + Send + Sync {
     /// The execution context of the field. Its `field_scope` has the fragments and variables of the plan.
     fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext>;
     /// All occurrences of the field that end up in the same entry of the response. Never empty.

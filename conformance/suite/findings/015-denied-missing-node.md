@@ -1,6 +1,6 @@
 # 015: The whole response is lost if access is denied to a node that cannot be loaded
 
-Oracle: A, the specification executor. Found by `viaduct` in `tests/viaduct.rs`.
+Oracle: A, the specification executor. Found by `viaduct` in `tests/cortenql.rs`.
 
 ## Case
 

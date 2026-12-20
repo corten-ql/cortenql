@@ -1,4 +1,4 @@
-//! The sets of rules that Cortenql checks schemas with.
+//! The sets of rules that CortenQL checks schemas with.
 use std::sync::LazyLock;
 
 use super::connection_rules::{
@@ -19,10 +19,10 @@ use super::type_rules::{
 };
 use super::{SchemaValidationError, SchemaValidator, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
-use crate::schema::viaduct_schema::ViaductSchema;
+use crate::schema::cortenql_schema::CortenQLSchema;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
 
-/// The rule that allows the scalars of the specification and Cortenql's own.
+/// The rule that allows the scalars of the specification and CortenQL's own.
 fn allowed_scalars() -> NoCustomScalarsRule {
     NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS.into_iter().chain(DEFAULT_SCALARS))
 }
@@ -87,7 +87,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
     ]])
 });
 
-/// For the schema that an application adds to Cortenql's own. Does not look at modules.
-pub fn validate_schema_extensions(schema: &ViaductSchema) -> Vec<SchemaValidationError> {
+/// For the schema that an application adds to CortenQL's own. Does not look at modules.
+pub fn validate_schema_extensions(schema: &CortenQLSchema) -> Vec<SchemaValidationError> {
     SCHEMA_EXTENSIONS_VALIDATOR.validate(schema)
 }

@@ -1,6 +1,6 @@
 //! Rules for types with `@namespaceType`, which group fields below a root type.
 use super::{SchemaLocation, ValidationContext, ValidationRule};
-use crate::schema::viaduct_schema::{Definition, Field, TypeDef};
+use crate::schema::cortenql_schema::{Definition, Field, TypeDef};
 
 /// The names of those directives on the field that are in the list, each once, like `@a, @b`.
 pub(super) fn conflicting_directives(field: Field<'_>, conflicting: &[String]) -> Option<String> {

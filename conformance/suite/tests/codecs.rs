@@ -1,5 +1,6 @@
-//! Section 6.8 of `docs/test-system-design.md`: global IDs and cursors. Clients keep both, so they must be the ones of
-//! upstream. `golden/codecs.jsonl` has what upstream does, and any text can be encoded and decoded again.
+//! Section 6.8 of `docs/test-system-design.md`: global IDs and cursors. Clients keep both. `golden/codecs.jsonl` has
+//! what upstream does, and any text can be encoded and decoded again. Cursors have a prefix of their own here, so the
+//! codec is compared with the prefix of upstream, and everything but the prefix must be the same.
 use std::fs;
 
 use cortenql_conformance::corpus::{directory, Known};
@@ -8,6 +9,8 @@ use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_tenant_api::support::offset_cursor_codec as cursor;
 use proptest::prelude::*;
 use serde::Deserialize;
+
+const UPSTREAM_PREFIX: &str = "__viaduct:idx:";
 
 #[derive(Deserialize)]
 struct Row {
@@ -27,8 +30,12 @@ fn golden() {
         let actual = match (operation.as_str(), &input[..]) {
             ("encode_id", [type_name, id]) => Some(vec![GlobalIDCodecDefault.serialize(type_name, id)]),
             ("decode_id", [id]) => GlobalIDCodecDefault.deserialize(id).ok().map(|id| vec![id.type_name, id.local_id]),
-            ("encode_cursor", [offset]) => cursor::encode(offset.parse().expect("a number")).ok().map(|c| vec![c]),
-            ("decode_cursor", [cursor]) => cursor::decode(cursor).ok().map(|offset| vec![offset.to_string()]),
+            ("encode_cursor", [offset]) => {
+                cursor::encode_with(UPSTREAM_PREFIX, offset.parse().expect("a number")).ok().map(|c| vec![c])
+            }
+            ("decode_cursor", [cursor]) => {
+                cursor::decode_with(UPSTREAM_PREFIX, cursor).ok().map(|offset| vec![offset.to_string()])
+            }
             other => panic!("{other:?}"),
         };
         if actual != output {

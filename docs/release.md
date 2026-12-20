@@ -4,7 +4,7 @@ The facade package and its library target are both named `cortenql`.
 
 ## Consumer contract
 
-After publication a single application adds `cortenql = "0.1"` under `[dependencies]` and imports `cortenql::prelude::*`. For a workspace that inherits a dependency named `cortenql`, declare `cortenql = "0.1"` once in `[workspace.dependencies]`. The [package README](../crates/viaduct/README.md) contains the tested example.
+After publication a single application adds `cortenql = "0.1"` under `[dependencies]` and imports `cortenql::prelude::*`. For a workspace that inherits a dependency named `cortenql`, declare `cortenql = "0.1"` once in `[workspace.dependencies]`. The [package README](../crates/cortenql/README.md) contains the tested example.
 
 Rust 1.89 is the minimum for consumers. Use current stable Rust for development and packaging. Some workspace-only dev dependencies require a newer compiler. Run the tests in the checkout, where the tenant crates share the generator's golden files.
 

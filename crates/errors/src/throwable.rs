@@ -1,9 +1,9 @@
-//! [`Throwable`], the error value of Cortenql, and [`ViaductException`], the trait of the errors behind it.
+//! [`Throwable`], the error value of CortenQL, and [`CortenQLException`], the trait of the errors behind it.
 //!
 //! The framework decides what to do with a failure from its class: whether it was already attributed
 //! (passthrough), whether tenant code is to blame, whether it is a failure of data, or a cancellation.
-//! [`ViaductException`] carries this classification as `is_*` methods, and errors form chains through
-//! [`ViaductException::throwable_cause`]. [`Throwable`] is the cheaply clonable value stored in results, cells
+//! [`CortenQLException`] carries this classification as `is_*` methods, and errors form chains through
+//! [`CortenQLException::throwable_cause`]. [`Throwable`] is the cheaply clonable value stored in results, cells
 //! and error lists.
 use std::any::Any;
 use std::error::Error;
@@ -24,11 +24,11 @@ use std::sync::Arc;
 ///     }
 /// }
 /// impl std::error::Error for SecurityException {}
-/// impl ViaductException for SecurityException {}
+/// impl CortenQLException for SecurityException {}
 ///
 /// return Err(Throwable::new(SecurityException));
 /// ```
-pub trait ViaductException: Error + Any + Send + Sync {
+pub trait CortenQLException: Error + Any + Send + Sync {
     /// Whether the error is already classified. The `handle_*` wrappers never wrap such an error again.
     fn is_passthrough(&self) -> bool {
         false
@@ -62,12 +62,12 @@ pub trait ViaductException: Error + Any + Send + Sync {
     }
 }
 
-/// The error value of Cortenql: a shared, cheaply clonable [`ViaductException`].
+/// The error value of CortenQL: a shared, cheaply clonable [`CortenQLException`].
 ///
 /// Every fallible call of the framework and every resolver returns `Result<T, Throwable>`. Any type that
-/// implements [`ViaductException`] converts with `into()` or `?`. Use [`Throwable::message`] for a plain message
+/// implements [`CortenQLException`] converts with `into()` or `?`. Use [`Throwable::message`] for a plain message
 /// and [`Throwable::from_error`] for an error of another library. A `Throwable` dereferences to its
-/// `ViaductException`, so the classification methods can be called on it directly.
+/// `CortenQLException`, so the classification methods can be called on it directly.
 ///
 /// `Display` shows the class name and then the message, such as `IllegalArgumentException: bad limit`, or only
 /// the class name if the message is empty. `Debug` also shows the chain of causes. Two values are equal only if
@@ -89,11 +89,11 @@ pub trait ViaductException: Error + Any + Send + Sync {
 /// return Err(IllegalArgumentException(message).into());
 /// ```
 #[derive(Clone)]
-pub struct Throwable(Arc<dyn ViaductException>);
+pub struct Throwable(Arc<dyn CortenQLException>);
 
 impl Throwable {
     /// Wraps an error type. The same as `exception.into()`.
-    pub fn new(exception: impl ViaductException) -> Self {
+    pub fn new(exception: impl CortenQLException) -> Self {
         Self(Arc::new(exception))
     }
 
@@ -108,13 +108,13 @@ impl Throwable {
     }
 
     /// The error as the type `T`, or `None` if it has another type. Does not look at causes.
-    pub fn downcast_ref<T: ViaductException>(&self) -> Option<&T> {
+    pub fn downcast_ref<T: CortenQLException>(&self) -> Option<&T> {
         let any: &dyn Any = &*self.0;
         any.downcast_ref::<T>()
     }
 
     /// Whether the error has the type `T`. Does not look at causes.
-    pub fn is<T: ViaductException>(&self) -> bool {
+    pub fn is<T: CortenQLException>(&self) -> bool {
         self.downcast_ref::<T>().is_some()
     }
 
@@ -125,7 +125,7 @@ impl Throwable {
 }
 
 impl std::ops::Deref for Throwable {
-    type Target = dyn ViaductException;
+    type Target = dyn CortenQLException;
     fn deref(&self) -> &Self::Target {
         &*self.0
     }
@@ -162,7 +162,7 @@ impl PartialEq for Throwable {
 }
 impl Eq for Throwable {}
 
-impl<T: ViaductException> From<T> for Throwable {
+impl<T: CortenQLException> From<T> for Throwable {
     fn from(value: T) -> Self {
         Self::new(value)
     }
@@ -177,7 +177,7 @@ impl fmt::Display for MessageException {
     }
 }
 impl Error for MessageException {}
-impl ViaductException for MessageException {}
+impl CortenQLException for MessageException {}
 
 /// A panic in tenant code, caught by the wrappers for tenant calls. Holds the message of the panic.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -199,7 +199,7 @@ impl fmt::Display for PanicException {
     }
 }
 impl Error for PanicException {}
-impl ViaductException for PanicException {}
+impl CortenQLException for PanicException {}
 
 /// The work was cancelled. The wrappers keep it apart from failures where cancellation must stay visible.
 #[derive(Debug, Clone)]
@@ -221,7 +221,7 @@ impl fmt::Display for CancellationException {
     }
 }
 impl Error for CancellationException {}
-impl ViaductException for CancellationException {
+impl CortenQLException for CancellationException {
     fn is_cancellation(&self) -> bool {
         true
     }
@@ -230,7 +230,7 @@ impl ViaductException for CancellationException {
     }
 }
 
-/// A standard error without a Cortenql classification. Created by [`Throwable::from_error`].
+/// A standard error without a CortenQL classification. Created by [`Throwable::from_error`].
 #[derive(Debug)]
 struct ForeignException(Box<dyn Error + Send + Sync>);
 impl fmt::Display for ForeignException {
@@ -243,7 +243,7 @@ impl Error for ForeignException {
         self.0.source()
     }
 }
-impl ViaductException for ForeignException {}
+impl CortenQLException for ForeignException {}
 
 macro_rules! jvm_exception {
     ($($(#[$doc:meta])* $name:ident,)*) => {
@@ -262,7 +262,7 @@ macro_rules! jvm_exception {
             }
         }
         impl Error for $name {}
-        impl ViaductException for $name {})*
+        impl CortenQLException for $name {})*
     };
 }
 jvm_exception! {

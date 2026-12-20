@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value as JsonValue};
 use super::execution_selection_set_test::Generator;
 use super::execution_test_helpers::{data, error, later, Setup};
 use super::{object_type, plain_schema};
-use crate::api::data_fetching_environment::ViaductDataFetchingEnvironment;
+use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;

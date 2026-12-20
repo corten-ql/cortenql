@@ -1,11 +1,11 @@
 //! Makes a smaller schema out of a schema.
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
-use crate::schema::invariants::{check_viaduct_schema_invariants, SchemaInvariantOptions, Violations};
-use crate::schema::viaduct_schema::{
-    Arg, Definition, Directive, EnumValue, ExtensionData, Field, FieldData, SchemaData, TypeData, TypeDef,
-    ViaductSchema,
+use crate::schema::cortenql_schema::{
+    Arg, CortenQLSchema, Definition, Directive, EnumValue, ExtensionData, Field, FieldData, SchemaData, TypeData,
+    TypeDef,
 };
+use crate::schema::invariants::{check_cortenql_schema_invariants, SchemaInvariantOptions, Violations};
 
 /// Says what to keep. Everything is kept by default. Applied directives cannot be removed.
 pub trait SchemaFilter {
@@ -35,7 +35,7 @@ pub trait SchemaFilter {
     }
 }
 
-impl ViaductSchema {
+impl CortenQLSchema {
     /// Fails if something that stays refers to something that does not, such as an argument to its
     /// type, or if the result does not satisfy the invariants.
     pub fn filter(&self, filter: &dyn SchemaFilter, options: SchemaInvariantOptions) -> Result<Self, Throwable> {
@@ -53,7 +53,7 @@ impl ViaductSchema {
             subscription_type: root(self.subscription_type()),
         })?;
         let mut violations = Violations::default();
-        check_viaduct_schema_invariants(&schema, &mut violations, options);
+        check_cortenql_schema_invariants(&schema, &mut violations, options);
         if violations.is_empty() {
             return Ok(schema);
         }

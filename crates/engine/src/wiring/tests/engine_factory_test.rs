@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::harness::*;
-use crate::api::resolver_instrumentation::{InstrumentationState, ViaductResolverInstrumentation};
+use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, InstrumentationState};
 use crate::api::resolver_metadata::ResolverMetadata;
 
 struct ExpectedState;
@@ -11,7 +11,7 @@ impl InstrumentationState for ExpectedState {}
 
 #[derive(Default)]
 struct Invocations(Mutex<Vec<(String, usize)>>);
-impl ViaductResolverInstrumentation for Invocations {
+impl CortenQLResolverInstrumentation for Invocations {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(ExpectedState)
     }

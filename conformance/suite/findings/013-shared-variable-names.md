@@ -1,6 +1,6 @@
 # 013: The resolver and the checker of a field share the names of their variables
 
-Oracle: none, the engine did not start. Found by `checkers` in `tests/viaduct.rs`.
+Oracle: none, the engine did not start. Found by `checkers` in `tests/cortenql.rs`.
 
 ## Case
 

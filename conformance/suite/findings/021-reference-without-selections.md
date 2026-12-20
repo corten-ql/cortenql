@@ -1,6 +1,6 @@
 # 021: A reference to a root field fails if everything below it is skipped
 
-Oracle: A, the specification executor. Found by `viaduct` in `tests/viaduct.rs`.
+Oracle: A, the specification executor. Found by `viaduct` in `tests/cortenql.rs`.
 
 ## Case
 

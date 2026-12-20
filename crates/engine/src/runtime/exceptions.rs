@@ -7,7 +7,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use cortenql_errors::exceptions::TenantResolverException;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 use cortenql_graphql::scalars::{CoercingException, CoercionStage};
 use cortenql_graphql::source_location::SourceLocation;
 
@@ -45,7 +45,7 @@ macro_rules! exception_at_path {
             }
         }
         impl std::error::Error for $name {}
-        impl ViaductException for $name {
+        impl CortenQLException for $name {
             fn is_passthrough(&self) -> bool {
                 $passthrough
             }
@@ -58,11 +58,11 @@ macro_rules! exception_at_path {
 exception_at_path! {
     /// A failure that does not come from a data fetcher, but from the engine, an instrumentation or
     /// the coercion of a result.
-    InternalEngineException, "VIADUCT_INTERNAL_ENGINE_EXCEPTION", passthrough: false
+    InternalEngineException, "CORTENQL_INTERNAL_ENGINE_EXCEPTION", passthrough: false
 }
 exception_at_path! {
     /// A failure of a data fetcher, usually a resolver.
-    FieldFetchingException, "VIADUCT_FIELD_FETCHING_EXCEPTION", passthrough: true
+    FieldFetchingException, "CORTENQL_FIELD_FETCHING_EXCEPTION", passthrough: true
 }
 
 impl InternalEngineException {
@@ -157,7 +157,7 @@ impl fmt::Display for FieldCompletionException {
     }
 }
 impl std::error::Error for FieldCompletionException {}
-impl ViaductException for FieldCompletionException {
+impl CortenQLException for FieldCompletionException {
     fn throwable_cause(&self) -> Option<&Throwable> {
         self.cause.as_ref()
     }
@@ -198,7 +198,7 @@ impl fmt::Display for NonNullableFieldWasNullException {
     }
 }
 impl std::error::Error for NonNullableFieldWasNullException {}
-impl ViaductException for NonNullableFieldWasNullException {}
+impl CortenQLException for NonNullableFieldWasNullException {}
 
 /// The concrete type of an object is not one that its field allows. The text is the message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -209,4 +209,4 @@ impl fmt::Display for UnresolvedTypeException {
     }
 }
 impl std::error::Error for UnresolvedTypeException {}
-impl ViaductException for UnresolvedTypeException {}
+impl CortenQLException for UnresolvedTypeException {}

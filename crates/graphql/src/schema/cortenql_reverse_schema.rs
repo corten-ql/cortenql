@@ -2,7 +2,7 @@
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use cortenql_errors::throwable::IllegalArgumentException;
 
-use crate::schema::viaduct_schema::{Arg, ArgOwner, Def, Definition, Field, TypeDef, TypeDefKind, ViaductSchema};
+use crate::schema::cortenql_schema::{Arg, ArgOwner, CortenQLSchema, Def, Definition, Field, TypeDef, TypeDefKind};
 
 /// A result whose error is an `IllegalArgumentException`.
 type Checked<T> = Result<T, IllegalArgumentException>;
@@ -11,14 +11,14 @@ type Checked<T> = Result<T, IllegalArgumentException>;
 ///
 /// These count as references: the base type of a field or an argument, the interfaces of a type, the
 /// members of a union, and applied directives. A type does not refer to what only its fields refer to.
-pub struct ViaductReverseSchema<'s> {
-    schema: &'s ViaductSchema,
+pub struct CortenQLReverseSchema<'s> {
+    schema: &'s CortenQLSchema,
     index: IndexMap<Def<'s>, IndexSet<Def<'s>>>,
 }
 
-impl<'s> ViaductReverseSchema<'s> {
+impl<'s> CortenQLReverseSchema<'s> {
     /// Indexes every reference in `schema`. This walks the whole schema once.
-    pub fn new(schema: &'s ViaductSchema) -> Self {
+    pub fn new(schema: &'s CortenQLSchema) -> Self {
         let mut this = Self { schema, index: IndexMap::default() };
         for def in schema.types() {
             this.add_directives(def);
@@ -54,7 +54,7 @@ impl<'s> ViaductReverseSchema<'s> {
     }
 
     /// The schema this index was built from.
-    pub fn schema(&self) -> &'s ViaductSchema {
+    pub fn schema(&self) -> &'s CortenQLSchema {
         self.schema
     }
     /// All definitions that directly refer to the target. Fails if it is in another schema, like the

@@ -5,7 +5,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use cortenql_graphql::default_schema_factory::DefaultDirective;
 
 use super::validator::Validator;
@@ -74,4 +74,4 @@ impl fmt::Display for MissingResolversException {
     }
 }
 impl std::error::Error for MissingResolversException {}
-impl ViaductException for MissingResolversException {}
+impl CortenQLException for MissingResolversException {}

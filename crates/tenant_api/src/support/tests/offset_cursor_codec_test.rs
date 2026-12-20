@@ -13,15 +13,15 @@ fn offsets_round_trip() {
 #[test]
 fn the_format_does_not_change() {
     for (offset, cursor) in [
-        (0, "X192aWFkdWN0OmlkeDow"),
-        (1, "X192aWFkdWN0OmlkeDox"),
-        (7, "X192aWFkdWN0OmlkeDo3"),
-        (42, "X192aWFkdWN0OmlkeDo0Mg"),
+        (0, "X19jb3J0ZW5xbDppZHg6MA"),
+        (1, "X19jb3J0ZW5xbDppZHg6MQ"),
+        (7, "X19jb3J0ZW5xbDppZHg6Nw"),
+        (42, "X19jb3J0ZW5xbDppZHg6NDI"),
     ] {
         assert_eq!(cursor, encode(offset).unwrap());
         assert!(is_valid(cursor));
     }
-    assert_eq!(42, decode("X192aWFkdWN0OmlkeDo0Mg==").unwrap());
+    assert_eq!(42, decode("X19jb3J0ZW5xbDppZHg6NDI=").unwrap());
 }
 
 #[test]
@@ -30,10 +30,10 @@ fn invalid_cursors() {
         ("not valid base64!!", "bad Base64"),
         // garbage
         ("Z2FyYmFnZQ", "format"),
-        // __viaduct:idx:-5
-        ("X192aWFkdWN0OmlkeDotNQ", "negative offset"),
-        // __viaduct:idx:x
-        ("X192aWFkdWN0OmlkeDp4", "non-numeric offset"),
+        // __cortenql:idx:-5
+        ("X19jb3J0ZW5xbDppZHg6LTU", "negative offset"),
+        // __cortenql:idx:x
+        ("X19jb3J0ZW5xbDppZHg6eA", "non-numeric offset"),
     ] {
         let error = decode(cursor).unwrap_err().to_string();
         assert!(error.contains(problem) && error.contains(cursor), "{error}");

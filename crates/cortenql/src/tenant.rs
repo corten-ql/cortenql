@@ -6,14 +6,14 @@
 //!   for them. Its entry point gives a [`Tenant`], and the host calls [`compose`] with the tenants it wants.
 //!   Leaving a tenant out removes its fields and its resolvers together.
 //! - **A shared schema.** Types of several tenants refer to each other, so one crate generates the types for
-//!   the whole schema once. The host sets that schema on [`StandardViaduct::builder`] and gives it the modules
+//!   the whole schema once. The host sets that schema on [`CortenQL::builder`] and gives it the modules
 //!   with [`load_modules`]. [`compose`] is not used, since it would add the shared schema once per tenant.
 use std::collections::HashSet;
 
 use cortenql_errors::throwable::IllegalArgumentException;
-use cortenql_service::builder::Builder;
+use cortenql_service::builder::CortenQLBuilder;
 
-use crate::{load_modules, Result, SchemaConfiguration, StandardViaduct, TenantModule};
+use crate::{load_modules, CortenQL, Result, SchemaConfiguration, TenantModule};
 
 /// A tenant that supplies its own schema and resolvers to the host.
 ///
@@ -44,7 +44,7 @@ impl Tenant {
         self.module.name()
     }
 
-    /// The schema of the tenant, without Cortenql's own definitions.
+    /// The schema of the tenant, without CortenQL's own definitions.
     pub fn sdl(&self) -> &'static str {
         self.sdl
     }
@@ -53,7 +53,7 @@ impl Tenant {
 /// Starts a service of self-contained tenants.
 ///
 /// The schema is the SDL of the tenants in the given order, and the resolvers are those of their modules, in
-/// the same order. The result is the builder of [`StandardViaduct`], so settings such as
+/// the same order. The result is the builder of [`CortenQL`], so settings such as
 /// `with_mat_settings` or instrumentation can follow before `build()`. Calling `with_schema_configuration` on
 /// it replaces the composed schema.
 ///
@@ -64,9 +64,9 @@ impl Tenant {
 /// ```ignore
 /// let service = compose([characters::module()?, planets::module()?])?.build().await?;
 /// ```
-pub fn compose(tenants: impl IntoIterator<Item = Tenant>) -> Result<Builder> {
+pub fn compose(tenants: impl IntoIterator<Item = Tenant>) -> Result<CortenQLBuilder> {
     let (schema, modules) = combine(tenants)?;
-    Ok(StandardViaduct::builder()
+    Ok(CortenQL::builder()
         .with_schema_configuration(SchemaConfiguration::from_sdl(schema))
         .with_modules(load_modules(modules)?))
 }

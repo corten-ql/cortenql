@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
-use cortenql_errors::throwable::{Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use futures_util::future::BoxFuture;
 use tokio::task::AbortHandle;
 
@@ -83,7 +83,7 @@ impl fmt::Display for FatalCompletionCancellationException {
     }
 }
 impl std::error::Error for FatalCompletionCancellationException {}
-impl ViaductException for FatalCompletionCancellationException {
+impl CortenQLException for FatalCompletionCancellationException {
     fn is_cancellation(&self) -> bool {
         true
     }

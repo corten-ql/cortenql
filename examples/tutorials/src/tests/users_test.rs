@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::*;
 use crate::users::{module, Database, SCHEMA};
 
-async fn service() -> Cortenql {
+async fn service() -> CortenQL {
     let database = Database::default();
     database.add("John", "Doe");
     database.add("Jane", "Roe");

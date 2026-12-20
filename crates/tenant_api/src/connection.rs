@@ -20,7 +20,7 @@ use crate::support::offset_cursor_codec;
 pub const DEFAULT_PAGE_SIZE: i32 = 20;
 
 /// A cursor that stands for a position in a list, counted from 0. The text is opaque to clients: URL-safe
-/// Base64 of `__viaduct:idx:` and the position.
+/// Base64 of `__cortenql:idx:` and the position.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OffsetCursor(pub String);
 impl OffsetCursor {

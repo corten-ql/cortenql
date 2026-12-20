@@ -1,6 +1,6 @@
 # 017: After a selective resolver runs again, resolvers of sibling items run that nothing needs
 
-Oracle: A, the specification executor. Found by `selective` in `tests/viaduct.rs`.
+Oracle: A, the specification executor. Found by `selective` in `tests/cortenql.rs`.
 
 ## Case
 

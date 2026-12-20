@@ -3,7 +3,7 @@ members = ["characters", "planets"]
 resolver = "2"
 
 [workspace.dependencies]
-cortenql = { path = "../../crates/viaduct" }
+cortenql = { path = "../../crates/cortenql" }
 
 [package]
 name = "starwars-consumer"

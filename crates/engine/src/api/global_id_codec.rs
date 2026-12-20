@@ -18,7 +18,7 @@ impl DecodedGlobalID {
     }
 }
 
-/// Converts global IDs to and from strings. All modules of a Cortenql instance share one codec,
+/// Converts global IDs to and from strings. All modules of a CortenQL instance share one codec,
 /// so that each can read the IDs written by the others.
 pub trait GlobalIDCodec: Send + Sync {
     /// The global ID of the node with this local ID in this type.

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{FieldDefinition, Value};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable, ViaductException};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
@@ -47,7 +47,7 @@ impl fmt::Display for InvalidVariableException {
     }
 }
 impl std::error::Error for InvalidVariableException {}
-impl ViaductException for InvalidVariableException {}
+impl CortenQLException for InvalidVariableException {}
 
 /// One variable at one coordinate, for error messages.
 struct Subject<'a> {

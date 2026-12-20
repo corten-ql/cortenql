@@ -6,27 +6,25 @@
  *  LICENSE file in the root directory of this source tree.
 -->
 <!--
- *  VIADUCT CUSTOMIZATIONS:
- *  This file is generated from the official GraphiQL CDN example and customized for Viaduct.
- *  DO NOT EDIT MANUALLY - regenerate using: ./gradlew :core:service:wiring:generateGraphiQLHtml
+ *  CORTENQL CUSTOMIZATIONS:
+ *  This file comes from upstream, which generates it from the official GraphiQL CDN example.
  *
  *  Customizations applied:
- *  - Changed title to "GraphiQL - Cortenql"
+ *  - Changed title to "GraphiQL - CortenQL"
  *  - Changed endpoint from demo URL to "/graphql"
- *  - Added global-id-plugin.jsx for encoding/decoding Viaduct Global IDs
+ *  - Added global-id-plugin.jsx for encoding/decoding CortenQL Global IDs
  *  - Added Babel standalone, which jsx-loader.js uses to transpile the plugin
  *  - Modified initialization to load plugins asynchronously
  *  - Added configurable title, storage key, and default query support
- *  - Added Viaduct favicon (favicon.svg / favicon.ico)
+ *  - Added a favicon (favicon.svg)
 -->
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GraphiQL - Cortenql</title>
+    <title>GraphiQL - CortenQL</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-    <link rel="icon" type="image/x-icon" href="/favicon.ico">
     <style>
       body {
         margin: 0;
@@ -88,13 +86,13 @@
       const fetcher = createGraphiQLFetcher({
         url: '/graphql',
       });
-      const graphiQLConfig = /* VIADUCT_GRAPHIQL_CONFIG_START */ {
-        title: "GraphiQL - Cortenql",
-        defaultQuery: "# Welcome to Cortenql GraphiQL!\n#\n# Start typing your GraphQL query here.\n# Press Ctrl+Space for autocomplete.\n# Click the Docs button to explore the schema.\n# Use the Global ID Utils plugin (key icon) to encode/decode Cortenql Global IDs.\n\nquery {\n  # Your query here\n}\n",
+      const graphiQLConfig = /* CORTENQL_GRAPHIQL_CONFIG_START */ {
+        title: "GraphiQL - CortenQL",
+        defaultQuery: "# Welcome to CortenQL GraphiQL!\n#\n# Start typing your GraphQL query here.\n# Press Ctrl+Space for autocomplete.\n# Click the Docs button to explore the schema.\n# Use the Global ID Utils plugin (key icon) to encode/decode CortenQL Global IDs.\n\nquery {\n  # Your query here\n}\n",
         storageKey: window.location.origin,
-      } /* VIADUCT_GRAPHIQL_CONFIG_END */;
+      } /* CORTENQL_GRAPHIQL_CONFIG_END */;
       document.title = graphiQLConfig.title;
-      // Load Viaduct plugins asynchronously
+      // Load CortenQL plugins asynchronously
       async function loadPlugins() {
         try {
           const pluginModule = await loadJSX('/js/global-id-plugin.jsx');
@@ -102,7 +100,7 @@
           const globalIdPlugin = createGlobalIdPlugin(React);
           return [HISTORY_PLUGIN, explorerPlugin(), globalIdPlugin];
         } catch (error) {
-          console.error('Failed to load Viaduct Global ID plugin:', error);
+          console.error('Failed to load CortenQL Global ID plugin:', error);
           return [HISTORY_PLUGIN, explorerPlugin()];
         }
       }

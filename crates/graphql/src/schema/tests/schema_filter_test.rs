@@ -1,8 +1,8 @@
 // Ported from FilteredSchemaTest.kt and BlackBoxFilteredSchemaTest.kt
 use super::to_document_test::all_schemas;
 use super::*;
+use crate::schema::cortenql_schema::{Arg, Directive, EnumValue, Field, TypeDefKind};
 use crate::schema::schema_filter::SchemaFilter;
-use crate::schema::viaduct_schema::{Arg, Directive, EnumValue, Field, TypeDefKind};
 
 const SDL: &str = "
     directive @d1(a1: Int = 1) on OBJECT
@@ -73,7 +73,7 @@ impl SchemaFilter for Without {
         !self.0.contains(&directive.name())
     }
 }
-fn filter(schema: &ViaductSchema, filter: &dyn SchemaFilter) -> Result<ViaductSchema, Throwable> {
+fn filter(schema: &CortenQLSchema, filter: &dyn SchemaFilter) -> Result<CortenQLSchema, Throwable> {
     schema.filter(filter, SchemaInvariantOptions::default())
 }
 
@@ -129,7 +129,7 @@ fn never_has_args_follows_the_filtered_schema() {
         scalar String scalar Int",
     );
     let has_args =
-        |schema: &ViaductSchema| ["x", "y"].map(|name| !get(schema, "A").field(name).unwrap().never_has_args());
+        |schema: &CortenQLSchema| ["x", "y"].map(|name| !get(schema, "A").field(name).unwrap().never_has_args());
     assert_eq!([true, true], has_args(&schema));
     for without in [&["HiddenObject", "HiddenInterface"][..], &["arg"]] {
         assert_eq!([false, false], has_args(&filter(&schema, &Without(without)).unwrap()));
