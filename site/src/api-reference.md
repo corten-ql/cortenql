@@ -1,0 +1,17 @@
+# API reference
+
+The [reference of this site](api:cortenql/index.html) is made from the same commit as these pages. Once CortenQL is on crates.io, the reference of each release will be at [docs.rs/cortenql](https://docs.rs/cortenql).
+
+A service depends on one crate, `cortenql`. Most of what it needs is in the [prelude](api:cortenql/prelude/index.html):
+
+| To do this | Look at |
+| --- | --- |
+| Generate the types of a schema | [`schema!`](api:cortenql/macro.schema.html) |
+| Put a service together | [`compose`](api:cortenql/fn.compose.html), [`Tenant`](api:cortenql/struct.Tenant.html), [`CortenQLBuilder`](api:cortenql/struct.CortenQLBuilder.html) |
+| Execute operations | [`CortenQLService`](api:cortenql/trait.CortenQLService.html), [`ExecutionInput`](api:cortenql/struct.ExecutionInput.html), [`SchemaId`](api:cortenql/enum.SchemaId.html) |
+| Write resolvers | [`FieldResolver`](api:cortenql/prelude/trait.FieldResolver.html), [`NodeResolver`](api:cortenql/prelude/trait.NodeResolver.html), [`BatchFieldResolver`](api:cortenql/prelude/trait.BatchFieldResolver.html), [`BatchNodeResolver`](api:cortenql/prelude/trait.BatchNodeResolver.html) |
+| Use what a resolver gets | [`FieldContext`](api:cortenql/prelude/struct.FieldContext.html), [`NodeContext`](api:cortenql/prelude/struct.NodeContext.html), [`Requirements`](api:cortenql/prelude/struct.Requirements.html) |
+| Fail | [`Throwable`](api:cortenql/struct.Throwable.html), [`FieldError`](api:cortenql/struct.FieldError.html) |
+| Guard fields | [`AccessChecks`](api:cortenql/struct.AccessChecks.html) |
+
+The other crates, such as `cortenql_engine`, are parts of the framework. `cortenql` gives access to them as modules, and some features need that: [instrumentation](concepts/instrumentation.md), and [checks for whole objects](concepts/access-checks.md#checks-for-objects), are in `cortenql::engine`. Expect these modules to change more than the prelude.

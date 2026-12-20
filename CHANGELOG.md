@@ -14,6 +14,7 @@
 - The examples `cli-starter`, `todo-app`, `blog-app`, `starwars` and `tutorials`.
 - Benchmarks of the engine in `examples/tutorials/benches`.
 - CI, `rustfmt` and `clippy` settings, and the documents in `docs/`.
+- A documentation site in `site/`, with code that the tests run.
 
 ### Changed
 - The project is named CortenQL. The packages were `viaduct-rs` and `viaduct_*` and are now `cortenql` and `cortenql_*`, and services import `cortenql` in place of `viaduct`.

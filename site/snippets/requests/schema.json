@@ -1,0 +1,11 @@
+{
+  "data": {
+    "books": [
+      {
+        "title": "Tides",
+        "subtitle": "A Field Guide",
+        "format": "PAPERBACK"
+      }
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "errors": [
+    {
+      "message": "MessageException: Only for staff",
+      "locations": [
+        {
+          "line": 1,
+          "column": 25
+        }
+      ],
+      "path": [
+        "bookOfTheWeek",
+        "purchasePrice"
+      ],
+      "extensions": {
+        "fieldName": "purchasePrice",
+        "parentType": "Book",
+        "fullyQualifiedErrorClass": "MessageException",
+        "classification": "DataFetchingException"
+      }
+    }
+  ],
+  "data": {
+    "bookOfTheWeek": {
+      "title": "Tides",
+      "purchasePrice": null
+    }
+  }
+}

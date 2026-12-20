@@ -1,0 +1,18 @@
+type Review {
+  isbn: String!
+  stars: Int!
+}
+
+input ReviewInput {
+  isbn: String!
+  stars: Int!
+}
+
+extend type Query {
+  averageStars(isbn: String!): Float @resolver
+}
+
+extend type Mutation {
+  addReview(input: ReviewInput!): Review @resolver
+  addReviewAndAverage(input: ReviewInput!): Float @resolver
+}

@@ -1,0 +1,1 @@
+{{#document docs/site.md}}

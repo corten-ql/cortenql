@@ -5,3 +5,5 @@
 .env
 .env.*
 /.idea/
+
+/site/book/

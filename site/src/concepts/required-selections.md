@@ -1,0 +1,37 @@
+# Required selections
+
+A resolver can say which other fields it needs. The engine resolves them first and then calls the resolver. This is the central idea of CortenQL, and of Viaduct before it: code of one team uses data of another through the schema, without calling its code.
+
+Here, `label` is made from the title and the author:
+
+```graphql
+{{#include ../../snippets/schemas/requirements.graphqls}}
+```
+
+```rust,ignore
+{{#include ../../snippets/src/requirements.rs:resolver}}
+```
+
+`Requirements::object` is a selection on the object that has the field, written like a GraphQL query. `Requirements::query` selects from `Query` instead. `ctx.object_value()` gives the object with these fields.
+
+```graphql
+{{#include ../../snippets/requests/requirements.graphql}}
+```
+
+```json
+{{#include ../../snippets/requests/requirements.json}}
+```
+
+The client did not ask for the title or the author, and does not get them.
+
+## What this gives you
+
+- **It does not matter who resolves a field.** `country` has a resolver of its own. It could belong to another tenant, and `Label` would not change.
+- **Nothing runs twice.** If the client also selects `title`, or three resolvers require it, each object resolves it once.
+- **Mistakes are found early.** A selection that does not fit the schema, or a circle of resolvers that wait for each other, stops the service when it starts.
+
+Only fields that are required can be read. Reading another one is an error, also if the client happens to select it, so a resolver cannot work by accident. That is why there are two ways to read a field: `title_or_throw()` fails if the field failed, and `title()` gives `None` in its place.
+
+## Variables
+
+Required selections can have variables. Here `$withCountry` has the value of the argument `withCountry`, so the country is only resolved if the label needs it. `Variable` can also take a value from another required field, and a `VariablesProvider` computes values with a function: see [`variables.rs`](repo:examples/tutorials/src/variables.rs) in the tutorials.

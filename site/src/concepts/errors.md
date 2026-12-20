@@ -1,0 +1,79 @@
+# Errors
+
+A resolver that fails does not fail the request. Its field becomes null, the response has an entry in `errors`, and all other fields arrive as usual.
+
+```graphql
+{{#include ../../snippets/schemas/errors.graphqls}}
+```
+
+Every fallible call returns a `Result` with a `Throwable`. For many errors, a message is enough:
+
+```rust,ignore
+{{#include ../../snippets/src/errors.rs:message}}
+```
+
+```graphql
+{{#include ../../snippets/requests/errors.graphql}}
+```
+
+```json
+{{#include ../../snippets/requests/errors.json}}
+```
+
+A panic in a resolver is caught and treated the same way. For errors of other libraries there is `Throwable::from_error`.
+
+## Null where null is not allowed
+
+`price` is an `Int!`, so it cannot be null. GraphQL's rule is that the null moves up to the closest field that can be, here the whole book:
+
+```graphql
+{{#include ../../snippets/requests/errors-non-null.graphql}}
+```
+
+```json
+{{#include ../../snippets/requests/errors-non-null.json}}
+```
+
+Keep that in mind when you write a schema. `!` on a field that depends on another system makes a small failure large.
+
+## Errors made for clients
+
+By default clients read the name of the error type and its message, as above. With a `FieldError` the message is exactly yours, and `extensions` can have more, such as a code for programs:
+
+```rust,ignore
+{{#include ../../snippets/src/errors.rs:field_error}}
+```
+
+```json
+{{#include ../../snippets/requests/errors-field.json}}
+```
+
+A function that makes such an error saves the repetition, as in [`errors.rs`](repo:examples/blog-app/modules/contract/src/errors.rs) of the blog app.
+
+## Errors with a type
+
+If code has to tell errors apart, give them a type of their own:
+
+```rust,ignore
+{{#include ../../snippets/src/errors.rs:exception}}
+```
+
+## What clients see
+
+The default shows more than some services want. An error builder decides for all resolvers in one place what a client gets:
+
+```rust,ignore
+{{#include ../../snippets/src/errors.rs:builder}}
+```
+
+```json
+{{#include ../../snippets/requests/errors-codes.json}}
+```
+
+Logs still have the original error, through the [error reporter](instrumentation.md#get-every-failure).
+
+## Errors that stop more
+
+- A document that is not valid is not executed at all. The response has `errors` and no data.
+- A mistake in the schema or in the resolvers stops `build()`, so the service does not start.
+- `execute` itself returns `Err` only if the engine failed. Invalid requests and failed resolvers are part of the result.
