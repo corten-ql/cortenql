@@ -58,11 +58,11 @@ macro_rules! exception_at_path {
 exception_at_path! {
     /// A failure that does not come from a data fetcher, but from the engine, an instrumentation or
     /// the coercion of a result.
-    InternalEngineException, "VIADUCT_INTERNAL_ENGINE_EXCEPTION", passthrough: false
+    InternalEngineException, "CORTENQL_INTERNAL_ENGINE_EXCEPTION", passthrough: false
 }
 exception_at_path! {
     /// A failure of a data fetcher, usually a resolver.
-    FieldFetchingException, "VIADUCT_FIELD_FETCHING_EXCEPTION", passthrough: true
+    FieldFetchingException, "CORTENQL_FIELD_FETCHING_EXCEPTION", passthrough: true
 }
 
 impl InternalEngineException {
