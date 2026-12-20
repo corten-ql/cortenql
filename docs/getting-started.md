@@ -1,58 +1,42 @@
 # Getting started
 
-Build a service with two greeting fields. The schema and the resolvers are in a library crate, a module, and the app only runs it:
+Build a small GraphQL service: one crate, a schema with two fields, and a resolver for each. It takes about ten minutes.
 
+You need Rust 1.89 or newer. `rustc --version` says which one you have, and [rustup](https://rustup.rs) installs it.
+
+## 1. Create the app
+
+```sh
+cargo new my-app
+cd my-app
 ```
+
+At the end the app has three files:
+
+```text
 my-app/
   Cargo.toml
+  schema/greetings.graphqls
   src/main.rs
-  modules/greetings/
-    Cargo.toml
-    schema/greetings.graphqls
-    src/lib.rs
 ```
 
-The [CLI starter](../examples/cli-starter) has this layout too, and shows how to serve queries over HTTP.
+## 2. Add CortenQL
 
-## 1. Dependencies
-
-`Cargo.toml` of the app:
+Under `[dependencies]` in `Cargo.toml`:
 
 ```toml
-[workspace]
-members = ["modules/*"]
-
-[workspace.dependencies]
-cortenql = { path = "../cortenql/crates/cortenql" }
-
-[package]
-name = "my_app"
-version = "0.1.0"
-edition = "2021"
-
-[dependencies]
-cortenql.workspace = true
-greetings = { path = "modules/greetings" }
+cortenql = { git = "https://github.com/corten-ql/cortenql", tag = "v0.1.0" }
+serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-`modules/greetings/Cargo.toml`:
+`cortenql` is the only crate of the framework that an app depends on. Tokio runs the async code, and `serde_json` prints the response.
 
-```toml
-[package]
-name = "greetings"
-version = "0.1.0"
-edition = "2021"
+> CortenQL 0.1 is not on crates.io yet, so Cargo takes it from GitHub. Once it is published, the line becomes `cortenql = "0.1"`, and `cargo add cortenql` writes it for you.
 
-[dependencies]
-cortenql.workspace = true
-```
+## 3. Write the schema
 
-Use Rust 1.89 or newer. Adjust the path to your checkout. After publication, replace the path dependency with `cortenql = "0.1"`. Tokio runs the async code.
-
-## 2. The schema
-
-`modules/greetings/schema/greetings.graphqls`. `Query` and `Mutation` already exist, so a schema extends them. `@resolver` marks what has code.
+Create `schema/greetings.graphqls`. `Query` and `Mutation` already exist, so a schema extends them. `@resolver` marks the fields that have code.
 
 ```graphql
 extend type Query {
@@ -61,31 +45,22 @@ extend type Query {
 }
 ```
 
-## 3. Generate the types
+## 4. Write the resolvers
 
-In `modules/greetings/src/lib.rs`, declare the schema once. Paths are relative to the `Cargo.toml` of the module. Cargo tracks edits to each listed file. Add new paths to the macro when you add files.
-
-```rust
-mod schema {
-    cortenql::schema!("schema/greetings.graphqls");
-}
-```
-
-The macro emits Rust types, field markers such as `query::Greeting`, and `schema::SDL` in memory. No build script or checked-in generated files are required.
-
-## 4. Resolvers
-
-Below it, in the same file:
+Replace `src/main.rs`. First, `schema!` reads the schema while the code compiles and generates a Rust type for everything in it, such as `query::Greeting` for the field `greeting`. The path is relative to `Cargo.toml`.
 
 ```rust
 use cortenql::prelude::*;
 
-use schema::query;
-
-pub fn module() -> Result<Tenant> {
-    Ok(Tenant::new(schema::SDL, tenant_module!("greetings")?))
+mod schema {
+    cortenql::schema!("schema/greetings.graphqls");
 }
+use schema::query;
+```
 
+A resolver is a type that implements `FieldResolver` for one field. The first one has nothing to look up:
+
+```rust
 struct Greeting;
 #[resolver]
 impl FieldResolver<query::Greeting> for Greeting {
@@ -93,7 +68,11 @@ impl FieldResolver<query::Greeting> for Greeting {
         Ok(Some("Hello, World!".into()))
     }
 }
+```
 
+The second one reads its argument. `name()` exists because the schema says that `greet` has a `name`:
+
+```rust
 struct Greet;
 #[resolver]
 impl FieldResolver<query::Greet> for Greet {
@@ -103,27 +82,62 @@ impl FieldResolver<query::Greet> for Greet {
 }
 ```
 
-`module()` gives the schema and the resolvers to the app. `tenant_module!` collects every `#[resolver]` in the Rust module it is called in and in the modules below it. A resolver for the wrong field does not compile, and the service does not start if a field with `@resolver` has none.
+A resolver for a field that the schema does not have, or with the wrong type, does not compile.
 
-## 5. Run operations
+## 5. Run a query
 
-`src/main.rs`:
+Below the resolvers, in the same file:
 
 ```rust
-use cortenql::prelude::*;
-
 #[tokio::main]
 async fn main() -> Result<()> {
-    let cortenql: CortenQL = compose([greetings::module()?])?.build().await?;
-    let result = cortenql.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
-    println!("{:?}", result.to_specification());
+    let greetings = Tenant::new(schema::SDL, tenant_module!("greetings")?);
+    let service: CortenQL = compose([greetings])?.build().await?;
+
+    let query = r#"{ greeting greet(name: "Ferris") }"#;
+    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+    println!("{}", serde_json::Value::from(result.to_specification()));
     Ok(())
 }
 ```
 
-`CortenQL` is the running service. `to_specification()` gives the response as the GraphQL specification describes it, ready to send as JSON.
+`tenant_module!` collects every `#[resolver]` of this file, and `Tenant` puts them together with the schema. `compose` builds the service from its tenants, and it does not start if a field with `@resolver` has no resolver. `to_specification()` gives the response as the GraphQL specification describes it, and `serde_json` writes it as JSON.
+
+```sh
+cargo run
+```
+
+It prints the response:
+
+```json
+{"data":{"greeting":"Hello, World!","greet":"Hello, Ferris!"}}
+```
+
+To serve it over HTTP with GraphiQL, copy [`src/server.rs` of the CLI starter](../examples/cli-starter/src/server.rs), which does it with axum in 60 lines.
 
 ## 6. Add another module
+
+One file is enough for one subject. When the service grows, or a second team joins, each subject gets a library crate of its own, a *module*:
+
+```text
+my-app/
+  Cargo.toml
+  src/main.rs
+  modules/greetings/
+    Cargo.toml
+    schema/greetings.graphqls
+    src/lib.rs
+  modules/films/
+    ...
+```
+
+A module has its part of the schema and its resolvers, and a function that gives both to the app:
+
+```rust
+pub fn module() -> Result<Tenant> {
+    Ok(Tenant::new(schema::SDL, tenant_module!("greetings")?))
+}
+```
 
 The app lists its modules and nothing else: no schema files and no resolvers.
 
@@ -135,7 +149,7 @@ To add the module `films`:
 
 | Step | File |
 | --- | --- |
-| Create the library with `cortenql.workspace = true` | `modules/films/Cargo.toml` |
+| Create the library, with `cortenql` as a dependency | `modules/films/Cargo.toml` |
 | Write its part of the schema | `modules/films/schema/films.graphqls` |
 | Generate the types: `mod schema { cortenql::schema!("schema/films.graphqls"); }` | `modules/films/src/lib.rs` |
 | Write the resolvers and `pub fn module()` | `modules/films/src/lib.rs` |
@@ -144,7 +158,7 @@ To add the module `films`:
 
 No file of another module changes. The framework calls what a module gives to the app a *tenant*. `compose` refuses two tenants with one name, and the service does not start if two of them define the same field or resolve the same field.
 
-If the types of tenants refer to each other, they cannot be generated tenant by tenant. One crate then generates the whole schema and the host installs it once. [`examples/blog-app`](../examples/blog-app/README.md) is a small service like that, and [`examples/starwars`](../examples/starwars/README.md) a larger one.
+The [CLI starter](../examples/cli-starter) has this layout. If the types of tenants refer to each other, they cannot be generated tenant by tenant. One crate then generates the whole schema and the host installs it once. [`examples/blog-app`](../examples/blog-app/README.md) is a small service like that, and [`examples/starwars`](../examples/starwars/README.md) a larger one.
 
 ## Where the generated code is
 

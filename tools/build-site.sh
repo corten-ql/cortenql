@@ -25,7 +25,10 @@ for manifest in crates/*/Cargo.toml; do
 done
 # Other packages that were documented before would end up in the search of the reference.
 cargo clean --doc --quiet
-RUSTDOCFLAGS="${RUSTDOCFLAGS:--D warnings}" cargo doc --locked --no-deps "${packages[@]}"
+# The reference gets the colours and the bar of the pages. The encoded form keeps paths with spaces whole.
+read -r -a flags <<<"${RUSTDOCFLAGS:--D warnings}"
+flags+=(--extend-css "$PWD/site/theme/rustdoc.css" --html-before-content "$PWD/site/theme/rustdoc-header.html")
+CARGO_ENCODED_RUSTDOCFLAGS=$(IFS=$'\x1f'; echo "${flags[*]}") cargo doc --locked --no-deps "${packages[@]}"
 cp -r "${CARGO_TARGET_DIR:-target}/doc" site/book/api
 rm -f site/book/api/.lock
 cat >site/book/api/index.html <<'HTML'

@@ -4,11 +4,12 @@
 
 # Start
 
-- [When to use it](when-to-use.md)
-- [A first service](getting-started.md)
+- [Getting started](getting-started.md)
+- [Why CortenQL](when-to-use.md)
 
-# Concepts
+# Documentation
 
+- [Overview](concepts/index.md)
 - [The schema and `schema!`](concepts/schema.md)
 - [Tenants and composition](concepts/tenants.md)
 - [Field resolvers](concepts/field-resolvers.md)
