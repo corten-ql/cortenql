@@ -1,0 +1,28 @@
+/* Corten steel: one accent on top of the themes of mdBook. */
+:root {
+  --corten: #a4502a;
+}
+.navy,
+.coal,
+.ayu {
+  --corten: #e08a5f;
+}
+.content a:link,
+.content a:visited {
+  color: var(--corten);
+}
+.content h1 a.header:link,
+.content h1 a.header:visited,
+.content h2 a.header:link,
+.content h2 a.header:visited,
+.content h3 a.header:link,
+.content h3 a.header:visited {
+  color: inherit;
+}
+.content h1 {
+  border-bottom: 3px solid var(--corten);
+  padding-bottom: 0.3em;
+}
+.content table {
+  margin-left: 0;
+}

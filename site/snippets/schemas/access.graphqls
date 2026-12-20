@@ -1,0 +1,13 @@
+type Book {
+  title: String!
+  "What the shop paid for the book, in cents. Only for staff."
+  purchasePrice: Int
+}
+
+extend type Query {
+  bookOfTheWeek: Book! @resolver
+}
+
+extend type Mutation {
+  closeShop: Boolean @resolver
+}

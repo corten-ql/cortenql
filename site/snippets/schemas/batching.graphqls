@@ -1,0 +1,9 @@
+type Book implements Node @resolver(isBatching: true) {
+  id: ID!
+  title: String!
+  copiesInStock: Int! @resolver(isBatching: true)
+}
+
+extend type Query {
+  booksByIsbn(isbns: [String!]!): [Book!]! @resolver
+}

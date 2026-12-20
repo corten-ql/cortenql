@@ -1,0 +1,27 @@
+{
+  "errors": [
+    {
+      "message": "The publisher does not allow an excerpt",
+      "locations": [
+        {
+          "line": 1,
+          "column": 25
+        }
+      ],
+      "path": [
+        "bookOfTheWeek",
+        "excerpt"
+      ],
+      "extensions": {
+        "code": "NOT_ALLOWED",
+        "classification": "DataFetchingException"
+      }
+    }
+  ],
+  "data": {
+    "bookOfTheWeek": {
+      "title": "Tides",
+      "excerpt": null
+    }
+  }
+}

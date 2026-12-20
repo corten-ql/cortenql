@@ -1,0 +1,7 @@
+extend type Query @scope(to: ["public", "staff"]) {
+  openingHours: String! @resolver
+}
+
+extend type Query @scope(to: ["staff"]) {
+  revenueToday: Int! @resolver
+}

@@ -1,0 +1,26 @@
+{
+  "errors": [
+    {
+      "message": "NoPrice: The book has no price yet",
+      "locations": [
+        {
+          "line": 1,
+          "column": 25
+        }
+      ],
+      "path": [
+        "bookOfTheWeek",
+        "price"
+      ],
+      "extensions": {
+        "fieldName": "price",
+        "parentType": "Book",
+        "fullyQualifiedErrorClass": "NoPrice",
+        "classification": "DataFetchingException"
+      }
+    }
+  ],
+  "data": {
+    "bookOfTheWeek": null
+  }
+}

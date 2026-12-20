@@ -1,0 +1,37 @@
+[
+  {
+    "data": {
+      "bookOfTheWeek": {
+        "title": "Tides"
+      }
+    },
+    "pending": [
+      {
+        "id": "0",
+        "path": [
+          "bookOfTheWeek"
+        ]
+      }
+    ],
+    "hasNext": true
+  },
+  {
+    "hasNext": false,
+    "incremental": [
+      {
+        "id": "0",
+        "data": {
+          "recommendations": [
+            "Salt",
+            "Harbour"
+          ]
+        }
+      }
+    ],
+    "completed": [
+      {
+        "id": "0"
+      }
+    ]
+  }
+]

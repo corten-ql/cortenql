@@ -28,7 +28,7 @@ Limits of this layout:
 - The schema is installed once on the builder, from `starwars_contract::schema::SDL`. `compose` is not used here: with a `Tenant` per module it would add the shared schema twice.
 - Neither tenant can be left out, since each resolves fields of types that the other one returns.
 
-For independently removable tenants with private generated types, see [Getting started](../../docs/getting-started.md#6-split-the-service-into-tenants).
+For independently removable tenants with private generated types, see [Getting started](../../docs/getting-started.md#6-add-another-module).
 
 ## What it shows
 
