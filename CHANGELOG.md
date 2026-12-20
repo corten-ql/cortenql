@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
+- `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
+- A cursor with incomplete Base64 padding is refused, as global IDs already were.
+
+### Fixed
+- A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
+- The literal `-0` for an `ID` is `"0"`, as in graphql-java.
+- The messages about `BigInteger` and `BigDecimal` literals, and the error class of a null in a non-null variable, are those of graphql-java.
+
 ## 0.1.0 - 2026-12-20
 
 The first public release. It is unstable: the API will change between 0.1 versions, and it has not been used in production. It is a tag and a pre-release on GitHub and is not on crates.io yet.
