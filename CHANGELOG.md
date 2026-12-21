@@ -11,13 +11,14 @@
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
 - `cortenql_graphql::bit_vector` is removed. The crate `fixedbitset` does the same.
-- `with_proxy_resolver_factory` and `ResolverMetadata::is_remote` are removed. They let a service run resolvers elsewhere, and nothing used them.
+- `with_proxy_resolver_factory` and `ResolverMetadata::is_remote` are removed. They were an extension point ported from Viaduct, for running resolvers on another server. The framework only had a placeholder that did nothing.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
 - The results of an operation, such as `StandardResult` and `UpdateResult`, are plain types and no longer traits behind an `Arc`. Their methods are the same.
 - `execute`, `reactive_execute` and `get_applied_scopes` are methods of `CortenQL`, so a call needs no import. The trait `CortenQLService` that had them is gone: remove it from your imports.
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
 - Log messages of the engine have the path of their module as the target, without the name of a type behind it.
 - `cortenql_engine::api::tenant_name_context` is removed. Nothing read it.
+- `Instrumentation::request_shadow_field_execution` is removed. It ran a resolver a second time to compare the results. No part of the framework ever asked for it; it was an extension point ported from Viaduct.
 
 ### Removed
 - `enable_airbnb_bypass_do_not_use` and the directive `@bypassPolicyCheck`, with which a query could turn off access checks. A schema that defines the directive still can, but it has no effect and clients can see its definition.

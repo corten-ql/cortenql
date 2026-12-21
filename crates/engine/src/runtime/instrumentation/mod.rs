@@ -33,7 +33,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::shadow_field_execution::ShadowFieldExecutionComparison;
 use crate::api::ExecutionInput;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
@@ -164,14 +163,6 @@ pub trait Instrumentation: Send + Sync {
         &self,
         _parameters: &ExecutionParameters,
     ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
-        Ok(None)
-    }
-    /// With a comparison, the resolver of the field runs a second time, next to the first. This does
-    /// not affect the response. It is ignored for mutations and subscriptions.
-    fn request_shadow_field_execution(
-        &self,
-        _parameters: &ExecutionParameters,
-    ) -> Outcome<Option<Arc<dyn ShadowFieldExecutionComparison>>> {
         Ok(None)
     }
     /// The data fetcher of a field runs, along with its access checks.
