@@ -19,7 +19,6 @@ use crate::api::resolver_error::PathSegment;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::deferred::deferred::Outcome;
-use crate::logging::logger;
 use crate::runtime::exceptions::{
     unwrap_concurrency_wrappers, FieldCompletionException, NonNullableFieldWasNullException,
 };
@@ -146,8 +145,7 @@ async fn complete(parameters: Arc<ExecutionParameters>, fields: Arc<CollectedFie
             return Err(failure);
         }
         let path = parameters.path();
-        let message = format!("Instrumentation of execution group at {path} failed: {failure:?}");
-        logger::<ExecutionGroupTask>().error(message);
+        log::error!("Instrumentation of execution group at {path} failed: {failure:?}");
         let error = GraphQLError {
             path: Some(path.clone()),
             error_type: ErrorClassification::new("CORTENQL_INTERNAL_ENGINE_EXCEPTION"),

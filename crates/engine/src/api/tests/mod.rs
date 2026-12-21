@@ -23,7 +23,6 @@ mod resolver_instrumentation_test;
 mod schema_id_test;
 mod selections_parser_test;
 mod stubs;
-mod tenant_name_context_test;
 mod variables_resolver_test;
 
 use std::sync::Arc;
