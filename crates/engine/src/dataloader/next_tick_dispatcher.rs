@@ -25,7 +25,6 @@ use tokio::task::{AbortHandle, JoinHandle};
 use crate::dataloader::next_tick_batch_queue::NextTickBatchQueue;
 use crate::dataloader::next_tick_debug::NextTickDebug;
 use crate::deferred::job::Job;
-use crate::logging::logger;
 
 /// A callback for the next tick.
 pub type NextTickBlock = Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
@@ -231,7 +230,7 @@ impl NextTickDispatcher {
                 if let Err(e) = result_of_tenant_call_suspend(run).await {
                     match handler {
                         Some(handler) => handler(e),
-                        None => logger::<NextTickDispatcher>().error(format!("next tick failed: {e}")),
+                        None => log::error!("next tick failed: {e}"),
                     }
                 }
             });

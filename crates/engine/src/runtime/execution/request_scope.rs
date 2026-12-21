@@ -20,7 +20,6 @@ use crate::deferred::coroutine_context::{current_request_parent_job_or_null, Cor
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::deferred::deferred_extensions::{as_deferred_with, fatal_cancellation, Value};
 use crate::deferred::job::{cancellation, Job};
-use crate::logging::logger;
 
 /// Starts the asynchronous work of a request. Cheap to clone.
 ///
@@ -236,7 +235,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Logs the failure of background work that nothing waits for.
 fn log_uncaught(failure: &Throwable) {
-    logger::<RequestScope>().error(format!("Uncaught exception in request scope: {failure:?}"));
+    log::error!("Uncaught exception in request scope: {failure:?}");
 }
 
 impl Tasks {
