@@ -1,6 +1,5 @@
 //! The [`CortenQLService`] trait: how a service executes operations.
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use cortenql_engine::api::execution_input::ExecutionInput;
 use cortenql_engine::api::schema_id::SchemaId;
@@ -38,7 +37,7 @@ pub trait CortenQLService: Send + Sync {
         &'a self,
         execution_input: ExecutionInput,
         schema_id: &'a SchemaId,
-    ) -> BoxFuture<'a, Result<Arc<dyn StandardResult>, Throwable>>;
+    ) -> BoxFuture<'a, Result<StandardResult, Throwable>>;
 
     /// Yields either one standard result, or an initial result followed by its updates in
     /// delivery order. Nothing runs until the stream is polled, and dropping it cancels the
