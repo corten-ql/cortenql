@@ -47,7 +47,6 @@ use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironme
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
-use crate::runtime::resolvers::resolver_data_fetcher::NoTenantNames;
 use crate::runtime::select::EngineSelectionSetFactoryImpl;
 use crate::runtime::value::Value;
 
@@ -170,7 +169,6 @@ impl Setup {
                 type_checkers: self.registry.type_checkers.clone(),
             }),
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
-            tenant_name_resolver: Arc::new(NoTenantNames),
             field_rss_origin_filtering_kill_switch_enabled: false,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,

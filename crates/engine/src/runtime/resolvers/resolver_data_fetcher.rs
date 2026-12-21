@@ -35,23 +35,24 @@ pub struct ResolverDataFetcher {
     type_name: Name,
     /// The field that the resolver is for.
     field_name: Name,
-    /// The tenant that owns the field, if the request can tell.
+    /// The tenant module that the resolver belongs to, if its metadata says so.
     tenant_name: Option<String>,
     /// The dispatcher of the resolver, wrapped with the resolver instrumentation of the request.
     dispatcher: Arc<InstrumentedFieldResolverDispatcher>,
 }
 impl ResolverDataFetcher {
-    /// Creates the fetcher of `type_name.field_name`, with the instrumentation and tenant names of the request.
+    /// Creates the fetcher of `type_name.field_name`, with the instrumentation of the request.
     pub fn new(
         type_name: &Name,
         field_name: &Name,
         dispatcher: Arc<dyn FieldResolverDispatcher>,
         parameters: &ExecutionParameters,
     ) -> Self {
+        let tenant = dispatcher.resolver_metadata().tenant_metadata.as_ref();
         Self {
             type_name: type_name.clone(),
             field_name: field_name.clone(),
-            tenant_name: parameters.request.tenant_name_resolver.resolve(type_name, field_name),
+            tenant_name: tenant.and_then(|tenant| tenant.name.clone()),
             dispatcher: Arc::new(InstrumentedFieldResolverDispatcher {
                 dispatcher,
                 instrumentation: parameters.request.resolver_instrumentation.clone(),
@@ -60,17 +61,6 @@ impl ResolverDataFetcher {
         }
     }
 }
-
-/// Finds the tenant that a field belongs to. By default, none is known.
-pub trait TenantNameResolver: Send + Sync {
-    /// The name of the tenant that owns the field, or `None` if it is unknown.
-    fn resolve(&self, _type_name: &str, _field_name: &str) -> Option<String> {
-        None
-    }
-}
-/// Knows no tenant names.
-pub struct NoTenantNames;
-impl TenantNameResolver for NoTenantNames {}
 
 impl DataFetcher for ResolverDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
