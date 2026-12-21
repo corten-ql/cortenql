@@ -1,6 +1,6 @@
 //! An insertion-ordered set whose intersections share one backing set.
 //!
-//! [`MaskedSet`] pairs a shared set of values with a [`BitVector`] of the values that are masked out, so
+//! [`MaskedSet`] pairs a shared set of values with a bit for each value that says whether it is a member, so
 //! intersecting two sets allocates a mask and no new values. `type_relations` keeps the possible object types
 //! of each composite type in this form, and the engine narrows them as it enters type conditions.
 // Ported from core/shared/utils/src/main/kotlin/viaduct/utils/collections/MaskedSet.kt
@@ -8,28 +8,28 @@ use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use fixedbitset::FixedBitSet;
 use indexmap::IndexSet;
 
-use crate::bit_vector::BitVector;
-
 /// An insertion-ordered set with cheap intersection. Intersecting shares the values and
-/// only builds a new mask of the excluded ones.
+/// only builds a new mask.
 pub struct MaskedSet<T> {
-    /// A value's position is its index into `exclude`.
+    /// A value's position is its index into `members`.
     values: Arc<IndexSet<T>>,
-    /// Bit `i` is set when the value at position `i` is not a member.
-    exclude: Arc<BitVector>,
-    /// The number of members, which is the number of clear bits in `exclude`.
+    /// Bit `i` is set when the value at position `i` is a member.
+    members: Arc<FixedBitSet>,
+    /// The number of members, which is the number of bits that are set.
     size: usize,
 }
 
 impl<T: Eq + Hash> MaskedSet<T> {
-    /// A set of `values` in the order given, without duplicates. Panics when there are more than `i32::MAX` values.
+    /// A set of `values` in the order given, without duplicates.
     pub fn new(values: impl IntoIterator<Item = T>) -> Self {
         let values: IndexSet<T> = values.into_iter().collect();
         let size = values.len();
-        let exclude = BitVector::new(i32::try_from(size).expect("set size fits in an i32"));
-        Self { values: Arc::new(values), exclude: Arc::new(exclude), size }
+        let mut members = FixedBitSet::with_capacity(size);
+        members.insert_range(..);
+        Self { values: Arc::new(values), members: Arc::new(members), size }
     }
 
     /// A set with no members.
@@ -49,12 +49,12 @@ impl<T: Eq + Hash> MaskedSet<T> {
 
     /// Whether `value` is a member, in constant time.
     pub fn contains(&self, value: &T) -> bool {
-        self.values.get_index_of(value).is_some_and(|i| !self.exclude.get(i))
+        self.values.get_index_of(value).is_some_and(|i| self.members.contains(i))
     }
 
-    /// The values that are not excluded, in insertion order.
+    /// The members, in insertion order.
     pub fn iter(&self) -> impl Iterator<Item = &T> {
-        self.values.iter().enumerate().filter(|(i, _)| !self.exclude.get(*i)).map(|(_, v)| v)
+        self.members.ones().map(|i| &self.values[i])
     }
 
     /// The logical intersection, in the order of `self`.
@@ -62,7 +62,7 @@ impl<T: Eq + Hash> MaskedSet<T> {
     /// The result shares the backing values of `self`, so it can be intersected again cheaply. Two sets built
     /// separately can still be intersected; only the cost differs.
     pub fn intersect(&self, other: &Self) -> Self {
-        if Arc::ptr_eq(&self.values, &other.values) && self.exclude == other.exclude {
+        if Arc::ptr_eq(&self.values, &other.values) && self.members == other.members {
             return self.clone();
         }
         if self.is_empty() || other.is_empty() {
@@ -70,23 +70,23 @@ impl<T: Eq + Hash> MaskedSet<T> {
         }
         // Iterate the smaller set for speed, but always build the mask for `self`.
         let (smaller, larger) = if self.size <= other.size { (self, other) } else { (other, self) };
-        let mut exclude = BitVector::new(-(self.values.len() as i32));
+        let mut members = FixedBitSet::with_capacity(self.values.len());
         let mut size = 0;
         for v in smaller.iter().filter(|v| larger.contains(v)) {
-            exclude.clear(self.values.get_index_of(v).expect("v is in both sets"));
+            members.insert(self.values.get_index_of(v).expect("v is in both sets"));
             size += 1;
         }
         if size == 0 {
             return Self::empty();
         }
-        Self { values: self.values.clone(), exclude: Arc::new(exclude), size }
+        Self { values: self.values.clone(), members: Arc::new(members), size }
     }
 }
 
 /// Cloning shares the values and the mask.
 impl<T> Clone for MaskedSet<T> {
     fn clone(&self) -> Self {
-        Self { values: self.values.clone(), exclude: self.exclude.clone(), size: self.size }
+        Self { values: self.values.clone(), members: self.members.clone(), size: self.size }
     }
 }
 /// Upstream compares `toList()`, so order matters.

@@ -4,9 +4,10 @@
 //
 // Upstream publishes a new batch, schedules it and then adds the entry, looping if another
 // thread dispatched it in between. Adding the entry before scheduling removes that race.
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use cortenql_errors::exceptions::result_of_tenant_call_suspend;
+use cortenql_errors::exceptions::result_of_tenant_call_async;
 use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
 use crate::dataloader::data_loader_instrumentation::{BatchState, DataLoaderInstrumentation, KeyContext};
@@ -49,6 +50,11 @@ impl<K: LoaderKey, V: LoaderValue> InternalDispatchStrategy<K, V> {
         options: DataLoaderOptions,
     ) -> Self {
         Self::Immediate(ImmediateDispatchStrategy(Loading { batch_load_fn, options, instrumentation }))
+    }
+
+    /// Whether a load runs inside the call that asked for it first, and is dropped along with that call.
+    pub fn is_immediate(&self) -> bool {
+        matches!(self, Self::Immediate(_))
     }
 
     /// The instrumentation that the strategy was created with.
@@ -128,6 +134,7 @@ impl<K: LoaderKey, V: LoaderValue> Entries<K, V> {
 impl<K: LoaderKey, V: LoaderValue> Drop for Entries<K, V> {
     fn drop(&mut self) {
         if self.entries.iter().any(|e| !e.result.result.is_completed()) {
+            self.entries.iter().for_each(|e| e.result.was_dropped.store(true, Ordering::Release));
             self.fail_all(&CancellationException::new("The batch load was cancelled").into());
         }
     }
@@ -164,7 +171,7 @@ impl<K: LoaderKey, V: LoaderValue> Loading<K, V> {
         let load = Box::pin(async {
             // Also covers a load function that panics before it returns its future.
             let run = async { (self.batch_load_fn)(keys, env).await };
-            values = result_of_tenant_call_suspend(run).await;
+            values = result_of_tenant_call_async(run).await;
         });
         self.instrumentation.instrument_batch_load(load, &state).await;
         let mut values = match values {

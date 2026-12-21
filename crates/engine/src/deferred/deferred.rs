@@ -68,6 +68,14 @@ impl<T: Clone + Send + 'static> Deferred<T> {
         self.state().outcome.clone()
     }
 
+    /// The outcome, moved out when nothing else holds this deferred, and copied otherwise.
+    pub fn take_completed(self) -> Option<Outcome<T>> {
+        match Arc::try_unwrap(self.0) {
+            Ok(mutex) => mutex.into_inner().unwrap_or_else(|e| e.into_inner()).outcome,
+            Err(shared) => Deferred(shared).get_completed(),
+        }
+    }
+
     /// Ends this with `cause`, which should be a cancellation exception. Returns whether this call ended it.
     /// Has no effect once completed.
     pub fn cancel(&self, cause: Throwable) -> bool {

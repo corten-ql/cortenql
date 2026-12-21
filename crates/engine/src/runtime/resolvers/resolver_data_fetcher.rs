@@ -18,7 +18,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::result_path::ResultPath;
-use crate::api::tenant_name_context::CortenQLTenantNameContext;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_helpers::{engine_selection_set, VariableSource};
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
@@ -69,10 +68,9 @@ impl DataFetcher for ResolverDataFetcher {
             type_name: self.type_name.to_string(),
             field_name: Some(self.field_name.to_string()),
         };
-        let tenant = CortenQLTenantNameContext::new(self.tenant_name.clone());
         let (dispatcher, environment) = (self.dispatcher.clone(), environment.clone());
         let scope = environment.parameters.scope().clone();
-        let resolved = scope.start_deferred(tenant.scope(resolve(dispatcher, environment, resolver)));
+        let resolved = scope.start_deferred(resolve(dispatcher, environment, resolver));
         Ok(Value::from_deferred(resolved))
     }
 }

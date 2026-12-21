@@ -8,18 +8,24 @@
 - `schema!()` without files takes every file in the folder `schema` of the package. In a package in a folder `modules` it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.
 
 ### Changed
+- The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
+- `cortenql_graphql::bit_vector` is removed. The crate `fixedbitset` does the same.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
+- Log messages of the engine have the path of their module as the target, without the name of a type behind it.
+- `cortenql_engine::api::tenant_name_context` is removed. Nothing read it.
 
 ### Removed
 - `enable_airbnb_bypass_do_not_use` and the directive `@bypassPolicyCheck`, with which a query could turn off access checks. A schema that defines the directive still can, but it has no effect and clients can see its definition.
 - `with_field_rss_origin_filtering_kill_switch`, which turned off the rule that a field runs only its own required selections.
 
 ### Fixed
+- A deeply nested query whose resolvers wait no longer overflows the stack, which ended the process. In a release build, lists nested 300 levels deep were enough.
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
 - The literal `-0` for an `ID` is `"0"`, as in graphql-java.
 - The messages about `BigInteger` and `BigDecimal` literals, and the error class of a null in a non-null variable, are those of graphql-java.
+- If a resolver gives up on loading a node, for example after a timeout, others that wait for the same node load it again. They failed with a `CancellationException`.
 
 ## 0.1.0 - 2026-12-20
 

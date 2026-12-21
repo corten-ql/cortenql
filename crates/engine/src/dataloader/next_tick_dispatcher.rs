@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
-use cortenql_errors::exceptions::result_of_tenant_call_suspend;
+use cortenql_errors::exceptions::result_of_tenant_call_async;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::BoxFuture;
 use tokio::runtime::Handle;
@@ -25,7 +25,6 @@ use tokio::task::{AbortHandle, JoinHandle};
 use crate::dataloader::next_tick_batch_queue::NextTickBatchQueue;
 use crate::dataloader::next_tick_debug::NextTickDebug;
 use crate::deferred::job::Job;
-use crate::logging::logger;
 
 /// A callback for the next tick.
 pub type NextTickBlock = Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
@@ -228,10 +227,10 @@ impl NextTickDispatcher {
                     block(context).await;
                     Ok(())
                 };
-                if let Err(e) = result_of_tenant_call_suspend(run).await {
+                if let Err(e) = result_of_tenant_call_async(run).await {
                     match handler {
                         Some(handler) => handler(e),
-                        None => logger::<NextTickDispatcher>().error(format!("next tick failed: {e}")),
+                        None => log::error!("next tick failed: {e}"),
                     }
                 }
             });

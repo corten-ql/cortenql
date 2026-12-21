@@ -27,7 +27,9 @@ use crate::runtime::exceptions::{
     unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException,
 };
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
-use crate::runtime::execution::field_helpers::{collect_fields, illegal_state, is_engine_managed_field, result_key};
+use crate::runtime::execution::field_helpers::{
+    collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
+};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::group::{execution_groups, Work};
@@ -190,12 +192,11 @@ fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFiel
 /// The object of these fields, in this order, with the work of all of them. Fails with the first failure
 /// among the fields.
 fn to_object(values: Vec<(String, Completed)>) -> Outcome<Completed> {
-    let all: Vec<_> = values.iter().map(|(_, value)| value.clone()).collect();
-    Value::wait_all(&all).map(move |()| {
-        let mut object = JsonMap::new();
+    Value::wait_all_of(values.iter().map(|(_, value)| value)).map(move |()| {
+        let mut object = JsonMap::with_capacity(values.len());
         let mut work = Work::new();
         for (name, value) in values {
-            let value = value.get_completed()?;
+            let value = value.into_completed()?;
             object.insert(name, value.json);
             work.extend(value.work);
         }
@@ -435,8 +436,8 @@ fn complete_list(
         let list = outcome.and_then(|()| {
             let mut list = Vec::with_capacity(items.len());
             let mut work = Work::new();
-            for item in &items {
-                let item = item.get_completed()?;
+            for item in items {
+                let item = item.into_completed()?;
                 list.push(item.json);
                 work.extend(item.work);
             }
@@ -460,7 +461,11 @@ fn complete_nested_object(
         Some(parent) => parameters.for_parent_field_traversal(field, &parent.parameters, context, policy)?,
         None => parameters.for_object_traversal(field, object, context, &result.original_source, policy)?,
     };
-    complete_object(&object_parameters)
+    if !needs_new_stack(parameters) {
+        return complete_object(&object_parameters);
+    }
+    let completed = async move { complete_object(&object_parameters)?.wait().await };
+    Ok(Value::from_deferred(parameters.scope().start_on_new_stack(completed)))
 }
 
 /// Serializes a scalar or enum value for the response. Fails if the value has no JSON form, or if the

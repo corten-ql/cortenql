@@ -2,9 +2,9 @@
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/ThreadSafeInternalDataLoader.kt
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
-#[cfg(test)]
 use cortenql_errors::throwable::Throwable;
 #[cfg(test)]
 use futures_util::future::try_join_all;
@@ -106,9 +106,21 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K,
     ///
     /// The failure of a whole batch is never cached. The error of a single key is cached, unless
     /// `caching_exceptions_enabled` is off.
+    ///
+    /// If another caller made the load and gave up on it, this one loads the key itself.
     pub async fn load(&self, key: K, key_context: Option<KeyContext>) -> Try<V> {
+        loop {
+            let (result, was_dropped) = self.load_once(&key, key_context.as_ref()).await?;
+            if !was_dropped || !self.0.strategy.is_immediate() {
+                return result;
+            }
+        }
+    }
+
+    /// Loads a key, or waits for the load of another caller. Also says whether that load was dropped.
+    async fn load_once(&self, key: &K, key_context: Option<&KeyContext>) -> Result<(Try<V>, bool), Throwable> {
         let inner = &self.0;
-        let (entry, created) = inner.find_or_create(&key);
+        let (entry, created) = inner.find_or_create(key);
         if created {
             let weak: Weak<Inner<K, V, C>> = Arc::downgrade(inner);
             let on_failed: OnFailedDispatch<K> = Arc::new(move |keys, _| {
@@ -116,17 +128,17 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K,
                     keys.iter().for_each(|k| inner.clear(k));
                 }
             });
-            let (k, c) = (key.clone(), key_context.clone());
+            let (k, c) = (key.clone(), key_context.cloned());
             inner.strategy.schedule_result(k, c, entry.clone(), on_failed).await;
         }
         // Another task may have created the entry without having added it to a batch yet.
         let batch_state = entry.batch_state.deferred().await?;
         let instrumentation = inner.strategy.instrumentation();
-        let on_complete = instrumentation.begin_load(&key, key_context.as_ref(), &batch_state);
+        let on_complete = instrumentation.begin_load(key, key_context, &batch_state);
         let result = entry.result.deferred().await;
         let observed = result.as_ref().map(|v| v.as_ref().map(|v| v as &(dyn Any + Send + Sync)));
         on_complete(observed, &batch_state);
-        result
+        Ok((result, entry.was_dropped.load(Ordering::Acquire)))
     }
 
     /// Forgets the result for a key.

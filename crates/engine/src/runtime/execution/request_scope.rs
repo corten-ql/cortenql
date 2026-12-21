@@ -20,7 +20,6 @@ use crate::deferred::coroutine_context::{current_request_parent_job_or_null, Cor
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::deferred::deferred_extensions::{as_deferred_with, fatal_cancellation, Value};
 use crate::deferred::job::{cancellation, Job};
-use crate::logging::logger;
 
 /// Starts the asynchronous work of a request. Cheap to clone.
 ///
@@ -197,6 +196,15 @@ impl RequestScope {
         self.context().run(|| as_deferred_with(future, can_start_here, spawn))
     }
 
+    /// Like `start_deferred`, but the future never begins on the stack of the caller.
+    pub fn start_on_new_stack<T: Value>(
+        &self,
+        future: impl Future<Output = Outcome<T>> + Send + 'static,
+    ) -> Deferred<T> {
+        let scope = self.clone();
+        self.context().run(|| as_deferred_with(future, false, move |task: BoxFuture<'static, ()>| scope.start(task)))
+    }
+
     /// The context that the tasks of this scope run in. It makes the job of the scope the current one.
     fn context(&self) -> CoroutineContext {
         let job = Some(self.0.job.clone());
@@ -236,7 +244,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// Logs the failure of background work that nothing waits for.
 fn log_uncaught(failure: &Throwable) {
-    logger::<RequestScope>().error(format!("Uncaught exception in request scope: {failure:?}"));
+    log::error!("Uncaught exception in request scope: {failure:?}");
 }
 
 impl Tasks {
