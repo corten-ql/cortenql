@@ -166,9 +166,9 @@ impl Reader<'_> {
                 directives: selections.field_directives_of_selection(type_name, &name)?,
                 name,
             };
-            let mut slots = vec![state.cell.get_value(RAW_VALUE_SLOT)?];
+            let mut slots = vec![state.cell.get_value(RAW_VALUE_SLOT)];
             if !self.skip_access_check {
-                slots.push(state.cell.get_value(ACCESS_CHECK_SLOT)?);
+                slots.push(state.cell.get_value(ACCESS_CHECK_SLOT));
             }
             self.observe(type_name, &state, &slots);
             all_slots.extend(slots);
@@ -217,7 +217,7 @@ impl Reader<'_> {
     ) -> BoxFuture<'a, Result<Result<EngineValue, Throwable>, Throwable>> {
         async move {
             // A failed field can fail the check too. The field's own failure comes first.
-            let raw = match cell.get_value(RAW_VALUE_SLOT)?.wait().await {
+            let raw = match cell.get_value(RAW_VALUE_SLOT).wait().await {
                 Ok(raw) => raw,
                 Err(failure) => return Ok(Err(failure)),
             };
