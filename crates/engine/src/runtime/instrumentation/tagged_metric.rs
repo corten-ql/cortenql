@@ -12,11 +12,11 @@ use metrics::{Key, Label, Level, Metadata};
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;
 use crate::api::ExecutionInput;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::query_plan::cached::MeterRegistry;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
+use crate::runtime::value::Outcome;
 
 /// The histogram of whole requests, from the text to the result.
 pub const EXECUTION_METER_NAME: &str = "cortenql.execution";

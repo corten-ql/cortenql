@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use super::{failure, TestException};
-use crate::deferred::deferred::{CompletableDeferred, Outcome};
+use crate::deferred::deferred::CompletableDeferred;
 use crate::deferred::deferred_extensions::completed_deferred;
-use crate::deferred::job::{cancellation, Job};
+use crate::deferred::job::Job;
 use crate::runtime::value::Value::{self, Async, Failed, Sync};
+use crate::runtime::value::{cancellation, Outcome};
 
 fn test_failure() -> Throwable {
     TestException.into()

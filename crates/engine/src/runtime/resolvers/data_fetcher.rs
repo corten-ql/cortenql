@@ -25,7 +25,6 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
@@ -35,7 +34,7 @@ use crate::runtime::execution::parameters::{ExecutionParameters, ResolverOutputC
 use crate::runtime::mat::LedgerReader;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
 pub trait DataFetcher: Send + Sync {

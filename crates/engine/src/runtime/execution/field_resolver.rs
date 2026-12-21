@@ -24,7 +24,6 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::resolution_policy::ResolutionPolicy;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{
@@ -46,7 +45,7 @@ use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, fi
 use crate::runtime::resolvers::data_fetcher::{
     data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
 };
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// Whether the fields of an object wait for each other. Mutations do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

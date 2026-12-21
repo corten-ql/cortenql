@@ -22,7 +22,6 @@ use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{
     unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException,
 };
@@ -42,7 +41,7 @@ use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAG
 use crate::runtime::instrumentation::{completed, dispatched};
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetchingEnvironment};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// A part of the response. A failure means that the object or list around it becomes null.
 pub type Completed = Value<CompletedValue>;

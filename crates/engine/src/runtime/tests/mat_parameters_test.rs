@@ -14,14 +14,13 @@ use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::DefaultMaterializedFieldValueReader;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::runtime::mat::{
     selected_key_tree, FilterResult, KeyTree, LedgerMatSource, MatLedgerImpl, MatParameters, MatPath, MatResult,
     MatSource, NullMat, OutputFilter, Segment,
 };
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// The parameters that the field is fetched with. The fields on the way to it must have a value.
 pub async fn capture(setup: Setup, coordinate: &str, query: &str) -> Arc<ExecutionParameters> {
