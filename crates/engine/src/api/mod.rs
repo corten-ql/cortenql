@@ -48,7 +48,6 @@ pub mod materialized_field_value_reader;
 pub mod node_resolver_executor;
 pub mod options;
 mod print;
-pub mod proxy_resolver_factory;
 pub mod query_plan_execution_condition;
 pub mod required_selection_set;
 pub mod required_selection_set_support;

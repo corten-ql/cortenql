@@ -11,6 +11,7 @@
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
 - `cortenql_graphql::bit_vector` is removed. The crate `fixedbitset` does the same.
+- `with_proxy_resolver_factory` and `ResolverMetadata::is_remote` are removed. They let a service run resolvers elsewhere, and nothing used them.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
 - Log messages of the engine have the path of their module as the target, without the name of a type behind it.
