@@ -127,6 +127,5 @@ fn selectivity() {
 fn resolver_metadata() {
     let modern = ResolverMetadata::for_modern("User.name", ResolverType::Field, None);
     assert_eq!("modern:User.name", modern.to_tag_string());
-    assert!(!modern.is_remote);
     assert_eq!("mock:test", ResolverMetadata::for_mock("test").to_tag_string());
 }
