@@ -2,7 +2,7 @@ use std::path::Path;
 
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
-use crate::{generate_from_files, generate_from_sdl, generate_from_sources};
+use crate::{generate_for_module, generate_from_files, generate_from_sdl, generate_from_sources};
 
 fn generate(sdl: &str) -> String {
     generate_from_sdl(sdl).unwrap()
@@ -131,4 +131,13 @@ fn problems_name_the_file_and_several_files_make_one_schema() {
     assert!(code.contains("pub struct Film ="));
     let error = generate_from_sources(&[("a.graphqls", first), ("broken.graphqls", "type Film {")]).unwrap_err();
     assert!(error.to_string().contains("broken.graphqls"), "{error}");
+}
+
+#[test]
+fn backing_data_of_another_module_is_left_out() {
+    let own = "extend type Query { film: Film own: BackingData @backingData(class: \"crate::Own\") }";
+    let other = "type Film { title: String cast: BackingData @backingData(class: \"crate::Cast\") }";
+    let code = generate_for_module(&[("own", own), ("other", other)], |file| file.ends_with("own")).unwrap();
+    assert!(code.contains("BackingData<crate::Own>") && code.contains("pub fn title("), "{code}");
+    assert!(!code.contains("crate::Cast") && !code.contains("pub fn cast("), "{code}");
 }

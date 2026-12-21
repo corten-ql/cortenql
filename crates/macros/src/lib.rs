@@ -15,7 +15,11 @@ use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 /// `cortenql::module!()` calls it for you.
 ///
 /// Without arguments, the schema is in the folder `schema` next to the `Cargo.toml` of the package that calls the
-/// macro: all files that end with `.graphqls` or `.graphql`, also in the folders below, sorted by path.
+/// macro: all files that end with `.graphqls` or `.graphql`, also in the folders below, sorted by path. If
+/// the package is in a folder `modules`, the other packages there are modules of the same app. Then there are Rust
+/// types for the schemas of all of them and for the `schema` folder of the app, if it has one, so modules can refer
+/// to each other's types without depending on each other. `SDL` has only the package's own files. Fields with
+/// `@backingData` of other modules are left out, since their Rust types are private to those modules.
 ///
 /// With arguments, the schema is made of the listed files alone, in this order. They are string literals, and a
 /// comma at the end is allowed. Paths are relative to the `Cargo.toml` of the package, and they may lead out of it

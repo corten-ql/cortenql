@@ -51,7 +51,7 @@ async fn main() -> Result<()> {
 
 Run `cargo run`. Every `.graphqls` file in the folder is part of the schema, and there is no list of files or resolvers. The service validates the combined schema and resolver bindings at startup.
 
-When the service grows, give each subject a library in the folder `modules`, each with its own `schema` folder and `cortenql::module!()`, and pass them to `compose`: `compose([posts::module(), authors::module()])`.
+When the service grows, give each subject a library in the folder `modules`, each with its own `schema` folder and `cortenql::module!()`, and pass them to `compose`: `compose([posts::module(), authors::module()])`. Their types can refer to each other, and the libraries do not depend on each other.
 
 See the [examples](https://github.com/corten-ql/cortenql/tree/main/examples), from a small starter to a [service whose modules refer to each other](https://github.com/corten-ql/cortenql/tree/main/examples/starwars).
 

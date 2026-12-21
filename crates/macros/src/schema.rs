@@ -1,4 +1,4 @@
-//! The expansion of `schema!`: the generated types of the schema files, and their text as `SDL`.
+//! The expansion of `schema!`: the generated types of the schema files, and the text of the module's own as `SDL`.
 use std::path::{Component, Path, PathBuf};
 
 use proc_macro2::{Span, TokenStream as Tokens};
@@ -11,20 +11,14 @@ struct Source {
     /// Relative to the `Cargo.toml` of the package, with `/` between its parts if it was found in a folder.
     path: String,
     text: String,
+    /// Whether the file belongs to the module that calls the macro.
+    is_own: bool,
 }
 
-/// Generates the code for the listed files, or for the schema folder if none is listed.
+/// Generates the code for the listed files, or for the schema folders if none is listed.
 pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
     if paths.is_empty() {
-        let sources = find_sources(manifest_dir).map_err(|message| Error::new(Span::call_site(), message))?;
-        let files = sources.iter().map(|source| &source.path);
-        let code = generate(&sources)?;
-        return Ok(quote! {
-            /// The files that `SDL` is made of. The start of the service compares them with the folder.
-            #[doc(hidden)]
-            pub const SCHEMA_FILES: &[&str] = &[#(#files),*];
-            #code
-        });
+        return expand_folders(manifest_dir);
     }
     let mut sources = Vec::new();
     for path in &paths {
@@ -39,28 +33,69 @@ pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) 
             return Err(Error::new_spanned(path, message));
         }
         let text = read(manifest_dir, &path.value()).map_err(|message| Error::new_spanned(path, message))?;
-        sources.push(Source { path: path.value(), text });
+        sources.push(Source { path: path.value(), text, is_own: true });
     }
     generate(&sources)
 }
 
-/// The files in the folder `schema` of the package. Fails if there are none.
-fn find_sources(manifest_dir: &Path) -> std::result::Result<Vec<Source>, String> {
-    let folder = manifest_dir.join("schema");
-    let files = if folder.is_dir() { cortenql_codegen::schema_files(&folder) } else { Ok(vec![]) };
-    let files = files.map_err(|error| format!("cannot read the schema folder `{}`: {error}", folder.display()))?;
-    if files.is_empty() {
-        return Err(format!(
+/// Generates the code for the `schema` folder of the package and those of the modules next to it.
+fn expand_folders(manifest_dir: &Path) -> Result<Tokens> {
+    let failure = |message: String| Error::new(Span::call_site(), message);
+    let sources = find_sources(manifest_dir).map_err(failure)?;
+    let own: Vec<_> = sources.iter().filter(|source| source.is_own).map(|source| &source.path).collect();
+    if own.is_empty() {
+        return Err(failure(format!(
             "there are no schema files: put them into the folder `schema` next to the Cargo.toml of this package \
              ({}), with names that end with .graphqls",
             manifest_dir.display()
-        ));
+        )));
     }
-    let source = |file| {
-        let path = format!("schema/{file}");
-        Ok(Source { text: read(manifest_dir, &path)?, path })
+    let code = generate(&sources)?;
+    Ok(quote! {
+        /// The files that `SDL` is made of. The start of the service compares them with the folder.
+        #[doc(hidden)]
+        pub const SCHEMA_FILES: &[&str] = &[#(#own),*];
+        #code
+    })
+}
+
+/// The schema files of the app that this package is part of, in an order that is the same for all its modules.
+///
+/// The modules of an app are the packages in its folder `modules`, and the app can have a `schema` folder too. A
+/// package that is not in a folder `modules` is an app itself.
+fn find_sources(manifest_dir: &Path) -> std::result::Result<Vec<Source>, String> {
+    let modules = manifest_dir.parent().filter(|parent| parent.file_name().is_some_and(|name| name == "modules"));
+    let (app, to_app) = match modules.and_then(Path::parent) {
+        Some(app) => (app, "../../"),
+        None => (manifest_dir, ""),
     };
-    files.into_iter().map(source).collect()
+    // Each package with its path from this one.
+    let mut packages = vec![(app.to_owned(), to_app.to_owned())];
+    if let Ok(entries) = std::fs::read_dir(app.join("modules")) {
+        let mut modules: Vec<_> = entries.filter_map(|entry| Some(entry.ok()?.path())).collect();
+        modules.sort();
+        for module in modules.into_iter().filter(|module| module.join("Cargo.toml").is_file()) {
+            let Some(name) = module.file_name().and_then(|name| name.to_str()) else { continue };
+            let path = format!("{to_app}modules/{name}/");
+            packages.push((module, path));
+        }
+    }
+    let mut sources = Vec::new();
+    for (package, path) in packages {
+        let is_own = package == manifest_dir;
+        let path = if is_own { "" } else { &*path };
+        let folder = package.join("schema");
+        if !folder.is_dir() {
+            continue;
+        }
+        let files = cortenql_codegen::schema_files(&folder)
+            .map_err(|error| format!("cannot read the schema folder `{}`: {error}", folder.display()))?;
+        for file in files {
+            let path = format!("{path}schema/{file}");
+            sources.push(Source { text: read(manifest_dir, &path)?, path, is_own });
+        }
+    }
+    Ok(sources)
 }
 
 /// The text of a schema file, or what to say if it cannot be read.
@@ -73,24 +108,30 @@ fn read(manifest_dir: &Path, path: &str) -> std::result::Result<String, String> 
     })
 }
 
-/// The types of the sources, and their text as `SDL`.
+/// The types of all sources, and `SDL` with the own ones.
 ///
-/// The types come from the texts as they were read. `SDL` is made of `include_str!` of the same files, because
-/// that is how stable Rust learns that the crate depends on them: the compiler cannot see what a macro reads.
+/// The types come from the texts as they were read. Every file is also in an `include_str!`, because that is how
+/// stable Rust learns that the crate depends on it: the compiler cannot see what a macro reads.
 fn generate(sources: &[Source]) -> Result<Tokens> {
-    let includes = sources.iter().map(|source| {
+    let include = |source: &Source| {
         let path = &source.path;
         quote! { ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #path)) }
-    });
+    };
+    let own = sources.iter().filter(|source| source.is_own).map(include);
+    let foreign: Vec<_> = sources.iter().filter(|source| !source.is_own).map(include).collect();
+    let dependencies = (!foreign.is_empty()).then(|| quote! { const _: &[&str] = &[#(#foreign),*]; });
+
     let texts: Vec<_> = sources.iter().map(|source| (Path::new(&source.path), source.text.as_str())).collect();
-    let code = cortenql_codegen::generate_from_sources(&texts)
+    let is_own = |path: &Path| sources.iter().any(|source| source.is_own && Path::new(&source.path) == path);
+    let code = cortenql_codegen::generate_for_module(&texts, is_own)
         .map_err(|error| Error::new(Span::call_site(), format!("the schema is not valid: {error}")))?;
     let items: Tokens = code.parse().map_err(|error| {
         Error::new(Span::call_site(), format!("the code generated for the schema is not valid Rust: {error}"))
     })?;
     Ok(quote! {
-        /// The text of the schema files in their order, each followed by a newline.
-        pub const SDL: &str = ::core::concat!(#(#includes, "\n",)*);
+        /// The text of the schema files of this module in their order, each followed by a newline.
+        pub const SDL: &str = ::core::concat!(#(#own, "\n",)*);
+        #dependencies
         #items
     })
 }
@@ -115,8 +156,12 @@ mod tests {
             Self(directory)
         }
         fn expand(&self, arguments: &str) -> std::result::Result<String, String> {
+            self.expand_in("", arguments)
+        }
+        /// Calls the macro in the package in this folder.
+        fn expand_in(&self, package: &str, arguments: &str) -> std::result::Result<String, String> {
             let paths = Punctuated::<LitStr, Token![,]>::parse_terminated.parse_str(arguments).unwrap();
-            expand(paths, &self.0).map(|tokens| tokens.to_string()).map_err(|error| error.to_string())
+            expand(paths, &self.0.join(package)).map(|tokens| tokens.to_string()).map_err(|error| error.to_string())
         }
     }
     impl Drop for Package {
@@ -151,6 +196,43 @@ mod tests {
         assert!(code.contains("pub struct Film =") && !code.contains("Other"), "{code}");
         let find = |file: &str| code.find(&format!("\"schema/{file}\"")).unwrap();
         assert!(find("films/film.graphqls") < find("query.graphqls") && !code.contains("README"), "{code}");
+    }
+
+    #[test]
+    fn a_module_has_the_types_of_all_modules_and_only_its_own_text() {
+        let films = "type Film { planet: Planet cast: BackingData @backingData(class: \"crate::Cast\") }";
+        let files = [
+            ("app/modules/films/Cargo.toml", ""),
+            ("app/modules/films/schema/film.graphqls", films),
+            ("app/modules/films/schema/query.graphqls", "extend type Query { films: [Film] @resolver }"),
+            ("app/modules/planets/Cargo.toml", ""),
+            ("app/modules/planets/schema/planet.graphqls", "type Planet { films: [Film] }"),
+            ("app/modules/notes/schema/not-a-package.graphqls", "type Film { id: ID }"),
+            ("app/schema/shared.graphqls", "enum Side { LIGHT DARK }"),
+        ];
+        let package = Package::new("folders", &files);
+
+        let code = package.expand_in("app/modules/films", "").unwrap();
+        for name in ["Film", "Planet", "Side"] {
+            assert!(code.contains(&format!("{name} = \"{name}\"")), "{name}: {code}");
+        }
+        assert!(code.contains("crate :: Cast"), "{code}");
+        let (sdl, rest) = code.split_once("const _").unwrap();
+        let sdl = sdl.split_once("const SDL").unwrap().1;
+        assert!(sdl.contains("\"schema/film.graphqls\"") && sdl.contains("\"schema/query.graphqls\""), "{sdl}");
+        assert!(!sdl.contains("../"), "{sdl}");
+        assert!(rest.contains("\"../../schema/shared.graphqls\""), "{rest}");
+        assert!(rest.contains("\"../../modules/planets/schema/planet.graphqls\""), "{rest}");
+
+        // The Rust type of backing data is private to the module that declares it.
+        let code = package.expand_in("app/modules/planets", "").unwrap();
+        assert!(code.contains("pub struct Film =") && !code.contains("crate :: Cast"), "{code}");
+        // The app has the types of its modules too.
+        let code = package.expand_in("app", "").unwrap();
+        assert!(
+            code.contains("pub struct Film =") && code.contains("\"modules/films/schema/film.graphqls\""),
+            "{code}"
+        );
     }
 
     #[test]
