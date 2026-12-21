@@ -88,16 +88,8 @@ pub struct RequestCaches {
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
-    /// All references that were resolved. A fork shares them with its request.
-    references: Arc<References>,
-    /// Whether this is a fork. It ends before its request does, which may still read the references.
-    is_fork: bool,
-}
-
-/// The references that a request and its forks resolved, until the request ends.
-#[derive(Default)]
-struct References {
-    resolved: Mutex<Vec<LazyEngineObjectData>>,
+    /// All references that were resolved, until the request ends.
+    references: Mutex<Vec<LazyEngineObjectData>>,
     is_released: AtomicBool,
 }
 
@@ -135,7 +127,7 @@ impl RequestState {
     ///
     /// A reference that is resolved after the request ended is cleared right away.
     pub fn add_reference(&self, reference: LazyEngineObjectData) {
-        lock(&self.caches.references.resolved).push(reference);
+        lock(&self.caches.references).push(reference);
         if self.is_released() {
             self.clear_references();
         }
@@ -143,10 +135,10 @@ impl RequestState {
     /// Whether the request ended. What a reference is resolved to after that has to be cleared by the one who
     /// stores it.
     pub fn is_released(&self) -> bool {
-        self.caches.references.is_released.load(SeqCst)
+        self.caches.is_released.load(SeqCst)
     }
     fn clear_references(&self) {
-        let references = std::mem::take(&mut *lock(&self.caches.references.resolved));
+        let references = std::mem::take(&mut *lock(&self.caches.references));
         references.iter().for_each(LazyEngineObjectData::clear);
     }
     /// Clears the results and references and drops the data loaders. Must be called at the end of a request.
@@ -156,10 +148,8 @@ impl RequestState {
     pub fn release(&self) {
         let results = std::mem::take(&mut *lock(&self.caches.results));
         results.iter().for_each(ObjectEngineResult::clear);
-        if !self.caches.is_fork {
-            self.caches.references.is_released.store(true, SeqCst);
-            self.clear_references();
-        }
+        self.caches.is_released.store(true, SeqCst);
+        self.clear_references();
         lock(&self.caches.field_loaders).clear();
         lock(&self.caches.node_loaders).clear();
     }
