@@ -19,11 +19,7 @@ fn push(log: &Log, s: &'static str) {
 }
 fn log_next_tick(log: &Log, s: &'static str) {
     let log = log.clone();
-    next_tick(Box::new(move |_| {
-        push(&log, s);
-        Box::pin(async {})
-    }))
-    .unwrap();
+    next_tick(async move { push(&log, s) }).unwrap();
 }
 /// Waits until the dispatcher has nothing queued or running.
 async fn settle(d: &NextTickDispatcher) {
@@ -63,21 +59,13 @@ async fn callbacks_run_once_every_task_is_suspended() {
 async fn a_task_waiting_for_its_own_tick_is_resumed_by_it() {
     let d = NextTickDispatcher::new(None);
     let task = d.spawn(async {
-        let mut ticks = Vec::new();
         for _ in 0..3 {
             let (tx, rx) = oneshot::channel();
-            next_tick(Box::new(|context| {
-                Box::pin(async move {
-                    let _ = tx.send(context.tick_index);
-                })
-            }))
-            .unwrap();
-            ticks.push(rx.await.unwrap());
+            next_tick(async { tx.send(()).unwrap() }).unwrap();
+            rx.await.unwrap();
         }
-        ticks
     });
-    let ticks = timeout(LIMIT, task).await.unwrap().unwrap();
-    assert!(ticks.is_sorted() && ticks[0] < ticks[2], "{ticks:?}");
+    timeout(LIMIT, task).await.unwrap().unwrap();
 }
 
 #[tokio::test]
@@ -87,8 +75,7 @@ async fn later_ticks_run_after_a_panic() {
     // A task that panics still counts as finished.
     let l = log.clone();
     let failed = d.spawn(async move {
-        next_tick(Box::new(|_| panic!("sync"))).unwrap();
-        next_tick(Box::new(|_| Box::pin(async { panic!("async") }))).unwrap();
+        next_tick(async { panic!("in a tick") }).unwrap();
         log_next_tick(&l, "ok");
         panic!("task");
     });
@@ -115,13 +102,11 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
     let (s, guard) = (started.clone(), OnDrop(stopped.clone()));
     first
         .spawn(async move {
-            next_tick(Box::new(move |_| {
-                Box::pin(async move {
-                    let _guard = guard;
-                    s.notify_one();
-                    std::future::pending::<()>().await;
-                })
-            }))
+            next_tick(async move {
+                let _guard = guard;
+                s.notify_one();
+                std::future::pending::<()>().await;
+            })
             .unwrap();
         })
         .await
@@ -143,11 +128,7 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
 async fn aborted_tasks_do_not_hold_up_the_tick() {
     let d = NextTickDispatcher::new(None);
     let (tx, rx) = oneshot::channel();
-    d.next_tick(Box::new(|_| {
-        Box::pin(async move {
-            let _ = tx.send(());
-        })
-    }));
+    d.next_tick(async { tx.send(()).unwrap() });
     // Aborted before its first poll on this single-threaded runtime.
     d.spawn(std::future::pending::<()>()).abort();
     timeout(LIMIT, rx).await.unwrap().unwrap();
@@ -164,7 +145,7 @@ async fn a_task_runs_only_on_its_own_dispatcher() {
     })
     .await
     .unwrap();
-    assert!(next_tick(Box::new(|_| Box::pin(async {}))).is_err());
+    assert!(next_tick(async {}).is_err());
 }
 
 /// Not upstream: hammers the wake-during-poll window, where a lost or extra count would end
@@ -177,12 +158,7 @@ async fn concurrent_wake_ups_neither_lose_nor_duplicate_ticks() {
             .map(|_| {
                 d.spawn(async {
                     let (tx, rx) = oneshot::channel();
-                    next_tick(Box::new(|_| {
-                        Box::pin(async move {
-                            let _ = tx.send(());
-                        })
-                    }))
-                    .unwrap();
+                    next_tick(async { tx.send(()).unwrap() }).unwrap();
                     yield_now().await;
                     rx.await.unwrap();
                 })
