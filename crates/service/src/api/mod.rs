@@ -2,7 +2,6 @@
 //!
 //! Left out: `FlagManager`, because this port has one engine and nothing to switch, and the
 //! adapters that exist only for Java callers (`executeAsync`, `JavaTenantModuleInjectorFactory`).
-pub mod cortenql_service;
 pub mod execution_result;
 
 // What callers of a service use, which the engine defines.

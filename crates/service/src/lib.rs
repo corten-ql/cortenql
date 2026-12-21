@@ -3,9 +3,8 @@
 //! The main entry points:
 //!
 //! - [`cortenql::CortenQL`]: the service. [`CortenQL::builder`] starts a
-//!   [`builder::CortenQLBuilder`], and `build()` loads and validates the schema and the resolvers.
-//! - [`api::cortenql_service::CortenQLService`]: the trait with `execute`, for a complete result, and
-//!   `reactive_execute`, for results that arrive in parts (`@defer`). Import it to call them on a `CortenQL`.
+//!   [`builder::CortenQLBuilder`], and `build()` loads and validates the schema and the resolvers. `execute` gives a
+//!   complete result, and `reactive_execute` gives results that arrive in parts (`@defer`).
 //! - [`schema_configuration::SchemaConfiguration`] and [`schema_configuration::ScopeConfig`]: where the schema
 //!   comes from, and which schemas clients can use.
 //! - [`api::execution_result`]: the results, with `to_specification()` for the response as JSON.

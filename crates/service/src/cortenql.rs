@@ -10,10 +10,9 @@ use cortenql_engine::api::execution_result::{EngineExecutionResult, ExecutionRes
 use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
-use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::future::FutureExt;
 use futures_util::stream::{self, BoxStream, StreamExt};
 
-use crate::api::cortenql_service::CortenQLService;
 use crate::api::execution_result::{ExecutionResult, StandardResult};
 use crate::builder::CortenQLBuilder;
 use crate::engine_registry::EngineRegistry;
@@ -23,9 +22,8 @@ use crate::schema_registry::SchemaNotFoundException;
 
 /// A service with its schemas and engines. Cheap to clone.
 ///
-/// Create it once at startup with [`CortenQL::builder`] and send all requests through it. The
-/// [`CortenQLService`] trait has the methods that execute operations, so import it to call them. Each request names
-/// the schema it runs against with a `SchemaId`.
+/// Create it once at startup with [`CortenQL::builder`] and send all requests through it. Each request names the
+/// schema it runs against with a `SchemaId`.
 ///
 /// Upstream also has entry points for graphql-java, and runs requests on an executor that is
 /// configured. Here they run wherever the caller polls them.
@@ -77,13 +75,35 @@ impl CortenQL {
         }
     }
 
-    /// Runs an operation without incremental delivery. A missing schema is an error in the result.
-    async fn execute_completely(&self, input: ExecutionInput, id: &SchemaId) -> Result<StandardResult, Throwable> {
-        let engine = match self.engine(id)? {
+    /// Executes an operation against the schema `schema_id` and waits for its complete result.
+    ///
+    /// Invalid operations and failed resolvers are not an `Err`: they are errors in the result, and a failed
+    /// field is null in its data. The same holds for a `schema_id` that the service does not have. `Err` means
+    /// that the engine itself failed. `@defer` has no effect here; use
+    /// [`reactive_execute`](Self::reactive_execute) for incremental results.
+    ///
+    /// The future does nothing until it is polled, and runs wherever the caller polls it. To run it on another
+    /// task or runtime, spawn the future there.
+    ///
+    /// ```ignore
+    /// let mut input =
+    ///     ExecutionInput::builder().operation_text(request.query).variables(request.variables.unwrap_or_default());
+    /// if let Some(name) = request.operation_name {
+    ///     input = input.operation_name(name);
+    /// }
+    /// let result = cortenql.execute(input.build()?, &SchemaId::Base).await?;
+    /// let response: serde_json::Map<String, serde_json::Value> = result.to_specification();
+    /// ```
+    pub async fn execute(
+        &self,
+        execution_input: ExecutionInput,
+        schema_id: &SchemaId,
+    ) -> Result<StandardResult, Throwable> {
+        let engine = match self.engine(schema_id)? {
             Ok(engine) => engine,
             Err(not_found) => return Ok(not_found),
         };
-        let result = engine.execute(input, false).await?;
+        let result = engine.execute(execution_input, false).await?;
         match result {
             EngineExecutionResult::Complete(result) => {
                 Ok(standard_result(EngineResult { is_data_present: true, ..result }))
@@ -92,6 +112,25 @@ impl CortenQL {
                 Err(IllegalStateException("Expected a standard execution result".into()).into())
             }
         }
+    }
+
+    /// Yields either one standard result, or an initial result followed by its updates in
+    /// delivery order. Nothing runs until the stream is polled, and dropping it cancels the
+    /// execution.
+    pub fn reactive_execute<'a>(
+        &'a self,
+        execution_input: ExecutionInput,
+        schema_id: &'a SchemaId,
+    ) -> BoxStream<'a, Result<ExecutionResult, Throwable>> {
+        let results = self.execute_incrementally(execution_input, schema_id);
+        let results = results.map(|results| results.unwrap_or_else(|error| stream::once(ready(Err(error))).boxed()));
+        stream::once(results).flatten().boxed()
+    }
+
+    /// The scopes that occur in `@scope` directives of the schema `schema_id`, without `*`. Fails if the service
+    /// has no such schema.
+    pub fn get_applied_scopes(&self, schema_id: &SchemaId) -> Result<BTreeSet<String>, Throwable> {
+        Ok(scopes_of(&self.schema(schema_id)?))
     }
 
     /// Runs an operation with incremental delivery enabled. The stream has one standard result, or the initial
@@ -115,26 +154,5 @@ impl CortenQL {
                 only(ExecutionResult::Initial(initial)).chain(updates).boxed()
             }
         })
-    }
-}
-impl CortenQLService for CortenQL {
-    fn execute<'a>(
-        &'a self,
-        execution_input: ExecutionInput,
-        schema_id: &'a SchemaId,
-    ) -> BoxFuture<'a, Result<StandardResult, Throwable>> {
-        self.execute_completely(execution_input, schema_id).boxed()
-    }
-    fn reactive_execute<'a>(
-        &'a self,
-        execution_input: ExecutionInput,
-        schema_id: &'a SchemaId,
-    ) -> BoxStream<'a, Result<ExecutionResult, Throwable>> {
-        let results = self.execute_incrementally(execution_input, schema_id);
-        let results = results.map(|results| results.unwrap_or_else(|error| stream::once(ready(Err(error))).boxed()));
-        stream::once(results).flatten().boxed()
-    }
-    fn get_applied_scopes(&self, schema_id: &SchemaId) -> Result<BTreeSet<String>, Throwable> {
-        Ok(scopes_of(&self.schema(schema_id)?))
     }
 }

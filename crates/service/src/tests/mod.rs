@@ -10,7 +10,6 @@ mod scoped_schema_test;
 use std::future::Future;
 use std::sync::Arc;
 
-use crate::api::cortenql_service::CortenQLService;
 use cortenql_engine::api::engine::Engine;
 use cortenql_engine::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle};
 use cortenql_engine::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
