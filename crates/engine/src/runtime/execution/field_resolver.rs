@@ -387,7 +387,8 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
 /// Executes a plan in the background, after the plans that it depends on.
 ///
 /// Does nothing if the plan is in `seen` or if its execution condition says no. `condition_environment`
-/// is what that condition is asked with. A failure of the plan is only logged.
+/// is what that condition is asked with. The variables of the plan are resolved in the background before
+/// its fields are fetched. A failure of the plan is only logged.
 pub fn launch_query_plan(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
@@ -399,19 +400,7 @@ pub fn launch_query_plan(
     if is_seen || !plan.execution_condition.should_execute(condition_environment) {
         return Ok(());
     }
-    launch_unconditionally(parameters, plan, condition_environment, target, seen)
-}
 
-/// Like `launch_query_plan`, without the check of the plan's own condition. The plans that this one
-/// depends on are still launched conditionally. The variables of the plan are resolved in the
-/// background before its fields are fetched.
-fn launch_unconditionally(
-    parameters: &Arc<ExecutionParameters>,
-    plan: &Arc<QueryPlan>,
-    condition_environment: Option<&dyn CortenQLDataFetchingEnvironment>,
-    target: ChildQueryPlanTarget,
-    seen: &[RequiredSelectionSetId],
-) -> Outcome<()> {
     let mut seen_here: Vec<_> = seen.iter().copied().chain(plan.required_selection_set_id).collect();
     for &child_id in &plan.child_plan_ids {
         if seen_here.contains(&child_id) {
