@@ -4,6 +4,7 @@
 *.pyc
 .env
 .env.*
-/.idea/
+.idea/
+/.claude/
 
 /site/book/
