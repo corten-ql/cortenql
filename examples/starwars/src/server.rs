@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
 use crate::{create_cortenql, schema_id, ClientSchema, PUBLIC, PUBLIC_WITH_EXTRAS};
-use starwars_contract::common::SecurityAccess;
+use starwars_common::common::SecurityAccess;
 
 /// What GraphiQL shows at first.
 const DEFAULT_QUERY: &str = "query StarWarsCharacters {

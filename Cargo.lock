@@ -768,7 +768,7 @@ name = "filmography"
 version = "0.1.0"
 dependencies = [
  "cortenql",
- "starwars_contract",
+ "starwars_common",
 ]
 
 [[package]]
@@ -2381,14 +2381,14 @@ dependencies = [
  "cortenql",
  "filmography",
  "serde_json",
- "starwars_contract",
+ "starwars_common",
  "tokio",
  "tower",
  "universe",
 ]
 
 [[package]]
-name = "starwars_contract"
+name = "starwars_common"
 version = "0.1.0"
 dependencies = [
  "chrono",
@@ -2823,7 +2823,7 @@ name = "universe"
 version = "0.1.0"
 dependencies = [
  "cortenql",
- "starwars_contract",
+ "starwars_common",
 ]
 
 [[package]]

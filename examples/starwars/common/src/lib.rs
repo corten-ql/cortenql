@@ -12,12 +12,12 @@ pub struct FilmCastData {
 #[allow(missing_docs)]
 pub mod schema {
     cortenql::schema!(
-        "../filmography/schema/Character.graphqls",
-        "../filmography/schema/Film.graphqls",
+        "../modules/filmography/schema/Character.graphqls",
+        "../modules/filmography/schema/Film.graphqls",
         "schema/PageInfo.graphqls",
-        "../universe/schema/Planet.graphqls",
-        "../universe/schema/Species.graphqls",
-        "../universe/schema/Starship.graphqls",
-        "../universe/schema/Vehicle.graphqls",
+        "../modules/universe/schema/Planet.graphqls",
+        "../modules/universe/schema/Species.graphqls",
+        "../modules/universe/schema/Starship.graphqls",
+        "../modules/universe/schema/Vehicle.graphqls",
     );
 }
