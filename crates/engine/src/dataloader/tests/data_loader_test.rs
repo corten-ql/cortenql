@@ -42,7 +42,7 @@ fn keys(keys: &[&str]) -> Vec<String> {
 
 #[tokio::test]
 async fn loads_by_custom_cache_key_with_errors_per_key() {
-    let task = NextTickDispatcher::new(Default::default()).spawn(async {
+    let task = NextTickDispatcher::new(None).spawn(async {
         let loader = DataLoader::new(Lengths::default());
         let values = loader.load_many(keys(&["One", "ONE", "three", "missing"]), vec![]).await;
         assert_eq!(vec![Some(3), Some(3), Some(5), None], values.unwrap());

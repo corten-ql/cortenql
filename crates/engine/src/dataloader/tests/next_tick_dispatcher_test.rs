@@ -38,7 +38,7 @@ async fn settle(d: &NextTickDispatcher) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn callbacks_run_once_every_task_is_suspended() {
-    let d = NextTickDispatcher::new(Default::default());
+    let d = NextTickDispatcher::new(None);
     let log = Log::default();
     let (l, d2) = (log.clone(), d.clone());
     let task = d.spawn(async move {
@@ -61,7 +61,7 @@ async fn callbacks_run_once_every_task_is_suspended() {
 
 #[tokio::test]
 async fn a_task_waiting_for_its_own_tick_is_resumed_by_it() {
-    let d = NextTickDispatcher::new(Default::default());
+    let d = NextTickDispatcher::new(None);
     let task = d.spawn(async {
         let mut ticks = Vec::new();
         for _ in 0..3 {
@@ -81,42 +81,8 @@ async fn a_task_waiting_for_its_own_tick_is_resumed_by_it() {
 }
 
 #[tokio::test]
-async fn metrics_count_rounds_and_flushes_only_when_enabled() {
-    for enabled in [false, true] {
-        let options = NextTickOptions { metrics_enabled: enabled, ..Default::default() };
-        let d = NextTickDispatcher::new(options);
-        let log = Log::default();
-        let l = log.clone();
-        d.spawn(async move {
-            log_next_tick(&l, "a");
-            log_next_tick(&l, "b");
-        })
-        .await
-        .unwrap();
-        settle(&d).await;
-        assert_eq!(vec!["a", "b"], *log.lock().unwrap());
-        // One flush with both callbacks, then an empty one once they are done.
-        let expected = if enabled { (1, 2) } else { (0, 0) };
-        assert_eq!(expected, (d.batch_round_count(), d.flush_count()));
-    }
-}
-
-#[tokio::test]
-async fn request_dispatchers_share_metrics_but_not_queues() {
-    let options = NextTickOptions { metrics_enabled: true, ..Default::default() };
-    let shared = NextTickDispatcher::new(options);
-    let request = shared.for_request(Job::supervisor(None), Arc::new(|_| {}));
-    request.spawn(async { next_tick(Box::new(|_| Box::pin(async {}))).unwrap() }).await.unwrap();
-    settle(&request).await;
-    assert_eq!((1, 2), (shared.batch_round_count(), shared.flush_count()));
-}
-
-#[tokio::test]
-async fn panics_reach_the_handler_and_later_ticks_still_run() {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let s = seen.clone();
-    let exception_handler: Option<ExceptionHandler> = Some(Arc::new(move |e| s.lock().unwrap().push(e.to_string())));
-    let d = NextTickDispatcher::new(NextTickOptions { exception_handler, ..Default::default() });
+async fn later_ticks_run_after_a_panic() {
+    let d = NextTickDispatcher::new(None);
     let log = Log::default();
     // A task that panics still counts as finished.
     let l = log.clone();
@@ -132,9 +98,6 @@ async fn panics_reach_the_handler_and_later_ticks_still_run() {
     d.spawn(async move { log_next_tick(&l, "later") }).await.unwrap();
     settle(&d).await;
     assert_eq!(vec!["ok", "later"], *log.lock().unwrap());
-    let mut seen = seen.lock().unwrap().clone();
-    seen.sort();
-    assert_eq!(vec!["PanicException: async", "PanicException: sync"], seen);
 }
 
 #[tokio::test]
@@ -145,10 +108,9 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
             self.0.notify_one();
         }
     }
-    let shared = NextTickDispatcher::new(Default::default());
-    let (job, other_job) = (Job::supervisor(None), Job::supervisor(None));
-    let first = shared.for_request(job.clone(), Arc::new(|_| {}));
-    let second = shared.for_request(other_job, Arc::new(|_| {}));
+    let job = Job::supervisor(None);
+    let first = NextTickDispatcher::new(Some(job.clone()));
+    let second = NextTickDispatcher::new(Some(Job::supervisor(None)));
     let (started, stopped) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let (s, guard) = (started.clone(), OnDrop(stopped.clone()));
     first
@@ -179,7 +141,7 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
 
 #[tokio::test]
 async fn aborted_tasks_do_not_hold_up_the_tick() {
-    let d = NextTickDispatcher::new(Default::default());
+    let d = NextTickDispatcher::new(None);
     let (tx, rx) = oneshot::channel();
     d.next_tick(Box::new(|_| {
         Box::pin(async move {
@@ -192,15 +154,13 @@ async fn aborted_tasks_do_not_hold_up_the_tick() {
 }
 
 #[tokio::test]
-async fn undispatched_start_requires_the_exact_running_dispatcher() {
-    let (a, b) = (NextTickDispatcher::new(Default::default()), NextTickDispatcher::new(Default::default()));
-    let start = |d: &NextTickDispatcher| undispatched_start_if_running(Some(d));
-    assert_eq!(CoroutineStart::Default, start(&a));
-    assert_eq!(CoroutineStart::Default, undispatched_start_if_running(None));
+async fn a_task_runs_only_on_its_own_dispatcher() {
+    let (a, b) = (NextTickDispatcher::new(None), NextTickDispatcher::new(None));
+    assert!(!a.is_running_on_current_thread());
     let (a2, b2) = (a.clone(), b.clone());
     a.spawn(async move {
-        assert_eq!(CoroutineStart::Undispatched, start(&a2));
-        assert_eq!(CoroutineStart::Default, start(&b2));
+        assert!(a2.is_running_on_current_thread());
+        assert!(!b2.is_running_on_current_thread());
     })
     .await
     .unwrap();
@@ -211,7 +171,7 @@ async fn undispatched_start_requires_the_exact_running_dispatcher() {
 /// the tick early or never.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_wake_ups_neither_lose_nor_duplicate_ticks() {
-    let d = NextTickDispatcher::new(Default::default());
+    let d = NextTickDispatcher::new(None);
     for _ in 0..500 {
         let tasks: Vec<_> = (0..8)
             .map(|_| {
