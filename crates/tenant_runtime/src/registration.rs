@@ -65,6 +65,10 @@ impl Services {
         self.0.insert(TypeId::of::<T>(), Box::new(service));
         self
     }
+    /// Whether nothing was added.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     /// The service of type `T`, or `None` if none was added.
     pub fn get<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
         self.0.get(&TypeId::of::<T>())?.downcast_ref::<Arc<T>>().cloned()
@@ -112,7 +116,11 @@ macro_rules! tenant_module {
         $crate::tenant_module!($name, $crate::registration::Services::default())
     };
     ($name:expr, $services:expr $(,)?) => {
-        $crate::registration::collect($name, $crate::__cortenql_registration_path!(), &$services)
+        $crate::registration::register(
+            $crate::tenant_module::TenantModule::new($name),
+            $crate::__cortenql_registration_path!(),
+            &$services,
+        )
     };
 }
 
@@ -136,10 +144,10 @@ pub(crate) fn is_inside(rust_module: &str, path: &str) -> bool {
     path.strip_prefix(rust_module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
-/// Makes the module `name` of the registrations whose Rust module is `rust_module` or inside it. Used by
-/// [`tenant_module!`].
+/// Adds the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
+/// [`tenant_module!`] and by tenants that make their resolvers later.
 #[doc(hidden)]
-pub fn collect(name: &str, rust_module: &str, services: &Services) -> Result<TenantModule, Throwable> {
+pub fn register(module: TenantModule, rust_module: &str, services: &Services) -> Result<TenantModule, Throwable> {
     let registrations = inventory::iter::<Registration>().filter(|it| is_inside(rust_module, it.rust_module));
-    registrations.into_iter().try_fold(TenantModule::new(name), |module, it| (it.register)(module, services))
+    registrations.into_iter().try_fold(module, |module, it| (it.register)(module, services))
 }

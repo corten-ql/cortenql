@@ -9,26 +9,31 @@
 //!   the whole schema once. The host sets that schema on [`CortenQL::builder`] and gives it the modules
 //!   with [`load_modules`]. [`compose`] is not used, since it would add the shared schema once per tenant.
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_service::builder::CortenQLBuilder;
+use cortenql_tenant_runtime::registration::register;
 
-use crate::{load_modules, CortenQL, Result, SchemaConfiguration, TenantModule};
+use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, TenantModule};
 
 /// A tenant that supplies its own schema and resolvers to the host.
 ///
 /// ```ignore
 /// mod generated {
-///     cortenql::schema!("schema/query.graphqls");
+///     cortenql::schema!("schemas/characters.graphqls");
 /// }
 ///
-/// pub fn module() -> cortenql::Result<cortenql::Tenant> {
+/// pub fn characters() -> cortenql::Result<cortenql::Tenant> {
 ///     Ok(cortenql::Tenant::new(generated::SDL, cortenql::tenant_module!("characters")?))
 /// }
 /// ```
 pub struct Tenant {
     sdl: &'static str,
     module: TenantModule,
+    /// The path that the resolvers are registered with. `None` if `module` already has them.
+    rust_module: Option<&'static str>,
+    services: Services,
 }
 
 impl Tenant {
@@ -36,7 +41,29 @@ impl Tenant {
     ///
     /// The name of the module is the identity of the tenant: [`compose`] refuses two tenants with one name.
     pub fn new(sdl: &'static str, module: TenantModule) -> Self {
-        Self { sdl, module }
+        Self { sdl, module, rust_module: None, services: Services::default() }
+    }
+
+    /// A tenant with the resolvers that are registered in `rust_module`. They are made by [`compose`], so that
+    /// services can still be added.
+    #[doc(hidden)]
+    pub fn __registered(name: &str, rust_module: &'static str, sdl: &'static str) -> Self {
+        Self { rust_module: Some(rust_module), ..Self::new(sdl, TenantModule::new(name)) }
+    }
+
+    /// Adds a service that resolvers get with `#[resolver(name)]`, such as a database. There is one of each type,
+    /// see [`Services`]. Each module has its own.
+    ///
+    /// [`compose`] refuses a tenant of [`Tenant::new`] with services, since its resolvers were made before.
+    pub fn with_service<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
+        self.services = self.services.with(service);
+        self
+    }
+
+    /// Adds a document of fragments that all operations and required selections of the tenant can use by name.
+    pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
+        self.module = self.module.with_named_fragments(document);
+        self
     }
 
     /// The name of the tenant, which is the name of its module.
@@ -48,6 +75,21 @@ impl Tenant {
     pub fn sdl(&self) -> &'static str {
         self.sdl
     }
+
+    /// The module with its resolvers, which are made now if they were not yet.
+    fn into_module(self) -> Result<TenantModule> {
+        let Some(rust_module) = self.rust_module else {
+            if self.services.is_empty() {
+                return Ok(self.module);
+            }
+            let message = format!(
+                "Tenant '{}' has its resolvers already: give its services to tenant_module!, not to with_service",
+                self.name()
+            );
+            return Err(IllegalArgumentException(message).into());
+        };
+        register(self.module, rust_module, &self.services)
+    }
 }
 
 /// Starts a service of self-contained tenants.
@@ -57,9 +99,10 @@ impl Tenant {
 /// `with_mat_settings` or instrumentation can follow before `build()`. Calling `with_schema_configuration` on
 /// it replaces the composed schema.
 ///
-/// Fails if two tenants have the same name, with that name in the message, and if a module has two resolvers
-/// for one field or node. What needs the whole schema is found by `build()`: a definition that two tenants
-/// both have, a field that two tenants both resolve, and a field with `@resolver` that nobody resolves.
+/// Fails if two tenants have the same name, with that name in the message, if a resolver needs a service that its
+/// module does not have, and if a module has two resolvers for one field or node. What needs the whole schema is
+/// found by `build()`: a definition that two tenants both have, a field that two tenants both resolve, and a
+/// field with `@resolver` that nobody resolves.
 ///
 /// ```ignore
 /// let service = compose([characters::module()?, planets::module()?])?.build().await?;
@@ -86,7 +129,7 @@ fn combine(tenants: impl IntoIterator<Item = Tenant>) -> Result<(String, Vec<Ten
         }
         schema.push_str(tenant.sdl);
         schema.push('\n');
-        modules.push(tenant.module);
+        modules.push(tenant.into_module()?);
     }
     Ok((schema, modules))
 }
@@ -113,5 +156,11 @@ mod tests {
         let error = combine([tenant("films", ""), tenant("planets", ""), tenant("films", "")]).err().unwrap();
         assert!(error.to_string().contains("Tenant 'films' is composed more than once"), "{error}");
         assert!(compose([tenant("films", ""), tenant("films", "")]).is_err());
+    }
+
+    #[test]
+    fn services_come_too_late_for_resolvers_that_are_made() {
+        let error = combine([tenant("films", "").with_service(Arc::new(1))]).err().unwrap();
+        assert!(error.to_string().contains("give its services to tenant_module!"), "{error}");
     }
 }
