@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- `cortenql::module!()`, which makes a crate a module of the service with one line. The schema is every file in its folder `schema`, and it finds the resolvers. It replaces `mod schema`, `tenant_module!` and `pub fn module()`.
+- `Tenant::with_service` and `Tenant::with_named_fragments`.
 - `schema!()` without files takes every file in the folder `schema` of the package.
 
 ### Changed

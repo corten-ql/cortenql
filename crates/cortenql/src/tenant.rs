@@ -2,9 +2,9 @@
 //!
 //! There are two ways to put a service together:
 //!
-//! - **Independent tenants.** Each tenant crate has its own schema files and calls [`schema!`](crate::schema)
-//!   for them. Its entry point gives a [`Tenant`], and the host calls [`compose`] with the tenants it wants.
-//!   Leaving a tenant out removes its fields and its resolvers together.
+//! - **Independent tenants.** Each tenant is a crate with a folder `schema` and [`module!`](crate::module!) in
+//!   its `lib.rs`, and the host calls [`compose`] with the tenants it wants. Leaving a tenant out removes its
+//!   fields and its resolvers together.
 //! - **A shared schema.** Types of several tenants refer to each other, so one crate generates the types for
 //!   the whole schema once. The host sets that schema on [`CortenQL::builder`] and gives it the modules
 //!   with [`load_modules`]. [`compose`] is not used, since it would add the shared schema once per tenant.
@@ -17,7 +17,60 @@ use cortenql_tenant_runtime::registration::register;
 
 use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, TenantModule};
 
+/// Makes this crate a module of a service: its schema is in the folder `schema` next to its `Cargo.toml`, and its
+/// resolvers are those with `#[resolver]`, in any file. Goes into `lib.rs`, once.
+///
+/// It adds two items to the crate:
+///
+/// - `pub mod schema`, with the Rust types of the schema. It is what [`schema!`](crate::schema!) without arguments
+///   generates.
+/// - `pub fn module() -> Tenant`, which the host gives to [`compose`]. The name of the tenant is that of the
+///   package.
+///
+/// What resolvers need from the host, such as a database, the host adds with [`Tenant::with_service`]. For what the
+/// module has itself, the macro takes a function from `Tenant` to `Tenant`.
+///
+/// ```ignore
+/// // modules/posts/src/lib.rs, with the schema in modules/posts/schema/
+/// cortenql::module!();
+///
+/// // modules/films/src/lib.rs, a module with data of its own
+/// cortenql::module!(with_data);
+///
+/// fn with_data(module: Tenant) -> Tenant {
+///     module.with_service(Arc::new(Films::default()))
+/// }
+///
+/// // src/main.rs
+/// let modules = [posts::module().with_service(database), films::module()];
+/// let service = compose(modules)?.build().await?;
+/// ```
+#[macro_export]
+macro_rules! module {
+    () => {
+        $crate::module!(::core::convert::identity);
+    };
+    ($configure:expr $(,)?) => {
+        /// The Rust types of the schema.
+        #[allow(dead_code, missing_docs)]
+        pub mod schema {
+            $crate::schema!();
+        }
+
+        /// The schema and the resolvers of this crate, for `cortenql::compose`.
+        pub fn module() -> $crate::Tenant {
+            $configure($crate::Tenant::__registered(
+                ::core::env!("CARGO_PKG_NAME"),
+                $crate::tenant_runtime::__cortenql_registration_path!(),
+                schema::SDL,
+            ))
+        }
+    };
+}
+
 /// A tenant that supplies its own schema and resolvers to the host.
+///
+/// Normally made by [`module!`](crate::module!). [`Tenant::new`] is for a tenant that is not a package of its own:
 ///
 /// ```ignore
 /// mod generated {
@@ -54,7 +107,7 @@ impl Tenant {
     /// Adds a service that resolvers get with `#[resolver(name)]`, such as a database. There is one of each type,
     /// see [`Services`]. Each module has its own.
     ///
-    /// [`compose`] refuses a tenant of [`Tenant::new`] with services, since its resolvers were made before.
+    /// For tenants of [`module!`](crate::module!). [`compose`] refuses a tenant of [`Tenant::new`] with services, since its resolvers were made before.
     pub fn with_service<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
         self.services = self.services.with(service);
         self
@@ -105,7 +158,7 @@ impl Tenant {
 /// field with `@resolver` that nobody resolves.
 ///
 /// ```ignore
-/// let service = compose([characters::module()?, planets::module()?])?.build().await?;
+/// let service = compose([characters::module(), planets::module()])?.build().await?;
 /// ```
 pub fn compose(tenants: impl IntoIterator<Item = Tenant>) -> Result<CortenQLBuilder> {
     let (schema, modules) = combine(tenants)?;
@@ -122,7 +175,7 @@ fn combine(tenants: impl IntoIterator<Item = Tenant>) -> Result<(String, Vec<Ten
     for tenant in tenants {
         if !names.insert(tenant.name().to_owned()) {
             let message = format!(
-                "Tenant '{}' is composed more than once: each tenant needs a name of its own in tenant_module!",
+                "Tenant '{}' is composed more than once: each needs a name of its own, which is that of its package or in tenant_module!",
                 tenant.name()
             );
             return Err(IllegalArgumentException(message).into());
