@@ -9,20 +9,16 @@ mod tests;
 use std::error::Error;
 use std::sync::Arc;
 
-use blog_common::{database::Database, schema};
+use blog_common::database::Database;
 use cortenql::prelude::*;
 use tracing_subscriber::EnvFilter;
 
 use config::Config;
 
-/// Builds the service from the schema, the modules and the access checks.
+/// Builds the service from the modules and the access checks.
 async fn create_cortenql(database: Arc<Database>) -> Result<CortenQL> {
-    CortenQL::builder()
-        .with_schema_configuration(SchemaConfiguration::from_sdl(schema::SDL))
-        .with_modules(load_modules([accounts::module(database.clone())?, posts::module(database)?])?)
-        .with_checker_executor_factory(Arc::new(access::checks()))
-        .build()
-        .await
+    let modules = [accounts::module(), posts::module()].map(|module| module.with_service(database.clone()));
+    compose(modules)?.with_checker_executor_factory(Arc::new(access::checks())).build().await
 }
 
 #[tokio::main]

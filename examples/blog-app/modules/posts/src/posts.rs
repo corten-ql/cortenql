@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use blog_common::database::{with_keys, Database};
 use blog_common::errors::{bad_input, internal, key, not_found};
-use blog_common::schema::{author, mutation, post, query, Author, Post, PostConnection};
 use blog_common::Viewer;
 
 use crate::required;
+use crate::schema::{author, mutation, post, query, Author, Post, PostConnection};
 
 const MAX_PAGE_SIZE: i32 = 100;
 

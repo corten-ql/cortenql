@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use blog_common::database::{with_keys, Database};
 use blog_common::errors::{internal, key, not_found};
-use blog_common::schema::{mutation, post, Author, Comment};
 use blog_common::Viewer;
 
 use crate::required;
+use crate::schema::{mutation, post, Author, Comment};
 
 #[derive(sqlx::FromRow)]
 struct CommentRow {

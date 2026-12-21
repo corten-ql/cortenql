@@ -22,14 +22,14 @@ Ctrl+C or SIGTERM stops the server after it has answered the requests that it al
 | --- | --- |
 | `modules/accounts/` | the type `Author`: its schema and resolver |
 | `modules/posts/` | posts, comments, and the field `postCount` that it adds to `Author` |
-| `common/` | what both modules use: the Rust types of the whole schema, the database handle, the errors that clients get, and the viewer |
+| `common/` | plain Rust code that both modules use: the database handle, the errors that clients get, and the viewer |
 | `src/main.rs` | the service made of the modules, start and shutdown |
 | `src/access.rs` | who the client is, and which fields need that |
 | `src/database.rs`, `migrations/` | opens the database, and the tables with the demo data |
 | `src/server.rs`, `src/config.rs` | HTTP, and the environment variables |
 | `src/tests.rs` | HTTP requests to the router |
 
-Each module is a crate, and neither uses the other's code. A post refers to an author by ID, and the engine asks `accounts` for it. The types of posts and authors refer to each other, so `contract` generates them once for both.
+Each module is a crate with its schema in the folder `schema`, and `cortenql::module!()` finds the schema and the resolvers. Neither module uses the other's code. The types of posts and authors refer to each other, and each module has the Rust types of both schemas. A post refers to an author by ID, and the engine asks `accounts` for it.
 
 ## What to try
 
