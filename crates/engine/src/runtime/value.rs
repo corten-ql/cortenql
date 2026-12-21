@@ -104,6 +104,17 @@ impl<T: DeferredValue> Value<T> {
         }
     }
 
+    /// Like `get_completed`, but moves a ready value out instead of copying it.
+    pub fn into_completed(self) -> Outcome<T> {
+        match self {
+            Sync(value) => Ok(value),
+            Failed(failure) => Err(failure),
+            Async(deferred) => deferred
+                .take_completed()
+                .unwrap_or_else(|| Err(IllegalStateException("This job has not completed yet".into()).into())),
+        }
+    }
+
     /// The result of a value that is ready. Fails with an `IllegalStateException` if it is still pending.
     pub fn get_completed(&self) -> Outcome<T> {
         match self {
@@ -177,6 +188,14 @@ impl<T: DeferredValue> Value<T> {
     /// Completes when all values do. A synchronous failure is returned at once, without waiting for
     /// the other values.
     pub fn wait_all(values: &[Value<T>]) -> Value<()> {
+        Self::wait_all_of(values)
+    }
+
+    /// Like `wait_all`, for values that are not in one slice, so callers need not clone them.
+    pub fn wait_all_of<'a>(values: impl IntoIterator<Item = &'a Value<T>>) -> Value<()>
+    where
+        T: 'a,
+    {
         let mut pending: Vec<Arc<dyn AnyDeferred>> = Vec::new();
         for value in values {
             match value {
