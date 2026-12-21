@@ -10,17 +10,12 @@ use std::time::Duration;
 
 use cortenql_errors::throwable::{MessageException, Throwable};
 
-use crate::deferred::coroutine_context::CoroutineContext;
 use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
 use crate::deferred::deferred_extensions::*;
 use crate::deferred::job::{cancellation, Job};
 
 fn boom() -> Throwable {
     Throwable::message("boom")
-}
-fn in_request<R>(job: &Job, block: impl FnOnce() -> R) -> R {
-    let request_parent_job = Some(job.clone());
-    CoroutineContext { request_parent_job, ..Default::default() }.run(block)
 }
 fn pending<T: Value>() -> CompletableDeferred<T> {
     CompletableDeferred::new(None)
@@ -50,9 +45,8 @@ fn fast_and_slow<R: Value>(
 #[test]
 fn a_deferred_is_a_direct_child_of_an_active_request_parent() {
     let job = Job::supervisor(None);
-    let (a, b, c) = in_request(&job, || {
-        (completable_deferred::<i32>(), completable_deferred::<i32>(), completable_deferred::<i32>())
-    });
+    let (a, b, c) =
+        job.run(|| (completable_deferred::<i32>(), completable_deferred::<i32>(), completable_deferred::<i32>()));
     assert_eq!(3, job.child_count());
     // Neither failure nor cancellation of a child reaches the parent or a sibling.
     a.complete_exceptionally(boom());
@@ -61,7 +55,7 @@ fn a_deferred_is_a_direct_child_of_an_active_request_parent() {
     assert_eq!(1, job.child_count());
     job.cancel(cancellation("request"));
     assert!(c.is_cancelled());
-    let late = in_request(&job, completable_deferred::<i32>);
+    let late = job.run(completable_deferred::<i32>);
     assert!(late.is_cancelled(), "nothing would end new work of a cancelled request");
     assert!(!completable_deferred::<i32>().is_completed());
 }
@@ -114,12 +108,11 @@ fn handle_observes_every_outcome() {
 fn handle_does_not_recover_the_cancellation_of_its_own_caller() {
     let source = pending::<i32>();
     let caller = Job::supervisor(None);
-    let context = CoroutineContext { job: Some(caller.clone()), ..Default::default() };
-    let slow = context.run(|| source.handle(|_| -> Outcome<i32> { panic!("called") }));
+    let slow = caller.run(|| source.handle(|_| -> Outcome<i32> { panic!("called") }));
     caller.cancel(cancellation("caller"));
     source.cancel(cancellation("caller"));
     assert!(slow.is_cancelled());
-    let fast = context.run(|| source.handle(|_| -> Outcome<i32> { panic!("called") }));
+    let fast = caller.run(|| source.handle(|_| -> Outcome<i32> { panic!("called") }));
     assert!(fast.is_cancelled());
 }
 
@@ -127,7 +120,7 @@ fn handle_does_not_recover_the_cancellation_of_its_own_caller() {
 fn handle_skips_its_handler_when_the_request_is_cancelled() {
     let job = Job::supervisor(None);
     let source = pending::<i32>();
-    let d = in_request(&job, || source.handle(|_| -> Outcome<i32> { panic!("called") }));
+    let d = job.run(|| source.handle(|_| -> Outcome<i32> { panic!("called") }));
     job.cancel(cancellation("request"));
     source.complete(1);
     assert!(d.is_cancelled());
@@ -236,7 +229,7 @@ fn a_panicking_transformation_cancels_the_request_instead_of_hanging() {
     let job = Job::supervisor(None);
     let source = pending::<i32>();
     let (d, sibling) =
-        in_request(&job, || (source.then_apply(|_| -> Outcome<i32> { panic!("bug") }), completable_deferred::<i32>()));
+        job.run(|| (source.then_apply(|_| -> Outcome<i32> { panic!("bug") }), completable_deferred::<i32>()));
     source.complete(1);
     let failure = d.failure().unwrap();
     assert!(failure.is::<FatalCompletionCancellationException>());
@@ -294,7 +287,7 @@ async fn cancelling_the_adapter_aborts_its_future() {
 #[tokio::test]
 async fn a_panicking_future_cancels_its_request() {
     let job = Job::supervisor(None);
-    let (d, sibling) = in_request(&job, || {
+    let (d, sibling) = job.run(|| {
         let d = as_deferred(async {
             tokio::task::yield_now().await;
             panic!("bug")
@@ -306,13 +299,13 @@ async fn a_panicking_future_cancels_its_request() {
     assert!(job.is_cancelled() && sibling.is_cancelled());
 
     let job = Job::supervisor(None);
-    let ready = || in_request(&job, || as_deferred::<i32, _>(async { panic!("bug") }));
+    let ready = || job.run(|| as_deferred::<i32, _>(async { panic!("bug") }));
     assert!(catch_unwind(AssertUnwindSafe(ready)).is_err());
     assert!(job.is_cancelled());
 
     // An ordinary failure stays with its own deferred.
     let job = Job::supervisor(None);
-    let d: Deferred<i32> = in_request(&job, || {
+    let d: Deferred<i32> = job.run(|| {
         as_deferred(async {
             tokio::task::yield_now().await;
             Err(boom())

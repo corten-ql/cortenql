@@ -16,7 +16,6 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use crate::dataloader::next_tick_dispatcher::NextTickDispatcher;
-use crate::deferred::coroutine_context::{current_request_parent_job_or_null, CoroutineContext};
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::deferred::deferred_extensions::{as_deferred_with, fatal_cancellation, Value};
 use crate::deferred::job::{cancellation, Job};
@@ -120,7 +119,7 @@ impl RequestScope {
         T: Send + 'static,
         F: Future<Output = Outcome<T>> + Send + 'static,
     {
-        let parent = current_request_parent_job_or_null().filter(Job::is_active);
+        let parent = Job::current().filter(Job::is_active);
         let job = Job::supervisor(parent.as_ref());
         let dispatcher = NextTickDispatcher::new(Some(job.clone()));
         Self::new(job, dispatcher, None).execute(block).await
@@ -174,7 +173,7 @@ impl RequestScope {
         let spawn = move |task: BoxFuture<'static, ()>| scope.start(task);
         // Batches form when no work is running, so work must not run here unless it is counted.
         let can_start_here = self.0.dispatcher.is_running_on_current_thread();
-        self.context().run(|| as_deferred_with(future, can_start_here, spawn))
+        self.0.job.run(|| as_deferred_with(future, can_start_here, spawn))
     }
 
     /// Like `start_deferred`, but the future never begins on the stack of the caller.
@@ -183,13 +182,7 @@ impl RequestScope {
         future: impl Future<Output = Outcome<T>> + Send + 'static,
     ) -> Deferred<T> {
         let scope = self.clone();
-        self.context().run(|| as_deferred_with(future, false, move |task: BoxFuture<'static, ()>| scope.start(task)))
-    }
-
-    /// The context that the tasks of this scope run in. It makes the job of the scope the current one.
-    fn context(&self) -> CoroutineContext {
-        let job = Some(self.0.job.clone());
-        CoroutineContext { job: job.clone(), default_job: job.clone(), request_parent_job: job }
+        self.0.job.run(|| as_deferred_with(future, false, move |task: BoxFuture<'static, ()>| scope.start(task)))
     }
 
     /// Spawns the future on the dispatcher, as a task of this scope and of the scopes around it.
@@ -205,7 +198,7 @@ impl RequestScope {
         let add = |scope: &Self| RemoveTask { id: scope.0.tasks.add(), tasks: scope.0.tasks.clone() };
         let remove: Vec<_> = self.lineage().map(add).collect();
         let ids: Vec<_> = remove.iter().map(|task| task.id).collect();
-        let scoped = self.context().scope(guarded);
+        let scoped = self.0.job.clone().scope(guarded);
         let handle = self.0.dispatcher.spawn(async move {
             let _remove = remove;
             scoped.await;
