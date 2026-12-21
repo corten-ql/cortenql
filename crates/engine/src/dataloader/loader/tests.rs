@@ -1,8 +1,10 @@
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use cortenql_errors::throwable::IllegalStateException;
-use futures_util::future::FutureExt;
+use futures_util::future::{join, FutureExt};
+use tokio::sync::Notify;
 
 use super::*;
 use crate::dataloader::next_tick_dispatcher::{yield_now, NextTickDispatcher};
@@ -122,6 +124,61 @@ async fn a_dropped_load_is_made_again_for_those_who_share_it() {
     drop(first);
     assert_eq!(Some(10), second.await.unwrap());
     assert_eq!(vec![vec!["1@first"], vec!["1@second"]], tens.batches());
+}
+
+/// Loads each key with another loader, after `before` was notified.
+struct Nested {
+    inner: DataLoader<Tens>,
+    before: Arc<Notify>,
+    calls: Arc<AtomicUsize>,
+}
+impl BatchLoader for Nested {
+    type Key = i32;
+    type Value = i32;
+    type Context = ();
+    type CacheKey = i32;
+
+    fn load_batch(&self, batch: IndexMap<i32, ()>) -> BoxFuture<'_, Loaded<i32, i32>> {
+        async move {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.before.notified().await;
+            self.before.notify_one();
+            let loads = batch.into_keys().map(|key| async move { Ok((key, self.inner.load(key, "").await?.unwrap())) });
+            join_all(loads).await.into_iter().collect()
+        }
+        .boxed()
+    }
+    fn is_batching(&self) -> bool {
+        true
+    }
+    fn cache_key(&self, key: &i32) -> i32 {
+        *key
+    }
+}
+
+#[tokio::test]
+async fn loads_from_and_during_a_batch() {
+    let tens = Tens::default();
+    let (before, calls) = (Arc::new(Notify::new()), Arc::new(AtomicUsize::new(0)));
+    let nested = Nested { inner: DataLoader::new(tens.clone()), before: before.clone(), calls: calls.clone() };
+    let loader = DataLoader::new(nested);
+    let results = run(async move {
+        let mut first = Box::pin(async { join(loader.load(1, ()), loader.load(2, ())).await });
+        while calls.load(Ordering::SeqCst) == 0 {
+            assert!((&mut first).now_or_never().is_none());
+            tokio::task::yield_now().await;
+        }
+        // The first batch is running, so this one goes into another.
+        let third = async {
+            before.notify_one();
+            loader.load(3, ()).await
+        };
+        let ((a, b), c) = join(first, third).await;
+        assert_eq!(2, calls.load(Ordering::SeqCst));
+        [a, b, c].map(|result| result.unwrap().unwrap())
+    });
+    assert_eq!([10, 20, 30], results.await);
+    assert_eq!(3, tens.batches().iter().flatten().count());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
