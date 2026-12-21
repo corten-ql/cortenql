@@ -9,9 +9,11 @@
 //!   the whole schema once. The host sets that schema on [`CortenQL::builder`] and gives it the modules
 //!   with [`load_modules`]. [`compose`] is not used, since it would add the shared schema once per tenant.
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_graphql::schema_files::schema_files;
 use cortenql_service::builder::CortenQLBuilder;
 use cortenql_tenant_runtime::registration::register;
 
@@ -59,10 +61,12 @@ macro_rules! module {
 
         /// The schema and the resolvers of this crate, for `cortenql::compose`.
         pub fn module() -> $crate::Tenant {
-            $configure($crate::Tenant::__registered(
+            $configure($crate::Tenant::__of_package(
                 ::core::env!("CARGO_PKG_NAME"),
+                ::core::env!("CARGO_MANIFEST_DIR"),
                 $crate::tenant_runtime::__cortenql_registration_path!(),
                 schema::SDL,
+                schema::SCHEMA_FILES,
             ))
         }
     };
@@ -84,9 +88,35 @@ macro_rules! module {
 pub struct Tenant {
     sdl: &'static str,
     module: TenantModule,
-    /// The path that the resolvers are registered with. `None` if `module` already has them.
-    rust_module: Option<&'static str>,
+    /// Where to find the resolvers. `None` if `module` already has them.
+    package: Option<Package>,
     services: Services,
+}
+
+/// The package that called [`module!`](crate::module!).
+struct Package {
+    /// The folder of its `Cargo.toml` on the computer that built it.
+    directory: &'static str,
+    /// The path that its resolvers are registered with.
+    rust_module: &'static str,
+    /// The schema files that were there when it was built, relative to `directory`.
+    schema_files: &'static [&'static str],
+}
+impl Package {
+    /// Fails if there is a schema file that the program was built without, because Cargo does not see new files in
+    /// a folder. Says nothing where the sources are not there.
+    fn check_schema_files(&self, name: &str) -> Result<()> {
+        let files = schema_files(&Path::new(self.directory).join("schema")).unwrap_or_default();
+        let files = files.into_iter().map(|file| format!("schema/{file}"));
+        match files.into_iter().find(|file| !self.schema_files.contains(&&**file)) {
+            Some(file) => Err(IllegalArgumentException(format!(
+                "Module '{name}' was built without its schema file {file}, because Cargo does not notice new files. \
+                 Save a source file of the module, such as src/lib.rs, and build again"
+            ))
+            .into()),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Tenant {
@@ -94,14 +124,20 @@ impl Tenant {
     ///
     /// The name of the module is the identity of the tenant: [`compose`] refuses two tenants with one name.
     pub fn new(sdl: &'static str, module: TenantModule) -> Self {
-        Self { sdl, module, rust_module: None, services: Services::default() }
+        Self { sdl, module, package: None, services: Services::default() }
     }
 
-    /// A tenant with the resolvers that are registered in `rust_module`. They are made by [`compose`], so that
-    /// services can still be added.
+    /// Called by `module!`. The resolvers are made by [`compose`], so that services can still be added.
     #[doc(hidden)]
-    pub fn __registered(name: &str, rust_module: &'static str, sdl: &'static str) -> Self {
-        Self { rust_module: Some(rust_module), ..Self::new(sdl, TenantModule::new(name)) }
+    pub fn __of_package(
+        name: &str,
+        directory: &'static str,
+        rust_module: &'static str,
+        sdl: &'static str,
+        schema_files: &'static [&'static str],
+    ) -> Self {
+        let package = Package { directory, rust_module, schema_files };
+        Self { package: Some(package), ..Self::new(sdl, TenantModule::new(name)) }
     }
 
     /// Adds a service that resolvers get with `#[resolver(name)]`, such as a database. There is one of each type,
@@ -131,7 +167,7 @@ impl Tenant {
 
     /// The module with its resolvers, which are made now if they were not yet.
     fn into_module(self) -> Result<TenantModule> {
-        let Some(rust_module) = self.rust_module else {
+        let Some(package) = &self.package else {
             if self.services.is_empty() {
                 return Ok(self.module);
             }
@@ -141,7 +177,10 @@ impl Tenant {
             );
             return Err(IllegalArgumentException(message).into());
         };
-        register(self.module, rust_module, &self.services)
+        if cfg!(debug_assertions) {
+            package.check_schema_files(self.name())?;
+        }
+        register(self.module, package.rust_module, &self.services)
     }
 }
 
@@ -215,5 +254,17 @@ mod tests {
     fn services_come_too_late_for_resolvers_that_are_made() {
         let error = combine([tenant("films", "").with_service(Arc::new(1))]).err().unwrap();
         assert!(error.to_string().contains("give its services to tenant_module!"), "{error}");
+    }
+
+    #[test]
+    fn a_schema_file_that_is_newer_than_the_program_is_noticed() {
+        let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
+        let films = |files| Tenant::__of_package("films", directory, "films", "", files);
+        let error = combine([films(&["schema/characters.graphqls", "schema/clash.graphqls"])]).err().unwrap();
+        assert!(error.to_string().contains("built without its schema file schema/planets.graphqls"), "{error}");
+        let all = &["schema/characters.graphqls", "schema/clash.graphqls", "schema/planets.graphqls"];
+        assert!(combine([films(all)]).is_ok());
+        // Where the program was not built, there are no sources.
+        assert!(combine([Tenant::__of_package("films", "/missing", "films", "", &[])]).is_ok());
     }
 }
