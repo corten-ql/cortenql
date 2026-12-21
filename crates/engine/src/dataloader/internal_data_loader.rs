@@ -34,10 +34,6 @@ pub type GenericBatchLoadFn<K, V> =
 pub struct BatchLoaderEnvironment<K> {
     /// The context that the caller attached to each key.
     pub key_contexts: HashMap<K, Option<KeyContext>>,
-    /// The number of entries in the batch, before duplicate keys were removed.
-    pub total_key_count: usize,
-    /// The tick in which the batch was dispatched.
-    pub dispatching_context: NextTickDispatchingContext,
 }
 
 /// How a loader batches and caches.
