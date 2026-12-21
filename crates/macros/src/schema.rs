@@ -1,4 +1,4 @@
-//! The expansion of `schema!`: the generated types of the listed files, and their text as `SDL`.
+//! The expansion of `schema!`: the generated types of the schema files, and their text as `SDL`.
 use std::path::{Component, Path, PathBuf};
 
 use proc_macro2::{Span, TokenStream as Tokens};
@@ -6,18 +6,20 @@ use quote::quote;
 use syn::punctuated::Punctuated;
 use syn::{Error, LitStr, Result, Token};
 
-/// Reads the files, relative to `manifest_dir`, and generates the code for them.
-///
-/// The types come from the texts as they were read. `SDL` is made of `include_str!` of the same files in the
-/// same order, each followed by a newline, because that is how stable Rust learns that the crate depends on
-/// them: the compiler cannot see what a macro reads.
+/// One schema file.
+struct Source {
+    /// Relative to the `Cargo.toml` of the package, with `/` between its parts if it was found in a folder.
+    path: String,
+    text: String,
+}
+
+/// Generates the code for the listed files, or for the schema folder if none is listed.
 pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
     if paths.is_empty() {
-        let message = "schema! needs at least one schema file, such as schema!(\"schema/query.graphqls\")";
-        return Err(Error::new(Span::call_site(), message));
+        let sources = find_sources(manifest_dir).map_err(|message| Error::new(Span::call_site(), message))?;
+        return generate(&sources);
     }
     let mut sources = Vec::new();
-    let mut includes = Tokens::new();
     for path in &paths {
         let file = PathBuf::from(path.value());
         // A drive-relative Windows path (C:query.graphqls) also replaces the base on join.
@@ -29,31 +31,59 @@ pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) 
             );
             return Err(Error::new_spanned(path, message));
         }
-        let full = manifest_dir.join(&file);
-        let text = std::fs::read_to_string(&full).map_err(|error| {
-            let message = format!(
-                "cannot read the schema file `{}`: {error}. Paths are relative to the Cargo.toml of this package \
-                 ({}), and every file must be listed",
-                file.display(),
-                manifest_dir.display()
-            );
-            Error::new_spanned(path, message)
-        })?;
-        sources.push((file, text));
-        includes.extend(
-            quote! { ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #path)), "\n", },
-        );
+        let text = read(manifest_dir, &path.value()).map_err(|message| Error::new_spanned(path, message))?;
+        sources.push(Source { path: path.value(), text });
     }
-    let sources: Vec<_> = sources.iter().map(|(file, text)| (file, text.as_str())).collect();
-    let code = cortenql_codegen::generate_from_sources(&sources)
+    generate(&sources)
+}
+
+/// The files in the folder `schema` of the package. Fails if there are none.
+fn find_sources(manifest_dir: &Path) -> std::result::Result<Vec<Source>, String> {
+    let folder = manifest_dir.join("schema");
+    let files = if folder.is_dir() { cortenql_codegen::schema_files(&folder) } else { Ok(vec![]) };
+    let files = files.map_err(|error| format!("cannot read the schema folder `{}`: {error}", folder.display()))?;
+    if files.is_empty() {
+        return Err(format!(
+            "there are no schema files: put them into the folder `schema` next to the Cargo.toml of this package \
+             ({}), with names that end with .graphqls",
+            manifest_dir.display()
+        ));
+    }
+    let source = |file| {
+        let path = format!("schema/{file}");
+        Ok(Source { text: read(manifest_dir, &path)?, path })
+    };
+    files.into_iter().map(source).collect()
+}
+
+/// The text of a schema file, or what to say if it cannot be read.
+fn read(manifest_dir: &Path, path: &str) -> std::result::Result<String, String> {
+    std::fs::read_to_string(manifest_dir.join(path)).map_err(|error| {
+        format!(
+            "cannot read the schema file `{path}`: {error}. Paths are relative to the Cargo.toml of this package ({})",
+            manifest_dir.display()
+        )
+    })
+}
+
+/// The types of the sources, and their text as `SDL`.
+///
+/// The types come from the texts as they were read. `SDL` is made of `include_str!` of the same files, because
+/// that is how stable Rust learns that the crate depends on them: the compiler cannot see what a macro reads.
+fn generate(sources: &[Source]) -> Result<Tokens> {
+    let includes = sources.iter().map(|source| {
+        let path = &source.path;
+        quote! { ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #path)) }
+    });
+    let texts: Vec<_> = sources.iter().map(|source| (Path::new(&source.path), source.text.as_str())).collect();
+    let code = cortenql_codegen::generate_from_sources(&texts)
         .map_err(|error| Error::new(Span::call_site(), format!("the schema is not valid: {error}")))?;
     let items: Tokens = code.parse().map_err(|error| {
         Error::new(Span::call_site(), format!("the code generated for the schema is not valid Rust: {error}"))
     })?;
     Ok(quote! {
-        /// The schema that these types are generated from: the listed files in their order, each followed by a
-        /// newline.
-        pub const SDL: &str = ::core::concat!(#includes);
+        /// The text of the schema files in their order, each followed by a newline.
+        pub const SDL: &str = ::core::concat!(#(#includes, "\n",)*);
         #items
     })
 }
@@ -71,7 +101,9 @@ mod tests {
             let directory = std::env::temp_dir().join(format!("cortenql-macros-{}-{name}", std::process::id()));
             std::fs::create_dir_all(&directory).unwrap();
             for (file, text) in files {
-                std::fs::write(directory.join(file), text).unwrap();
+                let file = directory.join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(file, text).unwrap();
             }
             Self(directory)
         }
@@ -101,9 +133,25 @@ mod tests {
     }
 
     #[test]
+    fn without_arguments_the_schema_is_every_file_in_the_folder() {
+        let files = [
+            ("schema/query.graphqls", "extend type Query { films: [Film] @resolver }"),
+            ("schema/films/film.graphqls", "type Film { id: ID }"),
+            ("schema/README.md", "not a schema"),
+            ("other.graphqls", "type Other { id: ID }"),
+        ];
+        let code = Package::new("folder", &files).expand("").unwrap();
+        assert!(code.contains("pub struct Film =") && !code.contains("Other"), "{code}");
+        let find = |file: &str| code.find(&format!("\"schema/{file}\"")).unwrap();
+        assert!(find("films/film.graphqls") < find("query.graphqls") && !code.contains("README"), "{code}");
+    }
+
+    #[test]
     fn no_files() {
-        let error = Package::new("none", &[]).expand("").unwrap_err();
-        assert!(error.starts_with("schema! needs at least one schema file"), "{error}");
+        for (name, file) in [("none", "README.md"), ("empty", "schema/README.md")] {
+            let error = Package::new(name, &[(file, "")]).expand("").unwrap_err();
+            assert!(error.starts_with("there are no schema files: put them into the folder `schema`"), "{error}");
+        }
     }
 
     #[test]
