@@ -5,6 +5,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::harness::*;
+use crate::api::engine_value::EngineValue;
 
 fn resolver_module() -> Module {
     module("extend type Query { hello: String number: Int withArgs(name: String!): String }")
@@ -162,4 +163,28 @@ async fn resolvers_use_object_selections_and_variables() {
         .checker("Query.answer", Checker::allowing())
         .engine();
     runner.assert_data("{ answer greeting }", json!({"answer": 42, "greeting": "Hello, World!"})).await;
+}
+
+/// Execution on one stack would overflow it, which ends the process. A thread of Tokio has 2 MiB.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn deeply_nested_objects_and_lists() {
+    const DEPTH: usize = 200;
+    let next = || {
+        Resolver::new(|call: Call| async move {
+            tokio::task::yield_now().await;
+            Ok(EngineValue::List(vec![call.new_object("Item", json!({"leaf": 1}))].into()))
+        })
+    };
+    let runner = module("extend type Query { next: [Item] } type Item { leaf: Int next: [Item] }")
+        .field("Query.next", next())
+        .field("Item.next", next())
+        .engine();
+    let query = format!("{}{{ leaf }}{}", "{ next ".repeat(DEPTH), " }".repeat(DEPTH));
+    let result = tokio::spawn(async move { runner.run(&query).await }).await.unwrap();
+    assert!(errors(&result).is_empty());
+    let mut value = &data(&result);
+    for _ in 0..DEPTH {
+        value = &value["next"][0];
+    }
+    assert_eq!(&json!({"leaf": 1}), value);
 }

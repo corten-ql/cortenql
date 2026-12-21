@@ -27,7 +27,9 @@ use crate::runtime::exceptions::{
     unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException,
 };
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
-use crate::runtime::execution::field_helpers::{collect_fields, illegal_state, is_engine_managed_field, result_key};
+use crate::runtime::execution::field_helpers::{
+    collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
+};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::group::{execution_groups, Work};
@@ -478,7 +480,11 @@ fn complete_nested_object(
         Some(parent) => parameters.for_parent_field_traversal(field, &parent.parameters, context, policy)?,
         None => parameters.for_object_traversal(field, object, context, &result.original_source, policy)?,
     };
-    complete_object(&object_parameters)
+    if !needs_new_stack(parameters) {
+        return complete_object(&object_parameters);
+    }
+    let completed = async move { complete_object(&object_parameters)?.wait().await };
+    Ok(Value::from_deferred(parameters.scope().start_on_new_stack(completed)))
 }
 
 /// Serializes a scalar or enum value for the response. Fails if the value has no JSON form, or if the
