@@ -3,8 +3,8 @@
 //! Every task that the engine starts for a request goes through its `RequestScope`: field fetches that
 //! have to wait, child plans. The scope owns the job that cancels them and the
 //! dispatcher that runs the batches of data loaders when all of them wait. It counts the tasks, so
-//! that the request only ends when all of them have stopped. Parts of a request (`run_part`,
-//! `run_isolated`) have a scope of their own below that of the request, which can be cancelled alone.
+//! that the request only ends when all of them have stopped. Parts of a request (`run_part`)
+//! have a scope of their own below that of the request, which can be cancelled alone.
 use std::collections::HashMap;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -42,8 +42,6 @@ struct Inner {
     tasks: Arc<Tasks>,
     /// For a part of a request.
     parent: Option<RequestScope>,
-    /// Whether a panic only cancels this part. Always for a whole request.
-    is_isolated: bool,
     /// The tasks of parts that were cancelled, which may not have stopped yet.
     cancelled_parts: Mutex<Vec<Weak<Tasks>>>,
 }
@@ -64,8 +62,8 @@ struct Running {
 
 impl RequestScope {
     /// A scope for `job`. Cancelling the job stops the tasks. `parent` is the scope that this is a
-    /// part of, and `is_isolated` says whether a panic in a task only cancels this scope.
-    fn new(job: Job, dispatcher: NextTickDispatcher, parent: Option<RequestScope>, is_isolated: bool) -> Self {
+    /// part of.
+    fn new(job: Job, dispatcher: NextTickDispatcher, parent: Option<RequestScope>) -> Self {
         let tasks = Arc::new(Tasks { running: Mutex::default(), count: watch::Sender::new(0) });
         let to_abort = Arc::downgrade(&tasks);
         job.on_cancel(move |_| {
@@ -73,7 +71,7 @@ impl RequestScope {
                 tasks.abort_all();
             }
         });
-        Self(Arc::new(Inner { job, dispatcher, tasks, parent, is_isolated, cancelled_parts: Mutex::default() }))
+        Self(Arc::new(Inner { job, dispatcher, tasks, parent, cancelled_parts: Mutex::default() }))
     }
 
     /// Runs `block` as a part of this request. Dropping the future cancels the work that the part
@@ -83,23 +81,11 @@ impl RequestScope {
         F: Future<Output = T>,
     {
         let job = Job::supervisor(Some(&self.0.job));
-        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()), false);
+        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()));
         let mut cancel = CancelPartOnDrop(Some(part.clone()));
         let result = block(part).await;
         cancel.0 = None;
         result
-    }
-
-    /// Runs `block` as a part that cannot cancel the rest of the request. A panic ends in an `Err`.
-    /// Work that is left when the block is done is cancelled.
-    pub async fn run_isolated<T, F>(&self, block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
-    where
-        T: Send + 'static,
-        F: Future<Output = Outcome<T>> + Send + 'static,
-    {
-        let job = Job::supervisor(Some(&self.0.job));
-        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()), true);
-        part.execute(block).await
     }
 
     /// The scope of the whole request.
@@ -137,7 +123,7 @@ impl RequestScope {
         let parent = current_request_parent_job_or_null().filter(Job::is_active);
         let job = Job::supervisor(parent.as_ref());
         let dispatcher = NextTickDispatcher::new(Some(job.clone()));
-        Self::new(job, dispatcher, None, true).execute(block).await
+        Self::new(job, dispatcher, None).execute(block).await
     }
 
     /// Runs `block` as a task of this scope and waits for its result. Then cancels what is left of
@@ -207,10 +193,9 @@ impl RequestScope {
     }
 
     /// Spawns the future on the dispatcher, as a task of this scope and of the scopes around it.
-    /// A panic cancels the whole request, or the isolated part that this is in.
+    /// A panic cancels the whole request.
     fn start(&self, future: impl Future<Output = ()> + Send + 'static) -> AbortHandle {
-        let isolated = self.lineage().find(|scope| scope.0.is_isolated);
-        let job = isolated.unwrap_or(self).0.job.clone();
+        let job = self.root().0.job.clone();
         let guarded = async move {
             if let Err(payload) = AssertUnwindSafe(future).catch_unwind().await {
                 job.cancel(fatal_cancellation(&*payload));
