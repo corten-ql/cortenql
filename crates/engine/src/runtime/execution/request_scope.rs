@@ -15,7 +15,7 @@ use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
-use crate::dataloader::next_tick_dispatcher::{NextTickDispatcher, NextTickOptions};
+use crate::dataloader::next_tick_dispatcher::NextTickDispatcher;
 use crate::deferred::coroutine_context::{current_request_parent_job_or_null, CoroutineContext};
 use crate::deferred::deferred::{Deferred, Outcome};
 use crate::deferred::deferred_extensions::{as_deferred_with, fatal_cancellation, Value};
@@ -136,13 +136,8 @@ impl RequestScope {
     {
         let parent = current_request_parent_job_or_null().filter(Job::is_active);
         let job = Job::supervisor(parent.as_ref());
-        let log_failure = |failure: Throwable| log_uncaught(&failure);
-        let options = NextTickOptions {
-            parent_job: Some(job.clone()),
-            exception_handler: Some(Arc::new(log_failure)),
-            ..Default::default()
-        };
-        Self::new(job, NextTickDispatcher::new(options), None, true).execute(block).await
+        let dispatcher = NextTickDispatcher::new(Some(job.clone()));
+        Self::new(job, dispatcher, None, true).execute(block).await
     }
 
     /// Runs `block` as a task of this scope and waits for its result. Then cancels what is left of
