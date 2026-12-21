@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use cortenql_errors::throwable::Throwable;
@@ -61,16 +62,26 @@ pub struct BatchResult<V> {
     pub result: CompletableDeferred<Option<V>>,
     /// Set when the entry is added to a batch.
     pub batch_state: CompletableDeferred<BatchState>,
+    /// Whether the load was dropped before it had a result. Set before `result` is completed.
+    pub was_dropped: Arc<AtomicBool>,
 }
 impl<V> Clone for BatchResult<V> {
     fn clone(&self) -> Self {
-        Self { result: self.result.clone(), batch_state: self.batch_state.clone() }
+        Self {
+            result: self.result.clone(),
+            batch_state: self.batch_state.clone(),
+            was_dropped: self.was_dropped.clone(),
+        }
     }
 }
 impl<V: LoaderValue> BatchResult<V> {
     /// A result that is pending and not in a batch yet.
     pub fn new() -> Self {
-        Self { result: CompletableDeferred::new(None), batch_state: CompletableDeferred::new(None) }
+        Self {
+            result: CompletableDeferred::new(None),
+            batch_state: CompletableDeferred::new(None),
+            was_dropped: Arc::default(),
+        }
     }
 }
 impl<V: LoaderValue> Default for BatchResult<V> {
