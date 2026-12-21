@@ -9,5 +9,5 @@ The errors of list items have the path of the first item.
 -        let item_parameters = parameters.for_list_item(index)?;
 +        let item_parameters = parameters.for_list_item(index.min(0))?;
          let (raw, check) = (cell.get_value(RAW_VALUE_SLOT)?, cell.get_value(ACCESS_CHECK_SLOT)?);
-         let item = handle_failures(checked_result(raw, check, bypasses_checks)?, &item_parameters)?;
+         let item = handle_failures(checked_result(raw, check)?, &item_parameters)?;
          let field = field.clone();

@@ -305,7 +305,6 @@ fn root_parameters(
         error_accumulator: Arc::default(),
         origin: ExecutionOrigin::Root,
         field: None,
-        bypass_checks_during_completion: false,
         resolution_policy: ResolutionPolicy::Standard,
         mat_batch_depth: 0,
         defer_usages: Arc::default(),
