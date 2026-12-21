@@ -484,37 +484,32 @@ async fn returned_fields_with_resolvers_are_ignored() {
 #[tokio::test]
 async fn required_selections_of_the_actual_type() {
     let id = |type_name| GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "1");
-    for kill_switch in [false, true] {
-        let calls = Count::default();
-        let count = calls.clone();
-        let node = |type_name: &'static str| {
-            NodeResolver::new(move |_, context| {
-                std::future::ready(Ok(object(context.full_schema(), type_name, json!({}))))
-            })
-        };
-        let with_variable = required("Query", "__typename @include(if: $include)").variables(&["include"], move |_| {
-            count.next();
-            Ok(json!({ "include": true }))
-        });
-        let engine = module("type Foo implements Node { id: ID! } type Bar implements Node { id: ID! }")
-            .node("Foo", node("Foo"))
-            .node("Bar", node("Bar"))
-            .field("Foo.id", Resolver::value(json!("foo")).query(required("Query", "__typename")))
-            .field("Bar.id", Resolver::value(json!("bar")).query(with_variable))
-            .config(|config| {
-                config.field_rss_origin_filtering_kill_switch_enabled = kill_switch;
-                config.mat.is_enabled = false;
-            })
-            .engine();
-        engine
-            .assert_data(&format!(r#"{{ node(id: "{}") {{ id }} }}"#, id("Foo")), json!({ "node": { "id": "foo" } }))
-            .await;
-        assert_eq!(0, calls.get());
-        engine
-            .assert_data(&format!(r#"{{ node(id: "{}") {{ id }} }}"#, id("Bar")), json!({ "node": { "id": "bar" } }))
-            .await;
-        assert!(calls.get() > 0);
-    }
+    let calls = Count::default();
+    let count = calls.clone();
+    let node = |type_name: &'static str| {
+        NodeResolver::new(move |_, context| std::future::ready(Ok(object(context.full_schema(), type_name, json!({})))))
+    };
+    let with_variable = required("Query", "__typename @include(if: $include)").variables(&["include"], move |_| {
+        count.next();
+        Ok(json!({ "include": true }))
+    });
+    let engine = module("type Foo implements Node { id: ID! } type Bar implements Node { id: ID! }")
+        .node("Foo", node("Foo"))
+        .node("Bar", node("Bar"))
+        .field("Foo.id", Resolver::value(json!("foo")).query(required("Query", "__typename")))
+        .field("Bar.id", Resolver::value(json!("bar")).query(with_variable))
+        .config(|config| {
+            config.mat.is_enabled = false;
+        })
+        .engine();
+    engine
+        .assert_data(&format!(r#"{{ node(id: "{}") {{ id }} }}"#, id("Foo")), json!({ "node": { "id": "foo" } }))
+        .await;
+    assert_eq!(0, calls.get());
+    engine
+        .assert_data(&format!(r#"{{ node(id: "{}") {{ id }} }}"#, id("Bar")), json!({ "node": { "id": "bar" } }))
+        .await;
+    assert!(calls.get() > 0);
 }
 
 /// The node resolver runs although the engine knows these fields, so that missing nodes are noticed.

@@ -187,12 +187,6 @@ impl CortenQLBuilder {
         self.engine_configuration.missing_field_errors_enabled = is_enabled;
         self
     }
-    /// A kill switch for an optimisation of required selections. Normally a field of an object runs only the
-    /// required selections declared for that field on that type. If enabled, it runs all that apply to the type.
-    pub fn with_field_rss_origin_filtering_kill_switch(mut self, is_enabled: bool) -> Self {
-        self.engine_configuration.field_rss_origin_filtering_kill_switch_enabled = is_enabled;
-        self
-    }
     /// Only for tests. Subscriptions can not be executed.
     pub fn allow_subscriptions(mut self, allow: bool) -> Self {
         self.allow_subscriptions = allow;
