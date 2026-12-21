@@ -1,6 +1,6 @@
-//! Tells when every task of a request is suspended, and runs the callbacks registered for that moment.
+//! Tells when every task of a request is suspended, and runs what was registered for that moment.
 //!
-//! That moment is a tick. A data loader registers the dispatch of its batch as a callback, so a batch
+//! That moment is a tick. A data loader registers the dispatch of its batch for it, so a batch
 //! has all the loads that the tasks made before they had to wait.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/NextTickDispatcher.kt
 //
@@ -12,73 +12,19 @@ use std::cell::RefCell;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Wake, Waker};
 
 use cortenql_errors::exceptions::result_of_tenant_call_async;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, FutureExt};
 use tokio::runtime::Handle;
 use tokio::task::{AbortHandle, JoinHandle};
 
-use crate::dataloader::next_tick_batch_queue::NextTickBatchQueue;
-use crate::dataloader::next_tick_debug::NextTickDebug;
 use crate::deferred::job::Job;
 
-/// A callback for the next tick.
-pub type NextTickBlock = Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
-/// Gets the failure of a callback.
-pub type ExceptionHandler = Arc<dyn Fn(Throwable) + Send + Sync>;
-
-/// Describes the tick that a batch was dispatched in.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct NextTickDispatchingContext {
-    /// The number of the tick, counted from zero by its dispatcher.
-    pub tick_index: u32,
-    /// Measurements of the tick. `None` for a load with immediate dispatch.
-    pub metadata: Option<NextTickMetadata>,
-}
-
-/// Measurements of one tick.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NextTickMetadata {
-    /// The name of the dispatcher.
-    pub dispatcher_name: String,
-    /// The polls that were queued since the previous tick.
-    pub num_dispatched_runnables: u64,
-    /// The time from the first of these polls to the tick in nanoseconds, or -1 if there was none.
-    pub total_tick_delay_ns: i64,
-}
-
-/// Counters for tests. They stay zero unless enabled.
-#[derive(Default)]
-struct Metrics {
-    enabled: bool,
-    flushes: AtomicU64,
-    batch_rounds: AtomicU64,
-}
-impl Metrics {
-    /// Adds one to `counter`, if enabled.
-    fn count(&self, counter: &AtomicU64) {
-        if self.enabled {
-            counter.fetch_add(1, SeqCst);
-        }
-    }
-}
-
-/// The settings of a [`NextTickDispatcher`].
-#[derive(Default)]
-pub struct NextTickOptions {
-    /// Gets the panics of next-tick callbacks. They are logged without one.
-    pub exception_handler: Option<ExceptionHandler>,
-    /// Whether flushes are counted.
-    pub metrics_enabled: bool,
-    /// Owns the callbacks. Cancel it when the request ends.
-    pub parent_job: Option<Job>,
-}
-
-/// Runs tasks and calls the registered callbacks once all of them are suspended. Create one
+/// Runs tasks and starts what is registered once all of them are suspended. Create one
 /// per request. This creates no threads, since the tasks run on a Tokio runtime.
 #[derive(Clone)]
 pub struct NextTickDispatcher(Arc<Inner>);
@@ -87,17 +33,12 @@ pub struct NextTickDispatcher(Arc<Inner>);
 struct Inner {
     /// Where the tasks run.
     runtime: Handle,
-    /// Gets the failures of callbacks. Without one they are logged.
-    exception_handler: Option<ExceptionHandler>,
-    metrics: Arc<Metrics>,
     /// Owns the callbacks. Its cancellation clears the queue and aborts running callbacks.
     parent_job: Option<Job>,
-    /// Measures the current tick.
-    debug: NextTickDebug,
     /// Polls that are queued or running. Zero means that every task is suspended.
     counter: AtomicUsize,
     /// The callbacks for the next tick.
-    queue: NextTickBatchQueue<NextTickBlock>,
+    queue: Mutex<Vec<BoxFuture<'static, ()>>>,
     /// The callback tasks that may still run, so that a cancellation can abort them.
     callbacks: Mutex<Vec<AbortHandle>>,
 }
@@ -109,40 +50,18 @@ thread_local! {
 
 impl NextTickDispatcher {
     /// Runs tasks on the current Tokio runtime. Panics outside of one.
-    pub fn new(options: NextTickOptions) -> Self {
-        let metrics = Metrics { enabled: options.metrics_enabled, ..Default::default() };
-        Self::create(Handle::current(), options.exception_handler, Arc::new(metrics), options.parent_job)
-    }
-
-    /// An independent queue over the same runtime, sharing the metrics.
-    #[cfg(test)]
-    pub fn for_request(&self, parent_job: Job, exception_handler: ExceptionHandler) -> Self {
-        let (runtime, metrics) = (self.0.runtime.clone(), self.0.metrics.clone());
-        Self::create(runtime, Some(exception_handler), metrics, Some(parent_job))
-    }
-
-    /// A dispatcher that registers itself on `parent_job`, so that its cancellation stops the callbacks.
-    fn create(
-        runtime: Handle,
-        exception_handler: Option<ExceptionHandler>,
-        metrics: Arc<Metrics>,
-        parent_job: Option<Job>,
-    ) -> Self {
-        let inner = Arc::new(Inner {
-            runtime,
-            exception_handler,
-            metrics,
-            parent_job,
-            debug: NextTickDebug::new("NextTickDispatcher"),
-            counter: AtomicUsize::new(0),
-            queue: NextTickBatchQueue::default(),
-            callbacks: Mutex::new(Vec::new()),
-        });
+    ///
+    /// Cancelling `parent_job` drops the callbacks, also those that have started. Cancel it when the request ends.
+    pub fn new(parent_job: Option<Job>) -> Self {
+        let (runtime, counter) = (Handle::current(), AtomicUsize::new(0));
+        let inner =
+            Arc::new(Inner { runtime, parent_job, counter, queue: Mutex::default(), callbacks: Mutex::default() });
         if let Some(job) = &inner.parent_job {
             let weak = Arc::downgrade(&inner);
             job.on_cancel(move |_| {
                 if let Some(inner) = weak.upgrade() {
-                    inner.queue.clear();
+                    let dropped = std::mem::take(&mut *inner.queue());
+                    drop(dropped);
                     let running = std::mem::take(&mut *inner.callbacks());
                     running.iter().for_each(AbortHandle::abort);
                 }
@@ -161,17 +80,6 @@ impl NextTickDispatcher {
         Self::current().is_some_and(|d| Arc::ptr_eq(&d.0, &self.0))
     }
 
-    /// Always zero unless metrics are enabled.
-    #[cfg(test)]
-    pub(crate) fn flush_count(&self) -> u64 {
-        self.0.metrics.flushes.load(SeqCst)
-    }
-    /// Flushes that had callbacks to run. Always zero unless metrics are enabled.
-    #[cfg(test)]
-    pub(crate) fn batch_round_count(&self) -> u64 {
-        self.0.metrics.batch_rounds.load(SeqCst)
-    }
-
     /// Starts a task that this dispatcher tracks.
     pub fn spawn<F>(&self, future: F) -> JoinHandle<F::Output>
     where
@@ -183,10 +91,10 @@ impl NextTickDispatcher {
         self.0.runtime.spawn(Tracked { run, future: Box::pin(future) })
     }
 
-    /// Calls `block` once every task is suspended. The block runs as a task of its own.
-    pub fn next_tick(&self, block: NextTickBlock) {
+    /// Starts `callback` as a task of its own once every task is suspended.
+    pub fn next_tick(&self, callback: impl Future<Output = ()> + Send + 'static) {
         if !self.is_cancelled() {
-            self.0.queue.enqueue(block);
+            self.0.queue().push(callback.boxed());
         }
     }
 
@@ -198,7 +106,6 @@ impl NextTickDispatcher {
     /// Counts a poll that is queued or running.
     fn acquire(&self) {
         self.0.counter.fetch_add(1, SeqCst);
-        self.0.debug.on_runnable_dispatch();
     }
 
     /// Ends a counted poll. If it was the last one, the next tick starts.
@@ -208,35 +115,25 @@ impl NextTickDispatcher {
         }
     }
 
-    /// Starts a tick: takes the registered callbacks and spawns each as a tracked task. The failure of a
-    /// callback goes to the exception handler, or to the log if there is none.
+    /// Starts a tick: takes the registered callbacks and spawns each as a tracked task. A panic in one of
+    /// them is logged.
     fn flush(&self) {
         let inner = &self.0;
-        inner.metrics.count(&inner.metrics.flushes);
-        let (blocks, context) = inner.queue.flush(inner.debug.get_next_tick_metadata_and_reset());
-        if blocks.is_empty() || self.is_cancelled() {
+        let callbacks = std::mem::take(&mut *inner.queue());
+        if callbacks.is_empty() || self.is_cancelled() {
             return;
         }
-        inner.metrics.count(&inner.metrics.batch_rounds);
         // Keep the tick open until all of its callbacks are queued.
         self.acquire();
-        for block in blocks {
-            let (context, handler) = (context.clone(), inner.exception_handler.clone());
+        for callback in callbacks {
             let task = self.spawn(async move {
-                let run = async move {
-                    block(context).await;
-                    Ok(())
-                };
-                if let Err(e) = result_of_tenant_call_async(run).await {
-                    match handler {
-                        Some(handler) => handler(e),
-                        None => log::error!("next tick failed: {e}"),
-                    }
+                if let Err(failure) = result_of_tenant_call_async(callback.map(Ok)).await {
+                    log::error!("next tick failed: {failure}");
                 }
             });
-            let mut callbacks = inner.callbacks();
-            callbacks.retain(|c| !c.is_finished());
-            callbacks.push(task.abort_handle());
+            let mut running = inner.callbacks();
+            running.retain(|c| !c.is_finished());
+            running.push(task.abort_handle());
         }
         if self.is_cancelled() {
             // Cancelled while spawning, so the handler above may have missed some.
@@ -248,8 +145,12 @@ impl NextTickDispatcher {
 
 impl Inner {
     /// Locks the list of callback tasks.
-    fn callbacks(&self) -> std::sync::MutexGuard<'_, Vec<AbortHandle>> {
+    fn callbacks(&self) -> MutexGuard<'_, Vec<AbortHandle>> {
         self.callbacks.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Locks the callbacks for the next tick.
+    fn queue(&self) -> MutexGuard<'_, Vec<BoxFuture<'static, ()>>> {
+        self.queue.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -376,31 +277,11 @@ impl<F> Drop for Tracked<F> {
     }
 }
 
-/// Whether work can start inline, within the poll that is already being counted.
-#[cfg(test)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CoroutineStart {
-    /// Start as a task of its own.
-    Default,
-    /// Start inline, inside the current poll.
-    Undispatched,
-}
-
-/// Inline work must stay inside a poll that the same dispatcher tracks, or a tick could
-/// start before it is done.
-#[cfg(test)]
-pub(crate) fn undispatched_start_if_running(dispatcher: Option<&NextTickDispatcher>) -> CoroutineStart {
-    match dispatcher {
-        Some(d) if d.is_running_on_current_thread() => CoroutineStart::Undispatched,
-        _ => CoroutineStart::Default,
-    }
-}
-
-/// Registers `block` with the dispatcher of the running task.
-pub fn next_tick(block: NextTickBlock) -> Result<(), Throwable> {
+/// Starts `callback` at the next tick of the running task's dispatcher.
+pub fn next_tick(callback: impl Future<Output = ()> + Send + 'static) -> Result<(), Throwable> {
     match NextTickDispatcher::current() {
         Some(dispatcher) => {
-            dispatcher.next_tick(block);
+            dispatcher.next_tick(callback);
             Ok(())
         }
         None => Err(IllegalStateException::new(
