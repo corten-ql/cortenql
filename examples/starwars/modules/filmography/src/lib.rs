@@ -5,12 +5,13 @@ mod data;
 mod films;
 mod mutations;
 
-use cortenql::prelude::*;
+use cortenql::Tenant;
 use std::sync::Arc;
 
 use data::{Cast, Characters};
-use starwars_common::common::ExternalDataClient;
-use starwars_common::{common, schema};
+use starwars_common::ExternalDataClient;
+
+cortenql::module!(with_data);
 
 /// The other system of this module.
 struct FilmArchive;
@@ -26,13 +27,12 @@ const FRAGMENTS: &str = "
     fragment CharacterAppearanceFields on Character { eyeColor hairColor }
 ";
 
-/// The tenant module with the resolvers below, their data, and the named fragments.
-pub fn module() -> Result<TenantModule> {
-    let client: Arc<dyn ExternalDataClient> = Arc::new(FilmArchive);
-    let services = Services::default()
-        .with(client)
-        .with(Arc::new(Characters::default()))
-        .with(Arc::new(Cast::default()))
-        .with(Arc::new(data::films()));
-    Ok(tenant_module!("filmography", services)?.with_named_fragments(FRAGMENTS))
+/// Adds what the resolvers of this module share.
+fn with_data(module: Tenant) -> Tenant {
+    module
+        .with_service::<dyn ExternalDataClient>(Arc::new(FilmArchive))
+        .with_service(Arc::new(Characters::default()))
+        .with_service(Arc::new(Cast::default()))
+        .with_service(Arc::new(data::films()))
+        .with_named_fragments(FRAGMENTS)
 }

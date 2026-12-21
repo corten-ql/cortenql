@@ -1,23 +1,73 @@
-//! Shared types for the two halves of the Star Wars graph.
+//! Plain Rust code that both modules and the app use.
+use cortenql::prelude::*;
+use cortenql::{CortenQLException, IllegalArgumentException};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::time::SystemTime;
 
-pub mod common;
-
-/// Private GraphQL backing data used by film resolvers.
-pub struct FilmCastData {
-    /// The IDs of the characters of the film.
-    pub character_ids: Vec<String>,
+/// Another system. Each tenant module has its own implementation.
+pub trait ExternalDataClient: Send + Sync {
+    /// What the system knows about this key.
+    fn fetch_data(&self, key: &str) -> String;
 }
 
-/// Generate the mutually referencing types once so both tenants use identical Rust types.
-#[allow(missing_docs)]
-pub mod schema {
-    cortenql::schema!(
-        "../modules/filmography/schema/Character.graphqls",
-        "../modules/filmography/schema/Film.graphqls",
-        "schema/PageInfo.graphqls",
-        "../modules/universe/schema/Planet.graphqls",
-        "../modules/universe/schema/Species.graphqls",
-        "../modules/universe/schema/Starship.graphqls",
-        "../modules/universe/schema/Vehicle.graphqls",
-    );
+/// Unchanging data by ID.
+pub struct Catalog<T>(BTreeMap<&'static str, T>);
+impl<T, const N: usize> From<[(&'static str, T); N]> for Catalog<T> {
+    fn from(items: [(&'static str, T); N]) -> Self {
+        Self(items.into())
+    }
+}
+impl<T> Catalog<T> {
+    /// The item with this ID.
+    pub fn get(&self, id: &str) -> Option<&T> {
+        self.0.get(id)
+    }
+    /// All items with their IDs, in the order of the IDs.
+    pub fn all(&self) -> Vec<(&'static str, &T)> {
+        self.0.iter().map(|(id, item)| (*id, item)).collect()
+    }
+}
+
+/// How many items a list has at most.
+pub fn page_size(limit: Option<i32>) -> Result<usize> {
+    let limit = limit.unwrap_or(10);
+    usize::try_from(limit).map_err(|_| invalid(format!("The limit must not be negative: {limit}")))
+}
+
+/// The error for invalid input or a missing item.
+pub fn invalid(message: String) -> Throwable {
+    IllegalArgumentException(message).into()
+}
+
+/// Owned copies of the strings.
+pub fn strings(values: &[&str]) -> Vec<String> {
+    values.iter().map(|value| value.to_string()).collect()
+}
+
+/// For the fields `created` and `edited`.
+pub fn now() -> String {
+    chrono::DateTime::<chrono::Utc>::from(SystemTime::now()).to_rfc3339()
+}
+
+/// The `security-access` header of a request. The server puts it in the request context.
+pub struct SecurityAccess(pub Option<String>);
+
+/// The client may not do this.
+#[derive(Debug)]
+struct SecurityException;
+impl fmt::Display for SecurityException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Insufficient permissions!")
+    }
+}
+impl std::error::Error for SecurityException {}
+impl CortenQLException for SecurityException {}
+
+/// Fails if the client is not an admin.
+pub fn require_admin(ctx: &Context) -> Result<()> {
+    match ctx.request_context() {
+        Some(SecurityAccess(Some(access))) if access == "admin" => Ok(()),
+        _ => Err(Throwable::new(SecurityException)),
+    }
 }

@@ -2,8 +2,8 @@
 use cortenql::prelude::*;
 use std::sync::Arc;
 
-use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, species, Planet, Species, SpeciesConnection, SpeciesEdge};
+use starwars_common::{invalid, now, page_size, strings, Catalog};
 
 /// A species as the database has it.
 pub struct SpeciesData {

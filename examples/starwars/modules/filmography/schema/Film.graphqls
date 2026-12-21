@@ -99,7 +99,7 @@ type Film implements Node @scope(to: ["default"]) @resolver(isSelective: true) {
   """
   castData: BackingData
     @resolver
-    @backingData(class: "crate::FilmCastData")
+    @backingData(class: "crate::films::FilmCastData")
 }
 
 """
