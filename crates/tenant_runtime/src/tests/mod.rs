@@ -19,7 +19,6 @@ use cortenql_engine::api::execution_input::ExecutionInput;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::api::schema_id::SchemaId;
-use cortenql_service::api::cortenql_service::CortenQLService;
 use cortenql_service::builder::CortenQLBuilder;
 use cortenql_service::cortenql::CortenQL;
 use cortenql_service::schema_configuration::SchemaConfiguration;

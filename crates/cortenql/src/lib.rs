@@ -6,9 +6,8 @@
 //! # Main entry points
 //!
 //! - [`CortenQL`]: the service. [`CortenQL::builder`] gives a [`CortenQLBuilder`], which takes a
-//!   [`SchemaConfiguration`] and the modules, and `build()` validates both.
-//! - [`CortenQLService`]: the trait with `execute` and `reactive_execute`. A request is an [`ExecutionInput`] and the
-//!   [`SchemaId`] of the schema it runs against.
+//!   [`SchemaConfiguration`] and the modules, and `build()` validates both. It executes requests with `execute` and
+//!   `reactive_execute`. A request is an [`ExecutionInput`] and the [`SchemaId`] of the schema it runs against.
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
 //! - [`module!`]: makes a crate a module of the service, with the schema in its folder `schema` and all its
 //!   resolvers.
@@ -50,7 +49,6 @@ pub use cortenql_engine::runtime::mat::MatSettings;
 pub use cortenql_errors::exceptions::{ErroneousFieldException, FieldError};
 pub use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException};
 pub use cortenql_macros::schema;
-pub use cortenql_service::api::cortenql_service::CortenQLService;
 pub use cortenql_service::api::execution_input::ExecutionInput;
 pub use cortenql_service::api::global_id_codec::GlobalIDCodec;
 pub use cortenql_service::api::global_id_codec_default::GlobalIDCodecDefault;
@@ -83,8 +81,7 @@ pub mod prelude {
     pub use cortenql_tenant_api::variables::Variables;
 
     pub use crate::{
-        compose, load_modules, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder, CortenQLService,
-        ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant,
-        TenantModule, Throwable,
+        compose, load_modules, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder, ExecutionInput,
+        MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant, TenantModule, Throwable,
     };
 }
