@@ -67,7 +67,7 @@ impl CortenQL {
     }
 
     /// The engine, or the result for a request that asks for a schema that does not exist.
-    fn engine(&self, id: &SchemaId) -> Result<Result<Arc<dyn Engine>, Arc<dyn StandardResult>>, Throwable> {
+    fn engine(&self, id: &SchemaId) -> Result<Result<Arc<dyn Engine>, StandardResult>, Throwable> {
         match self.engine_registry.engine(id) {
             Err(error) if error.is::<SchemaNotFoundException>() => {
                 let error = GraphQLError::new(format!("Schema not found for schemaId={id}"));
@@ -78,11 +78,7 @@ impl CortenQL {
     }
 
     /// Runs an operation without incremental delivery. A missing schema is an error in the result.
-    async fn execute_completely(
-        &self,
-        input: ExecutionInput,
-        id: &SchemaId,
-    ) -> Result<Arc<dyn StandardResult>, Throwable> {
+    async fn execute_completely(&self, input: ExecutionInput, id: &SchemaId) -> Result<StandardResult, Throwable> {
         let engine = match self.engine(id)? {
             Ok(engine) => engine,
             Err(not_found) => return Ok(not_found),
@@ -126,7 +122,7 @@ impl CortenQLService for CortenQL {
         &'a self,
         execution_input: ExecutionInput,
         schema_id: &'a SchemaId,
-    ) -> BoxFuture<'a, Result<Arc<dyn StandardResult>, Throwable>> {
+    ) -> BoxFuture<'a, Result<StandardResult, Throwable>> {
         self.execute_completely(execution_input, schema_id).boxed()
     }
     fn reactive_execute<'a>(

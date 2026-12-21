@@ -10,6 +10,7 @@
 ### Changed
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
+- The results of an operation, such as `StandardResult` and `UpdateResult`, are plain types and no longer traits behind an `Arc`. Their methods are the same.
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
 
 ### Fixed
