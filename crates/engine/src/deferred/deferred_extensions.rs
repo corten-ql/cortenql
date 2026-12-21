@@ -1,6 +1,6 @@
 //! Creating, transforming and combining deferreds.
 //!
-//! A new pending deferred belongs to the job of the current request (see `coroutine_context`), so
+//! A new pending deferred belongs to the job of the current request (see `Job::current`), so
 //! cancelling the request cancels what is still pending. A transformation that panics cancels the
 //! request and its own result, so that nobody waits forever.
 // Ported from core/shared/deferred/src/main/kotlin/viaduct/deferred/DeferredExtensions.kt
@@ -23,9 +23,6 @@ use cortenql_errors::throwable::{CortenQLException, Throwable};
 use futures_util::future::BoxFuture;
 use tokio::task::AbortHandle;
 
-use crate::deferred::coroutine_context::{
-    current_request_parent_job_or_null, thread_local_owning_job_or_null, CoroutineContext,
-};
 use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
 use crate::deferred::job::Job;
 
@@ -39,8 +36,7 @@ impl<T: Clone + Send + 'static> Value for T {}
 /// Upstream, a deferred of a cancelled request has no owner and stays pending. Derived deferreds refer to each
 /// other until they end, so here nothing would ever free them and what their callbacks have.
 pub fn completable_deferred<T: Value>() -> CompletableDeferred<T> {
-    let parent = current_request_parent_job_or_null();
-    CompletableDeferred::new(parent.as_ref())
+    CompletableDeferred::new(Job::current().as_ref())
 }
 
 /// A deferred that already has this outcome. It has no owner, since nothing is pending.
@@ -128,7 +124,7 @@ pub struct CompletionCaller(Option<Job>);
 impl CompletionCaller {
     /// Captures the job that owns the code running on this thread right now.
     pub fn capture() -> Self {
-        Self(thread_local_owning_job_or_null())
+        Self(Job::current())
     }
     /// The failure, if it is the caller's own cancellation: control flow, not a source outcome.
     pub fn control_flow_cancellation(&self, failure: Option<&Throwable>) -> Option<Throwable> {
@@ -143,7 +139,7 @@ impl<T: Value> Deferred<T> {
         &self,
         next: impl FnOnce(&Outcome<T>, &CompletableDeferred<R>, Option<&Job>) + Send + 'static,
     ) -> Deferred<R> {
-        let request_job = current_request_parent_job_or_null();
+        let request_job = Job::current();
         let target = completable_deferred::<R>();
         let d = target.clone();
         self.invoke_on_completion(move |outcome| next(outcome, &d, request_job.as_ref()));
@@ -307,11 +303,14 @@ where
     T: Value,
     F: Future<Output = Outcome<T>> + Send + 'static,
 {
-    as_deferred_with(future, true, |task| tokio::spawn(task).abort_handle())
+    as_deferred_with(future, true, |task| match Job::current() {
+        Some(job) => tokio::spawn(job.scope(task)).abort_handle(),
+        None => tokio::spawn(task).abort_handle(),
+    })
 }
 
-/// Like [`as_deferred`], but `spawn` starts the task. The future is only polled right away if
-/// `start_here` is set.
+/// Like [`as_deferred`], but `spawn` starts the task, in the scope of the current job. The future is only polled
+/// right away if `start_here` is set.
 pub fn as_deferred_with<T, F>(
     future: F,
     start_here: bool,
@@ -321,7 +320,7 @@ where
     T: Value,
     F: Future<Output = Outcome<T>> + Send + 'static,
 {
-    let request_job = current_request_parent_job_or_null();
+    let request_job = Job::current();
     let mut future: Pin<Box<F>> = Box::pin(future);
     if start_here {
         let mut cx = Context::from_waker(Waker::noop());
@@ -339,7 +338,7 @@ where
 
     let target = completable_deferred::<T>();
     let d = target.clone();
-    let task = CoroutineContext::current().unwrap_or_default().scope(async move {
+    let task = async move {
         let polled = std::future::poll_fn(|cx| match catch_unwind(AssertUnwindSafe(|| future.as_mut().poll(cx))) {
             Ok(poll) => poll.map(Ok),
             Err(payload) => Poll::Ready(Err(payload)),
@@ -356,7 +355,7 @@ where
                 d.cancel(cancellation);
             }
         }
-    });
+    };
     let task = spawn(Box::pin(task));
     target.invoke_on_completion(move |outcome| {
         if outcome.as_ref().is_err_and(|e| e.is_cancellation()) {

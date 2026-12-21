@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use super::{failure, TestException};
-use crate::deferred::coroutine_context::with_request_parent_job;
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
 use crate::deferred::deferred_extensions::completed_deferred;
 use crate::deferred::job::{cancellation, Job};
@@ -230,7 +229,7 @@ async fn callbacks_do_not_run_after_the_request_is_cancelled() {
     let job = Job::supervisor(None);
     let (deferred, value) = pending();
     let (observed, composed) = (calls.clone(), calls.clone());
-    let result = with_request_parent_job(job.clone(), async move {
+    let result = job.clone().scope(async move {
         value.clone().on_completion(move |_| {
             observed.fetch_add(1, Ordering::SeqCst);
         });

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
-use crate::deferred::coroutine_context::current_request_parent_job_or_null;
 use crate::deferred::deferred::{AnyDeferred, Deferred, Outcome};
 use crate::deferred::deferred_extensions::{
     completed_deferred, exceptional_deferred, wait_all_deferreds, CompletionCaller, Value as DeferredValue,
@@ -176,7 +175,7 @@ impl<T: DeferredValue> Value<T> {
             Async(deferred) => deferred,
         };
         let caller = CompletionCaller::capture();
-        let request_job = current_request_parent_job_or_null().filter(Job::is_active);
+        let request_job = Job::current().filter(Job::is_active);
         deferred.invoke_on_completion(move |outcome| {
             let is_request_cancelled = request_job.as_ref().is_some_and(Job::is_cancelled);
             if !is_request_cancelled && caller.control_flow_cancellation(outcome.as_ref().err()).is_none() {
