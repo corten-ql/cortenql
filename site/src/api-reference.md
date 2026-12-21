@@ -16,7 +16,7 @@ The reference is made from the same commit as these pages. Once CortenQL is on c
 | --- | --- |
 | Generate the types of a schema | [`schema!`](api:cortenql/macro.schema.html) |
 | Put a service together | [`compose`](api:cortenql/fn.compose.html), [`Tenant`](api:cortenql/struct.Tenant.html), [`CortenQLBuilder`](api:cortenql/struct.CortenQLBuilder.html) |
-| Execute operations | [`CortenQLService`](api:cortenql/trait.CortenQLService.html), [`ExecutionInput`](api:cortenql/struct.ExecutionInput.html), [`SchemaId`](api:cortenql/enum.SchemaId.html) |
+| Execute operations | [`CortenQL::execute`](api:cortenql/struct.CortenQL.html#method.execute), [`ExecutionInput`](api:cortenql/struct.ExecutionInput.html), [`SchemaId`](api:cortenql/enum.SchemaId.html) |
 | Write resolvers | [`FieldResolver`](api:cortenql/prelude/trait.FieldResolver.html), [`NodeResolver`](api:cortenql/prelude/trait.NodeResolver.html), [`BatchFieldResolver`](api:cortenql/prelude/trait.BatchFieldResolver.html), [`BatchNodeResolver`](api:cortenql/prelude/trait.BatchNodeResolver.html) |
 | Use what a resolver gets | [`FieldContext`](api:cortenql/prelude/struct.FieldContext.html), [`NodeContext`](api:cortenql/prelude/struct.NodeContext.html), [`Requirements`](api:cortenql/prelude/struct.Requirements.html) |
 | Fail | [`Throwable`](api:cortenql/struct.Throwable.html), [`FieldError`](api:cortenql/struct.FieldError.html) |
