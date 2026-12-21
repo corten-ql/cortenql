@@ -14,6 +14,7 @@
 - `with_proxy_resolver_factory` and `ResolverMetadata::is_remote` are removed. They let a service run resolvers elsewhere, and nothing used them.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
 - The results of an operation, such as `StandardResult` and `UpdateResult`, are plain types and no longer traits behind an `Arc`. Their methods are the same.
+- `execute`, `reactive_execute` and `get_applied_scopes` are methods of `CortenQL`, so a call needs no import. The trait `CortenQLService` that had them is gone: remove it from your imports.
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
 - Log messages of the engine have the path of their module as the target, without the name of a type behind it.
 - `cortenql_engine::api::tenant_name_context` is removed. Nothing read it.
