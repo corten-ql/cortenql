@@ -1,7 +1,7 @@
 //! Opens the database. What is in it belongs to the modules.
 use std::str::FromStr;
 
-use blog_contract::database::Database;
+use blog_common::database::Database;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
 /// Connects, creates the file if there is none, and runs the migrations that it does not have yet.

@@ -22,7 +22,7 @@ Ctrl+C or SIGTERM stops the server after it has answered the requests that it al
 | --- | --- |
 | `modules/accounts/` | the type `Author`: its schema and resolver |
 | `modules/posts/` | posts, comments, and the field `postCount` that it adds to `Author` |
-| `modules/contract/` | what both modules use: the Rust types of the whole schema, the database handle, the errors that clients get, and the viewer |
+| `common/` | what both modules use: the Rust types of the whole schema, the database handle, the errors that clients get, and the viewer |
 | `src/main.rs` | the service made of the modules, start and shutdown |
 | `src/access.rs` | who the client is, and which fields need that |
 | `src/database.rs`, `migrations/` | opens the database, and the tables with the demo data |
@@ -78,4 +78,4 @@ curl http://localhost:8080/graphql -H 'Content-Type: application/json' -H 'x-aut
   -d '{"query": "{ posts(first: 1) { edges { node { author { name email } } } } }"}'
 ```
 
-**Errors.** Publish a post with an empty title. The error has a message for people and a code for programs. By default, the text of every error reaches the client, so `modules/contract/src/errors.rs` logs failures of the database and only tells the client that something went wrong.
+**Errors.** Publish a post with an empty title. The error has a message for people and a code for programs. By default, the text of every error reaches the client, so `common/src/errors.rs` logs failures of the database and only tells the client that something went wrong.

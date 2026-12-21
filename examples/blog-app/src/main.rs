@@ -9,7 +9,7 @@ mod tests;
 use std::error::Error;
 use std::sync::Arc;
 
-use blog_contract::{database::Database, schema};
+use blog_common::{database::Database, schema};
 use cortenql::prelude::*;
 use tracing_subscriber::EnvFilter;
 
