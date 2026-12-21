@@ -28,8 +28,8 @@ use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, engine_selection_set, find_required_plan, illegal_state, result_key, to_fetched_value,
-    unwrap_resolution_value, VariableSource,
+    collect_fields, engine_selection_set, find_required_plan, illegal_state, needs_new_stack, result_key,
+    to_fetched_value, unwrap_resolution_value, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
@@ -1046,7 +1046,12 @@ fn fetch_nested_object(
             } else {
                 parameters.for_object_traversal(field, object, context, source, policy)?
             };
-            dispatch_object(&object_parameters, mode_for(parameters, object.object_type()))
+            let mode = mode_for(parameters, object.object_type());
+            if !needs_new_stack(parameters) {
+                return dispatch_object(&object_parameters, mode);
+            }
+            let dispatch = async move { dispatch_object(&object_parameters, mode) };
+            Dispatch::flatten(Value::from_deferred(parameters.scope().start_on_new_stack(dispatch)))
         }
         (EngineResult::List(_), _) => Err(illegal_state("Expected iterable engineResult only for a list type")),
         (EngineResult::Null | EngineResult::Leaf(_), _) => Ok(Dispatch::done()),
