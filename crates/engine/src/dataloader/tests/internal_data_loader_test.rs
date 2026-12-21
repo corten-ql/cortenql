@@ -347,9 +347,8 @@ async fn a_cancelled_load_does_not_strand_callers_that_share_its_result() {
     let waiter = tokio::spawn(async move { l.load(1, None).await });
     tokio::task::yield_now().await;
     owner.abort();
-    let failure = timeout(LIMIT, waiter).await.expect("stranded").unwrap().unwrap_err();
-    assert!(failure.is_cancellation());
-    assert_eq!(Some(1), loader.load(1, None).await.unwrap(), "the cancelled result was cached");
+    assert_eq!(Some(1), timeout(LIMIT, waiter).await.expect("stranded").unwrap().unwrap());
+    assert_eq!(2, attempts.load(SeqCst));
 }
 
 #[tokio::test]
