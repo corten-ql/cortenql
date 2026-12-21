@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
 use apollo_compiler::ast::{FieldDefinition, InputValueDefinition, Type};
+use apollo_compiler::parser::FileId;
 use apollo_compiler::schema::{EnumType, ExtendedType, InputObjectType, ObjectType};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::Throwable;
@@ -45,7 +46,7 @@ impl ApiPath {
 /// The schema must already include CortenQL's defaults. For application code, use
 /// [`generate_from_sources`](crate::generate_from_sources) or [`generate_from_files`](crate::generate_from_files).
 pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
-    generate_with(schema, ApiPath::Internal)
+    generate_with(schema, ApiPath::Internal, HashSet::new())
 }
 
 /// Generates the code for all types of a schema, as one string.
@@ -53,8 +54,15 @@ pub fn generate(schema: &GraphQLSchema) -> Result<String, Throwable> {
 /// The schema must already have CortenQL's own definitions, as [`generate_from_sdl`](crate::generate_from_sdl) adds
 /// them. Fails if a directive is used in a way that no code can be generated for, such as `@idOf` with a type
 /// that is not a node.
-pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath) -> Result<String, Throwable> {
-    let mut generator = Generator::new(schema, api.text());
+///
+/// `foreign` are the files of other modules. Their fields with backing data are left out, since only the module
+/// that declares such a field has its Rust type.
+pub(crate) fn generate_with(
+    schema: &GraphQLSchema,
+    api: ApiPath,
+    foreign: HashSet<FileId>,
+) -> Result<String, Throwable> {
+    let mut generator = Generator::new(schema, api.text(), foreign);
     for ty in generator.types.clone() {
         match ty {
             ExtendedType::Object(object) => generator.object(ty, object)?,
@@ -62,7 +70,8 @@ pub(crate) fn generate_with(schema: &GraphQLSchema, api: ApiPath) -> Result<Stri
                 let objects = schema.types.values().filter_map(ExtendedType::as_object);
                 let members = objects.filter(|object| implements(&object.implements_interfaces, &interface.name));
                 let members = members.map(|object| object.name.clone()).collect();
-                let fields = interface.fields.values().map(|field| &***field).collect();
+                let fields = interface.fields.values().filter(|field| generator.is_usable(field));
+                let fields = fields.map(|field| &***field).collect();
                 generator.abstract_type(ty, members, fields)?;
             }
             ExtendedType::Union(union) => {
@@ -90,6 +99,8 @@ struct Generator<'a> {
     shadowed: HashSet<&'static str>,
     /// The types whose fields run as mutations.
     mutation_types: HashSet<Name>,
+    /// The files of other modules.
+    foreign: HashSet<FileId>,
     /// The path of the API crate. Only the generator writes it, so texts of the schema are never changed.
     api: &'static str,
     /// The code so far.
@@ -135,7 +146,7 @@ macro_rules! emit {
 }
 
 impl<'a> Generator<'a> {
-    fn new(schema: &'a GraphQLSchema, api: &'static str) -> Self {
+    fn new(schema: &'a GraphQLSchema, api: &'static str, foreign: HashSet<FileId>) -> Self {
         let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
         let types: Vec<_> = schema.types.values().filter(is_generated).collect();
         let mut scope = Scope::default();
@@ -145,7 +156,13 @@ impl<'a> Generator<'a> {
         let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
         let shadowed = STANDARD_TYPES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
-        Self { schema, types, names, scope, shadowed, mutation_types: mutation_types(schema), api, code }
+        Self { schema, types, names, scope, shadowed, mutation_types: mutation_types(schema), foreign, api, code }
+    }
+
+    /// Whether this module can use the field: it is not backing data of another module.
+    fn is_usable(&self, field: &Node<FieldDefinition>) -> bool {
+        let is_foreign = || field.location().is_some_and(|location| self.foreign.contains(&location.file_id()));
+        field.ty.inner_named_type() != "BackingData" || !is_foreign()
     }
 
     /// The name of a standard type, with its path if a type of the schema hides it.
@@ -420,7 +437,8 @@ impl<'a> Generator<'a> {
         let api = self.api;
         let name = self.names[&object.name].clone();
         let builder = self.scope.add(format!("{name}Builder"));
-        let accessors = self.output_accessors(ty, object.fields.values().map(|field| &***field))?;
+        let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
+        let accessors = self.output_accessors(ty, fields.iter().map(|field| &****field))?;
         emit!(self, "\n{api}::graphql_object! {{");
         self.docs("    ", object.description.as_deref(), &format!("The type `{}` of the schema.", object.name));
         emit!(self, "    pub struct {name} = \"{}\", {builder};\n}}", object.name);
@@ -429,7 +447,7 @@ impl<'a> Generator<'a> {
         self.object_traits(ty, object, &name, &builder, &accessors)?;
         let (module, markers) = self.field_module(&name, &accessors, true);
         let path = path_from_query_root(self.schema, object)?;
-        for (field, marker) in object.fields.values().zip(markers) {
+        for (field, marker) in fields.into_iter().zip(markers) {
             let marker = format!("{module}::{marker}");
             let is_object = self.schema.get_object(field.ty.inner_named_type()).is_some();
             let root_path = path.as_ref().filter(|_| is_object && !field.ty.is_list());
