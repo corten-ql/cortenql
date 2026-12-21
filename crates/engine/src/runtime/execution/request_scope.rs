@@ -197,6 +197,15 @@ impl RequestScope {
         self.context().run(|| as_deferred_with(future, can_start_here, spawn))
     }
 
+    /// Like `start_deferred`, but the future never begins on the stack of the caller.
+    pub fn start_on_new_stack<T: Value>(
+        &self,
+        future: impl Future<Output = Outcome<T>> + Send + 'static,
+    ) -> Deferred<T> {
+        let scope = self.clone();
+        self.context().run(|| as_deferred_with(future, false, move |task: BoxFuture<'static, ()>| scope.start(task)))
+    }
+
     /// The context that the tasks of this scope run in. It makes the job of the scope the current one.
     fn context(&self) -> CoroutineContext {
         let job = Some(self.0.job.clone());
