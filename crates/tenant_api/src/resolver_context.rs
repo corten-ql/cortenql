@@ -13,7 +13,7 @@ use cortenql_engine::api::node_resolver_executor::NodeSelector;
 use cortenql_engine::api::options::ResolveSelectionSetOptions;
 use cortenql_engine::api::resolver_metadata::ResolverType;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::{handle_framework_errors, handle_framework_errors_suspend};
+use cortenql_errors::exceptions::{handle_framework_errors, handle_framework_errors_async};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::selections_parser::parse_operation_selections;
@@ -83,7 +83,7 @@ impl ResolverContext {
     ) -> Result<T, Throwable> {
         let selections =
             handle_framework_errors("selectionsForOperation", || self.selections(T::NAME, operation, variables))?;
-        handle_framework_errors_suspend(name, async {
+        handle_framework_errors_async(name, async {
             let data = self.0.engine.resolve_selection_set(&selections, options).await?;
             to_object(self, EngineObjectRef::Data(data))
         })
@@ -223,7 +223,7 @@ impl<F: HasObjectValue> FieldContext<F> {
     }
     /// Waits for required values and wraps them as the generated type.
     async fn value<T: Object>(&self, name: &str, getter: &SyncValueGetter) -> Result<T, Throwable> {
-        handle_framework_errors_suspend(name, async { to_object(self, EngineObjectRef::Data(getter().await?)) }).await
+        handle_framework_errors_async(name, async { to_object(self, EngineObjectRef::Data(getter().await?)) }).await
     }
 }
 
