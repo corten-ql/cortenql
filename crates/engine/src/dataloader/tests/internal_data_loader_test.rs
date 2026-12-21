@@ -15,7 +15,7 @@ use crate::dataloader::data_loader_instrumentation::{DataLoaderInstrumentation, 
 use crate::dataloader::internal_data_loader::*;
 use crate::dataloader::internal_dispatch_strategy::InternalDispatchStrategy;
 use crate::dataloader::next_tick_dispatcher::{yield_now, NextTickDispatcher};
-use crate::dataloader::tests::chained_data_loader_instrumentation_test::Recorder;
+use crate::dataloader::tests::recorder::Recorder;
 
 type Calls = Arc<Mutex<Vec<Vec<i32>>>>;
 type Loader = InternalDataLoader<i32, i32, i32>;
