@@ -14,7 +14,7 @@ const DEFAULT_PORT: &str = "8080";
 
 /// Builds the service from its modules. This one has a single module.
 async fn create_cortenql() -> Result<CortenQL> {
-    compose([greetings::module()?])?.build().await
+    compose([greetings::module()])?.build().await
 }
 
 /// Executes a query against the base schema and gives the response as JSON.

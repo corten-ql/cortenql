@@ -86,9 +86,13 @@ grep -E "^test result: ok. [1-9]" "$work/out.log" | sed 's/^/ok: /'
 must_print '{ greeting }' '"greeting": "Hello, World!"'
 
 echo "== a change to the second schema file, without a clean build"
-printf '\n# No final newline' >>$module/schema/greetings.graphqls
 printf 'extend type Query {\n  sidekick: String! @resolver\n}\n' >$module/schema/extra.graphqls
-sed -i 's|schema!("schema/greetings.graphqls")|schema!("schema/greetings.graphqls", "schema/extra.graphqls")|' $module/src/lib.rs
+# Cargo does not see the new file, and the program says so.
+if cargo run --locked -- '{ greeting }' >"$work/out.log" 2>&1 || ! grep -q "built without its schema file schema/extra.graphqls" "$work/out.log"; then
+  tail -5 "$work/out.log"; echo "FAIL: a new schema file was not noticed"; exit 1
+fi
+echo "ok: a new schema file without a build is reported"
+printf '\n# No final newline' >>$module/schema/greetings.graphqls
 cat >>$module/src/starter.rs <<'RUST'
 
 struct Sidekick;
@@ -110,16 +114,15 @@ must_print '{ greeting companion }' '"companion": "Chewbacca"'
 
 echo "== sources that must not compile"
 restore
-sed -i 's|schema!("schema/greetings.graphqls")|schema!()|' $module/src/lib.rs
 rm $module/schema/*
 must_fail "a schema folder without files" "there are no schema files"
 
 restore
-sed -i 's|schema!("schema/greetings.graphqls")|schema!("missing.graphqls")|' $module/src/lib.rs
+echo 'mod listed { cortenql::schema!("missing.graphqls"); }' >>$module/src/lib.rs
 must_fail "a schema file that is not there" "cannot read the schema file \`missing.graphqls\`"
 
 restore
-sed -i "s|schema!(\"schema/greetings.graphqls\")|schema!(\"$work/consumer/$module/schema/greetings.graphqls\")|" $module/src/lib.rs
+echo "mod listed { cortenql::schema!(\"$work/consumer/$module/schema/greetings.graphqls\"); }" >>$module/src/lib.rs
 must_fail "an absolute path" "is an absolute path"
 
 restore
@@ -140,8 +143,8 @@ restore
 # libraries. Registration must distinguish the two versions. One workspace cannot have both.
 for version in 1.0.0 2.0.0; do
   tenant="$work/tenant-$version"
-  mkdir -p "$tenant/src"
-  printf 'extend type Query {\n  release: String! @resolver\n}\n' >"$tenant/schema.graphqls"
+  mkdir -p "$tenant/src" "$tenant/schema"
+  printf 'extend type Query {\n  release: String! @resolver\n}\n' >"$tenant/schema/release.graphqls"
   cat >"$tenant/Cargo.toml" <<TOML
 [package]
 name = "tenant"
@@ -152,18 +155,13 @@ cortenql = { path = "$root/crates/cortenql" }
 TOML
   cat >"$tenant/src/lib.rs" <<RUST
 use cortenql::prelude::*;
-mod schema {
-    cortenql::schema!("schema.graphqls");
-}
+cortenql::module!();
 struct Release;
 #[resolver]
 impl FieldResolver<schema::query::Release> for Release {
     async fn resolve(&self, _: FieldContext<schema::query::Release>) -> Result<String> {
         Ok("$version".into())
     }
-}
-pub fn module() -> Result<Tenant> {
-    Ok(Tenant::new(schema::SDL, tenant_module!("tenant")?))
 }
 RUST
 done
@@ -173,7 +171,7 @@ cat >>app/src/tests.rs <<'RUST'
 #[tokio::test]
 async fn two_versions_of_a_tenant() {
     for (tenant, version) in [(old::module(), "1.0.0"), (new::module(), "2.0.0")] {
-        let cortenql = compose([tenant.unwrap()]).unwrap().build().await.unwrap();
+        let cortenql = compose([tenant]).unwrap().build().await.unwrap();
         assert_eq!(json!({ "release": version }), data(&cortenql, "{ release }").await);
     }
 }
