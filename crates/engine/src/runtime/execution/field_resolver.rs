@@ -668,9 +668,7 @@ fn observe_fetching(
 }
 /// The field is fetched by now, so the failure of an instrumentation can only be logged.
 fn log_observer_failure(failure: &Throwable) {
-    struct FieldResolver;
-    crate::logging::logger::<FieldResolver>()
-        .error(format!("An instrumentation failed after a field was fetched: {failure}"));
+    log::error!("An instrumentation failed after a field was fetched: {failure}");
 }
 
 /// A `@parent` field is the object that contains the current one.

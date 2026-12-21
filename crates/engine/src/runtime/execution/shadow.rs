@@ -11,7 +11,6 @@ use cortenql_errors::throwable::Throwable;
 use crate::api::shadow_field_execution::{ShadowFieldExecutionComparison, ShadowFieldExecutionResults, ShadowOutcome};
 use crate::deferred::deferred::Outcome;
 use crate::deferred::deferred_extensions::FatalCompletionCancellationException;
-use crate::logging::logger;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_helpers::illegal_state;
@@ -20,9 +19,6 @@ use crate::runtime::execution::object_engine_result::SlotValue;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::value::Value;
-
-/// Names the logger of this module.
-struct ShadowExecution;
 
 /// Asks the instrumentation whether to execute the current field a second time, and starts that in
 /// the background if so. `production` is the field as the response uses it.
@@ -40,7 +36,7 @@ pub(crate) fn start_if_requested(
         Err(failure) if failure.is_cancellation() => return Err(failure),
         Err(failure) => {
             let path = parameters.path();
-            logger::<ShadowExecution>().warn(format!("Failed to request shadow field execution for {path}: {failure}"));
+            log::warn!("Failed to request shadow field execution for {path}: {failure}");
             return Ok(());
         }
     };
@@ -48,7 +44,7 @@ pub(crate) fn start_if_requested(
         let type_name = &parameters.step_info.object_type()?.name;
         let field_name = field.field_name();
         let message = "Ignoring shadow field execution request for unsupported field";
-        logger::<ShadowExecution>().warn(format!("{message} {type_name}.{field_name}"));
+        log::warn!("{message} {type_name}.{field_name}");
         return Ok(());
     }
 
@@ -61,7 +57,7 @@ pub(crate) fn start_if_requested(
             Err(failure) if failure.is_cancellation() && !is_fatal(&failure) => Err(failure),
             Err(failure) => {
                 let message = "Unexpected failure while executing shadow field at";
-                logger::<ShadowExecution>().error(format!("{message} {path}: {failure:?}"));
+                log::error!("{message} {path}: {failure:?}");
                 Ok(())
             }
             Ok(()) => Ok(()),
@@ -86,7 +82,7 @@ async fn run(
     match comparison.compare(&results) {
         Err(failure) if !failure.is_cancellation() => {
             let path = parameters.path();
-            logger::<ShadowExecution>().warn(format!("Shadow field execution comparison failed for {path}: {failure}"));
+            log::warn!("Shadow field execution comparison failed for {path}: {failure}");
             Ok(())
         }
         result => result,
