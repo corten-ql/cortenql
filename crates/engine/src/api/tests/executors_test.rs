@@ -15,7 +15,6 @@ use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector, SyncValueGetter};
 use crate::api::field_selectivity_provider::FieldSelectivityProvider;
 use crate::api::node_resolver_executor::NodeSelector;
-use crate::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
@@ -100,7 +99,6 @@ fn field_executors_have_no_variables_by_default() {
     assert_eq!(0, executor.query_field_variables().variable_names().count());
     assert!(executor.variables_from_function_provider().is_none());
     assert!(!executor.has_required_selection_sets());
-    assert!(NoOpProxyResolverFactory.proxy_field(&executor).is_none());
 }
 #[test]
 fn variable_definitions_have_names() {
@@ -129,6 +127,5 @@ fn selectivity() {
 fn resolver_metadata() {
     let modern = ResolverMetadata::for_modern("User.name", ResolverType::Field, None);
     assert_eq!("modern:User.name", modern.to_tag_string());
-    assert!(!modern.is_remote);
     assert_eq!("mock:test", ResolverMetadata::for_mock("test").to_tag_string());
 }

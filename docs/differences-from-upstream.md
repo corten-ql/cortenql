@@ -5,6 +5,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 ## Not ported
 
 - Engine 2 and the flags that choose between engines
+- the hook that replaces resolvers at startup, for example to run them on another server
 - the Java API, the Gradle plugins and the build logic
 - the bytecode generators and the Kotlin compiler plugin; `cortenql_codegen` replaces them
 - the binary schema format, the schema builder and the converters to graphql-java

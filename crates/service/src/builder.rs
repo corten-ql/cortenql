@@ -6,7 +6,6 @@ use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::error_reporter::ErrorReporter;
 use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
-use cortenql_engine::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use cortenql_engine::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
@@ -66,7 +65,6 @@ pub struct CortenQLBuilder {
     modules: Vec<ModuleResolvers>,
     has_builtin_resolvers: bool,
     checker_executor_factory_creator: CheckerExecutorFactoryCreator,
-    proxy_resolver_factory: Arc<dyn ProxyResolverFactory>,
     lenient_resolver_validation: bool,
 }
 impl Default for CortenQLBuilder {
@@ -82,7 +80,6 @@ impl Default for CortenQLBuilder {
             modules: Vec::new(),
             has_builtin_resolvers: true,
             checker_executor_factory_creator: Arc::new(|_| Ok(Arc::new(NoOpCheckerExecutorFactory))),
-            proxy_resolver_factory: Arc::new(NoOpProxyResolverFactory),
             lenient_resolver_validation: false,
         }
     }
@@ -128,11 +125,6 @@ impl CortenQLBuilder {
         create: impl Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync + 'static,
     ) -> Self {
         self.checker_executor_factory_creator = Arc::new(create);
-        self
-    }
-    /// Can replace any resolver at startup, for example to run it elsewhere.
-    pub fn with_proxy_resolver_factory(mut self, factory: Arc<dyn ProxyResolverFactory>) -> Self {
-        self.proxy_resolver_factory = factory;
         self
     }
     /// Sets how the engine of each schema gets parsed and validated documents. By default each engine caches
@@ -222,7 +214,6 @@ impl CortenQLBuilder {
         let resolver_instrumentation = self.engine_configuration.resolver_instrumentation.clone();
         let mut factory = DispatcherRegistryFactory {
             checker_executor_factory: (self.checker_executor_factory_creator)(&full_schema)?,
-            proxy_resolver_factory: self.proxy_resolver_factory.clone(),
             ..DispatcherRegistryFactory::new(&full_schema, resolver_instrumentation)
         };
         if !self.lenient_resolver_validation {
