@@ -1,5 +1,5 @@
 [package]
-name = "blog_contract"
+name = "blog_common"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

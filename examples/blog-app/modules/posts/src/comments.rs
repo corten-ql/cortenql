@@ -3,10 +3,10 @@ use cortenql::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blog_contract::database::{with_keys, Database};
-use blog_contract::errors::{internal, key, not_found};
-use blog_contract::schema::{mutation, post, Author, Comment};
-use blog_contract::Viewer;
+use blog_common::database::{with_keys, Database};
+use blog_common::errors::{internal, key, not_found};
+use blog_common::schema::{mutation, post, Author, Comment};
+use blog_common::Viewer;
 
 use crate::required;
 

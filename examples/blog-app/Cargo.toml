@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 accounts = { path = "modules/accounts" }
 axum = "0.8"
-blog_contract = { path = "modules/contract" }
+blog_common = { path = "common" }
 cortenql.workspace = true
 posts = { path = "modules/posts" }
 serde = { version = "1", features = ["derive"] }

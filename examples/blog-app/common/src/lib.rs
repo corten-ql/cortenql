@@ -8,5 +8,5 @@ pub use viewer::Viewer;
 /// Posts refer to authors and authors to posts, so the types of both modules are generated once, here.
 #[allow(missing_docs)]
 pub mod schema {
-    cortenql::schema!("../accounts/schema/accounts.graphqls", "../posts/schema/posts.graphqls");
+    cortenql::schema!("../modules/accounts/schema/accounts.graphqls", "../modules/posts/schema/posts.graphqls");
 }

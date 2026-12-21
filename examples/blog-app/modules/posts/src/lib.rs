@@ -5,8 +5,8 @@ mod posts;
 use cortenql::prelude::*;
 use std::sync::Arc;
 
-use blog_contract::database::Database;
-use blog_contract::errors::bad_input;
+use blog_common::database::Database;
+use blog_common::errors::bad_input;
 
 /// The tenant module with the resolvers of the files above.
 pub fn module(database: Arc<Database>) -> Result<TenantModule> {
