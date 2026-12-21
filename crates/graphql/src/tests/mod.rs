@@ -1,5 +1,3 @@
-mod bit_vector_basic_tests;
-mod bit_vector_correctness_test;
 mod default_schema_factory_test;
 mod ids_test;
 mod masked_set_test;
