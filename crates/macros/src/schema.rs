@@ -6,18 +6,20 @@ use quote::quote;
 use syn::punctuated::Punctuated;
 use syn::{Error, LitStr, Result, Token};
 
-/// Reads the files, relative to `manifest_dir`, and generates the code for them.
-///
-/// The types come from the texts as they were read. `SDL` is made of `include_str!` of the same files in the
-/// same order, each followed by a newline, because that is how stable Rust learns that the crate depends on
-/// them: the compiler cannot see what a macro reads.
+/// One schema file.
+struct Source {
+    /// Relative to the `Cargo.toml` of the package.
+    path: String,
+    text: String,
+}
+
+/// Generates the code for the listed files. Their paths are relative to `manifest_dir`.
 pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
     if paths.is_empty() {
         let message = "schema! needs at least one schema file, such as schema!(\"schema/query.graphqls\")";
         return Err(Error::new(Span::call_site(), message));
     }
     let mut sources = Vec::new();
-    let mut includes = Tokens::new();
     for path in &paths {
         let file = PathBuf::from(path.value());
         // A drive-relative Windows path (C:query.graphqls) also replaces the base on join.
@@ -29,31 +31,40 @@ pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) 
             );
             return Err(Error::new_spanned(path, message));
         }
-        let full = manifest_dir.join(&file);
-        let text = std::fs::read_to_string(&full).map_err(|error| {
-            let message = format!(
-                "cannot read the schema file `{}`: {error}. Paths are relative to the Cargo.toml of this package \
-                 ({}), and every file must be listed",
-                file.display(),
-                manifest_dir.display()
-            );
-            Error::new_spanned(path, message)
-        })?;
-        sources.push((file, text));
-        includes.extend(
-            quote! { ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #path)), "\n", },
-        );
+        let text = read(manifest_dir, &path.value()).map_err(|message| Error::new_spanned(path, message))?;
+        sources.push(Source { path: path.value(), text });
     }
-    let sources: Vec<_> = sources.iter().map(|(file, text)| (file, text.as_str())).collect();
-    let code = cortenql_codegen::generate_from_sources(&sources)
+    generate(&sources)
+}
+
+/// The text of a schema file, or what to say if it cannot be read.
+fn read(manifest_dir: &Path, path: &str) -> std::result::Result<String, String> {
+    std::fs::read_to_string(manifest_dir.join(path)).map_err(|error| {
+        format!(
+            "cannot read the schema file `{path}`: {error}. Paths are relative to the Cargo.toml of this package ({})",
+            manifest_dir.display()
+        )
+    })
+}
+
+/// The types of the sources, and their text as `SDL`.
+///
+/// The types come from the texts as they were read. `SDL` is made of `include_str!` of the same files, because
+/// that is how stable Rust learns that the crate depends on them: the compiler cannot see what a macro reads.
+fn generate(sources: &[Source]) -> Result<Tokens> {
+    let includes = sources.iter().map(|source| {
+        let path = &source.path;
+        quote! { ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #path)) }
+    });
+    let texts: Vec<_> = sources.iter().map(|source| (Path::new(&source.path), source.text.as_str())).collect();
+    let code = cortenql_codegen::generate_from_sources(&texts)
         .map_err(|error| Error::new(Span::call_site(), format!("the schema is not valid: {error}")))?;
     let items: Tokens = code.parse().map_err(|error| {
         Error::new(Span::call_site(), format!("the code generated for the schema is not valid Rust: {error}"))
     })?;
     Ok(quote! {
-        /// The schema that these types are generated from: the listed files in their order, each followed by a
-        /// newline.
-        pub const SDL: &str = ::core::concat!(#includes);
+        /// The text of the schema files in their order, each followed by a newline.
+        pub const SDL: &str = ::core::concat!(#(#includes, "\n",)*);
         #items
     })
 }
