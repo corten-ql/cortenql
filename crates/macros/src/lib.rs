@@ -23,7 +23,8 @@ use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 ///
 /// The files must be UTF-8, and they do not contain CortenQL's own definitions. The code exists only in the
 /// compiler: nothing is written to the sources. Cargo builds the crate again when one of the files changes or is
-/// removed. It does not see a file that is new in a folder until a source file of the crate changes too. `SDL` is the text of the files in their order, each followed by a newline,
+/// removed. It does not see a file that is new in a folder until a source file of the crate changes too; in a
+/// debug build, `compose` fails and says so. `SDL` is the text of the files in their order, each followed by a newline,
 /// and it is what a `Tenant` gives to the service.
 ///
 /// It is a compile error if a file cannot be read or the schema is not valid; the message names the file. Call
