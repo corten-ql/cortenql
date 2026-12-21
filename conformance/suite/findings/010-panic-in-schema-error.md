@@ -31,3 +31,7 @@ graphql-java reports the problem. It has nothing like this.
 ## Effect on generation
 
 Nothing is left out. The conformance crates print such errors with `validity::messages`.
+
+## Fixed
+
+`GraphQLSchema::make_unexecutable_schema` lists the errors as message, file, line and column, from `to_json` and the span of each, and no longer draws them with `ariadne`.
