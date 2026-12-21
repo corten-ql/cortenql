@@ -39,13 +39,15 @@ What follows from them:
 
 ## Composing a service
 
-There are two patterns, and `crates/cortenql/src/tenant.rs` documents both.
+Each module of an app is a package in its folder `modules`, with SDL in a folder `schema` and `cortenql::module!()` in its `lib.rs`. `crates/cortenql/src/tenant.rs` documents it.
 
-**Independent tenants.** Each tenant crate has its SDL in a folder `schema` and calls `cortenql::module!()`, which generates its types and `module()`. That returns a `Tenant`: the SDL, and where the resolvers are registered. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `examples/cli-starter` and `examples/todo-app` are this pattern with one tenant, and `crates/cortenql/tests/compose.rs` tests it with several. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
+**Types.** `module!` calls `schema!` without files, which reads the `schema` folders of all packages in `modules` and of the app itself. So every module has its own copy of the Rust types of the whole schema, and types of different modules can refer to each other without a dependency between their crates. The copies never meet: modules only exchange values through the engine, which knows types by their names. A field with `@backingData` exists only in the module that declares it. The price is that a change of any schema file rebuilds all modules of the app. `schema!` with a list of files has only the types of those.
 
-**A shared schema.** When types of different tenants refer to each other, a tenant cannot generate types from its own incomplete part. One contract crate lists the schema files of all tenants in one `schema!` call and exports the types. The tenants depend on the contract and not on each other. The host sets the contract's `SDL` on the builder once and loads the modules. `examples/blog-app` and `examples/starwars` are this pattern; their tenants cannot be removed one by one.
+**The service.** `module()` returns a `Tenant`: the SDL of the module's own files, and where its resolvers are registered. The host calls `compose` with the modules it wants, which makes the resolvers with the services of their module. The schema of the service is the SDL of the modules in order, and a module that is left out is gone with its fields. The service then only starts if the others do not need its types.
 
-In both, the generated types exist at compile time and the service builds and validates the schema when it starts.
+**New files.** Cargo rebuilds a crate when a file that it included changes or disappears, but it does not see a new file in a folder. In debug builds `compose` compares the folder with the files that were compiled in, and fails if one is missing.
+
+`crates/cortenql/tests/module.rs` tests `module!`, and `compose.rs` next to it tests `compose` with tenants made by hand. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
 
 ## What happens to a request
 

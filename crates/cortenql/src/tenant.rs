@@ -1,13 +1,9 @@
 //! Tenants that bring their schema with their resolvers, and the service that is composed of them.
 //!
-//! There are two ways to put a service together:
-//!
-//! - **Independent tenants.** Each tenant is a crate with a folder `schema` and [`module!`](crate::module!) in
-//!   its `lib.rs`, and the host calls [`compose`] with the tenants it wants. Leaving a tenant out removes its
-//!   fields and its resolvers together.
-//! - **A shared schema.** Types of several tenants refer to each other, so one crate generates the types for
-//!   the whole schema once. The host sets that schema on [`CortenQL::builder`] and gives it the modules
-//!   with [`load_modules`]. [`compose`] is not used, since it would add the shared schema once per tenant.
+//! Each tenant is normally a package in the folder `modules` of the app, with its schema in a folder `schema`, and
+//! has [`module!`](crate::module!) in its `lib.rs`. The host calls [`compose`] with the modules it wants. Modules
+//! can use the types of each other's schemas without depending on each other. Leaving one out removes its fields
+//! and its resolvers together, and the service only starts if nothing else needs them.
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -25,7 +21,7 @@ use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, Tenan
 /// It adds two items to the crate:
 ///
 /// - `pub mod schema`, with the Rust types of the schema. It is what [`schema!`](crate::schema!) without arguments
-///   generates.
+///   generates, so it also has the types of the other modules of the app.
 /// - `pub fn module() -> Tenant`, which the host gives to [`compose`]. The name of the tenant is that of the
 ///   package.
 ///

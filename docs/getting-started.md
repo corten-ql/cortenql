@@ -158,7 +158,9 @@ To add the module `films`:
 
 No file of another module changes. The framework calls what a module gives to the app a *tenant*. `compose` refuses two tenants with one name, and the service does not start if two of them define the same field or resolve the same field.
 
-The [CLI starter](../examples/cli-starter) has this layout. If the types of tenants refer to each other, they cannot be generated tenant by tenant. One crate then generates the whole schema and the host installs it once. [`examples/blog-app`](../examples/blog-app/README.md) is a small service like that, and [`examples/starwars`](../examples/starwars/README.md) a larger one.
+The [CLI starter](../examples/cli-starter) has this layout. [`examples/blog-app`](../examples/blog-app/README.md) is a small service whose modules refer to each other's types, and [`examples/starwars`](../examples/starwars/README.md) a larger one.
+
+> **After 0.1.0** most of these steps are gone. `cortenql::module!();` in `lib.rs` replaces `mod schema`, the list of files and `pub fn module()`, and the types of modules can refer to each other. In 0.1.0, one crate has to generate the types for all modules that do.
 
 ## Where the generated code is
 
