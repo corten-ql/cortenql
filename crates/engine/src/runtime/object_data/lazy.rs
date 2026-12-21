@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{ready, BoxFuture, FutureExt};
+use tokio::sync::SetOnce;
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
@@ -19,7 +20,6 @@ use crate::api::engine_object_data::{
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-use crate::deferred::deferred::CompletableDeferred;
 use crate::deferred::job::cancellation;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
@@ -69,7 +69,13 @@ impl LazyEngineObjectData {
                 // Dropping it can run code of tenants, so not under the lock.
                 drop(data);
             }
-            Self::RootField(reference) => reference.result.forget(cancelled()),
+            Self::RootField(reference) => {
+                let mut result = reference.result.lock().unwrap_or_else(PoisonError::into_inner);
+                let data = result.replace(Err(cancelled()));
+                drop(result);
+                drop(data);
+                let _ = reference.ready.set(());
+            }
         }
     }
 }
@@ -116,7 +122,7 @@ pub struct NodeEngineObjectDataImpl {
     resolution_started: AtomicBool,
     state: Mutex<State>,
     /// Completed when the state is no longer pending.
-    ready: CompletableDeferred<()>,
+    ready: SetOnce<()>,
 }
 
 /// What is known about the node.
@@ -144,7 +150,7 @@ impl NodeEngineObjectDataImpl {
             caller,
             resolution_started: AtomicBool::new(false),
             state: Mutex::new(State::Pending),
-            ready: CompletableDeferred::new(None),
+            ready: SetOnce::new(),
         }
     }
 
@@ -166,7 +172,7 @@ impl NodeEngineObjectDataImpl {
             if is_first && matches!(*state, State::Pending) {
                 *state = State::Failed(cancelled());
                 drop(state);
-                self.ready.complete(());
+                let _ = self.ready.set(());
             }
         });
         let result = self.call_resolver(selections, context).await;
@@ -183,7 +189,7 @@ impl NodeEngineObjectDataImpl {
         if context.request.is_released() {
             LazyEngineObjectData::Node(self.clone()).clear();
         }
-        self.ready.complete(());
+        let _ = self.ready.set(());
         result
     }
 
@@ -228,7 +234,7 @@ impl NodeEngineObjectDataImpl {
     /// Waits until the node is resolved. Gives the data of all resolutions so far, in their order, or
     /// the failure of the first one.
     async fn materialized(&self) -> Result<Vec<ObjectData>, Throwable> {
-        self.ready.deferred().await?;
+        self.ready.wait().await;
         match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
             State::Available(data) => Ok(data.clone()),
             State::Failed(failure) => Err(failure.clone()),
@@ -307,6 +313,9 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
     }
 }
 
+/// What a root field was resolved to: an object, or `None` if the field is null.
+type RootFieldResult = Result<Option<ObjectData>, Throwable>;
+
 /// An object that is the value of a root field. The engine resolves that field once.
 pub struct ObjectRootFieldReference {
     /// The names of the fields from the root type to the field.
@@ -318,8 +327,11 @@ pub struct ObjectRootFieldReference {
     caller: Option<Caller>,
     /// Whether `resolve_data` was called. Only the first call resolves the field.
     resolution_started: AtomicBool,
-    /// The object, or `None` if the field is null. Fails as cancelled if the resolution was dropped.
-    result: CompletableDeferred<Option<ObjectData>>,
+    /// What the field was resolved to. Fails as cancelled if the resolution was dropped. `None` as long as the
+    /// field is not resolved.
+    result: Mutex<Option<RootFieldResult>>,
+    /// Set when there is a result.
+    ready: SetOnce<()>,
 }
 
 impl ObjectRootFieldReference {
@@ -337,8 +349,21 @@ impl ObjectRootFieldReference {
             args,
             caller,
             resolution_started: AtomicBool::new(false),
-            result: CompletableDeferred::new(None),
+            result: Mutex::default(),
+            ready: SetOnce::new(),
         }
+    }
+
+    /// Sets the result, unless there is one.
+    fn finish(&self, result: RootFieldResult) {
+        self.result.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(result);
+        let _ = self.ready.set(());
+    }
+    /// Waits for the result.
+    async fn result(&self) -> RootFieldResult {
+        self.ready.wait().await;
+        let result = self.result.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        result.unwrap_or_else(|| Err(illegal_state("The root field is not resolved".into())))
     }
 
     /// The first call resolves the field with its selections, and the others wait for it. `None` if
@@ -352,14 +377,14 @@ impl ObjectRootFieldReference {
             context.request.add_reference(LazyEngineObjectData::RootField(self.clone()));
             let _fail_if_dropped = OnDrop(|| {
                 // Has no effect on a result.
-                self.result.complete_exceptionally(cancelled());
+                self.finish(Err(cancelled()));
             });
             let caller = self.caller.clone();
             let path = &self.root_field_path;
             let result = context.resolve_root_field_reference(path, &self.args, selections, caller).await;
-            self.result.complete_with(result);
+            self.finish(result);
         }
-        self.result.deferred().await
+        self.result().await
     }
 }
 impl EngineObject for ObjectRootFieldReference {
@@ -379,7 +404,7 @@ impl RootFieldReference for ObjectRootFieldReference {
 impl EngineObjectData for ObjectRootFieldReference {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            match self.result.deferred().await? {
+            match self.result().await? {
                 Some(data) => data.fetch(selection).await,
                 None => Ok(EngineValue::Null),
             }
@@ -388,7 +413,7 @@ impl EngineObjectData for ObjectRootFieldReference {
     }
     fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            match self.result.deferred().await? {
+            match self.result().await? {
                 Some(data) => data.fetch_or_null(selection).await,
                 None => Ok(EngineValue::Null),
             }
@@ -397,7 +422,7 @@ impl EngineObjectData for ObjectRootFieldReference {
     }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
         async move {
-            match self.result.deferred().await? {
+            match self.result().await? {
                 Some(data) => data.fetch_selections().await,
                 None => Ok(Vec::new()),
             }
