@@ -9,7 +9,7 @@ use cortenql::prelude::*;
 
 /// Builds the service from its modules. This one has a single module.
 async fn create_cortenql() -> Result<CortenQL> {
-    compose([tasks::module()?])?.build().await
+    compose([tasks::module()])?.build().await
 }
 
 #[tokio::main]
