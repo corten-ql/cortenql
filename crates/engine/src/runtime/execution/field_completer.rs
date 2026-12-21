@@ -203,12 +203,11 @@ fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFiel
 /// The object of these fields, in this order, with the work of all of them. Fails with the first failure
 /// among the fields.
 fn to_object(values: Vec<(String, Completed)>) -> Outcome<Completed> {
-    let all: Vec<_> = values.iter().map(|(_, value)| value.clone()).collect();
-    Value::wait_all(&all).map(move |()| {
-        let mut object = JsonMap::new();
+    Value::wait_all_of(values.iter().map(|(_, value)| value)).map(move |()| {
+        let mut object = JsonMap::with_capacity(values.len());
         let mut work = Work::new();
         for (name, value) in values {
-            let value = value.get_completed()?;
+            let value = value.into_completed()?;
             object.insert(name, value.json);
             work.extend(value.work);
         }
@@ -455,8 +454,8 @@ fn complete_list(
         let list = outcome.and_then(|()| {
             let mut list = Vec::with_capacity(items.len());
             let mut work = Work::new();
-            for item in &items {
-                let item = item.get_completed()?;
+            for item in items {
+                let item = item.into_completed()?;
                 list.push(item.json);
                 work.extend(item.work);
             }
