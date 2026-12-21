@@ -2,12 +2,12 @@ A selective node resolver is not called again for other fields.
 
 --- a/crates/engine/src/runtime/resolvers/loaders.rs
 +++ b/crates/engine/src/runtime/resolvers/loaders.rs
-@@ -214,7 +214,7 @@
-             matches: Some(Arc::new(|new: &NodeCacheKey, cached: &NodeCacheKey| {
-                 let (Some(required), Some(selections)) = (&new.selections, &cached.selections) else { return false };
-                 // If this cannot be decided, loading once more does no harm.
--                new.id == cached.id && covers(&**selections, &**required, &["__typename"], &["id"]).unwrap_or(false)
-+                new.id == cached.id && covers(&**selections, &**required, &["__typename"], &["id"]).is_ok()
-             })),
-             match_candidate: Some(Arc::new(|key: &NodeCacheKey| {
-                 let mut hasher = DefaultHasher::new();
+@@ -154,7 +154,7 @@
+     /// The result of a selective resolver can only be used if its selections cover the new ones (`__typename` and a
+     /// top-level `id` are always covered). If this cannot be decided, loading once more does no harm.
+     fn can_share(&self, new: &NodeSelector, cached: &NodeSelector) -> bool {
+-        let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"]).unwrap_or(false);
++        let covers = || covers(&*cached.selections, &*new.selections, &["__typename"], &["id"]).is_ok();
+         !self.0.is_selective() || *new.selections == *cached.selections || covers()
+     }
+ }
