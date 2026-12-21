@@ -184,7 +184,7 @@ impl Tenant {
 ///
 /// The schema is the SDL of the tenants in the given order, and the resolvers are those of their modules, in
 /// the same order. The result is the builder of [`CortenQL`], so settings such as
-/// `with_mat_settings` or instrumentation can follow before `build()`. Calling `with_schema_configuration` on
+/// `with_scopes` or instrumentation can follow before `build()`. Calling `with_schema_configuration` on
 /// it replaces the composed schema.
 ///
 /// Fails if two tenants have the same name, with that name in the message, if a resolver needs a service that its
