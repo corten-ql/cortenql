@@ -17,7 +17,14 @@ struct Source {
 pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
     if paths.is_empty() {
         let sources = find_sources(manifest_dir).map_err(|message| Error::new(Span::call_site(), message))?;
-        return generate(&sources);
+        let files = sources.iter().map(|source| &source.path);
+        let code = generate(&sources)?;
+        return Ok(quote! {
+            /// The files that `SDL` is made of. The start of the service compares them with the folder.
+            #[doc(hidden)]
+            pub const SCHEMA_FILES: &[&str] = &[#(#files),*];
+            #code
+        });
     }
     let mut sources = Vec::new();
     for path in &paths {
