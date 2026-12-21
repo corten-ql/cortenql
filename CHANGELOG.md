@@ -8,6 +8,7 @@
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
 
 ### Fixed
+- A deeply nested query whose resolvers wait no longer overflows the stack, which ended the process. In a release build, lists nested 300 levels deep were enough.
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
 - The literal `-0` for an `ID` is `"0"`, as in graphql-java.
 - The messages about `BigInteger` and `BigDecimal` literals, and the error class of a null in a non-null variable, are those of graphql-java.
