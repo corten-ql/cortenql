@@ -7,29 +7,20 @@ mod tests;
 use std::error::Error;
 
 use cortenql::prelude::*;
-use starwars_common::schema::SDL;
 
-/// A schema that clients can use, by its ID and scopes.
-type ClientSchema = (&'static str, &'static [&'static str]);
-/// The schema with the scope `default`, served at `/graphql`.
-const PUBLIC: ClientSchema = ("publicSchema", &["default"]);
+/// The schema for clients with the scope `default`, served at `/graphql`.
+fn public() -> Result<ScopeConfig> {
+    ScopeConfig::scoped("publicSchema", ["default"])
+}
 /// The schema that also has the scope `extras`, served at `/extras/graphql`.
-const PUBLIC_WITH_EXTRAS: ClientSchema = ("publicSchemaWithExtras", &["default", "extras"]);
-
-/// The ID that a request for this schema uses.
-fn schema_id((id, scopes): ClientSchema) -> Result<SchemaId> {
-    Ok(ScopeConfig::scoped(id, scopes.iter().copied())?.schema_id())
+fn public_with_extras() -> Result<ScopeConfig> {
+    ScopeConfig::scoped("publicSchemaWithExtras", ["default", "extras"])
 }
 
-/// Builds the service with both client schemas and both tenant modules.
+/// Builds the service with both modules and both schemas for clients.
 async fn create_cortenql() -> Result<CortenQL> {
-    let mut scopes = vec![];
-    for (id, names) in [PUBLIC, PUBLIC_WITH_EXTRAS] {
-        scopes.push(ScopeConfig::scoped(id, names.iter().copied())?);
-    }
-    CortenQL::builder()
-        .with_schema_configuration(SchemaConfiguration::from_sdl(SDL).with_scopes(scopes))
-        .with_modules(load_modules([filmography::module()?, universe::module()?])?)
+    compose([filmography::module(), universe::module()])?
+        .with_scopes([public()?, public_with_extras()?])
         // Selective resolvers run again if more of their fields are needed.
         .with_mat_settings(MatSettings { is_enabled: true, ..Default::default() })
         .build()

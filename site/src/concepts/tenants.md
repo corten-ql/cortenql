@@ -53,6 +53,6 @@ Leave a tenant out of the list, and its fields are gone from the schema. Nothing
 
 ## When types refer to each other
 
-Often a `Film` of one team has a list of `Planet`s of another, and the other way around. Write the schemas like that. The crates in `modules` do not depend on each other, but `module!` generates the Rust types for the schemas of all of them, so the module of the films can use `schema::Planet`. It returns a reference to a planet, and the engine asks the other module for its fields.
+Often a `Film` of one team has a list of `Planet`s of another, and the other way around. Write the schemas like that. The crates in `modules` do not depend on each other, but `module!` generates the Rust types for the schemas of all of them, so the module of the films can use `schema::Planet`, as in the [Star Wars example](../examples/starwars.md). It returns a reference to a planet, and the engine asks the other module for its fields.
 
 Only fields with `@backingData` stay in the module that declares them. If two modules need each other's types, neither can be left out: the service does not start without one of them.
