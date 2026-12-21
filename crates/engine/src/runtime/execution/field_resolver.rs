@@ -35,10 +35,7 @@ use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedVa
 use crate::runtime::execution::object_engine_result::{
     new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
-use crate::runtime::execution::parameters::{
-    ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, ParentFieldValue,
-};
-use crate::runtime::execution::shadow::start_if_requested;
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
 use crate::runtime::mat::{
@@ -260,7 +257,7 @@ fn serial_step(
 ///
 /// `reader` reads the field from a materialization of the object, if it is in one. With `resolve_nested`
 /// the objects below the field are fetched too. A `@parent` field is not reported to the
-/// instrumentation as a field execution. A shadow execution is started here if one is requested.
+/// instrumentation as a field execution.
 ///
 /// Fails with an illegal state if the field carries a child plan that belongs to another field.
 fn resolve_field(
@@ -313,18 +310,7 @@ fn resolve_field(
         })?
     };
     let nested = Dispatch::flatten(nested)?;
-    if !parameters.is_shadow_field_execution {
-        start_if_requested(parameters, field, &result)?;
-    }
     Ok(Dispatch { shallow: result, deep: nested.deep, non_deferred: nested.non_deferred })
-}
-
-/// Fetches a field, but nothing below it.
-pub(crate) fn resolve_shallow_field(
-    parameters: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
-) -> Outcome<Value<SlotValue>> {
-    Ok(resolve_field(parameters, field, None, false)?.shallow)
 }
 
 /// The field result in a raw value slot. A null slot gives an empty result; a checker result is an
@@ -374,9 +360,6 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
     let resolver = parameters.request.dispatcher_registry.field_resolver(object_type, field_name);
     let object_selections = resolver.and_then(|resolver| resolver.object_selection_set()).map(|set| set.id());
     let query_selections = resolver.and_then(|resolver| resolver.query_selection_set()).map(|set| set.id());
-    // The resolver of a compared field runs, even if what it requires is normally not executed.
-    let is_compared = parameters.is_shadow_field_execution
-        && matches!(&parameters.origin, ExecutionOrigin::Field(owner) if !owner.is_shadow_field_execution);
     let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
     for child in field.child_plans() {
         // A field of an abstract type can have plans for other types. Their variables may need an
@@ -395,12 +378,7 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
         } else {
             parameters.target_for_child_plan(&plan)?
         };
-        let is_for_resolver = Some(id) == object_selections || Some(id) == query_selections;
-        if is_compared && is_for_resolver {
-            launch_unconditionally(parameters, &plan, None, target, &seen)?;
-        } else {
-            launch_query_plan(parameters, &plan, None, target, &seen)?;
-        }
+        launch_query_plan(parameters, &plan, None, target, &seen)?;
         seen.push(id);
     }
     Ok(())
@@ -671,16 +649,12 @@ fn log_observer_failure(failure: &Throwable) {
 /// A `@parent` field is the object that contains the current one.
 ///
 /// No data fetcher runs: the value refers to the parameters of that object, or is null at the root.
-/// The access check of the field still runs. Not possible in a shadow execution.
+/// The access check of the field still runs.
 fn fetch_parent_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<(FieldResult, CheckValue)> {
-    if parameters.is_shadow_field_execution {
-        let failure = illegal_state("@parent fields are not supported during shadow field execution");
-        return Ok((Value::Failed(failure.clone()), Value::Failed(failure)));
-    }
     let check = field_check(parameters, environment)?;
     let value = match parameters.nearest_object_ancestor()? {
         None => EngineValue::Null,

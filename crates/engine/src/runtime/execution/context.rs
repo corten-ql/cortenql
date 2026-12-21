@@ -102,30 +102,6 @@ struct References {
 }
 
 impl RequestState {
-    /// The same request without what it remembers: the copy has its own data loaders and results.
-    pub(crate) fn fork(&self) -> Self {
-        Self {
-            full_schema: self.full_schema.clone(),
-            scoped_schema: self.scoped_schema.clone(),
-            active_schema: self.active_schema.clone(),
-            request_context: self.request_context.clone(),
-            selection_set_factory: self.selection_set_factory.clone(),
-            dispatcher_registry: self.dispatcher_registry.clone(),
-            resolver_instrumentation: self.resolver_instrumentation.clone(),
-            missing_field_reporter: self.missing_field_reporter.clone(),
-            missing_field_errors_enabled: self.missing_field_errors_enabled,
-            incremental_execution_enabled: self.incremental_execution_enabled,
-            mat: self.mat.clone(),
-            engine: self.engine.clone(),
-            global_id_codec: self.global_id_codec.clone(),
-            caches: RequestCaches {
-                references: self.caches.references.clone(),
-                is_fork: true,
-                ..RequestCaches::default()
-            },
-        }
-    }
-
     /// The loader that batches the calls of a field resolver in this request, created on first use.
     ///
     /// There is one per resolver and `mat_batch_depth`. A resolver that is run again needs another loader,

@@ -1,7 +1,7 @@
 //! Keeps the work of one request together.
 //!
 //! Every task that the engine starts for a request goes through its `RequestScope`: field fetches that
-//! have to wait, child plans, shadow executions. The scope owns the job that cancels them and the
+//! have to wait, child plans. The scope owns the job that cancels them and the
 //! dispatcher that runs the batches of data loaders when all of them wait. It counts the tasks, so
 //! that the request only ends when all of them have stopped. Parts of a request (`run_part`,
 //! `run_isolated`) have a scope of their own below that of the request, which can be cancelled alone.

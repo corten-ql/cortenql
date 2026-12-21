@@ -32,7 +32,6 @@
 //! - `composite_local_context` carries context from a field to the fields below it.
 //! - `field_helpers` has steps that fetching and completing share, and the variables of child plans.
 //! - `introspection` answers `__schema`, `__type` and `__typename`.
-//! - `shadow` runs a field a second time for comparison, without any effect on the response.
 pub(crate) mod collect_fields;
 pub(crate) mod composite_local_context;
 pub(crate) mod context;
@@ -47,7 +46,6 @@ pub(crate) mod legacy_input_interceptor;
 pub(crate) mod object_engine_result;
 pub(crate) mod parameters;
 pub(crate) mod request_scope;
-mod shadow;
 pub(crate) mod step_info;
 
 use std::future::IntoFuture;
@@ -309,7 +307,6 @@ fn root_parameters(
         mat_batch_depth: 0,
         defer_usages: Arc::default(),
         defer_map: DeferMap::default(),
-        is_shadow_field_execution: false,
         is_child_plan: false,
         caller_override: None,
     }))
