@@ -79,7 +79,7 @@ let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId
 
 `module!` finds the schema files by itself, generates the Rust types at compile time in `schema`, and collects every `#[resolver]` of the crate. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.
 
-What resolvers need from the app, like a database, it adds with `posts::module().with_service(database)`, and `#[resolver(database)]` takes it.
+Modules can use the types of each other's schemas, also in circles, without depending on each other's crates. What resolvers need from the app, like a database, it adds with `posts::module().with_service(database)`, and `#[resolver(database)]` takes it.
 
 ### Installation
 
@@ -98,15 +98,9 @@ cortenql = { path = "../cortenql/crates/cortenql" }
 
 Until publication, use the checkout path above. See the [release checks](docs/release.md) for local verification.
 
-### Two ways to compose
+### Other ways to put a service together
 
-| | Independent tenants | A shared schema |
-| --- | --- | --- |
-| When | tenants do not refer to each other's types | types of tenants refer to each other |
-| Types are generated | in each tenant, from its own files | once, in a place that lists all files, such as a contract crate |
-| The host calls | `compose([a::module()?, b::module()?])` | `CortenQL::builder()` with the contract's `SDL` and `load_modules` |
-| Leaving a tenant out | removes its fields and resolvers | is not possible: the graph needs all of it |
-| Example | [examples/cli-starter](examples/cli-starter/README.md), with one tenant | [examples/starwars](examples/starwars/README.md), [examples/blog-app](examples/blog-app/README.md) |
+`module!` is made of parts that also work alone: `schema!("a.graphqls", "b.graphqls")` generates the types of listed files, `tenant_module!` collects the resolvers of one Rust module, and `Tenant::new` pairs the two. Use them for several tenants in one crate, as `site/snippets` does.
 
 [Getting started](docs/getting-started.md) goes through a first service step by step.
 

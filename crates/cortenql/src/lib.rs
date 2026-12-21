@@ -12,12 +12,11 @@
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
 //! - [`module!`]: makes a crate a module of the service, with the schema in its folder `schema` and all its
 //!   resolvers.
-//! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`.
-//! - [`Tenant`] and [`compose`]: a tenant with its schema and its resolvers, and the service made of the
-//!   tenants that a host selects. For types that tenants share, one crate generates the schema and the host
-//!   uses the builder directly.
-//! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the parts of a tenant, to put
-//!   together by hand.
+//! - [`Tenant`] and [`compose`]: a module with its schema and its resolvers, and the service made of the modules
+//!   that a host selects.
+//! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`. `module!` uses it.
+//! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the parts of a tenant, to put together
+//!   by hand, for example several in one crate.
 //! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
 //!   [`NodeResolver`](prelude::NodeResolver) and [`BatchNodeResolver`](prelude::BatchNodeResolver): the traits
 //!   that resolvers implement, with [`Requirements`](prelude::Requirements) for the fields they need first.
