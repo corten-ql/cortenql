@@ -7,7 +7,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use cortenql_errors::exceptions::result_of_tenant_call_suspend;
+use cortenql_errors::exceptions::result_of_tenant_call_async;
 use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
 use crate::dataloader::data_loader_instrumentation::{BatchState, DataLoaderInstrumentation, KeyContext};
@@ -171,7 +171,7 @@ impl<K: LoaderKey, V: LoaderValue> Loading<K, V> {
         let load = Box::pin(async {
             // Also covers a load function that panics before it returns its future.
             let run = async { (self.batch_load_fn)(keys, env).await };
-            values = result_of_tenant_call_suspend(run).await;
+            values = result_of_tenant_call_async(run).await;
         });
         self.instrumentation.instrument_batch_load(load, &state).await;
         let mut values = match values {

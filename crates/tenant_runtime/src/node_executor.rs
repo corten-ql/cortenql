@@ -11,7 +11,7 @@ use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeRes
 use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
 use cortenql_errors::exceptions::{
-    handle_tenant_errors_suspend, FrameworkException, TenantResolverException, TenantUsageException,
+    handle_tenant_errors_async, FrameworkException, TenantResolverException, TenantUsageException,
 };
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
@@ -126,7 +126,7 @@ impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
         let selector = single(selectors)?;
         let resolve = async {
             let context = executor.context(context, selector)?;
-            let node = handle_tenant_errors_suspend(T::NAME, async { self.0.resolve(context).await }).await?;
+            let node = handle_tenant_errors_async(T::NAME, async { self.0.resolve(context).await }).await?;
             unwrap(node).map_err(|error| {
                 if error.is_tenant() {
                     TenantResolverException::new(error, T::NAME).into()

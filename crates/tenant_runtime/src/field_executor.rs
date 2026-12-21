@@ -25,7 +25,7 @@ use cortenql_engine::api::variable_definitions::{
 };
 use cortenql_engine::api::variables_resolver::VariablesResolver;
 use cortenql_errors::exceptions::{
-    handle_tenant_errors_suspend, ErroneousFieldException, TenantResolverException, TenantUsageException,
+    handle_tenant_errors_async, ErroneousFieldException, TenantResolverException, TenantUsageException,
 };
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
@@ -223,7 +223,7 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
         let selector = single(selectors)?;
         let resolve = async {
             let context = executor.context(context, selector)?;
-            let value = handle_tenant_errors_suspend(type_name::<R>(), async { self.0.resolve(context.clone()).await });
+            let value = handle_tenant_errors_async(type_name::<R>(), async { self.0.resolve(context.clone()).await });
             value.await?.to_engine(&context)
         };
         Ok(FieldResults::from_iter([(selector.clone(), resolve.await)]))
@@ -270,7 +270,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
             .map(|selector| executor.context(&invocation_context_for(context, &**selector)?, selector))
             .collect();
         let contexts = contexts?;
-        let results = handle_tenant_errors_suspend(type_name::<R>(), async {
+        let results = handle_tenant_errors_async(type_name::<R>(), async {
             if let Some(it) = instrumentation {
                 it.instrumentation.on_batch_resolver_invocation(metadata, count, Some(&it.state));
             }

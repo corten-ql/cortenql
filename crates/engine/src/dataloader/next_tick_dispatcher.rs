@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 
-use cortenql_errors::exceptions::result_of_tenant_call_suspend;
+use cortenql_errors::exceptions::result_of_tenant_call_async;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::BoxFuture;
 use tokio::runtime::Handle;
@@ -227,7 +227,7 @@ impl NextTickDispatcher {
                     block(context).await;
                     Ok(())
                 };
-                if let Err(e) = result_of_tenant_call_suspend(run).await {
+                if let Err(e) = result_of_tenant_call_async(run).await {
                     match handler {
                         Some(handler) => handler(e),
                         None => log::error!("next tick failed: {e}"),
