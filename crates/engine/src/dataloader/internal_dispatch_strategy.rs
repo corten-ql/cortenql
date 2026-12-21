@@ -204,11 +204,9 @@ impl<K: LoaderKey, V: LoaderValue> BatchDispatchStrategy<K, V> {
 
         let (loading, scheduled) = (self.loading.clone(), batch.clone());
         let on_failed = on_failed_dispatch.clone();
-        let dispatch = Box::new(move |_| {
-            Box::pin(async move {
-                let entries = scheduled.entries().take().unwrap_or_default();
-                loading.load(entries, on_failed).await;
-            }) as futures_util::future::BoxFuture<'static, ()>
+        let dispatch = Box::pin(async move {
+            let entries = scheduled.entries().take().unwrap_or_default();
+            loading.load(entries, on_failed).await;
         });
         if let Err(e) = (self.batch_schedule_fn)(dispatch) {
             // Nothing will ever dispatch this batch. Fail it, and let nobody else join.

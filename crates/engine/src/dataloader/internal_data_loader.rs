@@ -11,7 +11,7 @@ use std::sync::Arc;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
-use crate::dataloader::next_tick_dispatcher::{next_tick, NextTickDispatchingContext};
+use crate::dataloader::next_tick_dispatcher::next_tick;
 pub use crate::dataloader::thread_safe_internal_data_loader::ThreadSafeInternalDataLoader as InternalDataLoader;
 use crate::deferred::deferred::CompletableDeferred;
 
@@ -79,10 +79,8 @@ impl<V: LoaderValue> Default for BatchResult<V> {
     }
 }
 
-/// Dispatches one batch.
-pub type DispatchFn = Box<dyn FnOnce(NextTickDispatchingContext) -> BoxFuture<'static, ()> + Send>;
 /// Arranges for a batch to be dispatched later. Fails if that is not possible.
-pub type DispatchScheduleFn = Arc<dyn Fn(DispatchFn) -> Result<(), Throwable> + Send + Sync>;
+pub type DispatchScheduleFn = Arc<dyn Fn(BoxFuture<'static, ()>) -> Result<(), Throwable> + Send + Sync>;
 
 /// Dispatches when every task of the running [`crate::dataloader::next_tick_dispatcher::NextTickDispatcher`]
 /// is suspended. Kotlin: `NextTickScheduleFn`.
