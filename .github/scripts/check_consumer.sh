@@ -7,7 +7,7 @@
 #   1. builds, tests and runs the copy as it is
 #   2. changes the second of two schema files without a clean build: a stale field marker must not compile,
 #      and after the fix the new field must be served
-#   3. checks the compiler's message for an empty schema!, an unreadable file, SDL that is not valid, a marker
+#   3. checks the compiler's message for an empty schema folder, an unreadable file, SDL that is not valid, a marker
 #      of a field that does not exist, and a resolver with the wrong result type
 #   4. links two versions of one tenant crate, which must keep their own resolvers
 #
@@ -111,7 +111,8 @@ must_print '{ greeting companion }' '"companion": "Chewbacca"'
 echo "== sources that must not compile"
 restore
 sed -i 's|schema!("schema/greetings.graphqls")|schema!()|' $module/src/lib.rs
-must_fail "schema! without files" "schema! needs at least one schema file"
+rm $module/schema/*
+must_fail "a schema folder without files" "there are no schema files"
 
 restore
 sed -i 's|schema!("schema/greetings.graphqls")|schema!("missing.graphqls")|' $module/src/lib.rs

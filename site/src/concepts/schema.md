@@ -18,7 +18,7 @@ Three things are particular to CortenQL:
 {{#include ../../snippets/src/schema.rs:generate}}
 ```
 
-The paths are relative to the `Cargo.toml` of the package. List every file; the macro reads no directories. Call it in a module of its own, because it also defines `SDL`, the text of the schema, which the service needs later.
+The paths are relative to the `Cargo.toml` of the package. Without arguments, `schema!()` takes every `.graphqls` file in the folder `schema` next to the `Cargo.toml`. Call it in a module of its own, because it also defines `SDL`, the text of the schema, which the service needs later.
 
 This is what the schema above becomes:
 

@@ -13,21 +13,28 @@ use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 
 /// Generates the Rust types of a schema, and its text as the constant `SDL`, in the module where it is called.
 ///
-/// The arguments are one or more files with SDL, as string literals, in the order of the schema. A comma at
-/// the end is allowed. Paths are relative to the `Cargo.toml` of the package that calls the macro, and they may
-/// lead out of it with `..`; absolute paths are refused. Every file must be listed: the macro reads no
-/// directories. The files must be UTF-8, and they do not contain CortenQL's own definitions.
+/// Without arguments, the schema is in the folder `schema` next to the `Cargo.toml` of the package that calls the
+/// macro: all files that end with `.graphqls` or `.graphql`, also in the folders below, sorted by path.
 ///
-/// The code exists only in the compiler: nothing is written to the sources. Cargo builds the crate again when
-/// one of the listed files changes. `SDL` is the text of the files in their order, each followed by a newline,
+/// With arguments, the schema is made of the listed files alone, in this order. They are string literals, and a
+/// comma at the end is allowed. Paths are relative to the `Cargo.toml` of the package, and they may lead out of it
+/// with `..`; absolute paths are refused.
+///
+/// The files must be UTF-8, and they do not contain CortenQL's own definitions. The code exists only in the
+/// compiler: nothing is written to the sources. Cargo builds the crate again when one of the files changes or is
+/// removed. It does not see a file that is new in a folder until a source file of the crate changes too. `SDL` is the text of the files in their order, each followed by a newline,
 /// and it is what a `Tenant` gives to the service.
 ///
 /// It is a compile error if a file cannot be read or the schema is not valid; the message names the file. Call
 /// the macro once in a module, since each call defines `SDL`.
 ///
 /// ```ignore
-/// mod generated {
-///     cortenql::schema!("schema/query.graphqls", "schema/film.graphqls");
+/// mod schema {
+///     cortenql::schema!();
+/// }
+///
+/// mod listed {
+///     cortenql::schema!("schemas/query.graphqls", "schemas/film.graphqls");
 /// }
 /// ```
 #[proc_macro]
