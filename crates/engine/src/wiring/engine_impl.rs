@@ -461,9 +461,7 @@ impl EngineImpl {
             (false, Some(target)) => ChildQueryPlanTarget::ExplicitObjectResult(target),
             (false, None) => parent.target_for_child_plan(&plan)?,
         };
-        let child = parent.for_child_plan(&plan, variables, target)?;
-        let bypass_checks_during_completion = options.bypass_access_checks;
-        Ok(Arc::new(ExecutionParameters { bypass_checks_during_completion, ..(*child).clone() }))
+        parent.for_child_plan(&plan, variables, target)
     }
 }
 

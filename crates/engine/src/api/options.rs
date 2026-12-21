@@ -6,8 +6,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 /// How already resolved fields are completed into a result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct CompleteSelectionSetOptions {
-    /// Skips access checks, for example while completing the input of a checker.
-    pub bypass_access_checks: bool,
     /// Whether this is a field type plan, which gets its parent step info in a different way.
     pub is_field_type_plan: bool,
 }
