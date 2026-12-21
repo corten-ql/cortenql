@@ -171,7 +171,8 @@ impl Scanner<'_> {
         Some(OffsetTime { hour, minute, second, nanosecond, offset_seconds })
     }
 
-    /// `Z`, `+hh:mm` or `+hh:mm:ss`. The lenient form also allows `+hh`, `+hhmm` and `+hhmmss`.
+    /// `Z`, `+hh:mm` or `+hh:mm:ss`. The lenient form also allows `+hh`, as Java's lenient pattern `+HH:MM:ss`
+    /// does. Neither allows the minutes without a colon.
     fn offset(&mut self, lenient: bool) -> Option<i32> {
         if self.take(b'Z') || self.take(b'z') {
             return Some(0);
@@ -182,7 +183,7 @@ impl Scanner<'_> {
         }
         let mut total = self.two_digits(18)? * 3600;
         for (index, unit) in [60, 1].into_iter().enumerate() {
-            if self.take(b':') || (lenient && !self.0.is_empty()) {
+            if self.take(b':') {
                 total += self.two_digits(59)? * unit;
             } else if index == 0 && !lenient {
                 return None;

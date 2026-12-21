@@ -26,3 +26,7 @@ Whether upstream has the same was not run. By reading, `ScopedSchemaBuilder` doe
 ## Effect on generation
 
 Nothing is left out. `scopes` accepts that the view keeps defaults. `clients_with_scopes` skips a view with such a default, since no document is valid for it by the rules of the model.
+
+## Note
+
+Since finding 009 was fixed, a whole schema with a default that does not fit is refused. A view is built with `GraphQLSchema::make_view`, which does not check defaults, so such a view can still be built and printed.

@@ -17,3 +17,7 @@ The offset `+02` without minutes is accepted by both, and RFC 3339 allows neithe
 ## Probable cause
 
 `crates/graphql/src/temporal.rs`, `parse_date_time`, calls the scanner for the time with a flag for lenient offsets, which takes more than Java's lenient mode for the pattern `+HH:MM:ss`.
+
+## Fixed
+
+The offset needs its colons, as Java's lenient pattern `+HH:MM:ss` does. `+02` is still accepted.

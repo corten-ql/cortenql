@@ -173,7 +173,7 @@ impl ScopedSchemaBuilder {
         if hides_directive {
             registry.retain_directive_definitions(|d| d.name != BYPASS_POLICY_CHECK_DIRECTIVE);
         }
-        let filtered = GraphQLSchema::make_unexecutable_schema(registry)?;
+        let filtered = GraphQLSchema::make_view(registry)?;
         Ok(ScopedGraphQLSchema { original: schema.clone(), filtered })
     }
 

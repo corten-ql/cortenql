@@ -39,6 +39,10 @@ pub fn decode(cursor: &str) -> Result<i32, Throwable> {
 #[doc(hidden)]
 pub fn decode_with(prefix: &str, cursor: &str) -> Result<i32, Throwable> {
     let invalid = |message: &str| Throwable::from(IllegalArgumentException(format!("{message}: {cursor}")));
+    // Java rejects padding that is there but incomplete.
+    if cursor.ends_with('=') && !cursor.len().is_multiple_of(4) {
+        return Err(invalid("Invalid cursor (bad Base64)"));
+    }
     let decoded = BASE64.decode(cursor).map_err(|_| invalid("Invalid cursor (bad Base64)"))?;
     let decoded = String::from_utf8_lossy(&decoded);
     let offset = decoded.strip_prefix(prefix).filter(|offset| !offset.contains(':'));

@@ -74,14 +74,17 @@ fn same(what: &str, expected: &Shape, actual: &Shape) -> Result<(), String> {
     Err(format!("{what} gives\n{actual:#?}\ninstead of\n{expected:#?}"))
 }
 
-/// Printing a schema and reading it again changes nothing.
-fn check_text(schema: &GraphQLSchema, of: &SchemaSpec) -> Result<(), String> {
+/// Printing a schema and reading it again changes nothing. A view is read as one: its defaults can name what it
+/// hides (finding 027), which a whole schema may not.
+fn check_text(schema: &GraphQLSchema, of: &SchemaSpec, is_view: bool) -> Result<(), String> {
     let sdl = schema.registry().to_sdl();
     let registry = TypeDefinitionRegistry::parse(&sdl, "again").map_err(|error| format!("{error}\n{sdl}"))?;
     if registry.to_sdl() != sdl {
         return Err(format!("printed again, this is different:\n{sdl}\n{}", registry.to_sdl()));
     }
-    let again = GraphQLSchema::make_unexecutable_schema(registry).map_err(|error| format!("{error}\n{sdl}"))?;
+    let again =
+        if is_view { GraphQLSchema::make_view(registry) } else { GraphQLSchema::make_unexecutable_schema(registry) };
+    let again = again.map_err(|error| format!("{error}\n{sdl}"))?;
     same("reading again what was printed", &shape(schema, of), &shape(&again, of))
 }
 
@@ -90,7 +93,7 @@ fn text() {
     let judge = |case: &Case, _| {
         let schema = adapter::schema(case).map_err(|error| error.to_string())?;
         same("the engine", &expected_shape(&case.schema)?, &shape(schema.schema(), &case.schema))?;
-        check_text(schema.schema(), &case.schema)?;
+        check_text(schema.schema(), &case.schema, false)?;
         Ok(["schema"])
     };
     check_by("text", GenConfig::default(), &[("schema", 100)], judge, |_| String::new());
@@ -268,7 +271,7 @@ fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static 
             return Err(with_schema(format!("{name} shows {hidden}")));
         }
     }
-    check_text(&actual.filtered, &case.schema).map_err(with_schema)?;
+    check_text(&actual.filtered, &case.schema, true).map_err(with_schema)?;
     Ok(if view == complete { "everything" } else { "a_part" })
 }
 /// Whether the member refers to a type that the engine kept although nothing but such types can be reached from it.

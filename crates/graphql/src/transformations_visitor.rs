@@ -21,7 +21,7 @@ pub(crate) fn transform_schema(
     transformations: &SchemaTransformations,
 ) -> Result<crate::graphql_schema::GraphQLSchema, cortenql_errors::throwable::Throwable> {
     let registry = transform_registry(schema.registry(), transformations);
-    crate::graphql_schema::GraphQLSchema::make_unexecutable_schema(registry)
+    crate::graphql_schema::GraphQLSchema::make_view(registry)
 }
 
 /// A copy of `registry` with the transformations applied.
