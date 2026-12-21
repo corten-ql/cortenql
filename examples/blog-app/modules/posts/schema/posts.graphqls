@@ -34,13 +34,6 @@ type PostEdge @edge {
   cursor: String!
 }
 
-type PageInfo {
-  hasNextPage: Boolean!
-  hasPreviousPage: Boolean!
-  startCursor: String
-  endCursor: String
-}
-
 extend type Mutation {
   "Publishes a post of the client, who must be signed in."
   createPost(input: CreatePostInput!): Post @resolver
