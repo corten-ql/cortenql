@@ -6,6 +6,8 @@
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
+- Log messages of the engine have the path of their module as the target, without the name of a type behind it.
+- `cortenql_engine::api::tenant_name_context` is removed. Nothing read it.
 
 ### Fixed
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
