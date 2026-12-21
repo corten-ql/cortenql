@@ -63,7 +63,6 @@ pub mod schema_id;
 pub mod selection_set_variable;
 pub mod selections_parser;
 pub mod shadow_field_execution;
-pub mod tenant_name_context;
 pub mod variable_definitions;
 pub mod variables_resolver;
 
