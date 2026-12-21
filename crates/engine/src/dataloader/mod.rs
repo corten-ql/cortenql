@@ -8,6 +8,9 @@
 pub mod data_loader;
 pub mod internal_data_loader;
 pub mod internal_dispatch_strategy;
+// Replaces the loader above in the next step.
+#[cfg(test)]
+pub mod loader;
 pub mod next_tick_dispatcher;
 pub mod thread_safe_internal_data_loader;
 
