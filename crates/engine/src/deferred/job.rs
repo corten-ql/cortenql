@@ -2,9 +2,16 @@
 //! upstream file.
 use std::collections::BTreeMap;
 use std::fmt;
+use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cortenql_errors::throwable::{CancellationException, Throwable};
+use tokio::task::futures::TaskLocalFuture;
+
+tokio::task_local! {
+    /// The job of the request that the running code belongs to.
+    static CURRENT: Job;
+}
 
 /// Called with the cause when the job is cancelled.
 type Handler = Box<dyn FnOnce(&Throwable) + Send>;
@@ -46,6 +53,21 @@ impl Job {
             });
         }
         job
+    }
+
+    /// The job of the request that the calling code belongs to, if there is one.
+    pub fn current() -> Option<Self> {
+        CURRENT.try_with(Clone::clone).ok()
+    }
+
+    /// Makes this the current job while `block` runs.
+    pub fn run<R>(&self, block: impl FnOnce() -> R) -> R {
+        CURRENT.sync_scope(self.clone(), block)
+    }
+
+    /// Makes this the current job while `future` runs, on whichever thread polls it.
+    pub fn scope<F: Future>(self, future: F) -> TaskLocalFuture<Self, F> {
+        CURRENT.scope(self, future)
     }
 
     /// Locks the state.
