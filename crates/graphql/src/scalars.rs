@@ -276,7 +276,9 @@ impl ScalarType {
             (Kind::String, _) => built_in("'StringValue'"),
             (Kind::Boolean, Value::Boolean(value)) => Ok((*value).into()),
             (Kind::Boolean, _) => built_in("'BooleanValue'"),
-            (Kind::Id, Value::Int(int)) => Ok(int.as_str().into()),
+            // graphql-java keeps the integer as a `BigInteger`, which has no negative zero. `-0` is the only other
+            // way to write an integer that the syntax allows.
+            (Kind::Id, Value::Int(int)) => Ok(if int.as_str() == "-0" { "0" } else { int.as_str() }.into()),
             (Kind::Id, _) => built_in("'IntValue' or 'StringValue'"),
 
             (Kind::Date | Kind::DateTime | Kind::Time, Value::String(text)) => {
@@ -316,7 +318,10 @@ impl ScalarType {
                 let number = if self.kind == Kind::BigInteger { exact_integer(text) } else { decimal(text) };
                 match number.and_then(|text| text.parse::<Number>().ok()) {
                     Some(number) => Ok(number.into()),
-                    None => fail(stage, format!("Unable to turn AST input into a '{}' : '{text}'", self.name)),
+                    None => fail(
+                        stage,
+                        format!("Unable to turn AST input into a '{}' : '{}'", self.name, literal_text(input)),
+                    ),
                 }
             }
             (Kind::BigInteger | Kind::BigDecimal, _) => expected("'IntValue', 'StringValue' or 'FloatValue'"),
@@ -658,6 +663,43 @@ fn java_number(text: &str) -> String {
     format!("{digits}{point}E{exponent}")
 }
 
+/// The text of a float literal as Java's `BigDecimal.toString` prints it, which graphql-java's `FloatValue` holds:
+/// `1e-2` becomes `0.01`, and `1e-400` becomes `1E-400`.
+fn java_big_decimal(text: &str) -> String {
+    let (negative, text) = text.strip_prefix('-').map_or((false, text), |rest| (true, rest));
+    let (mantissa, exponent) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
+    let (integer, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let Ok(exponent) = exponent.parse::<i64>() else { return text.to_owned() };
+    let digits = format!("{integer}{fraction}");
+    let digits = match digits.trim_start_matches('0') {
+        "" => "0",
+        digits => digits,
+    };
+    let scale = fraction.len() as i64 - exponent;
+    let adjusted = digits.len() as i64 - 1 - scale;
+    let body = if scale >= 0 && adjusted >= -6 {
+        let scale = scale as usize;
+        if scale == 0 {
+            digits.to_owned()
+        } else if digits.len() > scale {
+            format!("{}.{}", &digits[..digits.len() - scale], &digits[digits.len() - scale..])
+        } else {
+            format!("0.{}{digits}", "0".repeat(scale - digits.len()))
+        }
+    } else {
+        let (first, rest) = digits.split_at(1);
+        let point = if rest.is_empty() { String::new() } else { format!(".{rest}") };
+        let sign = if adjusted > 0 { "+" } else { "" };
+        let exponent = if adjusted == 0 { String::new() } else { format!("E{sign}{adjusted}") };
+        format!("{first}{point}{exponent}")
+    };
+    if negative && digits != "0" {
+        format!("-{body}")
+    } else {
+        body
+    }
+}
+
 /// A literal as it appears in the messages of graphql-java.
 pub(crate) fn literal_text(value: &Value) -> String {
     match value {
@@ -666,7 +708,7 @@ pub(crate) fn literal_text(value: &Value) -> String {
         Value::Variable(name) => format!("VariableReference{{name='{name}'}}"),
         Value::String(text) => format!("StringValue{{value='{text}'}}"),
         Value::Int(int) => format!("IntValue{{value={int}}}"),
-        Value::Float(float) => format!("FloatValue{{value={float}}}"),
+        Value::Float(float) => format!("FloatValue{{value={}}}", java_big_decimal(float.as_str())),
         Value::Boolean(value) => format!("BooleanValue{{value={value}}}"),
         Value::List(items) => {
             let items: Vec<String> = items.iter().map(|item| literal_text(item)).collect();
