@@ -22,11 +22,10 @@ use crate::api::resolver_instrumentation::{
 };
 use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::CompletableDeferred;
-use crate::deferred::job::cancellation;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue};
 use crate::runtime::object_data::sync::{Reader, SyncProxyEngineObjectData};
-use crate::runtime::value::Value;
+use crate::runtime::value::{cancellation, Value};
 
 type Slot = Value<SlotValue>;
 

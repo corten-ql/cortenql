@@ -10,8 +10,8 @@ use serde_json::Value as JsonValue;
 use super::{KeyTree, LedgerSource, MatLedger, MatPath};
 use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::{MaterializedFieldValueReader, ReadResult};
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::object_engine_result::Key;
+use crate::runtime::value::Outcome;
 
 /// Reads the fields of one object from the materialization that has exactly that field, with the
 /// same alias and arguments.

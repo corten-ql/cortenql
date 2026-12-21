@@ -15,12 +15,12 @@ use super::{
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::resolution_policy::ResolutionPolicy;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::execution::field_resolver::{fetch_again, prepare_plan_launch};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::{Field, SelectionSet};
 use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
+use crate::runtime::value::Outcome;
 
 /// An object as a resolver returned it.
 type ObjectData = Arc<dyn EngineObjectData>;

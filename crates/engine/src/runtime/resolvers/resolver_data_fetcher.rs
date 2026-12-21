@@ -18,7 +18,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::result_path::ResultPath;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_helpers::{engine_selection_set, VariableSource};
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -26,7 +25,7 @@ use crate::runtime::instrumentation::dispatchers::InstrumentedFieldResolverDispa
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher};
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// Runs the resolver of a field, with the objects that it requires.
 pub struct ResolverDataFetcher {

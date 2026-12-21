@@ -22,12 +22,11 @@ use crate::api::execution_result::{
     IncrementalUpdate, PendingEntry,
 };
 use crate::api::result_path::ResultPath;
-use crate::deferred::deferred::Outcome;
-use crate::deferred::job::cancellation;
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::group::Work;
 use crate::runtime::incremental::defer::{DeliveryGroup, GroupIds};
 use crate::runtime::instrumentation::IncrementalObserver;
+use crate::runtime::value::{cancellation, Outcome};
 use crate::runtime::work_graph::{GroupValue, WorkEvent, WorkGraph};
 
 /// Runs deferred work.

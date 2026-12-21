@@ -17,10 +17,10 @@ use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, NodeResolverDispatcher};
+use crate::runtime::value::Outcome;
 
 type ObjectData = Arc<dyn EngineObjectData>;
 type Resolve = Box<dyn Fn(String) -> BoxFuture<'static, Outcome<ObjectData>> + Send + Sync>;

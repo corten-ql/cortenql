@@ -5,13 +5,21 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
-use crate::deferred::deferred::{AnyDeferred, Deferred, Outcome};
+use crate::deferred::deferred::{AnyDeferred, Deferred};
 use crate::deferred::deferred_extensions::{
     completed_deferred, exceptional_deferred, wait_all_deferreds, CompletionCaller, Value as DeferredValue,
 };
 use crate::deferred::job::Job;
+
+/// The result of a step of the execution.
+pub type Outcome<T> = Result<T, Throwable>;
+
+/// The failure of work that was cancelled.
+pub fn cancellation(message: &str) -> Throwable {
+    CancellationException::new(message).into()
+}
 
 /// A result that is ready, failed or pending.
 ///

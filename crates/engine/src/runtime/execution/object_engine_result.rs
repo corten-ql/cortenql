@@ -16,12 +16,12 @@ use crate::api::checker_result::{CheckerResult, CheckerResultContext};
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
-use crate::deferred::deferred::{CompletableDeferred, Outcome};
+use crate::deferred::deferred::CompletableDeferred;
 use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
 use crate::runtime::mat::MatSource;
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// Identifies a field of an object: its name, alias and coerced arguments. Cheap to clone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

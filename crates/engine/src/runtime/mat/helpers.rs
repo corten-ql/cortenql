@@ -11,7 +11,6 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::result_path::ResultPath;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{
     unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException, InternalEngineException,
 };
@@ -20,6 +19,7 @@ use crate::runtime::execution::field_helpers::{illegal_state, result_key};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::field_location;
+use crate::runtime::value::Outcome;
 
 /// The plan to materialize these fields of the current object.
 ///

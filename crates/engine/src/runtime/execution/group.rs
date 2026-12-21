@@ -18,7 +18,6 @@ use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::resolver_error::PathSegment;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{
     unwrap_concurrency_wrappers, FieldCompletionException, NonNullableFieldWasNullException,
 };
@@ -27,6 +26,7 @@ use crate::runtime::execution::field_completer::{complete_group, CompletedValue}
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::incremental::defer::{DeferUsageSet, DeliveryGroups};
+use crate::runtime::value::Outcome;
 
 /// What is left to complete, in the order that it was found. Upstream also lists the groups, which
 /// are those of the tasks.
