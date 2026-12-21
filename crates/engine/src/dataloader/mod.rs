@@ -6,7 +6,6 @@
 //! `next_tick_dispatcher` tells when every task of a request is suspended. That moment is a tick, and
 //! it is when batches are dispatched.
 pub mod data_loader;
-pub mod data_loader_instrumentation;
 pub mod internal_data_loader;
 pub mod internal_dispatch_strategy;
 pub mod next_tick_batch_queue;

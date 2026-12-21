@@ -10,10 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use cortenql_errors::exceptions::result_of_tenant_call_async;
 use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 
-use crate::dataloader::data_loader_instrumentation::{BatchState, DataLoaderInstrumentation, KeyContext};
 use crate::dataloader::internal_data_loader::{
-    BatchLoaderEnvironment, BatchResult, DataLoaderOptions, DispatchScheduleFn, GenericBatchLoadFn, LoaderKey,
-    LoaderValue, Try,
+    BatchLoaderEnvironment, BatchResult, DataLoaderOptions, DispatchScheduleFn, GenericBatchLoadFn, KeyContext,
+    LoaderKey, LoaderValue,
 };
 
 /// Called with keys whose results must not stay cached.
@@ -33,35 +32,22 @@ impl<K: LoaderKey, V: LoaderValue> InternalDispatchStrategy<K, V> {
         batch_load_fn: GenericBatchLoadFn<K, V>,
         batch_schedule_fn: DispatchScheduleFn,
         options: DataLoaderOptions,
-        instrumentation: Arc<dyn DataLoaderInstrumentation>,
     ) -> Self {
         Self::Batch(BatchDispatchStrategy {
-            loading: Loading { batch_load_fn, options, instrumentation },
+            loading: Loading { batch_load_fn, options },
             batch_schedule_fn,
             current_batch: Mutex::new(None),
         })
     }
 
     /// Loads each entry on its own right away.
-    pub fn immediate_dispatch_strategy(
-        batch_load_fn: GenericBatchLoadFn<K, V>,
-        instrumentation: Arc<dyn DataLoaderInstrumentation>,
-        options: DataLoaderOptions,
-    ) -> Self {
-        Self::Immediate(ImmediateDispatchStrategy(Loading { batch_load_fn, options, instrumentation }))
+    pub fn immediate_dispatch_strategy(batch_load_fn: GenericBatchLoadFn<K, V>, options: DataLoaderOptions) -> Self {
+        Self::Immediate(ImmediateDispatchStrategy(Loading { batch_load_fn, options }))
     }
 
     /// Whether a load runs inside the call that asked for it first, and is dropped along with that call.
     pub fn is_immediate(&self) -> bool {
         matches!(self, Self::Immediate(_))
-    }
-
-    /// The instrumentation that the strategy was created with.
-    pub fn instrumentation(&self) -> &Arc<dyn DataLoaderInstrumentation> {
-        match self {
-            Self::Batch(s) => &s.loading.instrumentation,
-            Self::Immediate(s) => &s.0.instrumentation,
-        }
     }
 
     /// Arranges for `result` to be completed with the value for `key`.
@@ -79,9 +65,7 @@ impl<K: LoaderKey, V: LoaderValue> InternalDispatchStrategy<K, V> {
         match self {
             Self::Batch(s) => s.schedule_result(entry, on_failed_dispatch),
             Self::Immediate(s) => {
-                let state = s.0.instrumentation.create_batch_state();
-                s.0.add(&entry, &state);
-                s.0.load(vec![entry], state, on_failed_dispatch).await;
+                s.0.load(vec![entry], on_failed_dispatch).await;
             }
         }
     }
@@ -98,15 +82,10 @@ struct Entry<K, V> {
 struct Loading<K, V> {
     batch_load_fn: GenericBatchLoadFn<K, V>,
     options: DataLoaderOptions,
-    instrumentation: Arc<dyn DataLoaderInstrumentation>,
 }
 impl<K, V> Clone for Loading<K, V> {
     fn clone(&self) -> Self {
-        Self {
-            batch_load_fn: self.batch_load_fn.clone(),
-            options: self.options.clone(),
-            instrumentation: self.instrumentation.clone(),
-        }
+        Self { batch_load_fn: self.batch_load_fn.clone(), options: self.options.clone() }
     }
 }
 
@@ -140,15 +119,9 @@ impl<K: LoaderKey, V: LoaderValue> Drop for Entries<K, V> {
 }
 
 impl<K: LoaderKey, V: LoaderValue> Loading<K, V> {
-    /// Tells the entry and the instrumentation which batch the entry has joined.
-    fn add(&self, entry: &Entry<K, V>, state: &BatchState) {
-        entry.result.batch_state.complete(state.clone());
-        self.instrumentation.on_add_batch_entry(&entry.key, entry.key_context.as_ref(), state);
-    }
-
     /// Loads the entries with one call of the batch load function and completes their results.
     /// If the call fails, or returns fewer results than keys, every entry fails.
-    async fn load(&self, entries: Vec<Entry<K, V>>, state: BatchState, on_failed_dispatch: OnFailedDispatch<K>) {
+    async fn load(&self, entries: Vec<Entry<K, V>>, on_failed_dispatch: OnFailedDispatch<K>) {
         if entries.is_empty() {
             return;
         }
@@ -157,15 +130,8 @@ impl<K: LoaderKey, V: LoaderValue> Loading<K, V> {
         };
         let batch = Entries { entries, on_failed_dispatch };
         let keys = batch.keys();
-        let mut values: Result<Vec<Try<V>>, Throwable> =
-            Err(IllegalStateException::new("The instrumentation did not run the batch load").into());
-        let load = Box::pin(async {
-            // Also covers a load function that panics before it returns its future.
-            let run = async { (self.batch_load_fn)(keys, env).await };
-            values = result_of_tenant_call_async(run).await;
-        });
-        self.instrumentation.instrument_batch_load(load, &state).await;
-        let mut values = match values {
+        // The inner block also covers a load function that panics before it returns its future.
+        let mut values = match result_of_tenant_call_async(async { (self.batch_load_fn)(keys, env).await }).await {
             Ok(values) => values.into_iter(),
             Err(e) => return batch.fail_all(&e),
         };
@@ -206,8 +172,6 @@ pub struct BatchDispatchStrategy<K, V> {
 struct Batch<K, V> {
     /// `None` once dispatched, after which nothing can join.
     entries: Mutex<Option<Vec<Entry<K, V>>>>,
-    /// What the instrumentation keeps for the batch.
-    state: BatchState,
 }
 impl<K, V> Batch<K, V> {
     fn entries(&self) -> MutexGuard<'_, Option<Vec<Entry<K, V>>>> {
@@ -228,15 +192,12 @@ impl<K: LoaderKey, V: LoaderValue> BatchDispatchStrategy<K, V> {
                 let mut entries = batch.entries();
                 if let Some(entries) = entries.as_mut() {
                     if entries.len() < self.loading.options.max_batch_size {
-                        self.loading.add(&entry, &batch.state);
                         entries.push(entry);
                         return;
                     }
                 }
             }
-            let state = self.loading.instrumentation.create_batch_state();
-            self.loading.add(&entry, &state);
-            let batch = Arc::new(Batch { entries: Mutex::new(Some(vec![entry])), state });
+            let batch = Arc::new(Batch { entries: Mutex::new(Some(vec![entry])) });
             *current = Some(batch.clone());
             batch
         };
@@ -246,7 +207,7 @@ impl<K: LoaderKey, V: LoaderValue> BatchDispatchStrategy<K, V> {
         let dispatch = Box::new(move |_| {
             Box::pin(async move {
                 let entries = scheduled.entries().take().unwrap_or_default();
-                loading.load(entries, scheduled.state.clone(), on_failed).await;
+                loading.load(entries, on_failed).await;
             }) as futures_util::future::BoxFuture<'static, ()>
         });
         if let Err(e) = (self.batch_schedule_fn)(dispatch) {

@@ -11,11 +11,9 @@ use futures_util::future::{join_all, BoxFuture};
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
-use crate::dataloader::data_loader_instrumentation::{DataLoaderInstrumentation, DefaultInstrumentation, KeyContext};
 use crate::dataloader::internal_data_loader::*;
 use crate::dataloader::internal_dispatch_strategy::InternalDispatchStrategy;
 use crate::dataloader::next_tick_dispatcher::{yield_now, NextTickDispatcher};
-use crate::dataloader::tests::recorder::Recorder;
 
 type Calls = Arc<Mutex<Vec<Vec<i32>>>>;
 type Loader = InternalDataLoader<i32, i32, i32>;
@@ -44,20 +42,11 @@ fn load_fn(calls: &Calls) -> GenericBatchLoadFn<i32, i32> {
 }
 fn batching(load: GenericBatchLoadFn<i32, i32>, options: DataLoaderOptions) -> Loader {
     let caching = options.caching_enabled;
-    let strategy = InternalDispatchStrategy::batch_dispatch_strategy(
-        load,
-        next_tick_schedule_fn(),
-        options,
-        Arc::new(DefaultInstrumentation),
-    );
+    let strategy = InternalDispatchStrategy::batch_dispatch_strategy(load, next_tick_schedule_fn(), options);
     Loader::new(strategy, CacheKeys::identity(), caching)
 }
 fn immediate(load: GenericBatchLoadFn<i32, i32>) -> Loader {
-    let strategy = InternalDispatchStrategy::immediate_dispatch_strategy(
-        load,
-        Arc::new(DefaultInstrumentation),
-        Default::default(),
-    );
+    let strategy = InternalDispatchStrategy::immediate_dispatch_strategy(load, Default::default());
     Loader::new(strategy, CacheKeys::identity(), true)
 }
 fn batches(calls: &Calls) -> Vec<Vec<i32>> {
@@ -156,7 +145,6 @@ async fn test_cache_key_matching_and_candidates() {
                 load_fn(&calls),
                 next_tick_schedule_fn(),
                 Default::default(),
-                Arc::new(DefaultInstrumentation),
             );
             // A key can use the result of any larger key with the same last digit.
             let cache_keys = CacheKeys::<i32, i32> {
@@ -181,11 +169,8 @@ async fn test_cache_key_matching_and_candidates() {
 #[test]
 #[should_panic(expected = "cacheKeyMatchCandidateFn requires cacheKeyMatchFn")]
 fn candidates_require_a_match_function() {
-    let strategy = InternalDispatchStrategy::immediate_dispatch_strategy(
-        load_fn(&Calls::default()),
-        Arc::new(DefaultInstrumentation),
-        Default::default(),
-    );
+    let strategy =
+        InternalDispatchStrategy::immediate_dispatch_strategy(load_fn(&Calls::default()), Default::default());
     let cache_keys = CacheKeys { match_candidate: Some(Arc::new(|_| 0)), ..CacheKeys::identity() };
     Loader::new(strategy, cache_keys, true);
 }
@@ -365,41 +350,6 @@ async fn key_contexts_reach_the_load_function() {
     let context: KeyContext = Arc::new("ctx");
     loader.load_many(vec![1, 2], vec![Some(context)]).await.unwrap();
     assert_eq!(HashMap::from([(1, Some("ctx")), (2, None)]), *seen.lock().unwrap());
-}
-
-#[tokio::test]
-async fn test_instrumentation_sees_batches_once_and_cached_loads_individually() {
-    run(async {
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let recorder = Recorder { name: "i", log: log.clone() };
-        let instrumentation: Arc<dyn DataLoaderInstrumentation> = Arc::new(recorder);
-        let strategy = InternalDispatchStrategy::batch_dispatch_strategy(
-            load_fn(&Calls::default()),
-            next_tick_schedule_fn(),
-            Default::default(),
-            instrumentation,
-        );
-        let loader = Loader::new(strategy, CacheKeys::identity(), true);
-        loader.load(1, None).await.unwrap();
-        loader.load(1, None).await.unwrap();
-        loader.load(-1, None).await.unwrap_err();
-        assert_eq!(
-            vec![
-                "i add",
-                "i begin",
-                "i load",
-                "i complete value", // loaded
-                "i begin",
-                "i complete value", // cached
-                "i add",
-                "i begin",
-                "i load",
-                "i complete error", // failed
-            ],
-            *log.lock().unwrap()
-        );
-    })
-    .await;
 }
 
 #[tokio::test]
