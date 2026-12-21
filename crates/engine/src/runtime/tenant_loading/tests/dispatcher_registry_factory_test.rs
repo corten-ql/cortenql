@@ -8,11 +8,7 @@ use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::TenantModuleException;
-use crate::api::field_resolver_executor::FieldResolverExecutor;
-use crate::api::node_resolver_executor::NodeResolverExecutor;
-use crate::api::proxy_resolver_factory::ProxyResolverFactory;
 use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
-use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tenant_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
@@ -160,33 +156,6 @@ fn two_resolvers_for_the_same_coordinate() {
     let [tenant, builtin] = modules("Foo.a");
     let error = failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[tenant], &[builtin]));
     assert_contains(&error, &["Cannot replace built-in field resolver for Foo.a: registration from module "]);
-}
-
-#[test]
-fn proxies_replace_executors() {
-    struct Proxies;
-    impl Proxies {
-        fn proxy(metadata: &ResolverMetadata) -> TestResolver {
-            TestResolver::new(&format!("proxied:{}", metadata.name))
-        }
-    }
-    impl ProxyResolverFactory for Proxies {
-        fn proxy_field(&self, executor: &Arc<dyn FieldResolverExecutor>) -> Option<Arc<dyn FieldResolverExecutor>> {
-            (executor.resolver_id() == "Foo.a").then(|| Arc::new(Self::proxy(executor.metadata())) as _)
-        }
-        fn proxy_node(&self, executor: &Arc<dyn NodeResolverExecutor>) -> Option<Arc<dyn NodeResolverExecutor>> {
-            Some(Arc::new(Self::proxy(executor.metadata())))
-        }
-    }
-    let schema = schema(SCHEMA);
-    let factory = DispatcherRegistryFactory { proxy_resolver_factory: Arc::new(Proxies), ..factory(&schema) };
-    // The original is invalid, but only the proxy counts.
-    let resolvers = vec![TestResolver::requiring("Foo.a", "a"), TestResolver::new("Foo.b"), TestResolver::new("Foo")];
-    let module = module("test", resolvers);
-    let registry = factory.create(&schema, &[module], &[]).unwrap();
-    assert_eq!("proxied:Foo.a", registry.field_resolver("Foo", "a").unwrap().resolver_metadata().name);
-    assert_eq!("Foo.b", registry.field_resolver("Foo", "b").unwrap().resolver_metadata().name);
-    assert_eq!("proxied:Foo", registry.node_resolver("Foo").unwrap().resolver_metadata().name);
 }
 
 #[test]

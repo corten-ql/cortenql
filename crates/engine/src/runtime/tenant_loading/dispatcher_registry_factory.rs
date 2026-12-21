@@ -19,7 +19,6 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::TenantModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
-use crate::api::proxy_resolver_factory::{NoOpProxyResolverFactory, ProxyResolverFactory};
 use crate::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use crate::runtime::instrumentation::dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
@@ -44,20 +43,17 @@ pub struct DispatcherRegistryFactory {
     pub checker_executor_factory: Arc<dyn CheckerExecutorFactory>,
     /// Wrapped around the node resolvers and the checkers of the registry.
     pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
-    /// May replace an executor by another one. The replacement is what is registered and validated.
-    pub proxy_resolver_factory: Arc<dyn ProxyResolverFactory>,
 }
 impl DispatcherRegistryFactory {
     /// A factory with all validations, except that resolvers may be missing.
     ///
-    /// It creates no checkers and replaces no executors.
+    /// It creates no checkers.
     pub fn new(schema: &EngineSchema, resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>) -> Self {
         Self {
             validator: Arc::new(ExecutorValidator::new(schema)),
             missing_resolver_validator: Arc::new(Unvalidated),
             checker_executor_factory: Arc::new(NoOpCheckerExecutorFactory),
             resolver_instrumentation,
-            proxy_resolver_factory: Arc::new(NoOpProxyResolverFactory),
         }
     }
 
@@ -141,20 +137,17 @@ impl DispatcherRegistryFactory {
         if fields.is_empty() && nodes.is_empty() {
             warn!("Bootstrapping {module} did not contribute any executors");
         }
-        // The replacements of the proxy factory are validated, because they are what will run.
         for (coordinate, executor) in fields {
             let description = format!("field resolver for {}.{}", coordinate.0, coordinate.1);
             let origin = format!("{module} [{}]", executor.metadata().name);
             record_origin(&mut resolvers.field_origins, &coordinate, &description, origin, is_builtin)?;
-            let proxy = self.proxy_resolver_factory.proxy_field(&executor);
-            resolvers.fields.insert(coordinate, proxy.unwrap_or(executor));
+            resolvers.fields.insert(coordinate, executor);
         }
         for (type_name, executor) in nodes {
             let description = format!("node resolver for {type_name}");
             let origin = format!("{module} [{}]", executor.metadata().name);
             record_origin(&mut resolvers.node_origins, &type_name, &description, origin, is_builtin)?;
-            let proxy = self.proxy_resolver_factory.proxy_node(&executor);
-            resolvers.nodes.insert(type_name, proxy.unwrap_or(executor));
+            resolvers.nodes.insert(type_name, executor);
         }
         Ok(())
     }
@@ -182,9 +175,9 @@ impl DispatcherRegistryFactory {
 /// The executors of all modules so far.
 #[derive(Default)]
 struct CollectedResolvers {
-    /// The field resolvers, after the proxy factory.
+    /// The field resolvers of all modules.
     fields: FieldResolvers,
-    /// The node resolvers, after the proxy factory.
+    /// The node resolvers of all modules.
     nodes: NodeResolvers,
     /// Where the resolvers come from, for error messages.
     field_origins: IndexMap<Coordinate, String>,
