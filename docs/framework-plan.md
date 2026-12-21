@@ -11,7 +11,7 @@ The framework already had a public facade, internal crates for the engine and te
 | One CortenQL dependency per package | The facade exports `schema!`, `Tenant` and `compose`. Code generation runs on the compiler host. | Build and test a [copy of the CLI starter](../.github/scripts/check_consumer.sh) outside of the repository in CI. |
 | Remove a tenant without leaving fields behind | Each independent tenant supplies SDL and scoped registrations together. | Query both fields, then omit planets while its crate is still linked and check the field is rejected. |
 | Keep implementation details private | Separate Cargo packages own resolver code, services and schema files. | Check neither tenant has a dependency on its peer. |
-| Support a graph with cycles | One shared contract generates both sides of the graph once. The host installs both resolver modules. | Run the existing Star Wars HTTP tests, including scopes, mutations and cross-tenant queries. |
+| Support a graph with cycles | Each module generates the types of all `schema` folders of the app. The host composes both modules. | Run the existing Star Wars HTTP tests, including scopes, mutations and cross-tenant queries. |
 
 The schema macro generates Rust types at compile time. The service still assembles and validates the schema and resolver wiring at startup. Planning and execution stay in the existing engine. Cargo boundaries enforce source visibility, not runtime sandboxing.
 
@@ -28,12 +28,12 @@ All ten criteria in the [implementation brief](fable-handoff.md#acceptance-matri
 | A9 | The [boundary check](../.github/scripts/check_boundaries.py) verified 18 packages by Cargo identity. A temporary external copy ran successfully with a local facade path. |
 | A10 | The workspace suite covered the starter, tutorials, generated code and parity tests. A fresh application built from the getting-started snippets returned the expected greeting. |
 
-The registry package and the library are named `cortenql`. Resolver discovery uses package name, version and module path. The external consumer script also exercises two versions of the same library. The shared-contract demo intentionally requires both modules.
+The registry package and the library are named `cortenql`. Resolver discovery uses package name, version and module path. The external consumer script also exercises two versions of the same library. The Star Wars demo needs both of its modules, since their types refer to each other.
 
 ## Before release
 
 1. Run `bash .github/scripts/check_consumer.sh` and the root CI suite. Change one tenant's field in a temporary checkout and confirm that rebuilding catches a stale marker without a clean build.
-2. Test a fresh consumer against a pinned Git revision once pushed. The full demo reads sibling SDL files and is intended to ship as one checkout. To distribute its contract separately, package all seven inputs inside the contract crate first.
+2. Test a fresh consumer against a pinned Git revision once pushed. The modules of the full demo read each other's SDL files and are intended to ship as one checkout.
 3. Verify registry names, licenses and package contents. Dry-run publication in dependency order and test a clean consumer with the published version before advertising a crates.io one-liner. Internal path dependencies now carry version requirements. No packages have been published by this change.
 
 The tutorials retain the lower-level build-script API for consumers that need generated files on disk. Keep both generation paths covered when changing the generator.

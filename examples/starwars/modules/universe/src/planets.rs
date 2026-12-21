@@ -2,10 +2,10 @@
 use cortenql::prelude::*;
 use std::sync::Arc;
 
-use crate::common::{invalid, now, page_size, strings, Catalog, ExternalDataClient};
 use crate::schema::{
     planet, query, Character, Film, Planet, PlanetFilmsArguments, PlanetResidentsArguments, PlanetsConnection,
 };
+use starwars_common::{invalid, now, page_size, strings, Catalog, ExternalDataClient};
 
 /// A planet as the database has it.
 pub struct PlanetData {

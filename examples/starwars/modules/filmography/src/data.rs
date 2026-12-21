@@ -3,8 +3,8 @@ use cortenql::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use crate::common::{invalid, now, Catalog};
 use crate::schema;
+use starwars_common::{invalid, now, Catalog};
 
 /// A character as the database has it.
 #[derive(Clone, Default)]
