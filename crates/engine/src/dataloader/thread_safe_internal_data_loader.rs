@@ -1,6 +1,5 @@
 //! The cache of a data loader: equal keys share one result, also while it is still loading.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/ThreadSafeInternalDataLoader.kt
-use std::any::Any;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -10,8 +9,7 @@ use cortenql_errors::throwable::Throwable;
 use futures_util::future::try_join_all;
 use indexmap::IndexMap;
 
-use crate::dataloader::data_loader_instrumentation::KeyContext;
-use crate::dataloader::internal_data_loader::{BatchResult, CacheKeys, LoaderKey, LoaderValue, Try};
+use crate::dataloader::internal_data_loader::{BatchResult, CacheKeys, KeyContext, LoaderKey, LoaderValue, Try};
 use crate::dataloader::internal_dispatch_strategy::{InternalDispatchStrategy, OnFailedDispatch};
 
 /// Loads values by key, sharing one result between equal keys. Clones share the cache.
@@ -131,13 +129,7 @@ impl<K: LoaderKey, V: LoaderValue, C: LoaderKey> ThreadSafeInternalDataLoader<K,
             let (k, c) = (key.clone(), key_context.cloned());
             inner.strategy.schedule_result(k, c, entry.clone(), on_failed).await;
         }
-        // Another task may have created the entry without having added it to a batch yet.
-        let batch_state = entry.batch_state.deferred().await?;
-        let instrumentation = inner.strategy.instrumentation();
-        let on_complete = instrumentation.begin_load(key, key_context, &batch_state);
         let result = entry.result.deferred().await;
-        let observed = result.as_ref().map(|v| v.as_ref().map(|v| v as &(dyn Any + Send + Sync)));
-        on_complete(observed, &batch_state);
         Ok((result, entry.was_dropped.load(Ordering::Acquire)))
     }
 

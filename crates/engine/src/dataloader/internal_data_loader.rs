@@ -1,6 +1,7 @@
 //! The parts that a data loader is made of: keys, values, options, and the functions that load and
 //! schedule batches.
 // Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/InternalDataLoader.kt
+use std::any::Any;
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -10,7 +11,6 @@ use std::sync::Arc;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
-use crate::dataloader::data_loader_instrumentation::{BatchState, KeyContext};
 use crate::dataloader::next_tick_dispatcher::{next_tick, NextTickDispatchingContext};
 pub use crate::dataloader::thread_safe_internal_data_loader::ThreadSafeInternalDataLoader as InternalDataLoader;
 use crate::deferred::deferred::CompletableDeferred;
@@ -28,6 +28,9 @@ pub type Try<V> = Result<Option<V>, Throwable>;
 /// Loads the values for distinct keys, in the order of the keys.
 pub type GenericBatchLoadFn<K, V> =
     Arc<dyn Fn(Vec<K>, BatchLoaderEnvironment<K>) -> BoxFuture<'static, Result<Vec<Try<V>>, Throwable>> + Send + Sync>;
+
+/// Data that a caller attaches to one key.
+pub type KeyContext = Arc<dyn Any + Send + Sync>;
 
 /// What a batch load function gets besides the keys.
 #[derive(Clone)]
@@ -52,32 +55,22 @@ impl Default for DataLoaderOptions {
     }
 }
 
-/// The pending result of one entry, along with the state of the batch it joined.
+/// The pending result of one entry.
 pub struct BatchResult<V> {
     /// The value for the key.
     pub result: CompletableDeferred<Option<V>>,
-    /// Set when the entry is added to a batch.
-    pub batch_state: CompletableDeferred<BatchState>,
     /// Whether the load was dropped before it had a result. Set before `result` is completed.
     pub was_dropped: Arc<AtomicBool>,
 }
 impl<V> Clone for BatchResult<V> {
     fn clone(&self) -> Self {
-        Self {
-            result: self.result.clone(),
-            batch_state: self.batch_state.clone(),
-            was_dropped: self.was_dropped.clone(),
-        }
+        Self { result: self.result.clone(), was_dropped: self.was_dropped.clone() }
     }
 }
 impl<V: LoaderValue> BatchResult<V> {
-    /// A result that is pending and not in a batch yet.
+    /// A result that is pending.
     pub fn new() -> Self {
-        Self {
-            result: CompletableDeferred::new(None),
-            batch_state: CompletableDeferred::new(None),
-            was_dropped: Arc::default(),
-        }
+        Self { result: CompletableDeferred::new(None), was_dropped: Arc::default() }
     }
 }
 impl<V: LoaderValue> Default for BatchResult<V> {

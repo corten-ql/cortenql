@@ -9,10 +9,9 @@ use std::sync::Arc;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
-use crate::dataloader::data_loader_instrumentation::{DataLoaderInstrumentation, DefaultInstrumentation, KeyContext};
 use crate::dataloader::internal_data_loader::{
     next_tick_schedule_fn, BatchLoaderEnvironment, CacheKeys, DataLoaderOptions, DispatchScheduleFn,
-    GenericBatchLoadFn, InternalDataLoader, LoaderKey, LoaderValue, Try,
+    GenericBatchLoadFn, InternalDataLoader, KeyContext, LoaderKey, LoaderValue, Try,
 };
 use crate::dataloader::internal_dispatch_strategy::InternalDispatchStrategy;
 
@@ -39,10 +38,6 @@ pub trait BatchLoader: Send + Sync + 'static {
     /// How a load finds an existing result. Usually `CacheKeys::identity()`.
     fn cache_keys(&self) -> CacheKeys<Self::Key, Self::CacheKey>;
 
-    /// Observes loads and batches. The default does nothing.
-    fn instrumentation(&self) -> Arc<dyn DataLoaderInstrumentation> {
-        Arc::new(DefaultInstrumentation)
-    }
     /// The size of a batch and what is cached.
     fn data_loader_options(&self) -> DataLoaderOptions {
         DataLoaderOptions::default()
@@ -72,10 +67,10 @@ impl<L: BatchLoader> DataLoader<L> {
         let caching_enabled = options.caching_enabled;
         let load = Self::load_fn(loader.clone());
         let strategy = if loader.should_use_immediate_dispatch() {
-            InternalDispatchStrategy::immediate_dispatch_strategy(load, loader.instrumentation(), options)
+            InternalDispatchStrategy::immediate_dispatch_strategy(load, options)
         } else {
             let schedule = loader.batch_schedule_fn();
-            InternalDispatchStrategy::batch_dispatch_strategy(load, schedule, options, loader.instrumentation())
+            InternalDispatchStrategy::batch_dispatch_strategy(load, schedule, options)
         };
         let internal = InternalDataLoader::new(strategy, loader.cache_keys(), caching_enabled);
         Self {
