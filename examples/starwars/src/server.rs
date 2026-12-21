@@ -9,8 +9,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{json, Map, Value};
 
-use crate::{create_cortenql, schema_id, ClientSchema, PUBLIC, PUBLIC_WITH_EXTRAS};
-use starwars_contract::common::SecurityAccess;
+use crate::{create_cortenql, public, public_with_extras};
+use starwars_common::SecurityAccess;
 
 /// What GraphiQL shows at first.
 const DEFAULT_QUERY: &str = "query StarWarsCharacters {
@@ -26,15 +26,15 @@ const DEFAULT_QUERY: &str = "query StarWarsCharacters {
 /// Builds the service and the routes: one for each client schema, `/graphiql`, and the files of the IDE.
 pub async fn router() -> Result<Router> {
     let cortenql = Arc::new(create_cortenql().await?);
-    let graphql = |schema: ClientSchema| -> Result<_> {
-        let (cortenql, schema_id) = (cortenql.clone(), schema_id(schema)?);
-        Ok(post(move |headers: HeaderMap, Json(request): Json<Map<String, Value>>| async move {
+    let graphql = |schema: ScopeConfig| {
+        let (cortenql, schema_id) = (cortenql.clone(), schema.schema_id());
+        post(move |headers: HeaderMap, Json(request): Json<Map<String, Value>>| async move {
             execute(&cortenql, &schema_id, &headers, request).await
-        }))
+        })
     };
     Ok(Router::new()
-        .route("/graphql", graphql(PUBLIC)?)
-        .route("/extras/graphql", graphql(PUBLIC_WITH_EXTRAS)?)
+        .route("/graphql", graphql(public()?))
+        .route("/extras/graphql", graphql(public_with_extras()?))
         .route("/graphiql", get(graphiql))
         .fallback(resource))
 }

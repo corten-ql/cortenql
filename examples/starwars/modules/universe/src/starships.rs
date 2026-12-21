@@ -2,8 +2,8 @@
 use cortenql::prelude::*;
 use std::sync::Arc;
 
-use crate::common::{invalid, now, page_size, strings, Catalog};
 use crate::schema::{query, Starship, StarshipsConnection};
+use starwars_common::{invalid, now, page_size, strings, Catalog};
 
 /// A starship as the database has it.
 pub struct StarshipData {

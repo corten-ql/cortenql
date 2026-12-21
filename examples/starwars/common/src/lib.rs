@@ -1,4 +1,4 @@
-//! What both tenant modules use.
+//! Plain Rust code that both modules and the app use.
 use cortenql::prelude::*;
 use cortenql::{CortenQLException, IllegalArgumentException};
 use std::collections::BTreeMap;

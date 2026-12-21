@@ -3,14 +3,12 @@ use cortenql::prelude::*;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use starwars_contract::FilmCastData;
-
 use super::data::{self, Cast, Characters};
-use crate::common::{invalid, page_size, strings, Catalog, ExternalDataClient};
 use crate::schema::{
     film, film_production_details, query, Character, Film, FilmCharactersArguments, FilmPlanetsArguments,
     FilmProductionDetails, FilmSpeciesArguments, FilmsConnection, Planet, Species,
 };
+use starwars_common::{invalid, page_size, strings, Catalog, ExternalDataClient};
 
 /// Sets only the fields that are selected.
 struct FilmNode {
@@ -144,6 +142,12 @@ impl FieldResolver<film::DataSource> for DataSource {
         let id = ctx.object_value().await?.id_or_throw()?;
         Ok(Some(self.client.fetch_data(id.internal_id())))
     }
+}
+
+/// What `castData` has, a field that clients do not see.
+pub struct FilmCastData {
+    /// The IDs of the characters of the film.
+    character_ids: Vec<String>,
 }
 
 struct CastData {
