@@ -15,7 +15,6 @@ use crate::dataloader::internal_data_loader::{
     BatchLoaderEnvironment, BatchResult, DataLoaderOptions, DispatchScheduleFn, GenericBatchLoadFn, LoaderKey,
     LoaderValue, Try,
 };
-use crate::dataloader::next_tick_dispatcher::NextTickDispatchingContext;
 
 /// Called with keys whose results must not stay cached.
 pub type OnFailedDispatch<K> = Arc<dyn Fn(&[K], &Throwable) + Send + Sync>;
@@ -82,7 +81,7 @@ impl<K: LoaderKey, V: LoaderValue> InternalDispatchStrategy<K, V> {
             Self::Immediate(s) => {
                 let state = s.0.instrumentation.create_batch_state();
                 s.0.add(&entry, &state);
-                s.0.load(vec![entry], state, Default::default(), on_failed_dispatch).await;
+                s.0.load(vec![entry], state, on_failed_dispatch).await;
             }
         }
     }
@@ -149,20 +148,12 @@ impl<K: LoaderKey, V: LoaderValue> Loading<K, V> {
 
     /// Loads the entries with one call of the batch load function and completes their results.
     /// If the call fails, or returns fewer results than keys, every entry fails.
-    async fn load(
-        &self,
-        entries: Vec<Entry<K, V>>,
-        state: BatchState,
-        dispatching_context: NextTickDispatchingContext,
-        on_failed_dispatch: OnFailedDispatch<K>,
-    ) {
+    async fn load(&self, entries: Vec<Entry<K, V>>, state: BatchState, on_failed_dispatch: OnFailedDispatch<K>) {
         if entries.is_empty() {
             return;
         }
         let env = BatchLoaderEnvironment {
             key_contexts: entries.iter().map(|e| (e.key.clone(), e.key_context.clone())).collect(),
-            total_key_count: entries.len(),
-            dispatching_context,
         };
         let batch = Entries { entries, on_failed_dispatch };
         let keys = batch.keys();
@@ -252,10 +243,10 @@ impl<K: LoaderKey, V: LoaderValue> BatchDispatchStrategy<K, V> {
 
         let (loading, scheduled) = (self.loading.clone(), batch.clone());
         let on_failed = on_failed_dispatch.clone();
-        let dispatch = Box::new(move |context| {
+        let dispatch = Box::new(move |_| {
             Box::pin(async move {
                 let entries = scheduled.entries().take().unwrap_or_default();
-                loading.load(entries, scheduled.state.clone(), context, on_failed).await;
+                loading.load(entries, scheduled.state.clone(), on_failed).await;
             }) as futures_util::future::BoxFuture<'static, ()>
         });
         if let Err(e) = (self.batch_schedule_fn)(dispatch) {
