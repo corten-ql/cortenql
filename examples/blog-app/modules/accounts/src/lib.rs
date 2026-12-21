@@ -5,12 +5,9 @@ use std::sync::Arc;
 
 use blog_common::database::{with_keys, Database};
 use blog_common::errors::{internal, key, not_found};
-use blog_common::schema::Author;
+use schema::Author;
 
-/// The tenant module with the resolver below.
-pub fn module(database: Arc<Database>) -> Result<TenantModule> {
-    tenant_module!("accounts", Services::default().with(database))
-}
+cortenql::module!();
 
 #[derive(sqlx::FromRow)]
 struct AuthorRow {

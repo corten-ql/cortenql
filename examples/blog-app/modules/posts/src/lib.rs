@@ -2,16 +2,10 @@
 mod comments;
 mod posts;
 
-use cortenql::prelude::*;
-use std::sync::Arc;
-
-use blog_common::database::Database;
 use blog_common::errors::bad_input;
+use cortenql::Result;
 
-/// The tenant module with the resolvers of the files above.
-pub fn module(database: Arc<Database>) -> Result<TenantModule> {
-    tenant_module!("posts", Services::default().with(database))
-}
+cortenql::module!();
 
 /// The text without the space around it. Fails if nothing is left.
 fn required(name: &str, text: String) -> Result<String> {
