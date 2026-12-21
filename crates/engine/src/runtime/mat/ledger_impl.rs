@@ -7,13 +7,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
+use tokio::sync::SetOnce;
 
 use super::{materialization_exception, KeyTree, LedgerSource, Mat, MatLedger, MatPath, MatResult, Segment};
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::{MaterializedFieldValueReader, ReadResult};
-use crate::deferred::deferred::{CompletableDeferred, Deferred, Outcome};
+use crate::deferred::deferred::Outcome;
 use crate::deferred::job::cancellation;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::as_object_data;
@@ -60,7 +61,7 @@ struct Recorded {
 struct Pending {
     requested: KeyTree,
     /// Completes when the result is recorded, or fails with what the materialization failed with.
-    done: CompletableDeferred<()>,
+    done: SetOnce<Outcome<()>>,
 }
 
 impl Recorded {
@@ -104,7 +105,7 @@ enum Action {
     /// Everything requested is covered.
     Complete,
     /// The rest is being materialized by others. Wait for one of them, then look again.
-    Wait(Deferred<()>),
+    Wait(Arc<Pending>),
     /// A part that nobody materializes yet was reserved for this caller.
     Materialize(Arc<Pending>),
 }
@@ -180,7 +181,7 @@ impl MatLedgerImpl {
                 if let Some(launch) = launch {
                     launch();
                 }
-                reservation.pending.done.complete(());
+                let _ = reservation.pending.done.set(Ok(()));
                 Ok(source)
             }
             Err(failure) => {
@@ -206,7 +207,7 @@ impl MatLedgerImpl {
         }
         let overlapping = state.pending.iter().find(|pending| missing.minus(&pending.requested) != missing);
         let overlapping = overlapping.ok_or_else(|| illegal_state("Required value was null.".into()))?;
-        Ok(Action::Wait(overlapping.done.deferred()))
+        Ok(Action::Wait(overlapping.clone()))
     }
 
     /// Finds out what the results have without being asked for, and adds it to the coverage. Each result is
@@ -293,7 +294,7 @@ fn reserve(state: &mut State, requested: KeyTree) -> Outcome<Arc<Pending>> {
     if requested.is_empty() {
         return Err(illegal_state("Check failed.".into()));
     }
-    let pending = Arc::new(Pending { requested, done: CompletableDeferred::new(None) });
+    let pending = Arc::new(Pending { requested, done: SetOnce::new() });
     state.pending.push(pending.clone());
     Ok(pending)
 }
@@ -317,7 +318,7 @@ impl Reservation<'_> {
     /// Removes the pending entry and fails the waiters.
     fn fail(&mut self, failure: Throwable) {
         self.finish(None);
-        self.pending.done.complete_exceptionally(failure);
+        let _ = self.pending.done.set(Err(failure));
     }
 }
 impl Drop for Reservation<'_> {
@@ -346,7 +347,7 @@ impl MatLedger for MatLedgerImpl {
                 }
                 match self.next_action(requested)? {
                     Action::Complete => return Ok(()),
-                    Action::Wait(done) => done.await?,
+                    Action::Wait(pending) => pending.done.wait().await.clone()?,
                     // A failed source is reported by the fields that read it.
                     Action::Materialize(pending) => {
                         let _ = self.materialize(pending, selection_handle).await?;
