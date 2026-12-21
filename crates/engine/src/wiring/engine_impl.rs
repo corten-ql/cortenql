@@ -184,7 +184,6 @@ impl EngineImpl {
             resolver_instrumentation: config.resolver_instrumentation.clone(),
             tenant_name_resolver: config.tenant_name_resolver.clone(),
             field_rss_origin_filtering_kill_switch_enabled: config.field_rss_origin_filtering_kill_switch_enabled,
-            bypass_policy_check_directive_enabled: config.bypass_policy_check_directive_enabled,
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,
             incremental_execution_enabled,

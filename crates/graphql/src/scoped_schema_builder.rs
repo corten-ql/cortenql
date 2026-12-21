@@ -18,9 +18,6 @@ use crate::scope_visitors::{
 };
 use crate::transformations_visitor::transform_registry;
 
-/// A directive whose definition is hidden from every view except the full one.
-const BYPASS_POLICY_CHECK_DIRECTIVE: &str = "bypassPolicyCheck";
-
 /// A non-empty set of scope IDs without the `*` wildcard.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScopeSet(BTreeSet<String>);
@@ -109,8 +106,7 @@ impl ScopedSchemaBuilder {
     ///
     /// The full view is the input schema; with a scope-aware mode the root types are first checked to declare
     /// their scopes. The base view drops tenant-local fields and the types that are left with nothing useful.
-    /// A scoped view keeps only the members in the selected scopes, again without tenant-local fields. The base
-    /// and scoped views also hide the definition of `@bypassPolicyCheck`.
+    /// A scoped view keeps only the members in the selected scopes, again without tenant-local fields.
     ///
     /// Fails with an `IllegalArgumentException` for a scoped view of an unscoped schema or of scopes that are
     /// not valid, with a `SchemaScopeValidationError` when `@scope` is used incorrectly, and with a
@@ -119,7 +115,7 @@ impl ScopedSchemaBuilder {
         self.build_view(view, false)
     }
 
-    /// A scoped view that keeps the tenant-local fields and internal directives of those scopes.
+    /// A scoped view that keeps the tenant-local fields of those scopes.
     #[cfg(test)]
     pub(crate) fn build_scoped_full<S: Into<String>>(
         &self,
@@ -128,23 +124,22 @@ impl ScopedSchemaBuilder {
         self.build_view(&SchemaView::scoped(scopes)?, true)
     }
 
-    /// Builds `view`. With `include_internal`, tenant-local fields of the selected scopes and
-    /// `@bypassPolicyCheck` are kept.
+    /// Builds `view`. With `include_internal`, tenant-local fields of the selected scopes are kept.
     fn build_view(&self, view: &SchemaView, include_internal: bool) -> Result<ScopedGraphQLSchema, Throwable> {
         let schema = &self.input_schema;
+        let unchanged = || ScopedGraphQLSchema { original: schema.clone(), filtered: schema.clone() };
         let mut changes = SchemaTransformations::unchanged(schema);
-        let filters_types = match view {
+        match view {
             SchemaView::Full => {
                 if let SchemaScopingMode::ScopeAware(valid) = &self.scoping_mode {
                     let parser = ScopeDirectiveParser::new(schema, valid.get());
                     traverse(schema, &mut changes, &mut [&mut ValidateRequiredScopesVisitor(&parser)])?;
                 }
-                false
+                return Ok(unchanged());
             }
-            SchemaView::Base if !has_tenant_local_fields(schema) => false,
+            SchemaView::Base if !has_tenant_local_fields(schema) => return Ok(unchanged()),
             SchemaView::Base => {
                 traverse(schema, &mut changes, &mut [&mut FilterTenantLocalFieldsVisitor, &mut TypeRemovalVisitor])?;
-                true
             }
             SchemaView::Scoped(scopes) => {
                 let valid_scopes = self.require_scope_aware(scopes)?;
@@ -156,24 +151,9 @@ impl ScopedSchemaBuilder {
                     include_tenant_local_fields: include_internal,
                 };
                 traverse(schema, &mut changes, &mut [&mut validate, &mut filter, &mut TypeRemovalVisitor])?;
-                true
             }
-        };
-
-        let hides_directive = !include_internal
-            && *view != SchemaView::Full
-            && schema.registry().directive_definition(BYPASS_POLICY_CHECK_DIRECTIVE).is_some();
-        if !filters_types && !hides_directive {
-            return Ok(ScopedGraphQLSchema { original: schema.clone(), filtered: schema.clone() });
         }
-        let mut registry = match filters_types {
-            true => transform_registry(schema.registry(), &changes),
-            false => schema.registry().clone(),
-        };
-        if hides_directive {
-            registry.retain_directive_definitions(|d| d.name != BYPASS_POLICY_CHECK_DIRECTIVE);
-        }
-        let filtered = GraphQLSchema::make_view(registry)?;
+        let filtered = GraphQLSchema::make_view(transform_registry(schema.registry(), &changes))?;
         Ok(ScopedGraphQLSchema { original: schema.clone(), filtered })
     }
 

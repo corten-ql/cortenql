@@ -67,8 +67,6 @@ pub struct RequestState {
     pub tenant_name_resolver: Arc<dyn TenantNameResolver>,
     /// Turns off the rule that a field only keeps the child plans that were made for it. See `CollectContext`.
     pub field_rss_origin_filtering_kill_switch_enabled: bool,
-    /// Lets `@bypassPolicyCheck` in a query turn off access checks. Off unless a migration needs it.
-    pub bypass_policy_check_directive_enabled: bool,
     /// Gets the reports about selected fields that a resolver did not return.
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported
@@ -121,7 +119,6 @@ impl RequestState {
             resolver_instrumentation: self.resolver_instrumentation.clone(),
             tenant_name_resolver: self.tenant_name_resolver.clone(),
             field_rss_origin_filtering_kill_switch_enabled: self.field_rss_origin_filtering_kill_switch_enabled,
-            bypass_policy_check_directive_enabled: self.bypass_policy_check_directive_enabled,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             incremental_execution_enabled: self.incremental_execution_enabled,

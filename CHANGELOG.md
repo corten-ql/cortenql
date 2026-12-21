@@ -12,6 +12,9 @@
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
 - A cursor with incomplete Base64 padding is refused, as global IDs already were.
 
+### Removed
+- `enable_airbnb_bypass_do_not_use` and the directive `@bypassPolicyCheck`, with which a query could turn off access checks. A schema that defines the directive still can, but it has no effect and clients can see its definition.
+
 ### Fixed
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
 - The literal `-0` for an `ID` is `"0"`, as in graphql-java.
