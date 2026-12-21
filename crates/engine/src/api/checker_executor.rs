@@ -71,20 +71,6 @@ pub trait CheckerExecutorFactory: Send + Sync {
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable>;
 }
 
-/// Creates the factory once the schema is known. Closures implement it.
-pub trait CheckerExecutorFactoryCreator: Send + Sync {
-    /// Creates the factory for `schema`, the full schema of the engine.
-    fn create(&self, schema: &EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable>;
-}
-impl<F> CheckerExecutorFactoryCreator for F
-where
-    F: Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync,
-{
-    fn create(&self, schema: &EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> {
-        self(schema)
-    }
-}
-
 /// The default, which checks nothing. A deployment that needs access control must replace it.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoOpCheckerExecutorFactory;
