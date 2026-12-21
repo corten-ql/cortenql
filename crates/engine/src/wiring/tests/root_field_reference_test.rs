@@ -261,7 +261,10 @@ async fn references_to_null() {
 /// The callers that the resolvers saw, by the name of the resolver.
 type Callers = Arc<Mutex<BTreeMap<&'static str, Vec<Option<String>>>>>;
 fn note(callers: &Callers, name: &'static str, call: &Call) {
-    let show = |caller: &Caller| format!("{}.{}", caller.type_name, caller.field_name.as_deref().unwrap_or("-"));
+    let show = |caller: &Caller| {
+        let tenant = caller.tenant_name.as_ref().map(|tenant| format!("{tenant}:")).unwrap_or_default();
+        format!("{tenant}{}.{}", caller.type_name, caller.field_name.as_deref().unwrap_or("-"))
+    };
     let caller = call.context.field_scope().caller.as_ref().map(show);
     callers.lock().unwrap().entry(name).or_default().push(caller);
 }
@@ -307,7 +310,7 @@ async fn callers_are_the_resolvers_that_made_the_object() {
         .object("Query.plain", json!({"source": "plain"}))
         .field("Query.description", refer("Text", "textFactory.create"))
         .object("Query.page", json!({}))
-        .field("Page.highlights", highlights)
+        .field("Page.highlights", highlights.of_tenant("pages"))
         .engine();
     let localized = |source: &str| json!({"localized": format!("localized(rendered(normalized({source})))")});
     let seen_by = |names: &[&'static str], caller: &str| {
@@ -322,5 +325,5 @@ async fn callers_are_the_resolvers_that_made_the_object() {
     seen_by(&all, "Query.description");
     let expected = json!({"page": {"highlights": [{"title": localized("hello")}]}});
     runner.assert_data("{ page { highlights { title { localized } } } }", expected).await;
-    seen_by(&all, "Page.highlights");
+    seen_by(&all, "pages:Page.highlights");
 }

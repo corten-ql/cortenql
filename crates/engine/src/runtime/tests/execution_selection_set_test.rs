@@ -39,7 +39,6 @@ fn select_from_plan(schema: &EngineSchema, plan: QueryPlan, variables: JsonValue
         schema: schema.clone(),
         variables: Arc::new(map(variables)),
         fragments: plan.fragments.clone(),
-        field_rss_origin_filtering_kill_switch_enabled: false,
         incremental_execution_enabled: false,
     };
     let context = PlanContext { collect, collect_fields: Arc::default() };
@@ -279,7 +278,6 @@ fn equality() {
             schema: schema.clone(),
             variables: Arc::new(map(variables)),
             fragments: shared.fragments.clone(),
-            field_rss_origin_filtering_kill_switch_enabled: false,
             incremental_execution_enabled: false,
         };
         let context = PlanContext { collect, collect_fields: Arc::default() };

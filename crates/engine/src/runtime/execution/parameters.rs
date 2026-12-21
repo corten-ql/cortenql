@@ -176,8 +176,6 @@ pub struct ExecutionParameters {
     pub origin: ExecutionOrigin,
     /// The field that is executed. `None` at the root of a plan.
     pub field: Option<Arc<CollectedField>>,
-    /// Whether completion leaves out the results of access checks.
-    pub bypass_checks_during_completion: bool,
     /// How the fields of the current object are resolved: by their resolvers or from the parent value.
     pub resolution_policy: ResolutionPolicy,
     /// What the current plan is executed for, such as a resolver or a checker. `None` for the operation.

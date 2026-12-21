@@ -16,6 +16,10 @@
 - Log messages of the engine have the path of their module as the target, without the name of a type behind it.
 - `cortenql_engine::api::tenant_name_context` is removed. Nothing read it.
 
+### Removed
+- `enable_airbnb_bypass_do_not_use` and the directive `@bypassPolicyCheck`, with which a query could turn off access checks. A schema that defines the directive still can, but it has no effect and clients can see its definition.
+- `with_field_rss_origin_filtering_kill_switch`, which turned off the rule that a field runs only its own required selections.
+
 ### Fixed
 - A deeply nested query whose resolvers wait no longer overflows the stack, which ended the process. In a release build, lists nested 300 levels deep were enough.
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.

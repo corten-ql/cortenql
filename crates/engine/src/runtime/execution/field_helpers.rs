@@ -55,9 +55,6 @@ pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContex
         schema: parameters.schema().clone(),
         variables: parameters.coerced_variables.clone(),
         fragments: parameters.query_plan.fragments.clone(),
-        field_rss_origin_filtering_kill_switch_enabled: parameters
-            .request
-            .field_rss_origin_filtering_kill_switch_enabled,
         incremental_execution_enabled: parameters.request.incremental_execution_enabled,
     }
 }
