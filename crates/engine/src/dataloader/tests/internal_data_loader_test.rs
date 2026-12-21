@@ -22,7 +22,7 @@ const LIMIT: Duration = Duration::from_secs(10);
 
 /// Runs a test body as a tracked task, failing instead of hanging.
 async fn run<T: Send + 'static>(body: impl Future<Output = T> + Send + 'static) -> T {
-    let dispatcher = NextTickDispatcher::new(Default::default());
+    let dispatcher = NextTickDispatcher::new(None);
     timeout(LIMIT, dispatcher.spawn(body)).await.expect("the test hung").unwrap()
 }
 
