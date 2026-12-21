@@ -64,17 +64,6 @@ fn completed_null() -> Completed {
     Value::Sync(CompletedValue::default())
 }
 
-/// A directive for queries that is only there during a migration at Airbnb.
-const BYPASS_POLICY_CHECK_DIRECTIVE: &str = "bypassPolicyCheck";
-
-/// Whether the access checks of the field and of its items are ignored: the parameters say so, or the
-/// request allows `@bypassPolicyCheck` and the field has it.
-fn bypasses_checks(field: &CollectedField, parameters: &ExecutionParameters) -> bool {
-    parameters.bypass_checks_during_completion
-        || (parameters.request.bypass_policy_check_directive_enabled
-            && field.field().field.directives.has(BYPASS_POLICY_CHECK_DIRECTIVE))
-}
-
 /// Completes the current object, as soon as the fields that it needs now are there.
 ///
 /// It waits until the object is resolved, and normally also until all its fields are fetched (see
@@ -279,9 +268,9 @@ impl FetchedField {
             parameters,
         })
     }
-    /// Completes the field, with its access check unless the object's parameters or the query bypass it.
+    /// Completes the field, with its access check unless the object's parameters bypass it.
     fn complete(self, object_parameters: &ExecutionParameters) -> Outcome<Completed> {
-        let result = checked_result(self.raw, self.check, bypasses_checks(&self.field, object_parameters))?;
+        let result = checked_result(self.raw, self.check, object_parameters.bypass_checks_during_completion)?;
         complete_field(self.field, self.parameters, result)
     }
 }
@@ -438,7 +427,7 @@ fn complete_list(
     parameters: &Arc<ExecutionParameters>,
     cells: &[FieldCell],
 ) -> Outcome<Completed> {
-    let bypasses_checks = bypasses_checks(field, parameters);
+    let bypasses_checks = parameters.bypass_checks_during_completion;
     let observation = parameters.constants.instrumentation.begin_field_list_completion(parameters)?;
     dispatched(&observation)?;
     let mut items = Vec::with_capacity(cells.len());

@@ -10,6 +10,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 - the binary schema format, the schema builder and the converters to graphql-java
 - loading modules, schema files and `scopes.yaml` from class path resources
 - dependency injection through an injector of the service
+- what only Airbnb's own installation uses, such as the "Airbnb mode" of the builder with `@bypassPolicyCheck`, which turns off access checks from a query
 - the generators of random schemas and values, and the JVM benchmarks
 
 ## Setting up a service

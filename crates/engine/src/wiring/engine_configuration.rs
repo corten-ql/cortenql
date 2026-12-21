@@ -15,8 +15,6 @@ use crate::runtime::resolvers::resolver_data_fetcher::{NoTenantNames, TenantName
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
 #[derive(Clone)]
 pub struct EngineConfiguration {
-    /// Lets `@bypassPolicyCheck` in a query turn off access checks. Off unless a migration needs it.
-    pub bypass_policy_check_directive_enabled: bool,
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported
     /// either way.
     pub missing_field_errors_enabled: bool,
@@ -43,7 +41,6 @@ pub struct EngineConfiguration {
 impl Default for EngineConfiguration {
     fn default() -> Self {
         Self {
-            bypass_policy_check_directive_enabled: false,
             missing_field_errors_enabled: false,
             field_rss_origin_filtering_kill_switch_enabled: false,
             mat: MatSettings::default(),

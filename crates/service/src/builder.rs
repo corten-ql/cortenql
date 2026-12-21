@@ -16,7 +16,6 @@ use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::runtime::resolvers::exception_handler::{
     CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler,
 };
-use cortenql_engine::runtime::resolvers::resolver_data_fetcher::TenantNameResolver;
 use cortenql_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use cortenql_engine::runtime::tenant_loading::missing_resolver_validator::{
     MissingResolverValidator, MissingResolversException,
@@ -192,13 +191,6 @@ impl CortenQLBuilder {
     /// required selections declared for that field on that type. If enabled, it runs all that apply to the type.
     pub fn with_field_rss_origin_filtering_kill_switch(mut self, is_enabled: bool) -> Self {
         self.engine_configuration.field_rss_origin_filtering_kill_switch_enabled = is_enabled;
-        self
-    }
-    /// Lets `@bypassPolicyCheck` in a query turn off access checks, and allows subscriptions.
-    pub fn enable_airbnb_bypass_do_not_use(mut self, tenant_name_resolver: Arc<dyn TenantNameResolver>) -> Self {
-        self.engine_configuration.tenant_name_resolver = tenant_name_resolver;
-        self.engine_configuration.bypass_policy_check_directive_enabled = true;
-        self.allow_subscriptions = true;
         self
     }
     /// Only for tests. Subscriptions can not be executed.
