@@ -191,7 +191,7 @@ pub fn handle_accessor_errors<T>(message: &str, block: impl FnOnce() -> Result<T
 
 /// The asynchronous form of [`handle_framework_errors`]: awaits `block` and attributes its failure to the
 /// framework unless it is already classified.
-pub async fn handle_framework_errors_suspend<T>(
+pub async fn handle_framework_errors_async<T>(
     message: &str,
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
@@ -254,17 +254,15 @@ pub fn handle_tenant_errors<T>(op_name: &str, block: impl FnOnce() -> Result<T, 
 
 /// The asynchronous form of [`handle_tenant_errors`]: awaits `block`, catches a panic at any poll, and wraps an
 /// unclassified failure in a [`TenantResolverException`] for the resolver `op_name`.
-pub async fn handle_tenant_errors_suspend<T>(
+pub async fn handle_tenant_errors_async<T>(
     op_name: &str,
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
-    result_of_tenant_call_suspend(block).await.map_err(|e| attributed_to_tenant(e, op_name))
+    result_of_tenant_call_async(block).await.map_err(|e| attributed_to_tenant(e, op_name))
 }
 
 /// Returns any failure of tenant code unchanged. A panic becomes a [`PanicException`].
-pub async fn result_of_tenant_call_suspend<T>(
-    block: impl Future<Output = Result<T, Throwable>>,
-) -> Result<T, Throwable> {
+pub async fn result_of_tenant_call_async<T>(block: impl Future<Output = Result<T, Throwable>>) -> Result<T, Throwable> {
     let mut block = pin!(block);
     std::future::poll_fn(move |cx| {
         // After a panic the future is never polled again, so no broken state is observed.
@@ -290,12 +288,12 @@ fn attributed_to_tenant(e: Throwable, op_name: &str) -> Throwable {
     }
 }
 
-/// Like [`handle_tenant_errors_suspend`], but tenant exceptions also stay unwrapped.
-pub async fn handle_tenant_errors_result_suspend<T>(
+/// Like [`handle_tenant_errors_async`], but tenant exceptions also stay unwrapped.
+pub async fn handle_tenant_errors_result_async<T>(
     op_name: &str,
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
-    result_of_tenant_call_suspend(block).await.map_err(
+    result_of_tenant_call_async(block).await.map_err(
         |e| {
             if e.is_tenant() {
                 e
@@ -358,16 +356,16 @@ mod tests {
         let framework: Throwable = FrameworkException::new("f", None).into();
         let e = handle_tenant_errors::<()>("A.b", || Err(framework.clone())).unwrap_err();
         assert!(e.same(&framework));
-        let e = ready(handle_tenant_errors_suspend::<()>("A.b", async { panic!("bug") }));
+        let e = ready(handle_tenant_errors_async::<()>("A.b", async { panic!("bug") }));
         assert!(e.unwrap_err().is::<TenantResolverException>());
     }
 
     #[test]
     fn result_variant_leaves_tenant_exceptions_unwrapped() {
         let original = usage();
-        let e = ready(handle_tenant_errors_result_suspend::<()>("A.b", async { Err(original.clone()) }));
+        let e = ready(handle_tenant_errors_result_async::<()>("A.b", async { Err(original.clone()) }));
         assert!(e.unwrap_err().same(&original));
-        let e = ready(handle_tenant_errors_result_suspend::<()>("A.b", async { Err(plain()) }));
+        let e = ready(handle_tenant_errors_result_async::<()>("A.b", async { Err(plain()) }));
         assert!(e.unwrap_err().is::<TenantResolverException>());
     }
 
