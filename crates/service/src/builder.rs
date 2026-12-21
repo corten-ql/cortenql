@@ -31,7 +31,7 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use crate::cortenql::CortenQL;
 use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory};
 use crate::engine_registry::EngineRegistry;
-use crate::schema_configuration::SchemaConfiguration;
+use crate::schema_configuration::{SchemaConfiguration, ScopeConfig};
 use crate::schema_registry::SchemaRegistry;
 
 /// Creates the factory of access checks once the full schema is known.
@@ -61,6 +61,8 @@ pub struct CortenQLBuilder {
     resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
     allow_subscriptions: bool,
     schema_configuration: Option<SchemaConfiguration>,
+    /// Replaces the scopes of the schema configuration.
+    scopes: Option<Vec<ScopeConfig>>,
     document_provider_factory: DocumentProviderFactory,
     modules: Vec<ModuleResolvers>,
     has_builtin_resolvers: bool,
@@ -76,6 +78,7 @@ impl Default for CortenQLBuilder {
             resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
             allow_subscriptions: false,
             schema_configuration: None,
+            scopes: None,
             document_provider_factory: Arc::new(|_, _| Arc::new(CachingPreparsedDocumentProvider::default())),
             modules: Vec::new(),
             has_builtin_resolvers: true,
@@ -90,6 +93,12 @@ impl CortenQLBuilder {
     /// The schema, and which schemas clients can use. Required.
     pub fn with_schema_configuration(mut self, schema_configuration: SchemaConfiguration) -> Self {
         self.schema_configuration = Some(schema_configuration);
+        self
+    }
+    /// Replaces the schemas that clients can use, as [`SchemaConfiguration::with_scopes`] does. For a service that
+    /// gets its schema from its tenants. It does not matter whether the schema is set before or after.
+    pub fn with_scopes(mut self, scopes: impl IntoIterator<Item = ScopeConfig>) -> Self {
+        self.scopes = Some(scopes.into_iter().collect());
         self
     }
     /// Adds the resolvers of tenant modules, as `load_modules` of the tenant runtime returns them. Can be called
@@ -204,12 +213,15 @@ impl CortenQLBuilder {
     /// if it is invalid, and with a `GraphQLBuildError` if the modules do not fit the schema: a field or type
     /// with `@resolver` has no resolver (unless validation is lenient), a required selection is invalid, or the
     /// schema has subscriptions, which are not supported.
-    pub async fn build(self) -> Result<CortenQL, Throwable> {
-        let Some(schema_configuration) = &self.schema_configuration else {
+    pub async fn build(mut self) -> Result<CortenQL, Throwable> {
+        let Some(mut schema_configuration) = self.schema_configuration.take() else {
             let message = "A service needs a schema: call with_schema_configuration";
             return Err(IllegalArgumentException(message.into()).into());
         };
-        let schemas = SchemaRegistry::new(schema_configuration)?;
+        if let Some(scopes) = self.scopes.take() {
+            schema_configuration = schema_configuration.with_scopes(scopes);
+        }
+        let schemas = SchemaRegistry::new(&schema_configuration)?;
         self.build_with(Arc::new(schemas)).await
     }
 
