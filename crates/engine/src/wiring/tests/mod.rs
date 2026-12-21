@@ -24,6 +24,5 @@ mod selective_field_test;
 mod selective_helpers;
 mod selective_node_test;
 mod selective_source_test;
-mod shadow_execution_test;
 mod subquery_test;
 mod variables_resolver_test;

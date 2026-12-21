@@ -82,8 +82,7 @@ pub enum ExecutionOrigin {
 pub struct Constants {
     /// The operation of the client.
     pub operation: Arc<OperationContext>,
-    /// The results of the root type of the operation. Replaced for an operation within the operation
-    /// and for a shadow execution.
+    /// The results of the root type of the operation. Replaced for an operation within the operation.
     pub root_engine_result: ObjectEngineResult,
     /// Where new asynchronous work is started. Replaced for a part of the request.
     pub scope: RequestScope,
@@ -148,7 +147,7 @@ impl ParentFieldValue {
 /// Immutable. Going to a field or an object makes new parameters that remember the old ones.
 #[derive(Clone)]
 pub struct ExecutionParameters {
-    /// What belongs to the request. A shadow execution has its own.
+    /// What belongs to the request.
     pub request: Arc<RequestState>,
     /// What stays the same during the operation.
     pub constants: Constants,
@@ -170,7 +169,7 @@ pub struct ExecutionParameters {
     pub step_info: Arc<ExecutionStepInfo>,
     /// The selections on the current object.
     pub selection_set: Arc<SelectionSet>,
-    /// Collects the errors of the current plan. A child plan and a shadow execution have their own.
+    /// Collects the errors of the current plan. A child plan has its own.
     pub error_accumulator: Arc<ErrorAccumulator>,
     /// The parameters that these were made from.
     pub origin: ExecutionOrigin,
@@ -186,8 +185,6 @@ pub struct ExecutionParameters {
     pub defer_usages: Arc<DeferUsageSet>,
     /// The groups of the `@defer`s around the current object.
     pub defer_map: DeferMap,
-    /// For everything below a field that is executed a second time, to compare the results.
-    pub is_shadow_field_execution: bool,
     /// Whether this is in a child plan, and not in the plan of the operation.
     pub is_child_plan: bool,
     /// Replaces the caller that follows from the origin.
@@ -346,45 +343,6 @@ impl ExecutionParameters {
             selection_set: plan.selection_set.clone(),
             // An earlier call may wait for this one, so they must not be in the same batch.
             mat_batch_depth: selection.mat_batch_depth + 1,
-            ..self.clone()
-        }))
-    }
-
-    /// The same field for a second execution, which has its own results, errors and data loaders.
-    /// Such an execution cannot use `@parent` fields, because those results are not separate.
-    pub(crate) fn for_shadow_execution(
-        &self,
-        request: Arc<RequestState>,
-        scope: RequestScope,
-    ) -> Result<Arc<Self>, Throwable> {
-        if self.field.is_none() {
-            let message = "Shadow field execution requires execution parameters for a current field";
-            return Err(illegal_state(message.into()));
-        }
-        if self.is_shadow_field_execution {
-            return Err(illegal_state("Shadow field execution cannot be nested".into()));
-        }
-        let mut results: Vec<(&ObjectEngineResult, ObjectEngineResult)> = Vec::new();
-        let mut fork = |result| {
-            if let Some((_, fork)) = results.iter().find(|(original, _)| original.same(result)) {
-                return fork.clone();
-            }
-            let fork = ObjectEngineResult::new(ObjectEngineResult::object_type(result).clone(), None);
-            request.add_result(&fork);
-            results.push((result, fork.clone()));
-            fork
-        };
-        let root_engine_result = fork(&self.constants.root_engine_result);
-        let query_engine_result = fork(&self.query_engine_result);
-        let current_object_engine_result = fork(&self.current_object_engine_result);
-        Ok(Arc::new(Self {
-            constants: Constants { root_engine_result, scope, ..self.constants.clone() },
-            request,
-            query_engine_result,
-            current_object_engine_result,
-            error_accumulator: Arc::default(),
-            is_shadow_field_execution: true,
-            mat_batch_depth: 0,
             ..self.clone()
         }))
     }
