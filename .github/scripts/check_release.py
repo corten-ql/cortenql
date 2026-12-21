@@ -49,7 +49,7 @@ def check_package(name, package, files, readme):
         raise ValueError(f"{name}: crates.io takes up to five keywords of up to 20 characters")
     if not package["categories"] or not CATEGORIES.issuperset(package["categories"]):
         raise ValueError(f"{name}: unknown category in {package['categories']}")
-    unneeded = [file for file in files if re.search(r"(^|/)(tests|testdata)/|^schema.graphqls$", file)]
+    unneeded = [file for file in files if re.search(r"(^|/)(tests|testdata)/|^schema/", file)]
     if unneeded:
         raise ValueError(f"{name}: the archive has {unneeded}")
     # crates.io resolves relative links against the repository, where the packaged README does not exist.
@@ -92,7 +92,8 @@ def run_consumer(packages, toolchain):
     with tempfile.TemporaryDirectory() as work:
         app = Path(work)
         (app / "src").mkdir()
-        for language, filename in (("toml", "Cargo.toml"), ("graphql", "schema.graphqls"), ("rust", "src/main.rs")):
+        (app / "schema").mkdir()
+        for language, filename in (("toml", "Cargo.toml"), ("graphql", "schema/greetings.graphqls"), ("rust", "src/main.rs")):
             content = re.search(r"```" + language + r"\n(.*?)```", readme, re.S)[1]
             if language == "toml":
                 content = '[package]\nname = "hello-cortenql"\nversion = "0.1.0"\nedition = "2024"\n' + content

@@ -2,33 +2,91 @@
 //!
 //! There are two ways to put a service together:
 //!
-//! - **Independent tenants.** Each tenant crate has its own schema files and calls [`schema!`](crate::schema)
-//!   for them. Its entry point gives a [`Tenant`], and the host calls [`compose`] with the tenants it wants.
-//!   Leaving a tenant out removes its fields and its resolvers together.
+//! - **Independent tenants.** Each tenant is a crate with a folder `schema` and [`module!`](crate::module!) in
+//!   its `lib.rs`, and the host calls [`compose`] with the tenants it wants. Leaving a tenant out removes its
+//!   fields and its resolvers together.
 //! - **A shared schema.** Types of several tenants refer to each other, so one crate generates the types for
 //!   the whole schema once. The host sets that schema on [`CortenQL::builder`] and gives it the modules
 //!   with [`load_modules`]. [`compose`] is not used, since it would add the shared schema once per tenant.
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_service::builder::CortenQLBuilder;
+use cortenql_tenant_runtime::registration::register;
 
-use crate::{load_modules, CortenQL, Result, SchemaConfiguration, TenantModule};
+use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, TenantModule};
+
+/// Makes this crate a module of a service: its schema is in the folder `schema` next to its `Cargo.toml`, and its
+/// resolvers are those with `#[resolver]`, in any file. Goes into `lib.rs`, once.
+///
+/// It adds two items to the crate:
+///
+/// - `pub mod schema`, with the Rust types of the schema. It is what [`schema!`](crate::schema!) without arguments
+///   generates.
+/// - `pub fn module() -> Tenant`, which the host gives to [`compose`]. The name of the tenant is that of the
+///   package.
+///
+/// What resolvers need from the host, such as a database, the host adds with [`Tenant::with_service`]. For what the
+/// module has itself, the macro takes a function from `Tenant` to `Tenant`.
+///
+/// ```ignore
+/// // modules/posts/src/lib.rs, with the schema in modules/posts/schema/
+/// cortenql::module!();
+///
+/// // modules/films/src/lib.rs, a module with data of its own
+/// cortenql::module!(with_data);
+///
+/// fn with_data(module: Tenant) -> Tenant {
+///     module.with_service(Arc::new(Films::default()))
+/// }
+///
+/// // src/main.rs
+/// let modules = [posts::module().with_service(database), films::module()];
+/// let service = compose(modules)?.build().await?;
+/// ```
+#[macro_export]
+macro_rules! module {
+    () => {
+        $crate::module!(::core::convert::identity);
+    };
+    ($configure:expr $(,)?) => {
+        /// The Rust types of the schema.
+        #[allow(dead_code, missing_docs)]
+        pub mod schema {
+            $crate::schema!();
+        }
+
+        /// The schema and the resolvers of this crate, for `cortenql::compose`.
+        pub fn module() -> $crate::Tenant {
+            $configure($crate::Tenant::__registered(
+                ::core::env!("CARGO_PKG_NAME"),
+                $crate::tenant_runtime::__cortenql_registration_path!(),
+                schema::SDL,
+            ))
+        }
+    };
+}
 
 /// A tenant that supplies its own schema and resolvers to the host.
 ///
+/// Normally made by [`module!`](crate::module!). [`Tenant::new`] is for a tenant that is not a package of its own:
+///
 /// ```ignore
 /// mod generated {
-///     cortenql::schema!("schema/query.graphqls");
+///     cortenql::schema!("schemas/characters.graphqls");
 /// }
 ///
-/// pub fn module() -> cortenql::Result<cortenql::Tenant> {
+/// pub fn characters() -> cortenql::Result<cortenql::Tenant> {
 ///     Ok(cortenql::Tenant::new(generated::SDL, cortenql::tenant_module!("characters")?))
 /// }
 /// ```
 pub struct Tenant {
     sdl: &'static str,
     module: TenantModule,
+    /// The path that the resolvers are registered with. `None` if `module` already has them.
+    rust_module: Option<&'static str>,
+    services: Services,
 }
 
 impl Tenant {
@@ -36,7 +94,29 @@ impl Tenant {
     ///
     /// The name of the module is the identity of the tenant: [`compose`] refuses two tenants with one name.
     pub fn new(sdl: &'static str, module: TenantModule) -> Self {
-        Self { sdl, module }
+        Self { sdl, module, rust_module: None, services: Services::default() }
+    }
+
+    /// A tenant with the resolvers that are registered in `rust_module`. They are made by [`compose`], so that
+    /// services can still be added.
+    #[doc(hidden)]
+    pub fn __registered(name: &str, rust_module: &'static str, sdl: &'static str) -> Self {
+        Self { rust_module: Some(rust_module), ..Self::new(sdl, TenantModule::new(name)) }
+    }
+
+    /// Adds a service that resolvers get with `#[resolver(name)]`, such as a database. There is one of each type,
+    /// see [`Services`]. Each module has its own.
+    ///
+    /// For tenants of [`module!`](crate::module!). [`compose`] refuses a tenant of [`Tenant::new`] with services, since its resolvers were made before.
+    pub fn with_service<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
+        self.services = self.services.with(service);
+        self
+    }
+
+    /// Adds a document of fragments that all operations and required selections of the tenant can use by name.
+    pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
+        self.module = self.module.with_named_fragments(document);
+        self
     }
 
     /// The name of the tenant, which is the name of its module.
@@ -48,6 +128,21 @@ impl Tenant {
     pub fn sdl(&self) -> &'static str {
         self.sdl
     }
+
+    /// The module with its resolvers, which are made now if they were not yet.
+    fn into_module(self) -> Result<TenantModule> {
+        let Some(rust_module) = self.rust_module else {
+            if self.services.is_empty() {
+                return Ok(self.module);
+            }
+            let message = format!(
+                "Tenant '{}' has its resolvers already: give its services to tenant_module!, not to with_service",
+                self.name()
+            );
+            return Err(IllegalArgumentException(message).into());
+        };
+        register(self.module, rust_module, &self.services)
+    }
 }
 
 /// Starts a service of self-contained tenants.
@@ -57,12 +152,13 @@ impl Tenant {
 /// `with_mat_settings` or instrumentation can follow before `build()`. Calling `with_schema_configuration` on
 /// it replaces the composed schema.
 ///
-/// Fails if two tenants have the same name, with that name in the message, and if a module has two resolvers
-/// for one field or node. What needs the whole schema is found by `build()`: a definition that two tenants
-/// both have, a field that two tenants both resolve, and a field with `@resolver` that nobody resolves.
+/// Fails if two tenants have the same name, with that name in the message, if a resolver needs a service that its
+/// module does not have, and if a module has two resolvers for one field or node. What needs the whole schema is
+/// found by `build()`: a definition that two tenants both have, a field that two tenants both resolve, and a
+/// field with `@resolver` that nobody resolves.
 ///
 /// ```ignore
-/// let service = compose([characters::module()?, planets::module()?])?.build().await?;
+/// let service = compose([characters::module(), planets::module()])?.build().await?;
 /// ```
 pub fn compose(tenants: impl IntoIterator<Item = Tenant>) -> Result<CortenQLBuilder> {
     let (schema, modules) = combine(tenants)?;
@@ -79,14 +175,14 @@ fn combine(tenants: impl IntoIterator<Item = Tenant>) -> Result<(String, Vec<Ten
     for tenant in tenants {
         if !names.insert(tenant.name().to_owned()) {
             let message = format!(
-                "Tenant '{}' is composed more than once: each tenant needs a name of its own in tenant_module!",
+                "Tenant '{}' is composed more than once: each needs a name of its own, which is that of its package or in tenant_module!",
                 tenant.name()
             );
             return Err(IllegalArgumentException(message).into());
         }
         schema.push_str(tenant.sdl);
         schema.push('\n');
-        modules.push(tenant.module);
+        modules.push(tenant.into_module()?);
     }
     Ok((schema, modules))
 }
@@ -113,5 +209,11 @@ mod tests {
         let error = combine([tenant("films", ""), tenant("planets", ""), tenant("films", "")]).err().unwrap();
         assert!(error.to_string().contains("Tenant 'films' is composed more than once"), "{error}");
         assert!(compose([tenant("films", ""), tenant("films", "")]).is_err());
+    }
+
+    #[test]
+    fn services_come_too_late_for_resolvers_that_are_made() {
+        let error = combine([tenant("films", "").with_service(Arc::new(1))]).err().unwrap();
+        assert!(error.to_string().contains("give its services to tenant_module!"), "{error}");
     }
 }

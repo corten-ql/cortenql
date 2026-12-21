@@ -41,7 +41,7 @@ What follows from them:
 
 There are two patterns, and `crates/cortenql/src/tenant.rs` documents both.
 
-**Independent tenants.** Each tenant crate calls `schema!` for its own files, so its generated types are private to it. Its entry point returns a `Tenant`: the SDL and the module of resolvers together. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `examples/cli-starter` and `examples/todo-app` are this pattern with one tenant, and `crates/cortenql/tests/compose.rs` tests it with several. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
+**Independent tenants.** Each tenant crate has its SDL in a folder `schema` and calls `cortenql::module!()`, which generates its types and `module()`. That returns a `Tenant`: the SDL, and where the resolvers are registered. The host calls `compose` with the tenants it wants. The schema of the service is their SDL in order, and a tenant that is left out is gone with its fields. `examples/cli-starter` and `examples/todo-app` are this pattern with one tenant, and `crates/cortenql/tests/compose.rs` tests it with several. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
 
 **A shared schema.** When types of different tenants refer to each other, a tenant cannot generate types from its own incomplete part. One contract crate lists the schema files of all tenants in one `schema!` call and exports the types. The tenants depend on the contract and not on each other. The host sets the contract's `SDL` on the builder once and loads the modules. `examples/blog-app` and `examples/starwars` are this pattern; their tenants cannot be removed one by one.
 
@@ -76,11 +76,11 @@ In both, the generated types exist at compile time and the service builds and va
 
 ## Tenant modules
 
-A `TenantModule` is a list of resolvers with what the engine has to know about each: the field or node type, whether it batches, whether it is selective, and its required selections. `#[resolver]` adds an entry to a list that the linker collects (`inventory`), and `tenant_module!` takes the entries of its Rust module. `load_modules` turns modules into the executors that the engine calls.
+A `TenantModule` is a list of resolvers with what the engine has to know about each: the field or node type, whether it batches, whether it is selective, and its required selections. `#[resolver]` adds an entry to a list that the linker collects (`inventory`), and `module!` and `tenant_module!` take the entries of their Rust module. `load_modules` turns modules into the executors that the engine calls.
 
 Resolvers are ordinary values. What they share, such as a database, comes from the `Services` of their module by type, so two tenants can each have a service of the same type.
 
-Both macros use the caller's Cargo package name, version and Rust module path. The collector selects the exact module and its descendants, so `app::films_extra` is outside `app::films`. Two versions of the same tenant can coexist. Two sources with identical package name, version and module path still share the same key. Only selected tenants contribute resolvers.
+All three macros use the caller's Cargo package name, version and Rust module path. The collector selects the exact module and its descendants, so `app::films_extra` is outside `app::films`. Two versions of the same tenant can coexist. Two sources with identical package name, version and module path still share the same key. Only selected tenants contribute resolvers.
 
 ## Errors
 

@@ -10,12 +10,14 @@
 //! - [`CortenQLService`]: the trait with `execute` and `reactive_execute`. A request is an [`ExecutionInput`] and the
 //!   [`SchemaId`] of the schema it runs against.
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
+//! - [`module!`]: makes a crate a module of the service, with the schema in its folder `schema` and all its
+//!   resolvers.
 //! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`.
 //! - [`Tenant`] and [`compose`]: a tenant with its schema and its resolvers, and the service made of the
 //!   tenants that a host selects. For types that tenants share, one crate generates the schema and the host
 //!   uses the builder directly.
-//! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the resolvers of a tenant and
-//!   what they share.
+//! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the parts of a tenant, to put
+//!   together by hand.
 //! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
 //!   [`NodeResolver`](prelude::NodeResolver) and [`BatchNodeResolver`](prelude::BatchNodeResolver): the traits
 //!   that resolvers implement, with [`Requirements`](prelude::Requirements) for the fields they need first.
@@ -61,7 +63,7 @@ pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfi
 pub use cortenql_tenant_api::{batching, Result, Throwable};
 pub use cortenql_tenant_runtime::access_checks::AccessChecks;
 pub use cortenql_tenant_runtime::registration::Services;
-/// Registers a resolver, so that [`tenant_module!`] finds it.
+/// Registers a resolver, so that [`module!`] and [`tenant_module!`] find it.
 pub use cortenql_tenant_runtime::resolver;
 pub use cortenql_tenant_runtime::tenant_module;
 pub use cortenql_tenant_runtime::tenant_module::{load_modules, TenantModule};
