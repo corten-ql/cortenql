@@ -21,27 +21,19 @@ pub struct ResolverMetadata {
     pub resolver_type: ResolverType,
     /// From the tenant module this resolver belongs to, if available.
     pub tenant_metadata: Option<TenantModuleMetadata>,
-    /// Whether execution is proxied to a remote resolver service.
-    pub is_remote: bool,
 }
 impl ResolverMetadata {
-    /// The metadata of a resolver of the tenant API. It is not remote.
+    /// The metadata of a resolver of the tenant API.
     pub fn for_modern(
         name: impl Into<String>,
         resolver_type: ResolverType,
         tenant_metadata: Option<TenantModuleMetadata>,
     ) -> Self {
-        Self { flavor: "modern".into(), name: name.into(), resolver_type, tenant_metadata, is_remote: false }
+        Self { flavor: "modern".into(), name: name.into(), resolver_type, tenant_metadata }
     }
     /// The metadata of a mock resolver in tests.
     pub fn for_mock(name: impl Into<String>) -> Self {
-        Self {
-            flavor: "mock".into(),
-            name: name.into(),
-            resolver_type: ResolverType::Mock,
-            tenant_metadata: None,
-            is_remote: false,
-        }
+        Self { flavor: "mock".into(), name: name.into(), resolver_type: ResolverType::Mock, tenant_metadata: None }
     }
     /// `flavor:name`. Used as a tag in metrics.
     pub fn to_tag_string(&self) -> String {
