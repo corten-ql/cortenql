@@ -181,9 +181,6 @@ pub struct CollectContext {
     pub variables: Arc<JsonMap>,
     /// The fragment definitions of the plan.
     pub fragments: Fragments,
-    /// Keeps the child plans of a field even if they were made for a field of another type. Normally a field
-    /// only keeps the child plans whose origin is that field on the object type.
-    pub field_rss_origin_filtering_kill_switch_enabled: bool,
     /// Without this, `@defer` has no effect.
     pub incremental_execution_enabled: bool,
 }
@@ -289,7 +286,7 @@ fn fragment<'a>(fragments: &'a Fragments, name: &str) -> Result<&'a Arc<Fragment
 /// The field without constraints, and only with the child plans that apply to this object type.
 ///
 /// A child plan applies if it is on the object type or on a root type, and if it was made for this field of
-/// this type (unless the kill switch of the context is on). The field is not copied if nothing changes.
+/// this type. The field is not copied if nothing changes.
 fn collected(field: &Arc<Field>, object_type: &Name, ctx: &CollectContext) -> Arc<Field> {
     let schema = &ctx.schema.schema().schema_definition;
     let applies = |plan: &FieldChildPlan| {
@@ -297,7 +294,7 @@ fn collected(field: &Arc<Field>, object_type: &Name, ctx: &CollectContext) -> Ar
         let is_on_type = plan.parent_type == *object_type || roots.any(|root| root.name == plan.parent_type);
         let (origin_type, origin_field) = &plan.origin_coordinate;
         let is_for_field = field.field.name == origin_field.as_str() && *object_type == origin_type.as_str();
-        is_on_type && (ctx.field_rss_origin_filtering_kill_switch_enabled || is_for_field)
+        is_on_type && is_for_field
     };
     if field.constraints == Constraints::Unconstrained && field.child_plans.iter().all(applies) {
         return field.clone();
@@ -533,7 +530,6 @@ struct SubfieldsKey {
     field: ByAddress<CollectedField>,
     variables: ByAddress<JsonMap>,
     fragments: ByAddress<IndexMap<Name, Arc<FragmentDefinition>>>,
-    field_rss_origin_filtering_kill_switch_enabled: bool,
     incremental_execution_enabled: bool,
 }
 impl Default for CachedCollectSubfields {
@@ -560,7 +556,6 @@ impl CollectSubfields for CachedCollectSubfields {
             field: ByAddress(field.clone()),
             variables: ByAddress(ctx.variables.clone()),
             fragments: ByAddress(ctx.fragments.map.clone()),
-            field_rss_origin_filtering_kill_switch_enabled: ctx.field_rss_origin_filtering_kill_switch_enabled,
             incremental_execution_enabled: ctx.incremental_execution_enabled,
         };
         let mut results = self.results.lock().unwrap();

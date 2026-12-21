@@ -47,7 +47,6 @@ use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironme
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
-use crate::runtime::resolvers::resolver_data_fetcher::NoTenantNames;
 use crate::runtime::select::EngineSelectionSetFactoryImpl;
 use crate::runtime::value::Value;
 
@@ -76,7 +75,6 @@ pub struct Setup {
     pub operation_name: Option<String>,
     pub root: JsonValue,
     pub is_introspection_disabled: bool,
-    pub bypass_policy_check_directive_enabled: bool,
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     pub missing_field_errors_enabled: bool,
@@ -96,7 +94,6 @@ impl Setup {
             operation_name: None,
             root: json!({}),
             is_introspection_disabled: false,
-            bypass_policy_check_directive_enabled: false,
             exception_handler: Arc::new(SimpleDataFetcherExceptionHandler),
             missing_field_reporter: Arc::new(NoopErrorReporter),
             missing_field_errors_enabled: false,
@@ -172,9 +169,6 @@ impl Setup {
                 type_checkers: self.registry.type_checkers.clone(),
             }),
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
-            tenant_name_resolver: Arc::new(NoTenantNames),
-            field_rss_origin_filtering_kill_switch_enabled: false,
-            bypass_policy_check_directive_enabled: self.bypass_policy_check_directive_enabled,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             incremental_execution_enabled: false,

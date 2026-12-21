@@ -3,7 +3,6 @@
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{data, error, errors, Setup, TestChecker};
-use super::mock_registry::MockRegistry;
 
 async fn complete(sdl: &str, json: JsonValue) -> (JsonValue, Vec<String>) {
     let result = Setup::new(sdl).fetch_value("Query.x", json).run("{ x }").await;
@@ -106,35 +105,16 @@ async fn bubbling_can_be_turned_off() {
     assert!(errors(&result)[0].contains("TEST ERROR"));
 }
 
+/// Upstream has a mode in which `@bypassPolicyCheck` turns off the checks of a field.
 #[tokio::test]
-async fn a_directive_can_bypass_access_checks() {
-    let run = |is_enabled: bool, query: &'static str, checked: &'static str, required: MockRegistry| async move {
-        let sdl = "directive @bypassPolicyCheck on FIELD type Query { field: String helper: String items: [String] }";
-        let mut setup = Setup::new(sdl)
-            .fetch_value("Query.field", json!("hello"))
-            .fetch_value("Query.helper", json!("internal helper value"))
-            .field_checker(checked, TestChecker::denying("permission denied"))
-            .required(required);
-        setup.bypass_policy_check_directive_enabled = is_enabled;
-        let result = setup.run(query).await;
-        (data(&result)["field"].clone(), result.errors.len())
-    };
-    let none = MockRegistry::default;
-    let helper = none().field_resolver("Query.field", "helper @bypassPolicyCheck", vec![]);
-    assert_eq!((json!("hello"), 0), run(true, "{ field }", "Query.helper", helper).await);
-    assert_eq!((json!("hello"), 0), run(true, "{ field @bypassPolicyCheck }", "Query.field", none()).await);
-    assert_eq!((json!(null), 1), run(true, "{ field }", "Query.field", none()).await);
-    assert_eq!((json!(null), 1), run(false, "{ field @bypassPolicyCheck }", "Query.field", none()).await);
-}
-
-#[tokio::test]
-async fn bypassing_the_checks_of_a_list_includes_its_items() {
-    let sdl = "directive @bypassPolicyCheck on FIELD type Query { users: [User] } type User { name: String }";
-    let users = json!([{"name": "Ada"}]);
-    let mut setup = Setup::new(sdl)
-        .fetch_value("Query.users", users.clone())
+async fn a_query_cannot_turn_off_access_checks() {
+    let sdl = "directive @bypassPolicyCheck on FIELD
+        type Query { field: String users: [User] } type User { name: String }";
+    let setup = Setup::new(sdl)
+        .fetch_value("Query.field", json!("hello"))
+        .fetch_value("Query.users", json!([{"name": "Ada"}]))
+        .field_checker("Query.field", TestChecker::denying("permission denied"))
         .type_checker("User", TestChecker::denying("permission denied"));
-    setup.bypass_policy_check_directive_enabled = true;
-    assert_eq!(json!({"users": users}), setup.data("{ users @bypassPolicyCheck { name } }").await);
-    assert_eq!(json!({"users": [null]}), data(&setup.run("{ users { name } }").await));
+    let result = setup.run("{ field @bypassPolicyCheck users @bypassPolicyCheck { name } }").await;
+    assert_eq!((json!({"field": null, "users": [null]}), 2), (data(&result), result.errors.len()));
 }

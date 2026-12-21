@@ -30,7 +30,7 @@ use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
-use crate::api::resolver_metadata::ResolverMetadata;
+use crate::api::resolver_metadata::{ResolverMetadata, TenantModuleMetadata};
 use crate::api::result_path::ResultPath;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
@@ -387,6 +387,10 @@ impl Resolver {
         self.metadata = ResolverMetadata::for_mock(name);
         self
     }
+    pub fn of_tenant(mut self, name: &str) -> Self {
+        self.metadata.tenant_metadata = Some(TenantModuleMetadata { name: Some(name.into()) });
+        self
+    }
     fn attribution(&self) -> Option<ExecutionAttribution> {
         Some(ExecutionAttribution::from_resolver(&self.metadata.name))
     }
@@ -601,7 +605,6 @@ impl Module {
         // Kotlin: `EngineConfiguration.featureTestDefault`, which turns the runtime flags on.
         let config = EngineConfiguration {
             missing_field_errors_enabled: true,
-            field_rss_origin_filtering_kill_switch_enabled: true,
             mat: MatSettings { is_enabled: true, ..MatSettings::default() },
             ..EngineConfiguration::default()
         };

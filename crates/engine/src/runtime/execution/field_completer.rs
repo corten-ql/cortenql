@@ -66,17 +66,6 @@ fn completed_null() -> Completed {
     Value::Sync(CompletedValue::default())
 }
 
-/// A directive for queries that is only there during a migration at Airbnb.
-const BYPASS_POLICY_CHECK_DIRECTIVE: &str = "bypassPolicyCheck";
-
-/// Whether the access checks of the field and of its items are ignored: the parameters say so, or the
-/// request allows `@bypassPolicyCheck` and the field has it.
-fn bypasses_checks(field: &CollectedField, parameters: &ExecutionParameters) -> bool {
-    parameters.bypass_checks_during_completion
-        || (parameters.request.bypass_policy_check_directive_enabled
-            && field.field().field.directives.has(BYPASS_POLICY_CHECK_DIRECTIVE))
-}
-
 /// Completes the current object, as soon as the fields that it needs now are there.
 ///
 /// It waits until the object is resolved, and normally also until all its fields are fetched (see
@@ -195,7 +184,7 @@ fn complete_collected(parameters: &Arc<ExecutionParameters>, collected: &Collect
 fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFields) -> Outcome<Completed> {
     let mut values = Vec::with_capacity(fields.len());
     for (name, field) in fields {
-        values.push((name.to_string(), FetchedField::new(parameters, field)?.complete(parameters)?));
+        values.push((name.to_string(), FetchedField::new(parameters, field)?.complete()?));
     }
     to_object(values)
 }
@@ -233,18 +222,17 @@ pub(crate) fn complete_group(parameters: &Arc<ExecutionParameters>, fields: &Col
     for (name, field) in fields {
         let fetched = FetchedField::new(parameters, field)?;
         let early = match is_engine_managed_field(parameters, field) {
-            true => Some(fetched.clone().complete(parameters)?),
+            true => Some(fetched.clone().complete()?),
             false => None,
         };
         prepared.push((name.to_string(), fetched, early));
     }
     let early: Vec<_> = prepared.iter().filter_map(|(_, _, early)| early.clone()).collect();
     let fetched: Vec<_> = prepared.iter().map(|(_, field, _)| field.raw.clone()).collect();
-    let parameters = parameters.clone();
     let complete = move || {
         let mut values = Vec::with_capacity(prepared.len());
         for (name, field, early) in prepared {
-            values.push((name, early.map_or_else(|| field.complete(&parameters), Ok)?));
+            values.push((name, early.map_or_else(|| field.complete(), Ok)?));
         }
         to_object(values)
     };
@@ -280,9 +268,9 @@ impl FetchedField {
             parameters,
         })
     }
-    /// Completes the field, with its access check unless the object's parameters or the query bypass it.
-    fn complete(self, object_parameters: &ExecutionParameters) -> Outcome<Completed> {
-        let result = checked_result(self.raw, self.check, bypasses_checks(&self.field, object_parameters))?;
+    /// Completes the field, with its access check.
+    fn complete(self) -> Outcome<Completed> {
+        let result = checked_result(self.raw, self.check)?;
         complete_field(self.field, self.parameters, result)
     }
 }
@@ -321,15 +309,10 @@ fn complete_field(
 
 /// The result, or the failure of the access check. Errors of the result come first.
 ///
-/// The check is ignored if `bypasses_check` is set, if there is none, or if the field is an object that
-/// resolved to null.
-fn checked_result(
-    raw: Value<SlotValue>,
-    check: Value<SlotValue>,
-    bypasses_check: bool,
-) -> Outcome<Value<Arc<FieldResolutionResult>>> {
+/// The check is ignored if there is none, or if the field is an object that resolved to null.
+fn checked_result(raw: Value<SlotValue>, check: Value<SlotValue>) -> Outcome<Value<Arc<FieldResolutionResult>>> {
     let result = raw.map(raw_result)?;
-    if bypasses_check || matches!(check, Value::Sync(SlotValue::Null)) {
+    if matches!(check, Value::Sync(SlotValue::Null)) {
         return Ok(result);
     }
     result.flat_map(move |result| {
@@ -439,14 +422,13 @@ fn complete_list(
     parameters: &Arc<ExecutionParameters>,
     cells: &[FieldCell],
 ) -> Outcome<Completed> {
-    let bypasses_checks = bypasses_checks(field, parameters);
     let observation = parameters.constants.instrumentation.begin_field_list_completion(parameters)?;
     dispatched(&observation)?;
     let mut items = Vec::with_capacity(cells.len());
     for (index, cell) in cells.iter().enumerate() {
         let item_parameters = parameters.for_list_item(index)?;
         let (raw, check) = (cell.get_value(RAW_VALUE_SLOT)?, cell.get_value(ACCESS_CHECK_SLOT)?);
-        let item = handle_failures(checked_result(raw, check, bypasses_checks)?, &item_parameters)?;
+        let item = handle_failures(checked_result(raw, check)?, &item_parameters)?;
         let field = field.clone();
         items.push(item.flat_map(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
     }

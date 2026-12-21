@@ -43,7 +43,6 @@ impl Fixture {
             schema: self.schema.clone(),
             variables: Arc::new(map(variables)),
             fragments: plan.fragments.clone(),
-            field_rss_origin_filtering_kill_switch_enabled: false,
             incremental_execution_enabled: self.incremental,
         };
         PlanContext { collect, collect_fields: Arc::default() }

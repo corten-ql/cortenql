@@ -11,7 +11,6 @@ use cortenql_engine::api::materialized_field_value_reader::{
 };
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use cortenql_engine::runtime::mat::MatSettings;
-use cortenql_engine::runtime::resolvers::resolver_data_fetcher::NoTenantNames;
 use cortenql_engine::runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use cortenql_errors::throwable::IllegalArgumentException;
@@ -41,8 +40,7 @@ async fn subscriptions_are_not_supported() {
     for configuration in [SchemaConfiguration::from_sdl(sdl), SchemaConfiguration::from_sdl(sdl).with_scopes([])] {
         let builder = CortenQL::builder().with_schema_configuration(configuration);
         assert_eq!(expected, build_error(builder.clone().build().await).0);
-        assert!(builder.clone().allow_subscriptions(true).build().await.is_ok());
-        assert!(builder.enable_airbnb_bypass_do_not_use(Arc::new(NoTenantNames)).build().await.is_ok());
+        assert!(builder.allow_subscriptions(true).build().await.is_ok());
     }
     assert!(build("extend type Query { a: String }  extend type Mutation { b: String }").await.is_ok());
 

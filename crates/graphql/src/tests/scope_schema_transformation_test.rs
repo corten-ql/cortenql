@@ -91,22 +91,6 @@ fn full_view_preserves_an_unscoped_schema_without_validation() {
 }
 
 #[test]
-fn only_internal_views_show_bypass_policy_check() {
-    let builder = scope_aware(
-        r#"
-        directive @bypassPolicyCheck on FIELD
-        type Query @scope(to: ["public"]) { publicField: String }
-        "#,
-        &["public"],
-    );
-    let shows = |schema: GraphQLSchema| schema.directive_definitions.contains_key("bypassPolicyCheck");
-    assert!(shows(view(&builder, SchemaView::Full)));
-    assert!(!shows(view(&builder, SchemaView::Base)));
-    assert!(!shows(scoped(&builder, &["public"])));
-    assert!(shows(scoped_full(&builder, &["public"])));
-}
-
-#[test]
 fn does_not_transform_the_full_schema() {
     let builder = scope_aware(fixture!("simple/source"), &FIXTURE_SCOPES);
     let full = view(&builder, SchemaView::Full);
