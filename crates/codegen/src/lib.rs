@@ -25,6 +25,7 @@ use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
+pub use cortenql_graphql::schema_files::schema_files;
 pub use generator::generate;
 use generator::{generate_with, ApiPath};
 
