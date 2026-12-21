@@ -48,7 +48,7 @@ By default clients read the name of the error type and its message, as above. Wi
 {{#include ../../snippets/requests/errors-field.json}}
 ```
 
-A function that makes such an error saves the repetition, as in [`errors.rs`](repo:examples/blog-app/modules/contract/src/errors.rs) of the blog app.
+A function that makes such an error saves the repetition, as in [`errors.rs`](repo:examples/blog-app/common/src/errors.rs) of the blog app.
 
 ## Errors with a type
 
