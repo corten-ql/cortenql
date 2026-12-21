@@ -182,7 +182,6 @@ impl EngineImpl {
             selection_set_factory: selection_set_factory.clone(),
             dispatcher_registry: dispatcher_registry.clone(),
             resolver_instrumentation: config.resolver_instrumentation.clone(),
-            tenant_name_resolver: config.tenant_name_resolver.clone(),
             field_rss_origin_filtering_kill_switch_enabled: config.field_rss_origin_filtering_kill_switch_enabled,
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,

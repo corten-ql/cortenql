@@ -10,7 +10,6 @@ use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::mat::MatSettings;
 use crate::runtime::query_plan::cached::MeterRegistry;
 use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
-use crate::runtime::resolvers::resolver_data_fetcher::{NoTenantNames, TenantNameResolver};
 
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
 #[derive(Clone)]
@@ -35,8 +34,6 @@ pub struct EngineConfiguration {
     pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
     /// Shared by all tenant APIs, so they can read each other's IDs. The default is the standard format.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
-    /// Finds the tenant that owns a field. The default knows no tenants.
-    pub tenant_name_resolver: Arc<dyn TenantNameResolver>,
 }
 impl Default for EngineConfiguration {
     fn default() -> Self {
@@ -53,7 +50,6 @@ impl Default for EngineConfiguration {
             instrumentation: Arc::new(NoInstrumentation),
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
-            tenant_name_resolver: Arc::new(NoTenantNames),
         }
     }
 }
