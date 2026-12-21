@@ -1,5 +1,6 @@
 //! Kotlin: `NodeResolverContract`, and the tests about callers of `NodeDataLoaderContract`.
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -228,4 +229,43 @@ async fn builtin_resolvers_find_nodes_by_global_id() {
         assert_eq!(json!({"node": null}), data(&result));
         assert!(errors(&result)[0].contains(message), "{:?}", errors(&result));
     }
+}
+
+/// Two resolvers share the load of a node, and the one that started it stops waiting.
+#[tokio::test]
+async fn a_shared_node_is_loaded_again_if_the_first_caller_gives_up() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let (is_first, has_started) = (AtomicBool::new(true), started.clone());
+    let thing = NodeResolver::new(move |_, context| {
+        let (is_first, started) = (is_first.swap(false, Ordering::SeqCst), started.clone());
+        async move {
+            if is_first {
+                started.notify_one();
+                std::future::pending::<()>().await;
+            }
+            Ok(object(context.full_schema(), "Thing", json!({"name": "a"})))
+        }
+    });
+    let name =
+        |call: Call| async move { child(&call.run_query("thing { name }", json!({})).await?, "thing")?.json("name") };
+    let hasty = Resolver::new(move |call| async move {
+        let _ = tokio::time::timeout(Duration::from_millis(50), name(call)).await;
+        Ok(json!("gave up"))
+    });
+    let patient = Resolver::new(move |call| {
+        let has_started = has_started.clone();
+        async move {
+            has_started.notified().await;
+            name(call).await
+        }
+    });
+    let sdl = "extend type Query { thing: Thing hasty: String patient: String }
+        type Thing implements Node { id: ID! name: String }";
+    let runner = module(sdl)
+        .field("Query.thing", Resolver::new(|call| async move { Ok(call.node("Thing", "1")) }))
+        .field("Query.hasty", hasty)
+        .field("Query.patient", patient)
+        .node("Thing", thing)
+        .engine();
+    runner.assert_data("{ patient hasty }", json!({"patient": "a", "hasty": "gave up"})).await;
 }
