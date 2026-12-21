@@ -33,9 +33,8 @@
 //! - [`values_resolver`] coerces arguments and variables to the types of the schema.
 //! - [`ids`] tells which fields hold global IDs.
 //!
-//! [`bit_vector`], [`masked_set`], [`schema_files`], [`source_location`] and [`extensions`] are small helpers for the above.
+//! [`masked_set`], [`schema_files`], [`source_location`] and [`extensions`] are small helpers for the above.
 pub mod ast_node;
-pub mod bit_vector;
 pub mod default_schema_factory;
 pub mod defer_usage;
 pub mod extensions;
