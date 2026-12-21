@@ -247,11 +247,6 @@ impl TypeDefinitionRegistry {
         document
     }
 
-    /// Drops the directive definitions that `keep` rejects.
-    pub(crate) fn retain_directive_definitions(&mut self, keep: impl Fn(&DirectiveDefinition) -> bool) {
-        self.directive_definitions.retain(|_, d| keep(d));
-    }
-
     /// The base definitions by name, for editing in place. Specification scalars are not in this map.
     pub(crate) fn types_mut(&mut self) -> &mut IndexMap<Name, Definition> {
         &mut self.types

@@ -37,7 +37,6 @@ impl Fixture {
             schema,
             variables: Arc::default(),
             fragments: plan.fragments.clone(),
-            field_rss_origin_filtering_kill_switch_enabled: false,
             incremental_execution_enabled: true,
         };
         Self { plan, ctx }
@@ -242,17 +241,13 @@ fn child_plans() {
         let registry = registry.field_checker_on("Query", "OtherNode.id", "node { __typename }", vec![]);
         registry.field_checker("HiveTable.id", "urn", vec![])
     };
-    let mut fixture = Fixture::with(sdl, "{ node { id ... on HiveTable { urn } } }", registry());
+    let fixture = Fixture::with(sdl, "{ node { id ... on HiveTable { urn } } }", registry());
     let ids = |fixture: &Fixture, object_type: &str| {
         let mut ids = origins(&fixture.below(&DefaultCollectFields, object_type, json!({}), None), "id");
         ids.sort();
         ids
     };
     assert_eq!(ids(&fixture, "HiveTable"), ["HiveTable.id:HiveTable"]);
-    assert_eq!(ids(&fixture, "OtherNode"), ["OtherNode.id:Query"]);
-    // The kill switch brings back the plan of the other type, because that is on a root type.
-    fixture.ctx.field_rss_origin_filtering_kill_switch_enabled = true;
-    assert_eq!(ids(&fixture, "HiveTable"), ["HiveTable.id:HiveTable", "OtherNode.id:Query"]);
     assert_eq!(ids(&fixture, "OtherNode"), ["OtherNode.id:Query"]);
 
     let registry = MockRegistry::default().field_checker("Query.x", "z", vec![]);
