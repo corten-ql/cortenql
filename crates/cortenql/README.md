@@ -16,7 +16,7 @@ tokio = { version = "1", features = ["macros", "rt"] }
 
 Tokio runs this example. If you already have an async runtime, use it instead.
 
-Create `schema.graphqls` next to your package's `Cargo.toml`.
+Create the folder `schema` next to your package's `Cargo.toml`, and in it `greetings.graphqls`.
 
 ```graphql
 extend type Query {
@@ -24,38 +24,35 @@ extend type Query {
 }
 ```
 
-In `src/main.rs`, generate the types and register the resolver.
+In `src/main.rs`, `module!` generates the types from that folder, and `#[resolver]` registers the resolver.
 
 ```rust
 use cortenql::prelude::*;
 
-mod generated {
-    cortenql::schema!("schema.graphqls");
-}
+cortenql::module!();
 
 struct Greeting;
 
 #[resolver]
-impl FieldResolver<generated::query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<generated::query::Greeting>) -> Result<String> {
+impl FieldResolver<schema::query::Greeting> for Greeting {
+    async fn resolve(&self, _: FieldContext<schema::query::Greeting>) -> Result<String> {
         Ok("Hello, World!".into())
     }
 }
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let hello = Tenant::new(generated::SDL, tenant_module!("hello")?);
-    let service = compose([hello])?.build().await?;
+    let service = compose([module()])?.build().await?;
     let response = service.execute(ExecutionInput::new("{ greeting }"), &SchemaId::Base).await?;
     assert_eq!(response.to_specification()["data"]["greeting"], "Hello, World!");
     Ok(())
 }
 ```
 
-Run `cargo run`. Cargo tracks the schema inputs to `schema!`. You can list multiple files in one call. The service validates the combined schema and resolver bindings at startup.
+Run `cargo run`. Every `.graphqls` file in the folder is part of the schema, and there is no list of files or resolvers. The service validates the combined schema and resolver bindings at startup.
 
-For independent tenant libraries, return a `Tenant` from each and pass them to `compose`. When types reference each other across tenants, generate the shared types once in a contract library and use `CortenQL::builder()`.
+When the service grows, give each subject a library in the folder `modules`, each with its own `schema` folder and `cortenql::module!()`, and pass them to `compose`: `compose([posts::module(), authors::module()])`.
 
-See the [examples](https://github.com/corten-ql/cortenql/tree/main/examples), from a small starter to a [service with a shared schema](https://github.com/corten-ql/cortenql/tree/main/examples/starwars).
+See the [examples](https://github.com/corten-ql/cortenql/tree/main/examples), from a small starter to a [service whose modules refer to each other](https://github.com/corten-ql/cortenql/tree/main/examples/starwars).
 
 This Apache-2.0 licensed port of [Airbnb Viaduct](https://github.com/airbnb/viaduct) is not affiliated with or endorsed by Airbnb.

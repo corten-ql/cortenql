@@ -43,7 +43,7 @@ Follow [Getting started](docs/getting-started.md) to build your own service.
 
 ## Writing a service
 
-A tenant for characters starts with a field in `schema/query.graphqls`.
+Each subject is a library crate in the folder `modules`, a *module*, with its part of the schema in a folder named `schema`. `modules/characters/schema/query.graphqls`:
 
 ```graphql
 extend type Query {
@@ -51,39 +51,35 @@ extend type Query {
 }
 ```
 
-`src/lib.rs`:
+`modules/characters/src/lib.rs`:
 
 ```rust
 use cortenql::prelude::*;
 
-mod generated {
-    cortenql::schema!("schema/query.graphqls");
-}
+cortenql::module!();
 
 struct Lookup;
 
 #[resolver]
-impl FieldResolver<generated::query::Hero> for Lookup {
-    async fn resolve(&self, _: FieldContext<generated::query::Hero>) -> Result<String> {
+impl FieldResolver<schema::query::Hero> for Lookup {
+    async fn resolve(&self, _: FieldContext<schema::query::Hero>) -> Result<String> {
         Ok("Leia".into())
     }
 }
-
-pub fn module() -> Result<Tenant> {
-    Ok(Tenant::new(generated::SDL, tenant_module!("characters")?))
-}
 ```
 
-The host composes the tenants that it wants, and runs operations:
+The app composes the modules that it wants, and runs operations:
 
 ```rust
 use cortenql::prelude::*;
 
-let service: CortenQL = compose([characters::module()?, planets::module()?])?.build().await?;
+let service: CortenQL = compose([characters::module(), planets::module()])?.build().await?;
 let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId::Base).await?;
 ```
 
-`schema!` generates the Rust types at compile time and keeps the schema text as `SDL`. `#[resolver]` registers a resolver, and `tenant_module!` collects the resolvers of its Rust module and the modules below it. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.
+`module!` finds the schema files by itself, generates the Rust types at compile time in `schema`, and collects every `#[resolver]` of the crate. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.
+
+What resolvers need from the app, like a database, it adds with `posts::module().with_service(database)`, and `#[resolver(database)]` takes it.
 
 ### Installation
 
@@ -114,7 +110,7 @@ Until publication, use the checkout path above. See the [release checks](docs/re
 
 [Getting started](docs/getting-started.md) goes through a first service step by step.
 
-For services that want the generated files on disk, `examples/tutorials` generates its types in a build script with `cortenql_codegen`. Resolvers that need something, like a database, get it from the services of their module with `#[resolver(database)]`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
+For services that want the generated files on disk, `examples/tutorials` generates its types in a build script with `cortenql_codegen`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
 
 ## Layout
 
