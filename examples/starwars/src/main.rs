@@ -7,7 +7,7 @@ mod tests;
 use std::error::Error;
 
 use cortenql::prelude::*;
-use starwars_contract::schema::SDL;
+use starwars_common::schema::SDL;
 
 /// A schema that clients can use, by its ID and scopes.
 type ClientSchema = (&'static str, &'static [&'static str]);

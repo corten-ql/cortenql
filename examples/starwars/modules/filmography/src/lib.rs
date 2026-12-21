@@ -9,8 +9,8 @@ use cortenql::prelude::*;
 use std::sync::Arc;
 
 use data::{Cast, Characters};
-use starwars_contract::common::ExternalDataClient;
-use starwars_contract::{common, schema};
+use starwars_common::common::ExternalDataClient;
+use starwars_common::{common, schema};
 
 /// The other system of this module.
 struct FilmArchive;

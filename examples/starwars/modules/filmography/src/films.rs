@@ -3,7 +3,7 @@ use cortenql::prelude::*;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use starwars_contract::FilmCastData;
+use starwars_common::FilmCastData;
 
 use super::data::{self, Cast, Characters};
 use crate::common::{invalid, page_size, strings, Catalog, ExternalDataClient};

@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-starwars_contract = { path = "../contract" }
+starwars_common = { path = "../../common" }
 cortenql.workspace = true
 
 [lints]

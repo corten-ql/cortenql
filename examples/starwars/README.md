@@ -16,7 +16,7 @@ The host in `src/main.rs` selects scopes, installs the two resolver modules and 
 | --- | --- |
 | [filmography](modules/filmography) | Character and Film, mutations, archive client and in-memory data |
 | [universe](modules/universe) | Planet, Species, Starship, Vehicle and the catalog client |
-| [starwars_contract](modules/contract/src/lib.rs) | PageInfo, shared helpers and context types, FilmCastData and the generated schema |
+| [starwars_common](common/src/lib.rs) | PageInfo, shared helpers and context types, FilmCastData and the generated schema |
 
 Film references Planet and Planet references Film. The contract reads both tenants' SDL files in one `cortenql::schema!` call. It exports the generated Rust types to both libraries and `schema::SDL` to the host. Neither tenant imports its peer. A change to the shared schema can rebuild both tenants. Both resolver modules are required for this graph.
 
@@ -25,7 +25,7 @@ Add a schema file under its owner's `schema/` directory and list it once in the 
 Limits of this layout:
 
 - The contract reads the SDL files of its sibling packages by relative path. That works in this checkout. To distribute the contract on its own, the seven files would have to be inside its package. All packages of the demo have `publish = false`.
-- The schema is installed once on the builder, from `starwars_contract::schema::SDL`. `compose` is not used here: with a `Tenant` per module it would add the shared schema twice.
+- The schema is installed once on the builder, from `starwars_common::schema::SDL`. `compose` is not used here: with a `Tenant` per module it would add the shared schema twice.
 - Neither tenant can be left out, since each resolves fields of types that the other one returns.
 
 For independently removable tenants with private generated types, see [Getting started](../../docs/getting-started.md#6-add-another-module).

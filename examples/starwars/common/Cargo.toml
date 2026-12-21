@@ -1,5 +1,5 @@
 [package]
-name = "starwars_contract"
+name = "starwars_common"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
