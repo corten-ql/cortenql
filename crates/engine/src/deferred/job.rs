@@ -20,8 +20,6 @@ type Handler = Box<dyn FnOnce(&Throwable) + Send>;
 enum Phase {
     /// Accepts work.
     Active,
-    /// Ended normally.
-    Completed,
     /// Cancelled with this cause.
     Cancelled(Throwable),
 }
@@ -76,11 +74,11 @@ impl Job {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether the job is neither completed nor cancelled.
+    /// Whether the job was not cancelled.
     pub fn is_active(&self) -> bool {
         matches!(self.state().phase, Phase::Active)
     }
-    /// Whether the job was cancelled. A job that completed normally was not.
+    /// Whether the job was cancelled.
     pub fn is_cancelled(&self) -> bool {
         matches!(self.state().phase, Phase::Cancelled(_))
     }
@@ -107,18 +105,6 @@ impl Job {
         }
     }
 
-    /// Ends the job normally. Work still registered on it is released, not cancelled.
-    pub fn complete(&self) {
-        let released = {
-            let mut state = self.state();
-            if matches!(state.phase, Phase::Active) {
-                state.phase = Phase::Completed;
-            }
-            std::mem::take(&mut state.handlers)
-        };
-        drop(released);
-    }
-
     /// Runs `handler` once if the job is cancelled, immediately if it already is.
     /// Returns an id for [`Job::remove_handler`].
     pub fn on_cancel(&self, handler: impl FnOnce(&Throwable) + Send + 'static) -> Option<u64> {
@@ -130,7 +116,6 @@ impl Job {
                 state.handlers.insert(id, Box::new(handler));
                 return Some(id);
             }
-            Phase::Completed => return None,
             Phase::Cancelled(cause) => cause.clone(),
         };
         drop(state);
@@ -160,7 +145,6 @@ impl fmt::Debug for Job {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let phase = match self.state().phase {
             Phase::Active => "Active",
-            Phase::Completed => "Completed",
             Phase::Cancelled(_) => "Cancelled",
         };
         write!(f, "Job({phase})")
