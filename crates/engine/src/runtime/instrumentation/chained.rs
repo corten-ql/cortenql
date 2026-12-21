@@ -14,7 +14,6 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
 use crate::api::graphql_error::GraphQLError;
-use crate::api::shadow_field_execution::ShadowFieldExecutionComparison;
 use crate::api::ExecutionInput;
 use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
@@ -165,15 +164,6 @@ impl Instrumentation for ChainedInstrumentation {
         parameters: &ExecutionParameters,
     ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
         self.observe(|each| each.begin_field_execution(parameters))
-    }
-    /// Combines the comparisons that the instrumentations ask for into one.
-    fn request_shadow_field_execution(
-        &self,
-        parameters: &ExecutionParameters,
-    ) -> Outcome<Option<Arc<dyn ShadowFieldExecutionComparison>>> {
-        let requested = self.0.iter().map(|each| each.request_shadow_field_execution(parameters));
-        let requested: Vec<_> = requested.collect::<Outcome<_>>()?;
-        Ok(<dyn ShadowFieldExecutionComparison>::combine(requested.into_iter().flatten().collect()))
     }
     fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
         self.observe(|each| each.begin_field_fetching(environment))
