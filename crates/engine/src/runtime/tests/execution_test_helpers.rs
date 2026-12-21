@@ -169,7 +169,6 @@ impl Setup {
                 type_checkers: self.registry.type_checkers.clone(),
             }),
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
-            field_rss_origin_filtering_kill_switch_enabled: false,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             incremental_execution_enabled: false,

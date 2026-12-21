@@ -605,7 +605,6 @@ impl Module {
         // Kotlin: `EngineConfiguration.featureTestDefault`, which turns the runtime flags on.
         let config = EngineConfiguration {
             missing_field_errors_enabled: true,
-            field_rss_origin_filtering_kill_switch_enabled: true,
             mat: MatSettings { is_enabled: true, ..MatSettings::default() },
             ..EngineConfiguration::default()
         };

@@ -62,8 +62,6 @@ pub struct RequestState {
     pub dispatcher_registry: Arc<DispatcherRegistry>,
     /// Observes the calls of resolvers.
     pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
-    /// Turns off the rule that a field only keeps the child plans that were made for it. See `CollectContext`.
-    pub field_rss_origin_filtering_kill_switch_enabled: bool,
     /// Gets the reports about selected fields that a resolver did not return.
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported
@@ -114,7 +112,6 @@ impl RequestState {
             selection_set_factory: self.selection_set_factory.clone(),
             dispatcher_registry: self.dispatcher_registry.clone(),
             resolver_instrumentation: self.resolver_instrumentation.clone(),
-            field_rss_origin_filtering_kill_switch_enabled: self.field_rss_origin_filtering_kill_switch_enabled,
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             incremental_execution_enabled: self.incremental_execution_enabled,

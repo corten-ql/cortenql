@@ -262,8 +262,7 @@ fn serial_step(
 /// the objects below the field are fetched too. A `@parent` field is not reported to the
 /// instrumentation as a field execution. A shadow execution is started here if one is requested.
 ///
-/// Fails with an illegal state if the field carries a child plan that belongs to another field, unless
-/// the kill switch for that check is on.
+/// Fails with an illegal state if the field carries a child plan that belongs to another field.
 fn resolve_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -271,17 +270,15 @@ fn resolve_field(
     resolve_nested: bool,
 ) -> Outcome<Dispatch<SlotValue>> {
     let object_type = &parameters.step_info.object_type()?.name;
-    if !parameters.request.field_rss_origin_filtering_kill_switch_enabled {
-        let field_name = field.field_name();
-        for plan in field.child_plans() {
-            let (origin_type, origin_field) = &plan.origin_coordinate;
-            if field_name != origin_field.as_str() || object_type != origin_type.as_str() {
-                let message = format!(
-                    "FieldChildPlan with originCoordinate=({origin_type}, {origin_field}) leaked into resolution of \
-                     {object_type}.{field_name}"
-                );
-                return Err(illegal_state(message));
-            }
+    let field_name = field.field_name();
+    for plan in field.child_plans() {
+        let (origin_type, origin_field) = &plan.origin_coordinate;
+        if field_name != origin_field.as_str() || object_type != origin_type.as_str() {
+            let message = format!(
+                "FieldChildPlan with originCoordinate=({origin_type}, {origin_field}) leaked into resolution of \
+                 {object_type}.{field_name}"
+            );
+            return Err(illegal_state(message));
         }
     }
 

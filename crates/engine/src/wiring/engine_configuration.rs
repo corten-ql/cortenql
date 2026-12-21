@@ -17,8 +17,6 @@ pub struct EngineConfiguration {
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported
     /// either way.
     pub missing_field_errors_enabled: bool,
-    /// Turns off the rule that a field only keeps the child plans that were made for it.
-    pub field_rss_origin_filtering_kill_switch_enabled: bool,
     /// For selective resolvers.
     pub mat: MatSettings,
     /// Told about fields that are missing from the output of a resolver.
@@ -39,7 +37,6 @@ impl Default for EngineConfiguration {
     fn default() -> Self {
         Self {
             missing_field_errors_enabled: false,
-            field_rss_origin_filtering_kill_switch_enabled: false,
             mat: MatSettings::default(),
             resolver_error_reporter: Arc::new(NoopErrorReporter),
             data_fetcher_exception_handler: Arc::new(CortenQLDataFetcherExceptionHandler {
