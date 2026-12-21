@@ -145,7 +145,7 @@ pub(crate) fn is_inside(rust_module: &str, path: &str) -> bool {
 }
 
 /// Adds the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
-/// [`tenant_module!`] and by tenants that make their resolvers later.
+/// [`tenant_module!`] and `cortenql::module!`.
 #[doc(hidden)]
 pub fn register(module: TenantModule, rust_module: &str, services: &Services) -> Result<TenantModule, Throwable> {
     let registrations = inventory::iter::<Registration>().filter(|it| is_inside(rust_module, it.rust_module));

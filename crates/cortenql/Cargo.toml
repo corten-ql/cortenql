@@ -12,7 +12,7 @@ categories = ["web-programming", "asynchronous"]
 readme = "README.md"
 documentation = "https://docs.rs/cortenql"
 # The schema is for the example in the README, which is also a doc test.
-exclude = ["tests/", "/schema.graphqls"]
+exclude = ["tests/", "/schema/"]
 
 [lib]
 name = "cortenql"

@@ -12,6 +12,7 @@ use syn::punctuated::Punctuated;
 use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 
 /// Generates the Rust types of a schema, and its text as the constant `SDL`, in the module where it is called.
+/// `cortenql::module!()` calls it for you.
 ///
 /// Without arguments, the schema is in the folder `schema` next to the `Cargo.toml` of the package that calls the
 /// macro: all files that end with `.graphqls` or `.graphql`, also in the folders below, sorted by path.
@@ -47,12 +48,12 @@ pub fn schema(input: TokenStream) -> TokenStream {
     expanded.unwrap_or_else(Error::into_compile_error).into()
 }
 
-/// Registers a resolver, so that `tenant_module!` finds it. Goes on the `impl` of `FieldResolver`,
-/// `BatchFieldResolver`, `NodeResolver` or `BatchNodeResolver`.
+/// Registers a resolver, so that `cortenql::module!` and `tenant_module!` find it. Goes on the `impl` of
+/// `FieldResolver`, `BatchFieldResolver`, `NodeResolver` or `BatchNodeResolver`.
 ///
 /// Without arguments, the resolver must be a unit struct. With arguments, the names in parentheses are the
-/// fields of the struct, and they must be all of its fields. Each gets the service of its type from the
-/// `Services` that `tenant_module!` is called with, and `tenant_module!` fails if one is missing.
+/// fields of the struct, and they must be all of its fields. Each gets the service of its type from those that
+/// were given to the module, and the service does not start if one is missing.
 ///
 /// The `impl` itself is not changed. The attribute adds an entry to a list that the linker collects, with the
 /// path of the Rust module, so that `tenant_module!` can take the resolvers of its module.
@@ -83,9 +84,8 @@ pub fn schema(input: TokenStream) -> TokenStream {
 ///     }
 /// }
 ///
-/// pub fn module(database: Arc<Database>) -> Result<TenantModule> {
-///     tenant_module!("users", Services::default().with(database))
-/// }
+/// // In lib.rs. The app calls `users::module().with_service(database)`.
+/// cortenql::module!();
 /// ```
 #[proc_macro_attribute]
 pub fn resolver(services: TokenStream, item: TokenStream) -> TokenStream {
