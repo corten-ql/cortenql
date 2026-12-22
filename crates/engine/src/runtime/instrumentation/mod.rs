@@ -34,10 +34,10 @@ use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEn
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::ExecutionInput;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::value::Outcome;
 
 /// Observes one step of the execution. graphql-java: `InstrumentationContext`.
 pub trait Observer<T>: Send + Sync {

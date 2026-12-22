@@ -12,9 +12,8 @@ use std::task::{Context, Poll, Waker};
 use cortenql_errors::throwable::Throwable;
 
 use crate::deferred::job::Job;
+use crate::runtime::value::Outcome;
 
-/// How a deferred ends: with a value or with a failure.
-pub type Outcome<T> = Result<T, Throwable>;
 /// Runs once with the outcome.
 type Callback<T> = Box<dyn FnOnce(&Outcome<T>) + Send>;
 

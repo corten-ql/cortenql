@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
-use crate::deferred::deferred::{CompletableDeferred, Outcome};
-use crate::runtime::value::Value;
+use crate::deferred::deferred::CompletableDeferred;
+use crate::runtime::value::{Outcome, Value};
 
 /// The slot for the value that was fetched.
 pub const RAW_VALUE_SLOT: usize = 0;

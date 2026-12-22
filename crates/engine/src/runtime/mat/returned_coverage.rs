@@ -17,10 +17,10 @@ use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::MaterializedFieldValueReader;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::select::is_composite;
+use crate::runtime::value::Outcome;
 
 /// An object as a resolver returned it.
 type ObjectData = Arc<dyn EngineObjectData>;

@@ -24,7 +24,6 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::resolution_policy::ResolutionPolicy;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{
@@ -46,7 +45,7 @@ use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, fi
 use crate::runtime::resolvers::data_fetcher::{
     data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
 };
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// Whether the fields of an object wait for each other. Mutations do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,14 +72,14 @@ struct Dispatch<T> {
 impl Dispatch<()> {
     /// A dispatch with nothing left to wait for.
     fn done() -> Self {
-        Self { shallow: Value::Sync(()), deep: Value::Sync(()), non_deferred: Value::Sync(()) }
+        Self { shallow: Value::Ready(()), deep: Value::Ready(()), non_deferred: Value::Ready(()) }
     }
     /// Turns a pending dispatch into a dispatch of pending parts. If `dispatch` fails, all three parts fail.
     fn flatten(dispatch: Value<Self>) -> Outcome<Self> {
         Ok(Self {
-            shallow: dispatch.clone().flat_map(|dispatch| Ok(dispatch.shallow))?,
-            deep: dispatch.clone().flat_map(|dispatch| Ok(dispatch.deep))?,
-            non_deferred: dispatch.flat_map(|dispatch| Ok(dispatch.non_deferred))?,
+            shallow: dispatch.clone().and_then(|dispatch| Ok(dispatch.shallow))?,
+            deep: dispatch.clone().and_then(|dispatch| Ok(dispatch.deep))?,
+            non_deferred: dispatch.and_then(|dispatch| Ok(dispatch.non_deferred))?,
         })
     }
 }
@@ -129,7 +128,7 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
     if observation.is_none() {
         return Ok(dispatch);
     }
-    let deep = dispatch.deep.then_compose(move |outcome| {
+    let deep = dispatch.deep.then(move |outcome| {
         completed(&observation, outcome.as_ref())?;
         Ok(Value::from_outcome(outcome))
     })?;
@@ -141,7 +140,7 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
 fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option<LedgerReader>>> {
     let object = &parameters.current_object_engine_result;
     if object.mat_source().is_none() {
-        return Ok(Value::Sync(None));
+        return Ok(Value::Ready(None));
     }
     let or_failed = |reader: Outcome<LedgerReader>| match reader {
         Err(failure) if !failure.is_cancellation() => Ok(LedgerReader::failed(failure)),
@@ -157,7 +156,7 @@ fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option
         Err(failure) => return Ok(Value::from_outcome(or_failed(Err(failure)).map(Some))),
     };
     if let Some(prepared) = prepared.as_ref().filter(|prepared| prepared.ledger.covers(&prepared.requested_shape)) {
-        return Ok(Value::Sync(Some(prepared.reader())));
+        return Ok(Value::Ready(Some(prepared.reader())));
     }
     let parameters = parameters.clone();
     let reader = parameters.scope().clone().start_deferred(async move {
@@ -241,14 +240,14 @@ fn serial_step(
         let non_deferred = dispatch.non_deferred.clone();
         dispatches.push(dispatch);
         match non_deferred {
-            Value::Sync(()) => {}
+            Value::Ready(()) => {}
             Value::Failed(failure) => return Ok(Value::Failed(failure)),
             pending => {
-                return pending.flat_map(move |()| serial_step(parameters, object_type, reader, fields, dispatches))
+                return pending.and_then(move |()| serial_step(parameters, object_type, reader, fields, dispatches))
             }
         }
     }
-    Ok(Value::Sync(wait_for_all(&dispatches)))
+    Ok(Value::Ready(wait_for_all(&dispatches)))
 }
 
 /// Fetches a field, unless that was done before. The parameters are those of the field.
@@ -542,7 +541,7 @@ pub(crate) fn fetch_again(
     let fetcher = data_fetcher_for(parameters, field.field_name());
     let RawFetch { fetched, raw, observation } = fetch_raw_value(parameters, field, &environment, fetcher, None)?;
     if observation.is_some() {
-        observe_fetching(observation, raw.clone(), Value::Sync(SlotValue::Null), None);
+        observe_fetching(observation, raw.clone(), Value::Ready(SlotValue::Null), None);
     }
     Ok((raw, fetched))
 }
@@ -565,12 +564,12 @@ fn fetch_raw_value(
     };
     let raw = match gate {
         None => fetch(),
-        Some(check) => check.then_compose(move |check| match check {
-            Ok(SlotValue::Checker(CheckerResult::Error(_))) | Err(_) => Ok(Value::Sync(EngineValue::Null)),
+        Some(check) => check.then(move |check| match check {
+            Ok(SlotValue::Checker(CheckerResult::Error(_))) | Err(_) => Ok(Value::Ready(EngineValue::Null)),
             Ok(_) => Ok(fetch()),
         })?,
     };
-    let fetched = raw.clone().then_compose(to_fetched(parameters, field))?;
+    let fetched = raw.clone().then(to_fetched(parameters, field))?;
     Ok(RawFetch { fetched, raw, observation })
 }
 
@@ -583,7 +582,7 @@ fn to_fetched(
     let (parameters, field) = (parameters.clone(), field.clone());
     move |value| {
         Ok(match value {
-            Ok(value) => Value::Sync(to_fetched_value(&parameters, value)),
+            Ok(value) => Value::Ready(to_fetched_value(&parameters, value)),
             Err(failure) => {
                 let location = field_location(&parameters, &field);
                 Value::Failed(FieldFetchingException::wrap(failure, parameters.path().clone(), location))
@@ -651,7 +650,7 @@ fn fetch_parent_field(
         }
     };
     let field_type = parameters.step_info.unwrapped_non_null_type();
-    let fetched = Value::Sync(to_fetched_value(parameters, value));
+    let fetched = Value::Ready(to_fetched_value(parameters, value));
     Ok((resolution_result(parameters, field, &field_type, fetched)?, check))
 }
 
@@ -674,8 +673,8 @@ fn resolution_result(
     let field_type = field_type.clone();
     let policy = parameters.resolution_policy;
     fetched
-        .flat_map(move |fetched| builder.build(&field_type, fetched, policy, &[]))?
-        .recover(move |failure| Ok(Value::Failed(locate(failure))))
+        .and_then(move |fetched| builder.build(&field_type, fetched, policy, &[]))?
+        .or_else(move |failure| Ok(Value::Failed(locate(failure))))
 }
 
 /// Makes an engine result of a fetched value.
@@ -714,11 +713,11 @@ impl ResultBuilder {
         indices: &[usize],
     ) -> Outcome<Value<EngineResult>> {
         if value.is_null() {
-            return Ok(Value::Sync(EngineResult::Null));
+            return Ok(Value::Ready(EngineResult::Null));
         }
         if let Some(parent) = ParentFieldValue::of(value) {
             let object = parent.parameters.current_object_engine_result.clone();
-            return Ok(Value::Sync(EngineResult::Object(object)));
+            return Ok(Value::Ready(EngineResult::Object(object)));
         }
         let name = match ty {
             Type::Named(name) | Type::NonNullNamed(name) => name,
@@ -730,13 +729,13 @@ impl ResultBuilder {
                     let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
                     self.item(item_type, item, policy, &indices)
                 });
-                return Ok(Value::Sync(EngineResult::List(cells.collect::<Outcome<_>>()?)));
+                return Ok(Value::Ready(EngineResult::List(cells.collect::<Outcome<_>>()?)));
             }
         };
         let schema = self.parameters.schema().schema();
         let object_type = match schema.types.get(name) {
             Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => {
-                return Ok(Value::Sync(EngineResult::Leaf(value.clone())))
+                return Ok(Value::Ready(EngineResult::Leaf(value.clone())))
             }
             Some(ExtendedType::Object(object_type)) => object_type.clone(),
             Some(definition @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
@@ -784,7 +783,7 @@ impl ResultBuilder {
             Some(LazyEngineObjectData::Node(node)) if is_node_mat_backed(parameters, &object_type.name) => {
                 return Ok(resolve_selective_node(parameters, object_type, node, value, fetched, policy));
             }
-            Some(lazy) => return Ok(Value::Sync(resolve_lazy_object(parameters, object_type, lazy))),
+            Some(lazy) => return Ok(Value::Ready(resolve_lazy_object(parameters, object_type, lazy))),
             None => match &data {
                 Some(data) if !parameters.request.mat.field_value_reader.supports_materialization(&**data) => None,
                 Some(data) if is_field_mat_backed(parameters, field)? => {
@@ -803,7 +802,7 @@ impl ResultBuilder {
         };
         let result = ObjectEngineResult::new(object_type, mat_source);
         parameters.request.add_result(&result);
-        Ok(Value::Sync(result))
+        Ok(Value::Ready(result))
     }
 
     /// The cell of a list item, with its result and the access check of its type.
@@ -820,14 +819,14 @@ impl ResultBuilder {
         let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
         let parameters = self.parameters.clone();
         let index = indices.last().copied().unwrap_or_default();
-        let check = result.then_compose(move |result| {
-            let Ok(result) = result else { return Ok(Value::Sync(SlotValue::Null)) };
+        let check = result.then(move |result| {
+            let Ok(result) = result else { return Ok(Value::Ready(SlotValue::Null)) };
             let EngineResult::Object(object) = &result.engine_result else {
-                return Ok(Value::Sync(SlotValue::Null));
+                return Ok(Value::Ready(SlotValue::Null));
             };
             let registry = &parameters.request.dispatcher_registry;
             if registry.type_checker(&object.object_type().name).is_none() {
-                return Ok(Value::Sync(SlotValue::Null));
+                return Ok(Value::Ready(SlotValue::Null));
             }
             let parameters = parameters.for_list_item(index)?;
             let environment = DataFetchingEnvironment::new(&parameters)?;
@@ -978,11 +977,11 @@ fn fetch_nested_object(
                         fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters)
                     })?;
                     // The failure of an item is reported when it is completed.
-                    let item = Dispatch::flatten(item.recover(|_| Ok(Value::Sync(Dispatch::done())))?)?;
+                    let item = Dispatch::flatten(item.or_else(|_| Ok(Value::Ready(Dispatch::done())))?)?;
                     dispatches.push(Dispatch {
-                        shallow: item.shallow.recover(|_| Ok(Value::Sync(())))?,
-                        deep: item.deep.recover(|_| Ok(Value::Sync(())))?,
-                        non_deferred: item.non_deferred.recover(|_| Ok(Value::Sync(())))?,
+                        shallow: item.shallow.or_else(|_| Ok(Value::Ready(())))?,
+                        deep: item.deep.or_else(|_| Ok(Value::Ready(())))?,
+                        non_deferred: item.non_deferred.or_else(|_| Ok(Value::Ready(())))?,
                     });
                 }
                 Ok(wait_for_all(&dispatches))

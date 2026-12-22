@@ -16,10 +16,10 @@ use serde_json::Value as JsonValue;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan;
+use crate::runtime::value::Outcome;
 
 /// Replaces the variables in the arguments and directives of a field with their values.
 ///

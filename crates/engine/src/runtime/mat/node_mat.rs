@@ -16,11 +16,11 @@ use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObject, NodeReference};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::resolution_policy::ResolutionPolicy;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_resolver::{prepare_plan_launch, with_node_observation};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
 use crate::runtime::select::ExecutionSelectionSet;
+use crate::runtime::value::Outcome;
 
 /// Calls the resolver of a node, for the fields that are asked for.
 pub struct NodeMat {

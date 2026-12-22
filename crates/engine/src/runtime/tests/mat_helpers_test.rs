@@ -13,7 +13,6 @@ use super::{failure, key, key_with, map, name};
 use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::variables_resolver::constant;
-use crate::deferred::job::cancellation;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::mat::{
@@ -23,6 +22,7 @@ use crate::runtime::mat::{
 };
 use crate::runtime::query_plan::{QueryPlan, Selection, SelectionSet};
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
+use crate::runtime::value::cancellation;
 
 async fn parameters(sdl: &str, coordinate: &str, query: &str) -> ExecutionParameters {
     ExecutionParameters::clone(&*capture(Setup::new(sdl), coordinate, query).await)

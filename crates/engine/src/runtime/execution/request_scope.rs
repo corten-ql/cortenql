@@ -16,9 +16,10 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use crate::dataloader::next_tick_dispatcher::NextTickDispatcher;
-use crate::deferred::deferred::{Deferred, Outcome};
+use crate::deferred::deferred::Deferred;
 use crate::deferred::deferred_extensions::{as_deferred_with, fatal_cancellation, Value};
-use crate::deferred::job::{cancellation, Job};
+use crate::deferred::job::Job;
+use crate::runtime::value::{cancellation, Outcome};
 
 /// Starts the asynchronous work of a request. Cheap to clone.
 ///

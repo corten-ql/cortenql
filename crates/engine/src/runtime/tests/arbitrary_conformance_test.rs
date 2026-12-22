@@ -85,7 +85,7 @@ fn setup(schema: &EngineSchema, seed: u64) -> Setup {
                 }
                 let made = to_engine_value(&schema, make(&schema, &ty, hash));
                 if chance(hash, "sync", 2) {
-                    return Ok(crate::runtime::value::Value::Sync(made));
+                    return Ok(crate::runtime::value::Value::Ready(made));
                 }
                 let result = CompletableDeferred::new(None);
                 let deferred = result.deferred();

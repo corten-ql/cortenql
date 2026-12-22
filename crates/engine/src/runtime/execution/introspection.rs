@@ -15,11 +15,10 @@ use serde_json::Value as JsonValue;
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetcher, DataFetchingEnvironment};
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// The error if the operation asks about the schema although it may not: introspection is disabled and the
 /// root selections have `__schema` or `__type`. `None` otherwise. `__typename` is always allowed.
@@ -70,7 +69,7 @@ impl DataFetcher for IntrospectionDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
         let schema = environment.parameters.schema().schema();
         let name = environment.field.field_name().as_str();
-        Ok(Value::Sync(match name {
+        Ok(Value::Ready(match name {
             "__typename" => text(&environment.parent_type().name),
             "__schema" => item(Item::Schema),
             "__type" => {

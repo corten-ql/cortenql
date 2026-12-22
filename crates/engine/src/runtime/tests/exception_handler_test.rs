@@ -14,10 +14,10 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::{GraphQLError as BuiltError, PathSegment};
 use crate::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use crate::api::result_path::ResultPath;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
+use crate::runtime::value::Outcome;
 
 #[derive(Default)]
 struct Reports(Mutex<Vec<(Throwable, String, Metadata)>>);

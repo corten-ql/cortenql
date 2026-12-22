@@ -6,8 +6,8 @@ A failure below a nullable field makes everything around it null.
  /// null propagation, the null stays where it is.
  fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
      if !parameters.step_info.ty.is_non_null() {
--        return completed.recover(|_| Ok(completed_null()));
+-        return completed.or_else(|_| Ok(completed_null()));
 +        return Ok(completed);
      }
      let parameters = parameters.clone();
-     completed.flat_map(move |value| {
+     completed.and_then(move |value| {
