@@ -28,10 +28,7 @@ pub fn build() {
         for path in watched_paths(&manifest_dir) {
             println!("cargo::rerun-if-changed={}", path.display());
         }
-        let file = write_types(&manifest_dir, &directory("OUT_DIR")?)?;
-        // How `module!` learns that there is a file.
-        println!("cargo::rustc-env=CORTENQL_SCHEMA={}", file.display());
-        Ok(())
+        write_types(&manifest_dir, &directory("OUT_DIR")?)
     });
     if let Err(message) = result {
         // Cargo reads one line for each instruction, and fails the build if there is an error.
@@ -39,11 +36,10 @@ pub fn build() {
     }
 }
 
-fn write_types(manifest_dir: &Path, out_dir: &Path) -> Result<PathBuf, String> {
+fn write_types(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
     let file = out_dir.join("schema.rs");
     std::fs::write(&file, generate_package(manifest_dir)?)
-        .map_err(|error| format!("cannot write the generated types to `{}`: {error}", file.display()))?;
-    Ok(file)
+        .map_err(|error| format!("cannot write the generated types to `{}`: {error}", file.display()))
 }
 
 #[cfg(test)]

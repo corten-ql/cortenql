@@ -11,8 +11,7 @@ keywords = ["graphql", "server", "framework", "async"]
 categories = ["web-programming", "asynchronous"]
 readme = "README.md"
 documentation = "https://docs.rs/cortenql"
-# The schema is for the example in the README, which is also a doc test.
-exclude = ["tests/", "/schema/"]
+exclude = ["tests/"]
 
 [lib]
 name = "cortenql"

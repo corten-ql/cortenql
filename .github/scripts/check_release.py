@@ -93,8 +93,14 @@ def run_consumer(packages, toolchain):
         app = Path(work)
         (app / "src").mkdir()
         (app / "schema").mkdir()
-        for language, filename in (("toml", "Cargo.toml"), ("graphql", "schema/greetings.graphqls"), ("rust", "src/main.rs")):
-            content = re.search(r"```" + language + r"\n(.*?)```", readme, re.S)[1]
+        blocks = {}
+        for language, content in re.findall(r"```([a-z,]+)\n(.*?)```", readme, re.S):
+            blocks.setdefault(language, []).append(content)
+        files = (("toml", "Cargo.toml"), ("graphql", "schema/greetings.graphqls"),
+                 ("rust,ignore", "build.rs"), ("rust,ignore", "src/main.rs"))
+        for language, filename in files:
+            # The blocks of one language are in the order of the files.
+            content = blocks[language].pop(0)
             if language == "toml":
                 content = '[package]\nname = "hello-cortenql"\nversion = "0.1.0"\nedition = "2024"\n' + content
                 # Only the test harness supplies these overrides. Never resolve to the source checkout.
@@ -110,10 +116,10 @@ def run_consumer(packages, toolchain):
                 raise ValueError(f"Consumer did not use {path}")
         print(f"README passed using all {len(packages)} packaged crates")
 
-        # An explicitly renamed dependency needs a crate-root alias for generated code.
+        # An explicitly renamed dependency needs a crate-root alias for generated code. The build script keeps its name.
         manifest = app / "Cargo.toml"
         renamed, count = re.subn(r'^cortenql = "([^"]+)"$', r'graph = { package = "cortenql", version = "\1" }',
-                                 manifest.read_text(), flags=re.M)
+                                 manifest.read_text(), count=1, flags=re.M)
         if count != 1:
             raise ValueError("Expected the one-line cortenql dependency in the README")
         manifest.write_text(renamed)

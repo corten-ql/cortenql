@@ -12,7 +12,8 @@ use syn::punctuated::Punctuated;
 use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 
 /// Generates the Rust types of a schema, and its text as the constant `SDL`, in the module where it is called.
-/// `cortenql::module!()` calls it for you.
+/// For a crate that is a module of a service, use `cortenql::build` and `cortenql::module!` instead: they generate the
+/// same into a file.
 ///
 /// Without arguments, the schema is in the folder `schema` next to the `Cargo.toml` of the package that calls the
 /// macro: all files that end with `.graphqls` or `.graphql`, also in the folders below, sorted by path. If
@@ -27,8 +28,8 @@ use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
 ///
 /// The files must be UTF-8, and they do not contain CortenQL's own definitions. The code exists only in the
 /// compiler: nothing is written to the sources. Cargo builds the crate again when one of the files changes or is
-/// removed. It does not see a file that is new in a folder until a source file of the crate changes too; in a
-/// debug build, `compose` fails and says so. `SDL` is the text of the files in their order, each followed by a newline,
+/// removed. It does not see a file that is new in a folder until a source file of the crate changes too, but
+/// `cortenql::build` does. `SDL` is the text of the files in their order, each followed by a newline,
 /// and it is what a `Tenant` gives to the service.
 ///
 /// It is a compile error if a file cannot be read or the schema is not valid; the message names the file. Call
@@ -51,17 +52,6 @@ pub fn schema(input: TokenStream) -> TokenStream {
         None => Err(Error::new(proc_macro2::Span::call_site(), "schema! needs Cargo: CARGO_MANIFEST_DIR is not set")),
     };
     expanded.unwrap_or_else(Error::into_compile_error).into()
-}
-
-/// The types for `cortenql::module!`: the file that `cortenql::build` wrote in the build script, or the same as
-/// `schema!()` if there is none.
-#[doc(hidden)]
-#[proc_macro]
-pub fn __module_types(input: TokenStream) -> TokenStream {
-    if std::env::var_os("CORTENQL_SCHEMA").is_none() {
-        return schema(input);
-    }
-    quote!(::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/schema.rs"));).into()
 }
 
 /// Registers a resolver, so that `cortenql::module!` and `tenant_module!` find it. Goes on the `impl` of

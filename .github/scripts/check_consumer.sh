@@ -7,10 +7,10 @@
 #   1. builds, tests and runs the copy as it is
 #   2. changes the second of two schema files without a clean build: a stale field marker must not compile,
 #      and after the fix the new field must be served
-#   3. checks the compiler's message for an empty schema folder, an unreadable file, SDL that is not valid, a marker
-#      of a field that does not exist, and a resolver with the wrong result type
-#   4. links two versions of one tenant crate, which must keep their own resolvers. One generates its types in a
-#      build script
+#   3. checks the compiler's message for an empty schema folder, a module without a build script,
+#      an unreadable file, SDL that is not valid, a marker of a field that does not exist, and a resolver with the
+#      wrong result type
+#   4. links two versions of one tenant crate, which must keep their own resolvers
 #
 # Nothing in the checkout is changed. Usage: bash .github/scripts/check_consumer.sh
 # CONSUMER_TARGET_DIR can name a build directory to keep between runs.
@@ -119,6 +119,10 @@ rm $module/schema/*
 must_fail "a schema folder without files" "there are no schema files"
 
 restore
+rm $module/build.rs
+must_fail "a module without a build script" "module! needs the types that a build script generates"
+
+restore
 echo 'mod listed { cortenql::schema!("missing.graphqls"); }' >>$module/src/lib.rs
 must_fail "a schema file that is not there" "cannot read the schema file \`missing.graphqls\`"
 
@@ -153,7 +157,10 @@ version = "$version"
 edition = "2021"
 [dependencies]
 cortenql = { path = "$root/crates/cortenql" }
+[build-dependencies]
+cortenql = { path = "$root/crates/cortenql" }
 TOML
+  printf 'fn main() {\n    cortenql::build();\n}\n' >"$tenant/build.rs"
   cat >"$tenant/src/lib.rs" <<RUST
 use cortenql::prelude::*;
 cortenql::module!();
@@ -166,9 +173,6 @@ impl FieldResolver<schema::query::Release> for Release {
 }
 RUST
 done
-# The second one generates its types in a build script, so both ways of module! are there.
-printf '[build-dependencies]\ncortenql = { path = "%s/crates/cortenql" }\n' "$root" >>"$work/tenant-2.0.0/Cargo.toml"
-printf 'fn main() {\n    cortenql::build();\n}\n' >"$work/tenant-2.0.0/build.rs"
 sed -i '/^\[dependencies\]$/a old = { package = "tenant", path = "../../tenant-1.0.0" }\nnew = { package = "tenant", path = "../../tenant-2.0.0" }' app/Cargo.toml
 cat >>app/src/tests.rs <<'RUST'
 
@@ -183,8 +187,4 @@ RUST
 cargo test --offline -p cli_starter two_versions >"$work/out.log" 2>&1 || { tail -30 "$work/out.log"; echo "FAIL: two versions"; exit 1; }
 grep -q "^test result: ok. 1 passed" "$work/out.log" || { echo "FAIL: the test of two versions did not run"; exit 1; }
 echo "ok: two versions of a tenant keep their own resolvers"
-# Found by its text, because the folder of a build script has another name in newer versions of Cargo.
-find "$CARGO_TARGET_DIR" -path '*/out/schema.rs' -exec grep -l '"schema/release.graphqls"' {} + | grep -q . ||
-  { echo "FAIL: cortenql::build wrote no file"; exit 1; }
-echo "ok: a module with cortenql::build has its types in a file"
 echo "All consumer checks passed."

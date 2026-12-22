@@ -1,7 +1,7 @@
 //! Tenants that bring their schema with their resolvers, and the service that is composed of them.
 //!
 //! Each tenant is normally a package in the folder `modules` of the app, with its schema in a folder `schema`, and
-//! has [`module!`](crate::module!) in its `lib.rs`. The host calls [`compose`] with the modules it wants. Modules
+//! has [`build`](crate::build()) in its `build.rs` and [`module!`](crate::module!) in its `lib.rs`. The host calls [`compose`] with the modules it wants. Modules
 //! can use the types of each other's schemas without depending on each other. Leaving one out removes its fields
 //! and its resolvers together, and the service only starts if nothing else needs them.
 use std::collections::HashSet;
@@ -20,14 +20,20 @@ use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, Tenan
 ///
 /// It adds two items to the crate:
 ///
-/// - `pub mod schema`, with the Rust types of the schema. It is what [`schema!`](crate::schema!) without arguments
-///   generates, so it also has the types of the other modules of the app. If the `build.rs` of the crate calls
-///   [`cortenql::build`](crate::build()), the types are in a file that an IDE can open.
+/// - `pub mod schema`, with the Rust types of the schema and of the other modules of the app. They are in the file
+///   that [`cortenql::build`](crate::build()) writes, so an IDE can open them. The macro does not compile without it.
 /// - `pub fn module() -> Tenant`, which the host gives to [`compose`]. The name of the tenant is that of the
 ///   package.
 ///
 /// What resolvers need from the host, such as a database, the host adds with [`Tenant::with_service`]. For what the
 /// module has itself, the macro takes a function from `Tenant` to `Tenant`.
+///
+/// ```ignore
+/// // modules/posts/build.rs, with `cortenql` in the [build-dependencies] too
+/// fn main() {
+///     cortenql::build();
+/// }
+/// ```
 ///
 /// ```ignore
 /// // modules/posts/src/lib.rs, with the schema in modules/posts/schema/
@@ -53,7 +59,14 @@ macro_rules! module {
         /// The Rust types of the schema.
         #[allow(dead_code, missing_docs)]
         pub mod schema {
-            $crate::__module_types!();
+            ::core::include!(::core::concat!(
+                ::core::env!(
+                    "OUT_DIR",
+                    "module! needs the types that a build script generates. Add a file build.rs next to the Cargo.toml of \
+                     this package with `fn main() { cortenql::build(); }`, and `cortenql` to its [build-dependencies]"
+                ),
+                "/schema.rs"
+            ));
         }
 
         /// The schema and the resolvers of this crate, for `cortenql::compose`.
