@@ -6,7 +6,7 @@ version = 4
 name = "accounts"
 version = "0.1.0"
 dependencies = [
- "blog_common",
+ "blog_errors",
  "cortenql",
  "sqlx",
 ]
@@ -230,7 +230,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "blog_common"
+name = "blog_errors"
 version = "0.1.0"
 dependencies = [
  "cortenql",
@@ -1713,7 +1713,7 @@ checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
 name = "posts"
 version = "0.1.0"
 dependencies = [
- "blog_common",
+ "blog_errors",
  "cortenql",
  "sqlx",
 ]

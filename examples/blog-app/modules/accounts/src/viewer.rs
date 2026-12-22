@@ -1,7 +1,7 @@
 //! Who sent the request.
 use cortenql::prelude::*;
 
-use blog_common::errors::unauthenticated;
+use blog_errors::unauthenticated;
 
 use crate::schema::{query, Author};
 

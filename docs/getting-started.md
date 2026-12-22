@@ -181,4 +181,4 @@ The [CLI starter](../examples/cli-starter) has this layout. [`examples/blog-app`
 | Page through a list | `ConnectionBuilder` in `examples/starwars/modules/universe/src/` |
 | Give clients different schemas | `examples/tutorials/src/scopes.rs` |
 | Check who the caller is | `AccessChecks` in `examples/blog-app/src/access.rs` |
-| Give clients a message and a code for an error | `FieldError` in `examples/blog-app/common/src/errors.rs` |
+| Give clients a message and a code for an error | `FieldError` in `examples/blog-app/errors/src/lib.rs` |
