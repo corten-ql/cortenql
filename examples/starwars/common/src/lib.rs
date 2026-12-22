@@ -4,12 +4,6 @@ use cortenql::IllegalArgumentException;
 use std::collections::BTreeMap;
 use std::time::SystemTime;
 
-/// Another system. Each tenant module has its own implementation.
-pub trait ExternalDataClient: Send + Sync {
-    /// What the system knows about this key.
-    fn fetch_data(&self, key: &str) -> String;
-}
-
 /// Unchanging data by ID.
 pub struct Catalog<T>(BTreeMap<&'static str, T>);
 impl<T, const N: usize> From<[(&'static str, T); N]> for Catalog<T> {

@@ -8,7 +8,8 @@ use crate::schema::{
     film, film_production_details, query, Character, Film, FilmCharactersArguments, FilmPlanetsArguments,
     FilmProductionDetails, FilmSpeciesArguments, FilmsConnection, Planet, Species,
 };
-use starwars_common::{invalid, page_size, strings, Catalog, ExternalDataClient};
+use crate::FilmArchive;
+use starwars_common::{invalid, page_size, strings, Catalog};
 
 /// Sets only the fields that are selected.
 struct FilmNode {
@@ -131,7 +132,7 @@ impl FieldResolver<film::ProductionDetails> for ProductionDetails {
 }
 
 struct DataSource {
-    client: Arc<dyn ExternalDataClient>,
+    client: Arc<FilmArchive>,
 }
 #[resolver(client)]
 impl FieldResolver<film::DataSource> for DataSource {

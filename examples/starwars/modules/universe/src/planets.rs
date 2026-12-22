@@ -5,7 +5,8 @@ use std::sync::Arc;
 use crate::schema::{
     planet, query, Character, Film, Planet, PlanetFilmsArguments, PlanetResidentsArguments, PlanetsConnection,
 };
-use starwars_common::{invalid, now, page_size, strings, Catalog, ExternalDataClient};
+use crate::UniverseCatalog;
+use starwars_common::{invalid, now, page_size, strings, Catalog};
 
 /// A planet as the database has it.
 pub struct PlanetData {
@@ -230,7 +231,7 @@ impl FieldResolver<planet::Films> for Films {
 }
 
 struct DataSource {
-    client: Arc<dyn ExternalDataClient>,
+    client: Arc<UniverseCatalog>,
 }
 #[resolver(client)]
 impl FieldResolver<planet::DataSource> for DataSource {
