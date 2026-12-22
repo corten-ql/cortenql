@@ -68,6 +68,53 @@ pub fn generate_for_module<N: AsRef<Path>>(
     generate_with(&with_defaults(registry)?, ApiPath::Facade, foreign)
 }
 
+/// The code for a package with its schema in the folder `schema`: what `cortenql::schema!()` generates without files.
+///
+/// It is that of [`generate_with_sdl`] for the files that [`find_sources`] finds, and `SCHEMA_FILES` with the paths of
+/// the package's own. Fails if it has none.
+pub fn generate_package(manifest_dir: &Path) -> Result<String, String> {
+    let sources = find_sources(manifest_dir)?;
+    let own: Vec<_> = sources.iter().filter(|source| source.is_own).map(|source| &source.path).collect();
+    if own.is_empty() {
+        return Err(format!(
+            "there are no schema files: put them into the folder `schema` next to the Cargo.toml of this package \
+             ({}), with names that end with .graphqls",
+            manifest_dir.display()
+        ));
+    }
+    let code = generate_with_sdl(&sources)?;
+    Ok(format!(
+        "{code}\n\
+         /// The files that `SDL` is made of. The start of the service compares them with the folder.\n\
+         #[doc(hidden)]\n\
+         pub const SCHEMA_FILES: &[&str] = &{own:?};\n"
+    ))
+}
+
+/// The types of all sources, and the text of the package's own as the constant `SDL`.
+///
+/// The types come from the texts as they were read. Every file is also in an `include_str!`, because that is how
+/// stable Rust learns that a crate depends on it: the compiler cannot see what a macro reads.
+pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
+    let include = |source: &Source| {
+        format!("::core::include_str!(::core::concat!(::core::env!(\"CARGO_MANIFEST_DIR\"), \"/\", {:?}))", source.path)
+    };
+    let (own, foreign): (Vec<_>, Vec<_>) = sources.iter().partition(|source| source.is_own);
+    let sdl: String = own.into_iter().map(|source| format!("    {},\n    \"\\n\",\n", include(source))).collect();
+    let dependencies: String =
+        foreign.into_iter().map(|source| format!("const _: &str = {};\n", include(source))).collect();
+
+    let texts: Vec<_> = sources.iter().map(|source| (Path::new(&source.path), source.text.as_str())).collect();
+    let is_own = |path: &Path| sources.iter().any(|source| source.is_own && Path::new(&source.path) == path);
+    let types = generate_for_module(&texts, is_own).map_err(|error| format!("the schema is not valid: {error}"))?;
+    Ok(format!(
+        "{types}\n\
+         /// The text of the schema files of this module in their order, each followed by a newline.\n\
+         pub const SDL: &str = ::core::concat!(\n{sdl});\n\
+         {dependencies}"
+    ))
+}
+
 /// The code for one schema text. It refers to `cortenql_tenant_api` directly, as the tests of the crates need it.
 pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
     generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
