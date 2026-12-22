@@ -1,24 +1,22 @@
 //! Keeps the work of one request together.
 //!
 //! Every task that the engine starts for a request goes through its `RequestScope`: field fetches that
-//! have to wait, child plans. The scope owns the job that cancels them and the
-//! dispatcher that runs the batches of data loaders when all of them wait. It counts the tasks, so
+//! have to wait, child plans. The scope owns the token that cancels them and the
+//! dispatcher that runs the batches of data loaders when all of them wait. It tracks the tasks, so
 //! that the request only ends when all of them have stopped. Parts of a request (`run_part`)
 //! have a scope of their own below that of the request, which can be cancelled alone.
-use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use cortenql_errors::throwable::{CortenQLException, PanicException, Throwable};
 use futures_channel::oneshot;
 use futures_util::future::FutureExt;
-use tokio::sync::watch;
-use tokio::task::AbortHandle;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
-use crate::dataloader::next_tick_dispatcher::NextTickDispatcher;
-use crate::deferred::job::Job;
+use crate::dataloader::next_tick_dispatcher::{unless_cancelled, NextTickDispatcher};
 use crate::runtime::value::{cancellation, Outcome, Value};
 
 /// Starts the asynchronous work of a request. Cheap to clone.
@@ -33,45 +31,42 @@ pub struct RequestScope(Arc<Inner>);
 
 /// The shared state of a `RequestScope`.
 struct Inner {
-    /// Cancelling it aborts the tasks of this scope. The job of a part is a child of the job of the
+    /// Cancelling it stops the tasks of this scope. The token of a part is a child of the token of the
     /// scope that the part belongs to.
-    job: Job,
+    token: CancellationToken,
+    /// The panic that cancelled the request, if one did. Only used in the scope of the whole request.
+    failure: OnceLock<Throwable>,
     /// Runs batches of data loaders when all work of this request is waiting.
     dispatcher: NextTickDispatcher,
-    /// The tasks of this scope and of its parts that have not stopped.
-    tasks: Arc<Tasks>,
+    /// The tasks of this scope and of its parts that have not stopped. It is always closed, so that
+    /// waiting for it ends when there are none.
+    tasks: TaskTracker,
     /// For a part of a request.
     parent: Option<RequestScope>,
     /// The tasks of parts that were cancelled, which may not have stopped yet.
-    cancelled_parts: Mutex<Vec<Weak<Tasks>>>,
-}
-
-/// The tasks that have not stopped yet.
-struct Tasks {
-    running: Mutex<Running>,
-    /// The number of tasks in `running`, for those who wait until it is zero.
-    count: watch::Sender<usize>,
-}
-/// The handles of the tasks that have not stopped, by an id that is unique in the scope.
-#[derive(Default)]
-struct Running {
-    next_id: u64,
-    /// `None` while the task is being started.
-    handles: HashMap<u64, Option<AbortHandle>>,
+    cancelled_parts: Mutex<Vec<TaskTracker>>,
 }
 
 impl RequestScope {
-    /// A scope for `job`. Cancelling the job stops the tasks. `parent` is the scope that this is a
-    /// part of.
-    fn new(job: Job, dispatcher: NextTickDispatcher, parent: Option<RequestScope>) -> Self {
-        let tasks = Arc::new(Tasks { running: Mutex::default(), count: watch::Sender::new(0) });
-        let to_abort = Arc::downgrade(&tasks);
-        job.on_cancel(move |_| {
-            if let Some(tasks) = to_abort.upgrade() {
-                tasks.abort_all();
-            }
-        });
-        Self(Arc::new(Inner { job, dispatcher, tasks, parent, cancelled_parts: Mutex::default() }))
+    /// The scope of a new request.
+    fn request() -> Self {
+        let (token, tasks) = (CancellationToken::new(), closed_tracker());
+        let dispatcher = NextTickDispatcher::new(token.clone(), tasks.clone());
+        Self::new(token, tasks, dispatcher, None)
+    }
+    /// The scope of a part of this one.
+    fn part(&self) -> Self {
+        let (token, dispatcher) = (self.0.token.child_token(), self.0.dispatcher.clone());
+        Self::new(token, closed_tracker(), dispatcher, Some(self.clone()))
+    }
+    fn new(
+        token: CancellationToken,
+        tasks: TaskTracker,
+        dispatcher: NextTickDispatcher,
+        parent: Option<RequestScope>,
+    ) -> Self {
+        let (failure, cancelled_parts) = (OnceLock::new(), Mutex::default());
+        Self(Arc::new(Inner { token, failure, dispatcher, tasks, parent, cancelled_parts }))
     }
 
     /// Runs `block` as a part of this request. Dropping the future cancels the work that the part
@@ -80,8 +75,7 @@ impl RequestScope {
     where
         F: Future<Output = T>,
     {
-        let job = Job::supervisor(Some(&self.0.job));
-        let part = Self::new(job, self.0.dispatcher.clone(), Some(self.clone()));
+        let part = self.part();
         let mut cancel = CancelPartOnDrop(Some(part.clone()));
         let result = block(part).await;
         cancel.0 = None;
@@ -102,10 +96,8 @@ impl RequestScope {
     pub async fn wait_for_cancelled_parts(&self) {
         loop {
             let part = lock(&self.root().0.cancelled_parts).pop();
-            let Some(part) = part else { return };
-            if let Some(tasks) = part.upgrade() {
-                tasks.wait_until_stopped().await;
-            }
+            let Some(tasks) = part else { return };
+            tasks.wait().await;
         }
     }
 
@@ -119,9 +111,7 @@ impl RequestScope {
         T: Send + 'static,
         F: Future<Output = Outcome<T>> + Send + 'static,
     {
-        let job = Job::supervisor(None);
-        let dispatcher = NextTickDispatcher::new(Some(job.clone()));
-        Self::new(job, dispatcher, None).execute(block).await
+        Self::request().execute(block).await
     }
 
     /// Runs `block` as a task of this scope and waits for its result. Then cancels what is left of
@@ -131,20 +121,18 @@ impl RequestScope {
         T: Send + 'static,
         F: Future<Output = Outcome<T>> + Send + 'static,
     {
-        let job = self.0.job.clone();
         // Also when this future is dropped.
-        let _cancel = CancelOnDrop(job.clone());
-
+        let cancel = self.0.token.clone().drop_guard();
         let result = self.spawn(block(self.clone())).await;
-        job.cancel(cancellation("Request complete. Cleaning up request scope."));
-        self.0.tasks.wait_until_stopped().await;
+        drop(cancel);
+        self.0.tasks.wait().await;
         result
     }
 
     /// Whether the work of this scope was cancelled.
     #[cfg(test)]
     pub(crate) fn is_cancelled(&self) -> bool {
-        self.0.job.is_cancelled()
+        self.0.token.is_cancelled()
     }
 
     /// Runs the future in the background. Its failure is only logged. Upstream: `launchOnRootScope`.
@@ -152,7 +140,7 @@ impl RequestScope {
         self.spawn_task(async move {
             if let Err(failure) = future.await {
                 if !failure.is_cancellation() {
-                    log_uncaught(&failure);
+                    log::error!("Uncaught exception in request scope: {failure:?}");
                 }
             }
         });
@@ -221,97 +209,38 @@ impl RequestScope {
 
     /// Why the work of this scope was cancelled.
     fn cancellation(&self) -> Throwable {
-        self.0.job.cancellation().unwrap_or_else(|| cancellation("The request was cancelled"))
+        self.root().0.failure.get().cloned().unwrap_or_else(|| cancellation("The request was cancelled"))
     }
 
     /// Spawns the future on the dispatcher, as a task of this scope and of the scopes around it.
     /// A panic cancels the whole request.
     fn spawn_task(&self, future: impl Future<Output = ()> + Send + 'static) {
-        let job = self.root().0.job.clone();
-        let guarded = async move {
-            if let Err(payload) = AssertUnwindSafe(future).catch_unwind().await {
-                job.cancel(Throwable::new(FatalCancellationException(PanicException::from_payload(payload))));
-            }
-        };
+        let request = self.root().clone();
         // The request waits for the tasks of its parts, too.
-        let add = |scope: &Self| RemoveTask { id: scope.0.tasks.add(), tasks: scope.0.tasks.clone() };
-        let remove: Vec<_> = self.lineage().map(add).collect();
-        let ids: Vec<_> = remove.iter().map(|task| task.id).collect();
-        let handle = self.0.dispatcher.spawn(async move {
-            let _remove = remove;
-            guarded.await;
+        let running: Vec<_> = self.lineage().map(|scope| scope.0.tasks.token()).collect();
+        let token = self.0.token.clone();
+        self.0.dispatcher.spawn(async move {
+            let _running = running;
+            let guarded = AssertUnwindSafe(future).catch_unwind();
+            if let Some(Err(payload)) = unless_cancelled(token, guarded).await {
+                let failure = FatalCancellationException(PanicException::from_payload(payload));
+                let _ = request.0.failure.set(Throwable::new(failure));
+                request.0.token.cancel();
+            }
         });
-        for (scope, id) in self.lineage().zip(ids) {
-            scope.0.tasks.started(id, handle.abort_handle(), &scope.0.job);
-        }
     }
+}
+
+/// A tracker for which waiting ends when it has no tasks.
+fn closed_tracker() -> TaskTracker {
+    let tasks = TaskTracker::new();
+    tasks.close();
+    tasks
 }
 
 /// Locks a mutex, also if a thread panicked while it held the lock.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Logs the failure of background work that nothing waits for.
-fn log_uncaught(failure: &Throwable) {
-    log::error!("Uncaught exception in request scope: {failure:?}");
-}
-
-impl Tasks {
-    fn lock(&self) -> MutexGuard<'_, Running> {
-        lock(&self.running)
-    }
-    /// Counts a task that is about to start. Gives its id.
-    fn add(&self) -> u64 {
-        let mut running = self.lock();
-        let id = running.next_id;
-        running.next_id += 1;
-        running.handles.insert(id, None);
-        self.count.send_replace(running.handles.len());
-        id
-    }
-    /// Stores the handle of a task that was added. Aborts the task if `job` was cancelled meanwhile.
-    fn started(&self, id: u64, handle: AbortHandle, job: &Job) {
-        // It may have stopped by now.
-        if let Some(slot) = self.lock().handles.get_mut(&id) {
-            *slot = Some(handle.clone());
-        }
-        // The request may have been cancelled before the handle was there.
-        if !job.is_active() {
-            handle.abort();
-        }
-    }
-    /// Aborts the tasks that have a handle. A task that is being started is aborted by `started`.
-    fn abort_all(&self) {
-        // Aborting can drop a task here, which then needs the lock.
-        let handles: Vec<_> = self.lock().handles.values().flatten().cloned().collect();
-        handles.iter().for_each(AbortHandle::abort);
-    }
-    /// Waits until no task is counted.
-    async fn wait_until_stopped(&self) {
-        let _ = self.count.subscribe().wait_for(|count| *count == 0).await;
-    }
-}
-
-/// Takes a task out of the count when the task is dropped, however it ended.
-struct RemoveTask {
-    tasks: Arc<Tasks>,
-    id: u64,
-}
-impl Drop for RemoveTask {
-    fn drop(&mut self) {
-        let mut running = self.tasks.lock();
-        running.handles.remove(&self.id);
-        self.tasks.count.send_replace(running.handles.len());
-    }
-}
-
-/// Cancels the job of a request when the future that runs the request is dropped or done.
-struct CancelOnDrop(Job);
-impl Drop for CancelOnDrop {
-    fn drop(&mut self) {
-        self.0.cancel(cancellation("The request was dropped"));
-    }
 }
 
 /// Cancels a part whose caller was dropped before the part was done, and records its tasks for
@@ -320,8 +249,8 @@ struct CancelPartOnDrop(Option<RequestScope>);
 impl Drop for CancelPartOnDrop {
     fn drop(&mut self) {
         if let Some(part) = &self.0 {
-            lock(&part.root().0.cancelled_parts).push(Arc::downgrade(&part.0.tasks));
-            part.0.job.cancel(cancellation("The caller no longer waits for this part of the request"));
+            lock(&part.root().0.cancelled_parts).push(part.0.tasks.clone());
+            part.0.token.cancel();
         }
     }
 }

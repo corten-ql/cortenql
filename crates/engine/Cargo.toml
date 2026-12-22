@@ -25,6 +25,7 @@ moka = { version = "0.12", features = ["sync"] }
 serde_json.workspace = true
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt", "sync"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 uuid = { version = "1", features = ["v4"] }
 cortenql_errors.workspace = true
 cortenql_graphql.workspace = true

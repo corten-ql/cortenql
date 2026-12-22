@@ -7,10 +7,10 @@ use std::time::Duration;
 
 use tokio::sync::{oneshot, Notify};
 use tokio::time::timeout;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::dataloader::next_tick_dispatcher::*;
-use crate::deferred::job::Job;
-use crate::runtime::value::cancellation;
 
 const LIMIT: Duration = Duration::from_secs(5);
 
@@ -21,6 +21,9 @@ fn push(log: &Log, s: &'static str) {
 fn log_next_tick(log: &Log, s: &'static str) {
     let log = log.clone();
     next_tick(async move { push(&log, s) }).unwrap();
+}
+fn dispatcher() -> NextTickDispatcher {
+    NextTickDispatcher::new(CancellationToken::new(), TaskTracker::new())
 }
 /// Waits until the dispatcher has nothing queued or running.
 async fn settle(d: &NextTickDispatcher) {
@@ -35,7 +38,7 @@ async fn settle(d: &NextTickDispatcher) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn callbacks_run_once_every_task_is_suspended() {
-    let d = NextTickDispatcher::new(None);
+    let d = dispatcher();
     let log = Log::default();
     let (l, d2) = (log.clone(), d.clone());
     let task = d.spawn(async move {
@@ -58,7 +61,7 @@ async fn callbacks_run_once_every_task_is_suspended() {
 
 #[tokio::test]
 async fn a_task_waiting_for_its_own_tick_is_resumed_by_it() {
-    let d = NextTickDispatcher::new(None);
+    let d = dispatcher();
     let task = d.spawn(async {
         for _ in 0..3 {
             let (tx, rx) = oneshot::channel();
@@ -71,7 +74,7 @@ async fn a_task_waiting_for_its_own_tick_is_resumed_by_it() {
 
 #[tokio::test]
 async fn later_ticks_run_after_a_panic() {
-    let d = NextTickDispatcher::new(None);
+    let d = dispatcher();
     let log = Log::default();
     // A task that panics still counts as finished.
     let l = log.clone();
@@ -96,9 +99,8 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
             self.0.notify_one();
         }
     }
-    let job = Job::supervisor(None);
-    let first = NextTickDispatcher::new(Some(job.clone()));
-    let second = NextTickDispatcher::new(Some(Job::supervisor(None)));
+    let token = CancellationToken::new();
+    let (first, second) = (NextTickDispatcher::new(token.clone(), TaskTracker::new()), dispatcher());
     let (started, stopped) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
     let (s, guard) = (started.clone(), OnDrop(stopped.clone()));
     first
@@ -113,7 +115,7 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
         .await
         .unwrap();
     timeout(LIMIT, started.notified()).await.unwrap();
-    job.cancel(cancellation("request"));
+    token.cancel();
     timeout(LIMIT, stopped.notified()).await.unwrap();
 
     let log = Log::default();
@@ -127,7 +129,7 @@ async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working(
 
 #[tokio::test]
 async fn aborted_tasks_do_not_hold_up_the_tick() {
-    let d = NextTickDispatcher::new(None);
+    let d = dispatcher();
     let (tx, rx) = oneshot::channel();
     d.next_tick(async { tx.send(()).unwrap() });
     // Aborted before its first poll on this single-threaded runtime.
@@ -137,7 +139,7 @@ async fn aborted_tasks_do_not_hold_up_the_tick() {
 
 #[tokio::test]
 async fn a_task_runs_only_on_its_own_dispatcher() {
-    let (a, b) = (NextTickDispatcher::new(None), NextTickDispatcher::new(None));
+    let (a, b) = (dispatcher(), dispatcher());
     assert!(!a.is_running_on_current_thread());
     let (a2, b2) = (a.clone(), b.clone());
     a.spawn(async move {
@@ -153,7 +155,7 @@ async fn a_task_runs_only_on_its_own_dispatcher() {
 /// the tick early or never.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_wake_ups_neither_lose_nor_duplicate_ticks() {
-    let d = NextTickDispatcher::new(None);
+    let d = dispatcher();
     for _ in 0..500 {
         let tasks: Vec<_> = (0..8)
             .map(|_| {

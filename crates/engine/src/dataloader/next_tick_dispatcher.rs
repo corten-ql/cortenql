@@ -11,18 +11,18 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::future::Future;
-use std::pin::Pin;
+use std::panic::AssertUnwindSafe;
+use std::pin::{pin, Pin};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Wake, Waker};
 
-use cortenql_errors::exceptions::result_of_tenant_call_async;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
-use futures_util::future::{BoxFuture, FutureExt};
+use cortenql_errors::throwable::{IllegalStateException, PanicException, Throwable};
+use futures_util::future::{select, BoxFuture, Either, FutureExt};
 use tokio::runtime::Handle;
-use tokio::task::{AbortHandle, JoinHandle};
-
-use crate::deferred::job::Job;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 /// Runs tasks and starts what is registered once all of them are suspended. Create one
 /// per request. This creates no threads, since the tasks run on a Tokio runtime.
@@ -33,14 +33,14 @@ pub struct NextTickDispatcher(Arc<Inner>);
 struct Inner {
     /// Where the tasks run.
     runtime: Handle,
-    /// Owns the callbacks. Its cancellation clears the queue and aborts running callbacks.
-    parent_job: Option<Job>,
+    /// Ends what was registered. Nothing is accepted after it was cancelled.
+    cancelled: CancellationToken,
+    /// Tracks the tasks of the ticks.
+    tasks: TaskTracker,
     /// Polls that are queued or running. Zero means that every task is suspended.
     counter: AtomicUsize,
     /// The callbacks for the next tick.
     queue: Mutex<Vec<BoxFuture<'static, ()>>>,
-    /// The callback tasks that may still run, so that a cancellation can abort them.
-    callbacks: Mutex<Vec<AbortHandle>>,
 }
 
 thread_local! {
@@ -51,23 +51,11 @@ thread_local! {
 impl NextTickDispatcher {
     /// Runs tasks on the current Tokio runtime. Panics outside of one.
     ///
-    /// Cancelling `parent_job` drops the callbacks, also those that have started. Cancel it when the request ends.
-    pub fn new(parent_job: Option<Job>) -> Self {
-        let (runtime, counter) = (Handle::current(), AtomicUsize::new(0));
-        let inner =
-            Arc::new(Inner { runtime, parent_job, counter, queue: Mutex::default(), callbacks: Mutex::default() });
-        if let Some(job) = &inner.parent_job {
-            let weak = Arc::downgrade(&inner);
-            job.on_cancel(move |_| {
-                if let Some(inner) = weak.upgrade() {
-                    let dropped = std::mem::take(&mut *inner.queue());
-                    drop(dropped);
-                    let running = std::mem::take(&mut *inner.callbacks());
-                    running.iter().for_each(AbortHandle::abort);
-                }
-            });
-        }
-        Self(inner)
+    /// Cancelling the token drops what was registered, also what has started. The tasks of [`Self::spawn`] go on.
+    /// `tasks` tracks what has started at a tick.
+    pub fn new(cancelled: CancellationToken, tasks: TaskTracker) -> Self {
+        let (runtime, counter, queue) = (Handle::current(), AtomicUsize::new(0), Mutex::default());
+        Self(Arc::new(Inner { runtime, cancelled, tasks, counter, queue }))
     }
 
     /// The dispatcher whose task is being polled on this thread.
@@ -93,14 +81,9 @@ impl NextTickDispatcher {
 
     /// Starts `callback` as a task of its own once every task is suspended.
     pub fn next_tick(&self, callback: impl Future<Output = ()> + Send + 'static) {
-        if !self.is_cancelled() {
+        if !self.0.cancelled.is_cancelled() {
             self.0.queue().push(callback.boxed());
         }
-    }
-
-    /// Whether the parent job was cancelled. Callbacks are then neither accepted nor run.
-    fn is_cancelled(&self) -> bool {
-        self.0.parent_job.as_ref().is_some_and(Job::is_cancelled)
     }
 
     /// Counts a poll that is queued or running.
@@ -118,36 +101,27 @@ impl NextTickDispatcher {
     /// Starts a tick: takes the registered callbacks and spawns each as a tracked task. A panic in one of
     /// them is logged.
     fn flush(&self) {
-        let inner = &self.0;
-        let callbacks = std::mem::take(&mut *inner.queue());
-        if callbacks.is_empty() || self.is_cancelled() {
+        let callbacks = std::mem::take(&mut *self.0.queue());
+        if callbacks.is_empty() || self.0.cancelled.is_cancelled() {
             return;
         }
         // Keep the tick open until all of its callbacks are queued.
         self.acquire();
         for callback in callbacks {
-            let task = self.spawn(async move {
-                if let Err(failure) = result_of_tenant_call_async(callback.map(Ok)).await {
-                    log::error!("next tick failed: {failure}");
+            let run = unless_cancelled(self.0.cancelled.clone(), callback);
+            let running = self.0.tasks.token();
+            self.spawn(async move {
+                let _running = running;
+                if let Err(payload) = AssertUnwindSafe(run).catch_unwind().await {
+                    log::error!("next tick failed: {}", PanicException::from_payload(payload));
                 }
             });
-            let mut running = inner.callbacks();
-            running.retain(|c| !c.is_finished());
-            running.push(task.abort_handle());
-        }
-        if self.is_cancelled() {
-            // Cancelled while spawning, so the handler above may have missed some.
-            inner.callbacks().drain(..).for_each(|c| c.abort());
         }
         self.release();
     }
 }
 
 impl Inner {
-    /// Locks the list of callback tasks.
-    fn callbacks(&self) -> MutexGuard<'_, Vec<AbortHandle>> {
-        self.callbacks.lock().unwrap_or_else(|e| e.into_inner())
-    }
     /// Locks the callbacks for the next tick.
     fn queue(&self) -> MutexGuard<'_, Vec<BoxFuture<'static, ()>>> {
         self.queue.lock().unwrap_or_else(|e| e.into_inner())
@@ -274,6 +248,17 @@ impl<F> Drop for Tracked<F> {
         if self.run.phase.swap(DONE, SeqCst) == QUEUED {
             self.run.dispatcher.release();
         }
+    }
+}
+
+/// Runs the future until the token is cancelled. Gives `None` then.
+///
+/// Work that was cancelled does not get another poll. The `run_until_cancelled` of the token polls the future
+/// first, so a task that waits for another cancelled one could still react to its failure.
+pub async fn unless_cancelled<T>(token: CancellationToken, future: impl Future<Output = T>) -> Option<T> {
+    match select(pin!(token.cancelled()), pin!(future)).await {
+        Either::Left(_) => None,
+        Either::Right((result, _)) => Some(result),
     }
 }
 
