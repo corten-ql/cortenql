@@ -61,9 +61,8 @@ excludes = ["same_key"]
 
 [[finding]]
 id = "016-failing-field-in-selective-result"
-title = "One failing field takes the whole object of a selective resolver with it"
-cases = ["016-failing-field-in-selective-result.json"]
-excludes = ["failing_field_in_selective_result"]
+title = "One failing field of a selective resolver's object is null, while the Kotlin engine makes the whole object null"
+examples = ["jvm: 016-failing-field-in-selective-result"]
 
 [[finding]]
 id = "017-selective-list-of-several-types"
