@@ -23,4 +23,8 @@ Ported faithfully: `crates/engine/src/runtime/mat/returned_coverage.rs`, `Covera
 
 ## Effect on generation
 
-`known.toml` excludes `failing_field_in_selective_result`: if a resolver is selective, such fields of objects do not fail.
+Nothing is left out any more.
+
+## Fixed, as a difference on purpose
+
+`CoverageFinder::fields` treats a field that cannot be read like null, so the failure comes from whoever reads the field. The Kotlin engine still loses the object, so `known.toml` lists the recorded answer as different. `docs/differences-from-upstream.md` has it too.

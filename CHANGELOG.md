@@ -37,6 +37,7 @@
 - A subquery of a resolver, such as `ctx.query` with `user { name @include(if: $named) }`, no longer waits forever if everything below one of its objects is skipped.
 - A reference to a root field gives the object, here `{}`, if everything that the client selects on it is skipped. It failed with a syntax error that showed internal text.
 - If an item of a list does not fit its type, such as an object of a type that the interface does not have, only that item is null. The whole list was null.
+- If a selective resolver returns an object with a field that fails, only that field is null. The whole object was null, if the field has an object, an interface or a union as its type.
 - If a resolver gives up on loading a node, for example after a timeout, others that wait for the same node load it again. They failed with a `CancellationException`.
 
 ## 0.1.0 - 2026-12-20
