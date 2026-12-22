@@ -1,17 +1,16 @@
 //! A value that may already be there, may come later, or may be a failure.
 //!
 //! Execution uses [`Value`] for the results of fields, so that work that is already done does not pay for a
-//! deferred and a suspension. Only a value that is really pending wraps a `Deferred`.
+//! future. Only a value that is really pending has one.
+//!
+//! A pending value is an ordinary Rust future: **it makes progress only while something waits for it.** Work
+//! that has to go on by itself is started in the `RequestScope` of the request.
 use std::fmt;
-use std::sync::Arc;
+use std::future::Future;
 
 use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
-
-use crate::deferred::deferred::{AnyDeferred, Deferred};
-use crate::deferred::deferred_extensions::{
-    completed_deferred, exceptional_deferred, wait_all_deferreds, CompletionCaller, Value as DeferredValue,
-};
-use crate::deferred::job::Job;
+use futures_util::future::{BoxFuture, FutureExt, Shared};
+use futures_util::stream::{FuturesUnordered, StreamExt};
 
 /// The result of a step of the execution.
 pub type Outcome<T> = Result<T, Throwable>;
@@ -23,69 +22,77 @@ pub fn cancellation(message: &str) -> Throwable {
 
 /// A result that is ready, failed or pending.
 ///
-/// Transforming a value that is ready gives one that is ready.
-///
-/// The callbacks return an [`Outcome`] because they may fail. For a value that is ready the callback
-/// runs at once, and its failure is returned to the caller as `Err`. For a pending value the
-/// failure ends up in the new value.
+/// The callbacks return an [`Outcome`] because they may fail. For a value that is ready the callback runs at
+/// once, and its failure is returned to the caller as `Err`. For a pending value it runs when something waits
+/// for the new value, and the failure ends up in that.
 #[derive(Clone)]
 pub enum Value<T> {
     /// Ready, with success.
     Ready(T),
     /// Ready, with a failure.
     Failed(Throwable),
-    /// Pending when it was created, or cancelled.
-    Pending(Deferred<T>),
+    /// Pending when it was created. Clones share the work and its result.
+    Pending(Shared<BoxFuture<'static, Outcome<T>>>),
 }
 use Value::{Failed, Pending, Ready};
 
-impl<T: DeferredValue> Value<T> {
-    /// Synchronous if the deferred is completed. One that is cancelled stays a cancelled deferred, so
-    /// that it is not mistaken for an ordinary failure.
-    pub fn from_deferred(deferred: impl Into<Deferred<T>>) -> Self {
-        let deferred = deferred.into();
-        match deferred.get_completed() {
-            Some(Err(failure)) if !failure.is_cancellation() => Failed(failure),
-            Some(Ok(value)) => Ready(value),
-            _ => Pending(deferred),
-        }
+impl<T: Clone + Send + Sync + 'static> Value<T> {
+    /// The result of a future, which runs while something waits for the value.
+    pub fn pending(future: impl Future<Output = Outcome<T>> + Send + 'static) -> Self {
+        Pending(future.boxed().shared())
     }
 
-    /// A ready value: `Sync` for `Ok`, `Failed` for `Err`.
+    /// A ready value: `Ready` for `Ok`, `Failed` for `Err`.
     pub fn from_outcome(outcome: Outcome<T>) -> Self {
         outcome.map_or_else(Failed, Ready)
     }
 
-    /// Transforms a successful value. A failure stays as it is, and `block` is not called.
-    pub fn map<U: DeferredValue>(self, block: impl FnOnce(T) -> Outcome<U> + Send + 'static) -> Outcome<Value<U>> {
-        Ok(match self {
-            Ready(value) => Ready(block(value)?),
-            Failed(failure) => Failed(failure),
-            Pending(deferred) => Value::from_deferred(deferred.then_apply(block)),
-        })
-    }
-
-    /// Like `map`, for a `block` that returns a value itself. The result is pending as long as either is.
-    pub fn and_then<U: DeferredValue>(
-        self,
-        block: impl FnOnce(T) -> Outcome<Value<U>> + Send + 'static,
-    ) -> Outcome<Value<U>> {
-        match self {
-            Ready(value) => block(value),
-            Failed(failure) => Ok(Failed(failure)),
-            Pending(deferred) => {
-                let composed = deferred.then_compose(|value| block(value).map(|next| next.as_deferred()));
-                Ok(Value::from_deferred(composed))
-            }
+    /// The same value, but ready if the work of a pending one is done.
+    fn settled(self) -> Self {
+        match &self {
+            Pending(future) => future.peek().cloned().map_or(self, Self::from_outcome),
+            _ => self,
         }
     }
 
-    /// The value as a deferred. A ready value gives a completed one.
-    pub fn as_deferred(&self) -> Deferred<T> {
-        match self {
-            Ready(value) => completed_deferred(value.clone()),
-            Failed(failure) => exceptional_deferred(failure.clone()),
-            Pending(deferred) => deferred.clone(),
+    /// Transforms a successful value. A failure stays as it is, and `block` is not called.
+    pub fn map<U: Clone + Send + Sync + 'static>(
+        self,
+        block: impl FnOnce(T) -> Outcome<U> + Send + 'static,
+    ) -> Outcome<Value<U>> {
+        self.and_then(|value| block(value).map(Ready))
+    }
+
+    /// Like `map`, for a `block` that returns a value itself. The result is pending as long as either is.
+    pub fn and_then<U: Clone + Send + Sync + 'static>(
+        self,
+        block: impl FnOnce(T) -> Outcome<Value<U>> + Send + 'static,
+    ) -> Outcome<Value<U>> {
+        match self.settled() {
+            Ready(value) => block(value),
+            Failed(failure) => Ok(Failed(failure)),
+            Pending(future) => Ok(Value::pending(async move { block(future.await?)?.wait().await })),
+        }
+    }
+
+    /// Replaces a failure with the value that `block` returns. A successful value stays as it is, and so does
+    /// a cancellation: there is nothing to go on for.
+    pub fn or_else(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
+        self.then(|outcome| match outcome {
+            Err(failure) if !failure.is_cancellation() => block(failure),
+            outcome => Ok(Value::from_outcome(outcome)),
+        })
+    }
+
+    /// Continues with the value or the failure. Unlike `and_then`, `block` also sees a failure.
+    pub fn then<U: Clone + Send + Sync + 'static>(
+        self,
+        block: impl FnOnce(Outcome<T>) -> Outcome<Value<U>> + Send + 'static,
+    ) -> Outcome<Value<U>> {
+        match self.settled() {
+            Ready(value) => block(Ok(value)),
+            Failed(failure) => block(Err(failure)),
+            Pending(future) => Ok(Value::pending(async move { block(future.await)?.wait().await })),
         }
     }
 
@@ -94,138 +101,54 @@ impl<T: DeferredValue> Value<T> {
         match self {
             Ready(value) => Ok(value),
             Failed(failure) => Err(failure),
-            Pending(deferred) => deferred.await,
-        }
-    }
-
-    /// Waits for the value and uses `block` instead if it is a failure.
-    #[cfg(test)]
-    pub(crate) async fn await_or_else(
-        self,
-        block: impl FnOnce(Throwable) -> Outcome<T> + Send + 'static,
-    ) -> Outcome<T> {
-        match self {
-            Ready(value) => Ok(value),
-            Failed(failure) => block(failure),
-            Pending(deferred) => deferred.handle(|outcome| outcome.or_else(block)).await,
-        }
-    }
-
-    /// Like `get_completed`, but moves a ready value out instead of copying it.
-    pub fn into_completed(self) -> Outcome<T> {
-        match self {
-            Ready(value) => Ok(value),
-            Failed(failure) => Err(failure),
-            Pending(deferred) => deferred
-                .take_completed()
-                .unwrap_or_else(|| Err(IllegalStateException("This job has not completed yet".into()).into())),
+            Pending(future) => future.await,
         }
     }
 
     /// The result of a value that is ready. Fails with an `IllegalStateException` if it is still pending.
     pub fn get_completed(&self) -> Outcome<T> {
-        match self {
-            Ready(value) => Ok(value.clone()),
-            Failed(failure) => Err(failure.clone()),
-            Pending(deferred) => deferred
-                .get_completed()
-                .unwrap_or_else(|| Err(IllegalStateException("This job has not completed yet".into()).into())),
+        self.clone().into_completed()
+    }
+    /// Like `get_completed`, for a value that is not needed any more.
+    pub fn into_completed(self) -> Outcome<T> {
+        match self.settled() {
+            Ready(value) => Ok(value),
+            Failed(failure) => Err(failure),
+            Pending(_) => Err(IllegalStateException("The value is still pending".into()).into()),
         }
     }
 
-    /// Replaces a failure with the value that `block` returns. A successful value stays as it is.
-    pub fn or_else(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
-        match self {
-            Ready(value) => Ok(Ready(value)),
-            Failed(failure) => block(failure),
-            Pending(deferred) => {
-                let composed = deferred.exceptionally_compose(|failure| block(failure).map(|next| next.as_deferred()));
-                Ok(Value::from_deferred(composed))
-            }
-        }
-    }
-
-    /// Transforms the value or the failure. Unlike `map`, `block` also sees a failure and may turn it into a value.
-    pub fn then_apply<U: DeferredValue>(
-        self,
-        block: impl FnOnce(Outcome<T>) -> Outcome<U> + Send + 'static,
-    ) -> Outcome<Value<U>> {
-        Ok(match self {
-            Ready(value) => Ready(block(Ok(value))?),
-            Failed(failure) => Ready(block(Err(failure))?),
-            Pending(deferred) => Value::from_deferred(deferred.handle(block)),
-        })
-    }
-
-    /// Like `then_apply`, for a `block` that returns a value itself.
-    pub fn then<U: DeferredValue>(
-        self,
-        block: impl FnOnce(Outcome<T>) -> Outcome<Value<U>> + Send + 'static,
-    ) -> Outcome<Value<U>> {
-        match self {
-            Ready(value) => block(Ok(value)),
-            Failed(failure) => block(Err(failure)),
-            Pending(deferred) => {
-                let composed = deferred.handle(block).then_compose(|next| Ok(next.as_deferred()));
-                Ok(Value::from_deferred(composed))
-            }
-        }
-    }
-
-    /// Runs `block` when the value is there: at once if it is ready, otherwise when the deferred completes.
-    ///
-    /// It is not run if the request is cancelled first, or if the failure is a cancellation of the caller's own
-    /// control flow.
-    pub fn on_completion(self, block: impl FnOnce(Outcome<T>) + Send + 'static) {
-        let deferred = match self {
-            Ready(value) => return block(Ok(value)),
-            Failed(failure) => return block(Err(failure)),
-            Pending(deferred) => deferred,
-        };
-        let caller = CompletionCaller::capture();
-        let request_job = Job::current().filter(Job::is_active);
-        deferred.invoke_on_completion(move |outcome| {
-            let is_request_cancelled = request_job.as_ref().is_some_and(Job::is_cancelled);
-            if !is_request_cancelled && caller.control_flow_cancellation(outcome.as_ref().err()).is_none() {
-                block(outcome.clone());
-            }
-        });
-    }
-
-    /// Completes when all values do. A failure that is already there is returned at once, without waiting for
-    /// the other values.
-    pub fn wait_all(values: &[Value<T>]) -> Value<()> {
-        Self::wait_all_of(values)
-    }
-
-    /// Like `wait_all`, for values that are not in one slice, so callers need not clone them.
-    pub fn wait_all_of<'a>(values: impl IntoIterator<Item = &'a Value<T>>) -> Value<()>
-    where
-        T: 'a,
-    {
-        let mut pending: Vec<Arc<dyn AnyDeferred>> = Vec::new();
+    /// Completes when all values do, with the first failure. A failure that is already there is returned at
+    /// once, without waiting for the other values.
+    pub fn wait_all(values: impl IntoIterator<Item = Value<T>>) -> Value<()> {
+        let mut pending = FuturesUnordered::new();
         for value in values {
-            match value {
+            match value.settled() {
                 Ready(_) => {}
-                Failed(failure) => return Failed(failure.clone()),
-                Pending(deferred) => pending.push(Arc::new(deferred.clone())),
+                Failed(failure) => return Failed(failure),
+                Pending(future) => pending.push(future),
             }
         }
         if pending.is_empty() {
-            Ready(())
-        } else {
-            Value::from_deferred(wait_all_deferreds(pending))
+            return Ready(());
         }
+        Value::pending(async move {
+            let mut all = Ok(());
+            while let Some(outcome) = pending.next().await {
+                all = all.and(outcome.map(drop));
+            }
+            all
+        })
     }
 }
 
-/// Failures and deferreds are compared by identity.
+/// Failures and pending values are compared by identity.
 impl<T: PartialEq> PartialEq for Value<T> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Ready(a), Ready(b)) => a == b,
             (Failed(a), Failed(b)) => a == b,
-            (Pending(a), Pending(b)) => a.same(b),
+            (Pending(a), Pending(b)) => a.ptr_eq(b),
             _ => false,
         }
     }

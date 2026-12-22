@@ -1,5 +1,4 @@
 //! Not ported: the tests of incremental delivery, and those of how JVM exceptions are wrapped.
-use std::future::IntoFuture;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -7,26 +6,19 @@ use std::time::Duration;
 use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
 
-use super::execution_test_helpers::{data, error, errors, later, value, Setup, TestChecker};
+use super::execution_test_helpers::{data, error, errors, value, Setup, Signal, TestChecker};
 use super::mock_registry::MockRegistry;
 use crate::api::checker_result::CheckerResult;
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
-use crate::deferred::deferred::{CompletableDeferred, Deferred};
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::{cancellation, Value};
 
-/// Something that a test waits for, or completes.
-fn signal<T: Clone + Send + Sync + 'static>() -> Arc<CompletableDeferred<T>> {
-    Arc::new(CompletableDeferred::new(None))
-}
-fn deferred(signal: &CompletableDeferred<EngineValue>) -> Deferred<EngineValue> {
-    signal.deferred().clone()
-}
 fn json_value(value: JsonValue) -> EngineValue {
     value.into()
 }
@@ -66,30 +58,30 @@ impl Instrumentation for CompletionProbe {
 #[tokio::test]
 async fn an_operation_without_defer_waits_for_sibling_fields_before_completing_object_fields() {
     let sdl = "type Query { item: Item } type Item { fast: Int!, slow: Int }";
-    let (completion_started, slow) = (signal::<()>(), signal::<EngineValue>());
+    let (completion_started, slow) = (Signal::<()>::default(), Signal::<EngineValue>::default());
     let was_resolved = Arc::new(Mutex::new(None));
-    let slow_value = deferred(&slow);
+    let slow_value = slow.clone();
     let mut setup = Setup::new(sdl)
         .fetch_value("Query.item", json!({"fast": 1}))
-        .fetch("Item.slow", move |_| later(slow_value.clone()));
-    let (started, probed, is_resolved) = (completion_started.clone(), deferred(&slow), was_resolved.clone());
+        .fetch("Item.slow", move |_| Ok(slow_value.value()));
+    let (started, probed, is_resolved) = (completion_started.clone(), slow.clone(), was_resolved.clone());
     setup.instrumentation = Arc::new(CompletionProbe {
         object: Box::new(move |parameters| {
             if parameters.path().to_string() == "/item" {
-                started.complete(());
+                started.set(Ok(()));
             }
         }),
         field: Box::new(move |parameters| {
             if parameters.path().to_string() == "/item/fast" {
-                *is_resolved.lock().unwrap() = Some(probed.is_completed());
+                *is_resolved.lock().unwrap() = Some(probed.is_set());
             }
         }),
     });
     let execution = setup.start("{ item { fast slow } }");
-    let started = completion_started.deferred().clone().into_future();
+    let started = completion_started.value().wait();
     tokio::time::timeout(Duration::from_secs(5), started).await.expect("not started").unwrap();
     tokio::task::yield_now().await;
-    slow.complete(json_value(json!(2)));
+    slow.set(Ok(json_value(json!(2))));
     let result = execution.await.unwrap().unwrap();
     assert_eq!(Some(true), *was_resolved.lock().unwrap());
     assert_eq!(json!({"item": {"fast": 1, "slow": 2}}), data(&result));
@@ -117,14 +109,14 @@ async fn a_panic_in_a_pending_fetcher_cancels_the_request_and_its_siblings() {
     let dropped = was_dropped.clone();
     let setup = Setup::new("type Query { failed: String sibling: String }")
         .fetch("Query.failed", |environment| {
-            later(environment.parameters.scope().start_deferred(async {
+            Ok(environment.parameters.scope().start(async {
                 tokio::task::yield_now().await;
                 panic!("broken resolver")
             }))
         })
         .fetch("Query.sibling", move |environment| {
             let guard = OnDrop(dropped.clone());
-            later(environment.parameters.scope().start_deferred(async move {
+            Ok(environment.parameters.scope().start(async move {
                 let _guard = guard;
                 std::future::pending().await
             }))
@@ -138,15 +130,15 @@ async fn a_panic_in_a_pending_fetcher_cancels_the_request_and_its_siblings() {
 #[tokio::test]
 async fn a_cancelled_fetcher_only_fails_its_own_field() {
     for is_already_cancelled in [false, true] {
-        let source = signal::<EngineValue>();
+        let source = Signal::<EngineValue>::default();
         if is_already_cancelled {
-            source.deferred().cancel(crate::runtime::value::cancellation("resolver cancelled"));
+            source.set(Err(cancellation("resolver cancelled")));
         }
-        let failed = deferred(&source);
+        let failed = source.clone();
         let setup = Setup::new("type Query { failed: String sibling: String }")
-            .fetch("Query.failed", move |_| later(failed.clone()))
+            .fetch("Query.failed", move |_| Ok(failed.value()))
             .fetch("Query.sibling", move |_| {
-                source.deferred().cancel(crate::runtime::value::cancellation("resolver cancelled"));
+                source.set(Err(cancellation("resolver cancelled")));
                 value(json!("sibling result"))
             });
         let result = setup.run("{ failed sibling }").await;
@@ -462,16 +454,16 @@ impl Probe {
     fn fetcher(
         &self,
         name: &'static str,
-        result: &Arc<CompletableDeferred<EngineValue>>,
+        result: &Signal<EngineValue>,
     ) -> impl Fn(&Arc<DataFetchingEnvironment>) -> super::execution_test_helpers::Fetched + Send + Sync + 'static {
-        let (events, result) = (self.0.clone(), deferred(result));
+        let (events, result) = (self.0.clone(), result.clone());
         move |_| {
             events.lock().unwrap().push(format!("{name}:start"));
             let events = events.clone();
-            later(result.then_apply(move |value| {
+            result.value().map(move |value| {
                 events.lock().unwrap().push(format!("{name}:end"));
                 Ok(value)
-            }))
+            })
         }
     }
     fn events(&self) -> Vec<String> {
@@ -490,7 +482,7 @@ impl Probe {
 /// Completes the fields in this order. Each must have started by then, and none of those after it.
 async fn assert_serial(setup: Setup, fields: &[(&'static str, &str)], query: &str, expected: JsonValue) {
     let probe = Probe::default();
-    let results: Vec<_> = fields.iter().map(|_| signal::<EngineValue>()).collect();
+    let results: Vec<_> = fields.iter().map(|_| Signal::<EngineValue>::default()).collect();
     let mut setup = setup;
     for ((name, type_name), result) in fields.iter().zip(&results) {
         setup = setup.fetch(&format!("{type_name}.{name}"), probe.fetcher(name, result));
@@ -504,7 +496,7 @@ async fn assert_serial(setup: Setup, fields: &[(&'static str, &str)], query: &st
         }
         events.push(format!("{name}:start"));
         assert_eq!(events, probe.events());
-        result.complete(json_value(json!(index + 1)));
+        result.set(Ok(json_value(json!(index + 1))));
         events.push(format!("{name}:end"));
     }
     let result = execution.await.unwrap().unwrap();
@@ -566,7 +558,7 @@ async fn selections_that_a_checker_requires_on_a_mutation_namespace_are_serial()
 /// All fields start before any of them is complete.
 async fn assert_parallel(setup: Setup, fields: &[(&'static str, &str)], query: &str, expected: JsonValue) {
     let probe = Probe::default();
-    let results: Vec<_> = fields.iter().map(|_| signal::<EngineValue>()).collect();
+    let results: Vec<_> = fields.iter().map(|_| Signal::<EngineValue>::default()).collect();
     let mut setup = setup;
     for ((name, type_name), result) in fields.iter().zip(&results) {
         setup = setup.fetch(&format!("{type_name}.{name}"), probe.fetcher(name, result));
@@ -576,7 +568,7 @@ async fn assert_parallel(setup: Setup, fields: &[(&'static str, &str)], query: &
         probe.wait_for(&format!("{name}:start")).await;
     }
     for (index, result) in results.iter().enumerate() {
-        result.complete(json_value(json!(index + 1)));
+        result.set(Ok(json_value(json!(index + 1))));
     }
     assert_eq!(expected, data(&execution.await.unwrap().unwrap()));
 }
@@ -649,20 +641,20 @@ async fn the_end_of_a_request_stops_child_plans_that_still_run() {
         }
     }
     let was_stopped = Arc::new(AtomicBool::new(false));
-    let (started, stopped) = (signal::<()>(), was_stopped.clone());
-    let has_started = started.deferred().clone();
+    let (started, stopped) = (Signal::<()>::default(), was_stopped.clone());
+    let has_started = started.clone();
     let setup = Setup::new("type Query { mainField: String hangingField: String }")
         .fetch("Query.mainField", move |environment| {
             let has_started = has_started.clone();
-            later(environment.parameters.scope().start_deferred(async move {
-                has_started.await?;
+            Ok(environment.parameters.scope().start(async move {
+                has_started.value().wait().await?;
                 Ok(json!("main").into())
             }))
         })
         .fetch("Query.hangingField", move |environment| {
             let guard = OnDrop(stopped.clone());
-            started.complete(());
-            later(environment.parameters.scope().start_deferred(async move {
+            started.set(Ok(()));
+            Ok(environment.parameters.scope().start(async move {
                 let _guard = guard;
                 std::future::pending().await
             }))

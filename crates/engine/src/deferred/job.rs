@@ -1,17 +1,9 @@
 //! What Viaduct uses of `kotlinx.coroutines.Job`: a cancellable owner of pending work. Not an
 //! upstream file.
-use std::collections::BTreeMap;
 use std::fmt;
-use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cortenql_errors::throwable::Throwable;
-use tokio::task::futures::TaskLocalFuture;
-
-tokio::task_local! {
-    /// The job of the request that the running code belongs to.
-    static CURRENT: Job;
-}
 
 /// Called with the cause when the job is cancelled.
 type Handler = Box<dyn FnOnce(&Throwable) + Send>;
@@ -27,10 +19,8 @@ enum Phase {
 struct State {
     /// Where the job is in its life.
     phase: Phase,
-    /// The id of the next handler.
-    next_id: u64,
-    /// What to cancel along with the job, by registration id. Handlers run in the order of registration.
-    handlers: BTreeMap<u64, Handler>,
+    /// What to cancel along with the job, in the order of registration.
+    handlers: Vec<Handler>,
 }
 
 /// A supervisor job. Cancelling it cancels its children, but a failed or cancelled child
@@ -41,7 +31,7 @@ pub struct Job(Arc<Mutex<State>>);
 impl Job {
     /// A root job, or a child that is cancelled along with `parent`.
     pub fn supervisor(parent: Option<&Job>) -> Self {
-        let job = Self(Arc::new(Mutex::new(State { phase: Phase::Active, next_id: 0, handlers: BTreeMap::new() })));
+        let job = Self(Arc::new(Mutex::new(State { phase: Phase::Active, handlers: Vec::new() })));
         if let Some(parent) = parent {
             let child = Arc::downgrade(&job.0);
             parent.on_cancel(move |cause| {
@@ -51,21 +41,6 @@ impl Job {
             });
         }
         job
-    }
-
-    /// The job of the request that the calling code belongs to, if there is one.
-    pub fn current() -> Option<Self> {
-        CURRENT.try_with(Clone::clone).ok()
-    }
-
-    /// Makes this the current job while `block` runs.
-    pub fn run<R>(&self, block: impl FnOnce() -> R) -> R {
-        CURRENT.sync_scope(self.clone(), block)
-    }
-
-    /// Makes this the current job while `future` runs, on whichever thread polls it.
-    pub fn scope<F: Future>(self, future: F) -> TaskLocalFuture<Self, F> {
-        CURRENT.scope(self, future)
     }
 
     /// Locks the state.
@@ -100,44 +75,23 @@ impl Job {
             state.phase = Phase::Cancelled(cause.clone());
             std::mem::take(&mut state.handlers)
         };
-        for handler in handlers.into_values() {
+        for handler in handlers {
             handler(&cause);
         }
     }
 
     /// Runs `handler` once if the job is cancelled, immediately if it already is.
-    /// Returns an id for [`Job::remove_handler`].
-    pub fn on_cancel(&self, handler: impl FnOnce(&Throwable) + Send + 'static) -> Option<u64> {
+    pub fn on_cancel(&self, handler: impl FnOnce(&Throwable) + Send + 'static) {
         let mut state = self.state();
         let cause = match &state.phase {
             Phase::Active => {
-                let id = state.next_id;
-                state.next_id += 1;
-                state.handlers.insert(id, Box::new(handler));
-                return Some(id);
+                state.handlers.push(Box::new(handler));
+                return;
             }
             Phase::Cancelled(cause) => cause.clone(),
         };
         drop(state);
         handler(&cause);
-        None
-    }
-
-    /// Removes a handler registered with [`Job::on_cancel`] without running it. Does nothing if it is gone.
-    pub fn remove_handler(&self, id: u64) {
-        let removed = self.state().handlers.remove(&id);
-        drop(removed);
-    }
-
-    /// The number of pending registrations, including child jobs.
-    #[cfg(test)]
-    pub(crate) fn child_count(&self) -> usize {
-        self.state().handlers.len()
-    }
-
-    /// Referential equality, Kotlin's `===`.
-    pub fn same(&self, other: &Job) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
     }
 }
 

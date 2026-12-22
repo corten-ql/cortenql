@@ -47,7 +47,7 @@ Builders of generated types collect the first error and report it from `build()`
 - Syntax errors have other texts, because the parser is another one.
 - An operation name `""` counts as no name when introspection is checked.
 - Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.
-- A deferred that is created for a request that was already cancelled is cancelled at once. Upstream leaves it pending, which is harmless with a garbage collector; here it would keep the request in memory.
+- A result that is still pending is a future, which makes progress while something waits for it. Upstream has a `Deferred` with callbacks. Work that has to go on by itself is a task of the `RequestScope`.
 - Every 16 levels of nested objects, fetching and completing go on in a task of their own, so that deep queries do not overflow the stack. On the JVM such a request fails with a `StackOverflowError`; here it would end the process.
 - A reference to a node or a root field that is read after its request ended fails as cancelled. Upstream still gives the data.
 - SDL output keeps the `schema` definition and scalar extensions.
