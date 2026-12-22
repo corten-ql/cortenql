@@ -1,5 +1,5 @@
 //! [`find_sources`]: the schema files that the types of a package are generated from.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cortenql_graphql::schema_files::schema_files;
 
@@ -30,17 +30,7 @@ impl Source {
 /// The modules of an app are the packages in its folder `modules`, and the app can have a `schema` folder too. A
 /// package that is not in a folder `modules` is an app itself.
 pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
-    // The folder `modules` that this package is in, if it is in one.
-    let modules_dir = manifest_dir.parent().filter(|parent| parent.file_name().is_some_and(|name| name == "modules"));
-    // A package that is not a module is a server itself.
-    let server_dir = modules_dir.and_then(Path::parent).unwrap_or(manifest_dir);
-    // The server first, then its modules in the order of their names.
-    let mut packages = vec![server_dir.to_owned()];
-    if let Ok(entries) = std::fs::read_dir(server_dir.join("modules")) {
-        let mut module_dirs: Vec<_> = entries.filter_map(|entry| Some(entry.ok()?.path())).collect();
-        module_dirs.sort();
-        packages.extend(module_dirs.into_iter().filter(|module| module.join("Cargo.toml").is_file()));
-    }
+    let (server_dir, packages) = find_packages(manifest_dir);
     let mut sources = Vec::new();
     for package in packages {
         let is_own = package == manifest_dir;
@@ -58,6 +48,32 @@ pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
         }
     }
     Ok(sources)
+}
+
+/// The folder of the app that this package is part of, and the folders of all its packages.
+fn find_packages(manifest_dir: &Path) -> (&Path, Vec<PathBuf>) {
+    // The folder `modules` that this package is in, if it is in one.
+    let modules_dir = manifest_dir.parent().filter(|parent| parent.file_name().is_some_and(|name| name == "modules"));
+    // A package that is not a module is a server itself.
+    let server_dir = modules_dir.and_then(Path::parent).unwrap_or(manifest_dir);
+    // The server first, then its modules in the order of their names.
+    let mut packages = vec![server_dir.to_owned()];
+    if let Ok(entries) = std::fs::read_dir(server_dir.join("modules")) {
+        let mut module_dirs: Vec<_> = entries.filter_map(|entry| Some(entry.ok()?.path())).collect();
+        module_dirs.sort();
+        packages.extend(module_dirs.into_iter().filter(|module| module.join("Cargo.toml").is_file()));
+    }
+    (server_dir, packages)
+}
+
+/// What Cargo has to watch, so that the types of this package are generated again when they change.
+///
+/// Cargo looks at everything in a folder. A folder that does not exist counts as changed in every build, so only those
+/// that are there are in the list. The `Cargo.toml` of the app is in it because a new module gets a line there.
+pub(crate) fn watched_paths(manifest_dir: &Path) -> Vec<PathBuf> {
+    let (server_dir, packages) = find_packages(manifest_dir);
+    let schema_dirs = packages.iter().map(|package| package.join("schema")).filter(|schema_dir| schema_dir.is_dir());
+    schema_dirs.chain([server_dir.join("Cargo.toml")]).filter(|path| path.exists()).collect()
 }
 
 /// What to put in front of a file of `package`, so that its path starts at the folder of the package that is

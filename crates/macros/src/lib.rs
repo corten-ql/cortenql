@@ -53,6 +53,17 @@ pub fn schema(input: TokenStream) -> TokenStream {
     expanded.unwrap_or_else(Error::into_compile_error).into()
 }
 
+/// The types for `cortenql::module!`: the file that `cortenql::build` wrote in the build script, or the same as
+/// `schema!()` if there is none.
+#[doc(hidden)]
+#[proc_macro]
+pub fn __module_types(input: TokenStream) -> TokenStream {
+    if std::env::var_os("CORTENQL_SCHEMA").is_none() {
+        return schema(input);
+    }
+    quote!(::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/schema.rs"));).into()
+}
+
 /// Registers a resolver, so that `cortenql::module!` and `tenant_module!` find it. Goes on the `impl` of
 /// `FieldResolver`, `BatchFieldResolver`, `NodeResolver` or `BatchNodeResolver`.
 ///

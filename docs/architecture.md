@@ -6,7 +6,7 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
-| `cortenql` | what consumers import: the prelude, tenants and their composition | engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
+| `cortenql` | what consumers import: the prelude, tenants and their composition | codegen, engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
 | `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
 | `tenant_runtime` | registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros, tenant_api |
 | `tenant_api` | resolver traits, contexts, support for generated types | engine, errors, graphql |
@@ -33,7 +33,7 @@ What follows from them:
 
 - The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
 - The service does not depend on the crates that tenants are written with.
-- Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time.
+- Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time. `cortenql` depends on it only to give build scripts `cortenql::build`, so that a service needs no other framework crate.
 - No framework package depends on an example.
 - The oracles of `conformance/model` cannot share a mistake with the engine, since they share no code with it.
 
@@ -45,7 +45,9 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 
 **The service.** `module()` returns a `Tenant`: the SDL of the module's own files, and where its resolvers are registered. The host calls `compose` with the modules it wants, which makes the resolvers with the services of their module. The schema of the service is the SDL of the modules in order, and a module that is left out is gone with its fields. The service then only starts if the others do not need its types.
 
-**New files.** Cargo rebuilds a crate when a file that it included changes or disappears, but it does not see a new file in a folder. In debug builds `compose` compares the folder with the files that were compiled in, and fails if one is missing.
+**A file with the types.** This is off by default. If the `build.rs` of a module calls `cortenql::build`, it writes the same code to `schema.rs` in `OUT_DIR`, and `module!` includes that file. It knows of it by the variable `CORTENQL_SCHEMA`, which the build script sets.
+
+**New files.** Cargo rebuilds a crate when a file that it included changes or disappears, but it does not see a new file in a folder. In debug builds `compose` compares the folder with the files that were compiled in, and fails if one is missing. A module with `cortenql::build` does not need this, because its build script tells Cargo to watch the folders.
 
 `crates/cortenql/tests/module.rs` tests `module!`, and `compose.rs` next to it tests `compose` with tenants made by hand. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
 

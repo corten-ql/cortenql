@@ -98,6 +98,27 @@ cortenql = { path = "../cortenql/crates/cortenql" }
 
 Until publication, use the checkout path above. See the [release checks](docs/release.md) for local verification.
 
+### See the generated types
+
+`module!` generates the types inside the compiler. Your IDE completes them and shows their documentation, but there is no file to open. If you want one, turn it on for a module with two steps:
+
+1. Add `cortenql` to the `Cargo.toml` of the module a second time, for the build script:
+
+   ```toml
+   [build-dependencies]
+   cortenql.workspace = true
+   ```
+
+2. Add a file `build.rs` next to it:
+
+   ```rust
+   fn main() {
+       cortenql::build();
+   }
+   ```
+
+`lib.rs` stays as it is. After a build, the types are in a file `schema.rs` below `target/`, and `find target -path '*/out/schema.rs'` lists those of all modules. Cargo also notices new schema files in such a module. A build from nothing takes some seconds longer.
+
 ### Other ways to put a service together
 
 `module!` is made of parts that also work alone: `schema!("a.graphqls", "b.graphqls")` generates the types of listed files, `tenant_module!` collects the resolvers of one Rust module, and `Tenant::new` pairs the two. Use them for several tenants in one crate, as `site/snippets` does.

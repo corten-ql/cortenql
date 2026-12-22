@@ -21,6 +21,8 @@ One line in `lib.rs` makes the crate a module: `cortenql::module!();`. It reads 
 
 The name of the crate identifies the tenant in errors and metrics.
 
+The types exist only in the compiler. If you want to open them as a file, a `build.rs` can write it: see [Where the generated code is](../getting-started.md#where-the-generated-code-is).
+
 ## By hand
 
 The parts of `module!` also work alone, for example for several small tenants in one crate:
