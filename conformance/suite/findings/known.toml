@@ -74,9 +74,8 @@ excludes = ["mixed_list_in_selective_result"]
 
 [[finding]]
 id = "018-selective-field-in-itself"
-title = "A selective resolver loses data if a field with a requirement is directly below a field with the same key"
-cases = ["018-selective-field-in-itself.json"]
-excludes = ["requirement_of_field_in_itself"]
+title = "A field with a requirement works directly below a field with the same key, while the Kotlin engine loses it"
+examples = ["jvm: 018-selective-field-in-itself"]
 
 [[finding]]
 id = "021-reference-without-selections"

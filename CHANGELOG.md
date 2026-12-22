@@ -36,6 +36,7 @@
 - A null variable for a non-null argument, as in `query($id: ID = "1") { user(id: $id) { name } }` with `{"id": null}`, is an error of that field, and the other fields are answered. The whole request failed without a response.
 - A subquery of a resolver, such as `ctx.query` with `user { name @include(if: $named) }`, no longer waits forever if everything below one of its objects is skipped.
 - A reference to a root field gives the object, here `{}`, if everything that the client selects on it is skipped. It failed with a syntax error that showed internal text.
+- A field with an access check or a resolver that requires other fields, as in `parent { parent { name } }`, is answered below a field with the same name if the data is from a selective resolver. It was null with an internal error.
 - If a resolver gives up on loading a node, for example after a timeout, others that wait for the same node load it again. They failed with a `CancellationException`.
 
 ## 0.1.0 - 2026-12-20
