@@ -1,26 +1,7 @@
 //! Plain Rust code that both modules and the app use.
 use cortenql::prelude::*;
 use cortenql::IllegalArgumentException;
-use std::collections::BTreeMap;
 use std::time::SystemTime;
-
-/// Unchanging data by ID.
-pub struct Catalog<T>(BTreeMap<&'static str, T>);
-impl<T, const N: usize> From<[(&'static str, T); N]> for Catalog<T> {
-    fn from(items: [(&'static str, T); N]) -> Self {
-        Self(items.into())
-    }
-}
-impl<T> Catalog<T> {
-    /// The item with this ID.
-    pub fn get(&self, id: &str) -> Option<&T> {
-        self.0.get(id)
-    }
-    /// All items with their IDs, in the order of the IDs.
-    pub fn all(&self) -> Vec<(&'static str, &T)> {
-        self.0.iter().map(|(id, item)| (*id, item)).collect()
-    }
-}
 
 /// How many items a list has at most.
 pub fn page_size(limit: Option<i32>) -> Result<usize> {
