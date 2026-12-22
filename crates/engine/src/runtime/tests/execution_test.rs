@@ -33,6 +33,7 @@ async fn finds_the_operation() {
     let result = setup.run(both).await;
     assert_eq!(None, result.data);
     assert_eq!(vec![": Must provide operation name if query contains multiple operations."], errors(&result));
+    assert_eq!(None, result.to_specification()["errors"][0].get("locations"));
     setup.operation_name = Some("B".into());
     assert_eq!(json!({"b": 2}), setup.data(both).await);
     setup.operation_name = Some("C".into());

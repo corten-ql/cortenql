@@ -31,6 +31,8 @@
 ### Fixed
 - A deeply nested query whose resolvers wait no longer overflows the stack, which ended the process. In a release build, lists nested 300 levels deep were enough.
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
+- The column in the location of an error counts characters, as in graphql-java. It counted bytes, so it was too high behind letters like `ü` or an emoji.
+- An error about the name of the operation, such as `Unknown operation named 'C'.`, no longer has an empty list of locations.
 - The literal `-0` for an `ID` is `"0"`, as in graphql-java.
 - The messages about `BigInteger` and `BigDecimal` literals, and the error class of a null in a non-null variable, are those of graphql-java.
 - A null variable in `@skip` or `@include`, as in `query($hide: Boolean = false) { name @skip(if: $hide) }` with `{"hide": null}`, counts as false. The whole request failed without a response.
