@@ -154,6 +154,32 @@ async fn a_subquery_has_fragments() {
 }
 
 #[tokio::test]
+async fn a_subquery_ends_if_everything_below_an_object_is_skipped() {
+    let sdl = "extend type Query { user: User container: Container }
+        type User { name: String friend: User }
+        type Container { probe: String }";
+    for selections in [
+        "user { name @include(if: $named) } __typename",
+        "user { name @include(if: $named) }",
+        "user { friend { name @include(if: $named) } }",
+    ] {
+        let probe = Resolver::new(move |call| async move {
+            let data = call.run_query(selections, json!({"named": false})).await?;
+            let user = child(&data, "user")?;
+            Ok(json!(match user.is_present("friend") {
+                true => child(&user, "friend")?.json("name")?.to_string(),
+                false => user.json("name")?.to_string(),
+            }))
+        });
+        let user = json!({"name": "Ada", "friend": {"name": "Bob"}});
+        let runner = container(sdl).object("Query.user", user).field("Container.probe", probe).engine();
+        let answer = tokio::time::timeout(Duration::from_secs(10), runner.run("{ container { probe } }")).await;
+        let answer = answer.unwrap_or_else(|_| panic!("{selections} does not end"));
+        assert_eq!((json!({"container": {"probe": "null"}}), vec![]), (data(&answer), errors(&answer)), "{selections}");
+    }
+}
+
+#[tokio::test]
 async fn failing_subqueries_fail_the_field() {
     let sdl = "extend type Query { failingField: String container: Container }
         extend type Mutation { dummy: Int }

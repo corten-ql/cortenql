@@ -333,7 +333,10 @@ impl EngineImpl {
             false => format!("({})", argument_list.join(", ")),
         };
         // The resolver may look at the selections, but they are not resolved here.
-        let selections = selection_set.print_as_field_set()?;
+        let selections = selection_set.to_executable_selection_set()?;
+        let selections: Vec<_> =
+            selections.iter().map(|selection| selection.serialize().no_indent().to_string()).collect();
+        let selections = selections.join(" ");
         let alias = format!("_rfr_{}", sha256_hash(&selections));
         let text = format!("{alias}: {field_name}{argument_list} {{ {selections} }}");
         let owner_type = owner.object_type().clone();
