@@ -14,7 +14,7 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{illegal_state, result_key};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
-use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
 use crate::runtime::query_plan::{Field, Selection, SelectionSet};
 use crate::runtime::value::Outcome;
 
@@ -150,25 +150,36 @@ fn route(object: &ObjectEngineResult) -> Outcome<(&LedgerMatSource, MatPath, boo
 /// The parameters of the field that the segment is for, and those of the object around it.
 ///
 /// Walks up the origins of the parameters. Fails if no field on the way has the key of the segment.
+///
+/// Only a field that led to an object counts. What a field requires is read from the object around that field,
+/// so the field itself is on the way too, but it did not lead there. Upstream takes it if its key fits, as in
+/// `parent { parent { name } }`, and then has the wrong object.
 fn route_to(
     parameters: &Arc<ExecutionParameters>,
     segment: &Segment,
 ) -> Outcome<(Arc<ExecutionParameters>, Arc<ExecutionParameters>)> {
     let mut current = parameters;
+    let mut led_to_object = false;
     loop {
-        current = match &current.origin {
+        (current, led_to_object) = match &current.origin {
             ExecutionOrigin::Root => {
                 let message = format!("Missing ExecutionParameters for materialized segment {segment:?}");
                 return Err(illegal_state(message));
             }
             // Others can have a field too, but only these have the variables that it was collected with.
             ExecutionOrigin::Field(parent) => {
-                if result_key(current, current.field()?)? == segment.key {
+                if led_to_object && result_key(current, current.field()?)? == segment.key {
                     return Ok((current.clone(), parent.clone()));
                 }
-                parent
+                (parent, false)
             }
-            ExecutionOrigin::ObjectTraversal(parent) | ExecutionOrigin::ChildQueryPlan(parent, _) => parent,
+            ExecutionOrigin::ObjectTraversal(parent) => (parent, true),
+            ExecutionOrigin::ChildQueryPlan(parent, target) => match target {
+                ChildQueryPlanTarget::ResolvedFieldObjectResult { .. } => (parent, true),
+                // Whoever gave the object did not say whether the field led to it.
+                ChildQueryPlanTarget::ExplicitObjectResult(_) => (parent, true),
+                _ => (parent, false),
+            },
         };
     }
 }
