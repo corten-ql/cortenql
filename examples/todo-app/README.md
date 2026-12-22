@@ -25,6 +25,7 @@ The tasks are in memory, so they start over with the server.
 | File | What it has |
 | --- | --- |
 | `modules/tasks/schema/tasks.graphqls` | the type `Task`, two queries and two mutations |
+| `modules/tasks/build.rs` | generates the Rust types of the schema into a file that an IDE can open |
 | `modules/tasks/src/resolvers.rs` | a resolver for each field with `@resolver` |
 | `modules/tasks/src/store.rs` | the tasks in memory |
 | `src/main.rs` | the app: it composes the modules and starts the server |

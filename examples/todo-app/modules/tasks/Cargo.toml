@@ -8,5 +8,8 @@ publish = false
 [dependencies]
 cortenql.workspace = true
 
+[build-dependencies]
+cortenql.workspace = true
+
 [lints]
 workspace = true

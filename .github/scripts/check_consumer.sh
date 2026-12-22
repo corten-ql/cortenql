@@ -88,11 +88,11 @@ must_print '{ greeting }' '"greeting": "Hello, World!"'
 
 echo "== a change to the second schema file, without a clean build"
 printf 'extend type Query {\n  sidekick: String! @resolver\n}\n' >$module/schema/extra.graphqls
-# Cargo does not see the new file, and the program says so.
-if cargo run --locked -- '{ greeting }' >"$work/out.log" 2>&1 || ! grep -q "built without its schema file schema/extra.graphqls" "$work/out.log"; then
+# Nothing else changed, so the service only misses the resolver if Cargo sees the new file.
+if cargo run --locked -- '{ greeting }' >"$work/out.log" 2>&1 || ! grep -qi "sidekick" "$work/out.log"; then
   tail -5 "$work/out.log"; echo "FAIL: a new schema file was not noticed"; exit 1
 fi
-echo "ok: a new schema file without a build is reported"
+echo "ok: a new schema file: $(grep -m1 -i sidekick "$work/out.log")"
 printf '\n# No final newline' >>$module/schema/greetings.graphqls
 cat >>$module/src/starter.rs <<'RUST'
 
