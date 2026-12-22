@@ -183,6 +183,8 @@ RUST
 cargo test --offline -p cli_starter two_versions >"$work/out.log" 2>&1 || { tail -30 "$work/out.log"; echo "FAIL: two versions"; exit 1; }
 grep -q "^test result: ok. 1 passed" "$work/out.log" || { echo "FAIL: the test of two versions did not run"; exit 1; }
 echo "ok: two versions of a tenant keep their own resolvers"
-[[ $(find "$CARGO_TARGET_DIR" -path '*/tenant-*/out/schema.rs' | wc -l) == 1 ]] || { echo "FAIL: cortenql::build wrote no file"; exit 1; }
+# Found by its text, because the folder of a build script has another name in newer versions of Cargo.
+find "$CARGO_TARGET_DIR" -path '*/out/schema.rs' -exec grep -l '"schema/release.graphqls"' {} + | grep -q . ||
+  { echo "FAIL: cortenql::build wrote no file"; exit 1; }
 echo "ok: a module with cortenql::build has its types in a file"
 echo "All consumer checks passed."
