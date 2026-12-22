@@ -292,3 +292,20 @@ fn backing_data_is_never_coerced() {
     assert_fails(BACKING_DATA.parse_value(&json!("any")), CoercionStage::ParseValue, &message("parseValue"));
     assert_fails(parse_literal(&BACKING_DATA, r#""any""#), CoercionStage::ParseLiteral, &message("parseLiteral"));
 }
+
+/// The recorded messages in `conformance/suite/golden/scalars.jsonl` do not have these.
+#[test]
+fn messages_say_what_is_wrong_with_a_date() {
+    for (scalar, input, detail) in [
+        (&DATE_TIME, "2021-04-31T10:00Z", ": Invalid date 'APRIL 31'"),
+        (&DATE_TIME, "2020-02-30T10:00Z", ": Invalid date 'FEBRUARY 30'"),
+        // The form of the whole text comes first, then the date, then the time.
+        (&DATE_TIME, "2020-13-01T30:00", " at index 16"),
+        (&DATE_TIME, "2020-13-01T30:00Z", ": Invalid value for MonthOfYear (valid values 1 - 12): 13"),
+        (&TIME, "10:20:6Z", " at index 5"),
+        (&TIME, "10:20:30+02:30:5", ", unparsed text found at index 14"),
+    ] {
+        let message = format!("'Text '{input}' could not be parsed{detail}'");
+        assert_fails(scalar.parse_value(&json!(input)), CoercionStage::ParseValue, &message);
+    }
+}

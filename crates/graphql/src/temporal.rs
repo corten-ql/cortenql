@@ -1,5 +1,23 @@
 //! The date and time formats of the `Date`, `DateTime` and `Time` scalars, with the rules of `java.time`.
 
+/// What was read, or why it could not be: the end of Java's message, after `could not be parsed`.
+pub(crate) type Parsed<T> = Result<T, String>;
+
+const MONTHS: [&str; 12] = [
+    "JANUARY",
+    "FEBRUARY",
+    "MARCH",
+    "APRIL",
+    "MAY",
+    "JUNE",
+    "JULY",
+    "AUGUST",
+    "SEPTEMBER",
+    "OCTOBER",
+    "NOVEMBER",
+    "DECEMBER",
+];
+
 /// A calendar date, the internal form of the `Date` scalar and the date part of `DateTime`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Date {
@@ -22,14 +40,25 @@ pub(crate) struct OffsetTime {
 impl Date {
     /// Java: `DateTimeFormatter.ofPattern("yyyy-MM-dd")`. Days past the end of a month, up to the 31st,
     /// become its last day.
-    pub fn parse(text: &str) -> Option<Self> {
-        let mut scanner = Scanner(text.as_bytes());
+    pub fn parse(text: &str) -> Parsed<Self> {
+        let mut scanner = Scanner::new(text);
         let mut date = scanner.date()?;
-        if !scanner.0.is_empty() || date.year < 1 || date.day > 31 {
-            return None;
+        scanner.end()?;
+        if date.year < 1 {
+            return Err(format!(
+                ": Invalid value for YearOfEra (valid values 1 - 999999999/1000000000): {}",
+                date.year
+            ));
         }
+        date.check()?;
         date.day = date.day.min(date.days_in_month());
-        Some(date)
+        Ok(date)
+    }
+
+    /// Whether there are such a month and day, without the length of the month.
+    fn check(&self) -> Parsed<()> {
+        in_range("MonthOfYear", self.month, 1, 12, "12")?;
+        in_range("DayOfMonth", self.day, 1, 31, "28/31")
     }
 
     /// The date as `yyyy-MM-dd`. Years from 10000 get a `+` sign, negative years a `-`.
@@ -55,14 +84,33 @@ impl Date {
 }
 
 /// Java: `OffsetDateTime.parse(text, ISO_OFFSET_DATE_TIME)`.
-pub(crate) fn parse_date_time(text: &str) -> Option<(Date, OffsetTime)> {
-    let mut scanner = Scanner(text.as_bytes());
+pub(crate) fn parse_date_time(text: &str) -> Parsed<(Date, OffsetTime)> {
+    let mut scanner = Scanner::new(text);
     let date = scanner.date()?;
-    if date.day > date.days_in_month() || !(scanner.take(b'T') || scanner.take(b't')) {
-        return None;
+    if !scanner.take(b't') {
+        scanner.expect(b'T')?;
     }
     let time = scanner.time(true)?;
-    scanner.0.is_empty().then_some((date, time))
+    scanner.end()?;
+    date.check()?;
+    let Date { year, month, day } = date;
+    if day > date.days_in_month() {
+        return Err(match day {
+            29 => format!(": Invalid date 'February 29' as '{year}' is not a leap year"),
+            _ => format!(": Invalid date '{} {day}'", MONTHS[month as usize - 1]),
+        });
+    }
+    time.check()?;
+    Ok((date, time))
+}
+
+/// Fails if a field of a date or time is too small or too large. `max_text` is how the message shows the largest
+/// value.
+fn in_range(field: &str, value: u32, min: u32, max: u32, max_text: &str) -> Parsed<()> {
+    match (min..=max).contains(&value) {
+        true => Ok(()),
+        false => Err(format!(": Invalid value for {field} (valid values {min} - {max_text}): {value}")),
+    }
 }
 
 /// The format of the `DateTime` scalar, which always has exactly three decimals.
@@ -75,10 +123,23 @@ pub(crate) fn format_date_time(date: &Date, time: &OffsetTime) -> String {
 
 impl OffsetTime {
     /// Java: `DateTimeFormatter.ISO_OFFSET_TIME`.
-    pub fn parse(text: &str) -> Option<Self> {
-        let mut scanner = Scanner(text.as_bytes());
+    pub fn parse(text: &str) -> Parsed<Self> {
+        let mut scanner = Scanner::new(text);
         let time = scanner.time(false)?;
-        scanner.0.is_empty().then_some(time)
+        scanner.end()?;
+        time.check()?;
+        Ok(time)
+    }
+
+    /// Whether there is such a time and offset.
+    fn check(&self) -> Parsed<()> {
+        in_range("HourOfDay", self.hour, 0, 23, "23")?;
+        in_range("MinuteOfHour", self.minute, 0, 59, "59")?;
+        in_range("SecondOfMinute", self.second, 0, 59, "59")?;
+        match self.offset_seconds.abs() <= 18 * 3600 {
+            true => Ok(()),
+            false => Err(": Zone offset not in valid range: -18:00 to +18:00".to_owned()),
+        }
     }
 
     /// Java: `DateTimeFormatter.ISO_OFFSET_TIME`.
@@ -105,93 +166,138 @@ fn format_offset(offset_seconds: i32) -> String {
     format!("{sign}{hours:02}:{minutes:02}{seconds}")
 }
 
-/// A cursor over the bytes that are left to parse. Each method consumes what it reads.
-struct Scanner<'a>(&'a [u8]);
+/// Reads a text from left to right. Like in Java, a text with a wrong form fails where that is, and values such as
+/// month 13 are only checked once the whole text is read.
+struct Scanner<'a> {
+    text: &'a [u8],
+    /// Everything before it is read. All of that is ASCII, so it is also Java's index.
+    position: usize,
+}
 
-impl Scanner<'_> {
-    /// Consumes `expected` if it is the next byte, and says whether it was.
-    fn take(&mut self, expected: u8) -> bool {
-        let found = self.0.first() == Some(&expected);
-        if found {
-            self.0 = &self.0[1..];
+impl<'a> Scanner<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text: text.as_bytes(), position: 0 }
+    }
+
+    /// The failure for a text with a wrong form.
+    fn wrong_at<T>(position: usize) -> Parsed<T> {
+        Err(format!(" at index {position}"))
+    }
+
+    /// Fails if some of the text is left.
+    fn end(&self) -> Parsed<()> {
+        match self.position == self.text.len() {
+            true => Ok(()),
+            false => Err(format!(", unparsed text found at index {}", self.position)),
         }
+    }
+
+    /// Reads `expected` if it is the next byte, and says whether it was.
+    fn take(&mut self, expected: u8) -> bool {
+        let found = self.text.get(self.position) == Some(&expected);
+        self.position += usize::from(found);
         found
     }
 
-    /// Like `take`, as an `Option` for use with `?`.
-    fn expect(&mut self, expected: u8) -> Option<()> {
-        self.take(expected).then_some(())
+    /// Like `take`, but fails if it is another byte.
+    fn expect(&mut self, expected: u8) -> Parsed<()> {
+        match self.take(expected) {
+            true => Ok(()),
+            false => Self::wrong_at(self.position),
+        }
     }
 
     /// As many digits as there are, up to `max`, with their count.
     fn digits(&mut self, max: usize) -> (u32, usize) {
-        let count = self.0.iter().take(max).take_while(|byte| byte.is_ascii_digit()).count();
-        let value = self.0[..count].iter().fold(0, |n, digit| n * 10 + u32::from(digit - b'0'));
-        self.0 = &self.0[count..];
+        let left = &self.text[self.position..];
+        let count = left.iter().take(max).take_while(|byte| byte.is_ascii_digit()).count();
+        let value = left[..count].iter().fold(0, |n, digit| n * 10 + u32::from(digit - b'0'));
+        self.position += count;
         (value, count)
     }
 
-    /// Exactly two digits with a value of at most `max`.
-    fn two_digits(&mut self, max: u32) -> Option<u32> {
-        let (value, count) = self.digits(2);
-        (count == 2 && value <= max).then_some(value)
+    /// Exactly two digits.
+    fn two_digits(&mut self) -> Parsed<u32> {
+        let start = self.position;
+        match self.digits(2) {
+            (value, 2) => Ok(value),
+            _ => Self::wrong_at(start),
+        }
     }
 
-    /// Does not check the day. Years that do not have four digits need a sign.
-    fn date(&mut self) -> Option<Date> {
+    /// A colon and two digits. If they are not there, nothing is read.
+    fn colon_and_two_digits(&mut self) -> Option<u32> {
+        let start = self.position;
+        let value = self.take(b':').then(|| self.two_digits().ok()).flatten();
+        if value.is_none() {
+            self.position = start;
+        }
+        value
+    }
+
+    /// Years that do not have four digits need a sign.
+    fn date(&mut self) -> Parsed<Date> {
+        let start = self.position;
         let negative = self.take(b'-');
         let positive = !negative && self.take(b'+');
+        let first_digit = self.position;
         let (year, count) = self.digits(9);
-        let valid_length = if positive { count > 4 } else { count == 4 || (negative && count > 4) };
-        if !valid_length || (negative && year == 0) {
-            return None;
+        if count < 4 {
+            return Self::wrong_at(first_digit);
+        }
+        let needs_sign = count > 4;
+        if positive && !needs_sign || needs_sign && !positive && !negative || negative && year == 0 {
+            return Self::wrong_at(start);
         }
         self.expect(b'-')?;
-        let month = self.two_digits(12).filter(|month| *month > 0)?;
+        let month = self.two_digits()?;
         self.expect(b'-')?;
-        let day = self.two_digits(99).filter(|day| *day > 0)?;
+        let day = self.two_digits()?;
         let year = year as i32;
-        Some(Date { year: if negative { -year } else { year }, month, day })
+        Ok(Date { year: if negative { -year } else { year }, month, day })
     }
 
     /// Seconds and their fraction may be missing.
-    fn time(&mut self, lenient_offset: bool) -> Option<OffsetTime> {
-        let hour = self.two_digits(23)?;
+    fn time(&mut self, lenient_offset: bool) -> Parsed<OffsetTime> {
+        let hour = self.two_digits()?;
         self.expect(b':')?;
-        let minute = self.two_digits(59)?;
+        let minute = self.two_digits()?;
         let (mut second, mut nanosecond) = (0, 0);
-        if self.take(b':') {
-            second = self.two_digits(59)?;
+        if let Some(value) = self.colon_and_two_digits() {
+            second = value;
             if self.take(b'.') {
                 let (fraction, count) = self.digits(9);
                 nanosecond = fraction * 10u32.pow(9 - count as u32);
             }
         }
-        let offset_seconds = self.offset(lenient_offset)?;
-        Some(OffsetTime { hour, minute, second, nanosecond, offset_seconds })
+        let start = self.position;
+        let Some(offset_seconds) = self.offset(lenient_offset) else { return Self::wrong_at(start) };
+        Ok(OffsetTime { hour, minute, second, nanosecond, offset_seconds })
     }
 
     /// `Z`, `+hh:mm` or `+hh:mm:ss`. The lenient form also allows `+hh`, as Java's lenient pattern `+HH:MM:ss`
-    /// does. Neither allows the minutes without a colon.
+    /// does. Neither allows the minutes without a colon. The offset can be too large.
     fn offset(&mut self, lenient: bool) -> Option<i32> {
         if self.take(b'Z') || self.take(b'z') {
             return Some(0);
         }
         let negative = self.take(b'-');
-        if !negative {
-            self.expect(b'+')?;
+        if !negative && !self.take(b'+') {
+            return None;
         }
-        let mut total = self.two_digits(18)? * 3600;
-        for (index, unit) in [60, 1].into_iter().enumerate() {
-            if self.take(b':') {
-                total += self.two_digits(59)? * unit;
-            } else if index == 0 && !lenient {
-                return None;
-            } else {
-                break;
+        let mut total = self.two_digits().ok().filter(|hours| *hours <= 59)? * 3600;
+        for unit in [60, 1] {
+            let start = self.position;
+            match self.colon_and_two_digits().filter(|value| *value <= 59) {
+                Some(value) => total += value * unit,
+                None if unit == 60 && !lenient => return None,
+                None => {
+                    self.position = start;
+                    break;
+                }
             }
         }
-        let total = i32::try_from(total).ok().filter(|total| *total <= 18 * 3600)?;
+        let total = total as i32;
         Some(if negative { -total } else { total })
     }
 }
