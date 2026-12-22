@@ -189,7 +189,8 @@ fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFiel
 /// The object of these fields, in this order, with the work of all of them. Fails with the first failure
 /// among the fields.
 fn to_object(parameters: &ExecutionParameters, values: Vec<(String, Completed)>) -> Outcome<Completed> {
-    parameters.scope().wait_all(values.iter().map(|(_, value)| value.clone())).map(move |()| {
+    let all = parameters.scope().wait_all(values.iter().map(|(_, value)| value));
+    all.map(move |()| {
         let mut object = JsonMap::with_capacity(values.len());
         let mut work = Work::new();
         for (name, value) in values {
@@ -224,8 +225,8 @@ pub(crate) fn complete_group(parameters: &Arc<ExecutionParameters>, fields: &Col
         };
         prepared.push((name.to_string(), fetched, early));
     }
-    let early = Value::wait_all(prepared.iter().filter_map(|(_, _, early)| early.clone()));
-    let fetched = Value::wait_all(prepared.iter().map(|(_, field, _)| field.raw.clone()));
+    let early = Value::wait_all(prepared.iter().filter_map(|(_, _, early)| early.as_ref()));
+    let fetched = Value::wait_all(prepared.iter().map(|(_, field, _)| &field.raw));
     let parameters = parameters.clone();
     let complete = move || {
         let mut values = Vec::with_capacity(prepared.len());
@@ -430,7 +431,7 @@ fn complete_list(
         let field = field.clone();
         items.push(item.and_then(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
     }
-    parameters.scope().wait_all(items.clone()).then(move |outcome| {
+    parameters.scope().wait_all(&items).then(move |outcome| {
         let list = outcome.and_then(|()| {
             let mut list = Vec::with_capacity(items.len());
             let mut work = Work::new();

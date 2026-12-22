@@ -127,7 +127,7 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
         object.set_fields_resolved();
         Ok(Value::Ready(()))
     })?;
-    let deep = parameters.scope().wait_all([resolved, dispatch.deep]);
+    let deep = parameters.scope().wait_all([&resolved, &dispatch.deep]);
     if observation.is_none() {
         return Ok(Dispatch { deep, ..dispatch });
     }
@@ -208,16 +208,16 @@ fn dispatch_fields(
         return Ok(all);
     }
     let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
-    let dispatches = collected.fields.keys().zip(dispatches).filter(|(name, _)| plan.fields.contains_key(*name));
-    Ok(Dispatch { non_deferred: Value::wait_all(dispatches.map(|(_, dispatch)| dispatch.non_deferred)), ..all })
+    let dispatches = collected.fields.keys().zip(&dispatches).filter(|(name, _)| plan.fields.contains_key(*name));
+    Ok(Dispatch { non_deferred: Value::wait_all(dispatches.map(|(_, dispatch)| &dispatch.non_deferred)), ..all })
 }
 
 /// One dispatch that is done when all of the given ones are, part by part.
 fn wait_for_all<T: Clone + Send + Sync + 'static>(scope: &RequestScope, dispatches: &[Dispatch<T>]) -> Dispatch<()> {
     Dispatch {
-        shallow: Value::wait_all(dispatches.iter().map(|dispatch| dispatch.shallow.clone())),
-        deep: scope.wait_all(dispatches.iter().map(|dispatch| dispatch.deep.clone())),
-        non_deferred: Value::wait_all(dispatches.iter().map(|dispatch| dispatch.non_deferred.clone())),
+        shallow: Value::wait_all(dispatches.iter().map(|dispatch| &dispatch.shallow)),
+        deep: scope.wait_all(dispatches.iter().map(|dispatch| &dispatch.deep)),
+        non_deferred: Value::wait_all(dispatches.iter().map(|dispatch| &dispatch.non_deferred)),
     }
 }
 

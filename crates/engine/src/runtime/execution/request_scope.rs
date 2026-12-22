@@ -181,12 +181,15 @@ impl RequestScope {
 
     /// Like [`Value::wait_all`], which does not wait if there is a failure already. The pending values then go on
     /// in the background.
-    pub fn wait_all<T: Clone + Send + Sync + 'static>(&self, values: impl IntoIterator<Item = Value<T>>) -> Value<()> {
-        let values: Vec<_> = values.into_iter().collect();
-        let all = Value::wait_all(values.iter().cloned());
+    pub fn wait_all<'a, T: Clone + Send + Sync + 'static>(
+        &self,
+        values: impl IntoIterator<Item = &'a Value<T>, IntoIter: Clone>,
+    ) -> Value<()> {
+        let values = values.into_iter();
+        let all = Value::wait_all(values.clone());
         if let Value::Failed(_) = all {
-            let pending = values.into_iter().filter(|value| matches!(value, Value::Pending(_)));
-            self.drive(Value::wait_all(pending));
+            // One by one, because one of them can have failed by now.
+            values.for_each(|value| drop(self.drive(value.clone())));
         }
         all
     }
