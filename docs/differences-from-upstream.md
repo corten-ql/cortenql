@@ -50,6 +50,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A result that is still pending is a future, which makes progress while something waits for it. Upstream has a `Deferred` with callbacks. Work that has to go on by itself is a task of the `RequestScope`.
 - Every 16 levels of nested objects, fetching and completing go on in a task of their own, so that deep queries do not overflow the stack. On the JVM such a request fails with a `StackOverflowError`; here it would end the process.
 - A reference to a node or a root field that is read after its request ended fails as cancelled. Upstream still gives the data.
+- A variable can be used for a typed argument and inside of a `JSON` literal in the same request, as in `track(id: $id, properties: {id: $id})`. In upstream's code the two types are combined, which fails, because `ID!` is not `JSON`.
 - SDL output keeps the `schema` definition and scalar extensions.
 - Float literals in a schema keep the text they were written with.
 
