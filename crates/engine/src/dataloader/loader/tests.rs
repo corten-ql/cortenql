@@ -5,17 +5,14 @@ use std::time::Duration;
 use cortenql_errors::throwable::IllegalStateException;
 use futures_util::future::{join, FutureExt};
 use tokio::sync::Notify;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use super::*;
 use crate::dataloader::next_tick_dispatcher::{yield_now, NextTickDispatcher};
 
 /// Runs a test body as a tracked task, failing instead of hanging.
 async fn run<T: Send + 'static>(body: impl Future<Output = T> + Send + 'static) -> T {
-    let dispatcher = NextTickDispatcher::new(CancellationToken::new(), TaskTracker::new());
-    let task = dispatcher.spawn(body);
-    tokio::time::timeout(Duration::from_secs(10), task).await.expect("hangs").unwrap()
+    let request = NextTickDispatcher::default();
+    tokio::time::timeout(Duration::from_secs(10), request.run(body)).await.expect("hangs")
 }
 
 /// Records the batches as `key` or `key@context`. Zero has no value, others load ten times the key. Any negative
@@ -187,17 +184,10 @@ async fn loads_from_and_during_a_batch() {
 async fn concurrent_loads_load_each_key_once() {
     let tens = Tens::default();
     let loader = DataLoader::new(tens.clone());
-    let dispatcher = NextTickDispatcher::new(CancellationToken::new(), TaskTracker::new());
-    let tasks: Vec<_> = (0..400)
-        .map(|index| {
-            let loader = loader.clone();
-            dispatcher.spawn(async move {
-                assert_eq!(Some(index % 40 * 10 + 10), loader.load(index % 40 + 1, "").await.unwrap())
-            })
-        })
-        .collect();
-    for task in tasks {
-        tokio::time::timeout(Duration::from_secs(10), task).await.expect("hangs").unwrap();
-    }
+    let loads = (0..400).map(|index| {
+        let loader = loader.clone();
+        async move { assert_eq!(Some(index % 40 * 10 + 10), loader.load(index % 40 + 1, "").await.unwrap()) }
+    });
+    run(futures_util::future::join_all(loads)).await;
     assert_eq!(40, tens.batches().iter().flatten().count());
 }

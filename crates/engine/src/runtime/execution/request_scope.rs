@@ -1,10 +1,9 @@
 //! Keeps the work of one request together.
 //!
 //! Every task that the engine starts for a request goes through its `RequestScope`: field fetches that
-//! have to wait, child plans. The scope owns the token that cancels them and the
-//! dispatcher that runs the batches of data loaders when all of them wait. It tracks the tasks, so
-//! that the request only ends when all of them have stopped. Parts of a request (`run_part`)
-//! have a scope of their own below that of the request, which can be cancelled alone.
+//! have to wait, child plans. The dispatcher of the scope runs all of them in the one future of the request, and
+//! the batches of data loaders when all of them wait. They end when that future is done or dropped. Parts of a
+//! request (`run_part`) have a scope of their own below that of the request, which can be cancelled alone.
 use std::fmt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
@@ -36,7 +35,7 @@ struct Inner {
     token: CancellationToken,
     /// The panic that cancelled the request, if one did. Only used in the scope of the whole request.
     failure: OnceLock<Throwable>,
-    /// Runs batches of data loaders when all work of this request is waiting.
+    /// Runs the tasks, and batches of data loaders when all of them wait.
     dispatcher: NextTickDispatcher,
     /// The tasks of this scope and of its parts that have not stopped. It is always closed, so that
     /// waiting for it ends when there are none.
@@ -51,8 +50,7 @@ impl RequestScope {
     /// The scope of a new request.
     fn request() -> Self {
         let (token, tasks) = (CancellationToken::new(), closed_tracker());
-        let dispatcher = NextTickDispatcher::new(token.clone(), tasks.clone());
-        Self::new(token, tasks, dispatcher, None)
+        Self::new(token, tasks, NextTickDispatcher::default(), None)
     }
     /// The scope of a part of this one.
     fn part(&self) -> Self {
@@ -101,32 +99,18 @@ impl RequestScope {
         }
     }
 
-    /// Runs `block` as a request. Must be called on a Tokio runtime. Dropping the future cancels
-    /// the request.
+    /// Runs `block` as a request, with all of its work in the returned future. Dropping that ends the request.
     ///
-    /// Gives the result of `block`, or a cancellation if a task of the request panicked. Returns only when
-    /// all tasks of the request have stopped.
+    /// Gives the result of `block`, or a cancellation if a task of the request panicked. What is left when `block`
+    /// is done is dropped before this returns.
     pub async fn run<T, F>(block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
     where
         T: Send + 'static,
         F: Future<Output = Outcome<T>> + Send + 'static,
     {
-        Self::request().execute(block).await
-    }
-
-    /// Runs `block` as a task of this scope and waits for its result. Then cancels what is left of
-    /// the scope and waits until all of its tasks have stopped.
-    async fn execute<T, F>(self, block: impl FnOnce(RequestScope) -> F) -> Outcome<T>
-    where
-        T: Send + 'static,
-        F: Future<Output = Outcome<T>> + Send + 'static,
-    {
-        // Also when this future is dropped.
-        let cancel = self.0.token.clone().drop_guard();
-        let result = self.spawn(block(self.clone())).await;
-        drop(cancel);
-        self.0.tasks.wait().await;
-        result
+        let scope = Self::request();
+        let result = scope.spawn(block(scope.clone()));
+        scope.0.dispatcher.run(result).await
     }
 
     /// Whether the work of this scope was cancelled.
@@ -154,7 +138,7 @@ impl RequestScope {
         future: impl Future<Output = Outcome<T>> + Send + 'static,
     ) -> Value<T> {
         let mut future = Box::pin(future);
-        // Batches form when no work is running, so work must not run here unless it is counted.
+        // Only a task of this request can wait for the next tick.
         if self.0.dispatcher.is_running_on_current_thread() {
             if let Some(outcome) = future.as_mut().now_or_never() {
                 return Value::from_outcome(outcome);
@@ -200,8 +184,6 @@ impl RequestScope {
         &self,
         future: impl Future<Output = Outcome<T>> + Send + 'static,
     ) -> impl Future<Output = Outcome<T>> + Send + 'static {
-        // Not the channel of Tokio, nor a `JoinHandle`: they can wake the receiver after the poll of the task has
-        // ended. All tasks then look suspended for a moment, and a batch could start too early.
         let (send, receive) = oneshot::channel();
         self.spawn_task(async move {
             let _ = send.send(future.await);

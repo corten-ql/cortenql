@@ -212,3 +212,10 @@ async fn other_values_go_on_if_one_has_failed() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn work_that_starts_after_the_request_is_cancelled() {
+    let scope = in_time(RequestScope::run(|scope| async move { Ok(scope) })).await.unwrap();
+    let late = scope.start(async { Ok("late") });
+    assert!(in_time(late.wait()).await.unwrap_err().is_cancellation());
+}
