@@ -241,9 +241,14 @@ impl NodeEngineObjectDataImpl {
             State::Pending => Err(illegal_state("The node is not resolved".into())),
         }
     }
-    /// The first resolution that has the selection, if any, together with all resolutions.
+    /// The first resolution that has the selection, if any, together with all resolutions. If there is only one, it
+    /// is given even if it does not have the selection. It then reads as null or fails as unset by itself.
     async fn first_with(&self, selection: &str) -> Result<(Option<ObjectData>, Vec<ObjectData>), Throwable> {
         let all = self.materialized().await?;
+        // Usually there is only one, and then nothing depends on whether it has the selection.
+        if let [only] = &all[..] {
+            return Ok((Some(only.clone()), all));
+        }
         for data in &all {
             if data.fetch_selections().await?.iter().any(|own| own == selection) {
                 return Ok((Some(data.clone()), all));
