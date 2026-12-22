@@ -47,7 +47,7 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 
 **New files.** Cargo rebuilds a crate when a file that it included changes or disappears, but it does not see a new file in a folder. In debug builds `compose` compares the folder with the files that were compiled in, and fails if one is missing.
 
-`crates/cortenql/tests/module.rs` tests `module!`, and `compose.rs` next to it tests `compose` with tenants made by hand. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
+`site/snippets/tests/module.rs` tests `module!`, and `crates/cortenql/tests/compose.rs` tests `compose` with tenants made by hand. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
 
 ## What happens to a request
 

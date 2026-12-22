@@ -4,6 +4,7 @@ use std::sync::Arc;
 use cortenql::prelude::*;
 
 cortenql::module!(with_name);
+use schema::query;
 
 struct Name(&'static str);
 
@@ -16,15 +17,23 @@ struct Greeting {
     name: Arc<Name>,
 }
 #[resolver(name)]
-impl FieldResolver<schema::query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<schema::query::Greeting>) -> Result<String> {
-        Ok(format!("Hello, {}!", self.name.0))
+impl FieldResolver<query::Greeting> for Greeting {
+    async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
+        Ok(Some(format!("Hello, {}!", self.name.0)))
+    }
+}
+
+struct Greet;
+#[resolver]
+impl FieldResolver<query::Greet> for Greet {
+    async fn resolve(&self, ctx: FieldContext<query::Greet>) -> Result<Option<String>> {
+        Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
     }
 }
 
 #[tokio::test]
 async fn a_module_has_the_schema_the_resolvers_and_the_services() -> Result<()> {
-    assert_eq!("cortenql", module().name());
+    assert_eq!("docs_snippets", module().name());
     for (module, greeting) in
         [(module(), "Hello, World!"), (module().with_service(Arc::new(Name("host"))), "Hello, host!")]
     {
