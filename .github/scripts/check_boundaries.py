@@ -11,7 +11,7 @@ import sys
 
 # Framework package -> the framework packages it may depend on directly. docs/architecture.md has the same tables.
 FRAMEWORK = {
-    "cortenql": {"engine", "errors", "graphql", "macros", "service", "tenant_api", "tenant_runtime"},
+    "cortenql": {"codegen", "engine", "errors", "graphql", "macros", "service", "tenant_api", "tenant_runtime"},
     "cortenql_service": {"engine", "errors", "graphql"},
     "cortenql_tenant_runtime": {"engine", "errors", "graphql", "macros", "tenant_api"},
     "cortenql_tenant_api": {"engine", "errors", "graphql"},
