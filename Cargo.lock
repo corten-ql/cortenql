@@ -456,6 +456,7 @@ dependencies = [
  "base64",
  "cortenql_errors",
  "cortenql_graphql",
+ "futures-channel",
  "futures-util",
  "indexmap",
  "log",

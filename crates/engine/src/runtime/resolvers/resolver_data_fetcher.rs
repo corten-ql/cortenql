@@ -2,7 +2,7 @@
 //!
 //! [`ResolverDataFetcher`] is created by `data_fetcher_for` for each field with a resolver. It resolves the
 //! variables of the required selection sets, wraps the parent and query results as lazily read data, and calls the
-//! dispatcher of the resolver in the request scope, under the tenant name of the field.
+//! dispatcher of the resolver in the request scope.
 use std::sync::Arc;
 
 use apollo_compiler::Name;
@@ -25,7 +25,8 @@ use crate::runtime::instrumentation::dispatchers::InstrumentedFieldResolverDispa
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher};
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::Value;
 
 /// Runs the resolver of a field, with the objects that it requires.
 pub struct ResolverDataFetcher {
@@ -69,8 +70,7 @@ impl DataFetcher for ResolverDataFetcher {
         };
         let (dispatcher, environment) = (self.dispatcher.clone(), environment.clone());
         let scope = environment.parameters.scope().clone();
-        let resolved = scope.start_deferred(resolve(dispatcher, environment, resolver));
-        Ok(Value::from_deferred(resolved))
+        Ok(scope.start(resolve(dispatcher, environment, resolver)))
     }
 }
 

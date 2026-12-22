@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use cortenql_errors::throwable::{CortenQLException, Throwable};
+use tokio::sync::SetOnce;
 
-use crate::deferred::deferred::CompletableDeferred;
 use crate::runtime::value::{Outcome, Value};
 
 /// The slot for the value that was fetched.
@@ -28,7 +28,7 @@ pub struct Cell<T>(Arc<State<T>>);
 struct State<T> {
     /// Whether a writer has taken the cell. It is set before the writer's block runs and never reset.
     is_claimed: AtomicBool,
-    slots: CompletableDeferred<Slots<T>>,
+    slots: SetOnce<Slots<T>>,
 }
 
 impl<T> Clone for Cell<T> {
@@ -36,35 +36,31 @@ impl<T> Clone for Cell<T> {
         Self(self.0.clone())
     }
 }
-impl<T: Clone + Send + 'static> Default for Cell<T> {
+impl<T> Default for Cell<T> {
     fn default() -> Self {
-        Self(Arc::new(State { is_claimed: AtomicBool::new(false), slots: CompletableDeferred::new(None) }))
+        Self(Arc::new(State { is_claimed: AtomicBool::new(false), slots: SetOnce::new() }))
     }
 }
 /// A cell that is already written.
-impl<T: Clone + Send + 'static> From<Slots<T>> for Cell<T> {
+impl<T> From<Slots<T>> for Cell<T> {
     fn from(slots: Slots<T>) -> Self {
-        let cell = Self::default();
-        cell.0.is_claimed.store(true, Ordering::Release);
-        cell.write(slots);
-        cell
+        Self(Arc::new(State { is_claimed: AtomicBool::new(true), slots: SetOnce::from(slots) }))
     }
 }
 
-impl<T: Clone + Send + 'static> Cell<T> {
+impl<T: Clone + Send + Sync + 'static> Cell<T> {
     /// Waits for the value in a slot. Fails with the failure it was set to.
     pub async fn fetch(&self, slot: usize) -> Outcome<T> {
-        self.get_value(slot).wait().await
+        self.0.slots.wait().await[slot].clone().wait().await
     }
 
     /// The value in a slot, without waiting. If the cell is not written yet, the value is pending until it is.
     pub fn get_value(&self, slot: usize) -> Value<T> {
-        match self.0.slots.get_completed() {
-            Some(Ok(slots)) => slots[slot].clone(),
-            Some(Err(failure)) => Value::Failed(failure),
+        match self.0.slots.get() {
+            Some(slots) => slots[slot].clone(),
             None => {
-                let slots = self.0.slots.deferred();
-                Value::from_deferred(slots.then_compose(move |slots| Ok(slots[slot].as_deferred())))
+                let cell = self.clone();
+                Value::pending(async move { cell.fetch(slot).await })
             }
         }
     }
@@ -93,7 +89,7 @@ impl<T: Clone + Send + 'static> Cell<T> {
 
     /// Sets the slots. Only the one who claimed the cell does this, and only once.
     fn write(&self, slots: Slots<T>) {
-        assert!(self.0.slots.complete(slots), "a cell is written once");
+        assert!(self.0.slots.set(slots).is_ok(), "a cell is written once");
     }
     /// Sets both slots to a [`CellComputeException`] with this cause.
     fn fail(&self, cause: Throwable) {
@@ -103,8 +99,8 @@ impl<T: Clone + Send + 'static> Cell<T> {
 }
 
 /// Fails the cell when dropped, which happens only if the writer's block panics.
-struct FailOnDrop<'a, T: Clone + Send + 'static>(&'a Cell<T>);
-impl<T: Clone + Send + 'static> Drop for FailOnDrop<'_, T> {
+struct FailOnDrop<'a, T: Clone + Send + Sync + 'static>(&'a Cell<T>);
+impl<T: Clone + Send + Sync + 'static> Drop for FailOnDrop<'_, T> {
     fn drop(&mut self) {
         self.0.fail(Throwable::message("The block panicked"));
     }

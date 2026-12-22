@@ -27,7 +27,8 @@ use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::flatten_index;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, EngineObjectDataFactory};
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::Value;
 
 /// The result of a check, or null if there is nothing to check.
 pub type CheckValue = Value<SlotValue>;
@@ -107,7 +108,8 @@ pub fn combine_with_type_check(
         return Ok(field_check);
     }
     let (parameters, environment) = (parameters.clone(), environment.clone());
-    field_result.and_then(move |result| {
+    let scope = parameters.scope().clone();
+    let check = field_result.and_then(move |result| {
         let object = match &result.engine_result {
             EngineResult::Object(object) => object,
             EngineResult::Null => return Ok(field_check),
@@ -131,7 +133,9 @@ pub fn combine_with_type_check(
                 _ => Err(illegal_state("Expected non-null field and type checker results")),
             })
         })
-    })
+    })?;
+    // The check starts when the object is there, also if nobody asks for the check yet.
+    Ok(scope.drive(check))
 }
 
 /// Builds the data factories for the required selections of `checker`, and starts it in the request scope.
@@ -170,8 +174,7 @@ fn execute(
     let metadata = checker.checker_metadata().cloned();
     let check_parameters = AccessCheckParameters { environment: environment.clone(), checker_type, metadata };
     let check = parameters.constants.instrumentation.instrument_access_check(check, &check_parameters)?;
-    let result = parameters.scope().start_deferred(async move { check().await.map(SlotValue::Checker) });
-    Ok(Value::from_deferred(result))
+    Ok(parameters.scope().start(async move { check().await.map(SlotValue::Checker) }))
 }
 
 /// The selections that a check requires. Their own checks are skipped.

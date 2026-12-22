@@ -7,7 +7,9 @@
 //! the background. The fetched value is turned into an `EngineResult`, and for objects and lists of
 //! objects the fields below are fetched in the same way.
 //!
-//! Nothing here waits unless it has to: results are `Value`s, which are either ready or pending.
+//! Nothing here waits unless it has to: results are `Value`s, which are either ready or pending. A pending value
+//! makes progress while something waits for it. What fetches an object waits for everything below it, and so
+//! keeps all of it going.
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::Arc;
@@ -33,6 +35,7 @@ use crate::runtime::execution::field_helpers::{
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
+use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
 use crate::runtime::mat::{
@@ -103,20 +106,14 @@ fn mode_for(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -
 
 /// Starts the fields of the current object, between the `begin_fetch_object` hooks of the instrumentation.
 ///
-/// Completes the `field_resolution_state` of the object when its own fields are fetched. The
-/// instrumentation is told that the object is complete when everything below it is fetched too.
+/// Calls `set_fields_resolved` on the object when its own fields are fetched. The instrumentation is told that
+/// the object is complete when everything below it is fetched too.
 fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
     let observation = parameters.constants.instrumentation.begin_fetch_object(parameters)?;
     dispatched(&observation)?;
     let dispatch = prepare_reader(parameters).and_then(|reader| {
         let parameters = parameters.clone();
         Dispatch::flatten(reader.map(move |reader| dispatch_fields(&parameters, mode, reader.as_ref()))?)
-    });
-    let dispatch = dispatch.inspect(|dispatch| {
-        let object = parameters.current_object_engine_result.clone();
-        dispatch.shallow.clone().on_completion(move |_| {
-            object.field_resolution_state().complete(());
-        });
     });
     let dispatch = match dispatch {
         Ok(dispatch) => dispatch,
@@ -125,10 +122,16 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
             return Err(failure);
         }
     };
+    let object = parameters.current_object_engine_result.clone();
+    let resolved = dispatch.shallow.clone().then(move |_| {
+        object.set_fields_resolved();
+        Ok(Value::Ready(()))
+    })?;
+    let deep = parameters.scope().wait_all([resolved, dispatch.deep]);
     if observation.is_none() {
-        return Ok(dispatch);
+        return Ok(Dispatch { deep, ..dispatch });
     }
-    let deep = dispatch.deep.then(move |outcome| {
+    let deep = deep.then(move |outcome| {
         completed(&observation, outcome.as_ref())?;
         Ok(Value::from_outcome(outcome))
     })?;
@@ -159,7 +162,7 @@ fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option
         return Ok(Value::Ready(Some(prepared.reader())));
     }
     let parameters = parameters.clone();
-    let reader = parameters.scope().clone().start_deferred(async move {
+    Ok(parameters.scope().clone().start(async move {
         let materialize = async {
             let prepared = match prepared {
                 Some(prepared) => prepared,
@@ -170,8 +173,7 @@ fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option
             Ok(prepared.reader())
         };
         or_failed(materialize.await).map(Some)
-    });
-    Ok(Value::from_deferred(reader))
+    }))
 }
 
 /// Collects the fields of the current object and starts them, together or one after another.
@@ -191,27 +193,31 @@ fn dispatch_fields(
     }
     let mut dispatches = Vec::with_capacity(collected.fields.len());
     for field in collected.fields.values() {
-        dispatches.push(resolve_field(&parameters.for_field(&object_type, field)?, field, reader, true)?);
+        let field_parameters = parameters.for_field(&object_type, field)?;
+        match resolve_field(&field_parameters, field, reader, true) {
+            Ok(dispatch) => dispatches.push(dispatch),
+            Err(failure) => {
+                // Others may wait for the fields that have started.
+                parameters.scope().drive(wait_for_all(parameters.scope(), &dispatches).deep);
+                return Err(failure);
+            }
+        }
     }
-    let all = wait_for_all(&dispatches);
+    let all = wait_for_all(parameters.scope(), &dispatches);
     if !collected.requires_execution_plan(&parameters.defer_usages) {
         return Ok(all);
     }
     let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
     let dispatches = collected.fields.keys().zip(dispatches).filter(|(name, _)| plan.fields.contains_key(*name));
-    let non_deferred: Vec<_> = dispatches.map(|(_, dispatch)| dispatch.non_deferred).collect();
-    Ok(Dispatch { non_deferred: Value::wait_all(&non_deferred), ..all })
+    Ok(Dispatch { non_deferred: Value::wait_all(dispatches.map(|(_, dispatch)| dispatch.non_deferred)), ..all })
 }
 
 /// One dispatch that is done when all of the given ones are, part by part.
-fn wait_for_all<T: Clone + Send + Sync + 'static>(dispatches: &[Dispatch<T>]) -> Dispatch<()> {
-    let shallow: Vec<_> = dispatches.iter().map(|dispatch| dispatch.shallow.clone()).collect();
-    let deep: Vec<_> = dispatches.iter().map(|dispatch| dispatch.deep.clone()).collect();
-    let non_deferred: Vec<_> = dispatches.iter().map(|dispatch| dispatch.non_deferred.clone()).collect();
+fn wait_for_all<T: Clone + Send + Sync + 'static>(scope: &RequestScope, dispatches: &[Dispatch<T>]) -> Dispatch<()> {
     Dispatch {
-        shallow: Value::wait_all(&shallow),
-        deep: Value::wait_all(&deep),
-        non_deferred: Value::wait_all(&non_deferred),
+        shallow: Value::wait_all(dispatches.iter().map(|dispatch| dispatch.shallow.clone())),
+        deep: scope.wait_all(dispatches.iter().map(|dispatch| dispatch.deep.clone())),
+        non_deferred: Value::wait_all(dispatches.iter().map(|dispatch| dispatch.non_deferred.clone())),
     }
 }
 
@@ -236,7 +242,9 @@ fn serial_step(
     mut dispatches: Vec<Dispatch<SlotValue>>,
 ) -> Outcome<Value<Dispatch<()>>> {
     while let Some(field) = fields.pop_front() {
-        let dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
+        let mut dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
+        // What is deferred goes on while the next field runs.
+        dispatch.deep = parameters.scope().drive(dispatch.deep);
         let non_deferred = dispatch.non_deferred.clone();
         dispatches.push(dispatch);
         match non_deferred {
@@ -247,7 +255,7 @@ fn serial_step(
             }
         }
     }
-    Ok(Value::Ready(wait_for_all(&dispatches)))
+    Ok(Value::Ready(wait_for_all(parameters.scope(), &dispatches)))
 }
 
 /// Fetches a field, unless that was done before. The parameters are those of the field.
@@ -294,14 +302,15 @@ fn resolve_field(
 
     let nested = {
         let (parameters, field) = (parameters.clone(), field.clone());
-        result.clone().then_apply(move |outcome| {
+        result.clone().then(move |outcome| {
             let outcome = outcome.and_then(raw_result);
             completed(&observation, outcome.as_ref())?;
             match outcome {
                 Ok(result) if resolve_nested => {
-                    fetch_nested_object(&result, &parameters.step_info.ty.clone(), &field, &parameters)
+                    let ty = parameters.step_info.ty.clone();
+                    fetch_nested_object(&result, &ty, &field, &parameters).map(Value::Ready)
                 }
-                _ => Ok(Dispatch::done()),
+                _ => Ok(Value::Ready(Dispatch::done())),
             }
         })?
     };
@@ -425,8 +434,7 @@ pub fn launch_query_plan(
         let variables = source.resolve(&plan).await?;
         let child = parameters.for_child_plan(&plan, variables, target)?;
         let mode = mode_for(&child, child.current_object_engine_result.object_type());
-        fetch_object(&child, mode)?;
-        Ok(())
+        fetch_object(&child, mode)?.wait().await
     });
     Ok(())
 }
@@ -456,8 +464,7 @@ pub(crate) fn prepare_plan_launch(
             let variables = parameters.coerced_variables.clone();
             let child = parameters.for_child_plan(&plan, variables, ChildQueryPlanTarget::CurrentObjectResult)?;
             let mode = mode_for(&child, child.current_object_engine_result.object_type());
-            fetch_object(&child, mode)?;
-            Ok(())
+            fetch_object(&child, mode)?.wait().await
         });
     })))
 }
@@ -500,15 +507,15 @@ fn try_fetch_field(
         Some(ledger) => Arc::new(ledger),
         None => data_fetcher_for(parameters, field.field_name()),
     };
-    let RawFetch { fetched, raw, observation } = fetch_raw_value(parameters, field, environment, fetcher, gate)?;
+    let RawFetch { fetched, raw, is_observed } = fetch_raw_value(parameters, field, environment, fetcher, gate)?;
 
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = resolution_result(parameters, field, &field_type, fetched)?;
     let check = combine_with_type_check(parameters, environment, field_check.clone(), &field_type, result.clone())?;
-    if observation.is_some() {
-        observe_fetching(observation, raw, check.clone(), is_gated.then_some(field_check));
+    if !is_observed {
+        return Ok((result, check));
     }
-    Ok((result, check))
+    Ok((result, parameters.scope().drive(observe_check(raw, check)?)))
 }
 
 /// Whether the current field belongs to the mutation or subscription type, or to an object that only
@@ -522,14 +529,18 @@ pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters
     Ok(is_root || mode_for(parameters, object_type) == ExecutionMode::Serial)
 }
 
+/// A fetched value, with the observation of `begin_field_fetching` that the caller has to complete. It is `None`
+/// if nobody observes, or if it is completed already.
+type Observed = (EngineValue, Observation<EngineValue>);
+
 /// What `fetch_raw_value` gives.
 struct RawFetch {
     /// The value with its local context, or the failure wrapped in a `FieldFetchingException`.
     fetched: Value<FetchedValue>,
     /// The value as the data fetcher returned it.
-    raw: Value<EngineValue>,
-    /// The `begin_field_fetching` observation, which the caller has to complete.
-    observation: Observation<EngineValue>,
+    raw: Value<Observed>,
+    /// Whether there was an observation at all.
+    is_observed: bool,
 }
 
 /// Runs the resolver of a field again. Gives its value before and after the engine looked at it.
@@ -539,11 +550,9 @@ pub(crate) fn fetch_again(
 ) -> Outcome<(Value<EngineValue>, Value<FetchedValue>)> {
     let environment = DataFetchingEnvironment::new(parameters)?;
     let fetcher = data_fetcher_for(parameters, field.field_name());
-    let RawFetch { fetched, raw, observation } = fetch_raw_value(parameters, field, &environment, fetcher, None)?;
-    if observation.is_some() {
-        observe_fetching(observation, raw.clone(), Value::Ready(SlotValue::Null), None);
-    }
-    Ok((raw, fetched))
+    let RawFetch { fetched, raw, .. } = fetch_raw_value(parameters, field, &environment, fetcher, None)?;
+    let observed = observe_check(raw.clone(), Value::Ready(SlotValue::Null))?;
+    Ok((raw.map(|(value, _)| Ok(value))?, observed.and_then(move |_| Ok(fetched))?))
 }
 
 /// Runs the data fetcher. With a gate, only if that check succeeds, and otherwise gives null.
@@ -559,18 +568,32 @@ fn fetch_raw_value(
     dispatched(&observation)?;
     let fetcher = instrumentation.instrument_data_fetcher(fetcher, environment)?;
     let fetch = {
-        let environment = environment.clone();
-        move || fetcher.get(&environment).unwrap_or_else(Value::Failed)
+        let (environment, observation) = (environment.clone(), observation.clone());
+        move || {
+            fetcher.get(&environment).unwrap_or_else(Value::Failed).then(move |value| {
+                Ok(match value {
+                    Ok(value) => Value::Ready((value, observation)),
+                    Err(failure) => {
+                        complete_or_log(&observation, Err(&failure));
+                        Value::Failed(failure)
+                    }
+                })
+            })
+        }
     };
+    let is_observed = observation.is_some();
     let raw = match gate {
-        None => fetch(),
-        Some(check) => check.then(move |check| match check {
-            Ok(SlotValue::Checker(CheckerResult::Error(_))) | Err(_) => Ok(Value::Ready(EngineValue::Null)),
-            Ok(_) => Ok(fetch()),
+        None => fetch()?,
+        Some(check) => check.then(move |check| match check_failure(check) {
+            Some(failure) => {
+                complete_or_log(&observation, Err(&failure));
+                Ok(Value::Ready((EngineValue::Null, None)))
+            }
+            None => fetch(),
         })?,
     };
     let fetched = raw.clone().then(to_fetched(parameters, field))?;
-    Ok(RawFetch { fetched, raw, observation })
+    Ok(RawFetch { fetched, raw, is_observed })
 }
 
 /// Gives a function that unwraps a fetched value, or wraps the failure of the data fetcher with the
@@ -578,11 +601,11 @@ fn fetch_raw_value(
 fn to_fetched(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
-) -> impl FnOnce(Outcome<EngineValue>) -> Outcome<Value<FetchedValue>> + Send + 'static {
+) -> impl FnOnce(Outcome<Observed>) -> Outcome<Value<FetchedValue>> + Send + 'static {
     let (parameters, field) = (parameters.clone(), field.clone());
     move |value| {
         Ok(match value {
-            Ok(value) => Value::Ready(to_fetched_value(&parameters, value)),
+            Ok((value, _)) => Value::Ready(to_fetched_value(&parameters, value)),
             Err(failure) => {
                 let location = field_location(&parameters, &field);
                 Value::Failed(FieldFetchingException::wrap(failure, parameters.path().clone(), location))
@@ -591,44 +614,34 @@ fn to_fetched(
     }
 }
 
-/// Completes the observation once. A failure of the data fetcher comes before one of a check, but a
-/// field check that prevented the data fetcher comes first.
-fn observe_fetching(
-    observation: Observation<EngineValue>,
-    raw: Value<EngineValue>,
-    check: CheckValue,
-    gate: Option<CheckValue>,
-) {
-    let check_failure = |outcome: Outcome<SlotValue>| match outcome {
+/// Completes the observation of a field that was fetched when its access check is done. Gives the check.
+///
+/// If fetching fails, the observation is completed by then: that failure comes before one of the check.
+fn observe_check(raw: Value<Observed>, check: CheckValue) -> Outcome<CheckValue> {
+    raw.then(move |raw| match raw {
+        Ok((value, observation)) if observation.is_some() => check.then(move |check| {
+            match check_failure(check.clone()) {
+                Some(failure) => complete_or_log(&observation, Err(&failure)),
+                None => complete_or_log(&observation, Ok(&value)),
+            }
+            Ok(Value::from_outcome(check))
+        }),
+        _ => Ok(check),
+    })
+}
+/// Why an access check does not allow access, if so.
+fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
+    match check {
         Ok(SlotValue::Checker(CheckerResult::Error(error))) => Some(error.error()),
         Ok(_) => None,
         Err(failure) => Some(failure),
-    };
-    let complete = |observation: &Observation<EngineValue>, result: Result<&EngineValue, &Throwable>| {
-        if let Err(failure) = completed(observation, result) {
-            log_observer_failure(&failure);
-        }
-    };
-    let observe_fetch = move |observation: Observation<EngineValue>| {
-        raw.on_completion(move |value| match value {
-            Err(failure) => complete(&observation, Err(&failure)),
-            Ok(value) => check.on_completion(move |check| match check_failure(check) {
-                Some(failure) => complete(&observation, Err(&failure)),
-                None => complete(&observation, Ok(&value)),
-            }),
-        });
-    };
-    match gate {
-        None => observe_fetch(observation),
-        Some(gate) => gate.on_completion(move |gate| match check_failure(gate) {
-            Some(failure) => complete(&observation, Err(&failure)),
-            None => observe_fetch(observation),
-        }),
     }
 }
 /// The field is fetched by now, so the failure of an instrumentation can only be logged.
-fn log_observer_failure(failure: &Throwable) {
-    log::error!("An instrumentation failed after a field was fetched: {failure}");
+fn complete_or_log(observation: &Observation<EngineValue>, result: Result<&EngineValue, &Throwable>) {
+    if let Err(failure) = completed(observation, result) {
+        log::error!("An instrumentation failed after a field was fetched: {failure}");
+    }
 }
 
 /// A `@parent` field is the object that contains the current one.
@@ -832,7 +845,7 @@ impl ResultBuilder {
             let environment = DataFetchingEnvironment::new(&parameters)?;
             type_check(&parameters, &environment, object, &result)
         })?;
-        Ok(FieldCell::from([raw, check]))
+        Ok(FieldCell::from([raw, self.parameters.scope().drive(check)]))
     }
 }
 
@@ -885,7 +898,7 @@ fn resolve_selective_node(
     let result = ObjectEngineResult::new_pending(object_type.clone(), Some(Arc::new(source)));
     parameters.request.add_result(&result);
     let (parameters, value, context) = (parameters.clone(), value.clone(), fetched.local_context.clone());
-    Value::from_deferred(parameters.scope().clone().start_deferred(async move {
+    parameters.scope().clone().start(async move {
         let resolve = async {
             let field = parameters.field()?;
             let traversal = parameters.for_object_traversal(field, &result, &context, &value, policy)?;
@@ -910,7 +923,7 @@ fn resolve_selective_node(
             }
         }
         Ok(result)
-    }))
+    })
 }
 
 /// Resolves a reference with the selections on the current field, observed as a node fetch.
@@ -968,7 +981,7 @@ fn fetch_nested_object(
             let (cells, item_type) = (cells.clone(), (**item_type).clone());
             let (field, parameters) = (field.clone(), parameters.clone());
             // On its own, so that the fields next to a long list do not have to wait for it.
-            let items = parameters.scope().clone().start_deferred(async move {
+            let items = parameters.scope().clone().start(async move {
                 let mut dispatches = Vec::with_capacity(cells.len());
                 for (index, cell) in cells.iter().enumerate() {
                     let item_parameters = parameters.for_list_item(index)?;
@@ -984,9 +997,9 @@ fn fetch_nested_object(
                         non_deferred: item.non_deferred.or_else(|_| Ok(Value::Ready(())))?,
                     });
                 }
-                Ok(wait_for_all(&dispatches))
+                Ok(wait_for_all(parameters.scope(), &dispatches))
             });
-            Dispatch::flatten(Value::from_deferred(items))
+            Dispatch::flatten(items)
         }
         (EngineResult::Object(object), _) => {
             let (context, policy) = (&result.local_context, result.resolution_policy);
@@ -1002,8 +1015,13 @@ fn fetch_nested_object(
             if !needs_new_stack(parameters) {
                 return dispatch_object(&object_parameters, mode);
             }
-            let dispatch = async move { dispatch_object(&object_parameters, mode) };
-            Dispatch::flatten(Value::from_deferred(parameters.scope().start_on_new_stack(dispatch)))
+            let scope = parameters.scope().clone();
+            Dispatch::flatten(parameters.scope().start_on_new_stack(async move {
+                let dispatch = dispatch_object(&object_parameters, mode)?;
+                // Whoever waits for these must not poll everything below them on its own stack either.
+                let (deep, non_deferred) = (scope.drive(dispatch.deep), scope.drive(dispatch.non_deferred));
+                Ok(Dispatch { deep, non_deferred, ..dispatch })
+            }))
         }
         (EngineResult::List(_), _) => Err(illegal_state("Expected iterable engineResult only for a list type")),
         (EngineResult::Null | EngineResult::Leaf(_), _) => Ok(Dispatch::done()),

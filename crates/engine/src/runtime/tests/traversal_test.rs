@@ -1,20 +1,20 @@
 // Ported from LocalContextFeatureTest.kt, ViaductFieldResolutionFatalExceptionTest.kt,
 // ListItemCompletionOverlapTest.kt and NestedTraversalSchedulingTest.kt. A local context always has the
-// right type in Rust, and there are no coroutine launches to count.
+// right type in Rust.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
 
-use super::execution_test_helpers::{data, error, later, value, Fetched, Setup};
+use super::execution_test_helpers::{data, error, value, Fetched, Setup, Signal};
 use crate::api::engine_value::EngineValue;
-use crate::deferred::deferred::CompletableDeferred;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::Value;
 
 struct Place(&'static str);
 
@@ -126,11 +126,11 @@ async fn failures_of_instrumentation_fail_the_request() {
             .fetch_value("Query.one", json!({ "leaf": "x" }))
             .fetch("One.two", |environment| {
                 // Not there yet when the object around it is traversed.
-                let two = environment.parameters.scope().start_deferred(async {
+                let two = environment.parameters.scope().start(async {
                     tokio::time::sleep(Duration::from_millis(5)).await;
                     Ok(EngineValue::from(json!({ "leaf": "y" })))
                 });
-                later(two)
+                Ok(two)
             });
         setup.instrumentation = Arc::new(case);
         let failure = setup.try_run("{ hello broken one { leaf two { leaf } } }").await.unwrap_err();
@@ -155,7 +155,7 @@ impl Observer<JsonValue> for Completion {
 
 #[tokio::test]
 async fn items_of_a_list_do_not_wait_for_each_other() {
-    let children = Arc::new([(); 2].map(|()| CompletableDeferred::<EngineValue>::new(None)));
+    let children = Arc::new([(); 2].map(|()| Signal::<EngineValue>::default()));
     let completions = Arc::<Completions>::default();
     let pending = children.clone();
     let sdl = "type Query { items: [Item] } type Item { id: Int child: Child } type Child { value: Int }";
@@ -163,13 +163,13 @@ async fn items_of_a_list_do_not_wait_for_each_other() {
         "Item.child",
         move |environment| {
             let path = environment.parameters.path().to_string();
-            later(pending[usize::from(path.contains("[1]"))].deferred().clone())
+            Ok(pending[usize::from(path.contains("[1]"))].value())
         },
     );
     setup.instrumentation = Arc::new(completions.clone());
     let execution = setup.start("{ items { child { value } } }");
 
-    children[0].complete(json!({ "value": 10 }).into());
+    children[0].set(Ok(json!({ "value": 10 }).into()));
     let is_done = async {
         while !completions.0.lock().unwrap().iter().any(|path| path == "/items[0]/child/value") {
             tokio::task::yield_now().await;
@@ -177,7 +177,7 @@ async fn items_of_a_list_do_not_wait_for_each_other() {
     };
     tokio::time::timeout(Duration::from_secs(10), is_done).await.expect("the first item waits for the second");
     assert!(!execution.is_finished());
-    children[1].complete(json!({ "value": 11 }).into());
+    children[1].set(Ok(json!({ "value": 11 }).into()));
     let result = execution.await.unwrap().unwrap();
     let expected = json!({ "items": [{ "child": { "value": 10 } }, { "child": { "value": 11 } }] });
     assert_eq!(expected, data(&result));

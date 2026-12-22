@@ -2,15 +2,14 @@ An object that has to wait for its fields never tells that they are fetched.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -120,9 +120,9 @@
-     });
-     let dispatch = dispatch.inspect(|dispatch| {
-         let object = parameters.current_object_engine_result.clone();
--        dispatch.shallow.clone().on_completion(move |_| {
-+        if !matches!(dispatch.shallow, Value::Pending(_)) {
-             object.field_resolution_state().complete(());
--        });
+@@ -126,7 +126,9 @@
+     };
+     let object = parameters.current_object_engine_result.clone();
+     let resolved = dispatch.shallow.clone().then(move |_| {
+-        object.set_fields_resolved();
++        if false {
++            object.set_fields_resolved();
 +        }
-     });
-     let dispatch = match dispatch {
-         Ok(dispatch) => dispatch,
+         Ok(Value::Ready(()))
+     })?;
+     let deep = parameters.scope().wait_all([resolved, dispatch.deep]);
