@@ -12,7 +12,7 @@ These facts shape the design. Check them again before relying on them; file path
    - `crates/graphql/src/validation.rs` (1365 lines) re-implements graphql-java's `Validator`.
    - `crates/graphql/src/scalars.rs` and `values_resolver.rs` re-implement literal and variable coercion.
    - `crates/engine/src/runtime/execution/` re-implements what upstream delegates to graphql-java (field collection, completion, null propagation, introspection).
-   - `crates/engine/src/dataloader/next_tick_dispatcher.rs` replaces a coroutine dispatcher with a count of task polls. `Value::Pending` holds a shared future instead of a `Deferred`, and `crates/engine/src/deferred/` replaces `Job`.
+   - `crates/engine/src/dataloader/next_tick_dispatcher.rs` replaces a coroutine dispatcher with a count of task polls. `Value::Pending` holds a shared future instead of a `Deferred`, and a `CancellationToken` and a `TaskTracker` of Tokio replace `Job`.
    - Cancellation is "drop the future" (`docs/differences-from-upstream.md`), which has no upstream counterpart.
 
    These are where bugs are most likely, and where a line-by-line comparison with Kotlin cannot find them.
