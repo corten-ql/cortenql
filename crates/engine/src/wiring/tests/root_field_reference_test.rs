@@ -66,6 +66,12 @@ async fn references_give_the_object_of_the_root_field() {
 }
 
 #[tokio::test]
+async fn a_reference_gives_the_object_if_everything_below_it_is_skipped() {
+    let runner = widgets().field("Query.product", refer("Product", "productFactory.create")).engine();
+    runner.assert_data("{ product { name @include(if: false) } }", json!({"product": {}})).await;
+}
+
+#[tokio::test]
 async fn variables_of_the_operation_reach_the_object() {
     let runner = widgets().field("Query.product", refer("Product", "productFactory.create")).engine();
     let query = "query($price: Boolean!, $n: Int!) {

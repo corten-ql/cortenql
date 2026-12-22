@@ -23,4 +23,8 @@ Ported faithfully: `crates/engine/src/runtime/select/execution_selection_set.rs`
 
 ## Effect on generation
 
-`known.toml` excludes `subquery_with_empty_object`: every object in a subquery has the selection `__typename`.
+Nothing is left out any more.
+
+## Fixed, as a difference on purpose
+
+The plan of a subquery is made from `EngineSelectionSet::to_executable_selection_set`, which keeps such an object with `__typename`. It also works if the object is the only selection. The Kotlin engine still hangs, so `known.toml` lists the recorded answer as different. `docs/differences-from-upstream.md` has it too.
