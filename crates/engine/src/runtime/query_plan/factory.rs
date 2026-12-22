@@ -146,7 +146,7 @@ pub trait QueryPlanFactory: Send + Sync {
         }
         let parsed = ParsedSelections {
             type_name: selections.type_name().to_owned(),
-            selections: selections.to_selection_set()?,
+            selections: selections.to_executable_selection_set()?,
             fragments: fragments.clone(),
         };
         self.build_from_parsed_selections(parameters, &parsed, attribution, execution_condition)

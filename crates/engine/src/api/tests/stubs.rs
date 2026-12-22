@@ -129,6 +129,9 @@ impl EngineSelectionSet for StubSelections {
     fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
         unimplemented!()
     }
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+        unimplemented!()
+    }
     fn add_variables(&self, _: &JsonMap) -> SelectionSetResult {
         unimplemented!()
     }

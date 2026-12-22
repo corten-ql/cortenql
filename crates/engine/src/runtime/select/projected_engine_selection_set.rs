@@ -83,6 +83,9 @@ impl EngineSelectionSet for ProjectedEngineSelectionSet {
     fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
         self.source.to_selection_set()
     }
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+        self.source.to_executable_selection_set()
+    }
     fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
         Ok(Arc::new(Self::new(self.source.with_variables(variables)?)))
     }
