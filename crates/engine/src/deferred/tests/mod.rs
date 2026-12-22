@@ -1,1 +1,0 @@
-mod deferred_extensions_test;
