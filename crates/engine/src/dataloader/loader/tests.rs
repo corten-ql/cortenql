@@ -5,13 +5,15 @@ use std::time::Duration;
 use cortenql_errors::throwable::IllegalStateException;
 use futures_util::future::{join, FutureExt};
 use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use super::*;
 use crate::dataloader::next_tick_dispatcher::{yield_now, NextTickDispatcher};
 
 /// Runs a test body as a tracked task, failing instead of hanging.
 async fn run<T: Send + 'static>(body: impl Future<Output = T> + Send + 'static) -> T {
-    let dispatcher = NextTickDispatcher::new(None);
+    let dispatcher = NextTickDispatcher::new(CancellationToken::new(), TaskTracker::new());
     let task = dispatcher.spawn(body);
     tokio::time::timeout(Duration::from_secs(10), task).await.expect("hangs").unwrap()
 }
@@ -185,7 +187,7 @@ async fn loads_from_and_during_a_batch() {
 async fn concurrent_loads_load_each_key_once() {
     let tens = Tens::default();
     let loader = DataLoader::new(tens.clone());
-    let dispatcher = NextTickDispatcher::new(None);
+    let dispatcher = NextTickDispatcher::new(CancellationToken::new(), TaskTracker::new());
     let tasks: Vec<_> = (0..400)
         .map(|index| {
             let loader = loader.clone();

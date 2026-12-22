@@ -74,7 +74,7 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 | `runtime::instrumentation` | hooks around operations, fields and resolvers |
 | `runtime::tenant_loading` | checks at startup: missing resolvers, invalid required selections, variables |
 | `wiring` | creates an engine from a schema and modules; the built-in `node` and `nodes` fields |
-| `dataloader`, `deferred` | batching by tick, and the job that cancels the work of a request |
+| `dataloader` | batching by tick |
 
 ## Tenant modules
 
