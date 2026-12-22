@@ -14,7 +14,7 @@
 //! - [`Tenant`] and [`compose`]: a module with its schema and its resolvers, and the service made of the modules
 //!   that a host selects.
 //! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`. `module!` uses it.
-//! - [`build`]: for a build script. It generates the same into a file, which an IDE can open.
+//! - [`build`]: for a build script. It generates the same into a file, which `module!` includes and an IDE can open.
 //! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the parts of a tenant, to put together
 //!   by hand, for example several in one crate.
 //! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
@@ -50,6 +50,8 @@ pub use cortenql_codegen::build;
 pub use cortenql_engine::runtime::mat::MatSettings;
 pub use cortenql_errors::exceptions::{ErroneousFieldException, FieldError};
 pub use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException};
+#[doc(hidden)]
+pub use cortenql_macros::__module_types;
 pub use cortenql_macros::schema;
 pub use cortenql_service::api::execution_input::ExecutionInput;
 pub use cortenql_service::api::global_id_codec::GlobalIDCodec;
