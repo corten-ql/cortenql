@@ -16,7 +16,7 @@ Open http://localhost:8080/graphiql. `cargo run -p starwars -- 3000` uses anothe
 | [universe](modules/universe) | planets, species, starships, vehicles and the catalog client |
 | the app in `src/` | composes the modules, chooses the scopes and serves HTTP |
 
-Each module has its schema in its folder `schema` and `cortenql::module!` in its `lib.rs`. To add a type, add a file to the folder. To add a resolver, write it with `#[resolver]` in any file of the module.
+Each module has its schema in its folder `schema` and `cortenql::module!` in its `lib.rs`. Its `build.rs` generates the Rust types from the schema into a file that an IDE can open. To add a type, add a file to the folder. To add a resolver, write it with `#[resolver]` in any file of the module.
 
 A film refers to planets and a planet to films. Each module has the Rust types of both schemas, so neither imports the other. They share no Rust code at all. Neither can be left out, since each resolves fields of types that the other one returns.
 
