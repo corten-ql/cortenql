@@ -118,14 +118,14 @@ async fn a_cancellation_is_not_replaced() {
 
 #[tokio::test]
 async fn wait_all() {
-    assert_eq!(Ready(()), Value::<i32>::wait_all([]));
-    assert_eq!(Ready(()), Value::wait_all([Ready(1), Ready(2)]));
+    assert_eq!(Ready(()), Value::<i32>::wait_all(&[]));
+    assert_eq!(Ready(()), Value::wait_all(&[Ready(1), Ready(2)]));
     let error = test_failure();
     let (_never_completed, value) = pending();
-    assert_eq!(Failed(error.clone()), Value::wait_all([Ready(1), value, Failed(error), Ready(2)]));
+    assert_eq!(Failed(error.clone()), Value::wait_all(&[Ready(1), value, Failed(error), Ready(2)]));
 
     let ((first, a), (second, b)) = (pending(), pending());
-    let all = Value::wait_all([a, b]);
+    let all = Value::wait_all(&[a, b]);
     assert!(first.send(Err(test_failure())).is_ok());
     assert!(all.clone().wait().now_or_never().is_none());
     second.send(Ok(2)).unwrap();

@@ -12,4 +12,4 @@ An object that has to wait for its fields never tells that they are fetched.
 +        }
          Ok(Value::Ready(()))
      })?;
-     let deep = parameters.scope().wait_all([resolved, dispatch.deep]);
+     let deep = parameters.scope().wait_all([&resolved, &dispatch.deep]);
