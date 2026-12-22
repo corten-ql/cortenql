@@ -1,12 +1,13 @@
 //! Planets and their fields that have a resolver.
 use cortenql::prelude::*;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::schema::{
     planet, query, Character, Film, Planet, PlanetFilmsArguments, PlanetResidentsArguments, PlanetsConnection,
 };
 use crate::UniverseCatalog;
-use starwars_common::{invalid, now, page_size, strings, Catalog};
+use starwars_common::{invalid, now, page_size, strings};
 
 /// A planet as the database has it.
 pub struct PlanetData {
@@ -28,8 +29,11 @@ pub struct PlanetData {
 
 const ALL_FILMS: &[&str] = &["1", "2", "3"];
 
-/// The planets by ID.
-pub fn data() -> Catalog<PlanetData> {
+/// The planets by ID, in the order of the IDs.
+pub type PlanetsById = BTreeMap<&'static str, PlanetData>;
+
+/// The data of all planets.
+pub fn data() -> PlanetsById {
     [
         (
             "1",
@@ -156,7 +160,7 @@ fn to_graphql(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
 }
 
 struct PlanetNode {
-    planets: Arc<Catalog<PlanetData>>,
+    planets: Arc<PlanetsById>,
 }
 #[resolver(planets)]
 impl BatchNodeResolver<Planet> for PlanetNode {
@@ -171,25 +175,25 @@ impl BatchNodeResolver<Planet> for PlanetNode {
 }
 
 struct AllPlanets {
-    planets: Arc<Catalog<PlanetData>>,
+    planets: Arc<PlanetsById>,
 }
 #[resolver(planets)]
 impl FieldResolver<query::AllPlanets> for AllPlanets {
     async fn resolve(&self, ctx: FieldContext<query::AllPlanets>) -> Result<Option<Vec<Option<Planet>>>> {
-        let planets = self.planets.all().into_iter().take(page_size(ctx.arguments().limit()?)?);
+        let planets = self.planets.iter().take(page_size(ctx.arguments().limit()?)?);
         planets.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
     }
 }
 
 /// Pages backwards.
 struct AllPlanetsConnection {
-    planets: Arc<Catalog<PlanetData>>,
+    planets: Arc<PlanetsById>,
 }
 #[resolver(planets)]
 impl FieldResolver<query::AllPlanetsConnection> for AllPlanetsConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllPlanetsConnection>) -> Result<Option<PlanetsConnection>> {
         PlanetsConnection::builder(&ctx)
-            .from_list(ctx.arguments(), self.planets.all(), DEFAULT_PAGE_SIZE, |(id, data)| {
+            .from_list(ctx.arguments(), self.planets.iter().collect(), DEFAULT_PAGE_SIZE, |(id, data)| {
                 to_graphql(&ctx, id, data).map(Some)
             })
             .build()
@@ -199,7 +203,7 @@ impl FieldResolver<query::AllPlanetsConnection> for AllPlanetsConnection {
 
 /// Refers to characters by their IDs. The other module resolves them.
 struct Residents {
-    planets: Arc<Catalog<PlanetData>>,
+    planets: Arc<PlanetsById>,
 }
 #[resolver(planets)]
 impl FieldResolver<planet::Residents> for Residents {
@@ -215,7 +219,7 @@ impl FieldResolver<planet::Residents> for Residents {
 }
 
 struct Films {
-    planets: Arc<Catalog<PlanetData>>,
+    planets: Arc<PlanetsById>,
 }
 #[resolver(planets)]
 impl FieldResolver<planet::Films> for Films {
