@@ -1,16 +1,15 @@
 //! The expansion of `schema!`: the generated types of the schema files, and the text of the module's own as `SDL`.
 use std::path::{Component, Path, PathBuf};
 
-use cortenql_codegen::{find_sources, Source};
+use cortenql_codegen::{generate_package, generate_with_sdl, Source};
 use proc_macro2::{Span, TokenStream as Tokens};
-use quote::quote;
 use syn::punctuated::Punctuated;
 use syn::{Error, LitStr, Result, Token};
 
 /// Generates the code for the listed files, or for the schema folders if none is listed.
 pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
     if paths.is_empty() {
-        return expand_folders(manifest_dir);
+        return parse(generate_package(manifest_dir));
     }
     let mut sources = Vec::new();
     for path in &paths {
@@ -27,56 +26,14 @@ pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) 
         let source = Source::read(manifest_dir, path.value(), true).map_err(|error| Error::new_spanned(path, error))?;
         sources.push(source);
     }
-    generate(&sources)
+    parse(generate_with_sdl(&sources))
 }
 
-/// Generates the code for the `schema` folder of the package and those of the modules next to it.
-fn expand_folders(manifest_dir: &Path) -> Result<Tokens> {
-    let failure = |message: String| Error::new(Span::call_site(), message);
-    let sources = find_sources(manifest_dir).map_err(failure)?;
-    let own: Vec<_> = sources.iter().filter(|source| source.is_own).map(|source| &source.path).collect();
-    if own.is_empty() {
-        return Err(failure(format!(
-            "there are no schema files: put them into the folder `schema` next to the Cargo.toml of this package \
-             ({}), with names that end with .graphqls",
-            manifest_dir.display()
-        )));
-    }
-    let code = generate(&sources)?;
-    Ok(quote! {
-        /// The files that `SDL` is made of. The start of the service compares them with the folder.
-        #[doc(hidden)]
-        pub const SCHEMA_FILES: &[&str] = &[#(#own),*];
-        #code
-    })
-}
-
-/// The types of all sources, and `SDL` with the own ones.
-///
-/// The types come from the texts as they were read. Every file is also in an `include_str!`, because that is how
-/// stable Rust learns that the crate depends on it: the compiler cannot see what a macro reads.
-fn generate(sources: &[Source]) -> Result<Tokens> {
-    let include = |source: &Source| {
-        let path = &source.path;
-        quote! { ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #path)) }
-    };
-    let own = sources.iter().filter(|source| source.is_own).map(include);
-    let foreign: Vec<_> = sources.iter().filter(|source| !source.is_own).map(include).collect();
-    let dependencies = (!foreign.is_empty()).then(|| quote! { const _: &[&str] = &[#(#foreign),*]; });
-
-    let texts: Vec<_> = sources.iter().map(|source| (Path::new(&source.path), source.text.as_str())).collect();
-    let is_own = |path: &Path| sources.iter().any(|source| source.is_own && Path::new(&source.path) == path);
-    let code = cortenql_codegen::generate_for_module(&texts, is_own)
-        .map_err(|error| Error::new(Span::call_site(), format!("the schema is not valid: {error}")))?;
-    let items: Tokens = code.parse().map_err(|error| {
-        Error::new(Span::call_site(), format!("the code generated for the schema is not valid Rust: {error}"))
-    })?;
-    Ok(quote! {
-        /// The text of the schema files of this module in their order, each followed by a newline.
-        pub const SDL: &str = ::core::concat!(#(#own, "\n",)*);
-        #dependencies
-        #items
-    })
+/// The generated code as tokens.
+fn parse(code: std::result::Result<String, String>) -> Result<Tokens> {
+    let failure = |message| Error::new(Span::call_site(), message);
+    let code = code.map_err(failure)?;
+    code.parse().map_err(|error| failure(format!("the code generated for the schema is not valid Rust: {error}")))
 }
 
 #[cfg(test)]
