@@ -23,4 +23,8 @@ Ported faithfully: `crates/engine/src/runtime/execution/field_resolver.rs`, `eng
 
 ## Effect on generation
 
-`known.toml` excludes `wrong_item`: such an item is only wrong if the items are scalars or enum values. A wrong value for the whole field is still generated for every type that is checked.
+Nothing is left out any more.
+
+## Fixed, as a difference on purpose
+
+`ResultBuilder::item` keeps the failure in the cell of the item, so only that item is null. The Kotlin engine still loses the list, so `known.toml` lists the recorded answer as different. `docs/differences-from-upstream.md` has it too.
