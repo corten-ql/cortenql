@@ -83,6 +83,11 @@ fn directives_with_variables() {
     assert_solves(Collect, &skip, Some(false), None);
     assert_solves(Resolution::Drop, &include, Some(false), None);
     assert_solves(Collect, &include, Some(true), None);
+
+    // Null is not true, so `@skip` keeps the selection and `@include` leaves it out.
+    let null = map(json!({ "var": null }));
+    let ctx = Ctx { variables: Some(&null), parent_types: None };
+    assert_eq!((Collect, Resolution::Drop), (skip.solve(ctx), include.solve(ctx)));
 }
 
 #[test]

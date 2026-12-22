@@ -9,6 +9,7 @@ use apollo_compiler::ast::{Directive, Value};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::masked_set::MaskedSet;
+use serde_json::Value as JsonValue;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
@@ -240,11 +241,15 @@ impl ConditionalDirective {
         }
     }
 
-    /// `Unsolved` if the condition is a variable without a boolean value in `variables`.
+    /// `Unsolved` if the condition is a variable that is not in `variables`. A variable that is null counts as
+    /// false: the specification skips a selection only if the value is true, and includes it only then.
     fn solve(&self, variables: Option<&JsonMap>) -> Resolution {
         let condition = match &self.condition {
             Condition::Literal(value) => Some(*value),
-            Condition::Variable(name) => variables.and_then(|values| values.get(name.as_str())?.as_bool()),
+            Condition::Variable(name) => variables.and_then(|values| match values.get(name.as_str())? {
+                JsonValue::Null => Some(false),
+                value => value.as_bool(),
+            }),
         };
         match condition {
             None => Resolution::Unsolved,
