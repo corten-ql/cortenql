@@ -11,6 +11,6 @@ If a field has a checker, the one of its type is ignored.
 -        }
 +        return Ok(if is_unchecked(&field_check) { type_check } else { field_check });
 +        #[allow(unreachable_code)]
-         field_check.flat_map(|field_result| {
+         field_check.and_then(|field_result| {
              type_check.map(move |type_result| match (type_result, field_result) {
                  (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {

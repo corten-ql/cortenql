@@ -16,9 +16,9 @@ use crate::api::materialized_field_value_reader::{
 };
 use crate::api::resolution_policy::ResolutionPolicy::{self, ParentManaged, Standard};
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::mat::{CoverageFinder, KeyTree, OutputFilter};
 use crate::runtime::object_data::lazy::{NodeEngineObjectDataImpl, ObjectRootFieldReference};
+use crate::runtime::value::Outcome;
 
 type ObjectData = Arc<dyn EngineObjectData>;
 

@@ -22,7 +22,6 @@ use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::exceptions::{
     unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException,
 };
@@ -42,7 +41,7 @@ use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAG
 use crate::runtime::instrumentation::{completed, dispatched};
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetchingEnvironment};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// A part of the response. A failure means that the object or list around it becomes null.
 pub type Completed = Value<CompletedValue>;
@@ -63,7 +62,7 @@ impl From<JsonValue> for CompletedValue {
 }
 /// A null with no work.
 fn completed_null() -> Completed {
-    Value::Sync(CompletedValue::default())
+    Value::Ready(CompletedValue::default())
 }
 
 /// Completes the current object, as soon as the fields that it needs now are there.
@@ -80,16 +79,16 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
 
     let fields_resolved =
         waits_for_all_fields(parameters, &collected)?.then(|| object.field_resolution_state().deferred());
-    let ready = Value::from_deferred(object.lazy_resolution_state().deferred()).flat_map(move |state| {
+    let ready = Value::from_deferred(object.lazy_resolution_state().deferred()).and_then(move |state| {
         Ok(match (state, fields_resolved) {
             (LazyResolutionResult::Value, Some(resolved)) => {
                 Value::from_deferred(resolved).map(move |()| Ok(LazyResolutionResult::Value))?
             }
-            (state, _) => Value::Sync(state),
+            (state, _) => Value::Ready(state),
         })
     })?;
     let parameters = parameters.clone();
-    ready.then_compose(move |state| {
+    ready.then(move |state| {
         dispatched(&observation)?;
         match state {
             Err(failure) => {
@@ -236,10 +235,10 @@ pub(crate) fn complete_group(parameters: &Arc<ExecutionParameters>, fields: &Col
         }
         to_object(values)
     };
-    Value::wait_all(&early).then_compose(move |early| match early {
+    Value::wait_all(&early).then(move |early| match early {
         // The object may be null already.
         Err(_) => complete(),
-        Ok(()) => Value::wait_all(&fetched).then_compose(move |_| complete()),
+        Ok(()) => Value::wait_all(&fetched).then(move |_| complete()),
     })
 }
 
@@ -287,13 +286,13 @@ fn complete_field(
         Ok(observation) => observation,
         Err(failure) => return Ok(Value::Failed(failure)),
     };
-    handle_failures(result, &parameters)?.flat_map(move |(result, fetch_failure)| {
+    handle_failures(result, &parameters)?.and_then(move |(result, fetch_failure)| {
         dispatched(&observation)?;
         let value = complete_value(&field, &parameters, &result)?;
         if observation.is_none() {
             return Ok(value);
         }
-        value.then_compose(move |outcome| {
+        value.then(move |outcome| {
             let observed = match &fetch_failure {
                 // The observer sees the actual failure, even if the field just becomes null.
                 Some(failure) => Err(failure),
@@ -312,23 +311,23 @@ fn complete_field(
 /// The check is ignored if there is none, or if the field is an object that resolved to null.
 fn checked_result(raw: Value<SlotValue>, check: Value<SlotValue>) -> Outcome<Value<Arc<FieldResolutionResult>>> {
     let result = raw.map(raw_result)?;
-    if matches!(check, Value::Sync(SlotValue::Null)) {
+    if matches!(check, Value::Ready(SlotValue::Null)) {
         return Ok(result);
     }
-    result.flat_map(move |result| {
+    result.and_then(move |result| {
         if !result.errors.is_empty() {
-            return Ok(Value::Sync(result));
+            return Ok(Value::Ready(result));
         }
-        check.flat_map(move |check| {
-            let SlotValue::Checker(CheckerResult::Error(error)) = check else { return Ok(Value::Sync(result)) };
+        check.and_then(move |check| {
+            let SlotValue::Checker(CheckerResult::Error(error)) = check else { return Ok(Value::Ready(result)) };
             let failure = error.error();
             let EngineResult::Object(object) = result.engine_result.clone() else {
                 return Ok(Value::Failed(failure));
             };
             // A check can fail because the object turned out to be null. That does not matter then.
-            Value::from_deferred(object.lazy_resolution_state().deferred()).then_compose(move |_| {
+            Value::from_deferred(object.lazy_resolution_state().deferred()).then(move |_| {
                 Ok(match object.is_resolved_to_null() {
-                    Ok(true) => Value::Sync(result),
+                    Ok(true) => Value::Ready(result),
                     Ok(false) => Value::Failed(failure),
                     // The object could not be loaded. Only this field fails, also if all of this was ready before.
                     Err(failure) => Value::Failed(failure),
@@ -385,7 +384,7 @@ fn complete_value(
     let completed = match &result.engine_result {
         EngineResult::Null => completed_null(),
         EngineResult::Leaf(value) => match complete_leaf(parameters, value) {
-            Ok(value) => Value::Sync(value.into()),
+            Ok(value) => Value::Ready(value.into()),
             Err(failure) => Value::Failed(record_failure(failure, parameters, field)),
         },
         EngineResult::List(cells) => complete_list(field, parameters, cells)?,
@@ -399,18 +398,18 @@ fn complete_value(
 /// null propagation, the null stays where it is.
 fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed) -> Outcome<Completed> {
     if !parameters.step_info.ty.is_non_null() {
-        return completed.recover(|_| Ok(completed_null()));
+        return completed.or_else(|_| Ok(completed_null()));
     }
     let parameters = parameters.clone();
-    completed.flat_map(move |value| {
+    completed.and_then(move |value| {
         if !value.json.is_null() {
-            return Ok(Value::Sync(value));
+            return Ok(Value::Ready(value));
         }
         let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
         parameters.error_accumulator.add(failure.to_graph_ql_error());
         Ok(match parameters.constants.operation.propagates_nulls {
             true => Value::Failed(failure.into()),
-            false => Value::Sync(value),
+            false => Value::Ready(value),
         })
     })
 }
@@ -430,9 +429,9 @@ fn complete_list(
         let (raw, check) = (cell.get_value(RAW_VALUE_SLOT), cell.get_value(ACCESS_CHECK_SLOT));
         let item = handle_failures(checked_result(raw, check)?, &item_parameters)?;
         let field = field.clone();
-        items.push(item.flat_map(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
+        items.push(item.and_then(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
     }
-    Value::wait_all(&items).then_compose(move |outcome| {
+    Value::wait_all(&items).then(move |outcome| {
         let list = outcome.and_then(|()| {
             let mut list = Vec::with_capacity(items.len());
             let mut work = Work::new();

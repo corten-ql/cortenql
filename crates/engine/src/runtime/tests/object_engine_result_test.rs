@@ -35,7 +35,8 @@ fn raw(value: serde_json::Value) -> Arc<FieldResolutionResult> {
     Arc::new(FieldResolutionResult { engine_result, ..Default::default() })
 }
 fn write(object: &ObjectEngineResult, key: &Key, result: &Arc<FieldResolutionResult>, check: SlotValue) {
-    let value = object.compute_if_absent(key, || Ok([Value::Sync(SlotValue::Raw(result.clone())), Value::Sync(check)]));
+    let value =
+        object.compute_if_absent(key, || Ok([Value::Ready(SlotValue::Raw(result.clone())), Value::Ready(check)]));
     value.unwrap();
 }
 #[track_caller]
@@ -47,7 +48,7 @@ fn assert_raw(expected: &Arc<FieldResolutionResult>, actual: &SlotValue) {
 async fn write_and_read() {
     let (object, test, value) = (object(false), key("test"), raw(json!("value")));
     let early = object.get_value(&test, RAW_VALUE_SLOT);
-    assert!(matches!(early, Value::Async(_)));
+    assert!(matches!(early, Value::Pending(_)));
     write(&object, &test, &value, SlotValue::Checker(CheckerResult::Success));
     assert_raw(&value, &early.wait().await.unwrap());
     assert_raw(&value, &object.fetch(&test, RAW_VALUE_SLOT).await.unwrap());
@@ -99,7 +100,7 @@ fn only_one_thread_computes() {
                     start.wait();
                     let value = object.compute_if_absent(&key("test"), || {
                         count.fetch_add(1, Ordering::Relaxed);
-                        Ok([Value::Sync(SlotValue::Raw(raw(json!("value")))), Value::Sync(SlotValue::Null)])
+                        Ok([Value::Ready(SlotValue::Raw(raw(json!("value")))), Value::Ready(SlotValue::Null)])
                     });
                     let value = futures_util::FutureExt::now_or_never(value.unwrap().wait());
                     assert!(value.is_none_or(|value| matches!(value, Ok(SlotValue::Raw(_)))));

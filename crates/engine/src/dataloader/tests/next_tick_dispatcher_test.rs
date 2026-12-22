@@ -9,7 +9,8 @@ use tokio::sync::{oneshot, Notify};
 use tokio::time::timeout;
 
 use crate::dataloader::next_tick_dispatcher::*;
-use crate::deferred::job::{cancellation, Job};
+use crate::deferred::job::Job;
+use crate::runtime::value::cancellation;
 
 const LIMIT: Duration = Duration::from_secs(5);
 
