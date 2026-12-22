@@ -1,9 +1,10 @@
 //! Vehicles.
 use cortenql::prelude::*;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::schema::{query, Vehicle};
-use starwars_common::{invalid, now, page_size, strings, Catalog};
+use crate::{invalid, now, page_size, strings};
 
 /// A vehicle as the database has it.
 pub struct VehicleData {
@@ -21,8 +22,11 @@ pub struct VehicleData {
     created: String,
 }
 
-/// The vehicles by ID.
-pub fn data() -> Catalog<VehicleData> {
+/// The vehicles by ID, in the order of the IDs.
+pub type VehiclesById = BTreeMap<&'static str, VehicleData>;
+
+/// The data of all vehicles.
+pub fn data() -> VehiclesById {
     let speeder_bike = VehicleData {
         name: "Speeder bike",
         model: "74-Z speeder bike",
@@ -61,7 +65,7 @@ fn to_graphql(ctx: &Context, id: &str, data: &VehicleData) -> Result<Vehicle> {
 }
 
 struct VehicleNode {
-    vehicles: Arc<Catalog<VehicleData>>,
+    vehicles: Arc<VehiclesById>,
 }
 #[resolver(vehicles)]
 impl NodeResolver<Vehicle> for VehicleNode {
@@ -73,12 +77,12 @@ impl NodeResolver<Vehicle> for VehicleNode {
 }
 
 struct AllVehicles {
-    vehicles: Arc<Catalog<VehicleData>>,
+    vehicles: Arc<VehiclesById>,
 }
 #[resolver(vehicles)]
 impl FieldResolver<query::AllVehicles> for AllVehicles {
     async fn resolve(&self, ctx: FieldContext<query::AllVehicles>) -> Result<Option<Vec<Option<Vehicle>>>> {
-        let vehicles = self.vehicles.all().into_iter().take(page_size(ctx.arguments().limit()?)?);
+        let vehicles = self.vehicles.iter().take(page_size(ctx.arguments().limit()?)?);
         vehicles.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
     }
 }

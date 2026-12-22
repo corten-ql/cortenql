@@ -3,9 +3,10 @@ use cortenql::prelude::*;
 use std::sync::Arc;
 
 use super::character_fields::summary;
-use super::data::{self, Cast, Characters};
+use super::data::{self, Cast, Characters, FilmsById};
+use super::security::require_admin;
 use crate::schema::{mutation, AddCharacterToFilmPayload, Character, Mutation};
-use starwars_common::{invalid, now, require_admin, Catalog};
+use crate::{invalid, now};
 
 struct CreateCharacter {
     characters: Arc<Characters>,
@@ -77,7 +78,7 @@ impl FieldResolver<mutation::RenameCharacterSummary> for RenameCharacterSummary 
 struct AddCharacterToFilm {
     characters: Arc<Characters>,
     cast: Arc<Cast>,
-    films: Arc<Catalog<data::Film>>,
+    films: Arc<FilmsById>,
 }
 #[resolver(characters, cast, films)]
 impl FieldResolver<mutation::AddCharacterToFilm> for AddCharacterToFilm {

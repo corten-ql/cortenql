@@ -769,8 +769,8 @@ dependencies = [
 name = "filmography"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "cortenql",
- "starwars_common",
 ]
 
 [[package]]
@@ -2389,18 +2389,9 @@ dependencies = [
  "cortenql",
  "filmography",
  "serde_json",
- "starwars_common",
  "tokio",
  "tower",
  "universe",
-]
-
-[[package]]
-name = "starwars_common"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "cortenql",
 ]
 
 [[package]]
@@ -2844,8 +2835,8 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 name = "universe"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "cortenql",
- "starwars_common",
 ]
 
 [[package]]

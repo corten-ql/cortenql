@@ -3,16 +3,16 @@ use cortenql::prelude::*;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::data::{self, Cast, Characters};
+use super::data::{Cast, Characters, FilmsById};
 use crate::schema::{
     film, film_production_details, query, Character, Film, FilmCharactersArguments, FilmPlanetsArguments,
     FilmProductionDetails, FilmSpeciesArguments, FilmsConnection, Planet, Species,
 };
-use starwars_common::{invalid, page_size, strings, Catalog, ExternalDataClient};
+use crate::{invalid, page_size, strings, FilmArchive};
 
 /// Sets only the fields that are selected.
 struct FilmNode {
-    films: Arc<Catalog<data::Film>>,
+    films: Arc<FilmsById>,
 }
 #[resolver(films)]
 impl NodeResolver<Film> for FilmNode {
@@ -50,27 +50,27 @@ impl NodeResolver<Film> for FilmNode {
 }
 
 struct AllFilms {
-    films: Arc<Catalog<data::Film>>,
+    films: Arc<FilmsById>,
 }
 #[resolver(films)]
 impl FieldResolver<query::AllFilms> for AllFilms {
     async fn resolve(&self, ctx: FieldContext<query::AllFilms>) -> Result<Option<Vec<Option<Film>>>> {
-        let films = self.films.all().into_iter().take(page_size(ctx.arguments().limit()?)?);
-        films.map(|(id, _)| ctx.node_ref(&ctx.global_id_for(id)).map(Some)).collect::<Result<_>>().map(Some)
+        let films = self.films.iter().take(page_size(ctx.arguments().limit()?)?);
+        films.map(|(id, _)| ctx.node_ref(&ctx.global_id_for(*id)).map(Some)).collect::<Result<_>>().map(Some)
     }
 }
 
 struct AllFilmsConnection {
-    films: Arc<Catalog<data::Film>>,
+    films: Arc<FilmsById>,
 }
 #[resolver(films)]
 impl FieldResolver<query::AllFilmsConnection> for AllFilmsConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllFilmsConnection>) -> Result<Option<FilmsConnection>> {
-        let films = self.films.all();
+        let films: Vec<_> = self.films.iter().collect();
         FilmsConnection::builder(&ctx)
             .total_count(films.len() as i32)
             .from_list(ctx.arguments(), films, DEFAULT_PAGE_SIZE, |(id, _)| {
-                ctx.node_ref(&ctx.global_id_for(id)).map(Some)
+                ctx.node_ref(&ctx.global_id_for(*id)).map(Some)
             })
             .build()
             .map(Some)
@@ -131,7 +131,7 @@ impl FieldResolver<film::ProductionDetails> for ProductionDetails {
 }
 
 struct DataSource {
-    client: Arc<dyn ExternalDataClient>,
+    client: Arc<FilmArchive>,
 }
 #[resolver(client)]
 impl FieldResolver<film::DataSource> for DataSource {

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::schema;
-use starwars_common::{invalid, now, Catalog};
+use crate::{invalid, now};
 
 /// A character as the database has it.
 #[derive(Clone, Default)]
@@ -155,8 +155,11 @@ pub struct Film {
     pub release_date: &'static str,
     pub created: String,
 }
-/// The films by ID.
-pub fn films() -> Catalog<Film> {
+/// The films by ID, in the order of the IDs.
+pub type FilmsById = BTreeMap<&'static str, Film>;
+
+/// The data of all films.
+pub fn films() -> FilmsById {
     [
         (
             "1",
