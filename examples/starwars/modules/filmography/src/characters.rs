@@ -5,7 +5,7 @@ use std::sync::Arc;
 use super::character_fields::summary;
 use super::data::Characters;
 use crate::schema::{query, Character, CharactersConnection, Query};
-use starwars_common::{invalid, page_size};
+use crate::{invalid, page_size};
 
 /// Gets all characters of a request at once.
 struct CharacterNode {
