@@ -1,0 +1,132 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj2",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face0"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "arguments": [
+                  {
+                    "name": "a1",
+                    "ty": "[[Int]!]"
+                  }
+                ],
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face0",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i00",
+                "arguments": [
+                  {
+                    "name": "a1",
+                    "ty": "[[Int]!]"
+                  }
+                ],
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q1",
+                "ty": "Face0"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj2",
+          "id": "1"
+        },
+        "fields": {
+          "i00": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q1": {
+            "Object": {
+              "type": "Obj2",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v11",
+            "ty": "[Int]",
+            "default": {
+              "List": []
+            }
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "q1",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i00",
+                    "arguments": [
+                      [
+                        "a1",
+                        {
+                          "List": [
+                            {
+                              "Variable": "v11"
+                            }
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v11": null
+  }
+}

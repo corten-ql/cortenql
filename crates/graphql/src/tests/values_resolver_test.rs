@@ -63,7 +63,13 @@ fn missing_values() {
         assert_eq!(expected, (*error).to_string());
     }
     assert!(coerce("required: 1, withDefault: null", json!({})).is_err());
-    assert!(coerce("required: 1, point: {}", json!({})).is_err());
+    let error = coerce("required: 1, list: [1, $v]", json!({ "v": null })).unwrap_err();
+    assert_eq!("List item has coerced Null value for NonNull type 'Int!'", (*error).to_string());
+    for (point, variables) in [("{}", json!({})), ("{x: $v}", json!({ "v": null }))] {
+        let error = coerce(&format!("required: 1, point: {point}"), variables).unwrap_err();
+        assert!(error.is::<NonNullableValueCoercedAsNullException>());
+        assert_eq!("Field 'x' has coerced Null value for NonNull type 'Int!'", (*error).to_string());
+    }
 }
 
 #[test]

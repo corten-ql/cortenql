@@ -264,17 +264,16 @@ struct FetchedField {
     check: Value<SlotValue>,
 }
 impl FetchedField {
-    /// Looks up the slots of the field in the current object. Does not wait for them.
+    /// Looks up the slots of the field in the current object. Does not wait for them. A field with invalid
+    /// arguments has no slots and is failed.
     fn new(object_parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<Self> {
         let object = &object_parameters.current_object_engine_result;
         let parameters = object_parameters.for_field(object.object_type(), field)?;
-        let key = result_key(&parameters, field)?;
-        Ok(Self {
-            field: field.clone(),
-            raw: object.get_value(&key, RAW_VALUE_SLOT),
-            check: object.get_value(&key, ACCESS_CHECK_SLOT),
-            parameters,
-        })
+        let (raw, check) = match result_key(&parameters, field) {
+            Ok(key) => (object.get_value(&key, RAW_VALUE_SLOT), object.get_value(&key, ACCESS_CHECK_SLOT)),
+            Err(failure) => (Value::Failed(failure), Value::Ready(SlotValue::Null)),
+        };
+        Ok(Self { field: field.clone(), raw, check, parameters })
     }
     /// Completes the field, with its access check.
     fn complete(self) -> Outcome<Completed> {
@@ -369,7 +368,7 @@ fn handle_failures(
 /// The errors that the exception handler of the operation makes of a failure. If that handler fails, the
 /// simple one handles its failure instead.
 fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
-    let environment = DataFetchingEnvironment::new(parameters)?;
+    let environment = DataFetchingEnvironment::of_failure(parameters)?;
     let handled = parameters.constants.exception_handler.handle(failure, &environment);
     handled.or_else(|failure| SimpleDataFetcherExceptionHandler.handle(&failure, &environment))
 }
