@@ -35,10 +35,7 @@ fn raw(value: serde_json::Value) -> Arc<FieldResolutionResult> {
     Arc::new(FieldResolutionResult { engine_result, ..Default::default() })
 }
 fn write(object: &ObjectEngineResult, key: &Key, result: &Arc<FieldResolutionResult>, check: SlotValue) {
-    let value = object.compute_if_absent(key, |setter| {
-        setter.set(RAW_VALUE_SLOT, Value::Sync(SlotValue::Raw(result.clone())))?;
-        setter.set(ACCESS_CHECK_SLOT, Value::Sync(check))
-    });
+    let value = object.compute_if_absent(key, || Ok([Value::Sync(SlotValue::Raw(result.clone())), Value::Sync(check)]));
     value.unwrap();
 }
 #[track_caller]
@@ -49,7 +46,7 @@ fn assert_raw(expected: &Arc<FieldResolutionResult>, actual: &SlotValue) {
 #[tokio::test]
 async fn write_and_read() {
     let (object, test, value) = (object(false), key("test"), raw(json!("value")));
-    let early = object.get_value(&test, RAW_VALUE_SLOT).unwrap();
+    let early = object.get_value(&test, RAW_VALUE_SLOT);
     assert!(matches!(early, Value::Async(_)));
     write(&object, &test, &value, SlotValue::Checker(CheckerResult::Success));
     assert_raw(&value, &early.wait().await.unwrap());
@@ -84,11 +81,11 @@ async fn keys() {
 #[tokio::test]
 async fn failures() {
     let (object, test) = (object(false), key("test"));
-    let failed = object.compute_if_absent(&test, |_| Err(TestException.into()));
+    let failed = object.compute_if_absent(&test, || Err(TestException.into()));
     failure::<TestException>(failed);
     failure::<CellComputeException>(object.fetch(&test, RAW_VALUE_SLOT).await);
     // The field stays claimed.
-    object.compute_if_absent(&test, |_| unreachable!()).unwrap();
+    object.compute_if_absent(&test, || unreachable!()).unwrap();
 }
 
 #[test]
@@ -100,10 +97,9 @@ fn only_one_thread_computes() {
             for _ in 0..THREADS {
                 scope.spawn(|| {
                     start.wait();
-                    let value = object.compute_if_absent(&key("test"), |setter| {
+                    let value = object.compute_if_absent(&key("test"), || {
                         count.fetch_add(1, Ordering::Relaxed);
-                        setter.set(RAW_VALUE_SLOT, Value::Sync(SlotValue::Raw(raw(json!("value")))))?;
-                        setter.set(ACCESS_CHECK_SLOT, Value::Sync(SlotValue::Null))
+                        Ok([Value::Sync(SlotValue::Raw(raw(json!("value")))), Value::Sync(SlotValue::Null)])
                     });
                     let value = futures_util::FutureExt::now_or_never(value.unwrap().wait());
                     assert!(value.is_none_or(|value| matches!(value, Ok(SlotValue::Raw(_)))));
