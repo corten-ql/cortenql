@@ -205,7 +205,7 @@ async fn other_values_go_on_if_one_has_failed() {
             notify.notify_one();
             Ok(())
         });
-        assert!(matches!(scope.wait_all([has_failed, other]), Value::Failed(_)));
+        assert!(matches!(scope.wait_all(&[has_failed, other]), Value::Failed(_)));
         started.notified().await;
         Ok(())
     }))
