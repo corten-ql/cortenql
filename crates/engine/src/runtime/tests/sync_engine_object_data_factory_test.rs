@@ -24,9 +24,7 @@ use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::CompletableDeferred;
 use crate::deferred::job::cancellation;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
-use crate::runtime::execution::object_engine_result::{
-    new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
-};
+use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue};
 use crate::runtime::object_data::sync::{Reader, SyncProxyEngineObjectData};
 use crate::runtime::value::Value;
 
@@ -49,11 +47,7 @@ fn denied() -> Slot {
     Value::Sync(SlotValue::Checker(CheckerResult::Error(Arc::new(Denied))))
 }
 fn item(raw: Slot, check: Slot) -> FieldCell {
-    let cell = new_cell_with(|setter| {
-        setter.set(RAW_VALUE_SLOT, raw)?;
-        setter.set(ACCESS_CHECK_SLOT, check)
-    });
-    cell.unwrap()
+    FieldCell::from([raw, check])
 }
 fn list(items: Vec<FieldCell>) -> Slot {
     result(EngineResult::List(items.into()))
@@ -61,11 +55,7 @@ fn list(items: Vec<FieldCell>) -> Slot {
 fn object(schema: &EngineSchema, type_name: &str, fields: Vec<(Key, Slot, Slot)>) -> ObjectEngineResult {
     let object = ObjectEngineResult::new(object_type(schema, type_name), None);
     for (key, raw, check) in fields {
-        let written = object.compute_if_absent(&key, |setter| {
-            setter.set(RAW_VALUE_SLOT, raw)?;
-            setter.set(ACCESS_CHECK_SLOT, check)
-        });
-        written.unwrap();
+        object.compute_if_absent(&key, || Ok([raw, check])).unwrap();
     }
     object
 }
