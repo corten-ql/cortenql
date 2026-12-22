@@ -157,26 +157,56 @@ pub trait RequiredSelectionSetRegistry: Send + Sync {
     }
 }
 
+/// Values by the coordinate (type name, field name) of a field.
+///
+/// Execution looks up every field of every object here. A map with a [`Coordinate`] as its key would need two new
+/// strings for each lookup, so this has a map of the fields for each type.
+#[derive(Clone)]
+pub struct ByCoordinate<T>(HashMap<String, HashMap<String, T>>);
+impl<T> Default for ByCoordinate<T> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+impl<T> ByCoordinate<T> {
+    /// Sets the value of a field, and replaces the one that it had.
+    pub fn insert(&mut self, (type_name, field_name): Coordinate, value: T) {
+        self.0.entry(type_name).or_default().insert(field_name, value);
+    }
+    /// The value of the field, if it has one.
+    pub fn get(&self, type_name: &str, field_name: &str) -> Option<&T> {
+        self.0.get(type_name)?.get(field_name)
+    }
+    /// The number of fields that have a value.
+    pub fn len(&self) -> usize {
+        self.0.values().map(HashMap::len).sum()
+    }
+    /// Whether no field has a value.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 /// Finds the dispatchers. Kotlin: `DispatcherRegistry.Impl`. The default has none.
 #[derive(Default)]
 pub struct DispatcherRegistry {
-    /// Resolvers by the coordinate (type name, field name) of their field.
-    pub field_resolvers: HashMap<Coordinate, Arc<dyn FieldResolverDispatcher>>,
+    /// Resolvers by the coordinate of their field.
+    pub field_resolvers: ByCoordinate<Arc<dyn FieldResolverDispatcher>>,
     /// Node resolvers by the name of their node type.
     pub node_resolvers: HashMap<String, Arc<dyn NodeResolverDispatcher>>,
     /// Checkers by the coordinate of the field that they guard.
-    pub field_checkers: HashMap<Coordinate, Arc<dyn CheckerDispatcher>>,
+    pub field_checkers: ByCoordinate<Arc<dyn CheckerDispatcher>>,
     /// Checkers by the name of the type that they guard.
     pub type_checkers: HashMap<String, Arc<dyn CheckerDispatcher>>,
 }
 impl DispatcherRegistry {
     /// The resolver of the field, if it has one.
     pub fn field_resolver(&self, type_name: &str, field_name: &str) -> Option<&Arc<dyn FieldResolverDispatcher>> {
-        self.field_resolvers.get(&(type_name.to_owned(), field_name.to_owned()))
+        self.field_resolvers.get(type_name, field_name)
     }
     /// The checker of the field, if it has one.
     pub fn field_checker(&self, type_name: &str, field_name: &str) -> Option<&Arc<dyn CheckerDispatcher>> {
-        self.field_checkers.get(&(type_name.to_owned(), field_name.to_owned()))
+        self.field_checkers.get(type_name, field_name)
     }
     /// The node resolver of the type, if it has one.
     pub fn node_resolver(&self, type_name: &str) -> Option<&Arc<dyn NodeResolverDispatcher>> {
