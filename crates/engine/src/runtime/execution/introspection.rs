@@ -210,6 +210,7 @@ fn read_type(ty: &Type, field_name: &str, schema: &Schema, include_deprecated: b
             let values = definition.values.values().filter(|value| is_visible(&value.directives));
             list(values.map(|value| item(Item::EnumValue(value.clone()))))
         }
+        ("isOneOf", ExtendedType::InputObject(input)) => EngineValue::Scalar(input.directives.has("oneOf").into()),
         ("inputFields", ExtendedType::InputObject(input)) => {
             let fields = input.fields.values().filter(|field| is_visible(&field.directives));
             list(fields.map(|field| item(Item::InputValue(field.node.clone()))))
