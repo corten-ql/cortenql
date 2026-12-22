@@ -150,11 +150,13 @@ impl CortenQLBuilder {
         self
     }
     /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
+    ///
+    /// This also times every field, which makes large responses several times slower.
     pub fn with_meter_registry(mut self, meter_registry: MeterRegistry) -> Self {
         self.engine_configuration.meter_registry = Some(meter_registry);
         self
     }
-    /// Several can be combined with `ChainedInstrumentation`.
+    /// Several can be combined with `ChainedInstrumentation`. See `observes_fields` for what it costs.
     pub fn with_instrumentation(mut self, instrumentation: Arc<dyn Instrumentation>) -> Self {
         self.engine_configuration.instrumentation = instrumentation;
         self

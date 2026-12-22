@@ -56,3 +56,5 @@ Builders of generated types collect the first error and report it from `build()`
 ## Instrumentation
 
 One `Instrumentation` with per-request state from `for_request` replaces the chain of graphql-java instrumentations. The hooks for transforming the schema, the document or the execution context are not there.
+
+If no instrumentation observes fields, the engine writes fields that it only reads from memory straight into the response, without a result, parameters or hooks for each of them. Upstream always creates these. The response is the same.

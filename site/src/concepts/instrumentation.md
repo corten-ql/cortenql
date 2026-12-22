@@ -34,5 +34,7 @@ This is the log after a request for both fields, one of which fails, sorted by t
 
 An `Instrumentation` with data for each request makes a new value in `for_request`.
 
+The engine writes fields that it only reads from memory straight into the response, unless somebody observes fields. `with_meter_registry` does, and so does an `Instrumentation` by default. If yours has no hooks for objects, fields or data fetchers, return `false` from `observes_fields`, which makes large responses several times faster.
+
 > [!NOTE]
 > These traits are in `cortenql::engine` and not in the prelude. They follow the engine closely, so expect them to change with it.
