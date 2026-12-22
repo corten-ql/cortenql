@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 cortenql.workspace = true
-sqlx = { version = "0.8", default-features = false, features = ["macros", "sqlite"] }
+sqlx = { version = "0.8", default-features = false }
 tracing = "0.1"
 
 [lints]

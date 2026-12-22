@@ -217,7 +217,6 @@ version = "0.1.0"
 dependencies = [
  "accounts",
  "axum",
- "blog_common",
  "cortenql",
  "posts",
  "serde",

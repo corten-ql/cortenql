@@ -35,7 +35,7 @@ EXAMPLES = {
     "blog_common": {"cortenql"},
     "accounts": {"cortenql", "blog_common"},
     "posts": {"cortenql", "blog_common"},
-    "blog_app": {"cortenql", "blog_common", "accounts", "posts"},
+    "blog_app": {"cortenql", "accounts", "posts"},
     "tutorials": {"cortenql"},
     "docs_snippets": {"cortenql"},
     "starwars_common": {"cortenql"},
