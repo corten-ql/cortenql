@@ -22,14 +22,14 @@ Ctrl+C or SIGTERM stops the server after it has answered the requests that it al
 | --- | --- |
 | `modules/accounts/` | the type `Author`, and `viewer`, the author who sent the request |
 | `modules/posts/` | posts, comments, and the field `postCount` that it adds to `Author` |
-| `common/` | plain Rust code that both modules use: the database handle and the errors that clients get |
+| `common/` | plain Rust code that both modules use: the errors that clients get |
 | `src/main.rs` | the service made of the modules, start and shutdown |
 | `src/access.rs` | who the client is, and which fields need that |
 | `src/database.rs`, `migrations/` | opens the database, and the tables with the demo data |
 | `src/server.rs`, `src/config.rs` | HTTP, and the environment variables |
 | `src/tests.rs` | HTTP requests to the router |
 
-Each module is a crate with its schema in the folder `schema`, and `cortenql::module!()` finds the schema and the resolvers. Neither module uses the other's code. The types of posts and authors refer to each other, and each module has the Rust types of both schemas. A post refers to an author by ID, and the engine asks `accounts` for it.
+Each module is a crate with its schema in the folder `schema`, and `cortenql::module!()` finds the schema and the resolvers. The app gives both the connection pool, and each has the SQL for its own tables. Neither module uses the other's code. The types of posts and authors refer to each other, and each module has the Rust types of both schemas. A post refers to an author by ID, and the engine asks `accounts` for it.
 
 ## What to try
 
