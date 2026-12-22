@@ -1,9 +1,10 @@
 //! Species and their fields that have a resolver. Some fields are only in the scope `extras`.
 use cortenql::prelude::*;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::schema::{query, species, Planet, Species, SpeciesConnection, SpeciesEdge};
-use starwars_common::{invalid, now, page_size, strings, Catalog};
+use crate::{invalid, now, page_size, strings};
 
 /// A species as the database has it.
 pub struct SpeciesData {
@@ -26,8 +27,11 @@ struct Extras {
     technological_level: Option<&'static str>,
 }
 
-/// The species by ID.
-pub fn data() -> Catalog<SpeciesData> {
+/// The species by ID, in the order of the IDs.
+pub type SpeciesById = BTreeMap<&'static str, SpeciesData>;
+
+/// The data of all species.
+pub fn data() -> SpeciesById {
     [
         (
             "1",
@@ -84,7 +88,7 @@ fn to_graphql(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
 }
 
 struct SpeciesNode {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl BatchNodeResolver<Species> for SpeciesNode {
@@ -99,24 +103,24 @@ impl BatchNodeResolver<Species> for SpeciesNode {
 }
 
 struct AllSpecies {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl FieldResolver<query::AllSpecies> for AllSpecies {
     async fn resolve(&self, ctx: FieldContext<query::AllSpecies>) -> Result<Option<Vec<Option<Species>>>> {
-        let species = self.species.all().into_iter().take(page_size(ctx.arguments().limit()?)?);
+        let species = self.species.iter().take(page_size(ctx.arguments().limit()?)?);
         species.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
     }
 }
 
 /// Pages in both directions, and makes the edges itself.
 struct AllSpeciesConnection {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl FieldResolver<query::AllSpeciesConnection> for AllSpeciesConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllSpeciesConnection>) -> Result<Option<SpeciesConnection>> {
-        let (arguments, all) = (ctx.arguments(), self.species.all());
+        let (arguments, all) = (ctx.arguments(), &self.species);
         // The position of the last items depends on how many there are.
         let page = if arguments.requires_total_count_for_offset_limit()? {
             arguments.to_offset_limit_with_total(all.len() as i32, DEFAULT_PAGE_SIZE)?
@@ -125,7 +129,7 @@ impl FieldResolver<query::AllSpeciesConnection> for AllSpeciesConnection {
         };
         let has_next_page = all.len() as i32 > page.offset + page.limit;
         let mut edges = vec![];
-        for (position, (id, data)) in (0..).zip(all).skip(page.offset as usize).take(page.limit as usize) {
+        for (position, (id, data)) in (0..).zip(all.iter()).skip(page.offset as usize).take(page.limit as usize) {
             let cursor = OffsetCursor::from_offset(position)?.0;
             edges.push(SpeciesEdge::builder(&ctx).node(to_graphql(&ctx, id, data)?).cursor(cursor).build()?);
         }
@@ -134,7 +138,7 @@ impl FieldResolver<query::AllSpeciesConnection> for AllSpeciesConnection {
 }
 
 struct Homeworld {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl FieldResolver<species::Homeworld> for Homeworld {
@@ -149,7 +153,7 @@ impl FieldResolver<species::Homeworld> for Homeworld {
 }
 
 struct CulturalNotes {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl FieldResolver<species::CulturalNotes> for CulturalNotes {
@@ -163,7 +167,7 @@ impl FieldResolver<species::CulturalNotes> for CulturalNotes {
 }
 
 struct RarityLevel {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl FieldResolver<species::RarityLevel> for RarityLevel {
@@ -177,7 +181,7 @@ impl FieldResolver<species::RarityLevel> for RarityLevel {
 }
 
 struct SpecialAbilities {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl FieldResolver<species::SpecialAbilities> for SpecialAbilities {
@@ -192,7 +196,7 @@ impl FieldResolver<species::SpecialAbilities> for SpecialAbilities {
 }
 
 struct TechnologicalLevel {
-    species: Arc<Catalog<SpeciesData>>,
+    species: Arc<SpeciesById>,
 }
 #[resolver(species)]
 impl FieldResolver<species::TechnologicalLevel> for TechnologicalLevel {
