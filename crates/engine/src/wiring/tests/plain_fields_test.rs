@@ -1,0 +1,196 @@
+//! Fields that are only read from memory are written straight into the response (`plain_fields`). The response has to
+//! be the same as on the usual way, which an instrumentation that observes fields asks for.
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+
+use super::harness::*;
+use crate::api::engine_value::EngineValue;
+use crate::api::execution_result::ExecutionResult;
+use crate::api::ExecutionInput;
+use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
+use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::instrumentation::{Instrumentation, Observation};
+
+const SDL: &str = "extend type Query { threads: [Thread] page: Page }
+    type Thread { id: ID! quote: String kind: Kind size: Int! tags: [[String!]] author: Person comments: [Comment!]
+        replies: [Thread!] length(unit: String!): Int owner: Owner page: Page secret: Secret guarded: String }
+    type Comment { body: String! author: Person! thread: Thread votes: Int summary: String }
+    type Person { name: String! avatar: String }
+    type Secret { value: String }
+    type Page implements Node { id: ID! title: String! author: Person }
+    enum Kind { OPEN CLOSED }
+    union Owner = Person | Page";
+
+/// Does not observe anything, but is asked about each field.
+struct EveryField;
+impl Instrumentation for EveryField {}
+
+/// Writes down the fields that take the usual way.
+#[derive(Clone, Default)]
+struct UsualWay(Arc<Mutex<Vec<String>>>);
+impl Instrumentation for UsualWay {
+    fn observes_fields(&self) -> bool {
+        false
+    }
+    fn begin_field_execution(
+        &self,
+        parameters: &ExecutionParameters,
+    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
+        self.0.lock().unwrap().push(parameters.path().to_string());
+        Ok(None)
+    }
+}
+
+/// An engine whose field `threads` gives these objects.
+fn engine(threads: Value, instrumentation: impl Instrumentation + 'static) -> Runner {
+    let schema = schema(SDL);
+    let to_object = |fields: &Value| object(&schema, "Thread", fields.clone()).into();
+    let threads: Vec<EngineValue> = threads.as_array().unwrap().iter().map(to_object).collect();
+    let page = || Resolver::new(|call| async move { Ok(call.node("Page", "1")) });
+    let summary = Resolver::new(|call| async move { Ok(json!(format!("{}!", call.object.text("body")?))) });
+    let load_page = |_, context: Context| async move {
+        Ok(object(context.full_schema(), "Page", json!({"title": "Page", "author": {"name": "Ada"}})))
+    };
+    Module::of(schema)
+        .field("Query.threads", Resolver::value(threads))
+        .field("Query.page", page())
+        .field("Thread.page", page())
+        .field("Comment.summary", summary.object(required("Comment", "body author { name }")))
+        .checker("Thread.guarded", Checker::denying("denied"))
+        .type_checker("Secret", Checker::denying("denied"))
+        .node("Page", NodeResolver::new(load_page))
+        .config(|config| config.instrumentation = Arc::new(instrumentation))
+        .engine()
+}
+
+/// Runs the query on both ways, which must give the same, and returns the result.
+async fn run(threads: Value, query: &str, variables: Value) -> ExecutionResult {
+    let (usual, plain) = (engine(threads.clone(), EveryField), engine(threads, UsualWay::default()));
+    let (usual, plain) = (usual.run_with(query, variables.clone()).await, plain.run_with(query, variables).await);
+    assert_eq!(usual.to_specification(), plain.to_specification(), "for {query}");
+    plain
+}
+
+/// A thread with a value for every field that has no resolver.
+fn thread() -> Value {
+    json!({
+        "id": "1", "quote": "words", "kind": "OPEN", "size": 3, "tags": [["a", "b"], null, []], "secret": {"value": "x"},
+        "guarded": "x", "author": {"name": "Ada", "avatar": null}, "owner": {"__typename": "Person", "name": "Bob"},
+        "comments": [
+            {"body": "one", "votes": 1, "author": {"name": "Ada", "avatar": "a.png"}},
+            {"body": "two", "votes": null, "author": {"name": "Bob", "avatar": null}, "thread": null},
+        ],
+        "replies": [],
+    })
+}
+/// The thread with other values for some fields.
+fn thread_with(changes: Value) -> Value {
+    let mut thread = thread();
+    thread.as_object_mut().unwrap().extend(map(changes));
+    thread
+}
+
+#[tokio::test]
+async fn only_fields_with_something_to_do_take_the_usual_way() {
+    let usual_way = UsualWay::default();
+    let query = "{ threads { __typename id tags author { name } comments { body author { name } } page { id title author { name } }
+        secret { value } guarded owner { ... on Person { name } } } }";
+    let result = engine(json!([thread()]), usual_way.clone()).run(query).await;
+    assert_eq!(["/threads[0]/guarded", "/threads[0]/secret"], error_paths(&result)[..]);
+    let mut fields = usual_way.0.lock().unwrap().clone();
+    fields.sort();
+    let below = ["guarded", "owner", "page", "page/id", "secret"];
+    let expected: Vec<_> = below.iter().map(|field| format!("/threads[0]/{field}")).collect();
+    assert_eq!(["/threads".to_owned()], fields[..1]);
+    assert_eq!(expected, fields[1..]);
+}
+
+#[tokio::test]
+async fn an_object_with_a_resolver_below_takes_the_usual_way_only_down_to_it() {
+    let usual_way = UsualWay::default();
+    let query = "{ threads { quote comments { body summary author { name } } } }";
+    engine(json!([thread()]), usual_way.clone()).run(query).await;
+    let fields = usual_way.0.lock().unwrap().clone();
+    assert!(fields.contains(&"/threads[0]/comments[1]/summary".into()));
+    // The resolver requires the `body` and the author, and reads the results of the usual way.
+    assert!(!fields.contains(&"/threads[0]/quote".into()));
+}
+
+#[tokio::test]
+async fn gives_the_same_response_as_the_usual_way() {
+    let queries = [
+        "{ threads { id quote kind size tags author { name avatar } comments { body votes author { name } thread { id } } replies { id } } }",
+        // The same object is traversed several times, with other selections each time.
+        "{ threads { a: author { x: name } b: author { x: avatar } author { name } author { avatar } } }",
+        "{ a: threads { a: quote } b: threads { a: size ...T } } fragment T on Thread { a: size comments { ...C } }
+            fragment C on Comment { __typename body author { ... on Person { n: name __typename } } }",
+        "query($no: Boolean = false) { threads { quote @include(if: $no) author @skip(if: $no) { name @include(if: $no) avatar } } }",
+        "{ threads { owner { __typename ... on Person { name } } page { id title author { name } } secret { value } guarded quote } }",
+        "{ threads { comments { summary body author { name avatar } } } page { __typename id title author { name } } }",
+        "{ __schema { queryType { name } } }",
+    ];
+    for query in queries {
+        for variables in [json!({}), json!({"no": true})] {
+            let variables = if query.contains("$no") { variables } else { json!({}) };
+            let result = run(json!([thread(), thread()]), query, variables).await;
+            assert!(result.data.is_some(), "{query}: {:?}", errors(&result));
+        }
+    }
+}
+
+#[tokio::test]
+async fn wrong_values_give_the_same_errors_as_on_the_usual_way() {
+    let query = "{ threads { id quote kind size tags author { name avatar } comments { body author { name } } replies { size } } }";
+    let person = json!({"name": "Ada"});
+    let wrong = [
+        (json!({"size": null}), "/threads[0]/size"),
+        (json!({"size": "many"}), "/threads[0]/size"),
+        (json!({"kind": "UNKNOWN"}), "/threads[0]/kind"),
+        (json!({"kind": 1}), "/threads[0]/kind"),
+        (json!({"tags": "a"}), "/threads[0]/tags"),
+        (json!({"tags": [["a"], ["b", null]]}), "/threads[0]/tags[1][1]"),
+        (json!({"author": {"name": null, "avatar": null}}), "/threads[0]/author/name"),
+        (json!({"author": {"avatar": "a.png"}}), "/threads[0]/author/name"),
+        (json!({"comments": [{"body": "a", "author": person}, null]}), "/threads[0]/comments[1]"),
+        (json!({"comments": [{"body": "a", "author": null}]}), "/threads[0]/comments[0]/author"),
+        (json!({"comments": [{"body": "a", "author": person}, {"author": person}]}), "/threads[0]/comments[1]/body"),
+        (json!({"replies": [{"size": 1}, {"size": null}]}), "/threads[0]/replies[1]/size"),
+    ];
+    for (changes, path) in wrong {
+        let result = run(json!([thread_with(changes.clone()), thread()]), query, json!({})).await;
+        assert_eq!([path], error_paths(&result)[..], "for {changes}");
+        assert_eq!(json!(3), data(&result)["threads"][1]["size"]);
+    }
+}
+
+#[tokio::test]
+async fn wrong_arguments_give_the_same_errors_as_on_the_usual_way() {
+    let query = "query($unit: String = \"m\") { threads { quote length(unit: $unit) } }";
+    let thread = json!([thread_with(json!({"length": 5}))]);
+    let result = run(thread.clone(), query, json!({})).await;
+    assert_eq!(json!({"threads": [{"quote": "words", "length": 5}]}), data(&result));
+    let input = || ExecutionInput::builder().operation_text(query).variables(map(json!({"unit": null}))).build();
+    let (usual, plain) = (engine(thread.clone(), EveryField).engine, engine(thread, UsualWay::default()).engine);
+    let usual = usual.execute(input().unwrap(), false).await.err().map(|failure| failure.to_string());
+    let plain = plain.execute(input().unwrap(), false).await.err().map(|failure| failure.to_string());
+    assert!(usual.is_some());
+    assert_eq!(usual, plain);
+}
+
+#[tokio::test]
+async fn a_nullable_field_without_a_value_is_null() {
+    let result = run(json!([{"size": 3}]), "{ threads { quote size } }", json!({})).await;
+    assert_eq!(json!({"threads": [{"quote": null, "size": 3}]}), data(&result));
+}
+
+#[tokio::test]
+async fn deep_queries_give_the_same_response() {
+    let (levels, mut innermost) = (100, json!({"size": 0}));
+    for _ in 0..levels {
+        innermost = json!({"size": 1, "replies": [innermost]});
+    }
+    let query = format!("{{ threads {{ {} size {} }} }}", "size replies { ".repeat(levels), "}".repeat(levels));
+    let result = run(json!([innermost]), &query, json!({})).await;
+    assert_eq!(levels, data(&result).to_string().matches("replies").count());
+}

@@ -1,0 +1,241 @@
+//! Writes fields whose values are in memory straight into the response.
+//!
+//! Most fields of a query are only read from an object that a resolver returned: nothing runs for them, nothing
+//! checks them and nobody waits for them. For such a plain field, `field_resolver` starts nothing, and
+//! `field_completer` reads the value with [`PlainObject::read`] when it makes the response. All other fields get a
+//! result in the `ObjectEngineResult`, an `ExecutionParameters` of their own and so on.
+//!
+//! Whether a field is plain follows from the query and the registered resolvers and checkers, so it is found out
+//! once per request ([`Shape`]). A plain field covers the objects and lists below it, if everything selected in them
+//! is plain too.
+//!
+//! The result must be the same as without this. So there is no error handling here: if a value is not what the
+//! schema promises, `read` gives `None`, and the caller takes the usual way, which reports the error.
+use std::sync::Arc;
+
+use apollo_compiler::ast::Type;
+use apollo_compiler::schema::ExtendedType;
+use apollo_compiler::Name;
+use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::scalars::scalar_type;
+use serde_json::Value as JsonValue;
+
+use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+use crate::api::engine_value::EngineValue;
+use crate::api::resolution_policy::ResolutionPolicy;
+use crate::api::JsonMap;
+use crate::runtime::execution::collect_fields::{CollectFields, CollectedField};
+use crate::runtime::execution::field_helpers::collect_context;
+use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
+use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
+
+/// How many levels of objects one plain field can cover. What is below that is plain on its own. This limits the
+/// recursion, since a client decides how deep a query is.
+const MAX_LEVELS: usize = 8;
+
+/// What a plain field looks like in the response.
+pub enum Shape {
+    /// The name of the object type.
+    TypeName(Name),
+    /// A scalar or an enum, or lists of them.
+    Leaf(Type),
+    /// An object of this one type, or lists of them.
+    Object(Type, Vec<PlainField>),
+}
+/// A selected field of an object that is covered by a plain field.
+pub struct PlainField {
+    /// The key in the response.
+    key: Name,
+    /// The name in the schema.
+    name: Name,
+    /// What to write for it.
+    shape: Shape,
+}
+
+impl Shape {
+    /// The shape of a field of an object of this type, or `None` if the field is not plain.
+    fn of(
+        parameters: &ExecutionParameters,
+        object_type: &GraphQLObjectType,
+        field: &CollectedField,
+        levels: usize,
+    ) -> Result<Option<Self>, Throwable> {
+        let name = field.field_name();
+        if name == "__typename" {
+            return Ok(Some(Self::TypeName(object_type.name.clone())));
+        }
+        let registry = &parameters.request.dispatcher_registry;
+        let Some(definition) = object_type.fields.get(name) else { return Ok(None) };
+        let does_something = !field.child_plans().is_empty()
+            || registry.field_resolver(&object_type.name, name).is_some()
+            || registry.field_checker(&object_type.name, name).is_some()
+            // Their values can be wrong, which fails the field.
+            || !definition.arguments.is_empty()
+            || is_parent_field(definition);
+        if does_something {
+            return Ok(None);
+        }
+        let schema = parameters.schema().schema();
+        let ty = &definition.ty;
+        let nested = match schema.types.get(ty.inner_named_type()) {
+            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(Some(Self::Leaf(ty.clone()))),
+            Some(ExtendedType::Object(nested)) => nested,
+            // The type of the object is only known with the value.
+            _ => return Ok(None),
+        };
+        // The value can be a reference to a node, or needs a check of its own.
+        if levels == 0
+            || registry.node_resolver(&nested.name).is_some()
+            || registry.type_checker(&nested.name).is_some()
+        {
+            return Ok(None);
+        }
+        let Some(selections) = field.selection_set()? else { return Ok(None) };
+        let context = collect_context(parameters);
+        let collected = parameters.constants.collect_fields.collect(&context, selections, &nested.name, None)?;
+        if collected.enabled_defer.is_some() {
+            return Ok(None);
+        }
+        let mut fields = Vec::with_capacity(collected.fields.len());
+        for (key, field) in &collected.fields {
+            let Some(shape) = Self::of(parameters, nested, field, levels - 1)? else { return Ok(None) };
+            fields.push(PlainField { key: key.clone(), name: field.field_name().clone(), shape });
+        }
+        Ok(Some(Self::Object(ty.clone(), fields)))
+    }
+}
+
+/// The current object, if its plain fields can be read from memory.
+pub struct PlainObject<'a> {
+    /// The parameters of the object.
+    parameters: &'a ExecutionParameters,
+    /// What the fields are read from.
+    data: Arc<dyn EngineObjectData>,
+    /// Whether a reference stands for the object. It, and not the object, knows the `id`.
+    is_reference: bool,
+}
+impl<'a> PlainObject<'a> {
+    /// `None` if the fields must take the usual way: if somebody observes them, in a child plan (resolvers read the
+    /// results of its fields), with incremental delivery, if the object can be asked for more fields later, or
+    /// if it is not there yet.
+    pub fn new(parameters: &'a ExecutionParameters) -> Option<Self> {
+        let is_usual = parameters.is_child_plan
+            || parameters.request.incremental_execution_enabled
+            || parameters.constants.instrumentation.observes_fields()
+            || !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_))
+            || parameters.resolution_policy != ResolutionPolicy::Standard
+            || parameters.current_object_engine_result.mat_source().is_some()
+            || parameters.current_object_engine_result.object_type().name.starts_with("__");
+        if is_usual {
+            return None;
+        }
+        let data = as_object_data(&parameters.source)?;
+        let reference = LazyEngineObjectData::of(&data);
+        let is_reference = reference.is_some();
+        let data = reference.map_or(Some(data), |reference| reference.resolved())?;
+        data.as_sync()?;
+        Some(Self { parameters, data, is_reference })
+    }
+
+    /// The shape of a field of this object, or `None` if the field is not plain.
+    fn shape<'f>(&self, field: &'f CollectedField) -> Option<&'f Shape> {
+        if self.is_reference && field.field_name() == "id" {
+            return None;
+        }
+        let object_type = self.parameters.current_object_engine_result.object_type();
+        // Fields that cannot be collected fail on the usual way too, which reports it.
+        field.plain_shape(|| Shape::of(self.parameters, object_type, field, MAX_LEVELS).ok().flatten())
+    }
+
+    /// Whether the field is plain and nothing has to be started for it. The value can still turn out to be wrong.
+    pub fn is_in_memory(&self, field: &CollectedField) -> bool {
+        let (Some(shape), Some(data)) = (self.shape(field), self.data.as_sync()) else { return false };
+        match shape {
+            Shape::TypeName(_) | Shape::Leaf(_) => true,
+            Shape::Object(_, fields) => {
+                data.get_or_null(field.field_name()).is_ok_and(|value| are_in_memory(&value, fields))
+            }
+        }
+    }
+
+    /// Whether the field is plain, so that `field_resolver` may not have started it.
+    pub fn has(&self, field: &CollectedField) -> bool {
+        self.shape(field).is_some()
+    }
+
+    /// The field as it appears in the response. `None` if it is not plain, or if there is something wrong with it.
+    pub fn read(&self, field: &CollectedField) -> Option<JsonValue> {
+        self.read_field(self.data.as_sync()?, field.field_name(), self.shape(field)?)
+    }
+
+    /// The value of a field of `data`, as `PropertyDataFetcher` reads it.
+    fn read_field(&self, data: &dyn SyncEngineObjectData, name: &str, shape: &Shape) -> Option<JsonValue> {
+        let ty = match shape {
+            Shape::TypeName(name) => return Some(name.as_str().into()),
+            Shape::Leaf(ty) | Shape::Object(ty, _) => ty,
+        };
+        let value = data.get_or_null(name).ok()?;
+        if value.is_null() && !data.is_present(name) {
+            return None;
+        }
+        self.write(ty, &value, shape)
+    }
+
+    /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
+    fn write(&self, ty: &Type, value: &EngineValue, shape: &Shape) -> Option<JsonValue> {
+        if value.is_null() {
+            return (!ty.is_non_null()).then_some(JsonValue::Null);
+        }
+        let name = match ty {
+            Type::List(item) | Type::NonNullList(item) => {
+                let EngineValue::List(items) = value else { return None };
+                return items.iter().map(|value| self.write(item, value, shape)).collect();
+            }
+            Type::Named(name) | Type::NonNullNamed(name) => name,
+        };
+        let Shape::Object(_, fields) = shape else { return self.write_leaf(name, value, ty.is_non_null()) };
+        let data = resolved_object(value)?;
+        let data = data.as_sync()?;
+        let mut object = JsonMap::with_capacity(fields.len());
+        for field in fields {
+            object.insert(field.key.to_string(), self.read_field(data, &field.name, &field.shape)?);
+        }
+        Some(JsonValue::Object(object))
+    }
+
+    /// The JSON for a value of a scalar or enum type.
+    fn write_leaf(&self, type_name: &Name, value: &EngineValue, is_non_null: bool) -> Option<JsonValue> {
+        let json = match value {
+            EngineValue::Scalar(json) => json,
+            value => &value.to_json()?,
+        };
+        let json = match self.parameters.schema().schema().types.get(type_name)? {
+            ExtendedType::Enum(definition) => definition.values.contains_key(json.as_str()?).then(|| json.clone())?,
+            _ => scalar_type(type_name).serialize(json).ok()?,
+        };
+        (!is_non_null || !json.is_null()).then_some(json)
+    }
+}
+
+/// The object that a value is. `None` if it is a reference that has to be resolved first.
+fn resolved_object(value: &EngineValue) -> Option<&Arc<dyn EngineObjectData>> {
+    let EngineValue::Object(data) = value else { return None };
+    LazyEngineObjectData::of(data).is_none().then_some(data)
+}
+
+/// Whether the objects in a value, and those selected below them, can all be read at once. Nulls can be.
+fn are_in_memory(value: &EngineValue, fields: &[PlainField]) -> bool {
+    match value {
+        EngineValue::Null => true,
+        EngineValue::List(items) => items.iter().all(|item| are_in_memory(item, fields)),
+        value => resolved_object(value).and_then(|data| data.as_sync()).is_some_and(|data| {
+            fields.iter().all(|field| match &field.shape {
+                Shape::TypeName(_) | Shape::Leaf(_) => true,
+                Shape::Object(_, below) => {
+                    data.get_or_null(&field.name).is_ok_and(|value| are_in_memory(&value, below))
+                }
+            })
+        }),
+    }
+}

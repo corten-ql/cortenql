@@ -14,6 +14,7 @@ mod node_resolver_test;
 mod operation_cancellation_test;
 mod operation_validation_test;
 mod parent_field_test;
+mod plain_fields_test;
 mod rematerialization_test;
 mod required_selections_test;
 mod resolution_policy_test;
