@@ -21,8 +21,8 @@ use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, Tenan
 /// It adds two items to the crate:
 ///
 /// - `pub mod schema`, with the Rust types of the schema. It is what [`schema!`](crate::schema!) without arguments
-///   generates, so it also has the types of the other modules of the app. If the `build.rs` of the crate calls
-///   [`cortenql::build`](crate::build()), the types are in a file that an IDE can open.
+///   generates, so it also has the types of the other modules of the app. They exist only in
+///   the compiler. To have them in a file that you can open, call [`cortenql::build`](crate::build()) in a `build.rs`.
 /// - `pub fn module() -> Tenant`, which the host gives to [`compose`]. The name of the tenant is that of the
 ///   package.
 ///
@@ -50,7 +50,8 @@ macro_rules! module {
         $crate::module!(::core::convert::identity);
     };
     ($configure:expr $(,)?) => {
-        /// The Rust types of the schema.
+        /// The Rust types of the schema. The compiler makes them, so there is no file to open. For one, call
+        /// `cortenql::build` in a `build.rs`.
         #[allow(dead_code, missing_docs)]
         pub mod schema {
             $crate::__module_types!();
