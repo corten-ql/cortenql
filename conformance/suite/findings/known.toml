@@ -80,10 +80,8 @@ excludes = ["requirement_of_field_in_itself"]
 
 [[finding]]
 id = "021-reference-without-selections"
-title = "A reference to a root field fails if everything below it is skipped"
-cases = ["021-reference-without-selections.json"]
+title = "A reference to a root field gives the object if everything below it is skipped, while the Kotlin engine fails"
 examples = ["jvm: 021-reference-without-selections"]
-excludes = ["reference_without_selections"]
 
 [[finding]]
 id = "022-subquery-with-empty-object"

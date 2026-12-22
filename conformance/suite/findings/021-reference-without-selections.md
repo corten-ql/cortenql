@@ -23,4 +23,8 @@ Ported faithfully: `crates/engine/src/wiring/engine_impl.rs`, `resolve_reference
 
 ## Effect on generation
 
-`known.toml` excludes `reference_without_selections`: if resolvers give references, every object has the selection `__typename`.
+Nothing is left out any more.
+
+## Fixed, as a difference on purpose
+
+`EngineSelectionSet::to_executable_selection_set` selects `__typename` where nothing is left, and `resolve_reference` uses it. The Kotlin engine still fails, so `known.toml` lists the recorded answer as different. `docs/differences-from-upstream.md` has it too.
