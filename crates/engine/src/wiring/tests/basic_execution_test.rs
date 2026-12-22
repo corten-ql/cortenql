@@ -25,6 +25,15 @@ async fn introspection_fields_keep_their_aliases() {
 }
 
 #[tokio::test]
+async fn an_argument_that_is_null_fails_only_its_field() {
+    let query = "query($name: String = \"Alice\") { hello withArgs(name: $name) number }";
+    let result = resolver_module().engine().run_with(query, json!({"name": null})).await;
+    assert_eq!(json!({"hello": "world", "withArgs": null, "number": 42}), data(&result));
+    assert_eq!(vec!["/withArgs"], error_paths(&result));
+    assert!(result.errors[0].message.ends_with("Argument 'name' has coerced Null value for NonNull type 'String!'"));
+}
+
+#[tokio::test]
 async fn json_scalars_keep_nested_values() {
     let value = json!({"items": [1, null, {"nested": [true, "value"]}]});
     let runner = module("extend type Query { json: JSON }").value("Query.json", value.clone()).engine();

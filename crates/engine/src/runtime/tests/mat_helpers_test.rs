@@ -123,9 +123,9 @@ async fn trees_are_shared_within_an_execution() {
 }
 
 #[tokio::test]
-async fn trees_need_all_variables() {
+async fn trees_leave_out_fields_with_invalid_arguments() {
     let parameters = parameters("type Query { x(a: Int!): Int }", "Query.x", "query ($a: Int! = 2) { x(a: $a) }").await;
-    assert!(selected_key_tree(&with_variables(&parameters, json!({}))).is_err());
+    assert!(selected_key_tree(&with_variables(&parameters, json!({}))).unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -163,7 +163,7 @@ async fn fields_are_resolved_with_the_variables() {
     let query = "query ($n: Int! = 1) { alias: x(n: $n) }";
     let parameters = parameters("type Query { x(n: Int!): Int }", "Query.x", query).await;
     let context = PlanContext::new(&parameters);
-    let (definition, key) = context.resolve(&name("Query"), parameters.field().unwrap()).unwrap();
+    let (definition, key) = context.resolve(&name("Query"), parameters.field().unwrap()).unwrap().unwrap();
     assert_eq!("x", definition.name.as_str());
     assert_eq!(key_with("x", Some("alias"), json!({ "n": 1 })), key);
 }

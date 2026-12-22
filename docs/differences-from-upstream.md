@@ -52,6 +52,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A reference to a node or a root field that is read after its request ended fails as cancelled. Upstream still gives the data.
 - A variable can be used for a typed argument and inside of a `JSON` literal in the same request, as in `track(id: $id, properties: {id: $id})`. In upstream's code the two types are combined, which fails, because `ID!` is not `JSON`.
 - A variable that is null counts as false in `@skip` and `@include`, as the specification says. Upstream gives no response at all for such a request, only an exception to the caller (finding 001).
+- A field whose argument is non-null but gets a null from a variable fails on its own, and the other fields are answered, as the specification says. Upstream gives no response at all for such a request, only an exception to the caller (finding 002).
 - SDL output keeps the `schema` definition and scalar extensions.
 - Float literals in a schema keep the text they were written with.
 
