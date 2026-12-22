@@ -6,15 +6,28 @@ use serde_json::{json, Value};
 use tower::ServiceExt;
 
 use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct App {
     router: Router,
-    database: Arc<Database>,
+    database: Arc<SqlitePool>,
+    statements: Arc<AtomicUsize>,
 }
 impl App {
     async fn new() -> Self {
-        let database = Arc::new(database::open("sqlite::memory:").await.unwrap());
-        Self { router: server::router(create_cortenql(database.clone()).await.unwrap()), database }
+        let statements = Arc::new(AtomicUsize::new(0));
+        let count = statements.clone();
+        // The pool lends its connection for each statement, and calls this before.
+        let pool = SqlitePoolOptions::new().before_acquire(move |_, _| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { Ok(true) })
+        });
+        let database = Arc::new(database::open("sqlite::memory:", pool).await.unwrap());
+        Self { router: server::router(create_cortenql(database.clone()).await.unwrap()), database, statements }
+    }
+    /// How many SQL statements have run.
+    fn statements(&self) -> usize {
+        self.statements.load(Ordering::Relaxed)
     }
     /// The response to a request, of this author if there is one.
     async fn send(&self, author_id: Option<&str>, query: &str, variables: Value) -> Value {
@@ -54,7 +67,7 @@ async fn more_posts_do_not_need_more_statements() {
     // The posts, their comments, the authors of the posts, those of the comments, and the counts. The five posts have
     // all authors, so those of the comments are there already.
     for (first, statements) in [(2, 5), (5, 4)] {
-        let before = app.database.statements();
+        let before = app.statements();
         let data = app.data(None, query, json!({ "first": first })).await;
         assert_eq!(first, data["posts"]["edges"].as_array().unwrap().len());
         let expected = json!({
@@ -66,7 +79,7 @@ async fn more_posts_do_not_need_more_statements() {
             ],
         });
         assert_eq!(expected, data["posts"]["edges"][0]["node"]);
-        assert_eq!(statements, app.database.statements() - before, "{first} posts");
+        assert_eq!(statements, app.statements() - before, "{first} posts");
     }
 }
 
@@ -109,9 +122,9 @@ async fn only_signed_in_clients_see_emails_and_publish() {
     let create = "mutation ($title: String!) {
         createPost(input: { title: $title, body: \"Text\" }) { id byline author { postCount } }
     }";
-    let before = app.database.statements();
+    let before = app.statements();
     assert_eq!(sign_in, app.error(None, create, json!({ "title": "Mine" })).await);
-    assert_eq!(before, app.database.statements());
+    assert_eq!(before, app.statements());
     let empty = app.error(Some("3"), create, json!({ "title": " " })).await;
     assert_eq!(error("BAD_USER_INPUT", "The title must not be empty"), empty);
     let created = app.data(Some("3"), create, json!({ "title": "Mine" })).await["createPost"].take();
@@ -130,7 +143,22 @@ async fn only_signed_in_clients_see_emails_and_publish() {
 #[tokio::test]
 async fn errors_do_not_tell_clients_about_the_database() {
     let app = App::new().await;
-    // There is no such author, so the statement fails.
+    // The statement fails without its table.
+    sqlx::query("DROP TABLE comments").execute(&*app.database).await.unwrap();
+    let comments = "{ posts(first: 1) { edges { node { comments { text } } } } }";
+    assert_eq!(error("INTERNAL", "Something went wrong"), app.error(None, comments, json!({})).await);
+}
+
+#[tokio::test]
+async fn the_viewer_is_the_author_who_sent_the_request() {
+    let app = App::new().await;
+    let viewer = "{ viewer { name email postCount } }";
+    assert_eq!(json!({ "viewer": null }), app.data(None, viewer, json!({})).await);
+    let ada = json!({ "viewer": { "name": "Ada", "email": "ada@example.com", "postCount": 2 } });
+    assert_eq!(ada, app.data(Some("1"), viewer, json!({})).await);
+
+    // The posts module asks for the viewer, so it learns that there is no such author.
     let create = "mutation { createPost(input: { title: \"T\", body: \"B\" }) { id } }";
-    assert_eq!(error("INTERNAL", "Something went wrong"), app.error(Some("99"), create, json!({})).await);
+    let unknown = app.error(Some("99"), create, json!({})).await;
+    assert_eq!(error("NOT_FOUND", "There is no Author with the ID 99"), unknown);
 }

@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-blog_common = { path = "../../common" }
+blog_errors = { path = "../../errors" }
 cortenql.workspace = true
 sqlx = { version = "0.8", default-features = false, features = ["macros", "sqlite"] }
 
