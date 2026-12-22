@@ -89,7 +89,8 @@ impl CoverageFinder {
     /// What an object with data contains: each field that it has and the filter keeps, and for composite fields
     /// what their values contain.
     ///
-    /// A field that the schema does not have is ignored. A field that was selected with several different
+    /// A field that the schema does not have is ignored. A field that cannot be read is covered like null, unlike
+    /// upstream, where its failure is one of the whole object. A field that was selected with several different
     /// arguments is not covered, because the value does not tell which arguments it is for.
     async fn fields(
         &self,
@@ -118,7 +119,12 @@ impl CoverageFinder {
                 match filter.apply(object_type, &key, is_root) {
                     FilterResult::Drop => {}
                     FilterResult::KeepAndRecurse if can_recurse => {
-                        let read = self.reader.read_for_coverage(&**data, key.name(), key.response_key()).await?;
+                        let read = self.reader.read_for_coverage(&**data, key.name(), key.response_key()).await;
+                        let Ok(read) = read else {
+                            // Whoever reads the field gets the failure. The other fields are fine.
+                            returned.insert(key, self.absent(&below, false, policy));
+                            continue;
+                        };
                         let Some(read) = read.filter(|read| !read.field_is_missing) else { continue };
                         match by_value.iter_mut().find(|(value, _)| is_same(value, &read.value)) {
                             Some((_, keys)) => keys.push((key, below)),
