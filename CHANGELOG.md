@@ -6,7 +6,7 @@
 - `cortenql::module!()`, which makes a crate a module of the service with one line. The schema is every file in its folder `schema`, and it finds the resolvers. It replaces `mod schema`, `tenant_module!` and `pub fn module()`.
 - `Tenant::with_service`, `Tenant::with_named_fragments` and `CortenQLBuilder::with_scopes`.
 - `schema!()` without files takes every file in the folder `schema` of the package. In a package in a folder `modules` it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.
-- `cortenql::build()`, for a build script. It generates what `schema!()` generates, but into the file `schema.rs` in `OUT_DIR`, which an IDE can open. Cargo runs it again when a schema file is added, changed or removed.
+- `cortenql::build()`, for a build script. It generates what `schema!()` generates, but into the file `schema.rs` in `OUT_DIR`, which `module!` includes and an IDE can open. Cargo runs it again when a schema file is added, changed or removed.
 
 ### Changed
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
