@@ -12,7 +12,7 @@ These facts shape the design. Check them again before relying on them; file path
    - `crates/graphql/src/validation.rs` (1365 lines) re-implements graphql-java's `Validator`.
    - `crates/graphql/src/scalars.rs` and `values_resolver.rs` re-implement literal and variable coercion.
    - `crates/engine/src/runtime/execution/` re-implements what upstream delegates to graphql-java (field collection, completion, null propagation, introspection).
-   - `crates/engine/src/dataloader/next_tick_dispatcher.rs` replaces a coroutine dispatcher with a count of task polls. `Value::Pending` holds a shared future instead of a `Deferred`, and a `CancellationToken` and a `TaskTracker` of Tokio replace `Job`.
+   - `crates/engine/src/dataloader/next_tick_dispatcher.rs` runs a request as one Tokio task, where upstream counts what runs on several threads. `Value::Pending` holds a shared future instead of a `Deferred`, and a `CancellationToken` and a `TaskTracker` of Tokio replace `Job`.
    - Cancellation is "drop the future" (`docs/differences-from-upstream.md`), which has no upstream counterpart.
 
    These are where bugs are most likely, and where a line-by-line comparison with Kotlin cannot find them.
@@ -258,7 +258,7 @@ A small number of cases run through `cortenql::compose`, `#[resolver]` and gener
 | Tool | Use | When |
 | --- | --- | --- |
 | Miri (nightly) | unit tests of `dataloader`, `object_data`, `cell`, `work_graph`, and 50 fixed cases on a current-thread runtime | nightly CI |
-| loom or shuttle | models of the primitives only: `next_tick_dispatcher` count reaching zero while a task is woken, `object_data` first-writer-wins | nightly CI |
+| loom or shuttle | models of the primitives only: `object_data` first-writer-wins | nightly CI |
 | ThreadSanitizer | `robustness.rs` with multi-thread runtime | nightly CI |
 | cargo-llvm-cov | line coverage of `cortenql_engine` and `cortenql_graphql` by the conformance suite alone; report uncovered functions | each milestone |
 | cargo-mutants | section 9 | each milestone |
