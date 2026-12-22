@@ -49,6 +49,25 @@ async fn a_list_field_needs_a_list() {
     assert!(errors[0].contains("Expected data to be an Iterable"), "{errors:?}");
 }
 
+/// Unlike upstream, where the whole list is lost.
+#[tokio::test]
+async fn a_wrong_item_leaves_the_others() {
+    let sdl = |ty: &str| format!("type Query {{ x: {ty} }} interface Named {{ name: String }}");
+    for (ty, value, expected, path) in [
+        ("[[Int]]", json!([[1], 2, [3]]), json!({"x": [[1], null, [3]]}), "/x[1]: "),
+        ("[[[Int]]]", json!([[[1]], [[2], 3]]), json!({"x": [[[1]], [[2], null]]}), "/x[1][1]: "),
+        ("[[Int]!]", json!([[1], 2]), json!({"x": null}), "/x[1]: "),
+    ] {
+        let (data, errors) = complete(&sdl(ty), value).await;
+        assert_eq!(expected, data, "{ty}");
+        assert!(errors[0].starts_with(path) && errors[0].contains("Expected data to be an Iterable"), "{errors:?}");
+    }
+    let named = Setup::new(&sdl("[Named]")).fetch_value("Query.x", json!([null, "text"]));
+    let result = named.run("{ x { name } }").await;
+    assert_eq!(json!({"x": [null, null]}), data(&result));
+    assert!(errors(&result)[0].starts_with("/x[1]: "), "{:?}", errors(&result));
+}
+
 #[tokio::test]
 async fn nulls_bubble_up_to_the_next_nullable_value() {
     let sdl = |ty: &str| format!("type Query {{ x: {ty} }}");

@@ -38,7 +38,7 @@ The port copies upstream faithfully, and upstream is wrong by the specification 
 | 011 scopes in a circle | Whether a scoped view exists depends on type names. Upstream not run, only read | Wrong schema view |
 | 017 selective list of several types | Resolvers run that nothing needs. The port answers; the Kotlin engine did not within 15 s | Wasted work |
 
-Fixed since: 001, 002, 016, 021 and 022, as differences on purpose. They stay in `known.toml` only because the recorded answers of the Kotlin engine are others.
+Fixed since: 001, 002, 006, 016, 021 and 022, as differences on purpose. They stay in `known.toml` only because the recorded answers of the Kotlin engine are others.
 
 Rule, decided on 20 December: fix where a valid request hangs, gets no response or loses data that the specification says it keeps (022, 001, 002, 021, 018, 016, 006), and record each as a difference on purpose. Keep the rest as upstream does until upstream changes, and check upstream's issue tracker first, since a fix there keeps parity.
 
