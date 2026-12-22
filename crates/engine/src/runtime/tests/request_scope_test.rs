@@ -102,7 +102,7 @@ async fn work_of_a_finished_part_goes_on() {
         let result = scope
             .run_part(|part| async move {
                 inner.start_in(&part).await;
-                part.start_deferred(async move {
+                part.start(async move {
                     finished.notified().await;
                     Ok("later")
                 })
@@ -110,8 +110,8 @@ async fn work_of_a_finished_part_goes_on() {
             .await;
         scope.wait_for_cancelled_parts().await;
         finish.notify_one();
-        assert_eq!("later", result.await?);
-        assert!(scope.job().is_active());
+        assert_eq!("later", result.wait().await?);
+        assert!(!scope.is_cancelled());
         Ok(())
     }))
     .await
@@ -135,8 +135,8 @@ async fn a_dropped_part_stops_with_the_parts_in_it() {
         assert!(tokio::time::timeout(Duration::from_millis(100), in_part).await.is_err());
         scope.wait_for_cancelled_parts().await;
         assert!(direct.is_stopped() && nested.is_stopped());
-        assert!(!outside.is_stopped() && scope.job().is_active());
-        assert_eq!("sibling", scope.start_deferred(async { Ok("sibling") }).await?);
+        assert!(!outside.is_stopped() && !scope.is_cancelled());
+        assert_eq!("sibling", scope.start(async { Ok("sibling") }).wait().await?);
         Ok(())
     }))
     .await
@@ -150,9 +150,9 @@ async fn a_panic_cancels_the_request_but_a_failure_does_not() {
         let inner = sibling.clone();
         let result = in_time(RequestScope::run(move |scope| async move {
             inner.start_in(&scope).await;
-            let failed = scope.start_deferred(async { Err::<(), _>(error("isolated failure")) });
-            assert_eq!("isolated failure", (*failed.await.unwrap_err()).to_string());
-            assert!(scope.job().is_active());
+            let failed = scope.start(async { Err::<(), _>(error("isolated failure")) });
+            assert_eq!("isolated failure", (*failed.wait().await.unwrap_err()).to_string());
+            assert!(!scope.is_cancelled());
             let broken = async { panic!("fatal background failure") };
             match in_part {
                 true => scope.run_part(|part| async move { part.launch(broken) }).await,
@@ -173,9 +173,9 @@ async fn a_request_within_a_request() {
     let work = Work::default();
     let inner = work.clone();
     let result = in_time(RequestScope::run(move |scope| async move {
-        let nested = |scope: RequestScope| async move { scope.start_deferred(async { Ok("ok") }).await };
+        let nested = |scope: RequestScope| async move { scope.start(async { Ok("ok") }).wait().await };
         assert_eq!("ok", RequestScope::run(nested).await?);
-        assert!(scope.job().is_active());
+        assert!(!scope.is_cancelled());
 
         let started = inner.started.clone();
         scope.launch(async move {

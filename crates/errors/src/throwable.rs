@@ -184,7 +184,7 @@ impl CortenQLException for MessageException {}
 pub struct PanicException(pub String);
 impl PanicException {
     /// Turns the payload of a caught panic into an error. A payload that is not a string gets a fixed message.
-    pub(crate) fn from_payload(payload: Box<dyn Any + Send>) -> Throwable {
+    pub fn from_payload(payload: Box<dyn Any + Send>) -> Throwable {
         let message = payload
             .downcast_ref::<&'static str>()
             .map(|s| (*s).to_owned())

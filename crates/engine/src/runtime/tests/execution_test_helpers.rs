@@ -10,6 +10,7 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
+use tokio::sync::SetOnce;
 
 use super::mock_registry::MockRegistry;
 use super::{map, plain_schema};
@@ -34,7 +35,6 @@ use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, Resol
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Deferred;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
@@ -56,8 +56,27 @@ type Fetcher = Arc<dyn Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Syn
 pub fn value(value: JsonValue) -> Fetched {
     Ok(Value::Ready(value.into()))
 }
-pub fn later(value: Deferred<EngineValue>) -> Fetched {
-    Ok(Value::from_deferred(value))
+/// A result that a test sets while something waits for it. Clones share it.
+#[derive(Clone)]
+pub struct Signal<T>(Arc<SetOnce<Outcome<T>>>);
+impl<T> Default for Signal<T> {
+    fn default() -> Self {
+        Self(Arc::new(SetOnce::new()))
+    }
+}
+impl<T: Clone + Send + Sync + 'static> Signal<T> {
+    /// Sets the result, unless it is set.
+    pub fn set(&self, result: Outcome<T>) {
+        let _ = self.0.set(result);
+    }
+    pub fn is_set(&self) -> bool {
+        self.0.initialized()
+    }
+    /// The result, which is always pending at first.
+    pub fn value(&self) -> Value<T> {
+        let result = self.0.clone();
+        Value::pending(async move { result.wait().await.clone() })
+    }
 }
 pub fn error(message: &str) -> Throwable {
     IllegalStateException(message.into()).into()

@@ -2,10 +2,10 @@ The next field of a mutation starts when the one before it is fetched, but not w
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -243,7 +243,7 @@
- ) -> Outcome<Value<Dispatch<()>>> {
-     while let Some(field) = fields.pop_front() {
-         let dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
+@@ -247,7 +247,7 @@
+         let mut dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
+         // What is deferred goes on while the next field runs.
+         dispatch.deep = parameters.scope().drive(dispatch.deep);
 -        let non_deferred = dispatch.non_deferred.clone();
 +        let non_deferred = dispatch.shallow.clone().map(|_| Ok(()))?;
          dispatches.push(dispatch);

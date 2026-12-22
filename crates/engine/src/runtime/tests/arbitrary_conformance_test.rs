@@ -10,14 +10,13 @@ use apollo_compiler::Node;
 use serde_json::{json, Map, Value as JsonValue};
 
 use super::execution_selection_set_test::Generator;
-use super::execution_test_helpers::{data, error, later, Setup};
+use super::execution_test_helpers::{data, error, Setup, Signal};
 use super::{object_type, plain_schema};
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::result_path::ResultPath;
-use crate::deferred::deferred::CompletableDeferred;
 
 const SDL: &str = "type Query { s(n: Int = 7): String a: A b: B! c: C i: I u: [U] j: [J!] l: [[I!]!] }
     interface I { s(n: Int = 7): String i: I u: U r: String! }
@@ -87,15 +86,15 @@ fn setup(schema: &EngineSchema, seed: u64) -> Setup {
                 if chance(hash, "sync", 2) {
                     return Ok(crate::runtime::value::Value::Ready(made));
                 }
-                let result = CompletableDeferred::new(None);
-                let deferred = result.deferred();
+                let result = Signal::default();
+                let value = result.value();
                 tokio::spawn(async move {
                     for _ in 0..hash % 5 {
                         tokio::task::yield_now().await;
                     }
-                    result.complete(made);
+                    result.set(Ok(made));
                 });
-                later(deferred)
+                Ok(value)
             });
         }
     }

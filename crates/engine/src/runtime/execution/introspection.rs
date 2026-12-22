@@ -18,7 +18,8 @@ use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetcher, DataFetchingEnvironment};
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::Value;
 
 /// The error if the operation asks about the schema although it may not: introspection is disabled and the
 /// root selections have `__schema` or `__type`. `None` otherwise. `__typename` is always allowed.

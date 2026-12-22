@@ -21,7 +21,8 @@ use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::exceptions::InternalEngineException;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::mat::{KeyTree, LedgerSource, Mat, MatLedger, MatLedgerImpl, MatPath, MatResult, NullMat, Segment};
-use crate::runtime::value::{cancellation, Outcome};
+use crate::runtime::value::cancellation;
+use crate::runtime::value::Outcome;
 
 type Materialize = dyn Fn(usize, KeyTree) -> BoxFuture<'static, Outcome<MatResult>> + Send + Sync;
 

@@ -20,7 +20,8 @@ use crate::runtime::mat::{
     selected_key_tree, FilterResult, KeyTree, LedgerMatSource, MatLedgerImpl, MatParameters, MatPath, MatResult,
     MatSource, NullMat, OutputFilter, Segment,
 };
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::Value;
 
 /// The parameters that the field is fetched with. The fields on the way to it must have a value.
 pub async fn capture(setup: Setup, coordinate: &str, query: &str) -> Arc<ExecutionParameters> {
