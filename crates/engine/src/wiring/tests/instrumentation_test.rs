@@ -235,6 +235,28 @@ async fn chained_instrumentations_are_called_in_order() {
     assert_eq!("abc".repeat(all.len()), names);
 }
 
+#[test]
+fn a_chain_observes_fields_if_one_of_its_parts_does() {
+    struct Requests;
+    impl Instrumentation for Requests {
+        fn observes_fields(&self) -> bool {
+            false
+        }
+    }
+    let chain = |all| ChainedInstrumentation::of(all).observes_fields();
+    assert!(!chain(vec![]));
+    assert!(!chain(vec![Arc::new(Requests), Arc::new(Requests)]));
+    assert!(chain(vec![Arc::new(Requests), Arc::new(Recording::default())]));
+
+    let sometimes = |is_enabled| ConditionalInstrumentation {
+        instrumentation: Arc::new(Recording::default()),
+        is_enabled: move |_: &ExecutionInput| Ok(is_enabled),
+    };
+    let input = ExecutionInput::new("{ a }");
+    assert!(!sometimes(false).observes_fields());
+    assert!(sometimes(true).for_request(&input).unwrap().unwrap().observes_fields());
+}
+
 #[tokio::test]
 async fn a_failed_callback_keeps_the_next_ones_from_being_called() {
     let log = Log::default();

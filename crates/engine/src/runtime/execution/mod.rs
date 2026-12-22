@@ -45,6 +45,7 @@ pub(crate) mod introspection;
 pub(crate) mod legacy_input_interceptor;
 pub(crate) mod object_engine_result;
 pub(crate) mod parameters;
+pub(crate) mod plain_fields;
 pub(crate) mod request_scope;
 pub(crate) mod step_info;
 

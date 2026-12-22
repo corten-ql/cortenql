@@ -20,6 +20,7 @@
 - `cortenql_engine::api::tenant_name_context` is removed. Nothing read it.
 - `Instrumentation::request_shadow_field_execution` is removed. It ran a resolver a second time to compare the results. No part of the framework ever asked for it; it was an extension point ported from Viaduct.
 - The fields that are only read from a node wait for it together, which makes lists of nodes about twice as fast. An `Instrumentation` therefore sees such a field begin when the node is loaded, and no longer before.
+- Fields that are only read from an object that a resolver returned are written straight into the response. A page of 30 comment threads, about 750 fields, takes 0.6 ms instead of 2.7 ms. This is off if an `Instrumentation` observes fields: return false from the new method `observes_fields` if yours does not. `with_meter_registry` times every field, so it also turns this off.
 
 ### Removed
 - `enable_airbnb_bypass_do_not_use` and the directive `@bypassPolicyCheck`, with which a query could turn off access checks. A schema that defines the directive still can, but it has no effect and clients can see its definition.
