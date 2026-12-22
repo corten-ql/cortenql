@@ -1,0 +1,100 @@
+//! [`find_sources`]: the schema files that the types of a package are generated from.
+use std::path::Path;
+
+use cortenql_graphql::schema_files::schema_files;
+
+/// One schema file.
+pub struct Source {
+    /// Relative to the `Cargo.toml` of the package, with `/` between its parts if it was found in a folder.
+    pub path: String,
+    /// What is in the file.
+    pub text: String,
+    /// Whether the file belongs to the package that is compiled.
+    pub is_own: bool,
+}
+impl Source {
+    /// Reads the file at `path`, which starts at `manifest_dir`. The error says what to do if it cannot be read.
+    pub fn read(manifest_dir: &Path, path: String, is_own: bool) -> Result<Self, String> {
+        let text = std::fs::read_to_string(manifest_dir.join(&path)).map_err(|error| {
+            format!(
+                "cannot read the schema file `{path}`: {error}. Paths are relative to the Cargo.toml of this package ({})",
+                manifest_dir.display()
+            )
+        })?;
+        Ok(Self { path, text, is_own })
+    }
+}
+
+/// The schema files of the app that this package is part of, in an order that is the same for all its modules.
+///
+/// The modules of an app are the packages in its folder `modules`, and the app can have a `schema` folder too. A
+/// package that is not in a folder `modules` is an app itself.
+pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
+    // The folder `modules` that this package is in, if it is in one.
+    let modules_dir = manifest_dir.parent().filter(|parent| parent.file_name().is_some_and(|name| name == "modules"));
+    // A package that is not a module is a server itself.
+    let server_dir = modules_dir.and_then(Path::parent).unwrap_or(manifest_dir);
+    // The server first, then its modules in the order of their names.
+    let mut packages = vec![server_dir.to_owned()];
+    if let Ok(entries) = std::fs::read_dir(server_dir.join("modules")) {
+        let mut module_dirs: Vec<_> = entries.filter_map(|entry| Some(entry.ok()?.path())).collect();
+        module_dirs.sort();
+        packages.extend(module_dirs.into_iter().filter(|module| module.join("Cargo.toml").is_file()));
+    }
+    let mut sources = Vec::new();
+    for package in packages {
+        let is_own = package == manifest_dir;
+        let schema_dir = package.join("schema");
+        // A package whose name is not UTF-8 cannot be written into a path of the code.
+        let Some(to_package) = path_to_package(&package, manifest_dir, server_dir) else { continue };
+        if !schema_dir.is_dir() {
+            continue;
+        }
+        let graphql_files = schema_files(&schema_dir)
+            .map_err(|error| format!("cannot read the schema folder `{}`: {error}", schema_dir.display()))?;
+        for graphql_file in graphql_files {
+            let path = format!("{to_package}schema/{graphql_file}");
+            sources.push(Source::read(manifest_dir, path, is_own)?);
+        }
+    }
+    Ok(sources)
+}
+
+/// What to put in front of a file of `package`, so that its path starts at the folder of the package that is
+/// compiled (`manifest_dir`). `None` if the name of `package` is not UTF-8.
+///
+/// Every path of a [`Source`] starts there, like the paths that are listed in `schema!("...")`: the generated
+/// code includes each file with `CARGO_MANIFEST_DIR` and this path, and errors name the file by it. So the file
+/// of another package needs the way to that package in front:
+///
+/// - nothing for the package itself;
+/// - `../../` from a module to its server, because a module is in `modules/<name>` of the server;
+/// - `modules/<name>/` from the server to a module;
+/// - both from a module to another one, as in `../../modules/universe/`.
+fn path_to_package(package: &Path, manifest_dir: &Path, server_dir: &Path) -> Option<String> {
+    if package == manifest_dir {
+        return Some(String::new());
+    }
+    let up_to_server = if manifest_dir == server_dir { "" } else { "../../" };
+    if package == server_dir {
+        return Some(up_to_server.to_owned());
+    }
+    let name = package.file_name()?.to_str()?;
+    Some(format!("{up_to_server}modules/{name}/"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_path_to_a_package_starts_at_the_package_that_is_compiled() {
+        let server = Path::new("/app");
+        let (films, planets) = (server.join("modules/films"), server.join("modules/planets"));
+        let to = |package: &Path, from: &Path| path_to_package(package, from, server).unwrap();
+        assert_eq!("", to(&films, &films));
+        assert_eq!("../../", to(server, &films));
+        assert_eq!("../../modules/planets/", to(&planets, &films));
+        assert_eq!("modules/films/", to(&films, server));
+    }
+}
