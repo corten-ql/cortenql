@@ -6,7 +6,7 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
-| `cortenql` | what consumers import: the prelude, tenants and their composition | engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
+| `cortenql` | what consumers import: the prelude, tenants and their composition | codegen, engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
 | `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
 | `tenant_runtime` | registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros, tenant_api |
 | `tenant_api` | resolver traits, contexts, support for generated types | engine, errors, graphql |
@@ -33,7 +33,7 @@ What follows from them:
 
 - The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
 - The service does not depend on the crates that tenants are written with.
-- Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time.
+- Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time. `cortenql` depends on it only to give build scripts `cortenql::build`, so that a service needs no other framework crate.
 - No framework package depends on an example.
 - The oracles of `conformance/model` cannot share a mistake with the engine, since they share no code with it.
 

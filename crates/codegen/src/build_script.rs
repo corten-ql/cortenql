@@ -1,0 +1,77 @@
+//! [`build`]: generates the types of a package in its build script.
+use std::path::{Path, PathBuf};
+
+use crate::generate_package;
+use crate::sources::watched_paths;
+
+/// Generates what `cortenql::schema!()` generates, but into a file, so that an IDE can open the types like any other
+/// code. Call it in a build script, and include the file `schema.rs` from the `OUT_DIR` of the package:
+///
+/// ```ignore
+/// // build.rs, with `cortenql` in the [build-dependencies] of the Cargo.toml too
+/// fn main() {
+///     cortenql::build();
+/// }
+///
+/// // src/lib.rs
+/// #[allow(dead_code)]
+/// mod schema {
+///     include!(concat!(env!("OUT_DIR"), "/schema.rs"));
+/// }
+/// ```
+///
+/// Cargo runs the build script again when a file in one of the `schema` folders is added, changed or removed. If the
+/// schema cannot be read or is not valid, the build fails with a message that names the file.
+pub fn build() {
+    let directory = |name| std::env::var_os(name).map(PathBuf::from).ok_or(format!("Cargo did not set {name}"));
+    let result = directory("CARGO_MANIFEST_DIR").and_then(|manifest_dir| {
+        // First, so that Cargo runs the script again after a mistake in a schema is corrected.
+        for path in watched_paths(&manifest_dir) {
+            println!("cargo::rerun-if-changed={}", path.display());
+        }
+        write_types(&manifest_dir, &directory("OUT_DIR")?)
+    });
+    if let Err(message) = result {
+        // Cargo reads one line for each instruction, and fails the build if there is an error.
+        message.lines().for_each(|line| println!("cargo::error={line}"));
+    }
+}
+
+fn write_types(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
+    let file = out_dir.join("schema.rs");
+    std::fs::write(&file, generate_package(manifest_dir)?)
+        .map_err(|error| format!("cannot write the generated types to `{}`: {error}", file.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_file_has_the_types_and_a_mistake_names_the_schema_file() {
+        let app = std::env::temp_dir().join(format!("cortenql-build-{}", std::process::id()));
+        let (films, planets) = (app.join("modules/films"), app.join("modules/planets"));
+        for module in [&films, &planets] {
+            std::fs::create_dir_all(module.join("schema")).unwrap();
+            std::fs::write(module.join("Cargo.toml"), "").unwrap();
+        }
+        std::fs::write(app.join("Cargo.toml"), "").unwrap();
+        std::fs::write(films.join("schema/film.graphqls"), "type Film { planet: Planet }").unwrap();
+        std::fs::write(planets.join("schema/planet.graphqls"), "type Planet { name: String }").unwrap();
+
+        write_types(&films, &app).unwrap();
+        let code = std::fs::read_to_string(app.join("schema.rs")).unwrap();
+        assert!(code.starts_with("// Generated from the GraphQL schema."), "{code}");
+        assert!(code.contains("pub struct Film =") && code.contains("pub struct Planet ="), "{code}");
+        assert!(code.contains("SCHEMA_FILES: &[&str] = &[\"schema/film.graphqls\"];"), "{code}");
+
+        // The app has no folder `schema`, and Cargo would build again each time if it had to watch one.
+        let watched = [films.join("schema"), planets.join("schema"), app.join("Cargo.toml")];
+        assert_eq!(watched.to_vec(), watched_paths(&films));
+
+        std::fs::write(films.join("schema/film.graphqls"), "type Film {").unwrap();
+        let error = write_types(&films, &app).unwrap_err();
+        assert!(error.starts_with("the schema is not valid") && error.contains("schema/film.graphqls"), "{error}");
+        std::fs::remove_dir_all(&app).unwrap();
+    }
+}
