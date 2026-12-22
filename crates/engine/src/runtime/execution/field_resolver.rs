@@ -903,7 +903,8 @@ impl ResultBuilder {
         Ok(Value::Ready(result))
     }
 
-    /// The cell of a list item, with its result and the access check of its type.
+    /// The cell of a list item, with its result and the access check of its type. If the item does not fit
+    /// the type, the cell has the failure.
     /// The access check only starts when the item is known.
     fn item(
         &self,
@@ -913,7 +914,8 @@ impl ResultBuilder {
         indices: &[usize],
     ) -> Outcome<FieldCell> {
         let fetched = to_fetched_value(&self.parameters, item.clone());
-        let result = self.build(item_type, fetched, policy, indices)?;
+        // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
+        let result = self.build(item_type, fetched, policy, indices).unwrap_or_else(Value::Failed);
         let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
         let parameters = self.parameters.clone();
         let index = indices.last().copied().unwrap_or_default();
