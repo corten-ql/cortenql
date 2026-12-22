@@ -9,14 +9,15 @@ mod tests;
 use std::error::Error;
 use std::sync::Arc;
 
-use blog_common::database::Database;
 use cortenql::prelude::*;
+use sqlx::sqlite::SqlitePoolOptions;
+use sqlx::SqlitePool;
 use tracing_subscriber::EnvFilter;
 
 use config::Config;
 
 /// Builds the service from the modules and the access checks.
-async fn create_cortenql(database: Arc<Database>) -> Result<CortenQL> {
+async fn create_cortenql(database: Arc<SqlitePool>) -> Result<CortenQL> {
     let modules = [accounts::module(), posts::module()].map(|module| module.with_service(database.clone()));
     compose(modules)?.with_checker_executor_factory(Arc::new(access::checks())).build().await
 }
@@ -27,7 +28,7 @@ async fn main() -> std::result::Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt().with_env_filter(filter).init();
 
     let config = Config::from_env()?;
-    let database = Arc::new(database::open(&config.database_url).await?);
+    let database = Arc::new(database::open(&config.database_url, SqlitePoolOptions::new()).await?);
     let cortenql = create_cortenql(database.clone()).await.map_err(|error| error.to_string())?;
     let listener = tokio::net::TcpListener::bind(config.address).await?;
     tracing::info!("GraphiQL: http://{}/graphiql", listener.local_addr()?);

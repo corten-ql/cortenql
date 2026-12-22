@@ -3,12 +3,11 @@ use cortenql::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blog_common::database::{with_keys, Database};
-use blog_common::errors::{internal, key, not_found};
-use blog_common::Viewer;
+use blog_errors::{internal, key, not_found};
+use sqlx::SqlitePool;
 
-use crate::required;
 use crate::schema::{mutation, post, Author, Comment};
+use crate::{required, viewer_key, with_keys};
 
 #[derive(sqlx::FromRow)]
 struct CommentRow {
@@ -25,7 +24,7 @@ impl CommentRow {
 
 /// Gets the comments of all posts of a page with one statement. The results have the order of the contexts.
 struct CommentsOfPost {
-    database: Arc<Database>,
+    database: Arc<SqlitePool>,
 }
 #[resolver(database)]
 impl BatchFieldResolver<post::Comments> for CommentsOfPost {
@@ -39,7 +38,7 @@ impl BatchFieldResolver<post::Comments> for CommentsOfPost {
         }
         let mut query = with_keys("SELECT post_id, author_id, text FROM comments WHERE post_id IN", &keys);
         let rows: Vec<CommentRow> =
-            query.push(" ORDER BY id").build_query_as().fetch_all(self.database.statement()).await.map_err(internal)?;
+            query.push(" ORDER BY id").build_query_as().fetch_all(&*self.database).await.map_err(internal)?;
         let mut by_post: HashMap<i64, Vec<CommentRow>> = HashMap::new();
         for row in rows {
             by_post.entry(row.post_id).or_default().push(row);
@@ -53,7 +52,7 @@ impl BatchFieldResolver<post::Comments> for CommentsOfPost {
 
 /// Only runs for a client that is signed in, see `src/access.rs` of the app.
 struct AddComment {
-    database: Arc<Database>,
+    database: Arc<SqlitePool>,
 }
 #[resolver(database)]
 impl FieldResolver<mutation::AddComment> for AddComment {
@@ -66,10 +65,10 @@ impl FieldResolver<mutation::AddComment> for AddComment {
             "INSERT INTO comments (post_id, author_id, text) SELECT id, ?, ? FROM posts WHERE id = ?
              RETURNING post_id, author_id, text",
         )
-        .bind(Viewer::of(&ctx)?.author_id)
+        .bind(viewer_key(&ctx).await?)
         .bind(text)
         .bind(key(&post_id)?)
-        .fetch_optional(self.database.statement())
+        .fetch_optional(&*self.database)
         .await
         .map_err(internal)?;
         row.ok_or_else(|| not_found(&post_id))?.to_graphql(&ctx).map(Some)
