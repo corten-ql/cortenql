@@ -1,12 +1,12 @@
-A task that is woken while it is polled is not polled again.
+A task that is woken is not polled again.
 
 --- a/crates/engine/src/dataloader/next_tick_dispatcher.rs
 +++ b/crates/engine/src/dataloader/next_tick_dispatcher.rs
-@@ -200,7 +200,6 @@
-         loop {
-             let (from, to) = match self.phase.load(SeqCst) {
-                 IDLE => (IDLE, QUEUED),
--                RUNNING_NOW => (RUNNING_NOW, RUNNING_WOKEN),
-                 _ => return,
-             };
-             // Count first. Otherwise the running poll could end in between, find nothing
+@@ -85,7 +85,6 @@
+     }
+     fn wake_by_ref(self: &Arc<Self>) {
+         self.is_woken.store(true, SeqCst);
+-        self.request.wake_by_ref();
+     }
+ }
+ 
