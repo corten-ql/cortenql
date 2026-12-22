@@ -108,6 +108,9 @@ impl EngineSelectionSet for Both {
     fn to_selection_set(&self) -> Result<Vec<ast::Selection>, Throwable> {
         unimplemented!()
     }
+    fn to_executable_selection_set(&self) -> Result<Vec<ast::Selection>, Throwable> {
+        unimplemented!()
+    }
     fn to_fragment(&self) -> Result<Fragment, Throwable> {
         unimplemented!()
     }
@@ -208,6 +211,27 @@ fn to_selection_set() {
     let document = fragment.document();
     let words: Vec<_> = document.split_whitespace().collect();
     assert_eq!("fragment Main on Foo { ... on Foo { id } }", words.join(" "));
+}
+
+#[test]
+fn to_executable_selection_set() {
+    let sdl = "extend type Query { x: Int q: Query }";
+    for (selections, expected) in [
+        ("x q { x @skip(if: true) }", "... on Query { x q { __typename } }"),
+        ("q { ... on Query { x @include(if: $v) } }", "... on Query { q { __typename } }"),
+        ("x @skip(if: true) q @skip(if: true) { x }", "__typename"),
+        ("q @include(if: $w) { x }", "... on Query { q @include(if: $w) { x } }"),
+    ] {
+        let text = |selections: &dyn EngineSelectionSet| {
+            let selections = selections.to_executable_selection_set().unwrap();
+            selections.iter().map(|it| it.serialize().no_indent().to_string()).collect::<Vec<_>>().join(" ")
+        };
+        let variables = json!({ "v": false });
+        assert_eq!(expected, text(&select(&schema(sdl), "Query", selections, variables.clone())), "{selections}");
+        // From a plan, the fields are in one more fragment.
+        let of_plan = text(&*from_plan(sdl, "Query", selections, variables));
+        assert_eq!(expected.replace("q @include(if: $w) { x }", "q @include(if: $w) { ... on Query { x } }"), of_plan);
+    }
 }
 
 #[test]

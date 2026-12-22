@@ -25,7 +25,7 @@ use crate::api::fragment::Fragment;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
-use crate::runtime::mat::PlanContext;
+use crate::runtime::mat::{typename_syntax, PlanContext};
 use crate::runtime::query_plan::{Field, InlineFragment, QueryPlan, Selection, SelectionSet};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
@@ -249,12 +249,30 @@ impl ExecutionSelectionSet {
         by_type
     }
 
+    /// The selections as syntax. `keeps_empty` says whether a field stays, with `__typename`, if nothing is left of
+    /// the selections below it.
+    fn to_ast(&self, keeps_empty: bool) -> Result<Vec<ast::Selection>, Throwable> {
+        let mut selections = Vec::new();
+        for (type_name, fields) in self.by_type_condition() {
+            let mut selection_set = Vec::new();
+            for field in fields {
+                selection_set.extend(self.to_ast_field(field, keeps_empty)?.map(ast::Selection::Field));
+            }
+            if !selection_set.is_empty() {
+                selections.push(ast::Selection::InlineFragment(inline_fragment(type_name, selection_set)));
+            }
+        }
+        if selections.is_empty() && keeps_empty {
+            selections.push(ast::Selection::Field(typename_syntax()));
+        }
+        Ok(selections)
+    }
     /// The field as syntax, with what is left of the selections below it. `None` for a field with
-    /// selections of which nothing is left.
-    fn to_ast_field(&self, field: &PlanField) -> Result<Option<Node<ast::Field>>, Throwable> {
+    /// selections of which nothing is left, unless `keeps_empty` is set.
+    fn to_ast_field(&self, field: &PlanField, keeps_empty: bool) -> Result<Option<Node<ast::Field>>, Throwable> {
         let Some(below) = &field.field.selection_set else { return Ok(Some(field.field.field.clone())) };
         let below_type = self.ctx.names.subselection_type(&field.type_condition, field.name())?.clone();
-        let below = Self::new(self.ctx.clone(), below_type, below.clone(), true)?.to_selection_set()?;
+        let below = Self::new(self.ctx.clone(), below_type, below.clone(), true)?.to_ast(keeps_empty)?;
         if below.is_empty() {
             return Ok(None);
         }
@@ -504,17 +522,10 @@ impl EngineSelectionSet for ExecutionSelectionSet {
     }
 
     fn to_selection_set(&self) -> Result<Vec<ast::Selection>, Throwable> {
-        let mut selections = Vec::new();
-        for (type_name, fields) in self.by_type_condition() {
-            let mut selection_set = Vec::new();
-            for field in fields {
-                selection_set.extend(self.to_ast_field(field)?.map(ast::Selection::Field));
-            }
-            if !selection_set.is_empty() {
-                selections.push(ast::Selection::InlineFragment(inline_fragment(type_name, selection_set)));
-            }
-        }
-        Ok(selections)
+        self.to_ast(false)
+    }
+    fn to_executable_selection_set(&self) -> Result<Vec<ast::Selection>, Throwable> {
+        self.to_ast(true)
     }
 
     fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
