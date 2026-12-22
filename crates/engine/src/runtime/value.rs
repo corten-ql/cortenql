@@ -119,20 +119,25 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
     }
 
     /// Completes when all values do, with the first failure. A failure that is already there is returned at
-    /// once, without waiting for the other values.
-    pub fn wait_all(values: impl IntoIterator<Item = Value<T>>) -> Value<()> {
-        let mut pending = FuturesUnordered::new();
+    /// once, without waiting for the other values. A value that is ready is not copied.
+    pub fn wait_all<'a>(values: impl IntoIterator<Item = &'a Value<T>>) -> Value<()> {
+        let mut pending = Vec::new();
         for value in values {
-            match value.settled() {
+            match value {
                 Ready(_) => {}
-                Failed(failure) => return Failed(failure),
-                Pending(future) => pending.push(future),
+                Failed(failure) => return Failed(failure.clone()),
+                Pending(future) => match future.peek() {
+                    Some(Ok(_)) => {}
+                    Some(Err(failure)) => return Failed(failure.clone()),
+                    None => pending.push(future.clone()),
+                },
             }
         }
         if pending.is_empty() {
             return Ready(());
         }
         Value::pending(async move {
+            let mut pending = FuturesUnordered::from_iter(pending);
             let mut all = Ok(());
             while let Some(outcome) = pending.next().await {
                 all = all.and(outcome.map(drop));
