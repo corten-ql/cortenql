@@ -62,7 +62,6 @@ mod tests {
         let code = std::fs::read_to_string(app.join("schema.rs")).unwrap();
         assert!(code.starts_with("// Generated from the GraphQL schema."), "{code}");
         assert!(code.contains("pub struct Film =") && code.contains("pub struct Planet ="), "{code}");
-        assert!(code.contains("SCHEMA_FILES: &[&str] = &[\"schema/film.graphqls\"];"), "{code}");
 
         // The app has no folder `schema`, and Cargo would build again each time if it had to watch one.
         let watched = [films.join("schema"), planets.join("schema"), app.join("Cargo.toml")];

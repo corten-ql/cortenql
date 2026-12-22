@@ -72,25 +72,17 @@ pub fn generate_for_module<N: AsRef<Path>>(
 
 /// The code for a package with its schema in the folder `schema`: what `cortenql::schema!()` generates without files.
 ///
-/// It is that of [`generate_with_sdl`] for the files that [`find_sources`] finds, and `SCHEMA_FILES` with the paths of
-/// the package's own. Fails if it has none.
+/// It is that of [`generate_with_sdl`] for the files that [`find_sources`] finds. Fails if none is the package's own.
 pub fn generate_package(manifest_dir: &Path) -> Result<String, String> {
     let sources = find_sources(manifest_dir)?;
-    let own: Vec<_> = sources.iter().filter(|source| source.is_own).map(|source| &source.path).collect();
-    if own.is_empty() {
+    if !sources.iter().any(|source| source.is_own) {
         return Err(format!(
             "there are no schema files: put them into the folder `schema` next to the Cargo.toml of this package \
              ({}), with names that end with .graphqls",
             manifest_dir.display()
         ));
     }
-    let code = generate_with_sdl(&sources)?;
-    Ok(format!(
-        "{code}\n\
-         /// The files that `SDL` is made of. The start of the service compares them with the folder.\n\
-         #[doc(hidden)]\n\
-         pub const SCHEMA_FILES: &[&str] = &{own:?};\n"
-    ))
+    generate_with_sdl(&sources)
 }
 
 /// The types of all sources, and the text of the package's own as the constant `SDL`.
