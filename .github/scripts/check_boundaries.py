@@ -41,7 +41,7 @@ EXAMPLES = {
     "starwars_common": {"cortenql"},
     "filmography": {"cortenql", "starwars_common"},
     "universe": {"cortenql", "starwars_common"},
-    "starwars": {"cortenql", "starwars_common", "filmography", "universe"},
+    "starwars": {"cortenql", "filmography", "universe"},
 }
 
 

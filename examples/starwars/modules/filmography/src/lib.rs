@@ -4,11 +4,13 @@ mod characters;
 mod data;
 mod films;
 mod mutations;
+mod security;
 
 use cortenql::Tenant;
 use std::sync::Arc;
 
 use data::{Cast, Characters};
+pub use security::SecurityAccess;
 use starwars_common::ExternalDataClient;
 
 cortenql::module!(with_data);
