@@ -60,7 +60,13 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     fn traversable_selections(&self) -> Vec<EngineSelection>;
     /// These selections as syntax, with `@skip` and `@include` applied where their variables are
     /// known. Fragment spreads become inline fragments. Variable references are kept.
+    ///
+    /// A field is missing if everything below it is left out.
     fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable>;
+    /// Like [`to_selection_set`](Self::to_selection_set), for selections that will be executed. If everything below
+    /// a field is left out, the field stays and has `__typename`, so that it is still resolved: whoever reads the
+    /// result waits for it. For the same reason it is never empty.
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable>;
     /// Fails if a variable is already defined.
     fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
     /// These selections as a fragment on [`type_name`](Self::type_name), with their variables.

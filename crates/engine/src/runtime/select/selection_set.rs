@@ -28,6 +28,7 @@ use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, Fiel
 use crate::api::fragment::Fragment;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx};
+use crate::runtime::mat::typename_syntax;
 
 /// What all selections within one request or required selection set share.
 pub(crate) struct Context {
@@ -366,8 +367,27 @@ impl EngineSelectionSetImpl {
         illegal(format!("Selections of type {type_name} are not spreadable in type {}", self.0.type_name))
     }
 
-    /// The selection without fragment spreads, or `None` if nothing is left of it.
-    fn inline(&self, selection: &Selection, constraints: &Constraints) -> Result<Option<Selection>, Throwable> {
+    /// The selections as syntax. `keeps_empty` says whether a field stays, with `__typename`, if nothing is left of
+    /// the selections below it.
+    fn to_ast(&self, keeps_empty: bool) -> Result<Vec<Selection>, Throwable> {
+        let mut by_type: IndexMap<&Name, Vec<Selection>> = IndexMap::default();
+        for selection in &self.0.selections {
+            let fields = by_type.entry(&selection.type_condition).or_default();
+            fields.push(Selection::Field(selection.field.clone()));
+        }
+        let fragments: Vec<_> =
+            by_type.into_iter().map(|(type_name, fields)| inline_fragment(type_name, fields)).collect();
+        let selections = self.inline_all(&fragments, &self.0.constraints, keeps_empty)?;
+        Ok(selections.unwrap_or_else(|| if keeps_empty { vec![typename()] } else { Vec::new() }))
+    }
+
+    /// The selection without fragment spreads, or `None` if nothing is left of it. See `to_ast` for `keeps_empty`.
+    fn inline(
+        &self,
+        selection: &Selection,
+        constraints: &Constraints,
+        keeps_empty: bool,
+    ) -> Result<Option<Selection>, Throwable> {
         // Types were taken into account when the selections were added. They would be wrong here,
         // because the constraints are about the type of this selection set and not about nested types.
         let constraints = constraints.with_directives(selection.directives())?.clear_types();
@@ -376,13 +396,16 @@ impl EngineSelectionSetImpl {
         }
         Ok(match selection {
             Selection::Field(field) if field.selection_set.is_empty() => Some(selection.clone()),
-            Selection::Field(field) => self.inline_all(&field.selection_set, &constraints)?.map(|selections| {
-                let mut field = field.clone();
-                field.make_mut().selection_set = selections;
-                Selection::Field(field)
-            }),
+            Selection::Field(field) => {
+                let below = self.inline_all(&field.selection_set, &constraints, keeps_empty)?;
+                below.or_else(|| keeps_empty.then(|| vec![typename()])).map(|selections| {
+                    let mut field = field.clone();
+                    field.make_mut().selection_set = selections;
+                    Selection::Field(field)
+                })
+            }
             Selection::InlineFragment(fragment) => {
-                self.inline_all(&fragment.selection_set, &constraints)?.map(|selections| {
+                self.inline_all(&fragment.selection_set, &constraints, keeps_empty)?.map(|selections| {
                     let mut fragment = fragment.clone();
                     fragment.make_mut().selection_set = selections;
                     Selection::InlineFragment(fragment)
@@ -390,7 +413,7 @@ impl EngineSelectionSetImpl {
             }
             Selection::FragmentSpread(spread) => {
                 let fragment = self.0.ctx.fragment(&spread.fragment_name)?;
-                let selections = self.inline_all(&fragment.selection_set, &constraints)?;
+                let selections = self.inline_all(&fragment.selection_set, &constraints, keeps_empty)?;
                 selections.map(|selections| inline_fragment(&fragment.type_condition, selections))
             }
         })
@@ -401,15 +424,20 @@ impl EngineSelectionSetImpl {
         &self,
         selections: &[Selection],
         constraints: &Constraints,
+        keeps_empty: bool,
     ) -> Result<Option<Vec<Selection>>, Throwable> {
         let mut inlined = Vec::with_capacity(selections.len());
         for selection in selections {
-            inlined.extend(self.inline(selection, constraints)?);
+            inlined.extend(self.inline(selection, constraints, keeps_empty)?);
         }
         Ok(Some(inlined).filter(|inlined| !inlined.is_empty()))
     }
 }
 
+/// `__typename`
+fn typename() -> Selection {
+    Selection::Field(typename_syntax())
+}
 /// `... on type_condition { selection_set }`
 fn inline_fragment(type_condition: &Name, selection_set: Vec<Selection>) -> Selection {
     let type_condition = Some(type_condition.clone());
@@ -593,14 +621,10 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
     }
 
     fn to_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
-        let mut by_type: IndexMap<&Name, Vec<Selection>> = IndexMap::default();
-        for selection in &self.0.selections {
-            let fields = by_type.entry(&selection.type_condition).or_default();
-            fields.push(Selection::Field(selection.field.clone()));
-        }
-        let fragments: Vec<_> =
-            by_type.into_iter().map(|(type_name, fields)| inline_fragment(type_name, fields)).collect();
-        Ok(self.inline_all(&fragments, &self.0.constraints)?.unwrap_or_default())
+        self.to_ast(false)
+    }
+    fn to_executable_selection_set(&self) -> Result<Vec<Selection>, Throwable> {
+        self.to_ast(true)
     }
 
     fn add_variables(&self, variables: &JsonMap) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
