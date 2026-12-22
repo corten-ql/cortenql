@@ -31,4 +31,8 @@ Ported faithfully: `crates/engine/src/runtime/constraints.rs`, `ConditionalDirec
 
 ## Effect on generation
 
-`known.toml` excludes `null_variable_in_condition`: variables that are used in a condition and are nullable never are null. Everything else about conditions is still generated.
+Nothing is left out any more.
+
+## Fixed, as a difference on purpose
+
+`ConditionalDirective::solve` takes a null for false, and `VariableInliner` writes it as `false` when a selective resolver runs again. The Kotlin engine still gives no response, so `known.toml` lists the recorded answer as different. `docs/differences-from-upstream.md` has it too.

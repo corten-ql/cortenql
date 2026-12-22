@@ -16,6 +16,7 @@ use serde_json::Value as JsonValue;
 
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
+use crate::runtime::constraints::conditional_directive_variable_name;
 use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan;
@@ -77,7 +78,11 @@ impl VariableInliner {
         let syntax = inlined.make_mut();
         syntax.arguments = self.arguments(&field.arguments, &self.argument_definitions)?;
         for directive in &mut syntax.directives.0 {
-            if uses_variables(directive) {
+            if self.is_null_condition(directive) {
+                // The specification takes null for false here, but `Boolean!` has no literal for null.
+                let condition = directive.arguments[0].same_location(Value::Boolean(false));
+                directive.make_mut().arguments[0].make_mut().value = condition;
+            } else if uses_variables(directive) {
                 let definition = self.schema.schema().directive_definitions.get(&directive.name);
                 let definition = definition
                     .ok_or_else(|| IllegalArgumentException(format!("Directive @{} is not defined", directive.name)))?;
@@ -86,6 +91,12 @@ impl VariableInliner {
             }
         }
         Ok(inlined)
+    }
+
+    /// Whether this is a `@skip` or `@include` whose variable is null.
+    fn is_null_condition(&self, directive: &Directive) -> bool {
+        let variable = conditional_directive_variable_name(directive).ok().flatten();
+        variable.is_some_and(|name| self.variables.get(name.as_str()).is_some_and(JsonValue::is_null))
     }
 
     /// The arguments with literals instead of variables. An argument that gets no value, because its variable

@@ -73,6 +73,7 @@ fn values_become_literals() {
         ("(a: Float, b: Int)", "f(a: 1, b: $v)", json!({ "v": 2 }), "f(a: 1, b: 2)"),
         ("", "f @tag(value: $v)", json!({ "v": -1 }), "f @tag(value: -1)"),
         ("", "f @include(if: $v) @tag(value: 1)", json!({ "v": true }), "f @include(if: true) @tag(value: 1)"),
+        ("", "f @skip(if: $v) @include(if: true)", json!({ "v": null }), "f @skip(if: false) @include(if: true)"),
         // What is below the field can have other variables.
         ("(a: Int)", "f(a: $v) { g(a: $w) }", json!({ "v": 1, "w": 2 }), "f(a: 1) { g(a: $w) }"),
     ] {
