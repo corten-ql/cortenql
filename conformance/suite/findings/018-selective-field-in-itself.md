@@ -23,4 +23,8 @@ Ported faithfully: `crates/engine/src/runtime/mat/parameters.rs`, `route_to`. It
 
 ## Effect on generation
 
-`known.toml` excludes `requirement_of_field_in_itself`: if a resolver is selective, a field requires nothing if its object can come from a field with the same name.
+Nothing is left out any more.
+
+## Fixed, as a difference on purpose
+
+`route_to` only takes a field that led to an object, so it skips the field that requires something. The Kotlin engine still loses the data, so `known.toml` lists the recorded answer as different. `docs/differences-from-upstream.md` has it too.
