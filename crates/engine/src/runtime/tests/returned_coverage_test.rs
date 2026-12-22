@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use cortenql_errors::throwable::IllegalStateException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
@@ -90,6 +91,22 @@ impl MaterializedFieldValueReader for ByResponseKey {
         match self.is_readable {
             true => self.read(source, field_name, response_key).map(|read| read.map(Some)).boxed(),
             false => ready(Ok(None)).boxed(),
+        }
+    }
+}
+
+/// The field `broken` fails.
+struct Failing;
+impl MaterializedFieldValueReader for Failing {
+    fn read<'a>(
+        &'a self,
+        source: &'a dyn EngineObjectData,
+        field_name: &'a str,
+        response_key: &'a str,
+    ) -> BoxFuture<'a, Outcome<ReadResult>> {
+        match field_name {
+            "broken" => ready(Err(IllegalStateException("broken".into()).into())).boxed(),
+            _ => DefaultMaterializedFieldValueReader.read(source, field_name, response_key),
         }
     }
 }
@@ -237,6 +254,28 @@ async fn objects() {
     blocked.check(json!({ "$only": ["bar"] }), "", "").await;
     let below = Finder::new("type Foo { bar: Bar } type Bar { x: Int }").resolvers(&["x"]);
     below.check(json!(null), x, "Foo.bar").await;
+}
+
+/// The failure belongs to the one field, so the others and what is around it stay known.
+#[tokio::test]
+async fn fields_that_fail() {
+    let sdl = "type Foo { y: Int bar: Bar broken: Bar bars: [Bar] } type Bar { x: Int broken: Bar }";
+    let find = Finder::new(sdl).reader(Failing);
+    for (data, selections, expected) in [
+        (json!({ "broken": {}, "y": 1 }), "Foo.broken[Bar.x]", "Foo.broken[Bar.x] Foo.y"),
+        (
+            json!({ "bar": { "broken": {}, "x": 1 } }),
+            "Foo.bar[Bar.x Bar.broken[Bar.x]]",
+            "Foo.bar[Bar.x Bar.broken[Bar.x]]",
+        ),
+        (
+            json!({ "bars": [{ "broken": {}, "x": 1 }, { "broken": {}, "x": 2 }] }),
+            "Foo.bars[Bar.x Bar.broken[Bar.x]]",
+            "Foo.bars[Bar.x Bar.broken[Bar.x]]",
+        ),
+    ] {
+        find.check(data, selections, expected).await;
+    }
 }
 
 #[tokio::test]
