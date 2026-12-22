@@ -51,4 +51,4 @@ Methods that read a value return a `Result`, which is why there are so many `?`.
 
 A schema that is not valid, or a file that is missing, is a compile error with the name of the file. So is a resolver for a marker that does not exist or with the wrong type. Change the schema and the compiler shows you which resolvers have to follow.
 
-If you would rather have the generated code as a file, a build script can write it: see [Where the generated code is](../getting-started.md#where-the-generated-code-is).
+In a crate with [`module!`](tenants.md), a build script writes the generated code to a file that your IDE can open: see [Where the generated code is](../getting-started.md#where-the-generated-code-is).

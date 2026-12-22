@@ -51,6 +51,14 @@ extend type Query {
 }
 ```
 
+`modules/characters/build.rs` generates the Rust types of the schema. They are in a file, so your IDE can open them:
+
+```rust
+fn main() {
+    cortenql::build();
+}
+```
+
 `modules/characters/src/lib.rs`:
 
 ```rust
@@ -77,7 +85,7 @@ let service: CortenQL = compose([characters::module(), planets::module()])?.buil
 let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId::Base).await?;
 ```
 
-`module!` finds the schema files by itself, generates the Rust types at compile time in `schema`, and collects every `#[resolver]` of the crate. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.
+`cortenql::build` finds the schema files by itself. `module!` includes the types as `schema` and collects every `#[resolver]` of the crate. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.
 
 Modules can use the types of each other's schemas, also in circles, without depending on each other's crates. What resolvers need from the app, like a database, it adds with `posts::module().with_service(database)`, and `#[resolver(database)]` takes it.
 
@@ -88,7 +96,7 @@ The public package and its Rust library are both named **`cortenql`**. Use Rust 
 After the first release, add `cortenql = "0.1"` under `[dependencies]` or run `cargo add cortenql`. The [package quickstart](crates/cortenql/README.md) includes a complete application.
 
 - **One framework dependency.** Import the library with `use cortenql::prelude::*;`. Generated code uses `::cortenql`. If your manifest uses another alias such as `graph`, add `extern crate graph as cortenql;` at your crate root.
-- **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every tenant have `cortenql.workspace = true`.
+- **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every tenant have `cortenql.workspace = true`. A module has it under `[build-dependencies]` too, for its `build.rs`.
 - **Application dependencies.** The host starts an async runtime such as Tokio. Add an HTTP server such as Axum to serve requests over the network.
 
 ```toml
@@ -104,7 +112,7 @@ Until publication, use the checkout path above. See the [release checks](docs/re
 
 [Getting started](docs/getting-started.md) goes through a first service step by step.
 
-For services that want the generated files on disk, `examples/tutorials` generates its types in a build script with `cortenql_codegen`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
+`examples/tutorials` generates the types of single files in a build script with `cortenql_codegen`. `TenantModule::with_field` and its siblings register a resolver by hand, as the tests do.
 
 ## Layout
 

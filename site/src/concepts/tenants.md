@@ -11,13 +11,14 @@ my-app/
   src/main.rs
   modules/books/
     Cargo.toml
+    build.rs
     schema/books.graphqls
     src/lib.rs
   modules/authors/
     ...
 ```
 
-One line in `lib.rs` makes the crate a module: `cortenql::module!();`. It reads every file in the folder `schema`, generates the Rust types in `crate::schema`, and collects every `#[resolver]` of the crate. There is no list of files or resolvers to keep up to date. The host lists the modules in `compose([books::module(), authors::module()])`. What resolvers need from the host, such as a database, it adds with `books::module().with_service(database)`, and `#[resolver(database)]` takes it.
+Two lines make the crate a module. `cortenql::build();` in the `main` function of `build.rs` reads every file in the folder `schema` and generates the Rust types into a file that your IDE can open. For that, `cortenql` is in the `[build-dependencies]` too. `cortenql::module!();` in `lib.rs` includes the types as `crate::schema` and collects every `#[resolver]` of the crate. There is no list of files or resolvers to keep up to date. The host lists the modules in `compose([books::module(), authors::module()])`. What resolvers need from the host, such as a database, it adds with `books::module().with_service(database)`, and `#[resolver(database)]` takes it.
 
 The name of the crate identifies the tenant in errors and metrics.
 
@@ -53,6 +54,6 @@ Leave a tenant out of the list, and its fields are gone from the schema. Nothing
 
 ## When types refer to each other
 
-Often a `Film` of one team has a list of `Planet`s of another, and the other way around. Write the schemas like that. The crates in `modules` do not depend on each other, but `module!` generates the Rust types for the schemas of all of them, so the module of the films can use `schema::Planet`, as in the [Star Wars example](../examples/starwars.md). It returns a reference to a planet, and the engine asks the other module for its fields.
+Often a `Film` of one team has a list of `Planet`s of another, and the other way around. Write the schemas like that. The crates in `modules` do not depend on each other, but `cortenql::build` generates the Rust types for the schemas of all of them, so the module of the films can use `schema::Planet`, as in the [Star Wars example](../examples/starwars.md). It returns a reference to a planet, and the engine asks the other module for its fields.
 
 Only fields with `@backingData` stay in the module that declares them. If two modules need each other's types, neither can be left out: the service does not start without one of them. The [blog app](../examples/blog-app.md) is built like this.

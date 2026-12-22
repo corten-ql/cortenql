@@ -39,13 +39,13 @@ What follows from them:
 
 ## Composing a service
 
-Each module of an app is a package in its folder `modules`, with SDL in a folder `schema` and `cortenql::module!()` in its `lib.rs`. `crates/cortenql/src/tenant.rs` documents it.
+Each module of an app is a package in its folder `modules`, with SDL in a folder `schema`, `cortenql::build()` in its `build.rs` and `cortenql::module!()` in its `lib.rs`. `crates/cortenql/src/tenant.rs` documents it.
 
-**Types.** `module!` calls `schema!` without files, which reads the `schema` folders of all packages in `modules` and of the app itself. So every module has its own copy of the Rust types of the whole schema, and types of different modules can refer to each other without a dependency between their crates. The copies never meet: modules only exchange values through the engine, which knows types by their names. A field with `@backingData` exists only in the module that declares it. The price is that a change of any schema file rebuilds all modules of the app. `schema!` with a list of files has only the types of those.
+**Types.** `module!` includes the file that `cortenql::build` writes in the build script, which reads the `schema` folders of all packages in `modules` and of the app itself. So every module has its own copy of the Rust types of the whole schema, and types of different modules can refer to each other without a dependency between their crates. The copies never meet: modules only exchange values through the engine, which knows types by their names. A field with `@backingData` exists only in the module that declares it. The price is that a change of any schema file rebuilds all modules of the app. `schema!` with a list of files has only the types of those.
 
 **The service.** `module()` returns a `Tenant`: the SDL of the module's own files, and where its resolvers are registered. The host calls `compose` with the modules it wants, which makes the resolvers with the services of their module. The schema of the service is the SDL of the modules in order, and a module that is left out is gone with its fields. The service then only starts if the others do not need its types.
 
-**New files.** Cargo rebuilds a crate when a file that it included changes or disappears, but it does not see a new file in a folder. In debug builds `compose` compares the folder with the files that were compiled in, and fails if one is missing.
+**New files.** The build script tells Cargo to watch the `schema` folders, so Cargo notices when a file is added, changed or removed. It cannot watch a folder that does not exist without building every time. So a `schema` folder that is new in another package is noticed when the `Cargo.toml` of the app changes, as it does for a new module.
 
 `site/snippets/tests/module.rs` tests `module!`, and `crates/cortenql/tests/compose.rs` tests `compose` with tenants made by hand. `.github/scripts/check_consumer.sh` builds a copy of the starter outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
 

@@ -160,12 +160,13 @@ No file of another module changes. The framework calls what a module gives to th
 
 The [CLI starter](../examples/cli-starter) has this layout. [`examples/blog-app`](../examples/blog-app/README.md) is a small service whose modules refer to each other's types, and [`examples/starwars`](../examples/starwars/README.md) a larger one.
 
-> **After 0.1.0** most of these steps are gone. `cortenql::module!();` in `lib.rs` replaces `mod schema`, the list of files and `pub fn module()`, and the types of modules can refer to each other. In 0.1.0, one crate has to generate the types for all modules that do.
+> **After 0.1.0** most of these steps are gone. `cortenql::build();` in a `build.rs` and `cortenql::module!();` in `lib.rs` replace `mod schema`, the list of files and `pub fn module()`, and the types of modules can refer to each other. In 0.1.0, one crate has to generate the types for all modules that do.
 
 ## Where the generated code is
 
+- **`cortenql::build()`** in the `build.rs` of a module writes the types to the file `schema.rs` in `OUT_DIR`, a folder below `target/`, and `module!` includes it. Your IDE can open it. Cargo notices when a schema file is added, changed or removed.
 - **`schema!`** generates the types inside the compiler. Only the macro call is in your sources. Cargo rebuilds when a listed file changes; a new file has to be added to the call.
-- **A build script** with `cortenql_codegen::generate_from_files` writes the same code to a file in `OUT_DIR`, which you `include!`. Use it if you want to read the generated file or generate from files that are found at build time. [`examples/tutorials`](../examples/tutorials) does this.
+- **A build script** with `cortenql_codegen::generate_from_files` writes the same code to a file in `OUT_DIR`, which you `include!`. Use it for single files, without `module!`. [`examples/tutorials`](../examples/tutorials) does this.
 
 ## What to read next
 
