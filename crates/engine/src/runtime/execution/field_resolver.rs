@@ -191,9 +191,73 @@ fn dispatch_fields(
         let fields = collected.fields.values().cloned().collect();
         return dispatch_serially(parameters.clone(), object_type, reader.cloned(), fields);
     }
-    let mut dispatches = Vec::with_capacity(collected.fields.len());
-    for field in collected.fields.values() {
-        let field_parameters = parameters.for_field(&object_type, field)?;
+    if !collected.requires_execution_plan(&parameters.defer_usages) {
+        return dispatch_together(parameters, &object_type, reader, collected.fields.values());
+    }
+    let dispatches = start_fields(parameters, &object_type, reader, collected.fields.values())?;
+    let all = wait_for_all(parameters.scope(), &dispatches);
+    let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
+    let dispatches = collected.fields.keys().zip(&dispatches).filter(|(name, _)| plan.fields.contains_key(*name));
+    Ok(Dispatch { non_deferred: Value::wait_all(dispatches.map(|(_, dispatch)| &dispatch.non_deferred)), ..all })
+}
+
+/// Starts all of the fields that have something to do. If the object is a node that is not loaded yet, the fields
+/// that are only read from it wait for it together, and not each on its own.
+fn dispatch_together<'a>(
+    parameters: &Arc<ExecutionParameters>,
+    object_type: &GraphQLObjectType,
+    reader: Option<&LedgerReader>,
+    fields: impl Iterator<Item = &'a Arc<CollectedField>>,
+) -> Outcome<Dispatch<()>> {
+    let scope = parameters.scope();
+    let resolution = parameters.current_object_engine_result.resolution();
+    if !matches!(resolution, Value::Pending(_)) {
+        return Ok(wait_for_all(scope, &start_fields(parameters, object_type, reader, fields)?));
+    }
+    let (waiting, others): (Vec<_>, Vec<_>) = fields.partition(|field| is_only_read(parameters, object_type, field));
+    if waiting.is_empty() {
+        return Ok(wait_for_all(scope, &start_fields(parameters, object_type, reader, others)?));
+    }
+    // A task of its own, because the resolvers of other fields can wait for these ones.
+    let waiting = scope.start({
+        let (parameters, object_type, reader) = (parameters.clone(), object_type.clone(), reader.cloned());
+        let waiting: Vec<_> = waiting.into_iter().cloned().collect();
+        async move {
+            // If this failed, the fields find that out themselves.
+            let _ = resolution.wait().await;
+            let dispatches = start_fields(&parameters, &object_type, reader.as_ref(), &waiting)?;
+            Ok(wait_for_all(parameters.scope(), &dispatches))
+        }
+    });
+    let others = wait_for_all(scope, &start_fields(parameters, object_type, reader, others)?);
+    Ok(wait_for_all(scope, &[Dispatch::flatten(waiting)?, others]))
+}
+
+/// Whether a field is just read from the object, so that nothing of it can start before the object is there. The
+/// `id` of a node is known before that, and resolvers that only need the `id` should not wait.
+fn is_only_read(parameters: &ExecutionParameters, object_type: &GraphQLObjectType, field: &CollectedField) -> bool {
+    let (type_name, field_name) = (&object_type.name, field.field_name());
+    let registry = &parameters.request.dispatcher_registry;
+    let definition = parameters.schema().schema().type_field(type_name, field_name);
+    field_name != "id"
+        && !field_name.starts_with("__")
+        && field.child_plans().is_empty()
+        && registry.field_resolver(type_name, field_name).is_none()
+        && registry.field_checker(type_name, field_name).is_none()
+        && definition.is_ok_and(|definition| !is_parent_field(definition))
+}
+
+/// Starts these fields of the current object, in their order.
+fn start_fields<'a>(
+    parameters: &Arc<ExecutionParameters>,
+    object_type: &GraphQLObjectType,
+    reader: Option<&LedgerReader>,
+    fields: impl IntoIterator<Item = &'a Arc<CollectedField>>,
+) -> Outcome<Vec<Dispatch<SlotValue>>> {
+    let fields = fields.into_iter();
+    let mut dispatches = Vec::with_capacity(fields.size_hint().0);
+    for field in fields {
+        let field_parameters = parameters.for_field(object_type, field)?;
         match resolve_field(&field_parameters, field, reader, true) {
             Ok(dispatch) => dispatches.push(dispatch),
             Err(failure) => {
@@ -203,13 +267,7 @@ fn dispatch_fields(
             }
         }
     }
-    let all = wait_for_all(parameters.scope(), &dispatches);
-    if !collected.requires_execution_plan(&parameters.defer_usages) {
-        return Ok(all);
-    }
-    let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
-    let dispatches = collected.fields.keys().zip(&dispatches).filter(|(name, _)| plan.fields.contains_key(*name));
-    Ok(Dispatch { non_deferred: Value::wait_all(dispatches.map(|(_, dispatch)| &dispatch.non_deferred)), ..all })
+    Ok(dispatches)
 }
 
 /// One dispatch that is done when all of the given ones are, part by part.
