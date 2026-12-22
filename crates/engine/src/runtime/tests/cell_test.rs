@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::{failure, TestException};
 use crate::deferred::deferred_extensions::as_deferred;
 use crate::runtime::cell::{Cell, CellComputeException};
-use crate::runtime::value::Value::{self, Failed, Sync};
+use crate::runtime::value::Value::{self, Failed, Ready};
 
 #[tokio::test]
 async fn write_then_read() {
@@ -24,10 +24,10 @@ async fn read_then_write() {
     let cell = Cell::default();
     let (first, second) = (cell.get_value(0), cell.get_value(1));
     assert!(first.get_completed().is_err());
-    cell.compute_if_absent(|| Ok([Sync("raw"), Sync("check")])).unwrap();
+    cell.compute_if_absent(|| Ok([Ready("raw"), Ready("check")])).unwrap();
     assert_eq!("raw", first.wait().await.unwrap());
     assert_eq!("check", second.wait().await.unwrap());
-    assert_eq!(Sync("raw"), cell.get_value(0));
+    assert_eq!(Ready("raw"), cell.get_value(0));
 }
 
 #[test]
@@ -36,11 +36,11 @@ fn only_the_first_writer_writes() {
     cell.compute_if_absent(|| {
         // Also while the first one is still at it.
         cell.compute_if_absent(|| panic!("already claimed"))?;
-        Ok([Sync("foo"), Sync("bar")])
+        Ok([Ready("foo"), Ready("bar")])
     })
     .unwrap();
     cell.compute_if_absent(|| panic!("already claimed")).unwrap();
-    assert_eq!(Sync("foo"), cell.get_value(0));
+    assert_eq!(Ready("foo"), cell.get_value(0));
 }
 
 /// Both slots fail, and both writers and readers are told.

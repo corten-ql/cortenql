@@ -455,7 +455,7 @@ async fn an_error_of_a_fetcher_comes_before_one_of_the_check() {
         .fetch("Query.field", |environment| {
             let errors = vec![environment.error("by fetcher")];
             let data = json!("partial").into();
-            Ok(crate::runtime::value::Value::Sync(DataFetcherResult { data, errors, ..Default::default() }.into()))
+            Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors, ..Default::default() }.into()))
         })
         .field_checker("Query.field", TestChecker::denying("by check"));
     let result = setup.run("{ field }").await;

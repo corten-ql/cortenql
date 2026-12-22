@@ -7,7 +7,7 @@ An object that has to wait for its fields never tells that they are fetched.
      let dispatch = dispatch.inspect(|dispatch| {
          let object = parameters.current_object_engine_result.clone();
 -        dispatch.shallow.clone().on_completion(move |_| {
-+        if !matches!(dispatch.shallow, Value::Async(_)) {
++        if !matches!(dispatch.shallow, Value::Pending(_)) {
              object.field_resolution_state().complete(());
 -        });
 +        }
