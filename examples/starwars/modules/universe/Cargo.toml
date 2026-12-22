@@ -6,7 +6,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-starwars_common = { path = "../../common" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 cortenql.workspace = true
 
 [lints]

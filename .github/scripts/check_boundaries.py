@@ -38,9 +38,8 @@ EXAMPLES = {
     "blog_app": {"cortenql", "blog_common", "accounts", "posts"},
     "tutorials": {"cortenql"},
     "docs_snippets": {"cortenql"},
-    "starwars_common": {"cortenql"},
-    "filmography": {"cortenql", "starwars_common"},
-    "universe": {"cortenql", "starwars_common"},
+    "filmography": {"cortenql"},
+    "universe": {"cortenql"},
     "starwars": {"cortenql", "filmography", "universe"},
 }
 
