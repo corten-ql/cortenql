@@ -185,8 +185,8 @@ impl RequestScope {
         let values: Vec<_> = values.into_iter().collect();
         let all = Value::wait_all(values.iter().cloned());
         if let Value::Failed(_) = all {
-            let pending = values.into_iter().filter(|value| matches!(value, Value::Pending(_)));
-            self.drive(Value::wait_all(pending));
+            // One by one, because one of them can have failed by now.
+            values.into_iter().for_each(|value| drop(self.drive(value)));
         }
         all
     }
