@@ -130,7 +130,22 @@ async fn only_signed_in_clients_see_emails_and_publish() {
 #[tokio::test]
 async fn errors_do_not_tell_clients_about_the_database() {
     let app = App::new().await;
-    // There is no such author, so the statement fails.
+    // The statement fails without its table.
+    sqlx::query("DROP TABLE comments").execute(app.database.statement()).await.unwrap();
+    let comments = "{ posts(first: 1) { edges { node { comments { text } } } } }";
+    assert_eq!(error("INTERNAL", "Something went wrong"), app.error(None, comments, json!({})).await);
+}
+
+#[tokio::test]
+async fn the_viewer_is_the_author_who_sent_the_request() {
+    let app = App::new().await;
+    let viewer = "{ viewer { name email postCount } }";
+    assert_eq!(json!({ "viewer": null }), app.data(None, viewer, json!({})).await);
+    let ada = json!({ "viewer": { "name": "Ada", "email": "ada@example.com", "postCount": 2 } });
+    assert_eq!(ada, app.data(Some("1"), viewer, json!({})).await);
+
+    // The posts module asks for the viewer, so it learns that there is no such author.
     let create = "mutation { createPost(input: { title: \"T\", body: \"B\" }) { id } }";
-    assert_eq!(error("INTERNAL", "Something went wrong"), app.error(Some("99"), create, json!({})).await);
+    let unknown = app.error(Some("99"), create, json!({})).await;
+    assert_eq!(error("NOT_FOUND", "There is no Author with the ID 99"), unknown);
 }

@@ -1,4 +1,6 @@
-//! The authors. This module knows nothing about posts.
+//! The authors, and which of them sent the request. This module knows nothing about posts.
+mod viewer;
+
 use cortenql::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -6,6 +8,7 @@ use std::sync::Arc;
 use blog_common::database::{with_keys, Database};
 use blog_common::errors::{internal, key, not_found};
 use schema::Author;
+pub use viewer::Viewer;
 
 cortenql::module!();
 

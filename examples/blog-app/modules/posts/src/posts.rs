@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use blog_common::database::{with_keys, Database};
 use blog_common::errors::{bad_input, internal, key, not_found};
-use blog_common::Viewer;
 
-use crate::required;
 use crate::schema::{author, mutation, post, query, Author, Post, PostConnection};
+use crate::{required, viewer_key};
 
 const MAX_PAGE_SIZE: i32 = 100;
 
@@ -127,7 +126,7 @@ impl FieldResolver<mutation::CreatePost> for CreatePost {
         let row: PostRow = sqlx::query_as(
             "INSERT INTO posts (author_id, title, body) VALUES (?, ?, ?) RETURNING id, author_id, title, body",
         )
-        .bind(Viewer::of(&ctx)?.author_id)
+        .bind(viewer_key(&ctx).await?)
         .bind(title)
         .bind(body)
         .fetch_one(self.database.statement())
