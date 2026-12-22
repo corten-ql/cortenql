@@ -177,7 +177,7 @@ impl Reader<'_> {
         }
 
         // Waiting for everything at once is cheaper. Failures stay in the cells.
-        let _ = join(Value::wait_all(all_slots).wait(), join_all(observations)).await;
+        let _ = join(Value::wait_all(&all_slots).wait(), join_all(observations)).await;
 
         let mut data = IndexMap::default();
         for state in states {
@@ -203,7 +203,7 @@ impl Reader<'_> {
             result_path: state.path.clone(),
         };
         let finish = instrumentation.begin_fetch_selection(&parameters, Some(instrumentation_state));
-        let all = Value::wait_all(slots.iter().cloned());
+        let all = Value::wait_all(slots);
         Some(async move { finish(all.wait().await.as_ref().err()) })
     }
 
