@@ -22,7 +22,6 @@ use crate::api::materialized_field_value_reader::{
 };
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_error::GraphQLError;
-use crate::runtime::exceptions::InternalEngineException;
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
 use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
@@ -135,24 +134,25 @@ where
     }
 }
 
+/// The object itself could be loaded, so only the field that cannot be read is null.
 #[tokio::test]
-async fn failures_of_the_engine_stay_internal() {
+async fn a_failing_reader_fails_only_the_field() {
     let (reported, handler) = classifying("");
-    let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar } type Bar { x: Int }";
-    let broken = Reader(|_: &dyn EngineObjectData, _: &str, _| Err(failure("broken reader")));
+    let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar y: Int } type Bar { x: Int }";
+    let broken = Reader(|_: &dyn EngineObjectData, name: &str, result| match name {
+        "bar" => Err(failure("broken reader")),
+        _ => Ok(result),
+    });
     let engine = Source::Node
-        .module(sdl, |_| Ok(json!({ "bar": { "x": 1 } })))
+        .module(sdl, |_| Ok(json!({ "bar": { "x": 1 }, "y": 2 })))
         .config(|config| {
             config.data_fetcher_exception_handler = Arc::new(handler);
             config.mat.field_value_reader = Arc::new(broken);
         })
         .engine();
-    let expected = json!({ "foo": null });
-    assert_fails(&engine, "{ foo { bar { x } } }", expected, "/foo", "broken reader").await;
-    let reported = reported.lock().unwrap();
-    assert_eq!(1, reported.len());
-    assert!(reported[0].is::<InternalEngineException>(), "{:?}", reported[0]);
-    assert!((*reported[0]).to_string().contains("broken reader"));
+    let expected = json!({ "foo": { "bar": null, "y": 2 } });
+    assert_fails(&engine, "{ foo { bar { x } y } }", expected, "/foo/bar", "broken reader").await;
+    assert_eq!(1, reported.lock().unwrap().len());
 }
 
 /// The reader adds a field that the object does not have.
