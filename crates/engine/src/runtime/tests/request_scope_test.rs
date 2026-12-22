@@ -8,8 +8,8 @@ use cortenql_errors::throwable::{CancellationException, IllegalStateException, T
 use tokio::sync::Notify;
 
 use super::failure;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::request_scope::RequestScope;
+use crate::runtime::value::Outcome;
 
 /// Work that never ends by itself.
 #[derive(Clone, Default)]

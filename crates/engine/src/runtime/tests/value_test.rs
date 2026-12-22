@@ -6,10 +6,11 @@ use std::sync::{Arc, Mutex};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use super::{failure, TestException};
-use crate::deferred::deferred::{CompletableDeferred, Outcome};
+use crate::deferred::deferred::CompletableDeferred;
 use crate::deferred::deferred_extensions::completed_deferred;
-use crate::deferred::job::{cancellation, Job};
-use crate::runtime::value::Value::{self, Async, Failed, Sync};
+use crate::deferred::job::Job;
+use crate::runtime::value::Value::{self, Failed, Pending, Ready};
+use crate::runtime::value::{cancellation, Outcome};
 
 fn test_failure() -> Throwable {
     TestException.into()
@@ -17,32 +18,32 @@ fn test_failure() -> Throwable {
 fn pending() -> (CompletableDeferred<i32>, Value<i32>) {
     let deferred = CompletableDeferred::new(None);
     let value = Value::from_deferred(deferred.clone());
-    assert!(matches!(value, Async(_)));
+    assert!(matches!(value, Pending(_)));
     (deferred, value)
 }
 
 #[test]
 fn sync_values() {
-    assert_eq!(1, Sync(1).get_completed().unwrap());
-    assert_eq!(Sync(6), Sync(2).map(|v| Ok(v * 3)).unwrap());
-    assert_eq!(Sync(6), Sync(2).flat_map(|v| Ok(Sync(v * 3))).unwrap());
-    assert_eq!(Sync(2), Sync(2).recover(|_| panic!("not failed")).unwrap());
-    assert_eq!(Sync(6), Sync(2).then_apply(|v| Ok(v? * 3)).unwrap());
-    assert_eq!(Sync(6), Sync(2).then_compose(|v| Ok(Sync(v? * 3))).unwrap());
-    assert_eq!(2, Sync(2).as_deferred().get_completed().unwrap().unwrap());
+    assert_eq!(1, Ready(1).get_completed().unwrap());
+    assert_eq!(Ready(6), Ready(2).map(|v| Ok(v * 3)).unwrap());
+    assert_eq!(Ready(6), Ready(2).and_then(|v| Ok(Ready(v * 3))).unwrap());
+    assert_eq!(Ready(2), Ready(2).or_else(|_| panic!("not failed")).unwrap());
+    assert_eq!(Ready(6), Ready(2).then_apply(|v| Ok(v? * 3)).unwrap());
+    assert_eq!(Ready(6), Ready(2).then(|v| Ok(Ready(v? * 3))).unwrap());
+    assert_eq!(2, Ready(2).as_deferred().get_completed().unwrap().unwrap());
 }
 
 /// The failure of a callback goes to the caller, not into the value.
 #[test]
 fn sync_callback_failures() {
-    failure::<TestException>(Sync(2).map(|_| Err::<i32, _>(test_failure())));
-    failure::<TestException>(Sync(2).flat_map(|_| Err::<Value<i32>, _>(test_failure())));
-    failure::<TestException>(Sync(2).then_apply(|_| Err::<i32, _>(test_failure())));
-    failure::<TestException>(Sync(2).then_compose(|_| Err::<Value<i32>, _>(test_failure())));
+    failure::<TestException>(Ready(2).map(|_| Err::<i32, _>(test_failure())));
+    failure::<TestException>(Ready(2).and_then(|_| Err::<Value<i32>, _>(test_failure())));
+    failure::<TestException>(Ready(2).then_apply(|_| Err::<i32, _>(test_failure())));
+    failure::<TestException>(Ready(2).then(|_| Err::<Value<i32>, _>(test_failure())));
     let failed = || Failed::<i32>(Throwable::message("original"));
-    failure::<TestException>(failed().recover(|_| Err(test_failure())));
+    failure::<TestException>(failed().or_else(|_| Err(test_failure())));
     failure::<TestException>(failed().then_apply(|_| Err::<i32, _>(test_failure())));
-    failure::<TestException>(failed().then_compose(|_| Err::<Value<i32>, _>(test_failure())));
+    failure::<TestException>(failed().then(|_| Err::<Value<i32>, _>(test_failure())));
 }
 
 #[test]
@@ -51,24 +52,24 @@ fn failed_values() {
     failure::<TestException>(failed.get_completed());
     failure::<TestException>(failed.as_deferred().get_completed().unwrap());
     assert_eq!(failed, failed.clone().map(|_| -> Outcome<i32> { panic!("failed") }).unwrap());
-    assert_eq!(failed, failed.clone().flat_map(|_| -> Outcome<Value<i32>> { panic!("failed") }).unwrap());
-    assert_eq!(Sync(2), failed.clone().recover(|_| Ok(Sync(2))).unwrap());
+    assert_eq!(failed, failed.clone().and_then(|_| -> Outcome<Value<i32>> { panic!("failed") }).unwrap());
+    assert_eq!(Ready(2), failed.clone().or_else(|_| Ok(Ready(2))).unwrap());
     let check = |outcome: Outcome<i32>| assert!(outcome.unwrap_err().is::<TestException>());
     let applied = failed.clone().then_apply(move |outcome| {
         check(outcome);
         Ok(3)
     });
-    assert_eq!(Sync(3), applied.unwrap());
-    let composed = failed.then_compose(move |outcome| {
+    assert_eq!(Ready(3), applied.unwrap());
+    let composed = failed.then(move |outcome| {
         check(outcome);
-        Ok(Sync(3))
+        Ok(Ready(3))
     });
-    assert_eq!(Sync(3), composed.unwrap());
+    assert_eq!(Ready(3), composed.unwrap());
 }
 
 #[test]
 fn from_deferred() {
-    assert_eq!(Sync(1), Value::from_deferred(completed_deferred(1)));
+    assert_eq!(Ready(1), Value::from_deferred(completed_deferred(1)));
     let (deferred, value) = pending();
     assert!(value.as_deferred().same(&deferred));
     failure::<IllegalStateException>(value.get_completed());
@@ -84,20 +85,20 @@ fn from_deferred() {
 fn pending_values() {
     let (deferred, value) = pending();
     let mapped = value.clone().map(|v| Ok(v * 3)).unwrap();
-    let flat_mapped = value.clone().flat_map(|v| Ok(Sync(v * 3))).unwrap();
+    let flat_mapped = value.clone().and_then(|v| Ok(Ready(v * 3))).unwrap();
     let applied = value.clone().then_apply(|v| Ok(v? * 3)).unwrap();
-    let composed = value.clone().then_compose(|v| Ok(Sync(v? * 3))).unwrap();
+    let composed = value.clone().then(|v| Ok(Ready(v? * 3))).unwrap();
     for pending in [&mapped, &flat_mapped, &applied, &composed] {
-        assert!(matches!(pending, Async(_)));
+        assert!(matches!(pending, Pending(_)));
     }
     let failing: [Value<i32>; 5] = [
         value.clone().map(|_| Err(test_failure())).unwrap(),
-        value.clone().flat_map(|_| Err(test_failure())).unwrap(),
+        value.clone().and_then(|_| Err(test_failure())).unwrap(),
         value.clone().then_apply(|_| Err(test_failure())).unwrap(),
-        value.clone().then_compose(|_| Err(test_failure())).unwrap(),
-        value.clone().then_compose(|_| Ok(Failed(test_failure()))).unwrap(),
+        value.clone().then(|_| Err(test_failure())).unwrap(),
+        value.clone().then(|_| Ok(Failed(test_failure()))).unwrap(),
     ];
-    let not_recovered = value.recover(|_| Err(test_failure())).unwrap();
+    let not_recovered = value.or_else(|_| Err(test_failure())).unwrap();
     deferred.complete(2);
     for value in [mapped, flat_mapped, applied, composed] {
         assert_eq!(6, value.get_completed().unwrap());
@@ -112,17 +113,17 @@ fn pending_values() {
 fn pending_failures() {
     let (deferred, value) = pending();
     let check = |failure: &Throwable| assert!(failure.is::<TestException>());
-    let recovered = value.clone().recover(move |e| {
+    let recovered = value.clone().or_else(move |e| {
         check(&e);
-        Ok(Sync(3))
+        Ok(Ready(3))
     });
     let applied = value.clone().then_apply(move |outcome| {
         check(&outcome.unwrap_err());
         Ok(3)
     });
-    let composed = value.then_compose(move |outcome| {
+    let composed = value.then(move |outcome| {
         check(&outcome.unwrap_err());
-        Ok(Sync(3))
+        Ok(Ready(3))
     });
     deferred.complete_exceptionally(test_failure());
     for value in [recovered, applied, composed] {
@@ -135,22 +136,22 @@ fn pending_failures() {
 fn completed_after_creation() {
     let (deferred, value) = pending();
     deferred.complete(2);
-    assert_eq!(Sync(6), value.clone().map(|v| Ok(v * 3)).unwrap());
-    assert_eq!(Sync(6), value.clone().flat_map(|v| Ok(Sync(v * 3))).unwrap());
-    assert_eq!(Sync(6), value.clone().then_apply(|v| Ok(v? * 3)).unwrap());
-    assert_eq!(Sync(6), value.clone().then_compose(|v| Ok(Sync(v? * 3))).unwrap());
+    assert_eq!(Ready(6), value.clone().map(|v| Ok(v * 3)).unwrap());
+    assert_eq!(Ready(6), value.clone().and_then(|v| Ok(Ready(v * 3))).unwrap());
+    assert_eq!(Ready(6), value.clone().then_apply(|v| Ok(v? * 3)).unwrap());
+    assert_eq!(Ready(6), value.clone().then(|v| Ok(Ready(v? * 3))).unwrap());
     failure::<TestException>(value.map(|_| Err::<i32, _>(test_failure())).unwrap().get_completed());
 
     let (deferred, value) = pending();
     deferred.complete_exceptionally(test_failure());
-    assert_eq!(Sync(3), value.clone().recover(|_| Ok(Sync(3))).unwrap());
-    assert_eq!(Sync(3), value.clone().then_apply(|_| Ok(3)).unwrap());
-    assert_eq!(Sync(3), value.then_compose(|_| Ok(Sync(3))).unwrap());
+    assert_eq!(Ready(3), value.clone().or_else(|_| Ok(Ready(3))).unwrap());
+    assert_eq!(Ready(3), value.clone().then_apply(|_| Ok(3)).unwrap());
+    assert_eq!(Ready(3), value.then(|_| Ok(Ready(3))).unwrap());
 }
 
 #[tokio::test]
 async fn await_or_else() {
-    assert_eq!(42, Sync(42).await_or_else(|_| panic!("not failed")).await.unwrap());
+    assert_eq!(42, Ready(42).await_or_else(|_| panic!("not failed")).await.unwrap());
     let original = test_failure();
     let expected = original.clone();
     let fallback = move |failure: Throwable| {
@@ -170,18 +171,18 @@ async fn await_or_else() {
 
 #[test]
 fn from_outcome() {
-    assert_eq!(Sync(1), Value::from_outcome(Ok(1)));
+    assert_eq!(Ready(1), Value::from_outcome(Ok(1)));
     let error = test_failure();
     assert_eq!(Failed::<i32>(error.clone()), Value::from_outcome(Err(error)));
 }
 
 #[test]
 fn wait_all() {
-    assert_eq!(Sync(()), Value::<i32>::wait_all(&[]));
-    assert_eq!(Sync(()), Value::wait_all(&[Sync(1), Sync(2)]));
+    assert_eq!(Ready(()), Value::<i32>::wait_all(&[]));
+    assert_eq!(Ready(()), Value::wait_all(&[Ready(1), Ready(2)]));
     let error = test_failure();
     let (_never_completed, value) = pending();
-    assert_eq!(Failed(error.clone()), Value::wait_all(&[Sync(1), value, Failed(error), Sync(2)]));
+    assert_eq!(Failed(error.clone()), Value::wait_all(&[Ready(1), value, Failed(error), Ready(2)]));
 
     let (first, a) = pending();
     let (second, b) = pending();
@@ -199,7 +200,7 @@ fn then_compose_cancels_the_inner_value() {
     let (source, value) = pending();
     let inner = CompletableDeferred::<i32>::new(None);
     let returned = Value::from_deferred(inner.clone());
-    let composed = value.then_compose(move |_| Ok(returned)).unwrap().as_deferred();
+    let composed = value.then(move |_| Ok(returned)).unwrap().as_deferred();
     source.complete(1);
     assert!(!composed.is_completed());
     composed.cancel(cancellation("stop"));
@@ -213,7 +214,7 @@ fn on_completion() {
         let seen = seen.clone();
         move |outcome: Outcome<i32>| seen.lock().unwrap().push(outcome.ok())
     };
-    Sync(1).on_completion(record());
+    Ready(1).on_completion(record());
     Failed(test_failure()).on_completion(record());
     let (deferred, value) = pending();
     value.clone().on_completion(record());
@@ -233,9 +234,9 @@ async fn callbacks_do_not_run_after_the_request_is_cancelled() {
         value.clone().on_completion(move |_| {
             observed.fetch_add(1, Ordering::SeqCst);
         });
-        value.then_compose(move |_| {
+        value.then(move |_| {
             composed.fetch_add(1, Ordering::SeqCst);
-            Ok(Sync(1))
+            Ok(Ready(1))
         })
     });
     let result = result.await.unwrap().as_deferred();

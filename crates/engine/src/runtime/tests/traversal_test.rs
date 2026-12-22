@@ -9,12 +9,12 @@ use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{data, error, later, value, Fetched, Setup};
 use crate::api::engine_value::EngineValue;
-use crate::deferred::deferred::{CompletableDeferred, Outcome};
+use crate::deferred::deferred::CompletableDeferred;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 struct Place(&'static str);
 
@@ -22,7 +22,7 @@ struct Place(&'static str);
 fn at(place: &'static str) -> impl Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync {
     move |environment| {
         let local_context = Some(environment.parameters.local_context.with::<Place>(Place(place)));
-        Ok(Value::Sync(DataFetcherResult { data: json!({}).into(), local_context, ..Default::default() }.into()))
+        Ok(Value::Ready(DataFetcherResult { data: json!({}).into(), local_context, ..Default::default() }.into()))
     }
 }
 fn place(environment: &Arc<DataFetchingEnvironment>) -> Fetched {

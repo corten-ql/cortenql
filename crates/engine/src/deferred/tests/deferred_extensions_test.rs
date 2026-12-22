@@ -10,9 +10,10 @@ use std::time::Duration;
 
 use cortenql_errors::throwable::{MessageException, Throwable};
 
-use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
+use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred};
 use crate::deferred::deferred_extensions::*;
-use crate::deferred::job::{cancellation, Job};
+use crate::deferred::job::Job;
+use crate::runtime::value::{cancellation, Outcome};
 
 fn boom() -> Throwable {
     Throwable::message("boom")

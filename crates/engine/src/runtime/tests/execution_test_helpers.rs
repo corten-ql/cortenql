@@ -34,7 +34,7 @@ use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, Resol
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
-use crate::deferred::deferred::{Deferred, Outcome};
+use crate::deferred::deferred::Deferred;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
@@ -48,13 +48,13 @@ use crate::runtime::resolvers::dispatcher::{CheckerDispatcherImpl, DispatcherReg
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 use crate::runtime::select::EngineSelectionSetFactoryImpl;
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 pub type Fetched = Outcome<Value<EngineValue>>;
 type Fetcher = Arc<dyn Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync>;
 
 pub fn value(value: JsonValue) -> Fetched {
-    Ok(Value::Sync(value.into()))
+    Ok(Value::Ready(value.into()))
 }
 pub fn later(value: Deferred<EngineValue>) -> Fetched {
     Ok(Value::from_deferred(value))

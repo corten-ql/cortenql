@@ -23,8 +23,9 @@ use cortenql_errors::throwable::{CortenQLException, Throwable};
 use futures_util::future::BoxFuture;
 use tokio::task::AbortHandle;
 
-use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred, Outcome};
+use crate::deferred::deferred::{AnyDeferred, CompletableDeferred, Deferred};
 use crate::deferred::job::Job;
+use crate::runtime::value::Outcome;
 
 /// What a deferred can hold. Every reader gets a clone, possibly on another thread.
 pub trait Value: Clone + Send + 'static {}

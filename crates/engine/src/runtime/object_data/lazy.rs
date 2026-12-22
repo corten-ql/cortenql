@@ -20,9 +20,9 @@ use crate::api::engine_object_data::{
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
-use crate::deferred::job::cancellation;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::value::cancellation;
 
 /// Shared object data of any kind.
 type ObjectData = Arc<dyn EngineObjectData>;

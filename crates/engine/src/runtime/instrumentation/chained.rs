@@ -15,7 +15,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::ExecutionInput;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{
@@ -23,6 +22,7 @@ use crate::runtime::instrumentation::{
     NodeFetchingParameters, Observation, Observer,
 };
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::value::Outcome;
 
 /// An instrumentation that can be shared between requests.
 type SharedInstrumentation = Arc<dyn Instrumentation>;

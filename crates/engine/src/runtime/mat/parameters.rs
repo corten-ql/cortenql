@@ -11,12 +11,12 @@ use super::{
     VariableInliner,
 };
 use crate::api::resolution_policy::ResolutionPolicy;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{illegal_state, result_key};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::runtime::query_plan::{Field, Selection, SelectionSet};
+use crate::runtime::value::Outcome;
 
 /// What a ledger has to materialize, so that the selected fields of an object can be read.
 pub struct MatParameters {

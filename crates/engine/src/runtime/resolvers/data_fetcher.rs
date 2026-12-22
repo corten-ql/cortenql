@@ -25,7 +25,6 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
@@ -35,7 +34,7 @@ use crate::runtime::execution::parameters::{ExecutionParameters, ResolverOutputC
 use crate::runtime::mat::LedgerReader;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
 pub trait DataFetcher: Send + Sync {
@@ -175,15 +174,15 @@ impl DataFetcher for PropertyDataFetcher {
         let source = &environment.parameters.source;
         let field_name = environment.field.field_name();
         if let EngineValue::Scalar(JsonValue::Object(properties)) = source {
-            return Ok(Value::Sync(properties.get(field_name.as_str()).cloned().unwrap_or_default().into()));
+            return Ok(Value::Ready(properties.get(field_name.as_str()).cloned().unwrap_or_default().into()));
         }
-        let Some(data) = as_object_data(source) else { return Ok(Value::Sync(EngineValue::Null)) };
+        let Some(data) = as_object_data(source) else { return Ok(Value::Ready(EngineValue::Null)) };
         if let Some(sync) = data.as_sync() {
             let value = sync.get_or_null(field_name)?;
             if !value.is_null() || sync.is_present(field_name) {
-                return Ok(Value::Sync(value));
+                return Ok(Value::Ready(value));
             }
-            return Ok(Value::Sync(report_missing_field(environment, &sync.object_type().name).unwrap_or(value)));
+            return Ok(Value::Ready(report_missing_field(environment, &sync.object_type().name).unwrap_or(value)));
         }
         let environment = environment.clone();
         let scope = environment.parameters.scope().clone();
@@ -211,7 +210,7 @@ impl DataFetcher for LedgerDataFetcher {
             read.field_is_missing.then(report).flatten().unwrap_or(read.value)
         };
         if let Some(read) = self.reader.read_if_ready(&self.key)? {
-            return Ok(Value::Sync(to_value(read, environment)));
+            return Ok(Value::Ready(to_value(read, environment)));
         }
         let (reader, key, environment) = (self.reader.clone(), self.key.clone(), environment.clone());
         let scope = environment.parameters.scope().clone();

@@ -22,11 +22,10 @@ use crate::api::resolver_instrumentation::{
 };
 use crate::api::result_path::ResultPath;
 use crate::deferred::deferred::CompletableDeferred;
-use crate::deferred::job::cancellation;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue};
 use crate::runtime::object_data::sync::{Reader, SyncProxyEngineObjectData};
-use crate::runtime::value::Value;
+use crate::runtime::value::{cancellation, Value};
 
 type Slot = Value<SlotValue>;
 
@@ -35,16 +34,16 @@ const SDL: &str = "directive @bypassPolicyCheck on FIELD
     type Child { name: String child: Child }";
 
 fn result(engine_result: EngineResult) -> Slot {
-    Value::Sync(SlotValue::Raw(Arc::new(FieldResolutionResult { engine_result, ..Default::default() })))
+    Value::Ready(SlotValue::Raw(Arc::new(FieldResolutionResult { engine_result, ..Default::default() })))
 }
 fn leaf(value: JsonValue) -> Slot {
     result(EngineResult::Leaf(value.into()))
 }
 fn allowed() -> Slot {
-    Value::Sync(SlotValue::Checker(CheckerResult::Success))
+    Value::Ready(SlotValue::Checker(CheckerResult::Success))
 }
 fn denied() -> Slot {
-    Value::Sync(SlotValue::Checker(CheckerResult::Error(Arc::new(Denied))))
+    Value::Ready(SlotValue::Checker(CheckerResult::Error(Arc::new(Denied))))
 }
 fn item(raw: Slot, check: Slot) -> FieldCell {
     FieldCell::from([raw, check])
@@ -105,7 +104,7 @@ async fn fields_of_objects() {
     let fields = vec![
         (key("x"), leaf(json!(1)), allowed()),
         (key_with("x", Some("other"), json!({})), leaf(json!(2)), allowed()),
-        (key("y"), result(EngineResult::Null), Value::Sync(SlotValue::Null)),
+        (key("y"), result(EngineResult::Null), Value::Ready(SlotValue::Null)),
         (key_with("many", None, json!({"n": 1})), leaf(json!(3)), allowed()),
         (key_with("many", Some("more"), json!({"n": 2, "all": true})), leaf(json!(4)), allowed()),
         (key("child"), result(EngineResult::Object(inner)), allowed()),
@@ -139,7 +138,7 @@ async fn failures_are_kept_for_the_one_who_reads_the_field() {
     failure::<TestException>(read_x(&READER, leaf(json!(1)), denied()).await);
 
     let schema = schema(SDL);
-    let bad = Value::Sync(SlotValue::Raw(Arc::new(FieldResolutionResult::from_errors(vec![error()]))));
+    let bad = Value::Ready(SlotValue::Raw(Arc::new(FieldResolutionResult::from_errors(vec![error()]))));
     let items = vec![item(leaf(json!(1)), allowed()), item(bad, allowed()), item(leaf(json!(3)), allowed())];
     let fields =
         vec![(key("list"), list(items), allowed()), (key("x"), leaf(json!(1)), allowed()), (key("y"), raw, allowed())];
@@ -251,7 +250,7 @@ async fn observers_learn_when_the_values_are_there() {
         assert!(recorder.finished.lock().unwrap().is_empty());
         match &outcome {
             Ok(value) => {
-                let Value::Sync(value) = leaf(value.clone()) else { unreachable!() };
+                let Value::Ready(value) = leaf(value.clone()) else { unreachable!() };
                 assert!(raw.complete(value));
             }
             Err(failure) if failure.is_cancellation() => {

@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use cortenql_errors::throwable::{CancellationException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use tokio::task::futures::TaskLocalFuture;
 
 tokio::task_local! {
@@ -149,9 +149,4 @@ impl fmt::Debug for Job {
         };
         write!(f, "Job({phase})")
     }
-}
-
-/// Kotlin: `job.cancel()` without a cause.
-pub fn cancellation(message: &str) -> Throwable {
-    CancellationException::new(message).into()
 }

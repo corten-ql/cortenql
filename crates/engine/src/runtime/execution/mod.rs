@@ -67,7 +67,7 @@ use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
-use crate::deferred::deferred::{Deferred, Outcome};
+use crate::deferred::deferred::Deferred;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
@@ -85,6 +85,7 @@ use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery, 
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
 use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
+use crate::runtime::value::Outcome;
 
 /// An operation that is valid for the active schema of the request.
 pub struct OperationRequest {

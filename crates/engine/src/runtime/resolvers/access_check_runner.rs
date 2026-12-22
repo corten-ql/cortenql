@@ -17,7 +17,6 @@ use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::field_helpers::{illegal_state, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::launch_query_plan;
@@ -28,14 +27,14 @@ use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::flatten_index;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, EngineObjectDataFactory};
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// The result of a check, or null if there is nothing to check.
 pub type CheckValue = Value<SlotValue>;
 
 /// Whether the value is the ready null that stands for "no checker applies".
 fn is_unchecked(check: &CheckValue) -> bool {
-    matches!(check, Value::Sync(SlotValue::Null))
+    matches!(check, Value::Ready(SlotValue::Null))
 }
 
 /// Starts the check of the current field, with the arguments of the field.
@@ -48,7 +47,7 @@ pub fn field_check(
 ) -> Outcome<CheckValue> {
     let (type_name, field_name) = (&parameters.step_info.object_type()?.name, environment.field.field_name());
     let Some(checker) = parameters.request.dispatcher_registry.field_checker(type_name, field_name) else {
-        return Ok(Value::Sync(SlotValue::Null));
+        return Ok(Value::Ready(SlotValue::Null));
     };
     let result = &parameters.current_object_engine_result;
     let arguments = environment.shared_arguments().clone();
@@ -67,7 +66,7 @@ pub fn type_check(
 ) -> Outcome<CheckValue> {
     let object_type = object.object_type();
     let Some(checker) = parameters.request.dispatcher_registry.type_checker(&object_type.name) else {
-        return Ok(Value::Sync(SlotValue::Null));
+        return Ok(Value::Ready(SlotValue::Null));
     };
     let plans = environment.field.field().field_type_child_plans.plans_for(&object_type.name)?;
     let mut parameters = parameters.clone();
@@ -108,7 +107,7 @@ pub fn combine_with_type_check(
         return Ok(field_check);
     }
     let (parameters, environment) = (parameters.clone(), environment.clone());
-    field_result.flat_map(move |result| {
+    field_result.and_then(move |result| {
         let object = match &result.engine_result {
             EngineResult::Object(object) => object,
             EngineResult::Null => return Ok(field_check),
@@ -124,7 +123,7 @@ pub fn combine_with_type_check(
         if is_unchecked(&field_check) {
             return Ok(type_check);
         }
-        field_check.flat_map(|field_result| {
+        field_check.and_then(|field_result| {
             type_check.map(move |type_result| match (type_result, field_result) {
                 (SlotValue::Checker(type_result), SlotValue::Checker(field_result)) => {
                     Ok(SlotValue::Checker(type_result.combine(&field_result)))

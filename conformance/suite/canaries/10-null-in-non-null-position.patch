@@ -9,5 +9,5 @@ A null stays where the schema excludes it, with an error.
 -        Ok(match parameters.constants.operation.propagates_nulls {
 +        Ok(match false && parameters.constants.operation.propagates_nulls {
              true => Value::Failed(failure.into()),
-             false => Value::Sync(value),
+             false => Value::Ready(value),
          })

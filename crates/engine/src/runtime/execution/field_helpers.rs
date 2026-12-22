@@ -17,7 +17,6 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::variables_resolver::ResolveContext;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::collect_fields::{
     CollectContext, CollectFields, CollectSubfields, Collected, CollectedField,
 };
@@ -32,6 +31,7 @@ use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::{QueryPlan, SelectionSet};
 use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
 use crate::runtime::select::{is_composite, ExecutionSelectionSet};
+use crate::runtime::value::Outcome;
 
 /// The fields to execute on the current object, which is of type `object_type`.
 ///

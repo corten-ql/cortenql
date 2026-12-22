@@ -19,10 +19,10 @@ use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::from_selection_set_variables;
-use crate::deferred::deferred::Outcome;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation};
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
+use crate::runtime::value::Outcome;
 
 #[tokio::test]
 async fn finds_the_operation() {
@@ -455,7 +455,7 @@ async fn an_error_of_a_fetcher_comes_before_one_of_the_check() {
         .fetch("Query.field", |environment| {
             let errors = vec![environment.error("by fetcher")];
             let data = json!("partial").into();
-            Ok(crate::runtime::value::Value::Sync(DataFetcherResult { data, errors, ..Default::default() }.into()))
+            Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors, ..Default::default() }.into()))
         })
         .field_checker("Query.field", TestChecker::denying("by check"));
     let result = setup.run("{ field }").await;

@@ -13,12 +13,12 @@ use crate::api::checker_result::CheckerResult;
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
-use crate::deferred::deferred::{CompletableDeferred, Deferred, Outcome};
+use crate::deferred::deferred::{CompletableDeferred, Deferred};
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
-use crate::runtime::value::Value;
+use crate::runtime::value::{Outcome, Value};
 
 /// Something that a test waits for, or completes.
 fn signal<T: Clone + Send + Sync + 'static>() -> Arc<CompletableDeferred<T>> {
@@ -140,13 +140,13 @@ async fn a_cancelled_fetcher_only_fails_its_own_field() {
     for is_already_cancelled in [false, true] {
         let source = signal::<EngineValue>();
         if is_already_cancelled {
-            source.deferred().cancel(crate::deferred::job::cancellation("resolver cancelled"));
+            source.deferred().cancel(crate::runtime::value::cancellation("resolver cancelled"));
         }
         let failed = deferred(&source);
         let setup = Setup::new("type Query { failed: String sibling: String }")
             .fetch("Query.failed", move |_| later(failed.clone()))
             .fetch("Query.sibling", move |_| {
-                source.deferred().cancel(crate::deferred::job::cancellation("resolver cancelled"));
+                source.deferred().cancel(crate::runtime::value::cancellation("resolver cancelled"));
                 value(json!("sibling result"))
             });
         let result = setup.run("{ failed sibling }").await;
@@ -353,7 +353,7 @@ async fn results_with_errors_can_be_nested_in_lists() {
                 ..DataFetcherResult::default()
             };
             let rows = [vec![item(1), failed.into()], vec![item(3), item(4)]];
-            Ok(Value::Sync(rows.map(EngineValue::from).to_vec().into()))
+            Ok(Value::Ready(rows.map(EngineValue::from).to_vec().into()))
         })
         .fetch("MatrixItem.errorProneValue", |environment| {
             let number = environment.parameters.source.to_json().unwrap()["value"].as_i64().unwrap();
@@ -364,7 +364,7 @@ async fn results_with_errors_can_be_nested_in_lists() {
                 },
                 _ => DataFetcherResult { data: json!(number).into(), ..DataFetcherResult::default() },
             };
-            Ok(Value::Sync(result.into()))
+            Ok(Value::Ready(result.into()))
         });
     let result = setup.run("{ matrix { value errorProneValue } }").await;
     let expected = json!({"matrix": [
