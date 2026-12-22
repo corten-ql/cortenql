@@ -54,7 +54,7 @@ pub type Fetched = Outcome<Value<EngineValue>>;
 type Fetcher = Arc<dyn Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync>;
 
 pub fn value(value: JsonValue) -> Fetched {
-    Ok(Value::Sync(value.into()))
+    Ok(Value::Ready(value.into()))
 }
 pub fn later(value: Deferred<EngineValue>) -> Fetched {
     Ok(Value::from_deferred(value))

@@ -69,7 +69,7 @@ impl DataFetcher for IntrospectionDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
         let schema = environment.parameters.schema().schema();
         let name = environment.field.field_name().as_str();
-        Ok(Value::Sync(match name {
+        Ok(Value::Ready(match name {
             "__typename" => text(&environment.parent_type().name),
             "__schema" => item(Item::Schema),
             "__type" => {

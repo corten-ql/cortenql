@@ -10,4 +10,4 @@ The next field of a mutation starts when the one before it is fetched, but not w
 +        let non_deferred = dispatch.shallow.clone().map(|_| Ok(()))?;
          dispatches.push(dispatch);
          match non_deferred {
-             Value::Sync(()) => {}
+             Value::Ready(()) => {}

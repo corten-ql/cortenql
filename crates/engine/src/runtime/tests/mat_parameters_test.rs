@@ -252,7 +252,7 @@ async fn variables_of_outer_fields_are_inlined() {
 async fn union_members_keep_their_type_condition() {
     let sdl = "type Query { f: U } union U = A | B type A { g: G } type B { y: Int } type G { x: Int }";
     let setup = Setup::new(sdl).fetch("Query.f", |environment| {
-        Ok(Value::Sync(EngineValue::Object(object(&environment.parameters, "A", [("g", json!({}).into())]))))
+        Ok(Value::Ready(EngineValue::Object(object(&environment.parameters, "A", [("g", json!({}).into())]))))
     });
     let parameters = capture(setup, "G.x", "{ f { ... on A { g { x } } } }").await;
     let result = below(&parameters, &[segment("A", key("f")), segment("G", key("g"))], "");

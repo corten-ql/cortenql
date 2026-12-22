@@ -22,7 +22,7 @@ struct Place(&'static str);
 fn at(place: &'static str) -> impl Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync {
     move |environment| {
         let local_context = Some(environment.parameters.local_context.with::<Place>(Place(place)));
-        Ok(Value::Sync(DataFetcherResult { data: json!({}).into(), local_context, ..Default::default() }.into()))
+        Ok(Value::Ready(DataFetcherResult { data: json!({}).into(), local_context, ..Default::default() }.into()))
     }
 }
 fn place(environment: &Arc<DataFetchingEnvironment>) -> Fetched {

@@ -353,7 +353,7 @@ async fn results_with_errors_can_be_nested_in_lists() {
                 ..DataFetcherResult::default()
             };
             let rows = [vec![item(1), failed.into()], vec![item(3), item(4)]];
-            Ok(Value::Sync(rows.map(EngineValue::from).to_vec().into()))
+            Ok(Value::Ready(rows.map(EngineValue::from).to_vec().into()))
         })
         .fetch("MatrixItem.errorProneValue", |environment| {
             let number = environment.parameters.source.to_json().unwrap()["value"].as_i64().unwrap();
@@ -364,7 +364,7 @@ async fn results_with_errors_can_be_nested_in_lists() {
                 },
                 _ => DataFetcherResult { data: json!(number).into(), ..DataFetcherResult::default() },
             };
-            Ok(Value::Sync(result.into()))
+            Ok(Value::Ready(result.into()))
         });
     let result = setup.run("{ matrix { value errorProneValue } }").await;
     let expected = json!({"matrix": [

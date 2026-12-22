@@ -23,21 +23,21 @@ pub fn cancellation(message: &str) -> Throwable {
 
 /// A result that is ready, failed or pending.
 ///
-/// Transforming a value gives a synchronous result where possible.
+/// Transforming a value that is ready gives one that is ready.
 ///
-/// The callbacks return an [`Outcome`] because they may fail. For a synchronous value the callback
-/// runs at once, and its failure is returned to the caller as `Err`. For an asynchronous value the
+/// The callbacks return an [`Outcome`] because they may fail. For a value that is ready the callback
+/// runs at once, and its failure is returned to the caller as `Err`. For a pending value the
 /// failure ends up in the new value.
 #[derive(Clone)]
 pub enum Value<T> {
     /// Ready, with success.
-    Sync(T),
+    Ready(T),
     /// Ready, with a failure.
     Failed(Throwable),
     /// Pending when it was created, or cancelled.
-    Async(Deferred<T>),
+    Pending(Deferred<T>),
 }
-use Value::{Async, Failed, Sync};
+use Value::{Failed, Pending, Ready};
 
 impl<T: DeferredValue> Value<T> {
     /// Synchronous if the deferred is completed. One that is cancelled stays a cancelled deferred, so
@@ -46,34 +46,34 @@ impl<T: DeferredValue> Value<T> {
         let deferred = deferred.into();
         match deferred.get_completed() {
             Some(Err(failure)) if !failure.is_cancellation() => Failed(failure),
-            Some(Ok(value)) => Sync(value),
-            _ => Async(deferred),
+            Some(Ok(value)) => Ready(value),
+            _ => Pending(deferred),
         }
     }
 
     /// A ready value: `Sync` for `Ok`, `Failed` for `Err`.
     pub fn from_outcome(outcome: Outcome<T>) -> Self {
-        outcome.map_or_else(Failed, Sync)
+        outcome.map_or_else(Failed, Ready)
     }
 
     /// Transforms a successful value. A failure stays as it is, and `block` is not called.
     pub fn map<U: DeferredValue>(self, block: impl FnOnce(T) -> Outcome<U> + Send + 'static) -> Outcome<Value<U>> {
         Ok(match self {
-            Sync(value) => Sync(block(value)?),
+            Ready(value) => Ready(block(value)?),
             Failed(failure) => Failed(failure),
-            Async(deferred) => Value::from_deferred(deferred.then_apply(block)),
+            Pending(deferred) => Value::from_deferred(deferred.then_apply(block)),
         })
     }
 
     /// Like `map`, for a `block` that returns a value itself. The result is pending as long as either is.
-    pub fn flat_map<U: DeferredValue>(
+    pub fn and_then<U: DeferredValue>(
         self,
         block: impl FnOnce(T) -> Outcome<Value<U>> + Send + 'static,
     ) -> Outcome<Value<U>> {
         match self {
-            Sync(value) => block(value),
+            Ready(value) => block(value),
             Failed(failure) => Ok(Failed(failure)),
-            Async(deferred) => {
+            Pending(deferred) => {
                 let composed = deferred.then_compose(|value| block(value).map(|next| next.as_deferred()));
                 Ok(Value::from_deferred(composed))
             }
@@ -83,18 +83,18 @@ impl<T: DeferredValue> Value<T> {
     /// The value as a deferred. A ready value gives a completed one.
     pub fn as_deferred(&self) -> Deferred<T> {
         match self {
-            Sync(value) => completed_deferred(value.clone()),
+            Ready(value) => completed_deferred(value.clone()),
             Failed(failure) => exceptional_deferred(failure.clone()),
-            Async(deferred) => deferred.clone(),
+            Pending(deferred) => deferred.clone(),
         }
     }
 
     /// Waits for the value. Returns at once if it is ready.
     pub async fn wait(self) -> Outcome<T> {
         match self {
-            Sync(value) => Ok(value),
+            Ready(value) => Ok(value),
             Failed(failure) => Err(failure),
-            Async(deferred) => deferred.await,
+            Pending(deferred) => deferred.await,
         }
     }
 
@@ -105,18 +105,18 @@ impl<T: DeferredValue> Value<T> {
         block: impl FnOnce(Throwable) -> Outcome<T> + Send + 'static,
     ) -> Outcome<T> {
         match self {
-            Sync(value) => Ok(value),
+            Ready(value) => Ok(value),
             Failed(failure) => block(failure),
-            Async(deferred) => deferred.handle(|outcome| outcome.or_else(block)).await,
+            Pending(deferred) => deferred.handle(|outcome| outcome.or_else(block)).await,
         }
     }
 
     /// Like `get_completed`, but moves a ready value out instead of copying it.
     pub fn into_completed(self) -> Outcome<T> {
         match self {
-            Sync(value) => Ok(value),
+            Ready(value) => Ok(value),
             Failed(failure) => Err(failure),
-            Async(deferred) => deferred
+            Pending(deferred) => deferred
                 .take_completed()
                 .unwrap_or_else(|| Err(IllegalStateException("This job has not completed yet".into()).into())),
         }
@@ -125,20 +125,20 @@ impl<T: DeferredValue> Value<T> {
     /// The result of a value that is ready. Fails with an `IllegalStateException` if it is still pending.
     pub fn get_completed(&self) -> Outcome<T> {
         match self {
-            Sync(value) => Ok(value.clone()),
+            Ready(value) => Ok(value.clone()),
             Failed(failure) => Err(failure.clone()),
-            Async(deferred) => deferred
+            Pending(deferred) => deferred
                 .get_completed()
                 .unwrap_or_else(|| Err(IllegalStateException("This job has not completed yet".into()).into())),
         }
     }
 
     /// Replaces a failure with the value that `block` returns. A successful value stays as it is.
-    pub fn recover(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
+    pub fn or_else(self, block: impl FnOnce(Throwable) -> Outcome<Value<T>> + Send + 'static) -> Outcome<Value<T>> {
         match self {
-            Sync(value) => Ok(Sync(value)),
+            Ready(value) => Ok(Ready(value)),
             Failed(failure) => block(failure),
-            Async(deferred) => {
+            Pending(deferred) => {
                 let composed = deferred.exceptionally_compose(|failure| block(failure).map(|next| next.as_deferred()));
                 Ok(Value::from_deferred(composed))
             }
@@ -151,21 +151,21 @@ impl<T: DeferredValue> Value<T> {
         block: impl FnOnce(Outcome<T>) -> Outcome<U> + Send + 'static,
     ) -> Outcome<Value<U>> {
         Ok(match self {
-            Sync(value) => Sync(block(Ok(value))?),
-            Failed(failure) => Sync(block(Err(failure))?),
-            Async(deferred) => Value::from_deferred(deferred.handle(block)),
+            Ready(value) => Ready(block(Ok(value))?),
+            Failed(failure) => Ready(block(Err(failure))?),
+            Pending(deferred) => Value::from_deferred(deferred.handle(block)),
         })
     }
 
     /// Like `then_apply`, for a `block` that returns a value itself.
-    pub fn then_compose<U: DeferredValue>(
+    pub fn then<U: DeferredValue>(
         self,
         block: impl FnOnce(Outcome<T>) -> Outcome<Value<U>> + Send + 'static,
     ) -> Outcome<Value<U>> {
         match self {
-            Sync(value) => block(Ok(value)),
+            Ready(value) => block(Ok(value)),
             Failed(failure) => block(Err(failure)),
-            Async(deferred) => {
+            Pending(deferred) => {
                 let composed = deferred.handle(block).then_compose(|next| Ok(next.as_deferred()));
                 Ok(Value::from_deferred(composed))
             }
@@ -178,9 +178,9 @@ impl<T: DeferredValue> Value<T> {
     /// control flow.
     pub fn on_completion(self, block: impl FnOnce(Outcome<T>) + Send + 'static) {
         let deferred = match self {
-            Sync(value) => return block(Ok(value)),
+            Ready(value) => return block(Ok(value)),
             Failed(failure) => return block(Err(failure)),
-            Async(deferred) => deferred,
+            Pending(deferred) => deferred,
         };
         let caller = CompletionCaller::capture();
         let request_job = Job::current().filter(Job::is_active);
@@ -192,7 +192,7 @@ impl<T: DeferredValue> Value<T> {
         });
     }
 
-    /// Completes when all values do. A synchronous failure is returned at once, without waiting for
+    /// Completes when all values do. A failure that is already there is returned at once, without waiting for
     /// the other values.
     pub fn wait_all(values: &[Value<T>]) -> Value<()> {
         Self::wait_all_of(values)
@@ -206,13 +206,13 @@ impl<T: DeferredValue> Value<T> {
         let mut pending: Vec<Arc<dyn AnyDeferred>> = Vec::new();
         for value in values {
             match value {
-                Sync(_) => {}
+                Ready(_) => {}
                 Failed(failure) => return Failed(failure.clone()),
-                Async(deferred) => pending.push(Arc::new(deferred.clone())),
+                Pending(deferred) => pending.push(Arc::new(deferred.clone())),
             }
         }
         if pending.is_empty() {
-            Sync(())
+            Ready(())
         } else {
             Value::from_deferred(wait_all_deferreds(pending))
         }
@@ -223,9 +223,9 @@ impl<T: DeferredValue> Value<T> {
 impl<T: PartialEq> PartialEq for Value<T> {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Sync(a), Sync(b)) => a == b,
+            (Ready(a), Ready(b)) => a == b,
             (Failed(a), Failed(b)) => a == b,
-            (Async(a), Async(b)) => a.same(b),
+            (Pending(a), Pending(b)) => a.same(b),
             _ => false,
         }
     }
@@ -233,9 +233,9 @@ impl<T: PartialEq> PartialEq for Value<T> {
 impl<T: fmt::Debug> fmt::Debug for Value<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Sync(value) => f.debug_tuple("Sync").field(value).finish(),
+            Ready(value) => f.debug_tuple("Ready").field(value).finish(),
             Failed(failure) => f.debug_tuple("Failed").field(failure).finish(),
-            Async(_) => f.write_str("Async"),
+            Pending(_) => f.write_str("Pending"),
         }
     }
 }

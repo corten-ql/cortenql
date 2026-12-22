@@ -164,7 +164,7 @@ impl ObjectEngineResult {
         // Completion waits for it first.
         match self.0.lazy_resolution_state.get_completed() {
             Some(Err(failure)) => Value::Failed(failure),
-            Some(Ok(LazyResolutionResult::Null)) => Value::Sync(SlotValue::Null),
+            Some(Ok(LazyResolutionResult::Null)) => Value::Ready(SlotValue::Null),
             Some(Ok(LazyResolutionResult::Value)) | None => self.cell_optimistically(key).get_value(slot),
         }
     }
