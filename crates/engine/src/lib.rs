@@ -4,11 +4,9 @@
 //! - [`runtime`] plans operations, executes them and calls the resolvers.
 //! - [`wiring`] creates an engine from a schema, a configuration and the resolvers of the modules.
 //!
-//! The crate-private modules `dataloader` and `deferred` have the batching by tick and the job that cancels
-//! the work of a request.
+//! The crate-private module `dataloader` batches the loads that the tasks of a request make at the same time.
 pub mod api;
 pub(crate) mod dataloader;
-pub(crate) mod deferred;
 pub(crate) mod hashing;
 pub mod runtime;
 pub mod wiring;
