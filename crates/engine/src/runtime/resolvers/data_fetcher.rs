@@ -32,7 +32,7 @@ use crate::runtime::execution::introspection;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::execution::parameters::{ExecutionParameters, ResolverOutputContext};
 use crate::runtime::mat::LedgerReader;
-use crate::runtime::object_data::lazy::as_object_data;
+use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
@@ -177,7 +177,11 @@ impl DataFetcher for PropertyDataFetcher {
         if let EngineValue::Scalar(JsonValue::Object(properties)) = source {
             return Ok(Value::Ready(properties.get(field_name.as_str()).cloned().unwrap_or_default().into()));
         }
-        let Some(data) = as_object_data(source) else { return Ok(Value::Ready(EngineValue::Null)) };
+        let Some(mut data) = as_object_data(source) else { return Ok(Value::Ready(EngineValue::Null)) };
+        // The object that a resolver returned for a node does not need to have the id, but the reference has it.
+        if field_name != "id" {
+            data = LazyEngineObjectData::of(&data).and_then(|lazy| lazy.resolved()).unwrap_or(data);
+        }
         if let Some(sync) = data.as_sync() {
             let value = sync.get_or_null(field_name)?;
             if !value.is_null() || sync.is_present(field_name) {
