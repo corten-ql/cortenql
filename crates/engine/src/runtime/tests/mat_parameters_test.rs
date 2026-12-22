@@ -15,7 +15,7 @@ use crate::api::materialized_field_value_reader::DefaultMaterializedFieldValueRe
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
-use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
 use crate::runtime::mat::{
     selected_key_tree, FilterResult, KeyTree, LedgerMatSource, MatLedgerImpl, MatParameters, MatPath, MatResult,
     MatSource, NullMat, OutputFilter, Segment,
@@ -201,6 +201,21 @@ async fn for_objects_below_the_root() {
 
     let unknown = [segment("A", key("a")), segment("B", key("other"))];
     failure::<IllegalStateException>(try_below(&parameters, &unknown, "B.x"));
+}
+
+/// What a field requires is read from the object around it. That object came from another field, even if it has
+/// the same name.
+#[tokio::test]
+async fn a_field_does_not_lead_to_the_object_around_it() {
+    let setup = Setup::new("type Query { a: A } type A { a: A x: Int }").fetch_value("Query.a", json!({}));
+    let field = capture(setup, "A.a", "{ a { a { x } } }").await;
+    let ExecutionOrigin::Field(object) = &field.origin else { panic!("not a field") };
+    let requirement = ExecutionParameters {
+        origin: ExecutionOrigin::ChildQueryPlan(field.clone(), ChildQueryPlanTarget::CurrentObjectResult),
+        ..ExecutionParameters::clone(object)
+    };
+    let result = below(&Arc::new(requirement), &[segment("A", key("a"))], "A.x");
+    assert!(matches!(result.parameters.origin, ExecutionOrigin::Root));
 }
 
 /// Only the ID of the node itself is known without its resolver.
