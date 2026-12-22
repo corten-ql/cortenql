@@ -20,9 +20,9 @@ Ctrl+C or SIGTERM stops the server after it has answered the requests that it al
 
 | Path | What it has |
 | --- | --- |
-| `modules/accounts/` | the type `Author`: its schema and resolver |
+| `modules/accounts/` | the type `Author`, and `viewer`, the author who sent the request |
 | `modules/posts/` | posts, comments, and the field `postCount` that it adds to `Author` |
-| `common/` | plain Rust code that both modules use: the database handle, the errors that clients get, and the viewer |
+| `common/` | plain Rust code that both modules use: the database handle and the errors that clients get |
 | `src/main.rs` | the service made of the modules, start and shutdown |
 | `src/access.rs` | who the client is, and which fields need that |
 | `src/database.rs`, `migrations/` | opens the database, and the tables with the demo data |
@@ -50,6 +50,12 @@ Each module is a crate with its schema in the folder `schema`, and `cortenql::mo
 It runs at most five SQL statements, whether there are two posts or a hundred. Without batching, each post and each comment would need some of its own. Start the server with `RUST_LOG=sqlx=debug` to see them. `BatchNodeResolver` in `modules/accounts/src/lib.rs` and `BatchFieldResolver` in `modules/posts/src/comments.rs` get everything that waits for them at once, and a test counts the statements.
 
 **Required selections.** `byline` is made of the title and the name of the author. Its resolver in `modules/posts/src/posts.rs` says so with `Requirements::object("title author { name }")`. The client does not have to select them, and an author that is needed twice is loaded once.
+
+**Queries between modules.** `createPost` needs to know who the client is, which only `accounts` knows. So `viewer_key` in `modules/posts/src/lib.rs` runs the query `{ viewer { id } }` within the same request. It gets the author through the schema, like a client, and needs no code of the other module. Clients can select `viewer` too:
+
+```graphql
+{ viewer { name email postCount } }
+```
 
 **Pages.** Put the `endCursor` of one page into `after` to get the next one:
 

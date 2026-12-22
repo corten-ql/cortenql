@@ -1,6 +1,6 @@
 //! Who the client is, and what only some clients may use.
+use accounts::Viewer;
 use axum::http::HeaderMap;
-use blog_common::Viewer;
 use cortenql::prelude::*;
 use posts::schema::{author, mutation};
 

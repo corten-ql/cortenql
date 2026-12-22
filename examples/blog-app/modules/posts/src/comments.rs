@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use blog_common::database::{with_keys, Database};
 use blog_common::errors::{internal, key, not_found};
-use blog_common::Viewer;
 
-use crate::required;
 use crate::schema::{mutation, post, Author, Comment};
+use crate::{required, viewer_key};
 
 #[derive(sqlx::FromRow)]
 struct CommentRow {
@@ -66,7 +65,7 @@ impl FieldResolver<mutation::AddComment> for AddComment {
             "INSERT INTO comments (post_id, author_id, text) SELECT id, ?, ? FROM posts WHERE id = ?
              RETURNING post_id, author_id, text",
         )
-        .bind(Viewer::of(&ctx)?.author_id)
+        .bind(viewer_key(&ctx).await?)
         .bind(text)
         .bind(key(&post_id)?)
         .fetch_optional(self.database.statement())
