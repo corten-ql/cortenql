@@ -5,3 +5,8 @@ type Author implements Node @resolver(isBatching: true) {
   "Only for clients that are signed in."
   email: String
 }
+
+extend type Query {
+  "The author who sent the request, or null if the client is not signed in."
+  viewer: Author @resolver
+}

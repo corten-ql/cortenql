@@ -3,12 +3,11 @@ use cortenql::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blog_common::database::{with_keys, Database};
-use blog_common::errors::{bad_input, internal, key, not_found};
-use blog_common::Viewer;
+use blog_errors::{bad_input, internal, key, not_found};
+use sqlx::SqlitePool;
 
-use crate::required;
 use crate::schema::{author, mutation, post, query, Author, Post, PostConnection};
+use crate::{required, viewer_key, with_keys};
 
 const MAX_PAGE_SIZE: i32 = 100;
 
@@ -33,7 +32,7 @@ impl PostRow {
 
 /// Loads posts by their IDs, for `node` and `nodes`.
 struct PostNode {
-    database: Arc<Database>,
+    database: Arc<SqlitePool>,
 }
 #[resolver(database)]
 impl BatchNodeResolver<Post> for PostNode {
@@ -41,7 +40,7 @@ impl BatchNodeResolver<Post> for PostNode {
         let keys: Vec<_> = contexts.iter().filter_map(|ctx| key(ctx.id()).ok()).collect();
         let rows: Vec<PostRow> = with_keys("SELECT id, author_id, title, body FROM posts WHERE id IN", &keys)
             .build_query_as()
-            .fetch_all(self.database.statement())
+            .fetch_all(&*self.database)
             .await
             .map_err(internal)?;
         let rows: HashMap<_, _> = rows.into_iter().map(|row| (row.id, row)).collect();
@@ -53,7 +52,7 @@ impl BatchNodeResolver<Post> for PostNode {
 
 /// Reads only the page from the database, and one post more to see whether there is a next page.
 struct Posts {
-    database: Arc<Database>,
+    database: Arc<SqlitePool>,
 }
 #[resolver(database)]
 impl FieldResolver<query::Posts> for Posts {
@@ -66,7 +65,7 @@ impl FieldResolver<query::Posts> for Posts {
             sqlx::query_as("SELECT id, author_id, title, body FROM posts ORDER BY id DESC LIMIT ? OFFSET ?")
                 .bind(page.limit + 1)
                 .bind(page.offset)
-                .fetch_all(self.database.statement())
+                .fetch_all(&*self.database)
                 .await
                 .map_err(internal)?;
         let has_next_page = rows.len() > page.limit as usize;
@@ -91,7 +90,7 @@ impl FieldResolver<post::Byline> for Byline {
 
 /// A field that this module adds to the authors, with one statement for all of them.
 struct PostCount {
-    database: Arc<Database>,
+    database: Arc<SqlitePool>,
 }
 #[resolver(database)]
 impl BatchFieldResolver<author::PostCount> for PostCount {
@@ -104,12 +103,8 @@ impl BatchFieldResolver<author::PostCount> for PostCount {
             keys.push(key(&ctx.object_value().await?.id_or_throw()?)?);
         }
         let mut query = with_keys("SELECT author_id, COUNT(*) FROM posts WHERE author_id IN", &keys);
-        let counts: Vec<(i64, i32)> = query
-            .push(" GROUP BY author_id")
-            .build_query_as()
-            .fetch_all(self.database.statement())
-            .await
-            .map_err(internal)?;
+        let counts: Vec<(i64, i32)> =
+            query.push(" GROUP BY author_id").build_query_as().fetch_all(&*self.database).await.map_err(internal)?;
         let counts: HashMap<_, _> = counts.into_iter().collect();
         Ok(keys.iter().map(|key| Ok(counts.get(key).copied().unwrap_or(0))).collect())
     }
@@ -117,7 +112,7 @@ impl BatchFieldResolver<author::PostCount> for PostCount {
 
 /// Only runs for a client that is signed in, see `src/access.rs` of the app.
 struct CreatePost {
-    database: Arc<Database>,
+    database: Arc<SqlitePool>,
 }
 #[resolver(database)]
 impl FieldResolver<mutation::CreatePost> for CreatePost {
@@ -127,10 +122,10 @@ impl FieldResolver<mutation::CreatePost> for CreatePost {
         let row: PostRow = sqlx::query_as(
             "INSERT INTO posts (author_id, title, body) VALUES (?, ?, ?) RETURNING id, author_id, title, body",
         )
-        .bind(Viewer::of(&ctx)?.author_id)
+        .bind(viewer_key(&ctx).await?)
         .bind(title)
         .bind(body)
-        .fetch_one(self.database.statement())
+        .fetch_one(&*self.database)
         .await
         .map_err(internal)?;
         row.to_graphql(&ctx).map(Some)
