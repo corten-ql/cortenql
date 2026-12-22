@@ -60,10 +60,9 @@ fn differences(convert: impl Fn(&Row) -> Option<Converted>) -> Vec<(String, Stri
         let is_same = match (&actual, &row.output) {
             (Ok(value), Some(output)) => same_form(&row.scalar, value) == same_form(&row.scalar, output),
             (Err(Some(message)), None) => {
-                // The generator had other lists and maps than JSON gives, and the JDK says more about a date.
+                // The generator had other lists and maps than JSON gives.
                 let expected = row.error.replace("'List12'", "'ArrayList'").replace("'Map1'", "'LinkedHashMap'");
-                let before_detail = |text: &str| text.split_inclusive("could not be parsed").next().map(str::to_owned);
-                expected.is_empty() || before_detail(message) == before_detail(&expected)
+                expected.is_empty() || *message == expected
             }
             (Err(None), None) => true,
             _ => false,
