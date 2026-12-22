@@ -101,6 +101,14 @@ pub trait Instrumentation: Send + Sync {
     fn for_request(&self, _input: &ExecutionInput) -> Outcome<Option<Arc<dyn Instrumentation>>> {
         Ok(None)
     }
+    /// Whether the hooks for objects, fields and data fetchers have to be called for each object and field.
+    ///
+    /// Return false if this has none of `begin_fetch_object`, `begin_complete_object`, `begin_field_*` and
+    /// `instrument_data_fetcher`. Then the engine writes fields that it only reads from memory straight into the
+    /// response, which is much faster, and does not call these hooks for them.
+    fn observes_fields(&self) -> bool {
+        true
+    }
     /// The input that is executed instead of this one.
     fn instrument_execution_input(&self, input: ExecutionInput) -> Outcome<ExecutionInput> {
         Ok(input)
@@ -197,4 +205,8 @@ pub trait Instrumentation: Send + Sync {
 
 /// Observes nothing and changes nothing.
 pub struct NoInstrumentation;
-impl Instrumentation for NoInstrumentation {}
+impl Instrumentation for NoInstrumentation {
+    fn observes_fields(&self) -> bool {
+        false
+    }
+}

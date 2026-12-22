@@ -22,6 +22,7 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx, Resolution};
+use crate::runtime::execution::plain_fields::Shape;
 use crate::runtime::incremental::defer::{Defer, DeferUsage, DeferUsageSet};
 use crate::runtime::query_plan::{
     Field, FieldChildPlan, FragmentDefinition, Fragments, Selection, SelectionSet, SelectionVariableReference,
@@ -60,6 +61,8 @@ pub struct CollectedField {
     schema: EngineSchema,
     /// The merged selections of all occurrences, computed when first asked for.
     selection_set: OnceLock<Result<Option<Arc<SelectionSet>>, Throwable>>,
+    /// See `plain_shape`.
+    plain_shape: OnceLock<Option<Shape>>,
 }
 impl CollectedField {
     /// A field with these occurrences, which must all have the same response key.
@@ -68,7 +71,7 @@ impl CollectedField {
     /// If there are no occurrences.
     pub fn new(occurrences: Vec<FieldDetails>, schema: EngineSchema) -> Self {
         assert!(!occurrences.is_empty(), "a collected field has occurrences");
-        Self { occurrences, schema, selection_set: OnceLock::new() }
+        Self { occurrences, schema, selection_set: OnceLock::new(), plain_shape: OnceLock::new() }
     }
     /// Every selection of this response key, in the order of the query. Never empty.
     pub fn occurrences(&self) -> &[FieldDetails] {
@@ -101,6 +104,11 @@ impl CollectedField {
     pub fn selection_set(&self) -> Result<Option<&Arc<SelectionSet>>, Throwable> {
         let merged = self.selection_set.get_or_init(|| self.merge_selection_sets());
         merged.as_ref().map(Option::as_ref).map_err(Clone::clone)
+    }
+    /// How the field is written straight into the response, or `None` if it cannot be (see `plain_fields`). Computed
+    /// when first asked for. It is the same for each object, since they all have the type that this was collected for.
+    pub fn plain_shape(&self, compute: impl FnOnce() -> Option<Shape>) -> Option<&Shape> {
+        self.plain_shape.get_or_init(compute).as_ref()
     }
     /// Merges the selection sets of the occurrences. A set that several occurrences share is used once.
     fn merge_selection_sets(&self) -> Result<Option<Arc<SelectionSet>>, Throwable> {

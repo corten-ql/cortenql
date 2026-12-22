@@ -7,7 +7,7 @@
 //! parameters. A failure, or a null where the schema allows none, makes the nearest nullable value around
 //! it null.
 //!
-//! Completion does not start any fetching. It runs next to `field_resolver` and waits for the cells that it
+//! Completion does not start any fetching, except for a plain field with a wrong value (see `plain_fields`). It runs next to `field_resolver` and waits for the cells that it
 //! needs. With `@defer`, the fields of other delivery groups are not completed here; they are left as
 //! tasks (see `group`) in the `work` of the `CompletedValue`.
 use std::sync::Arc;
@@ -30,12 +30,13 @@ use crate::runtime::execution::field_helpers::{
     collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
-use crate::runtime::execution::field_resolver::raw_result;
+use crate::runtime::execution::field_resolver::{fetch_plain_field, raw_result};
 use crate::runtime::execution::group::{execution_groups, Work};
 use crate::runtime::execution::object_engine_result::{
     FieldCell, LazyResolutionResult, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters, ParentFieldValue};
+use crate::runtime::execution::plain_fields::PlainObject;
 use crate::runtime::incremental::defer::{new_defer_map, ExecutionPlan};
 use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
 use crate::runtime::instrumentation::{completed, dispatched};
@@ -177,10 +178,18 @@ fn complete_collected(parameters: &Arc<ExecutionParameters>, collected: &Collect
     })
 }
 
-/// Completes each field on its own and makes an object of them.
+/// Completes each field on its own and makes an object of them. Fields that are in memory are read from there.
 fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFields) -> Outcome<Completed> {
     let mut values = Vec::with_capacity(fields.len());
+    let object = PlainObject::new(parameters);
     for (name, field) in fields {
+        if let Some(object) = object.as_ref().filter(|object| object.has(field)) {
+            if let Some(json) = object.read(field) {
+                values.push((name.to_string(), Value::Ready(json.into())));
+                continue;
+            }
+            fetch_plain_field(parameters, field)?;
+        }
         values.push((name.to_string(), FetchedField::new(parameters, field)?.complete()?));
     }
     to_object(parameters, values)
