@@ -35,6 +35,7 @@ use crate::runtime::execution::field_helpers::{
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
+use crate::runtime::execution::plain_fields::PlainObject;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
@@ -212,6 +213,7 @@ fn dispatch_together<'a>(
     let scope = parameters.scope();
     let resolution = parameters.current_object_engine_result.resolution();
     if !matches!(resolution, Value::Pending(_)) {
+        let fields = without_plain_fields(parameters, fields);
         return Ok(wait_for_all(scope, &start_fields(parameters, object_type, reader, fields)?));
     }
     let (waiting, others): (Vec<_>, Vec<_>) = fields.partition(|field| is_only_read(parameters, object_type, field));
@@ -225,12 +227,22 @@ fn dispatch_together<'a>(
         async move {
             // If this failed, the fields find that out themselves.
             let _ = resolution.wait().await;
-            let dispatches = start_fields(&parameters, &object_type, reader.as_ref(), &waiting)?;
+            let waiting = without_plain_fields(&parameters, waiting.iter());
+            let dispatches = start_fields(&parameters, &object_type, reader.as_ref(), waiting)?;
             Ok(wait_for_all(parameters.scope(), &dispatches))
         }
     });
     let others = wait_for_all(scope, &start_fields(parameters, object_type, reader, others)?);
     Ok(wait_for_all(scope, &[Dispatch::flatten(waiting)?, others]))
+}
+
+/// The fields that have to be started. The others are in memory, and `field_completer` reads them from there.
+fn without_plain_fields<'a>(
+    parameters: &ExecutionParameters,
+    fields: impl Iterator<Item = &'a Arc<CollectedField>>,
+) -> Vec<&'a Arc<CollectedField>> {
+    let object = PlainObject::new(parameters);
+    fields.filter(|field| !object.as_ref().is_some_and(|object| object.is_in_memory(field))).collect()
 }
 
 /// Whether a field is just read from the object, so that nothing of it can start before the object is there. The
@@ -374,6 +386,15 @@ fn resolve_field(
     };
     let nested = Dispatch::flatten(nested)?;
     Ok(Dispatch { shallow: result, deep: nested.deep, non_deferred: nested.non_deferred })
+}
+
+/// Fetches a field that was left out because it is in memory, if its value is not what the schema promises. Then
+/// it has a result like any other field, and `field_completer` can report what is wrong.
+pub(crate) fn fetch_plain_field(parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<()> {
+    let object_type = parameters.current_object_engine_result.object_type();
+    let dispatch = resolve_field(&parameters.for_field(object_type, field)?, field, None, true)?;
+    parameters.scope().drive(dispatch.deep);
+    Ok(())
 }
 
 /// The field result in a raw value slot. A null slot gives an empty result; a checker result is an
