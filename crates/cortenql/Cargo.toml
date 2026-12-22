@@ -18,6 +18,7 @@ exclude = ["tests/", "/schema/"]
 name = "cortenql"
 
 [dependencies]
+cortenql_codegen.workspace = true
 cortenql_macros.workspace = true
 cortenql_engine.workspace = true
 cortenql_errors.workspace = true

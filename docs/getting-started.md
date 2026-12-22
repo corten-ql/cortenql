@@ -164,6 +164,7 @@ The [CLI starter](../examples/cli-starter) has this layout. [`examples/blog-app`
 
 ## Where the generated code is
 
+- **`module!`** generates the types inside the compiler, so there is no file to open. To get one, add `cortenql` to the `[build-dependencies]` of the module, and a `build.rs` whose `main` function calls `cortenql::build();`. The file is `schema.rs` in `OUT_DIR`, a folder below `target/`.
 - **`schema!`** generates the types inside the compiler. Only the macro call is in your sources. Cargo rebuilds when a listed file changes; a new file has to be added to the call.
 - **A build script** with `cortenql_codegen::generate_from_files` writes the same code to a file in `OUT_DIR`, which you `include!`. Use it if you want to read the generated file or generate from files that are found at build time. [`examples/tutorials`](../examples/tutorials) does this.
 
