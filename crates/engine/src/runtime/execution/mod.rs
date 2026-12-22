@@ -48,7 +48,6 @@ pub(crate) mod parameters;
 pub(crate) mod request_scope;
 pub(crate) mod step_info;
 
-use std::future::IntoFuture;
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType};
@@ -67,7 +66,6 @@ use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
-use crate::deferred::deferred::Deferred;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
@@ -85,7 +83,7 @@ use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery, 
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
 use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
-use crate::runtime::value::Outcome;
+use crate::runtime::value::{Outcome, Value};
 
 /// An operation that is valid for the active schema of the request.
 pub struct OperationRequest {
@@ -193,7 +191,7 @@ async fn execute_in(
         return Ok(Some(result));
     }
     let deliver = delivery.deliver(result, work, &parameters.constants.group_ids, observing);
-    while_fetching(fetching.into_future(), deliver).await??;
+    while_fetching(fetching.wait(), deliver).await??;
     Ok(None)
 }
 
@@ -204,7 +202,7 @@ struct RootResult {
     /// Deferred parts that are not in the result.
     work: Work,
     /// Done when all fields are fetched, also deferred ones.
-    fetching: Deferred<()>,
+    fetching: Value<()>,
 }
 
 /// Fetches and completes the fields at the same time. The data is null if a failure reached the root.
@@ -212,10 +210,10 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
     let fetching = {
         let parameters = parameters.clone();
         let scope = parameters.scope().clone();
-        scope.start_deferred(async move { fetch_object(&parameters, mode)?.wait().await })
+        scope.start(async move { fetch_object(&parameters, mode)?.wait().await })
     };
     let completion = async { complete_object(parameters)?.wait().await };
-    let completed = while_fetching(fetching.clone().into_future(), completion).await?;
+    let completed = while_fetching(fetching.clone().wait(), completion).await?;
     let (data, work) = match completed {
         Ok(CompletedValue { json: JsonValue::Object(data), work }) => (Some(data), work),
         _ => (None, Work::new()),

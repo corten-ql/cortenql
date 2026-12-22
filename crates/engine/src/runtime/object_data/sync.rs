@@ -4,13 +4,14 @@
 //! `SyncProxyEngineObjectData`, object by object. The copy needs no more waiting. A field that failed,
 //! or whose access check failed, is kept as an error and only fails when it is read.
 use std::fmt;
+use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
-use futures_util::future::{ready, BoxFuture, FutureExt};
+use futures_util::future::{join, join_all, ready, BoxFuture, FutureExt};
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
@@ -153,7 +154,7 @@ impl Reader<'_> {
         let object_type = result.object_type();
         let type_name = object_type.name.as_str();
         let projected = selections.selection_set_for_type(type_name)?;
-        let (mut states, mut all_slots) = (Vec::new(), Vec::new());
+        let (mut states, mut all_slots, mut observations) = (Vec::new(), Vec::new(), Vec::new());
         for selection in projected.selections() {
             let name = selection.selection_name;
             let resolved = selections.resolve_selection(type_name, &name)?;
@@ -170,13 +171,13 @@ impl Reader<'_> {
             if !self.skip_access_check {
                 slots.push(state.cell.get_value(ACCESS_CHECK_SLOT));
             }
-            self.observe(type_name, &state, &slots);
+            observations.extend(self.observe(type_name, &state, &slots));
             all_slots.extend(slots);
             states.push(state);
         }
 
         // Waiting for everything at once is cheaper. Failures stay in the cells.
-        let _ = Value::wait_all(&all_slots).wait().await;
+        let _ = join(Value::wait_all(all_slots).wait(), join_all(observations)).await;
 
         let mut data = IndexMap::default();
         for state in states {
@@ -187,21 +188,23 @@ impl Reader<'_> {
         Ok(SyncProxyEngineObjectData::new(object_type.clone(), data, Some(self.error_message.to_owned()), excluded))
     }
 
-    /// Tells the instrumentation, if there is one, that a selection is read, and how it ended once
-    /// its slots are there.
-    fn observe(&self, type_name: &str, state: &SelectionState, slots: &[Value<SlotValue>]) {
-        let Some(ResolverInstrumentationContext { instrumentation, state: instrumentation_state }) =
-            self.instrumentation
-        else {
-            return;
-        };
+    /// Tells the instrumentation, if there is one, that a selection is read. The returned future waits for the
+    /// slots and tells it how that ended.
+    fn observe(
+        &self,
+        type_name: &str,
+        state: &SelectionState,
+        slots: &[Value<SlotValue>],
+    ) -> Option<impl Future<Output = ()> + Send + 'static> {
+        let ResolverInstrumentationContext { instrumentation, state: instrumentation_state } = self.instrumentation?;
         let parameters = InstrumentFetchSelectionParameters {
             selection: state.name.clone(),
             parent_type_name: Some(type_name.to_owned()),
             result_path: state.path.clone(),
         };
         let finish = instrumentation.begin_fetch_selection(&parameters, Some(instrumentation_state));
-        Value::wait_all(slots).as_deferred().invoke_on_completion(move |outcome| finish(outcome.as_ref().err()));
+        let all = Value::wait_all(slots.iter().cloned());
+        Some(async move { finish(all.wait().await.as_ref().err()) })
     }
 
     /// The value in the cell of a field or of a list item, with what is below it.
@@ -217,7 +220,7 @@ impl Reader<'_> {
     ) -> BoxFuture<'a, Result<Result<EngineValue, Throwable>, Throwable>> {
         async move {
             // A failed field can fail the check too. The field's own failure comes first.
-            let raw = match cell.get_value(RAW_VALUE_SLOT).wait().await {
+            let raw = match cell.fetch(RAW_VALUE_SLOT).await {
                 Ok(raw) => raw,
                 Err(failure) => return Ok(Err(failure)),
             };

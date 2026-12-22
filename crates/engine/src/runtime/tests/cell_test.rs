@@ -3,17 +3,16 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::time::Duration;
 
 use super::{failure, TestException};
-use crate::deferred::deferred_extensions::as_deferred;
 use crate::runtime::cell::{Cell, CellComputeException};
 use crate::runtime::value::Value::{self, Failed, Ready};
 
 #[tokio::test]
 async fn write_then_read() {
-    let later = as_deferred(async {
+    let later = Value::pending(async {
         tokio::time::sleep(Duration::from_millis(5)).await;
         Ok("b")
     });
-    let cell = Cell::from([Failed(TestException.into()), Value::from_deferred(later)]);
+    let cell = Cell::from([Failed(TestException.into()), later]);
     failure::<TestException>(cell.fetch(0).await);
     assert_eq!("b", cell.fetch(1).await.unwrap());
     cell.compute_if_absent(|| panic!("already written")).unwrap();

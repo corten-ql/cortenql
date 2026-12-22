@@ -16,6 +16,7 @@ categories = ["web-programming", "asynchronous"]
 [dependencies]
 apollo-compiler.workspace = true
 base64 = "0.22"
+futures-channel = { version = "0.3", default-features = false, features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 indexmap = "2"
 log = "0.4"

@@ -8,6 +8,7 @@ use futures_util::poll;
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::error;
+use super::execution_test_helpers::Signal;
 use super::object_engine_result_test::Denied;
 use super::{failure, key, key_with, object_type, schema, select, TestException};
 use crate::api::checker_result::CheckerResult;
@@ -21,11 +22,11 @@ use crate::api::resolver_instrumentation::{
     InstrumentationState, NoState, ResolverInstrumentationContext,
 };
 use crate::api::result_path::ResultPath;
-use crate::deferred::deferred::CompletableDeferred;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue};
 use crate::runtime::object_data::sync::{Reader, SyncProxyEngineObjectData};
-use crate::runtime::value::{cancellation, Value};
+use crate::runtime::value::cancellation;
+use crate::runtime::value::Value;
 
 type Slot = Value<SlotValue>;
 
@@ -167,8 +168,7 @@ async fn a_directive_of_the_field_can_allow_what_was_denied() {
 
 #[tokio::test]
 async fn checks_can_be_skipped() {
-    let never = CompletableDeferred::<SlotValue>::new(None);
-    let check = || Value::from_deferred(never.deferred());
+    let check = || Value::pending(std::future::pending());
     let skipping = Reader { skip_access_check: true, ..READER };
     assert_eq!(json!(1), json_of(read_x(&skipping, leaf(json!(1)), check()).await));
     let waiting = read_x(&READER, leaf(json!(1)), check());
@@ -242,8 +242,8 @@ async fn observers_learn_when_the_values_are_there() {
     for outcome in [Ok(json!(1)), Err(failed.clone()), Err(cancellation("slot cancelled"))] {
         let (recorder, context) = recording();
         let reader = Reader { instrumentation: Some(&context), ..READER };
-        let raw = CompletableDeferred::<SlotValue>::new(None);
-        let reading = read_x(&reader, Value::from_deferred(raw.deferred()), allowed());
+        let raw = Signal::default();
+        let reading = read_x(&reader, raw.value(), allowed());
         let mut reading = std::pin::pin!(reading);
         assert!(poll!(&mut reading).is_pending());
         assert_eq!(1, recorder.started.lock().unwrap().len());
@@ -251,12 +251,9 @@ async fn observers_learn_when_the_values_are_there() {
         match &outcome {
             Ok(value) => {
                 let Value::Ready(value) = leaf(value.clone()) else { unreachable!() };
-                assert!(raw.complete(value));
+                raw.set(Ok(value));
             }
-            Err(failure) if failure.is_cancellation() => {
-                raw.deferred().cancel(failure.clone());
-            }
-            Err(failure) => assert!(raw.complete_exceptionally(failure.clone())),
+            Err(failure) => raw.set(Err(failure.clone())),
         }
         let value = reading.await;
         let finished = recorder.finished.lock().unwrap();
