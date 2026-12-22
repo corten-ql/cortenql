@@ -128,6 +128,37 @@ async fn a_required_node_is_resolved_before_the_resolver_runs() {
     assert!(result.errors[0].message.contains("expected err"));
 }
 
+/// The fields that are read from a node wait for it together. Those with a resolver must not wait with them: here
+/// the node is only resolved once the resolver of `y` has run.
+#[tokio::test]
+async fn a_resolver_that_does_not_need_the_node_runs_before_the_node_is_there() {
+    let y_ran = Arc::new(tokio::sync::Notify::new());
+    let y = {
+        let y_ran = y_ran.clone();
+        Resolver::new(move |call| {
+            y_ran.notify_one();
+            async move { Ok(json!(call.object.get("id")?.to_json())) }
+        })
+    };
+    let nodes = NodeResolver::new(move |_, context| {
+        let (y_ran, data) = (y_ran.clone(), object(context.full_schema(), "Baz", json!({"x": 1, "x2": "a"})));
+        async move {
+            y_ran.notified().await;
+            Ok(data)
+        }
+    });
+    let z = Resolver::new(|call| async move { Ok(json!(call.object.int("x")? + 1)) });
+    let runner = module(SDL)
+        .field("Query.baz", baz_with("1"))
+        .field("Baz.y", y.object(required("Baz", "id")))
+        .field("Baz.z", z.object(required("Baz", "x")))
+        .node("Baz", nodes)
+        .engine();
+    let expected = json!({"baz": {"x": 1, "y": "1", "z": 2, "x2": "a"}});
+    let running = runner.assert_data("{ baz { x y z x2 } }", expected);
+    tokio::time::timeout(Duration::from_secs(5), running).await.unwrap();
+}
+
 #[tokio::test]
 async fn nodes_of_a_list_are_resolved_and_fail_one_by_one() {
     let calls = Calls::default();

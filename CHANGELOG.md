@@ -19,6 +19,7 @@
 - Log messages of the engine have the path of their module as the target, without the name of a type behind it.
 - `cortenql_engine::api::tenant_name_context` is removed. Nothing read it.
 - `Instrumentation::request_shadow_field_execution` is removed. It ran a resolver a second time to compare the results. No part of the framework ever asked for it; it was an extension point ported from Viaduct.
+- The fields that are only read from a node wait for it together, which makes lists of nodes about twice as fast. An `Instrumentation` therefore sees such a field begin when the node is loaded, and no longer before.
 
 ### Removed
 - `enable_airbnb_bypass_do_not_use` and the directive `@bypassPolicyCheck`, with which a query could turn off access checks. A schema that defines the directive still can, but it has no effect and clients can see its definition.
