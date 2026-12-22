@@ -2,10 +2,9 @@ A single value for a list argument does not become a list.
 
 --- a/crates/graphql/src/values_resolver.rs
 +++ b/crates/graphql/src/values_resolver.rs
-@@ -145,7 +145,7 @@
-                 Value::List(values) => {
-                     values.iter().map(|value| literal_to_internal_value(schema, item, value, variables)).collect()
-                 }
+@@ -164,6 +164,6 @@
+             return match literal {
+                 Value::List(values) => values.iter().map(coerce_item).collect(),
 -                single => Ok(vec![literal_to_internal_value(schema, item, single, variables)?].into()),
 +                single => literal_to_internal_value(schema, item, single, variables),
              };
