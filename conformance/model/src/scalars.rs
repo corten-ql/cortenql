@@ -44,10 +44,11 @@ fn java_text(value: &JsonValue) -> String {
         other => other.to_string(),
     }
 }
-/// The value that a resolver gets for a literal. It has no variables. `None` if it does not fit.
-pub fn from_literal(scalar: &str, literal: &InputValue) -> Option<JsonValue> {
+/// The value that a resolver gets for a literal. Only `JSON` can have variables inside of it, and one without a value
+/// is a null there. `None` if it does not fit.
+pub fn from_literal(scalar: &str, literal: &InputValue, variables: &Map<String, JsonValue>) -> Option<JsonValue> {
     if scalar == "JSON" {
-        return json_literal(literal);
+        return json_literal(literal, variables);
     }
     let as_json = match literal {
         InputValue::Int(value) => (*value).into(),
@@ -71,7 +72,8 @@ pub fn from_literal(scalar: &str, literal: &InputValue) -> Option<JsonValue> {
         _ => convert(scalar, &as_json),
     }
 }
-fn json_literal(literal: &InputValue) -> Option<JsonValue> {
+fn json_literal(literal: &InputValue, variables: &Map<String, JsonValue>) -> Option<JsonValue> {
+    let nested = |value| json_literal(value, variables);
     Some(match literal {
         InputValue::Null => JsonValue::Null,
         InputValue::Int(value) => (*value).into(),
@@ -79,12 +81,12 @@ fn json_literal(literal: &InputValue) -> Option<JsonValue> {
         InputValue::Float(value) => (*value).into(),
         InputValue::String(text) | InputValue::Enum(text) => text.as_str().into(),
         InputValue::Boolean(value) => (*value).into(),
-        InputValue::List(items) => JsonValue::Array(items.iter().map(json_literal).collect::<Option<_>>()?),
+        InputValue::List(items) => JsonValue::Array(items.iter().map(nested).collect::<Option<_>>()?),
         InputValue::Object(fields) => {
-            let fields = fields.iter().map(|(name, value)| Some((name.clone(), json_literal(value)?)));
+            let fields = fields.iter().map(|(name, value)| Some((name.clone(), nested(value)?)));
             JsonValue::Object(fields.collect::<Option<Map<_, _>>>()?)
         }
-        InputValue::Variable(_) => return None,
+        InputValue::Variable(name) => variables.get(name).cloned().unwrap_or_default(),
     })
 }
 

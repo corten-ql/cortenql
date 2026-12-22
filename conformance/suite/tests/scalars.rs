@@ -93,7 +93,9 @@ fn the_oracle_follows_graphql_java() {
         let value = match row.operation.as_str() {
             "variable" => model::from_variable(&row.scalar, &row.input),
             "serialize" => model::to_response(&row.scalar, &row.input),
-            "parseLiteral" => model::from_literal(&row.scalar, &InputValue::from_ast(&literal(&row.input))),
+            "parseLiteral" => {
+                model::from_literal(&row.scalar, &InputValue::from_ast(&literal(&row.input)), &Map::new())
+            }
             _ => return None,
         };
         Some(value.ok_or(None))

@@ -1,0 +1,99 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "f",
+                "arguments": [
+                  {
+                    "name": "id",
+                    "ty": "ID!"
+                  },
+                  {
+                    "name": "json",
+                    "ty": "JSON!"
+                  }
+                ],
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "f": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v",
+            "ty": "ID!"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "f",
+              "arguments": [
+                [
+                  "id",
+                  {
+                    "Variable": "v"
+                  }
+                ],
+                [
+                  "json",
+                  {
+                    "Object": [
+                      [
+                        "b",
+                        {
+                          "Variable": "v"
+                        }
+                      ],
+                      [
+                        "c",
+                        {
+                          "List": [
+                            {
+                              "Int": 1
+                            },
+                            {
+                              "Variable": "v"
+                            }
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v": "x"
+  }
+}
