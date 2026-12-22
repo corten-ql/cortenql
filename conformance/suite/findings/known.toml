@@ -12,9 +12,8 @@ examples = ["jvm: 002-argument", "jvm: 002-default-of-interface", "jvm: 002-null
 
 [[finding]]
 id = "006-wrong-item"
-title = "An item that is not an object or a list, or of an impossible type, makes the whole list null"
-cases = ["006-wrong-item.json"]
-excludes = ["wrong_item"]
+title = "An item that is not an object or a list, or of an impossible type, is null, while the Kotlin engine makes the whole list null"
+examples = ["jvm: 006-wrong-item"]
 
 [[finding]]
 id = "007-one-of-null"

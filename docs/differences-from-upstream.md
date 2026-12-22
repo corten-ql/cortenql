@@ -54,6 +54,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A variable that is null counts as false in `@skip` and `@include`, as the specification says. Upstream gives no response at all for such a request, only an exception to the caller (finding 001).
 - A field whose argument is non-null but gets a null from a variable fails on its own, and the other fields are answered, as the specification says. Upstream gives no response at all for such a request, only an exception to the caller (finding 002).
 - If everything below an object is skipped, in a subquery of a resolver or below a reference to a root field, the object is still resolved, with `__typename` selected on it. In upstream the subquery never ends, and the reference is an error (findings 022 and 021).
+- An item of a list that does not fit its type, such as an object of an impossible type, is null with an error, and the other items stay, as the specification says. In upstream the whole list is null (finding 006).
 - If one field of an object from a selective resolver fails, only that field is null, as with other resolvers. In upstream the whole object is null if the field has an object, an interface or a union as its type (finding 016).
 - SDL output keeps the `schema` definition and scalar extensions.
 - Float literals in a schema keep the text they were written with.
