@@ -17,6 +17,7 @@
 mod generator;
 mod names;
 mod schema_rules;
+mod sources;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -29,6 +30,7 @@ use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 pub use cortenql_graphql::schema_files::schema_files;
 pub use generator::generate;
 use generator::{generate_with, ApiPath};
+pub use sources::{find_sources, Source};
 
 /// Reads a schema that does not contain CortenQL's own definitions, and writes the code to `output`.
 ///
