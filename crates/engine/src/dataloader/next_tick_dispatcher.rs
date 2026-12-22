@@ -1,253 +1,159 @@
-//! Tells when every task of a request is suspended, and runs what was registered for that moment.
+//! Runs the tasks of a request, and tells when all of them wait.
 //!
 //! That moment is a tick. A data loader registers the dispatch of its batch for it, so a batch
 //! has all the loads that the tasks made before they had to wait.
-// Ported from core/shared/dataloader/src/main/kotlin/viaduct/dataloader/NextTickDispatcher.kt
-//
-// Upstream wraps a coroutine dispatcher and counts the runnables that are queued or running.
-// When the count drops to zero every coroutine is suspended, so the next tick starts. Here
-// the unit is one poll of a task: waking a task queues it and the end of its poll finishes
-// it. The kill switch that selected an older queueing path is gone with the flag manager.
+//!
+//! All tasks of a request run inside the one future that [`NextTickDispatcher::run`] returns. When it has polled
+//! every task that was woken and none of them can go on, all of them wait. Upstream counts the coroutines that are
+//! queued or running on several threads instead.
 use std::cell::RefCell;
-use std::fmt;
-use std::future::Future;
+use std::future::{poll_fn, Future};
 use std::panic::AssertUnwindSafe;
-use std::pin::{pin, Pin};
-use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Wake, Waker};
 
 use cortenql_errors::throwable::{IllegalStateException, PanicException, Throwable};
 use futures_util::future::{select, BoxFuture, Either, FutureExt};
-use tokio::runtime::Handle;
-use tokio::task::JoinHandle;
+use futures_util::stream::{FuturesUnordered, StreamExt};
+use futures_util::task::AtomicWaker;
 use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
-/// Runs tasks and starts what is registered once all of them are suspended. Create one
-/// per request. This creates no threads, since the tasks run on a Tokio runtime.
-#[derive(Clone)]
+/// How many tasks may finish before the request lets other work of its thread run.
+const FINISHED_PER_POLL: usize = 128;
+
+/// Runs tasks, and starts what is registered once all of them wait. Create one per request. Clones share the tasks.
+#[derive(Clone, Default)]
 pub struct NextTickDispatcher(Arc<Inner>);
 
 /// What the clones of a dispatcher share.
+#[derive(Default)]
 struct Inner {
-    /// Where the tasks run.
-    runtime: Handle,
-    /// Ends what was registered. Nothing is accepted after it was cancelled.
-    cancelled: CancellationToken,
-    /// Tracks the tasks of the ticks.
-    tasks: TaskTracker,
-    /// Polls that are queued or running. Zero means that every task is suspended.
-    counter: AtomicUsize,
-    /// The callbacks for the next tick.
-    queue: Mutex<Vec<BoxFuture<'static, ()>>>,
+    queues: Mutex<Queues>,
+    /// Wakes the future that runs the tasks.
+    waker: AtomicWaker,
 }
 
-thread_local! {
-    /// The dispatcher whose task this thread is polling.
-    static RUNNING: RefCell<Option<NextTickDispatcher>> = const { RefCell::new(None) };
-}
-
-impl NextTickDispatcher {
-    /// Runs tasks on the current Tokio runtime. Panics outside of one.
-    ///
-    /// Cancelling the token drops what was registered, also what has started. The tasks of [`Self::spawn`] go on.
-    /// `tasks` tracks what has started at a tick.
-    pub fn new(cancelled: CancellationToken, tasks: TaskTracker) -> Self {
-        let (runtime, counter, queue) = (Handle::current(), AtomicUsize::new(0), Mutex::default());
-        Self(Arc::new(Inner { runtime, cancelled, tasks, counter, queue }))
-    }
-
-    /// The dispatcher whose task is being polled on this thread.
-    pub fn current() -> Option<Self> {
-        RUNNING.with_borrow(Clone::clone)
-    }
-
-    /// Whether this thread is polling a task of this dispatcher.
-    pub fn is_running_on_current_thread(&self) -> bool {
-        Self::current().is_some_and(|d| Arc::ptr_eq(&d.0, &self.0))
-    }
-
-    /// Starts a task that this dispatcher tracks.
-    pub fn spawn<F>(&self, future: F) -> JoinHandle<F::Output>
-    where
-        F: Future + Send + 'static,
-        F::Output: Send + 'static,
-    {
-        self.acquire();
-        let run = Arc::new(Run { dispatcher: self.clone(), phase: AtomicU8::new(QUEUED), waker: Mutex::new(None) });
-        self.0.runtime.spawn(Tracked { run, future: Box::pin(future) })
-    }
-
-    /// Starts `callback` as a task of its own once every task is suspended.
-    pub fn next_tick(&self, callback: impl Future<Output = ()> + Send + 'static) {
-        if !self.0.cancelled.is_cancelled() {
-            self.0.queue().push(callback.boxed());
-        }
-    }
-
-    /// Counts a poll that is queued or running.
-    fn acquire(&self) {
-        self.0.counter.fetch_add(1, SeqCst);
-    }
-
-    /// Ends a counted poll. If it was the last one, the next tick starts.
-    fn release(&self) {
-        if self.0.counter.fetch_sub(1, SeqCst) == 1 {
-            self.flush();
-        }
-    }
-
-    /// Starts a tick: takes the registered callbacks and spawns each as a tracked task. A panic in one of
-    /// them is logged.
-    fn flush(&self) {
-        let callbacks = std::mem::take(&mut *self.0.queue());
-        if callbacks.is_empty() || self.0.cancelled.is_cancelled() {
-            return;
-        }
-        // Keep the tick open until all of its callbacks are queued.
-        self.acquire();
-        for callback in callbacks {
-            let run = unless_cancelled(self.0.cancelled.clone(), callback);
-            let running = self.0.tasks.token();
-            self.spawn(async move {
-                let _running = running;
-                if let Err(payload) = AssertUnwindSafe(run).catch_unwind().await {
-                    log::error!("next tick failed: {}", PanicException::from_payload(payload));
-                }
-            });
-        }
-        self.release();
-    }
+#[derive(Default)]
+struct Queues {
+    /// Tasks that were not polled yet.
+    spawned: Vec<BoxFuture<'static, ()>>,
+    /// What starts at the next tick.
+    next_tick: Vec<BoxFuture<'static, ()>>,
+    /// Whether the request is over. Nothing is accepted then.
+    has_ended: bool,
 }
 
 impl Inner {
-    /// Locks the callbacks for the next tick.
-    fn queue(&self) -> MutexGuard<'_, Vec<BoxFuture<'static, ()>>> {
-        self.queue.lock().unwrap_or_else(|e| e.into_inner())
+    /// Locks the queues. Do not drop a task meanwhile, since that can call the dispatcher.
+    fn queues(&self) -> MutexGuard<'_, Queues> {
+        self.queues.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-impl fmt::Debug for NextTickDispatcher {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "NextTickDispatcher(running={})", self.0.counter.load(SeqCst))
+thread_local! {
+    /// The dispatcher whose tasks this thread is polling.
+    static RUNNING: RefCell<Option<NextTickDispatcher>> = const { RefCell::new(None) };
+}
+
+/// Puts back the dispatcher that was current on this thread, also after a panic. Requests can be nested.
+struct Restore(Option<NextTickDispatcher>);
+impl Drop for Restore {
+    fn drop(&mut self) {
+        RUNNING.set(self.0.take());
     }
 }
 
-/// Suspended, and not counted.
-const IDLE: u8 = 0;
-/// Waiting for a poll that is counted.
-const QUEUED: u8 = 1;
-/// Being polled, which is counted.
-const RUNNING_NOW: u8 = 2;
-/// Being polled, and woken again meanwhile. Both are counted.
-const RUNNING_WOKEN: u8 = 3;
-/// Finished or dropped. Nothing is counted any more.
-const DONE: u8 = 4;
-
-/// The waker of a tracked task, which keeps the dispatcher's count.
-struct Run {
-    /// The dispatcher that counts the polls of the task.
-    dispatcher: NextTickDispatcher,
-    /// One of `IDLE`, `QUEUED`, `RUNNING_NOW`, `RUNNING_WOKEN` and `DONE`.
-    phase: AtomicU8,
-    /// The runtime's waker from the latest poll.
-    waker: Mutex<Option<Waker>>,
-}
-
-impl Run {
-    /// Remembers the waker of the runtime for the next wake-up.
-    fn set_waker(&self, waker: &Waker) {
-        let mut slot = self.waker.lock().unwrap_or_else(|e| e.into_inner());
-        match &mut *slot {
-            Some(old) => old.clone_from(waker),
-            None => *slot = Some(waker.clone()),
-        }
+/// Drops what never ran when the request ends. It can refer to the request, which would then never be freed.
+struct End<'a>(&'a Inner);
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        let left = std::mem::replace(&mut *self.0.queues(), Queues { has_ended: true, ..Queues::default() });
+        drop(left);
     }
 }
 
-impl Wake for Run {
+/// Passes a wake-up on, and remembers it.
+struct Woken {
+    is_woken: AtomicBool,
+    request: Waker,
+}
+impl Wake for Woken {
     fn wake(self: Arc<Self>) {
         self.wake_by_ref();
     }
     fn wake_by_ref(self: &Arc<Self>) {
-        loop {
-            let (from, to) = match self.phase.load(SeqCst) {
-                IDLE => (IDLE, QUEUED),
-                RUNNING_NOW => (RUNNING_NOW, RUNNING_WOKEN),
-                _ => return,
-            };
-            // Count first. Otherwise the running poll could end in between, find nothing
-            // else counted and start the next tick too early.
-            self.dispatcher.acquire();
-            if self.phase.compare_exchange(from, to, SeqCst, SeqCst).is_ok() {
-                let waker = self.waker.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                if let Some(waker) = waker {
-                    waker.wake();
+        self.is_woken.store(true, SeqCst);
+        self.request.wake_by_ref();
+    }
+}
+
+impl NextTickDispatcher {
+    /// Whether this thread is polling a task of this dispatcher.
+    pub fn is_running_on_current_thread(&self) -> bool {
+        RUNNING.with_borrow(|running| running.as_ref().is_some_and(|running| Arc::ptr_eq(&running.0, &self.0)))
+    }
+
+    /// Starts a task, which runs as a part of [`Self::run`]. Drops it if that is over.
+    pub fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
+        let task = task.boxed();
+        let mut queues = self.0.queues();
+        if queues.has_ended {
+            drop(queues);
+            return;
+        }
+        queues.spawned.push(task);
+        drop(queues);
+        // Otherwise `run` looks for new tasks itself.
+        if !self.is_running_on_current_thread() {
+            self.0.waker.wake();
+        }
+    }
+
+    /// Runs the tasks until `main` is done. Then drops those that are left. Call it once.
+    pub async fn run<T>(&self, main: impl Future<Output = T>) -> T {
+        // Dropped after the tasks, which can start others until then.
+        let _end = End(&self.0);
+        let mut main = pin!(main);
+        let mut tasks = FuturesUnordered::new();
+        let run = poll_fn(|cx| {
+            self.0.waker.register(cx.waker());
+            let _restore = Restore(RUNNING.replace(Some(self.clone())));
+            let woken = Arc::new(Woken { is_woken: AtomicBool::new(false), request: cx.waker().clone() });
+            let waker = Waker::from(woken.clone());
+            let cx = &mut Context::from_waker(&waker);
+            let mut finished = 0;
+            loop {
+                if let Poll::Ready(result) = main.as_mut().poll(cx) {
+                    return Poll::Ready(result);
                 }
-                return;
+                loop {
+                    tasks.extend(std::mem::take(&mut self.0.queues().spawned));
+                    if let Poll::Ready(Some(())) = tasks.poll_next_unpin(cx) {
+                        finished += 1;
+                    } else if self.0.queues().spawned.is_empty() {
+                        break;
+                    }
+                    if finished == FINISHED_PER_POLL {
+                        cx.waker().wake_by_ref();
+                        return Poll::Pending;
+                    }
+                }
+                // Something can go on. The wake-up was passed on, so there is another poll.
+                if woken.is_woken.load(SeqCst) {
+                    return Poll::Pending;
+                }
+                // All tasks wait, so this is a tick.
+                let next_tick = std::mem::take(&mut self.0.queues().next_tick);
+                if next_tick.is_empty() {
+                    return Poll::Pending;
+                }
+                tasks.extend(next_tick);
             }
-            self.dispatcher.release();
-        }
-    }
-}
-
-/// A task whose polls its dispatcher counts.
-struct Tracked<F> {
-    run: Arc<Run>,
-    future: Pin<Box<F>>,
-}
-
-/// Ends the current poll, also when it panics.
-struct EndPoll<'a> {
-    /// The task that is being polled.
-    run: &'a Run,
-    /// The dispatcher that was current on this thread before the poll.
-    previous: Option<NextTickDispatcher>,
-    /// Whether the future finished in this poll.
-    ready: bool,
-}
-impl Drop for EndPoll<'_> {
-    fn drop(&mut self) {
-        RUNNING.set(self.previous.take());
-        let phase = &self.run.phase;
-        if self.ready {
-            if phase.swap(DONE, SeqCst) == RUNNING_WOKEN {
-                self.run.dispatcher.release();
-            }
-        } else if phase.compare_exchange(RUNNING_NOW, IDLE, SeqCst, SeqCst).is_err() {
-            // Woken during the poll, so the runtime will poll again.
-            phase.store(QUEUED, SeqCst);
-        }
-        self.run.dispatcher.release();
-    }
-}
-
-impl<F: Future> Future for Tracked<F> {
-    type Output = F::Output;
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        let this = &mut *self;
-        let run = &this.run;
-        run.set_waker(cx.waker());
-        if run.phase.swap(RUNNING_NOW, SeqCst) == IDLE {
-            // The runtime may poll without a wake-up.
-            run.dispatcher.acquire();
-        }
-        let previous = RUNNING.replace(Some(run.dispatcher.clone()));
-        let mut end = EndPoll { run, previous, ready: false };
-        let waker = Waker::from(run.clone());
-        let poll = this.future.as_mut().poll(&mut Context::from_waker(&waker));
-        end.ready = poll.is_ready();
-        poll
-    }
-}
-
-/// An aborted task must not leave its queued poll counted.
-impl<F> Drop for Tracked<F> {
-    fn drop(&mut self) {
-        if self.run.phase.swap(DONE, SeqCst) == QUEUED {
-            self.run.dispatcher.release();
-        }
+        });
+        // Tokio makes a task that did a lot wait although it could go on. That would look like a tick.
+        tokio::task::unconstrained(run).await
     }
 }
 
@@ -262,22 +168,20 @@ pub async fn unless_cancelled<T>(token: CancellationToken, future: impl Future<O
     }
 }
 
-/// Starts `callback` at the next tick of the running task's dispatcher.
+/// Starts `callback` as a task of its own once all tasks of the running dispatcher wait. A panic in it is logged.
 pub fn next_tick(callback: impl Future<Output = ()> + Send + 'static) -> Result<(), Throwable> {
-    match NextTickDispatcher::current() {
-        Some(dispatcher) => {
-            dispatcher.next_tick(callback);
-            Ok(())
+    let dispatcher = RUNNING.with_borrow(Clone::clone);
+    let dispatcher = dispatcher.ok_or_else(|| IllegalStateException::new("Called next_tick outside of a request"))?;
+    let callback = async move {
+        if let Err(payload) = AssertUnwindSafe(callback).catch_unwind().await {
+            log::error!("next tick failed: {}", PanicException::from_payload(payload));
         }
-        None => Err(IllegalStateException::new(
-            "Called nextTick outside of a NextTickDispatcher. Only NextTickDispatcher supports \
-             the nextTick function.",
-        )
-        .into()),
-    }
+    };
+    dispatcher.0.queues().next_tick.push(callback.boxed());
+    Ok(())
 }
 
-/// Lets other tasks run without counting as suspended. Kotlin: `yield()`.
+/// Lets other tasks run without counting as suspended.
 ///
 /// Use this in tracked tasks instead of `tokio::task::yield_now`, which postpones its
 /// wake-up until the poll has ended. The task then looks suspended for a moment, so a tick

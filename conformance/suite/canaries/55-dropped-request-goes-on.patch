@@ -2,12 +2,12 @@ A request that was dropped goes on.
 
 --- a/crates/engine/src/runtime/execution/request_scope.rs
 +++ b/crates/engine/src/runtime/execution/request_scope.rs
-@@ -135,7 +135,7 @@
-         F: Future<Output = Outcome<T>> + Send + 'static,
+@@ -110,7 +110,7 @@
      {
-         // Also when this future is dropped.
--        let cancel = self.0.token.clone().drop_guard();
-+        let cancel = CancellationToken::new().drop_guard();
-         let result = self.spawn(block(self.clone())).await;
-         drop(cancel);
-         self.0.tasks.wait().await;
+         let scope = Self::request();
+         let result = scope.spawn(block(scope.clone()));
+-        scope.0.dispatcher.run(result).await
++        tokio::spawn(async move { scope.0.dispatcher.run(result).await }).await.unwrap()
+     }
+ 
+     /// Whether the work of this scope was cancelled.

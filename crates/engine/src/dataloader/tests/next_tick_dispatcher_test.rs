@@ -1,14 +1,11 @@
-// Ported from NextTickDispatcherTest.kt and NextTickDispatcherMetricsTest.kt in
-// core/shared/dataloader/src/test/kotlin/viaduct/dataloader
+// Ported from NextTickDispatcherTest.kt in core/shared/dataloader/src/test/kotlin/viaduct/dataloader
 //
-// Not ported: the case of a queue worker that cannot start, since there is no worker.
+// Not ported: what is about its threads and its queue worker, since there are none.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::sync::{oneshot, Notify};
+use tokio::sync::oneshot;
 use tokio::time::timeout;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 
 use crate::dataloader::next_tick_dispatcher::*;
 
@@ -22,154 +19,135 @@ fn log_next_tick(log: &Log, s: &'static str) {
     let log = log.clone();
     next_tick(async move { push(&log, s) }).unwrap();
 }
-fn dispatcher() -> NextTickDispatcher {
-    NextTickDispatcher::new(CancellationToken::new(), TaskTracker::new())
+/// Waits until the next tick.
+async fn tick() {
+    let (tx, rx) = oneshot::channel();
+    next_tick(async { tx.send(()).unwrap() }).unwrap();
+    rx.await.unwrap();
 }
-/// Waits until the dispatcher has nothing queued or running.
-async fn settle(d: &NextTickDispatcher) {
-    timeout(LIMIT, async {
-        while !format!("{d:?}").contains("running=0)") {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+async fn run<T>(dispatcher: &NextTickDispatcher, main: impl std::future::Future<Output = T>) -> T {
+    timeout(LIMIT, dispatcher.run(main)).await.expect("hangs")
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn callbacks_run_once_every_task_is_suspended() {
-    let d = dispatcher();
-    let log = Log::default();
-    let (l, d2) = (log.clone(), d.clone());
-    let task = d.spawn(async move {
-        log_next_tick(&l, "tick");
-        // Other tasks that keep yielding are not suspended.
-        let l2 = l.clone();
-        let other = d2.spawn(async move {
+#[tokio::test]
+async fn a_tick_starts_once_every_task_waits() {
+    let (d, log) = (NextTickDispatcher::default(), Log::default());
+    run(&d, async {
+        log_next_tick(&log, "tick");
+        // More tasks than finish in one poll, and one that keeps yielding. They do not wait.
+        for _ in 0..1000 {
+            d.spawn(async {});
+        }
+        let other = log.clone();
+        d.spawn(async move {
             for _ in 0..100 {
                 yield_now().await;
             }
-            push(&l2, "other");
+            push(&other, "other");
         });
-        push(&l, "main");
-        other.await.unwrap();
-    });
-    timeout(LIMIT, task).await.unwrap().unwrap();
-    settle(&d).await;
+        push(&log, "main");
+        tick().await;
+        // A task can wait for several ticks.
+        tick().await;
+    })
+    .await;
     assert_eq!(vec!["main", "other", "tick"], *log.lock().unwrap());
 }
 
 #[tokio::test]
-async fn a_task_waiting_for_its_own_tick_is_resumed_by_it() {
-    let d = dispatcher();
-    let task = d.spawn(async {
-        for _ in 0..3 {
-            let (tx, rx) = oneshot::channel();
-            next_tick(async { tx.send(()).unwrap() }).unwrap();
-            rx.await.unwrap();
-        }
+async fn a_task_can_wait_for_one_that_it_starts() {
+    let d = NextTickDispatcher::default();
+    let ((resume, resumed), (done, is_done)) = (oneshot::channel(), oneshot::channel());
+    // With an idle task and a wake-up from outside, nothing else makes the request look for new tasks.
+    d.spawn(std::future::pending());
+    let inner = d.clone();
+    d.spawn(async move {
+        resumed.await.unwrap();
+        let (started, wait) = oneshot::channel();
+        inner.spawn(async { started.send(()).unwrap() });
+        wait.await.unwrap();
+        done.send(()).unwrap();
     });
-    timeout(LIMIT, task).await.unwrap().unwrap();
+    tokio::spawn(async { resume.send(()).unwrap() });
+    run(&d, is_done).await.unwrap();
 }
 
 #[tokio::test]
 async fn later_ticks_run_after_a_panic() {
-    let d = dispatcher();
-    let log = Log::default();
-    // A task that panics still counts as finished.
-    let l = log.clone();
-    let failed = d.spawn(async move {
+    let (d, log) = (NextTickDispatcher::default(), Log::default());
+    run(&d, async {
         next_tick(async { panic!("in a tick") }).unwrap();
-        log_next_tick(&l, "ok");
-        panic!("task");
-    });
-    assert!(failed.await.is_err());
-    settle(&d).await;
-    let l = log.clone();
-    d.spawn(async move { log_next_tick(&l, "later") }).await.unwrap();
-    settle(&d).await;
+        log_next_tick(&log, "ok");
+        tick().await;
+        log_next_tick(&log, "later");
+        tick().await;
+    })
+    .await;
     assert_eq!(vec!["ok", "later"], *log.lock().unwrap());
 }
 
 #[tokio::test]
-async fn cancelling_one_request_stops_its_callbacks_while_another_keeps_working() {
-    struct OnDrop(Arc<Notify>);
-    impl Drop for OnDrop {
-        fn drop(&mut self) {
-            self.0.notify_one();
-        }
-    }
-    let token = CancellationToken::new();
-    let (first, second) = (NextTickDispatcher::new(token.clone(), TaskTracker::new()), dispatcher());
-    let (started, stopped) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
-    let (s, guard) = (started.clone(), OnDrop(stopped.clone()));
-    first
-        .spawn(async move {
-            next_tick(async move {
-                let _guard = guard;
-                s.notify_one();
-                std::future::pending::<()>().await;
-            })
-            .unwrap();
-        })
-        .await
-        .unwrap();
-    timeout(LIMIT, started.notified()).await.unwrap();
-    token.cancel();
-    timeout(LIMIT, stopped.notified()).await.unwrap();
-
-    let log = Log::default();
-    for (d, name) in [(&first, "first"), (&second, "second")] {
-        let l = log.clone();
-        d.spawn(async move { log_next_tick(&l, name) }).await.unwrap();
-        settle(d).await;
-    }
-    assert_eq!(vec!["second"], *log.lock().unwrap());
-}
-
-#[tokio::test]
-async fn aborted_tasks_do_not_hold_up_the_tick() {
-    let d = dispatcher();
-    let (tx, rx) = oneshot::channel();
-    d.next_tick(async { tx.send(()).unwrap() });
-    // Aborted before its first poll on this single-threaded runtime.
-    d.spawn(std::future::pending::<()>()).abort();
-    timeout(LIMIT, rx).await.unwrap().unwrap();
-}
-
-#[tokio::test]
-async fn a_task_runs_only_on_its_own_dispatcher() {
-    let (a, b) = (dispatcher(), dispatcher());
-    assert!(!a.is_running_on_current_thread());
-    let (a2, b2) = (a.clone(), b.clone());
-    a.spawn(async move {
-        assert!(a2.is_running_on_current_thread());
-        assert!(!b2.is_running_on_current_thread());
+async fn nothing_is_left_when_the_request_ends() {
+    let d = NextTickDispatcher::default();
+    let guard = Arc::new(());
+    let (waiting, registered) = (guard.clone(), guard.clone());
+    let endless = async move {
+        let _guard = waiting;
+        std::future::pending::<()>().await;
+    };
+    run(&d, async {
+        d.spawn(endless);
+        tick().await;
+        next_tick(async move { drop(registered) }).unwrap();
     })
-    .await
-    .unwrap();
-    assert!(next_tick(async {}).is_err());
+    .await;
+    // Too late.
+    let late = guard.clone();
+    d.spawn(async move { drop(late) });
+    assert_eq!(1, Arc::strong_count(&guard));
 }
 
-/// Not upstream: hammers the wake-during-poll window, where a lost or extra count would end
-/// the tick early or never.
+#[tokio::test]
+async fn a_nested_request_has_its_own_ticks() {
+    let (outer, inner) = (NextTickDispatcher::default(), NextTickDispatcher::default());
+    assert!(next_tick(async {}).is_err());
+    run(&outer, async {
+        assert!(outer.is_running_on_current_thread());
+        inner
+            .run(async {
+                assert!(!outer.is_running_on_current_thread() && inner.is_running_on_current_thread());
+                tick().await;
+            })
+            .await;
+        assert!(outer.is_running_on_current_thread());
+    })
+    .await;
+    assert!(!outer.is_running_on_current_thread());
+}
+
+/// Not upstream: starts and wakes tasks from other threads while the request is polled, where a lost wake-up
+/// would stop the request.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_wake_ups_neither_lose_nor_duplicate_ticks() {
-    let d = dispatcher();
+async fn no_wake_up_from_another_thread_is_lost() {
     for _ in 0..500 {
-        let tasks: Vec<_> = (0..8)
+        let d = NextTickDispatcher::default();
+        let waits: Vec<_> = (0..8)
             .map(|_| {
-                d.spawn(async {
-                    let (tx, rx) = oneshot::channel();
-                    next_tick(async { tx.send(()).unwrap() }).unwrap();
-                    yield_now().await;
-                    rx.await.unwrap();
-                })
+                let (d, (tx, rx)) = (d.clone(), oneshot::channel());
+                tokio::spawn(async move {
+                    d.spawn(async {
+                        tick().await;
+                        tx.send(()).unwrap();
+                    });
+                });
+                rx
             })
             .collect();
-        for task in tasks {
-            timeout(LIMIT, task).await.expect("a tick was lost").unwrap();
-        }
+        run(&d, async {
+            for wait in waits {
+                wait.await.unwrap();
+            }
+        })
+        .await;
     }
-    settle(&d).await;
 }
