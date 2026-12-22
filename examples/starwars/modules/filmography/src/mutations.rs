@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use super::character_fields::summary;
 use super::data::{self, Cast, Characters};
+use super::security::require_admin;
 use crate::schema::{mutation, AddCharacterToFilmPayload, Character, Mutation};
-use starwars_common::{invalid, now, require_admin, Catalog};
+use starwars_common::{invalid, now, Catalog};
 
 struct CreateCharacter {
     characters: Arc<Characters>,
