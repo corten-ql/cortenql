@@ -1,19 +1,11 @@
 //! The expansion of `schema!`: the generated types of the schema files, and the text of the module's own as `SDL`.
 use std::path::{Component, Path, PathBuf};
 
+use cortenql_codegen::{find_sources, Source};
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
 use syn::punctuated::Punctuated;
 use syn::{Error, LitStr, Result, Token};
-
-/// One schema file.
-struct Source {
-    /// Relative to the `Cargo.toml` of the package, with `/` between its parts if it was found in a folder.
-    path: String,
-    text: String,
-    /// Whether the file belongs to the module that calls the macro.
-    is_own: bool,
-}
 
 /// Generates the code for the listed files, or for the schema folders if none is listed.
 pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) -> Result<Tokens> {
@@ -32,8 +24,8 @@ pub(crate) fn expand(paths: Punctuated<LitStr, Token![,]>, manifest_dir: &Path) 
             );
             return Err(Error::new_spanned(path, message));
         }
-        let text = read(manifest_dir, &path.value()).map_err(|message| Error::new_spanned(path, message))?;
-        sources.push(Source { path: path.value(), text, is_own: true });
+        let source = Source::read(manifest_dir, path.value(), true).map_err(|error| Error::new_spanned(path, error))?;
+        sources.push(source);
     }
     generate(&sources)
 }
@@ -56,55 +48,6 @@ fn expand_folders(manifest_dir: &Path) -> Result<Tokens> {
         #[doc(hidden)]
         pub const SCHEMA_FILES: &[&str] = &[#(#own),*];
         #code
-    })
-}
-
-/// The schema files of the app that this package is part of, in an order that is the same for all its modules.
-///
-/// The modules of an app are the packages in its folder `modules`, and the app can have a `schema` folder too. A
-/// package that is not in a folder `modules` is an app itself.
-fn find_sources(manifest_dir: &Path) -> std::result::Result<Vec<Source>, String> {
-    let modules = manifest_dir.parent().filter(|parent| parent.file_name().is_some_and(|name| name == "modules"));
-    let (app, to_app) = match modules.and_then(Path::parent) {
-        Some(app) => (app, "../../"),
-        None => (manifest_dir, ""),
-    };
-    // Each package with its path from this one.
-    let mut packages = vec![(app.to_owned(), to_app.to_owned())];
-    if let Ok(entries) = std::fs::read_dir(app.join("modules")) {
-        let mut modules: Vec<_> = entries.filter_map(|entry| Some(entry.ok()?.path())).collect();
-        modules.sort();
-        for module in modules.into_iter().filter(|module| module.join("Cargo.toml").is_file()) {
-            let Some(name) = module.file_name().and_then(|name| name.to_str()) else { continue };
-            let path = format!("{to_app}modules/{name}/");
-            packages.push((module, path));
-        }
-    }
-    let mut sources = Vec::new();
-    for (package, path) in packages {
-        let is_own = package == manifest_dir;
-        let path = if is_own { "" } else { &*path };
-        let folder = package.join("schema");
-        if !folder.is_dir() {
-            continue;
-        }
-        let files = cortenql_codegen::schema_files(&folder)
-            .map_err(|error| format!("cannot read the schema folder `{}`: {error}", folder.display()))?;
-        for file in files {
-            let path = format!("{path}schema/{file}");
-            sources.push(Source { text: read(manifest_dir, &path)?, path, is_own });
-        }
-    }
-    Ok(sources)
-}
-
-/// The text of a schema file, or what to say if it cannot be read.
-fn read(manifest_dir: &Path, path: &str) -> std::result::Result<String, String> {
-    std::fs::read_to_string(manifest_dir.join(path)).map_err(|error| {
-        format!(
-            "cannot read the schema file `{path}`: {error}. Paths are relative to the Cargo.toml of this package ({})",
-            manifest_dir.display()
-        )
     })
 }
 
