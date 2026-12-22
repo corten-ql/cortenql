@@ -29,7 +29,7 @@ Ctrl+C or SIGTERM stops the server after it has answered the requests that it al
 | `src/server.rs`, `src/config.rs` | HTTP, and the environment variables |
 | `src/tests.rs` | HTTP requests to the router |
 
-Each module is a crate with its schema in the folder `schema`, and `cortenql::module!()` finds the schema and the resolvers. The app gives both the connection pool, and each has the SQL for its own tables. Neither module uses the other's code. The types of posts and authors refer to each other, and each module has the Rust types of both schemas. A post refers to an author by ID, and the engine asks `accounts` for it.
+Each module is a crate with its schema in the folder `schema`, and `cortenql::module!()` finds the schema and the resolvers. Its `build.rs` generates the Rust types of the schema into a file that an IDE can open. The app gives both the connection pool, and each has the SQL for its own tables. Neither module uses the other's code. The types of posts and authors refer to each other, and each module has the Rust types of both schemas. A post refers to an author by ID, and the engine asks `accounts` for it.
 
 ## What to try
 

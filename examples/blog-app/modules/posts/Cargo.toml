@@ -10,5 +10,8 @@ blog_errors = { path = "../../errors" }
 cortenql.workspace = true
 sqlx = { version = "0.8", default-features = false, features = ["macros", "sqlite"] }
 
+[build-dependencies]
+cortenql.workspace = true
+
 [lints]
 workspace = true
