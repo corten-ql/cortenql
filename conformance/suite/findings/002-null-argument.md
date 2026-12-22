@@ -9,6 +9,7 @@ A nullable variable may be used for a non-null argument or input field if one of
 - [`corpus/002-argument.json`](../corpus/002-argument.json): the request gives null, `query($v4: ID = "") { node(id: $v4) { id } }` with `{"v4": null}`.
 - [`corpus/002-null-default.json`](../corpus/002-null-default.json): the default is null, `query($v0: Int = null) { text(d: $v0) }` for `text(d: Int! = 0)`.
 - [`corpus/002-input-field.json`](../corpus/002-input-field.json): the same for a field of an input object, `x(inp: {inp: {d: $v1}})` for `d: Int! = 0`.
+- [`corpus/002-list-item.json`](../corpus/002-list-item.json) and [`corpus/002-one-of-in-list.json`](../corpus/002-one-of-in-list.json): the same for an item of a list, `i00(a1: [$v11])` for `a1: [[Int]!]`. Here the request was answered, but the resolver got a list with a null that its type excludes. Found on 2026-12-22, once the other cases were fixed.
 - [`corpus/002-default-of-interface.json`](../corpus/002-default-of-interface.json): no variable at all. `Face.x(a: Int! = 1)` has a default, and `Obj.x(a: Int!)`, which implements it, has none. `{ face { x } }` is valid, but the object that is executed has no value for `a`.
 
 | | |
@@ -28,4 +29,10 @@ Ported faithfully: `crates/engine/src/runtime/execution/field_resolver.rs`, `res
 
 ## Effect on generation
 
-`known.toml` excludes `null_variable_in_non_null_position`: variables that are nullable and used in a non-null position never are null, neither by request nor by default. Null is still generated for all other variables. `default_only_in_interface` gives the object type the default of its interface.
+Nothing is left out any more.
+
+## Fixed, as a difference on purpose
+
+A field with invalid arguments is not fetched, and `field_completer.rs` reports the failure as the error of that field. A selective resolver is not asked for such a field. The message for an input field is `Field 'd' has coerced Null value for NonNull type 'Int!'`.
+
+The Kotlin engine still gives no response, so `known.toml` lists its recorded answers as different. For `002-default-of-interface` that is because graphql-java refuses the schema, as finding 009 says. `docs/differences-from-upstream.md` has the difference too.

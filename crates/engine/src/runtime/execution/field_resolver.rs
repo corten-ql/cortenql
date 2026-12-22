@@ -334,7 +334,9 @@ fn serial_step(
 /// the objects below the field are fetched too. A `@parent` field is not reported to the
 /// instrumentation as a field execution.
 ///
-/// Fails with an illegal state if the field carries a child plan that belongs to another field.
+/// Does nothing if the arguments of the field are invalid, such as a null variable for a non-null one. That only
+/// concerns this field, and `field_completer` reports it. Fails with an illegal state if the field carries a child
+/// plan that belongs to another field.
 fn resolve_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
@@ -354,6 +356,10 @@ fn resolve_field(
         }
     }
 
+    if parameters.step_info.arguments().is_err() {
+        let Dispatch { deep, non_deferred, .. } = Dispatch::done();
+        return Ok(Dispatch { shallow: Value::Ready(SlotValue::Null), deep, non_deferred });
+    }
     let environment = DataFetchingEnvironment::new(parameters)?;
     let key = result_key(parameters, field)?;
     let is_parent = is_parent_field(parameters.step_info.field_definition()?);

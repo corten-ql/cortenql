@@ -47,21 +47,26 @@ impl PlanContext {
         self.collect_fields.collect(&self.collect, selection_set, object_type, None)
     }
 
-    /// The definition of a collected field, and its key with the coerced arguments. Fails if the type has no
-    /// such field or the arguments cannot be coerced.
-    pub(crate) fn resolve(&self, object_type: &Name, field: &CollectedField) -> Outcome<(&Node<FieldDefinition>, Key)> {
+    /// The definition of a collected field, and its key with the coerced arguments. `None` if the arguments are
+    /// invalid: such a field is never fetched, and completing it reports what is wrong. Fails if the type has no
+    /// such field.
+    pub(crate) fn resolve(
+        &self,
+        object_type: &Name,
+        field: &CollectedField,
+    ) -> Outcome<Option<(&Node<FieldDefinition>, Key)>> {
         let schema = self.collect.schema.schema();
         let name = field.field_name();
         let definition = schema.type_field(object_type, name);
         let definition =
             definition.map_err(|_| Throwable::message(format!("Unknown field '{name}' for type {object_type}")))?;
         let arguments = match definition.arguments.is_empty() {
-            true => JsonMap::new(),
+            true => Ok(JsonMap::new()),
             false => {
-                argument_values(schema, &definition.arguments, &field.field().field.arguments, &self.collect.variables)?
+                argument_values(schema, &definition.arguments, &field.field().field.arguments, &self.collect.variables)
             }
         };
-        Ok((&definition.node, Key::new(name.clone(), field.alias().cloned(), arguments)))
+        Ok(arguments.ok().map(|values| (&definition.node, Key::new(name.clone(), field.alias().cloned(), values))))
     }
 }
 
@@ -184,7 +189,7 @@ impl KeyTreeBuilder {
     fn fields_for(&self, selection_set: &Arc<SelectionSet>, object_type: &Name) -> Outcome<Fields> {
         let mut fields = Fields::default();
         for field in self.context.fields(selection_set, object_type)?.fields.values() {
-            let (_, key) = self.context.resolve(object_type, field)?;
+            let Some((_, key)) = self.context.resolve(object_type, field)? else { continue };
             let below = match self.selections_below(field)? {
                 Some(selections) => self.build(&selections, None)?,
                 None => KeyTree::empty(),

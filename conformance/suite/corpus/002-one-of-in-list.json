@@ -1,0 +1,130 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Inp",
+        "kind": {
+          "Input": {
+            "one_of": true,
+            "fields": [
+              {
+                "name": "a",
+                "ty": "Int"
+              },
+              {
+                "name": "c",
+                "ty": "Inp"
+              },
+              {
+                "name": "d",
+                "ty": "[Inp!]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "s",
+                "arguments": [
+                  {
+                    "name": "inp",
+                    "ty": "Inp"
+                  }
+                ],
+                "ty": "String"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "s": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v0",
+            "ty": "Inp",
+            "default": {
+              "Object": [
+                [
+                  "c",
+                  {
+                    "Object": [
+                      [
+                        "a",
+                        {
+                          "Int": 1
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "s",
+              "arguments": [
+                [
+                  "inp",
+                  {
+                    "Object": [
+                      [
+                        "d",
+                        {
+                          "List": [
+                            {
+                              "Object": [
+                                [
+                                  "d",
+                                  {
+                                    "List": [
+                                      {
+                                        "Variable": "v0"
+                                      }
+                                    ]
+                                  }
+                                ]
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    ]
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v0": null
+  }
+}
