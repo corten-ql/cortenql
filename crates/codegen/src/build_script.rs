@@ -5,7 +5,7 @@ use crate::generate_package;
 use crate::sources::watched_paths;
 
 /// Generates what `cortenql::schema!()` generates, but into a file, so that an IDE can open the types like any other
-/// code. Call it in a build script, and include the file `schema.rs` from the `OUT_DIR` of the package:
+/// code. Call it in the build script of a module, and `cortenql::module!` includes the file:
 ///
 /// ```ignore
 /// // build.rs, with `cortenql` in the [build-dependencies] of the Cargo.toml too
@@ -14,11 +14,10 @@ use crate::sources::watched_paths;
 /// }
 ///
 /// // src/lib.rs
-/// #[allow(dead_code)]
-/// mod schema {
-///     include!(concat!(env!("OUT_DIR"), "/schema.rs"));
-/// }
+/// cortenql::module!();
 /// ```
+///
+/// The file is `schema.rs` in the `OUT_DIR` of the package. Code without `module!` can include it from there.
 ///
 /// Cargo runs the build script again when a file in one of the `schema` folders is added, changed or removed. If the
 /// schema cannot be read or is not valid, the build fails with a message that names the file.
@@ -29,7 +28,10 @@ pub fn build() {
         for path in watched_paths(&manifest_dir) {
             println!("cargo::rerun-if-changed={}", path.display());
         }
-        write_types(&manifest_dir, &directory("OUT_DIR")?)
+        let file = write_types(&manifest_dir, &directory("OUT_DIR")?)?;
+        // How `module!` learns that there is a file.
+        println!("cargo::rustc-env=CORTENQL_SCHEMA={}", file.display());
+        Ok(())
     });
     if let Err(message) = result {
         // Cargo reads one line for each instruction, and fails the build if there is an error.
@@ -37,10 +39,11 @@ pub fn build() {
     }
 }
 
-fn write_types(manifest_dir: &Path, out_dir: &Path) -> Result<(), String> {
+fn write_types(manifest_dir: &Path, out_dir: &Path) -> Result<PathBuf, String> {
     let file = out_dir.join("schema.rs");
     std::fs::write(&file, generate_package(manifest_dir)?)
-        .map_err(|error| format!("cannot write the generated types to `{}`: {error}", file.display()))
+        .map_err(|error| format!("cannot write the generated types to `{}`: {error}", file.display()))?;
+    Ok(file)
 }
 
 #[cfg(test)]
