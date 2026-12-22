@@ -91,7 +91,7 @@ fn coerce_literal(schema: &SchemaSpec, ty: &TypeRef, literal: &InputValue, varia
         ty => ty.name(),
     };
     Ok(match (name, schema.get(name), literal) {
-        (name, None, literal) => scalars::from_literal(name, literal).ok_or(DoesNotFit)?,
+        (name, None, literal) => scalars::from_literal(name, literal, variables).ok_or(DoesNotFit)?,
         (_, Some(TypeKind::Enum { values }), InputValue::Enum(value)) if values.contains(value) => {
             value.as_str().into()
         }

@@ -22,6 +22,9 @@ pub struct VariableUsageInfo {
     /// Where the variable appears, for error messages: `field 'foo', argument 'arg'`,
     /// `input field 'Foo.bar'` or `directive 'dir', argument 'arg'`.
     pub context_string: String,
+    /// Whether the variable is part of a literal for a scalar, as in `{ foo(json: { b: $var }) }`. The schema says
+    /// nothing about the type there, so any variable fits, and `ty` is that of the whole argument or input field.
+    pub in_scalar: bool,
 }
 
 /// The usages of each variable, by variable name, in the order they are first met.
@@ -66,7 +69,8 @@ pub(crate) fn collect_variable_usages<'a>(
 }
 
 /// A definition for every variable used in `node`. The types of several usages are combined,
-/// which fails if they are incompatible. See [`combine_input_types`].
+/// which fails if they are incompatible. See [`combine_input_types`]. A usage in a literal for a scalar only
+/// counts if there is no other one, because every type fits there.
 ///
 /// The definitions have no default values and no directives, and come in the order the variables are
 /// first used.
@@ -78,7 +82,8 @@ pub fn collect_variable_definitions<'a>(
 ) -> Result<Vec<VariableDefinition>, Throwable> {
     let usages = collect_all_variable_usages(node, schema, type_name, fragments)?;
     let define = |(name, usages): (Name, IndexSet<VariableUsageInfo>)| {
-        let mut types = usages.into_iter().map(|usage| usage.ty);
+        let (free, typed): (Vec<_>, Vec<_>) = usages.into_iter().partition(|usage| usage.in_scalar);
+        let mut types = if typed.is_empty() { free } else { typed }.into_iter().map(|usage| usage.ty);
         let first = types.next().expect("a variable is only recorded with a usage");
         let ty = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty))?;
         Ok(VariableDefinition { name, ty: Node::new(ty), default_value: None, directives: Default::default() })
@@ -146,6 +151,15 @@ struct Target<'a> {
     /// Upstream accepts objects and lists where the schema has a scalar, such as `JSON`,
     /// in field arguments but not in directive arguments.
     strict: bool,
+    /// See [`VariableUsageInfo::in_scalar`].
+    in_scalar: bool,
+}
+
+impl Target<'_> {
+    /// The same target, for what is inside of a literal for a scalar.
+    fn in_scalar(&self) -> Self {
+        Self { context: self.context.clone(), in_scalar: true, ..*self }
+    }
 }
 
 impl VariableUsageInfoVisitor<'_> {
@@ -177,7 +191,8 @@ impl VariableUsageInfoVisitor<'_> {
                 .iter()
                 .find(|definition| definition.name == *name)
                 .ok_or_else(|| IllegalStateException(format!("Argument {name} not found on {owner}")))?;
-            let target = Target { definition, context: format!("{owner}, argument '{name}'"), strict };
+            let target =
+                Target { definition, context: format!("{owner}, argument '{name}'"), strict, in_scalar: false };
             self.value(&argument.value, &target, &definition.ty, false)
         })
     }
@@ -190,6 +205,7 @@ impl VariableUsageInfoVisitor<'_> {
                     ty: ty.clone(),
                     has_default_value: !in_list && target.definition.default_value.is_some(),
                     context_string: target.context.clone(),
+                    in_scalar: target.in_scalar,
                 });
                 Ok(())
             }
@@ -200,8 +216,11 @@ impl VariableUsageInfoVisitor<'_> {
                     ))
                     .into());
                 }
-                let element = if ty.is_list() { ty.item_type() } else { ty };
-                values.iter().try_for_each(|value| self.value(value, target, element, true))
+                if ty.is_list() {
+                    return values.iter().try_for_each(|value| self.value(value, target, ty.item_type(), true));
+                }
+                let target = target.in_scalar();
+                values.iter().try_for_each(|value| self.value(value, &target, ty, true))
             }
             Value::Object(fields) => {
                 let type_name = ty.inner_named_type();
@@ -214,16 +233,17 @@ impl VariableUsageInfoVisitor<'_> {
                         .into());
                     }
                     // An object for a scalar. Upstream reports the type of the whole target for what is in it.
+                    let target = target.in_scalar();
                     return fields
                         .iter()
-                        .try_for_each(|(_, value)| self.value(value, target, &target.definition.ty, false));
+                        .try_for_each(|(_, value)| self.value(value, &target, &target.definition.ty, false));
                 };
                 fields.iter().try_for_each(|(name, value)| {
                     let definition = input_object.fields.get(name).ok_or_else(|| {
                         IllegalStateException(format!("Field '{name}' not found on input type {type_name}"))
                     })?;
                     let context = format!("input field '{type_name}.{name}'");
-                    let target = Target { definition, context, strict: target.strict };
+                    let target = Target { definition, context, strict: target.strict, in_scalar: false };
                     self.value(value, &target, &definition.ty, false)
                 })
             }

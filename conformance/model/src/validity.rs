@@ -382,7 +382,7 @@ fn check_literals(
                 }
                 (_, InputValue::Null | InputValue::Variable(_)) => Ok(()),
                 (ty, value) if scalars::is_scalar(ty.name()) => {
-                    let literal = scalars::from_literal(ty.name(), value);
+                    let literal = scalars::from_literal(ty.name(), value, &Default::default());
                     literal.map(|_| ()).ok_or_else(|| format!("{value} is not a {ty}"))
                 }
                 (ty, value) => match (self.schema.get(ty.name()), value) {
