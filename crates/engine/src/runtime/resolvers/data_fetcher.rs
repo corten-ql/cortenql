@@ -187,8 +187,8 @@ impl DataFetcher for PropertyDataFetcher {
         }
         let Some(mut data) = as_object_data(source) else { return Ok(Value::Ready(EngineValue::Null)) };
         // The object that a resolver returned for a node does not need to have the id, but the reference has it.
-        if field_name != "id" {
-            data = LazyEngineObjectData::of(&data).and_then(|lazy| lazy.resolved()).unwrap_or(data);
+        if field_name != "id" && LazyEngineObjectData::of(&data).is_some() {
+            data = environment.parameters.current_object_engine_result.data().unwrap_or(data);
         }
         if let Some(sync) = data.as_sync() {
             let value = sync.get_or_null(field_name)?;
