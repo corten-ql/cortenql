@@ -11,13 +11,13 @@ use std::sync::Arc;
 
 use data::{Cast, Characters};
 pub use security::SecurityAccess;
-use starwars_common::ExternalDataClient;
 
 cortenql::module!(with_data);
 
 /// The other system of this module.
 struct FilmArchive;
-impl ExternalDataClient for FilmArchive {
+impl FilmArchive {
+    /// What the system knows about this key.
     fn fetch_data(&self, key: &str) -> String {
         format!("film-archive-service:{key}")
     }
@@ -32,7 +32,7 @@ const FRAGMENTS: &str = "
 /// Adds what the resolvers of this module share.
 fn with_data(module: Tenant) -> Tenant {
     module
-        .with_service::<dyn ExternalDataClient>(Arc::new(FilmArchive))
+        .with_service(Arc::new(FilmArchive))
         .with_service(Arc::new(Characters::default()))
         .with_service(Arc::new(Cast::default()))
         .with_service(Arc::new(data::films()))
