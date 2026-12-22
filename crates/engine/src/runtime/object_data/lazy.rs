@@ -56,6 +56,20 @@ impl LazyEngineObjectData {
             Self::RootField(reference) => reference.resolve_data(selections, context).boxed(),
         }
     }
+    /// The object that the reference was resolved to, if that is known already. `None` if it was resolved several
+    /// times, since then it depends on the selection which of the objects has it.
+    pub fn resolved(&self) -> Option<ObjectData> {
+        match self {
+            Self::Node(node) => match &*node.state.lock().unwrap_or_else(PoisonError::into_inner) {
+                State::Available(data) if data.len() == 1 => data.first().cloned(),
+                _ => None,
+            },
+            Self::RootField(reference) => {
+                let result = reference.result.lock().unwrap_or_else(PoisonError::into_inner);
+                result.as_ref()?.as_ref().ok()?.clone()
+            }
+        }
+    }
     /// Forgets the data that the reference was resolved to, at the end of the request.
     ///
     /// Objects can share a reference. If one was reached from a field of another, the context of the data refers
