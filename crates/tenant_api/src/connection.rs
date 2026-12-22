@@ -239,5 +239,5 @@ fn page_info(
     builder.put("hasNextPage", serde_json::Value::from(has_next_page));
     builder.put("hasPreviousPage", serde_json::Value::from(has_previous_page));
     builder.put("startCursor", start_cursor).put("endCursor", end_cursor);
-    Ok(builder.build().into())
+    Ok(builder.into_object().into())
 }

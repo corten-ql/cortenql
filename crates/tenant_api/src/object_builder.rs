@@ -86,7 +86,7 @@ impl<T: Object> ObjectBuilder<T> {
     /// Fails with the first error of the builder: an unknown field, or a value that does not fit the type of its
     /// field in the schema. Does not check that all fields are set; reading one that is not set fails later.
     pub fn build(self) -> Result<T, Throwable> {
-        let overlay = self.data?.build();
+        let overlay = self.data?.into_object();
         let data: Arc<dyn EngineObjectData> = match self.base {
             Some(base) => Arc::new(OverlayEngineObjectData::new(overlay, base)),
             None => overlay,
@@ -124,7 +124,12 @@ fn check_value(context: &Context, field: &FieldDefinition, ty: &Type, value: &En
         }
         Some(ExtendedType::Scalar(_)) if type_name == "BackingData" => Ok(()),
         Some(ExtendedType::Scalar(_)) => {
-            let is_valid = value.to_json().is_some_and(|value| scalar_type(type_name).parse_value(&value).is_ok());
+            let is_valid = |value: &serde_json::Value| scalar_type(type_name).parse_value(value).is_ok();
+            let is_valid = match value {
+                // The same as below, without a copy.
+                EngineValue::Scalar(value) => is_valid(value),
+                value => value.to_json().is_some_and(|value| is_valid(&value)),
+            };
             if !is_valid {
                 let name = &field.name;
                 return Err(usage_error(format!("Expected value of type {type_name} for field {name}, got {value:?}")));
