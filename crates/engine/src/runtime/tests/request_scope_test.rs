@@ -9,7 +9,7 @@ use tokio::sync::Notify;
 
 use super::failure;
 use crate::runtime::execution::request_scope::RequestScope;
-use crate::runtime::value::Outcome;
+use crate::runtime::value::{Outcome, Value};
 
 /// Work that never ends by itself.
 #[derive(Clone, Default)]
@@ -192,4 +192,23 @@ async fn a_request_within_a_request() {
     .await;
     failure::<IllegalStateException>(result);
     assert!(work.is_stopped());
+}
+
+#[tokio::test]
+async fn other_values_go_on_if_one_has_failed() {
+    in_time(RequestScope::run(|scope| async move {
+        let has_failed = Value::pending(async { Err(error("failed while pending")) });
+        assert!(has_failed.clone().wait().await.is_err());
+        let started = Arc::new(Notify::new());
+        let notify = started.clone();
+        let other = Value::pending(async move {
+            notify.notify_one();
+            Ok(())
+        });
+        assert!(matches!(scope.wait_all([has_failed, other]), Value::Failed(_)));
+        started.notified().await;
+        Ok(())
+    }))
+    .await
+    .unwrap();
 }
