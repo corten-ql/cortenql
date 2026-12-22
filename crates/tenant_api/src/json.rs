@@ -169,7 +169,7 @@ impl Mapper<'_> {
                         builder.put(key.as_str(), self.engine_value(&field, value, selections.as_deref())?);
                     }
                 }
-                Ok(builder.build().into())
+                Ok(builder.into_object().into())
             }
         }
     }
