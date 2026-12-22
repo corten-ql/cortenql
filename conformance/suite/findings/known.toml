@@ -7,9 +7,8 @@ examples = ["jvm: 001-skip"]
 
 [[finding]]
 id = "002-null-argument"
-title = "A null variable for a non-null argument fails the whole request without a response"
-cases = ["002-argument.json", "002-default-of-interface.json", "002-null-default.json", "002-input-field.json"]
-excludes = ["null_variable_in_non_null_position", "default_only_in_interface"]
+title = "A null variable for a non-null argument fails only its field, while the Kotlin engine gives no response"
+examples = ["jvm: 002-argument", "jvm: 002-default-of-interface", "jvm: 002-null-default", "jvm: 002-input-field"]
 
 [[finding]]
 id = "006-wrong-item"

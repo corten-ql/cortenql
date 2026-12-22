@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 use super::harness::*;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;
-use crate::api::ExecutionInput;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation};
@@ -170,12 +169,9 @@ async fn wrong_arguments_give_the_same_errors_as_on_the_usual_way() {
     let thread = json!([thread_with(json!({"length": 5}))]);
     let result = run(thread.clone(), query, json!({})).await;
     assert_eq!(json!({"threads": [{"quote": "words", "length": 5}]}), data(&result));
-    let input = || ExecutionInput::builder().operation_text(query).variables(map(json!({"unit": null}))).build();
-    let (usual, plain) = (engine(thread.clone(), EveryField).engine, engine(thread, UsualWay::default()).engine);
-    let usual = usual.execute(input().unwrap(), false).await.err().map(|failure| failure.to_string());
-    let plain = plain.execute(input().unwrap(), false).await.err().map(|failure| failure.to_string());
-    assert!(usual.is_some());
-    assert_eq!(usual, plain);
+    let result = run(thread, query, json!({"unit": null})).await;
+    assert_eq!(json!({"threads": [{"quote": "words", "length": null}]}), data(&result));
+    assert_eq!(["/threads[0]/length"], error_paths(&result)[..]);
 }
 
 #[tokio::test]

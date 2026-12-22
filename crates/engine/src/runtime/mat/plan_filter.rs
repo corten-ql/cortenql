@@ -121,7 +121,7 @@ impl PlanFilter<'_> {
         let context = self.context;
         let mut selections = Vec::new();
         for field in context.fields(source, object_type)?.fields.values() {
-            let (definition, key) = context.resolve(object_type, field)?;
+            let Some((definition, key)) = context.resolve(object_type, field)? else { continue };
             let Some(shape) = fields.get(&key) else { continue };
             let output_type = context.collect.schema.schema().types.get(definition.ty.inner_named_type());
             let is_composite = output_type.is_some_and(crate::runtime::select::is_composite);

@@ -137,8 +137,9 @@ fn input_value(
 ///
 /// A single value for a list type becomes a list of one. A named type that is not a scalar, enum or input
 /// object in the schema gives null. Fails with a `CoercingException` when a scalar or enum literal does not
-/// fit, and with an `IllegalStateException` when an input object type gets a literal that is not an object or
-/// a non-null field of it ends up null.
+/// fit, with an `IllegalStateException` when an input object type gets a literal that is not an object, and
+/// with a [`NonNullableValueCoercedAsNullException`] when a non-null field of it or a non-null item of a list
+/// ends up null.
 pub fn literal_to_internal_value(
     schema: &Schema,
     ty: &Type,
@@ -152,10 +153,17 @@ pub fn literal_to_internal_value(
     }
     let name = match ty {
         Type::List(item) | Type::NonNullList(item) => {
-            return match literal {
-                Value::List(values) => {
-                    values.iter().map(|value| literal_to_internal_value(schema, item, value, variables)).collect()
+            let coerce_item = |literal: &Node<Value>| {
+                let value = literal_to_internal_value(schema, item, literal, variables)?;
+                // A variable that is not set stays null, as in upstream. Only a subquery can have one here.
+                if value.is_null() && item.is_non_null() && has_value(Some(literal), variables) {
+                    let message = format!("List item has coerced Null value for NonNull type '{item}'");
+                    return Err(NonNullableValueCoercedAsNullException(message).into());
                 }
+                Ok(value)
+            };
+            return match literal {
+                Value::List(values) => values.iter().map(coerce_item).collect(),
                 single => Ok(vec![literal_to_internal_value(schema, item, single, variables)?].into()),
             };
         }
@@ -186,8 +194,9 @@ fn input_object(
         let literal = literal.iter().rfind(|(name, _)| *name == field.name).map(|(_, value)| &**value);
         let value = input_value(schema, field, literal, variables)?;
         if value.as_ref().is_none_or(JsonValue::is_null) && field.ty.is_non_null() {
-            let message = "Internal error: should never happen: Should have been validated before";
-            return Err(IllegalStateException(message.into()).into());
+            // Validation allows a nullable variable here if it or the field has a default. It can still be null.
+            let message = format!("Field '{}' has coerced Null value for NonNull type '{}'", field.name, field.ty);
+            return Err(NonNullableValueCoercedAsNullException(message).into());
         }
         if let Some(value) = value {
             coerced.insert(field.name.to_string(), value);
