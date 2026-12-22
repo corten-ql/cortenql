@@ -103,6 +103,9 @@ impl Instrumentation for ChainedInstrumentation {
         let all = self.0.iter().zip(for_request).map(|(shared, own)| own.unwrap_or_else(|| shared.clone()));
         Ok(Some(Self::of(all.collect())))
     }
+    fn observes_fields(&self) -> bool {
+        self.0.iter().any(|each| each.observes_fields())
+    }
     fn instrument_execution_input(&self, input: ExecutionInput) -> Outcome<ExecutionInput> {
         self.0.iter().try_fold(input, |input, each| each.instrument_execution_input(input))
     }
@@ -206,5 +209,9 @@ impl<F: Fn(&ExecutionInput) -> Outcome<bool> + Send + Sync> Instrumentation for 
         }
         let own = self.instrumentation.for_request(input)?;
         Ok(Some(own.unwrap_or_else(|| self.instrumentation.clone())))
+    }
+    /// Not this one itself. The wrapped instrumentation answers for the requests that are enabled.
+    fn observes_fields(&self) -> bool {
+        false
     }
 }
