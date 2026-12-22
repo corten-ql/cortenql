@@ -5,7 +5,7 @@ use cortenql::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blog_common::errors::{internal, key, not_found};
+use blog_errors::{internal, key, not_found};
 use schema::Author;
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 pub use viewer::Viewer;

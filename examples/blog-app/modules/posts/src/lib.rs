@@ -2,7 +2,7 @@
 mod comments;
 mod posts;
 
-use blog_common::errors::{bad_input, key, unauthenticated};
+use blog_errors::{bad_input, key, unauthenticated};
 use cortenql::prelude::*;
 use schema::Query;
 use sqlx::{QueryBuilder, Sqlite};

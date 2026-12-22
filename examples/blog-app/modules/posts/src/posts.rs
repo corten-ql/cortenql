@@ -3,7 +3,7 @@ use cortenql::prelude::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use blog_common::errors::{bad_input, internal, key, not_found};
+use blog_errors::{bad_input, internal, key, not_found};
 use sqlx::SqlitePool;
 
 use crate::schema::{author, mutation, post, query, Author, Post, PostConnection};
