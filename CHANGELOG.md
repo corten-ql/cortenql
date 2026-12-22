@@ -32,6 +32,7 @@
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
 - The literal `-0` for an `ID` is `"0"`, as in graphql-java.
 - The messages about `BigInteger` and `BigDecimal` literals, and the error class of a null in a non-null variable, are those of graphql-java.
+- A null variable in `@skip` or `@include`, as in `query($hide: Boolean = false) { name @skip(if: $hide) }` with `{"hide": null}`, counts as false. The whole request failed without a response.
 - If a resolver gives up on loading a node, for example after a timeout, others that wait for the same node load it again. They failed with a `CancellationException`.
 
 ## 0.1.0 - 2026-12-20
