@@ -3,7 +3,7 @@
 //! `ExecutionParameters` hold one `ExecutionStepInfo`, and replace it when the execution goes to a
 //! field, a list item or the object of a field. The steps link back to their parents up to the root.
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use apollo_compiler::ast::{Field, FieldDefinition, Type};
 use apollo_compiler::{Name, Node};
@@ -40,7 +40,8 @@ struct FieldInfo {
     definition: Node<FieldDefinition>,
     /// The object type that the field is executed on.
     container: GraphQLObjectType,
-    arguments: Arc<LazyArguments>,
+    /// `None` if the schema declares no arguments for the field.
+    arguments: Option<Arc<LazyArguments>>,
 }
 
 /// The arguments of a field. The values are only computed if something asks for them.
@@ -71,20 +72,20 @@ impl ExecutionStepInfo {
         let definition = parameters.schema().schema().type_field(type_name, field_name);
         let definition =
             definition.map_err(|_| Throwable::message(format!("Unknown field '{field_name}' for type {type_name}")))?;
+        // Most fields of a response have no arguments, so this is worth a check.
+        let arguments = (!definition.arguments.is_empty()).then(|| {
+            Arc::new(LazyArguments {
+                field: field.field().field.clone(),
+                schema: parameters.schema().clone(),
+                variables: parameters.coerced_variables.clone(),
+                values: OnceLock::new(),
+            })
+        });
         Ok(Arc::new(Self {
             ty: definition.ty.clone(),
             path: parameters.path().segment(field.response_key().as_str()),
             parent: Some(parameters.step_info.clone()),
-            field: Some(FieldInfo {
-                definition: definition.node.clone(),
-                container: container.clone(),
-                arguments: Arc::new(LazyArguments {
-                    field: field.field().field.clone(),
-                    schema: parameters.schema().clone(),
-                    variables: parameters.coerced_variables.clone(),
-                    values: OnceLock::new(),
-                }),
-            }),
+            field: Some(FieldInfo { definition: definition.node.clone(), container: container.clone(), arguments }),
         }))
     }
 
@@ -129,11 +130,13 @@ impl ExecutionStepInfo {
     pub fn object_type(&self) -> Result<&GraphQLObjectType, Throwable> {
         self.field().map(|field| &field.container)
     }
-    /// The coerced arguments of the field. Empty for the root of an operation. Computed at the first
-    /// call and kept; fails each time if they cannot be coerced.
+    /// The coerced arguments of the field. Empty for a field without arguments and for the root of an operation.
+    /// Computed at the first call and kept; fails each time if they cannot be coerced.
     pub fn arguments(&self) -> Result<Arc<JsonMap>, Throwable> {
-        let Some(field) = &self.field else { return Ok(Arc::default()) };
-        let LazyArguments { field: selected, schema, variables, values } = &*field.arguments;
+        static NONE: LazyLock<Arc<JsonMap>> = LazyLock::new(Arc::default);
+        let Some(field) = &self.field else { return Ok(NONE.clone()) };
+        let Some(arguments) = &field.arguments else { return Ok(NONE.clone()) };
+        let LazyArguments { field: selected, schema, variables, values } = &**arguments;
         let definitions = &field.definition.arguments;
         let compute = || argument_values(schema.schema(), definitions, &selected.arguments, variables).map(Arc::new);
         values.get_or_init(compute).clone()

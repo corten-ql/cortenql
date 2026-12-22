@@ -103,6 +103,10 @@ impl EngineObjectDataBuilder {
     }
     /// An object with the values set so far. Later changes to the builder do not affect it.
     pub fn build(&self) -> Arc<dyn SyncEngineObjectData> {
-        Arc::new(ResolvedEngineObjectData::new(self.object_type.clone(), self.data.clone()))
+        self.clone().into_object()
+    }
+    /// Like [`build`](Self::build), but ends the builder and so does not copy the values.
+    pub fn into_object(self) -> Arc<dyn SyncEngineObjectData> {
+        Arc::new(ResolvedEngineObjectData::new(self.object_type, self.data))
     }
 }
