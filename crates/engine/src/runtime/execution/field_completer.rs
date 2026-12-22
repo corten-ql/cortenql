@@ -263,8 +263,8 @@ impl FetchedField {
         let key = result_key(&parameters, field)?;
         Ok(Self {
             field: field.clone(),
-            raw: object.get_value(&key, RAW_VALUE_SLOT)?,
-            check: object.get_value(&key, ACCESS_CHECK_SLOT)?,
+            raw: object.get_value(&key, RAW_VALUE_SLOT),
+            check: object.get_value(&key, ACCESS_CHECK_SLOT),
             parameters,
         })
     }
@@ -427,7 +427,7 @@ fn complete_list(
     let mut items = Vec::with_capacity(cells.len());
     for (index, cell) in cells.iter().enumerate() {
         let item_parameters = parameters.for_list_item(index)?;
-        let (raw, check) = (cell.get_value(RAW_VALUE_SLOT)?, cell.get_value(ACCESS_CHECK_SLOT)?);
+        let (raw, check) = (cell.get_value(RAW_VALUE_SLOT), cell.get_value(ACCESS_CHECK_SLOT));
         let item = handle_failures(checked_result(raw, check)?, &item_parameters)?;
         let field = field.clone();
         items.push(item.flat_map(move |(item, _)| complete_value(&field, &item_parameters, &item))?);

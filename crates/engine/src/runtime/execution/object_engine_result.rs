@@ -17,7 +17,8 @@ use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
 use crate::deferred::deferred::{CompletableDeferred, Outcome};
-use crate::runtime::cell::{Cell, SlotSetter};
+use crate::runtime::cell::Cell;
+pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
 use crate::runtime::mat::MatSource;
 use crate::runtime::value::Value;
@@ -61,13 +62,6 @@ impl fmt::Display for Key {
     }
 }
 
-/// The slot for the value that was fetched.
-pub const RAW_VALUE_SLOT: usize = 0;
-/// The slot for the result of the access check.
-pub const ACCESS_CHECK_SLOT: usize = 1;
-/// The number of slots in the cell of a field.
-const SLOT_COUNT: usize = 2;
-
 /// What a slot of a field holds.
 #[derive(Debug, Clone)]
 pub enum SlotValue {
@@ -80,15 +74,6 @@ pub enum SlotValue {
 }
 /// The cell of a field or of a list item, with a raw value slot and an access check slot.
 pub type FieldCell = Cell<SlotValue>;
-
-/// A cell for a field or a list item that nobody has written yet.
-pub fn new_cell() -> FieldCell {
-    Cell::new(SLOT_COUNT).expect("the number of slots is allowed")
-}
-/// A cell whose slots `block` sets right away. Fails if `block` fails.
-pub fn new_cell_with(block: impl FnOnce(&mut SlotSetter<SlotValue>) -> Outcome<()>) -> Outcome<FieldCell> {
-    Cell::with_values(SLOT_COUNT, block)
-}
 
 /// The results for one object. Each field is resolved at most once, and can be read before that.
 /// Cheap to clone; the clones share their state.
@@ -168,29 +153,31 @@ impl ObjectEngineResult {
     /// Waits for a slot of a field. The value has not been completed, so it can have nulls that do
     /// not conform to the schema.
     pub async fn fetch(&self, key: &Key, slot: usize) -> Outcome<SlotValue> {
-        self.get_value(key, slot)?.wait().await
+        self.get_value(key, slot).wait().await
     }
 
     /// A slot of a field, ready or pending. If the object is known to have failed, gives that failure;
     /// if it is known to be null, gives `SlotValue::Null`. While the object is pending, gives the slot
     /// as it is.
-    pub fn get_value(&self, key: &Key, slot: usize) -> Outcome<Value<SlotValue>> {
+    pub fn get_value(&self, key: &Key, slot: usize) -> Value<SlotValue> {
         // The state can still change after this check, but only while fields are being resolved.
         // Completion waits for it first.
         match self.0.lazy_resolution_state.get_completed() {
-            Some(Err(failure)) => Ok(Value::Failed(failure)),
-            Some(Ok(LazyResolutionResult::Null)) => Ok(Value::Sync(SlotValue::Null)),
+            Some(Err(failure)) => Value::Failed(failure),
+            Some(Ok(LazyResolutionResult::Null)) => Value::Sync(SlotValue::Null),
             Some(Ok(LazyResolutionResult::Value)) | None => self.cell_optimistically(key).get_value(slot),
         }
     }
 
-    /// Lets `block` set the slots of a field, unless that was done before. Gives the raw value.
+    /// Lets `block` give the slots of a field, unless that was done before. Gives the raw value.
     pub fn compute_if_absent(
         &self,
         key: &Key,
-        block: impl FnOnce(&mut SlotSetter<SlotValue>) -> Outcome<()>,
+        block: impl FnOnce() -> Outcome<[Value<SlotValue>; 2]>,
     ) -> Outcome<Value<SlotValue>> {
-        self.cell_optimistically(key).compute_if_absent(block)?.get_value(RAW_VALUE_SLOT)
+        let cell = self.cell_optimistically(key);
+        cell.compute_if_absent(block)?;
+        Ok(cell.get_value(RAW_VALUE_SLOT))
     }
 
     /// The cell of a field, even if this object failed or is null. Use [`fetch`](Self::fetch) or
@@ -200,7 +187,7 @@ impl ObjectEngineResult {
         if let Some(cell) = cells.get(key) {
             return cell.clone();
         }
-        cells.entry(key.clone()).or_insert_with(new_cell).clone()
+        cells.entry(key.clone()).or_default().clone()
     }
 
     /// Forgets the fields of this object and what was materialized for it, at the end of the request. The object

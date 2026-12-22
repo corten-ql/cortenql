@@ -32,9 +32,7 @@ use crate::runtime::execution::field_helpers::{
     to_fetched_value, unwrap_resolution_value, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
-use crate::runtime::execution::object_engine_result::{
-    new_cell_with, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
-};
+use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
@@ -286,14 +284,13 @@ fn resolve_field(
     let observation = if is_parent { None } else { instrumentation.begin_field_execution(parameters)? };
     dispatched(&observation)?;
 
-    let result = parameters.current_object_engine_result.compute_if_absent(&key, |setter| {
+    let result = parameters.current_object_engine_result.compute_if_absent(&key, || {
         launch_field_child_plans(parameters, field)?;
         let (result, check) = match is_parent {
             true => fetch_parent_field(parameters, field, &environment)?,
             false => fetch_field(parameters, field, &environment, ledger_fetcher(reader, &key)),
         };
-        setter.set(RAW_VALUE_SLOT, result.map(|result| Ok(SlotValue::Raw(result)))?)?;
-        setter.set(ACCESS_CHECK_SLOT, check)
+        Ok([result.map(|result| Ok(SlotValue::Raw(result)))?, check])
     })?;
 
     let nested = {
@@ -819,26 +816,24 @@ impl ResultBuilder {
         indices: &[usize],
     ) -> Outcome<FieldCell> {
         let fetched = to_fetched_value(&self.parameters, item.clone());
-        new_cell_with(|setter| {
-            let result = self.build(item_type, fetched, policy, indices)?;
-            setter.set(RAW_VALUE_SLOT, result.clone().map(|result| Ok(SlotValue::Raw(result)))?)?;
-            let parameters = self.parameters.clone();
-            let index = indices.last().copied().unwrap_or_default();
-            let check = result.then_compose(move |result| {
-                let Ok(result) = result else { return Ok(Value::Sync(SlotValue::Null)) };
-                let EngineResult::Object(object) = &result.engine_result else {
-                    return Ok(Value::Sync(SlotValue::Null));
-                };
-                let registry = &parameters.request.dispatcher_registry;
-                if registry.type_checker(&object.object_type().name).is_none() {
-                    return Ok(Value::Sync(SlotValue::Null));
-                }
-                let parameters = parameters.for_list_item(index)?;
-                let environment = DataFetchingEnvironment::new(&parameters)?;
-                type_check(&parameters, &environment, object, &result)
-            })?;
-            setter.set(ACCESS_CHECK_SLOT, check)
-        })
+        let result = self.build(item_type, fetched, policy, indices)?;
+        let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
+        let parameters = self.parameters.clone();
+        let index = indices.last().copied().unwrap_or_default();
+        let check = result.then_compose(move |result| {
+            let Ok(result) = result else { return Ok(Value::Sync(SlotValue::Null)) };
+            let EngineResult::Object(object) = &result.engine_result else {
+                return Ok(Value::Sync(SlotValue::Null));
+            };
+            let registry = &parameters.request.dispatcher_registry;
+            if registry.type_checker(&object.object_type().name).is_none() {
+                return Ok(Value::Sync(SlotValue::Null));
+            }
+            let parameters = parameters.for_list_item(index)?;
+            let environment = DataFetchingEnvironment::new(&parameters)?;
+            type_check(&parameters, &environment, object, &result)
+        })?;
+        Ok(FieldCell::from([raw, check]))
     }
 }
 
@@ -979,7 +974,7 @@ fn fetch_nested_object(
                 for (index, cell) in cells.iter().enumerate() {
                     let item_parameters = parameters.for_list_item(index)?;
                     let (item_type, field) = (item_type.clone(), field.clone());
-                    let item = cell.get_value(RAW_VALUE_SLOT)?.map(move |raw| {
+                    let item = cell.get_value(RAW_VALUE_SLOT).map(move |raw| {
                         fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters)
                     })?;
                     // The failure of an item is reported when it is completed.
