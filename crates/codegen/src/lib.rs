@@ -25,7 +25,9 @@ use std::path::Path;
 
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
+use cortenql_graphql::schema::cortenql_schema::CortenQLSchema;
+use cortenql_graphql::schema::validation::default_schema_validator::validate_schema_extensions;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 pub use build_script::build;
@@ -38,11 +40,8 @@ pub use sources::{find_sources, Source};
 ///
 /// For build scripts. The code refers to the `cortenql` crate, like the code of `cortenql::schema!`.
 pub fn generate_from_files<P: AsRef<Path>>(schema_files: &[P], output: &Path) -> Result<(), Throwable> {
-    let code = generate_with(
-        &with_defaults(TypeDefinitionRegistry::parse_files(schema_files)?)?,
-        ApiPath::Facade,
-        HashSet::new(),
-    )?;
+    let schema = checked(TypeDefinitionRegistry::parse_files(schema_files)?)?;
+    let code = generate_with(&schema, ApiPath::Facade, HashSet::new())?;
     std::fs::write(output, code).map_err(Throwable::from_error)
 }
 
@@ -67,7 +66,7 @@ pub fn generate_for_module<N: AsRef<Path>>(
         registry.parse_more(sdl, name)?;
     }
     let foreign = registry.sources().iter().filter(|(_, file)| !is_own(file.path())).map(|(id, _)| *id).collect();
-    generate_with(&with_defaults(registry)?, ApiPath::Facade, foreign)
+    generate_with(&checked(registry)?, ApiPath::Facade, foreign)
 }
 
 /// The code for a package with its schema in the folder `schema`: what `cortenql::schema!()` generates without files.
@@ -125,6 +124,19 @@ pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
 fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Throwable> {
     add_defaults(&mut registry, AddDefaults::default())?;
     GraphQLSchema::make_unexecutable_schema(registry)
+}
+
+/// Adds CortenQL's own definitions, and checks the rules that schemas have to follow beyond those of GraphQL, such
+/// as that the arguments of a connection can be left out.
+fn checked(registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Throwable> {
+    let schema = with_defaults(registry)?;
+    let model = CortenQLSchema::from_type_definition_registry(schema.registry())?;
+    let problems = validate_schema_extensions(&model);
+    if problems.is_empty() {
+        return Ok(schema);
+    }
+    let problems: Vec<_> = problems.iter().map(|it| format!("{}: {}", it.location, it.message)).collect();
+    Err(SchemaProblem::new(problems.join("\n")).into())
 }
 
 #[cfg(test)]
