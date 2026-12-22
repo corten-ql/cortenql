@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::schema::{query, species, Planet, Species, SpeciesConnection, SpeciesEdge};
-use starwars_common::{invalid, now, page_size, strings};
+use crate::{invalid, now, page_size, strings};
 
 /// A species as the database has it.
 pub struct SpeciesData {

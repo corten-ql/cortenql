@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use crate::schema;
-use starwars_common::{invalid, now};
+use crate::{invalid, now};
 
 /// A character as the database has it.
 #[derive(Clone, Default)]

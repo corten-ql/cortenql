@@ -8,8 +8,7 @@ use crate::schema::{
     film, film_production_details, query, Character, Film, FilmCharactersArguments, FilmPlanetsArguments,
     FilmProductionDetails, FilmSpeciesArguments, FilmsConnection, Planet, Species,
 };
-use crate::FilmArchive;
-use starwars_common::{invalid, page_size, strings};
+use crate::{invalid, page_size, strings, FilmArchive};
 
 /// Sets only the fields that are selected.
 struct FilmNode {

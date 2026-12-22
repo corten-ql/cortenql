@@ -6,7 +6,7 @@ use super::character_fields::summary;
 use super::data::{self, Cast, Characters, FilmsById};
 use super::security::require_admin;
 use crate::schema::{mutation, AddCharacterToFilmPayload, Character, Mutation};
-use starwars_common::{invalid, now};
+use crate::{invalid, now};
 
 struct CreateCharacter {
     characters: Arc<Characters>,
