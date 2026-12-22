@@ -41,7 +41,8 @@ use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAG
 use crate::runtime::instrumentation::{completed, dispatched};
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetchingEnvironment};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::Value;
 
 /// A part of the response. A failure means that the object or list around it becomes null.
 pub type Completed = Value<CompletedValue>;
@@ -77,13 +78,10 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
     let object = parameters.current_object_engine_result.clone();
     let collected = collect_fields(object.object_type(), parameters)?;
 
-    let fields_resolved =
-        waits_for_all_fields(parameters, &collected)?.then(|| object.field_resolution_state().deferred());
-    let ready = Value::from_deferred(object.lazy_resolution_state().deferred()).and_then(move |state| {
+    let fields_resolved = waits_for_all_fields(parameters, &collected)?.then(|| object.fields_resolved());
+    let ready = object.resolution().and_then(move |state| {
         Ok(match (state, fields_resolved) {
-            (LazyResolutionResult::Value, Some(resolved)) => {
-                Value::from_deferred(resolved).map(move |()| Ok(LazyResolutionResult::Value))?
-            }
+            (LazyResolutionResult::Value, Some(resolved)) => resolved.map(move |()| Ok(LazyResolutionResult::Value))?,
             (state, _) => Value::Ready(state),
         })
     })?;
@@ -185,13 +183,13 @@ fn complete_fields(parameters: &Arc<ExecutionParameters>, fields: &CollectedFiel
     for (name, field) in fields {
         values.push((name.to_string(), FetchedField::new(parameters, field)?.complete()?));
     }
-    to_object(values)
+    to_object(parameters, values)
 }
 
 /// The object of these fields, in this order, with the work of all of them. Fails with the first failure
 /// among the fields.
-fn to_object(values: Vec<(String, Completed)>) -> Outcome<Completed> {
-    Value::wait_all_of(values.iter().map(|(_, value)| value)).map(move |()| {
+fn to_object(parameters: &ExecutionParameters, values: Vec<(String, Completed)>) -> Outcome<Completed> {
+    parameters.scope().wait_all(values.iter().map(|(_, value)| value.clone())).map(move |()| {
         let mut object = JsonMap::with_capacity(values.len());
         let mut work = Work::new();
         for (name, value) in values {
@@ -226,19 +224,20 @@ pub(crate) fn complete_group(parameters: &Arc<ExecutionParameters>, fields: &Col
         };
         prepared.push((name.to_string(), fetched, early));
     }
-    let early: Vec<_> = prepared.iter().filter_map(|(_, _, early)| early.clone()).collect();
-    let fetched: Vec<_> = prepared.iter().map(|(_, field, _)| field.raw.clone()).collect();
+    let early = Value::wait_all(prepared.iter().filter_map(|(_, _, early)| early.clone()));
+    let fetched = Value::wait_all(prepared.iter().map(|(_, field, _)| field.raw.clone()));
+    let parameters = parameters.clone();
     let complete = move || {
         let mut values = Vec::with_capacity(prepared.len());
         for (name, field, early) in prepared {
             values.push((name, early.map_or_else(|| field.complete(), Ok)?));
         }
-        to_object(values)
+        to_object(&parameters, values)
     };
-    Value::wait_all(&early).then(move |early| match early {
+    early.then(move |early| match early {
         // The object may be null already.
         Err(_) => complete(),
-        Ok(()) => Value::wait_all(&fetched).then(move |_| complete()),
+        Ok(()) => fetched.then(move |_| complete()),
     })
 }
 
@@ -325,7 +324,7 @@ fn checked_result(raw: Value<SlotValue>, check: Value<SlotValue>) -> Outcome<Val
                 return Ok(Value::Failed(failure));
             };
             // A check can fail because the object turned out to be null. That does not matter then.
-            Value::from_deferred(object.lazy_resolution_state().deferred()).then(move |_| {
+            object.resolution().then(move |_| {
                 Ok(match object.is_resolved_to_null() {
                     Ok(true) => Value::Ready(result),
                     Ok(false) => Value::Failed(failure),
@@ -347,12 +346,12 @@ fn handle_failures(
     parameters: &Arc<ExecutionParameters>,
 ) -> Outcome<Value<Handled>> {
     let parameters = parameters.clone();
-    result.then_apply(move |outcome| match outcome {
-        Ok(result) => Ok((result, None)),
+    result.then(move |outcome| match outcome {
+        Ok(result) => Ok(Value::Ready((result, None))),
         Err(failure) => {
             let errors = handle_failure(&failure, &parameters)?;
             let failure = unwrap_exception_for_error(&failure).clone();
-            Ok((Arc::new(FieldResolutionResult::from_errors(errors)), Some(failure)))
+            Ok(Value::Ready((Arc::new(FieldResolutionResult::from_errors(errors)), Some(failure))))
         }
     })
 }
@@ -431,7 +430,7 @@ fn complete_list(
         let field = field.clone();
         items.push(item.and_then(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
     }
-    Value::wait_all(&items).then(move |outcome| {
+    parameters.scope().wait_all(items.clone()).then(move |outcome| {
         let list = outcome.and_then(|()| {
             let mut list = Vec::with_capacity(items.len());
             let mut work = Work::new();
@@ -464,7 +463,7 @@ fn complete_nested_object(
         return complete_object(&object_parameters);
     }
     let completed = async move { complete_object(&object_parameters)?.wait().await };
-    Ok(Value::from_deferred(parameters.scope().start_on_new_stack(completed)))
+    Ok(parameters.scope().start_on_new_stack(completed))
 }
 
 /// Serializes a scalar or enum value for the response. Fails if the value has no JSON form, or if the

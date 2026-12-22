@@ -12,7 +12,7 @@ These facts shape the design. Check them again before relying on them; file path
    - `crates/graphql/src/validation.rs` (1365 lines) re-implements graphql-java's `Validator`.
    - `crates/graphql/src/scalars.rs` and `values_resolver.rs` re-implement literal and variable coercion.
    - `crates/engine/src/runtime/execution/` re-implements what upstream delegates to graphql-java (field collection, completion, null propagation, introspection).
-   - `crates/engine/src/dataloader/next_tick_dispatcher.rs` replaces a coroutine dispatcher with a count of task polls. `crates/engine/src/deferred/` replaces `CompletableDeferred` and `Job`.
+   - `crates/engine/src/dataloader/next_tick_dispatcher.rs` replaces a coroutine dispatcher with a count of task polls. `Value::Pending` holds a shared future instead of a `Deferred`, and `crates/engine/src/deferred/` replaces `Job`.
    - Cancellation is "drop the future" (`docs/differences-from-upstream.md`), which has no upstream counterpart.
 
    These are where bugs are most likely, and where a line-by-line comparison with Kotlin cannot find them.
@@ -257,8 +257,8 @@ A small number of cases run through `cortenql::compose`, `#[resolver]` and gener
 
 | Tool | Use | When |
 | --- | --- | --- |
-| Miri (nightly) | unit tests of `deferred`, `dataloader`, `object_data`, `cell`, `work_graph`, and 50 fixed cases on a current-thread runtime | nightly CI |
-| loom or shuttle | models of the primitives only: `deferred` completion versus cancellation, `next_tick_dispatcher` count reaching zero while a task is woken, `object_data` first-writer-wins | nightly CI |
+| Miri (nightly) | unit tests of `dataloader`, `object_data`, `cell`, `work_graph`, and 50 fixed cases on a current-thread runtime | nightly CI |
+| loom or shuttle | models of the primitives only: `next_tick_dispatcher` count reaching zero while a task is woken, `object_data` first-writer-wins | nightly CI |
 | ThreadSanitizer | `robustness.rs` with multi-thread runtime | nightly CI |
 | cargo-llvm-cov | line coverage of `cortenql_engine` and `cortenql_graphql` by the conformance suite alone; report uncovered functions | each milestone |
 | cargo-mutants | section 9 | each milestone |
@@ -277,7 +277,7 @@ Three gates, in this order.
 
 1. **Coverage counters.** Each property fails if its cases did not include enough of each feature it claims (for example: at least N cases where a checker denied a field that a resolver requires). A feature counts only if it was generated *and* the journal shows it ran, as upstream requires. The list of counters is the list of features in section 4 plus upstream's `CheckerPropertyCoverage` signatures.
 2. **Canaries.** `canaries/` has at least 40 patches, each a single plausible translation mistake in the engine or `cortenql_graphql`: an off-by-one in a list index, `<` for `<=`, a swapped argument, object selections read where query selections are meant, a check skipped for list items, type and field checker results combined in the wrong order, a variable taken from the operation instead of the requirement, a cache key that omits arguments or the client schema, a `HashMap` where order matters, a missing wake, a `Weak` that is an `Arc`, a lock held across an await, `@skip` and `@include` evaluated as or instead of and, null propagation stopping one level early, UTF-8 length for UTF-16 length, wrapping for checked arithmetic. A script applies each patch, runs the suite with the default case count, and requires a failure. A canary that survives means a generator or property is missing. Canaries are written by someone other than the author of the properties where possible, and are added whenever a real bug is found by other means.
-3. **Mutation testing.** `cargo mutants -p cortenql_engine -p cortenql_graphql` with the conformance suite and the existing tests. Record the score per module; investigate surviving mutants in `runtime::execution`, `runtime::resolvers`, `runtime::select`, `runtime::query_plan`, `runtime::incremental`, `dataloader`, `deferred`, `validation`, `scalars`, `values_resolver`. A surviving mutant is either an equivalent mutant (say why) or a missing property.
+3. **Mutation testing.** `cargo mutants -p cortenql_engine -p cortenql_graphql` with the conformance suite and the existing tests. Record the score per module; investigate surviving mutants in `runtime::execution`, `runtime::resolvers`, `runtime::select`, `runtime::query_plan`, `runtime::incremental`, `dataloader`, `validation`, `scalars`, `values_resolver`. A surviving mutant is either an equivalent mutant (say why) or a missing property.
 
 ## 10. Rules for the implementer
 

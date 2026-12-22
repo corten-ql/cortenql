@@ -11,12 +11,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throwable};
+use tokio::sync::SetOnce;
 
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
-use crate::deferred::deferred::CompletableDeferred;
 use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
@@ -92,10 +92,10 @@ struct Inner {
     mat_source: Option<Arc<MatSource>>,
     /// The cells of the fields that were asked for so far.
     cells: Mutex<HashMap<Key, FieldCell>>,
-    /// Completed when a pending object is resolved; already completed for other objects.
-    lazy_resolution_state: CompletableDeferred<LazyResolutionResult>,
-    /// Completed when all fields of the object are fetched.
-    field_resolution_state: CompletableDeferred<()>,
+    /// Set when a pending object is resolved; already set for other objects.
+    lazy_resolution_state: SetOnce<Outcome<LazyResolutionResult>>,
+    /// Set when all fields of the object are fetched.
+    field_resolution_state: SetOnce<()>,
 }
 
 /// What a pending object resolved to.
@@ -110,21 +110,21 @@ pub enum LazyResolutionResult {
 impl ObjectEngineResult {
     /// An object that is resolved.
     pub fn new(object_type: GraphQLObjectType, mat_source: Option<Arc<MatSource>>) -> Self {
-        let result = Self::new_pending(object_type, mat_source);
-        result.0.lazy_resolution_state.complete(LazyResolutionResult::Value);
-        result
+        Self::with_state(object_type, mat_source, SetOnce::new_with(Some(Ok(LazyResolutionResult::Value))))
     }
 
     /// An object that is yet to be resolved. One of `resolve_to_value`, `resolve_to_null` and
     /// `resolve_exceptionally` has to be called for it.
     pub fn new_pending(object_type: GraphQLObjectType, mat_source: Option<Arc<MatSource>>) -> Self {
-        Self(Arc::new(Inner {
-            object_type,
-            mat_source,
-            cells: Mutex::default(),
-            lazy_resolution_state: CompletableDeferred::new(None),
-            field_resolution_state: CompletableDeferred::new(None),
-        }))
+        Self::with_state(object_type, mat_source, SetOnce::new())
+    }
+    fn with_state(
+        object_type: GraphQLObjectType,
+        mat_source: Option<Arc<MatSource>>,
+        lazy_resolution_state: SetOnce<Outcome<LazyResolutionResult>>,
+    ) -> Self {
+        let (cells, field_resolution_state) = (Mutex::default(), SetOnce::new());
+        Self(Arc::new(Inner { object_type, mat_source, cells, lazy_resolution_state, field_resolution_state }))
     }
 
     /// The concrete type of the object.
@@ -140,14 +140,29 @@ impl ObjectEngineResult {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
-    /// Completed when all fields of this object are fetched, though maybe not those of nested
-    /// objects. Completion starts after that, so it finds synchronous values in the cells.
-    pub fn field_resolution_state(&self) -> &CompletableDeferred<()> {
-        &self.0.field_resolution_state
+    /// Ready when all fields of this object are fetched, though maybe not those of nested
+    /// objects. Completion starts after that, so it finds ready values in the cells.
+    pub fn fields_resolved(&self) -> Value<()> {
+        if self.0.field_resolution_state.initialized() {
+            return Value::Ready(());
+        }
+        let object = self.clone();
+        Value::pending(async move {
+            object.0.field_resolution_state.wait().await;
+            Ok(())
+        })
     }
-    /// Completed when a pending object is resolved.
-    pub fn lazy_resolution_state(&self) -> &CompletableDeferred<LazyResolutionResult> {
-        &self.0.lazy_resolution_state
+    /// Tells that all fields of this object are fetched. Doing so again changes nothing.
+    pub fn set_fields_resolved(&self) {
+        let _ = self.0.field_resolution_state.set(());
+    }
+    /// What this object resolved to. Pending as long as the object is.
+    pub fn resolution(&self) -> Value<LazyResolutionResult> {
+        if let Some(state) = self.0.lazy_resolution_state.get() {
+            return Value::from_outcome(state.clone());
+        }
+        let object = self.clone();
+        Value::pending(async move { object.0.lazy_resolution_state.wait().await.clone() })
     }
 
     /// Waits for a slot of a field. The value has not been completed, so it can have nulls that do
@@ -162,8 +177,8 @@ impl ObjectEngineResult {
     pub fn get_value(&self, key: &Key, slot: usize) -> Value<SlotValue> {
         // The state can still change after this check, but only while fields are being resolved.
         // Completion waits for it first.
-        match self.0.lazy_resolution_state.get_completed() {
-            Some(Err(failure)) => Value::Failed(failure),
+        match self.0.lazy_resolution_state.get() {
+            Some(Err(failure)) => Value::Failed(failure.clone()),
             Some(Ok(LazyResolutionResult::Null)) => Value::Ready(SlotValue::Null),
             Some(Ok(LazyResolutionResult::Value)) | None => self.cell_optimistically(key).get_value(slot),
         }
@@ -203,12 +218,12 @@ impl ObjectEngineResult {
 
     /// Waits until this object is resolved and gives its failure, if any.
     pub async fn resolved_exception(&self) -> Option<Throwable> {
-        self.0.lazy_resolution_state.deferred().await.err()
+        self.0.lazy_resolution_state.wait().await.clone().err()
     }
 
     /// Fails if this object is still pending or if it failed.
     pub fn is_resolved_to_null(&self) -> Outcome<bool> {
-        let state = self.0.lazy_resolution_state.get_completed().unwrap_or_else(|| {
+        let state = self.0.lazy_resolution_state.get().cloned().unwrap_or_else(|| {
             let message = "Cannot call isResolvedToNull before resolution completes";
             Err(IllegalStateException(message.into()).into())
         });
@@ -217,10 +232,10 @@ impl ObjectEngineResult {
 
     /// Fails if this object is resolved, unless it is with the same failure.
     pub fn resolve_exceptionally(&self, failure: Throwable) -> Outcome<()> {
-        if self.0.lazy_resolution_state.complete_exceptionally(failure.clone()) {
+        if self.0.lazy_resolution_state.set(Err(failure.clone())).is_ok() {
             return Ok(());
         }
-        match self.0.lazy_resolution_state.failure() {
+        match self.0.lazy_resolution_state.get().and_then(|state| state.clone().err()) {
             Some(current) if current == failure => Ok(()),
             cause => Err(AlreadyResolvedException { message: "Invariant: already resolved", cause }.into()),
         }
@@ -241,12 +256,12 @@ impl ObjectEngineResult {
     /// an `AlreadyResolvedException`, with `conflict` as the message unless the object had failed.
     fn resolve(&self, result: LazyResolutionResult, conflict: &'static str) -> Outcome<()> {
         let state = &self.0.lazy_resolution_state;
-        if state.complete(result) {
+        if state.set(Ok(result)).is_ok() {
             return Ok(());
         }
-        let (message, cause) = match state.get_completed() {
-            Some(Ok(current)) if current == result => return Ok(()),
-            Some(Err(failure)) => ("Invariant: already resolved exceptionally", Some(failure)),
+        let (message, cause) = match state.get() {
+            Some(Ok(current)) if *current == result => return Ok(()),
+            Some(Err(failure)) => ("Invariant: already resolved exceptionally", Some(failure.clone())),
             _ => (conflict, None),
         };
         Err(AlreadyResolvedException { message, cause }.into())

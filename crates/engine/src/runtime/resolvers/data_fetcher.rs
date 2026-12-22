@@ -34,7 +34,8 @@ use crate::runtime::execution::parameters::{ExecutionParameters, ResolverOutputC
 use crate::runtime::mat::LedgerReader;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
-use crate::runtime::value::{Outcome, Value};
+use crate::runtime::value::Outcome;
+use crate::runtime::value::Value;
 
 /// Gets the value of a field. A value can be a [`DataFetcherResult`], as an opaque value.
 pub trait DataFetcher: Send + Sync {
@@ -186,13 +187,13 @@ impl DataFetcher for PropertyDataFetcher {
         }
         let environment = environment.clone();
         let scope = environment.parameters.scope().clone();
-        Ok(Value::from_deferred(scope.start_deferred(async move {
+        Ok(scope.start(async move {
             let value = data.fetch_or_null(environment.field.field_name()).await?;
             if !value.is_null() || !is_missing(&data, &environment).await? {
                 return Ok(value);
             }
             Ok(report_missing_field(&environment, &data.object_type().name).unwrap_or(value))
-        })))
+        }))
     }
 }
 
@@ -214,9 +215,7 @@ impl DataFetcher for LedgerDataFetcher {
         }
         let (reader, key, environment) = (self.reader.clone(), self.key.clone(), environment.clone());
         let scope = environment.parameters.scope().clone();
-        Ok(Value::from_deferred(
-            scope.start_deferred(async move { Ok(to_value(reader.read(&key).await?, &environment)) }),
-        ))
+        Ok(scope.start(async move { Ok(to_value(reader.read(&key).await?, &environment)) }))
     }
 }
 
