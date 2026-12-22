@@ -105,8 +105,3 @@ id = "029-shape-of-typename"
 title = "`__typename` can have the key of an object field of another type"
 examples = ["validation: 029-typename-and-object.graphql"]
 excludes = ["shape_of_typename"]
-
-[[finding]]
-id = "030-detail-of-date-message"
-title = "The message for a wrong date does not say where it is wrong"
-examples = ["jvm: 003-date-time"]

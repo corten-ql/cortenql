@@ -548,13 +548,13 @@ fn exact_integer(text: &str) -> Option<String> {
 /// The date in a string value, or the error of the `Date` scalar.
 fn date(input: &JsonValue, stage: CoercionStage) -> Result<Date, Throwable> {
     let Some(text) = input.as_str() else { return not_temporal(input, stage) };
-    Date::parse(text).map_or_else(|| invalid("RFC3339 full date", text, stage), Ok)
+    Date::parse(text).or_else(|detail| invalid("RFC3339 full date", text, &detail, stage))
 }
 
 /// The time in a string value, or the error of the `Time` scalar.
 fn time(input: &JsonValue, stage: CoercionStage) -> Result<OffsetTime, Throwable> {
     let Some(text) = input.as_str() else { return not_temporal(input, stage) };
-    OffsetTime::parse(text).map_or_else(|| invalid("RFC3339 full time", text, stage), Ok)
+    OffsetTime::parse(text).or_else(|detail| invalid("RFC3339 full time", text, &detail, stage))
 }
 
 /// The date and time in a string value, or the error of the `DateTime` scalar. An offset of `-00:00` is
@@ -572,11 +572,11 @@ fn date_time(input: &JsonValue, stage: CoercionStage) -> Result<(Date, OffsetTim
         );
     };
     match parse_date_time(text) {
-        Some(_) if text.ends_with("-00:00") => {
+        Ok(_) if text.ends_with("-00:00") => {
             fail(stage, format!("Invalid value : '{text}'. Negative zero offset is not allowed"))
         }
-        Some(parsed) => Ok(parsed),
-        None => invalid("RFC3339", text, stage),
+        Ok(parsed) => Ok(parsed),
+        Err(detail) => invalid("RFC3339", text, &detail, stage),
     }
 }
 
@@ -586,9 +586,9 @@ fn not_temporal<T>(input: &JsonValue, stage: CoercionStage) -> Result<T, Throwab
     fail(stage, format!("Expected a 'String' or 'java.time.temporal.TemporalAccessor' but was '{actual}'."))
 }
 
-/// The error for text that is not in the expected date or time format.
-fn invalid<T>(what: &str, text: &str, stage: CoercionStage) -> Result<T, Throwable> {
-    fail(stage, format!("Invalid {what} value : '{text}'. because of : 'Text '{text}' could not be parsed'"))
+/// The error for text that is not in the expected date or time format. `detail` says where it is wrong.
+fn invalid<T>(what: &str, text: &str, detail: &str, stage: CoercionStage) -> Result<T, Throwable> {
+    fail(stage, format!("Invalid {what} value : '{text}'. because of : 'Text '{text}' could not be parsed{detail}'"))
 }
 
 // ---- Java names and strings ----

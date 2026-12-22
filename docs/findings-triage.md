@@ -21,6 +21,8 @@ Upstream gives another answer, so parity alone says to change the port. All are 
 
 030 is the largest, since the parsers have to report a position. The rest are hours, not days.
 
+Fixed since: 004, 005, 010, 030 and 031.
+
 ## Upstream has the same mistake
 
 The port copies upstream faithfully, and upstream is wrong by the specification or by its own design. Fixing these makes CortenQL differ from Viaduct on purpose, so each fix also needs a line in `differences-from-upstream.md`, and the recorded answers of the Kotlin engine stop matching for these cases.

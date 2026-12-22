@@ -12,7 +12,7 @@ Oracle: graphql-java 26.2 and its extended scalars. This was run, see `golden/sc
 
 Only the text is different. What is accepted is the same. For the last one the message of the port is the better one, since the other is an accident of the JDK.
 
-Two differences are on purpose and not compared: the details that the JDK adds after `could not be parsed`, and the packages of classes.
+One difference is on purpose and not compared: the packages of classes.
 
 ## Probable cause
 
