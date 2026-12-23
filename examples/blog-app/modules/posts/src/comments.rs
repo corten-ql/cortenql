@@ -26,11 +26,9 @@ impl CommentRow {
 struct CommentsOfPost {
     database: Arc<SqlitePool>,
 }
-#[resolver(database)]
+#[resolver(object = "id")]
+#[inject(database)]
 impl BatchFieldResolver<post::Comments> for CommentsOfPost {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn batch_resolve(&self, contexts: Vec<FieldContext<post::Comments>>) -> Result<Vec<Result<Vec<Comment>>>> {
         let mut keys = vec![];
         for ctx in &contexts {
@@ -54,7 +52,8 @@ impl BatchFieldResolver<post::Comments> for CommentsOfPost {
 struct AddComment {
     database: Arc<SqlitePool>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl FieldResolver<mutation::AddComment> for AddComment {
     async fn resolve(&self, ctx: FieldContext<mutation::AddComment>) -> Result<Option<Comment>> {
         let input = ctx.arguments().input()?;
