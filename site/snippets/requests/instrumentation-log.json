@@ -1,5 +1,5 @@
 [
-  "docs_snippets::instrumentation::NextReading failed",
-  "docs_snippets::instrumentation::OpeningHours ok",
+  "docs_snippets::instrumentation::next_reading failed",
+  "docs_snippets::instrumentation::opening_hours ok",
   "error in nextReading: MessageException: The calendar is down"
 ]

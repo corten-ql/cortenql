@@ -8,13 +8,9 @@ mod generated {
 }
 use generated::{book, mutation, query, Book};
 
-struct BookOfTheWeek;
-
 #[resolver]
-impl FieldResolver<query::BookOfTheWeek> for BookOfTheWeek {
-    async fn resolve(&self, ctx: FieldContext<query::BookOfTheWeek>) -> Result<Book> {
-        Book::builder(&ctx).title("Tides").purchase_price(640).build()
-    }
+async fn book_of_the_week(ctx: FieldContext<query::BookOfTheWeek>) -> FieldResult<query::BookOfTheWeek> {
+    Book::builder(&ctx).title("Tides").purchase_price(640).build()
 }
 
 // ANCHOR: in_resolver
@@ -24,15 +20,11 @@ pub struct Caller {
     pub is_staff: bool,
 }
 
-struct CloseShop;
-
 #[resolver]
-impl FieldResolver<mutation::CloseShop> for CloseShop {
-    async fn resolve(&self, ctx: FieldContext<mutation::CloseShop>) -> Result<Option<bool>> {
-        match ctx.request_context::<Caller>() {
-            Some(Caller { is_staff: true }) => Ok(Some(true)),
-            _ => Err(Throwable::message("Only staff can close the shop")),
-        }
+async fn close_shop(ctx: FieldContext<mutation::CloseShop>) -> FieldResult<mutation::CloseShop> {
+    match ctx.request_context::<Caller>() {
+        Some(Caller { is_staff: true }) => Ok(Some(true)),
+        _ => Err(Throwable::message("Only staff can close the shop")),
     }
 }
 // ANCHOR_END: in_resolver

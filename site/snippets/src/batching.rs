@@ -30,52 +30,36 @@ impl Database {
     }
 }
 
-struct BooksByIsbn;
-
 #[resolver]
-impl FieldResolver<query::BooksByIsbn> for BooksByIsbn {
-    async fn resolve(&self, ctx: FieldContext<query::BooksByIsbn>) -> Result<Vec<Book>> {
-        ctx.arguments().isbns()?.into_iter().map(|isbn| ctx.node_ref(&GlobalID::new(isbn))).collect()
-    }
+async fn books_by_isbn(ctx: FieldContext<query::BooksByIsbn>) -> FieldResult<query::BooksByIsbn> {
+    ctx.arguments().isbns()?.into_iter().map(|isbn| ctx.node_ref(&GlobalID::new(isbn))).collect()
 }
 
 // ANCHOR: node
-struct BookNode {
-    database: Arc<Database>,
-}
-
 #[resolver]
-#[inject(database)]
-impl BatchNodeResolver<Book> for BookNode {
-    async fn batch_resolve(&self, contexts: Vec<NodeContext<Book>>) -> Result<NodeResults<Book>> {
-        let isbns: Vec<_> = contexts.iter().map(|ctx| ctx.id().internal_id()).collect();
-        let titles = self.database.titles(&isbns);
-        let book = |ctx: &NodeContext<Book>, title: Option<&str>| {
-            let title = title.ok_or_else(|| Throwable::message("No such book"))?;
-            Book::builder(ctx).id(ctx.id().clone()).title(title).build()
-        };
-        // One result for each context, so one missing book does not fail the others.
-        Ok(contexts.iter().zip(titles).map(|(ctx, title)| (ctx.clone(), book(ctx, title))).collect())
-    }
+async fn book_node(contexts: BatchNodeContext<Book>, database: &Database) -> BatchNodeResult<Book> {
+    let isbns: Vec<_> = contexts.iter().map(|ctx| ctx.id().internal_id()).collect();
+    let titles = database.titles(&isbns);
+    // One result for each context, so one missing book does not fail the others.
+    contexts.resolve_with(titles, |ctx, title| {
+        let title = title.ok_or_else(|| Throwable::message("No such book"))?;
+        Book::builder(ctx).id(ctx.id().clone()).title(title).build()
+    })
 }
 // ANCHOR_END: node
 
 // ANCHOR: field
-struct CopiesInStock {
-    database: Arc<Database>,
-}
-
 #[resolver(object = "id")]
-#[inject(database)]
-impl BatchFieldResolver<book::CopiesInStock> for CopiesInStock {
-    async fn batch_resolve(&self, contexts: Vec<FieldContext<book::CopiesInStock>>) -> Result<Vec<Result<i32>>> {
-        let mut isbns = vec![];
-        for ctx in &contexts {
-            isbns.push(ctx.object_value().await?.id_or_throw()?.internal_id().to_owned());
-        }
-        // The results have the order of the contexts.
-        Ok(self.database.stock(&isbns).into_iter().map(Ok).collect())
+async fn copies_in_stock(
+    contexts: BatchFieldContext<book::CopiesInStock>,
+    database: &Database,
+) -> BatchFieldResult<book::CopiesInStock> {
+    let mut isbns = vec![];
+    for book in contexts.object_values().await? {
+        isbns.push(book.id_or_throw()?.internal_id().to_owned());
     }
+    // The numbers have the order of the contexts.
+    contexts.resolve_with(database.stock(&isbns), |_, copies| Ok(copies))
 }
 // ANCHOR_END: field
 

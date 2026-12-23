@@ -8,22 +8,14 @@ mod generated {
 }
 use generated::query;
 
-struct OpeningHours;
-
 #[resolver]
-impl FieldResolver<query::OpeningHours> for OpeningHours {
-    async fn resolve(&self, _: FieldContext<query::OpeningHours>) -> Result<String> {
-        Ok("9 to 18".into())
-    }
+async fn opening_hours(_: FieldContext<query::OpeningHours>) -> FieldResult<query::OpeningHours> {
+    Ok("9 to 18".into())
 }
 
-struct NextReading;
-
 #[resolver]
-impl FieldResolver<query::NextReading> for NextReading {
-    async fn resolve(&self, _: FieldContext<query::NextReading>) -> Result<Option<String>> {
-        Err(Throwable::message("The calendar is down"))
-    }
+async fn next_reading(_: FieldContext<query::NextReading>) -> FieldResult<query::NextReading> {
+    Err(Throwable::message("The calendar is down"))
 }
 
 /// Stands for a system that collects logs.
