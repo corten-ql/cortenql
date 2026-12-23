@@ -11,6 +11,7 @@
 #      of a field that does not exist, a resolver with the wrong result type, and an unknown property of #[resolver]
 #   4. links two versions of one tenant crate, which must keep their own resolvers. One generates its types in a
 #      build script
+#   5. creates a service with the command `cortenql`, adds a module to it, and sends it a request
 #
 # Nothing in the checkout is changed. Usage: bash .github/scripts/check_consumer.sh
 # CONSUMER_TARGET_DIR can name a build directory to keep between runs.
@@ -185,4 +186,29 @@ echo "ok: two versions of a tenant keep their own resolvers"
 find "$CARGO_TARGET_DIR" -path '*/out/schema.rs' -exec grep -l '"schema/release.graphqls"' {} + | grep -q . ||
   { echo "FAIL: cortenql::build wrote no file"; exit 1; }
 echo "ok: a module with cortenql::build has its types in a file"
+
+echo "== a service made with the command cortenql"
+cargo build --locked --manifest-path "$root/Cargo.toml" -p cortenql-cli >"$work/out.log" 2>&1 ||
+  { tail -30 "$work/out.log"; echo "FAIL: building the command"; exit 1; }
+mkdir "$work/created"
+cd "$work/created"
+"$CARGO_TARGET_DIR/debug/cortenql" new my-app --cortenql-path "$root/crates/cortenql" >/dev/null
+cd my-app
+cargo fmt --all -- --check || { echo "FAIL: the created files are not formatted"; exit 1; }
+"$CARGO_TARGET_DIR/debug/cortenql" add module user-accounts >/dev/null
+cp "$root/Cargo.lock" .
+cargo build >"$work/out.log" 2>&1 || { tail -30 "$work/out.log"; echo "FAIL: building the created service"; exit 1; }
+if grep -q '^warning' "$work/out.log"; then
+  cat "$work/out.log"; echo "FAIL: the created service has warnings"; exit 1
+fi
+port=18473
+"$CARGO_TARGET_DIR/debug/my-app" "$port" >"$work/out.log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true; rm -rf "$work"' EXIT
+answer=$(curl -sS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/graphql" \
+  -H 'Content-Type: application/json' -d '{"query": "{ greet(name: \"Ferris\") userAccounts }"}') ||
+  { cat "$work/out.log"; echo "FAIL: the created service does not answer"; exit 1; }
+[[ $answer == '{"data":{"greet":"Hello, Ferris!","userAccounts":"Hello from user-accounts!"}}' ]] ||
+  { echo "FAIL: the created service answered: $answer"; exit 1; }
+echo "ok: the created service answers for both modules"
 echo "All consumer checks passed."
