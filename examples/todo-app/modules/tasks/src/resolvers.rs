@@ -8,7 +8,8 @@ use crate::store::{problem, valid_title, Task, Tasks};
 struct AllTasks {
     tasks: Arc<Tasks>,
 }
-#[resolver(tasks)]
+#[resolver]
+#[inject(tasks)]
 impl FieldResolver<query::Tasks> for AllTasks {
     async fn resolve(&self, ctx: FieldContext<query::Tasks>) -> Result<Vec<schema::Task>> {
         self.tasks.0.lock().unwrap().iter().enumerate().map(|(id, task)| task.to_graphql(&ctx, id)).collect()
@@ -17,11 +18,8 @@ impl FieldResolver<query::Tasks> for AllTasks {
 
 /// Computed from another field, which the engine resolves once even if the client selects it too.
 struct Progress;
-#[resolver]
+#[resolver(query = "tasks { isDone }")]
 impl FieldResolver<query::Progress> for Progress {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::query("tasks { isDone }")
-    }
     async fn resolve(&self, ctx: FieldContext<query::Progress>) -> Result<String> {
         let tasks = ctx.query_value().await?.tasks_or_throw()?;
         let mut done = 0;
@@ -35,7 +33,8 @@ impl FieldResolver<query::Progress> for Progress {
 struct AddTask {
     tasks: Arc<Tasks>,
 }
-#[resolver(tasks)]
+#[resolver]
+#[inject(tasks)]
 impl FieldResolver<mutation::AddTask> for AddTask {
     async fn resolve(&self, ctx: FieldContext<mutation::AddTask>) -> Result<Option<schema::Task>> {
         let task = Task { title: valid_title(&ctx.arguments().title()?)?, is_done: false };
@@ -48,7 +47,8 @@ impl FieldResolver<mutation::AddTask> for AddTask {
 struct UpdateTask {
     tasks: Arc<Tasks>,
 }
-#[resolver(tasks)]
+#[resolver]
+#[inject(tasks)]
 impl FieldResolver<mutation::UpdateTask> for UpdateTask {
     async fn resolve(&self, ctx: FieldContext<mutation::UpdateTask>) -> Result<Option<schema::Task>> {
         let arguments = ctx.arguments();
