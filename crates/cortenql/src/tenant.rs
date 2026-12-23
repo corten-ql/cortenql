@@ -265,14 +265,14 @@ mod tests {
     fn a_schema_file_that_is_newer_than_the_program_is_noticed() {
         let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
         let films = |files| Tenant::__of_package("films", directory, "films", "", files);
-        let error = combine([films(&["schema/books.graphqls", "schema/characters.graphqls", "schema/clash.graphqls"])])
-            .err()
-            .unwrap();
-        assert!(error.to_string().contains("built without its schema file schema/planets.graphqls"), "{error}");
+        let without = &["schema/books.graphqls", "schema/characters.graphqls", "schema/clash.graphqls"];
+        let error = combine([films(without)]).err().unwrap();
+        assert!(error.to_string().contains("built without its schema file schema/functions.graphqls"), "{error}");
         let all = &[
             "schema/books.graphqls",
             "schema/characters.graphqls",
             "schema/clash.graphqls",
+            "schema/functions.graphqls",
             "schema/planets.graphqls",
             "schema/requirements.graphqls",
         ];

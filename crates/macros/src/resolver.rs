@@ -1,5 +1,5 @@
-//! The expansion of `#[resolver]`: the `impl` with its requirements, followed by an entry in the list of registrations.
-//! `#[inject]` generates nothing itself. It moves to a place where `#[resolver]` finds it.
+//! The expansion of `#[resolver]` on an `impl`: the `impl` with its requirements, followed by an entry in the list of
+//! registrations. `function` makes such an `impl` for a function. `#[inject]` generates nothing itself. It moves to a place where `#[resolver]` finds it.
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
@@ -8,8 +8,8 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::token::Paren;
 use syn::{
-    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, Path,
-    PathArguments, Result, Token, Type,
+    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, Item, ItemImpl, LitStr, Member,
+    Path, PathArguments, Result, Token, Type,
 };
 
 /// The properties of `#[resolver]`, with an example of each.
@@ -47,7 +47,9 @@ impl Parse for ResolverArguments {
                 let message = format!("`{name}` needs a value, as in `{example}`. A service belongs into #[inject]");
                 return Err(Error::new_spanned(name, message));
             } else {
-                let message = format!("`{name}` has no value. If it is a service, move it to #[inject({name})]");
+                let message = format!(
+                    "`{name}` has no value. If it is a service, move it to #[inject({name})]. A function takes it as a parameter"
+                );
                 return Err(Error::new_spanned(name, message));
             }
             if !input.is_empty() {
@@ -149,8 +151,15 @@ impl ResolverArguments {
 /// After a mistake, `item` is still there next to the compile error. Without it, an editor would know nothing of
 /// the `impl` while somebody types the arguments, and complete nothing in it.
 pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
-    let mut item: ItemImpl = match syn::parse2(item.clone()) {
-        Ok(item) => item,
+    let mut item = match syn::parse2(item.clone()) {
+        Ok(Item::Impl(item)) => item,
+        Ok(Item::Fn(function)) => {
+            return crate::function::expand(arguments, &function).unwrap_or_else(|error| with_error(item, error));
+        }
+        Ok(_) => {
+            let message = "#[resolver] goes on an async function, or on an impl of a resolver trait";
+            return with_error(item, Error::new(Span::call_site(), message));
+        }
         Err(error) => return with_error(item, error),
     };
     // Compilers expand the attributes of an item from the top, so an `#[inject]` below is still there.
@@ -162,8 +171,10 @@ pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
 
 /// The expansion of `#[inject(fields)]` on `item`, if it is above `#[resolver]`: the attribute moves below it.
 pub(crate) fn expand_inject(fields: Tokens, item: Tokens) -> Tokens {
-    let mut resolver: ItemImpl = match syn::parse2(item.clone()) {
-        Ok(resolver) => resolver,
+    let mut resolver = match syn::parse2(item.clone()) {
+        Ok(Item::Impl(resolver)) => resolver,
+        Ok(Item::Fn(_)) => return with_error(item, Error::new(Span::call_site(), crate::function::NO_INJECT)),
+        Ok(_) => return with_error(item, Error::new(Span::call_site(), "#[inject] goes on the impl of a resolver")),
         Err(error) => return with_error(item, error),
     };
     let Some(position) = resolver.attrs.iter().position(|attribute| is_named(attribute, "resolver")) else {
@@ -184,10 +195,8 @@ fn is_named(attribute: &Attribute, name: &str) -> bool {
     attribute.path().segments.last().is_some_and(|segment| segment.ident == name)
 }
 
-/// `item` with its requirements, and its registration.
-fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, mut item: ItemImpl) -> Result<Tokens> {
-    let arguments: ResolverArguments = syn::parse2(arguments)?;
-    let requires = requires(&arguments, &item)?;
+/// `item` with its requirements, and its registration, for the services in `inject`.
+fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, item: ItemImpl) -> Result<Tokens> {
     let mut services = vec![];
     let mut import = quote!();
     if let Some(second) = inject.get(1) {
@@ -202,9 +211,18 @@ fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, mut item: ItemImpl) ->
         let path = inject.path();
         import = quote_spanned!(path.span()=> const _: () = { #[allow(unused_imports)] use #path as _; };);
     }
-    let registration = registration(&services, &item)?;
+    let resolver = &item.self_ty;
+    let implementation = implement(arguments, &quote!(#resolver).to_string(), &services, item)?;
+    Ok(quote!(#implementation #import))
+}
+
+/// `item` with its requirements, and its registration. See [`registration`] for `name` and `services`.
+pub(crate) fn implement(arguments: Tokens, name: &str, services: &[Member], mut item: ItemImpl) -> Result<Tokens> {
+    let arguments: ResolverArguments = syn::parse2(arguments)?;
+    let requires = requires(&arguments, &item)?;
+    let registration = registration(name, services, &item)?;
     item.items.extend(requires);
-    Ok(quote!(#item #registration #import))
+    Ok(quote!(#item #registration))
 }
 
 /// The method `requires` with what the properties say, or `None` if there are none.
@@ -281,15 +299,16 @@ fn resolver_trait(item: &ItemImpl) -> Result<ResolverTrait<'_>> {
 /// The code that registers the resolver of `item`: an `inventory` entry that adds it to a module with
 /// `with_field`, `with_batch_field`, `with_node` or `with_batch_node`, depending on the trait.
 ///
-/// `services` are the fields of the resolver to fill. Fails with a compile error for other `impl`s.
-fn registration(services: &[Ident], item: &ItemImpl) -> Result<Tokens> {
+/// `services` are the fields of the resolver to fill, and `name` is what an error calls the resolver if one of them is
+/// missing. Fails with a compile error for other `impl`s.
+fn registration(name: &str, services: &[Member], item: &ItemImpl) -> Result<Tokens> {
     let ResolverTrait { register, target, .. } = resolver_trait(item)?;
     let resolver = &item.self_ty;
     let (parameter, value) = if services.is_empty() {
         // Also right for a unit struct. If there are fields, the compiler says which ones are missing.
         (quote!(_), quote!(#resolver {}))
     } else {
-        (quote!(services), quote!(#resolver { #(#services: services.require(stringify!(#resolver))?),* }))
+        (quote!(services), quote!(#resolver { #(#services: services.require(#name)?),* }))
     };
     Ok(quote! {
         ::cortenql::tenant_runtime::registration::inventory::submit! {
@@ -305,8 +324,8 @@ fn registration(services: &[Ident], item: &ItemImpl) -> Result<Tokens> {
 mod tests {
     use super::*;
 
-    fn registered(services: &[Ident], item: ItemImpl) -> String {
-        registration(services, &item).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
+    fn registered(services: &[Member], item: ItemImpl) -> String {
+        registration("Books", services, &item).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
     }
     #[test]
     fn each_trait_has_its_kind_of_registration() {
@@ -342,12 +361,12 @@ mod tests {
             ),
         )
         .to_string();
-        assert!(code.starts_with("struct Books ;") && code.contains("expected `impl`"), "{code}");
+        assert!(code.starts_with("struct Books ;") && code.contains("goes on an async function"), "{code}");
     }
     #[test]
     fn inject_fills_the_fields_on_either_side_of_resolver() {
         let resolver = quote!(impl NodeResolver<Book> for BookNode {});
-        let services = "BookNode { books : services . require (stringify ! (BookNode)) ? }";
+        let services = "BookNode { books : services . require (\"BookNode\") ? }";
         for inject in [quote!(#[inject(books)]), quote!(#[cortenql::inject(books,)])] {
             let code = expand(quote!(), quote!(#inject #resolver)).to_string();
             assert!(code.starts_with(&resolver.to_string()) && code.contains(services), "{code}");
