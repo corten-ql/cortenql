@@ -256,7 +256,8 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
 /// struct Stock {
 ///     catalog: Arc<Catalog>,
 /// }
-/// #[resolver(catalog)]
+/// #[resolver]
+/// #[inject(catalog)]
 /// impl BatchFieldResolver<product::Stock> for Stock {
 ///     fn requires(&self) -> Requirements<NoArguments> {
 ///         Requirements::object("id")
@@ -301,7 +302,8 @@ pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
 /// struct UserNode {
 ///     database: Arc<Database>,
 /// }
-/// #[resolver(database)]
+/// #[resolver]
+/// #[inject(database)]
 /// impl NodeResolver<User> for UserNode {
 ///     async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
 ///         let id = ctx.id().internal_id();
@@ -331,7 +333,8 @@ pub type NodeResults<T> = IndexMap<NodeContext<T>, Result<T, Throwable>>;
 /// struct CharacterNode {
 ///     characters: Arc<Characters>,
 /// }
-/// #[resolver(characters)]
+/// #[resolver]
+/// #[inject(characters)]
 /// impl BatchNodeResolver<Character> for CharacterNode {
 ///     async fn batch_resolve(&self, contexts: Vec<NodeContext<Character>>) -> Result<NodeResults<Character>> {
 ///         let character = |ctx: &NodeContext<Character>| {

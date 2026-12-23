@@ -35,7 +35,7 @@ inventory::collect!(Registration);
 
 /// What the resolvers of a module share, such as a database or a client. There is one service of each type.
 ///
-/// A service is an `Arc<T>`, and `T` is its key. `#[resolver(name)]` fills the field `name` of a resolver
+/// A service is an `Arc<T>`, and `T` is its key. `#[inject(name)]` fills the field `name` of a resolver
 /// with the service that has the type of the field, so a field `database: Arc<Database>` gets the service that
 /// was added as an `Arc<Database>`. `T` can be a trait object: add an `Arc<dyn Trait>` and declare the field
 /// with the same type.
@@ -54,7 +54,8 @@ inventory::collect!(Registration);
 /// struct AllCharacters {
 ///     characters: Arc<Characters>,
 /// }
-/// #[resolver(characters)]
+/// #[resolver]
+/// #[inject(characters)]
 /// impl FieldResolver<query::AllCharacters> for AllCharacters { ... }
 /// ```
 #[derive(Default)]
