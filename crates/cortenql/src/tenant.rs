@@ -27,19 +27,20 @@ use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, Tenan
 /// - `pub fn module() -> Tenant`, which the host gives to [`compose`]. The name of the tenant is that of the
 ///   package.
 ///
-/// What resolvers need from the host, such as a database, the host adds with [`Tenant::with_service`]. For what the
-/// module has itself, the macro takes a function from `Tenant` to `Tenant`.
+/// What resolvers need from the host, such as a database, the host adds with [`Tenant::with_service`]. What the
+/// module has itself, it makes with `#[provide]`. The macro also takes a function from `Tenant` to `Tenant`, which
+/// it calls on the module.
 ///
 /// ```ignore
 /// // modules/posts/src/lib.rs, with the schema in modules/posts/schema/
 /// cortenql::module!();
 ///
 /// // modules/films/src/lib.rs, a module with data of its own
-/// cortenql::module!(with_data);
+/// cortenql::module!();
 ///
-/// fn with_data(module: Tenant) -> Tenant {
-///     module.with_service(Arc::new(Films::default()))
-/// }
+/// #[provide]
+/// #[derive(Default)]
+/// struct Films(Vec<Film>);
 ///
 /// // src/main.rs
 /// let modules = [posts::module().with_service(database), films::module()];
@@ -140,7 +141,8 @@ impl Tenant {
     }
 
     /// Adds a service that resolvers get with `#[inject(name)]`, such as a database. There is one of each type,
-    /// see [`Services`]. Each module has its own.
+    /// see [`Services`]. Each module has its own. It is used in place of a service of the same type that the
+    /// module makes with `#[provide]`.
     ///
     /// For tenants of [`module!`](crate::module!). [`compose`] refuses a tenant of [`Tenant::new`] with services, since its resolvers were made before.
     pub fn with_service<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {

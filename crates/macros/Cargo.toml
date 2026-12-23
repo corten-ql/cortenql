@@ -9,7 +9,7 @@ documentation = "https://docs.rs/cortenql_macros"
 readme.workspace = true
 exclude.workspace = true
 rust-version.workspace = true
-description = "The schema!, #[resolver], #[inject] and #[fragment] macros of CortenQL"
+description = "The schema!, #[resolver], #[inject], #[provide] and #[fragment] macros of CortenQL"
 keywords = ["graphql", "macros"]
 categories = ["web-programming"]
 

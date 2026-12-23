@@ -1,8 +1,9 @@
 use super::starwars::*;
 use super::*;
 use crate::registration::Services;
-use crate::{fragment, inject, resolver, tenant_module};
+use crate::{fragment, inject, provide, resolver, tenant_module};
 use cortenql_tenant_api::input::NoArguments;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 trait Names: Send + Sync {
     fn name(&self, id: &str) -> String;
@@ -127,6 +128,130 @@ mod strangers {
         }
     }
 }
+/// Makes its services itself, some of them out of others.
+mod provided {
+    use super::*;
+
+    pub fn module(services: Services) -> Result<TenantModule> {
+        tenant_module!("provided", services)
+    }
+
+    /// How often the greeting was made. The test gives it.
+    #[derive(Default)]
+    pub struct Made(pub AtomicUsize);
+
+    #[provide]
+    #[derive(Default)]
+    struct Offset(i32);
+
+    #[provide]
+    fn names() -> Result<Arc<dyn Names>> {
+        Ok(Arc::new(Upper))
+    }
+
+    struct Greeting(String);
+    #[provide]
+    fn greeting(names: Arc<dyn Names>, made: Arc<Made>) -> Greeting {
+        made.0.fetch_add(1, Ordering::Relaxed);
+        Greeting(names.name("hello"))
+    }
+
+    struct FilmById;
+    #[resolver]
+    impl FieldResolver<query::Film> for FilmById {
+        async fn resolve(&self, ctx: FieldContext<query::Film>) -> Result<Option<Film>> {
+            Film::builder(&ctx).id(ctx.arguments().id()?).build().map(Some)
+        }
+    }
+
+    struct Summary {
+        greeting: Arc<Greeting>,
+    }
+    #[resolver]
+    #[inject(greeting)]
+    impl FieldResolver<film::Summary> for Summary {
+        async fn resolve(&self, _: FieldContext<film::Summary>) -> Result<Option<String>> {
+            Ok(Some(self.greeting.0.clone()))
+        }
+    }
+
+    struct FilmCount {
+        greeting: Arc<Greeting>,
+        offset: Arc<Offset>,
+    }
+    #[resolver]
+    #[inject(greeting, offset)]
+    impl FieldResolver<statistics::FilmCount> for FilmCount {
+        async fn resolve(&self, _: FieldContext<statistics::FilmCount>) -> Result<i32> {
+            Ok(self.offset.0 + self.greeting.0.len() as i32)
+        }
+    }
+}
+/// Modules whose services cannot be made. Each has one resolver, which needs `Count`.
+mod unprovided {
+    use super::*;
+
+    pub struct Count(i32);
+    macro_rules! film_count {
+        () => {
+            struct FilmCount {
+                count: Arc<Count>,
+            }
+            #[resolver]
+            #[inject(count)]
+            impl FieldResolver<statistics::FilmCount> for FilmCount {
+                async fn resolve(&self, _: FieldContext<statistics::FilmCount>) -> Result<i32> {
+                    Ok(self.count.0)
+                }
+            }
+        };
+    }
+
+    pub mod twice {
+        use super::*;
+
+        pub fn module() -> Result<TenantModule> {
+            tenant_module!("twice")
+        }
+        #[provide]
+        fn one() -> Count {
+            Count(1)
+        }
+        #[provide]
+        fn two() -> Arc<Count> {
+            Arc::new(Count(2))
+        }
+        film_count!();
+    }
+    pub mod circle {
+        use super::*;
+
+        pub fn module() -> Result<TenantModule> {
+            tenant_module!("circle")
+        }
+        #[provide]
+        fn count(seed: Arc<u8>) -> Count {
+            Count((*seed).into())
+        }
+        #[provide]
+        fn seed(count: Arc<Count>) -> u8 {
+            count.0 as u8
+        }
+        film_count!();
+    }
+    pub mod orphan {
+        use super::*;
+
+        pub fn module() -> Result<TenantModule> {
+            tenant_module!("orphan")
+        }
+        #[provide]
+        fn count(seed: Arc<u8>) -> Count {
+            Count((*seed).into())
+        }
+        film_count!();
+    }
+}
 /// Its path starts with the same letters, but it is not part of `team`.
 mod team_two {
     use super::*;
@@ -177,10 +302,48 @@ async fn fragments_in_constants_belong_to_their_module() {
 #[test]
 fn missing_services_are_named() {
     let error = team::module(Services::default().with(Arc::new("Dr. ".to_owned()))).err().unwrap();
-    let expected =
-        "Resolver HumanNode needs a dyn cortenql_tenant_runtime::tests::registration_test::Names, which is not in \
-                    the services";
+    let expected = "Resolver HumanNode needs a dyn cortenql_tenant_runtime::tests::registration_test::Names, which \
+                    is not in the services and which the module does not provide";
     assert_eq!(expected, (*error).to_string());
+}
+
+#[tokio::test]
+async fn a_module_makes_what_it_provides_once() {
+    let query = format!("{{ film(id: \"{}\") {{ summary }} statistics {{ filmCount }} }}", global_id("Film", "1"));
+    let made = Arc::new(provided::Made::default());
+    let module = provided::module(Services::default().with(made.clone())).unwrap();
+    let response = execute([module], ExecutionInput::new(&query)).await;
+    let expected = json!({ "film": { "summary": "HELLO" }, "statistics": { "filmCount": 5 } });
+    assert_eq!(expected, response.into_data());
+    // Two resolvers have the greeting.
+    assert_eq!(1, made.0.load(Ordering::Relaxed));
+}
+
+#[tokio::test]
+async fn a_given_service_is_used_in_place_of_a_provided_one() {
+    struct Reversed;
+    impl Names for Reversed {
+        fn name(&self, id: &str) -> String {
+            id.chars().rev().collect()
+        }
+    }
+    let names: Arc<dyn Names> = Arc::new(Reversed);
+    let services = Services::default().with(Arc::new(provided::Made::default())).with(names);
+    let query = format!("{{ film(id: \"{}\") {{ summary }} }}", global_id("Film", "1"));
+    let response = execute([provided::module(services).unwrap()], ExecutionInput::new(&query)).await;
+    assert_eq!(json!({ "film": { "summary": "olleh" } }), response.into_data());
+}
+
+#[test]
+fn services_that_cannot_be_made_are_named() {
+    let count = "cortenql_tenant_runtime::tests::registration_test::unprovided::Count";
+    let message = |module: Result<TenantModule>| (*module.err().unwrap()).to_string();
+    let twice = format!("Resolver FilmCount needs a {count}, which the module provides more than once");
+    assert_eq!(twice, message(unprovided::twice::module()));
+    let circle = format!("Provided services need each other in a circle: {count} needs u8 needs {count}");
+    assert_eq!(circle, message(unprovided::circle::module()));
+    let orphan = "The provider count needs a u8, which is not in the services and which the module does not provide";
+    assert_eq!(orphan, message(unprovided::orphan::module()));
 }
 
 #[test]
