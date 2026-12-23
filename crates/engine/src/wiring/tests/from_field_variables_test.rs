@@ -422,3 +422,24 @@ fn invalid_variables_are_refused() {
         assert!(error.contains(message), "{error}");
     }
 }
+
+/// Objects of a list share what a resolver sees of its selections, but not if they have other variables.
+#[tokio::test]
+async fn a_resolver_sees_the_variables_of_its_own_object() {
+    let sdl =
+        "extend type Query { items: [Item] } type Item { x: JSON inner: Inner z: Int } type Inner { y(b: Int): JSON }";
+    let x = Resolver::new(|call| async move { child(&call.object, "inner")?.json("y") });
+    let inner = Resolver::new(|call| async move {
+        let arguments = call.selections.unwrap().arguments_of_selection("Inner", "y")?;
+        Ok(json!({"y": arguments.map(Value::Object)}))
+    });
+    let runner = module(sdl)
+        .value("Query.items", json!([{"z": 1}, {"z": 2}, {"z": 3}]))
+        .field("Item.x", x.selecting("Item", "inner { y(b: $v) } z", "", &[object_field("v", "z")]).unwrap())
+        .field("Item.inner", inner)
+        // With materialization, each object gets selections of its own.
+        .config(|config| config.mat.is_enabled = false)
+        .engine();
+    let expected = json!({"items": [{"x": {"b": 1}}, {"x": {"b": 2}}, {"x": {"b": 3}}]});
+    runner.assert_data("{ items { x } }", expected).await;
+}
