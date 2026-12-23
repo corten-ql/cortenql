@@ -1,30 +1,23 @@
 //! The app of `docs/getting-started.md`. `tests/documents.rs` compares the code.
 use cortenql::prelude::*;
 
-mod schema {
-    cortenql::schema!("schema/greetings.graphqls");
-}
+// ANCHOR: module
+cortenql::module!();
 use schema::query;
-
-#[resolver]
-async fn greeting(_: FieldContext<query::Greeting>) -> FieldResult<query::Greeting> {
-    Ok(Some("Hello, World!".into()))
-}
+// ANCHOR_END: module
 
 // ANCHOR: greet
 #[resolver]
 async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
-    Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
+    Ok(format!("Hello, {}!", ctx.arguments().name()?))
 }
 // ANCHOR_END: greet
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let greetings = Tenant::new(schema::SDL, tenant_module!("greetings")?);
-    let service: CortenQL = compose([greetings])?.build().await?;
-
-    let query = r#"{ greeting greet(name: "Ferris") }"#;
-    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
-    println!("{}", serde_json::Value::from(result.to_specification()));
+    let service = compose([module()])?.build().await?;
+    let query = ExecutionInput::new(r#"{ greet(name: "World") }"#);
+    let response = service.execute(query, &SchemaId::Base).await?;
+    println!("{}", response.to_specification()["data"]);
     Ok(())
 }

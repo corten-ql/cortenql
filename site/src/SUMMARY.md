@@ -10,7 +10,7 @@
 # Documentation
 
 - [Overview](concepts/index.md)
-- [The schema and `schema!`](concepts/schema.md)
+- [The schema](concepts/schema.md)
 - [Tenants and composition](concepts/tenants.md)
 - [Field resolvers](concepts/field-resolvers.md)
 - [Required selections](concepts/required-selections.md)

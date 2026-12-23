@@ -1,12 +1,10 @@
 //! The page about the schema: what `schema!` generates.
 use cortenql::prelude::*;
 
-// ANCHOR: generate
 mod generated {
     cortenql::schema!("schemas/schema.graphqls");
 }
 use generated::{query, Book, Format};
-// ANCHOR_END: generate
 
 // ANCHOR: resolver
 #[resolver]
