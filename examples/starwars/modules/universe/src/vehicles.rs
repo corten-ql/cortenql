@@ -67,7 +67,8 @@ fn to_graphql(ctx: &Context, id: &str, data: &VehicleData) -> Result<Vehicle> {
 struct VehicleNode {
     vehicles: Arc<VehiclesById>,
 }
-#[resolver(vehicles)]
+#[resolver]
+#[inject(vehicles)]
 impl NodeResolver<Vehicle> for VehicleNode {
     async fn resolve(&self, ctx: NodeContext<Vehicle>) -> Result<Vehicle> {
         let id = ctx.id().internal_id();
@@ -79,7 +80,8 @@ impl NodeResolver<Vehicle> for VehicleNode {
 struct AllVehicles {
     vehicles: Arc<VehiclesById>,
 }
-#[resolver(vehicles)]
+#[resolver]
+#[inject(vehicles)]
 impl FieldResolver<query::AllVehicles> for AllVehicles {
     async fn resolve(&self, ctx: FieldContext<query::AllVehicles>) -> Result<Option<Vec<Option<Vehicle>>>> {
         let vehicles = self.vehicles.iter().take(page_size(ctx.arguments().limit()?)?);
