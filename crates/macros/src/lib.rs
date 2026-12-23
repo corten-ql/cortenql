@@ -1,10 +1,11 @@
 //! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver),
-//! [`#[inject]`](macro@inject) and [`#[fragment]`](macro@fragment).
+//! [`#[inject]`](macro@inject), [`#[provide]`](macro@provide) and [`#[fragment]`](macro@fragment).
 //!
 //! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::tenant_api` and
 //! `::cortenql::tenant_runtime`. The `cortenql` package provides this library name by default. If you rename
 //! the dependency to `graph`, add `extern crate graph as cortenql;` at your crate root.
 mod fragment;
+mod provide;
 mod resolver;
 mod schema;
 
@@ -121,8 +122,9 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// Names the fields of a resolver that are services, such as a database. Goes on the `impl` together with
 /// [`#[resolver]`](macro@resolver), above or below it.
 ///
-/// The names must be all fields of the struct. Each gets the service of its type from those that were given to the
-/// module, and the service does not start if one is missing.
+/// The names must be all fields of the struct. Each gets the service of its type: one that was given to the
+/// module, or else one that the module makes with [`#[provide]`](macro@provide). The service does not start if one
+/// is missing.
 ///
 /// The two attributes find each other by their names, so do not rename them in an import.
 ///
@@ -175,4 +177,51 @@ pub fn inject(fields: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
     fragment::expand(arguments.into(), item.into()).into()
+}
+
+/// Makes a service that the resolvers of the module get with [`#[inject]`](macro@inject), so that nobody has to
+/// hand it to the module. Goes on a struct or on a function, in any file of the module.
+///
+/// - On a struct, the service is made with `Default`.
+/// - On a function, the service is what the function returns: `T` or `Arc<T>`, also in a `Result`. Its parameters
+///   are services too, each an `Arc`, so one service can be made of others.
+///
+/// A resolver finds the service by its type `T`, as it finds one that was given with `with_service`. A module
+/// can provide each type once. The service is made when the first resolver needs it, and all resolvers of the
+/// module share it. What the app gives with `with_service` is used in place of a provided service of the same type,
+/// so a test can replace one.
+///
+/// The item itself is not changed. The attribute adds an entry to a list that the linker collects, with the
+/// path of the Rust module, in the same way as [`#[resolver]`](macro@resolver).
+///
+/// The service does not start if a resolver needs a type that is neither given nor provided, if the module
+/// provides a type twice, or if provided services need each other in a circle. A function cannot be `async`,
+/// because modules are put together before anything runs: what needs to wait, such as a database connection, is
+/// made by the app and given with `with_service`.
+///
+/// ```ignore
+/// #[provide]
+/// #[derive(Default)]
+/// pub struct Characters(Mutex<BTreeMap<u32, Character>>);
+///
+/// #[provide]
+/// fn films() -> FilmsById {
+///     BTreeMap::from([("1", Film { title: "A New Hope" })])
+/// }
+///
+/// #[provide]
+/// fn cast(characters: Arc<Characters>, films: Arc<FilmsById>) -> Cast {
+///     Cast::of(&characters, &films)
+/// }
+///
+/// struct AllCharacters {
+///     characters: Arc<Characters>,
+/// }
+/// #[resolver]
+/// #[inject(characters)]
+/// impl FieldResolver<query::AllCharacters> for AllCharacters { ... }
+/// ```
+#[proc_macro_attribute]
+pub fn provide(arguments: TokenStream, item: TokenStream) -> TokenStream {
+    provide::expand(arguments.into(), item.into()).into()
 }

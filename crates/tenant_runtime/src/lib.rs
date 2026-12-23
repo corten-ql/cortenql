@@ -7,6 +7,7 @@
 //!   it is called in and in the modules below it.
 //! - [`registration::Services`]: what the resolvers of a module share, such as a database. [`inject`] names
 //!   the fields of a resolver that are filled from it.
+//! - [`provide`]: the `#[provide]` attribute, which makes a service that the module has itself.
 //! - [`fragment`]: the `#[fragment]` attribute, which makes the fragments in a constant known to the module.
 //! - [`access_checks::AccessChecks`]: who may use which field.
 //! - [`tenant_module::load_modules`]: turns modules into what the builder of a service takes.
@@ -38,7 +39,7 @@ pub mod registration;
 pub mod tenant_module;
 mod variables_provider_executor;
 
-pub use cortenql_macros::{fragment, inject, resolver};
+pub use cortenql_macros::{fragment, inject, provide, resolver};
 
 #[cfg(test)]
 mod tests;
