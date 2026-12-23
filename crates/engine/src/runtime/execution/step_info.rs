@@ -29,8 +29,8 @@ pub struct ExecutionStepInfo {
     /// The step that this one was made from. A list item has the list as parent, and a field has the
     /// step of its object. `None` for the root of an operation.
     pub parent: Option<Arc<ExecutionStepInfo>>,
-    /// `None` for the root of an operation.
-    field: Option<FieldInfo>,
+    /// `None` for the root of an operation. The items of a list and their objects share that of the field.
+    field: Option<Arc<FieldInfo>>,
 }
 
 /// The field that a step is at or below.
@@ -85,7 +85,11 @@ impl ExecutionStepInfo {
             ty: definition.ty.clone(),
             path: parameters.path().segment(field.response_key().as_str()),
             parent: Some(parameters.step_info.clone()),
-            field: Some(FieldInfo { definition: definition.node.clone(), container: container.clone(), arguments }),
+            field: Some(Arc::new(FieldInfo {
+                definition: definition.node.clone(),
+                container: container.clone(),
+                arguments,
+            })),
         }))
     }
 
@@ -142,7 +146,7 @@ impl ExecutionStepInfo {
         values.get_or_init(compute).clone()
     }
     fn field(&self) -> Result<&FieldInfo, Throwable> {
-        self.field.as_ref().ok_or_else(|| illegal_state("The root of an operation is not a field".into()))
+        self.field.as_deref().ok_or_else(|| illegal_state("The root of an operation is not a field".into()))
     }
 }
 
