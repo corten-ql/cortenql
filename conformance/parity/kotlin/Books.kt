@@ -36,6 +36,7 @@ internal fun book(ctx: ResolverExecutionContext<*>, id: String): Book {
         .sales(BigInteger("100000000000000000000") + BigInteger.valueOf(n.toLong()))
         .matrix(listOf(listOf(n, null), null, emptyList()))
         .tags((1..n % 3).map { "t$it" })
+        .related(if (n > 10) null else listOf(ctx.bookRef(n + 1), ctx.magazineRef(1 + n % 4)))
         .cost(n * 0.5)
         .build()
 }
@@ -47,6 +48,8 @@ internal fun review(ctx: ResolverExecutionContext<*>, rating: Int): Review = Rev
     .reviewer(if (rating == 0) null else ctx.authorRef(rating))
     .reply(if (rating == 3) review(ctx, 2) else if (rating == 4) review(ctx, 1) else null)
     .build()
+
+internal fun tip(ctx: ResolverExecutionContext<*>, n: Int) = Tip.Builder(ctx).text("Tip $n").about(if (n % 2 == 0) null else ctx.authorRef(n)).build()
 
 @Resolver
 class BookNode : NodeResolvers.Book() {
