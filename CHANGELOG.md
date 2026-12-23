@@ -13,6 +13,7 @@
 - `#[resolver(..., variables(first = computed("Int!")), provider = function)]`: an async function computes the variables that are `computed`, from the arguments of the field. It must return exactly these names. Their values are not checked against the declared types.
 
 ### Changed
+- A module with two fragments of the same name does not start. Before, the one that was added last replaced the other.
 - `#[resolver(database)]` does not compile anymore, since services have an attribute of their own. Write `#[resolver]` and below it `#[inject(database)]`. The error message says so for each resolver.
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
