@@ -30,55 +30,34 @@ pub fn module(catalog: Arc<Catalog>) -> Result<TenantModule> {
 }
 
 /// Refers to products by their IDs. The node resolver loads them.
-struct Products;
 #[resolver]
-impl FieldResolver<query::Products> for Products {
-    async fn resolve(&self, ctx: FieldContext<query::Products>) -> Result<Vec<Product>> {
-        ctx.arguments().ids()?.into_iter().map(|id| ctx.node_ref(&GlobalID::new(id))).collect()
-    }
+async fn products(ctx: FieldContext<query::Products>) -> FieldResult<query::Products> {
+    ctx.arguments().ids()?.into_iter().map(|id| ctx.node_ref(&GlobalID::new(id))).collect()
 }
 
 /// Gets all products of a request at once, each of them one time.
-struct ProductNode {
-    catalog: Arc<Catalog>,
-}
 #[resolver]
-#[inject(catalog)]
-impl BatchNodeResolver<Product> for ProductNode {
-    async fn batch_resolve(&self, contexts: Vec<NodeContext<Product>>) -> Result<NodeResults<Product>> {
-        self.catalog.product_calls.fetch_add(1, Ordering::Relaxed);
-        // The type has `isSelective: true`, so the resolver can leave out what nobody selects.
-        let needs_prices = selections(&contexts)?.contains(product::Price)?;
-        if needs_prices {
-            self.catalog.price_calls.fetch_add(1, Ordering::Relaxed);
-        }
-        let product = |ctx: &NodeContext<Product>| {
-            let id = ctx.id().internal_id();
-            if id.starts_with('x') {
-                return Err(Throwable::message(format!("Product not found: {id}")));
-            }
-            let product = Product::builder(ctx).id(ctx.id().clone()).name(format!("Product {id}"));
-            if needs_prices { product.price(id.len() as f64) } else { product }.build()
-        };
-        Ok(contexts.into_iter().map(|ctx| (ctx.clone(), product(&ctx))).collect())
+async fn product_node(contexts: BatchNodeContext<Product>, catalog: &Catalog) -> BatchNodeResult<Product> {
+    catalog.product_calls.fetch_add(1, Ordering::Relaxed);
+    // The type has `isSelective: true`, so the resolver can leave out what nobody selects.
+    let needs_prices = selections(&contexts)?.contains(product::Price)?;
+    if needs_prices {
+        catalog.price_calls.fetch_add(1, Ordering::Relaxed);
     }
+    contexts.resolve_each(|ctx| {
+        let id = ctx.id().internal_id();
+        if id.starts_with('x') {
+            return Err(Throwable::message(format!("Product not found: {id}")));
+        }
+        let product = Product::builder(ctx).id(ctx.id().clone()).name(format!("Product {id}"));
+        if needs_prices { product.price(id.len() as f64) } else { product }.build()
+    })
 }
 
 /// Resolves `Product.stock` for all products of a request at once.
-struct Stock {
-    catalog: Arc<Catalog>,
-}
 #[resolver(object = "id")]
-#[inject(catalog)]
-impl BatchFieldResolver<product::Stock> for Stock {
-    /// The results have the order of the contexts.
-    async fn batch_resolve(&self, contexts: Vec<FieldContext<product::Stock>>) -> Result<Vec<Result<i32>>> {
-        self.catalog.stock_calls.fetch_add(1, Ordering::Relaxed);
-        let mut results = vec![];
-        for ctx in contexts {
-            let id = ctx.object_value().await?.id_or_throw()?;
-            results.push(Ok(id.internal_id().len() as i32 * 10));
-        }
-        Ok(results)
-    }
+async fn stock(contexts: BatchFieldContext<product::Stock>, catalog: &Catalog) -> BatchFieldResult<product::Stock> {
+    catalog.stock_calls.fetch_add(1, Ordering::Relaxed);
+    let products = contexts.object_values().await?;
+    contexts.resolve_with(products, |_, product| Ok(product.id_or_throw()?.internal_id().len() as i32 * 10))
 }

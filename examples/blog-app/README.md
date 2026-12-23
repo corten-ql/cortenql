@@ -47,7 +47,7 @@ Each module is a crate with its schema in the folder `schema`, and `cortenql::mo
 }
 ```
 
-It runs at most five SQL statements, whether there are two posts or a hundred. Without batching, each post and each comment would need some of its own. Start the server with `RUST_LOG=sqlx=debug` to see them. `BatchNodeResolver` in `modules/accounts/src/lib.rs` and `BatchFieldResolver` in `modules/posts/src/comments.rs` get everything that waits for them at once, and a test counts the statements.
+It runs at most five SQL statements, whether there are two posts or a hundred. Without batching, each post and each comment would need some of its own. Start the server with `RUST_LOG=sqlx=debug` to see them. `author_node` in `modules/accounts/src/lib.rs` and `comments_of_post` in `modules/posts/src/comments.rs` get everything that waits for them at once, and a test counts the statements.
 
 **Required selections.** `byline` is made of the title and the name of the author. Its resolver in `modules/posts/src/posts.rs` says so with `#[resolver(object = "title author { name }")]`. The client does not have to select them, and an author that is needed twice is loaded once.
 

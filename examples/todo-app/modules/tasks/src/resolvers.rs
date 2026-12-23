@@ -1,67 +1,45 @@
 //! A resolver for each field with `@resolver`.
 use cortenql::prelude::*;
-use std::sync::Arc;
 
-use crate::schema::{self, mutation, query};
+use crate::schema::{mutation, query};
 use crate::store::{problem, valid_title, Task, Tasks};
 
-struct AllTasks {
-    tasks: Arc<Tasks>,
-}
 #[resolver]
-#[inject(tasks)]
-impl FieldResolver<query::Tasks> for AllTasks {
-    async fn resolve(&self, ctx: FieldContext<query::Tasks>) -> Result<Vec<schema::Task>> {
-        self.tasks.0.lock().unwrap().iter().enumerate().map(|(id, task)| task.to_graphql(&ctx, id)).collect()
-    }
+async fn all_tasks(ctx: FieldContext<query::Tasks>, tasks: &Tasks) -> FieldResult<query::Tasks> {
+    tasks.0.lock().unwrap().iter().enumerate().map(|(id, task)| task.to_task(&ctx, id)).collect()
 }
 
 /// Computed from another field, which the engine resolves once even if the client selects it too.
-struct Progress;
 #[resolver(query = "tasks { isDone }")]
-impl FieldResolver<query::Progress> for Progress {
-    async fn resolve(&self, ctx: FieldContext<query::Progress>) -> Result<String> {
-        let tasks = ctx.query_value().await?.tasks_or_throw()?;
-        let mut done = 0;
-        for task in &tasks {
-            done += usize::from(task.is_done_or_throw()?);
-        }
-        Ok(format!("{done} of {} done", tasks.len()))
+async fn progress(ctx: FieldContext<query::Progress>) -> FieldResult<query::Progress> {
+    let tasks = ctx.query_value().await?.tasks_or_throw()?;
+    let mut done = 0;
+    for task in &tasks {
+        done += usize::from(task.is_done_or_throw()?);
     }
+    Ok(format!("{done} of {} done", tasks.len()))
 }
 
-struct AddTask {
-    tasks: Arc<Tasks>,
-}
 #[resolver]
-#[inject(tasks)]
-impl FieldResolver<mutation::AddTask> for AddTask {
-    async fn resolve(&self, ctx: FieldContext<mutation::AddTask>) -> Result<Option<schema::Task>> {
-        let task = Task { title: valid_title(&ctx.arguments().title()?)?, is_done: false };
-        let mut tasks = self.tasks.0.lock().unwrap();
-        tasks.push(task.clone());
-        task.to_graphql(&ctx, tasks.len() - 1).map(Some)
-    }
+async fn add_task(ctx: FieldContext<mutation::AddTask>, tasks: &Tasks) -> FieldResult<mutation::AddTask> {
+    let task = Task { title: valid_title(&ctx.arguments().title()?)?, is_done: false };
+    let mut tasks = tasks.0.lock().unwrap();
+    tasks.push(task.clone());
+    task.to_task(&ctx, tasks.len() - 1).map(Some)
 }
 
-struct UpdateTask {
-    tasks: Arc<Tasks>,
-}
 #[resolver]
-#[inject(tasks)]
-impl FieldResolver<mutation::UpdateTask> for UpdateTask {
-    async fn resolve(&self, ctx: FieldContext<mutation::UpdateTask>) -> Result<Option<schema::Task>> {
-        let arguments = ctx.arguments();
-        let title = arguments.title()?.map(|title| valid_title(&title)).transpose()?;
-        let id = arguments.id()?.parse::<usize>().map_err(|_| problem("There is no such task."))?;
-        let mut tasks = self.tasks.0.lock().unwrap();
-        let task = tasks.get_mut(id).ok_or_else(|| problem("There is no such task."))?;
-        if let Some(title) = title {
-            task.title = title;
-        }
-        if let Some(is_done) = arguments.is_done()? {
-            task.is_done = is_done;
-        }
-        task.to_graphql(&ctx, id).map(Some)
+async fn update_task(ctx: FieldContext<mutation::UpdateTask>, tasks: &Tasks) -> FieldResult<mutation::UpdateTask> {
+    let arguments = ctx.arguments();
+    let title = arguments.title()?.map(|title| valid_title(&title)).transpose()?;
+    let id = arguments.id()?.parse::<usize>().map_err(|_| problem("There is no such task."))?;
+    let mut tasks = tasks.0.lock().unwrap();
+    let task = tasks.get_mut(id).ok_or_else(|| problem("There is no such task."))?;
+    if let Some(title) = title {
+        task.title = title;
     }
+    if let Some(is_done) = arguments.is_done()? {
+        task.is_done = is_done;
+    }
+    task.to_task(&ctx, id).map(Some)
 }
