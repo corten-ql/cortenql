@@ -90,7 +90,8 @@ fn to_graphql(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
 struct SpeciesNode {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver]
+#[inject(species)]
 impl BatchNodeResolver<Species> for SpeciesNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Species>>) -> Result<NodeResults<Species>> {
         let species = |ctx: &NodeContext<Species>| {
@@ -105,7 +106,8 @@ impl BatchNodeResolver<Species> for SpeciesNode {
 struct AllSpecies {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver]
+#[inject(species)]
 impl FieldResolver<query::AllSpecies> for AllSpecies {
     async fn resolve(&self, ctx: FieldContext<query::AllSpecies>) -> Result<Option<Vec<Option<Species>>>> {
         let species = self.species.iter().take(page_size(ctx.arguments().limit()?)?);
@@ -117,7 +119,8 @@ impl FieldResolver<query::AllSpecies> for AllSpecies {
 struct AllSpeciesConnection {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver]
+#[inject(species)]
 impl FieldResolver<query::AllSpeciesConnection> for AllSpeciesConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllSpeciesConnection>) -> Result<Option<SpeciesConnection>> {
         let (arguments, all) = (ctx.arguments(), &self.species);
@@ -140,11 +143,9 @@ impl FieldResolver<query::AllSpeciesConnection> for AllSpeciesConnection {
 struct Homeworld {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver(object = "id")]
+#[inject(species)]
 impl FieldResolver<species::Homeworld> for Homeworld {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<species::Homeworld>) -> Result<Option<Planet>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         let species = self.species.get(id.internal_id());
@@ -155,11 +156,9 @@ impl FieldResolver<species::Homeworld> for Homeworld {
 struct CulturalNotes {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver(object = "id")]
+#[inject(species)]
 impl FieldResolver<species::CulturalNotes> for CulturalNotes {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<species::CulturalNotes>) -> Result<Option<String>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         Ok(self.species.get(id.internal_id()).and_then(|it| it.extras.cultural_notes).map(str::to_owned))
@@ -169,11 +168,9 @@ impl FieldResolver<species::CulturalNotes> for CulturalNotes {
 struct RarityLevel {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver(object = "id")]
+#[inject(species)]
 impl FieldResolver<species::RarityLevel> for RarityLevel {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<species::RarityLevel>) -> Result<Option<String>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         Ok(self.species.get(id.internal_id()).and_then(|it| it.extras.rarity_level).map(str::to_owned))
@@ -183,11 +180,9 @@ impl FieldResolver<species::RarityLevel> for RarityLevel {
 struct SpecialAbilities {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver(object = "id")]
+#[inject(species)]
 impl FieldResolver<species::SpecialAbilities> for SpecialAbilities {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<species::SpecialAbilities>) -> Result<Option<Vec<Option<String>>>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         let species = self.species.get(id.internal_id());
@@ -198,11 +193,9 @@ impl FieldResolver<species::SpecialAbilities> for SpecialAbilities {
 struct TechnologicalLevel {
     species: Arc<SpeciesById>,
 }
-#[resolver(species)]
+#[resolver(object = "id")]
+#[inject(species)]
 impl FieldResolver<species::TechnologicalLevel> for TechnologicalLevel {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<species::TechnologicalLevel>) -> Result<Option<String>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         Ok(self.species.get(id.internal_id()).and_then(|it| it.extras.technological_level).map(str::to_owned))
