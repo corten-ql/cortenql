@@ -65,3 +65,5 @@ Builders of generated types collect the first error and report it from `build()`
 One `Instrumentation` with per-request state from `for_request` replaces the chain of graphql-java instrumentations. The hooks for transforming the schema, the document or the execution context are not there.
 
 If no instrumentation observes fields, the engine writes fields that it only reads from memory straight into the response, without a result, parameters or hooks for each of them. Upstream always creates these. The response is the same.
+
+The histogram `cortenql.field` only has the fields with a resolver, so that metrics do not make the engine observe every field. Upstream times all fields. `with_metrics_for_every_field(true)` does too.
