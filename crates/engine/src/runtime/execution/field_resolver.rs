@@ -429,9 +429,9 @@ pub async fn resolve_shallow_field_result(
     let selections = cortenql_graphql::parsed_selections::ParsedSelections {
         type_name: type_name.to_owned(),
         selections: parameters.selection_set.to_ast(parameters.schema().schema()),
-        fragments: (*parameters.query_plan.fragments.source).clone(),
+        fragments: (*parameters.plan.query_plan.fragments.source).clone(),
     };
-    let variables = (*parameters.coerced_variables).clone();
+    let variables = (*parameters.plan.coerced_variables).clone();
     let selections = parameters.request.selection_set_factory.from_parsed(selections, variables)?;
     let directives = selections.field_directives_of_selection(type_name, field.response_key())?;
     object.fetch_for_resolver(&result_key(parameters, field)?, directives).await
@@ -547,7 +547,7 @@ pub(crate) fn prepare_plan_launch(
     let (parameters, plan) = (parameters.clone(), plan.clone());
     Ok(Some(Box::new(move || {
         parameters.scope().clone().launch(async move {
-            let variables = parameters.coerced_variables.clone();
+            let variables = parameters.plan.coerced_variables.clone();
             let child = parameters.for_child_plan(&plan, variables, ChildQueryPlanTarget::CurrentObjectResult)?;
             let mode = mode_for(&child, child.current_object_engine_result.object_type());
             fetch_object(&child, mode)?.wait().await
@@ -1111,7 +1111,7 @@ pub(crate) async fn with_node_observation<T>(
 ) -> Outcome<T> {
     let resolver = parameters.request.dispatcher_registry.node_resolver(type_name);
     let observation = parameters.constants.instrumentation.begin_node_fetching(&NodeFetchingParameters {
-        required_by: parameters.query_plan.attribution.clone(),
+        required_by: parameters.plan.query_plan.attribution.clone(),
         resolver_metadata: resolver.map(|resolver| resolver.resolver_metadata().clone()),
     })?;
     dispatched(&observation)?;

@@ -43,7 +43,7 @@ impl VariableInliner {
     pub fn new(parameters: &ExecutionParameters) -> Outcome<Self> {
         Ok(Self {
             schema: parameters.schema().clone(),
-            variables: parameters.coerced_variables.clone(),
+            variables: parameters.plan.coerced_variables.clone(),
             argument_definitions: parameters.step_info.field_definition()?.arguments.clone(),
         })
     }

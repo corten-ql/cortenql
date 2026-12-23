@@ -149,6 +149,25 @@ impl ParentFieldValue {
     }
 }
 
+/// What stays the same while one plan is executed: that of the operation, or a child plan.
+#[derive(Clone)]
+pub struct PlanParameters {
+    /// The plan that is executed.
+    pub query_plan: Arc<QueryPlan>,
+    /// Finds the plans of required selection sets by id, for this plan and those it came from.
+    pub query_plan_index: QueryPlanIndex,
+    /// The variables of the plan. A child plan has its own.
+    pub coerced_variables: Arc<JsonMap>,
+    /// The results of the query type, for required selections on it.
+    pub query_engine_result: ObjectEngineResult,
+    /// Collects the errors of the plan. A child plan has its own.
+    pub error_accumulator: Arc<ErrorAccumulator>,
+    /// What the plan is executed for, such as a resolver or a checker. `None` for the operation.
+    pub attribution: Option<ExecutionAttribution>,
+    /// Replaces the caller that follows from the origin.
+    pub caller_override: Option<Caller>,
+}
+
 /// The state of an execution at one place: a field, a list item, an object or the root of a plan.
 ///
 /// Immutable. Going to a field or an object makes new parameters that remember the old ones.
@@ -158,16 +177,10 @@ pub struct ExecutionParameters {
     pub request: Arc<RequestState>,
     /// What stays the same during the operation. One pointer, since each place in the response copies it.
     pub constants: Arc<Constants>,
+    /// What stays the same during the current plan. One pointer, for the same reason.
+    pub plan: Arc<PlanParameters>,
     /// The results of the object whose fields are executed.
     pub current_object_engine_result: ObjectEngineResult,
-    /// The results of the query type, for required selections on it.
-    pub query_engine_result: ObjectEngineResult,
-    /// The variables of the current plan. A child plan has its own.
-    pub coerced_variables: Arc<JsonMap>,
-    /// The plan that is executed: that of the operation, or a child plan.
-    pub query_plan: Arc<QueryPlan>,
-    /// Finds the plans of required selection sets by id, for this plan and those it came from.
-    pub query_plan_index: QueryPlanIndex,
     /// What resolvers above this place passed down to the ones below.
     pub local_context: CompositeLocalContext,
     /// The value that the fields are read from.
@@ -176,16 +189,12 @@ pub struct ExecutionParameters {
     pub step_info: Arc<ExecutionStepInfo>,
     /// The selections on the current object.
     pub selection_set: Arc<SelectionSet>,
-    /// Collects the errors of the current plan. A child plan has its own.
-    pub error_accumulator: Arc<ErrorAccumulator>,
     /// The parameters that these were made from.
     pub origin: ExecutionOrigin,
     /// The field that is executed. `None` at the root of a plan.
     pub field: Option<Arc<CollectedField>>,
     /// How the fields of the current object are resolved: by their resolvers or from the parent value.
     pub resolution_policy: ResolutionPolicy,
-    /// What the current plan is executed for, such as a resolver or a checker. `None` for the operation.
-    pub attribution: Option<ExecutionAttribution>,
     /// Keeps reruns of a resolver out of the batch that they may be needed for.
     pub mat_batch_depth: usize,
     /// The `@defer`s that the current fields are delivered with. Empty for the first result.
@@ -194,8 +203,6 @@ pub struct ExecutionParameters {
     pub defer_map: DeferMap,
     /// Whether this is in a child plan, and not in the plan of the operation.
     pub is_child_plan: bool,
-    /// Replaces the caller that follows from the origin.
-    pub caller_override: Option<Caller>,
 }
 impl ExecutionHandle for ExecutionParameters {}
 
@@ -233,6 +240,10 @@ impl ExecutionParameters {
     pub fn in_scope(&self, scope: RequestScope) -> Arc<Self> {
         Arc::new(Self { constants: Arc::new(Constants { scope, ..Constants::clone(&self.constants) }), ..self.clone() })
     }
+    /// The same place, with other values for the plan.
+    pub fn with_plan(&self, plan: PlanParameters) -> Arc<Self> {
+        Arc::new(Self { plan: Arc::new(plan), ..self.clone() })
+    }
     /// The field that is executed. Fails at the root of a plan.
     pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
         self.field.as_ref().ok_or_else(|| illegal_state("Expected parameters.field to be non-null.".into()))
@@ -251,10 +262,10 @@ impl ExecutionParameters {
     pub fn field_scope(&self) -> FieldExecutionScope {
         FieldExecutionScope {
             // Fragments of required selections can have the same names as those of the client.
-            fragments: self.query_plan.fragments.source.clone(),
-            variables: self.coerced_variables.clone(),
+            fragments: self.plan.query_plan.fragments.source.clone(),
+            variables: self.plan.coerced_variables.clone(),
             resolution_policy: self.resolution_policy,
-            attribution: self.query_plan.attribution.clone().unwrap_or_default(),
+            attribution: self.plan.query_plan.attribution.clone().unwrap_or_default(),
             caller: self.caller(),
         }
     }
@@ -265,7 +276,7 @@ impl ExecutionParameters {
     /// returned it. In a child plan it is the caller of the place that launched the plan, or the
     /// resolver of that field if the plan is for a resolver.
     pub fn caller(&self) -> Option<Caller> {
-        self.caller_override.clone().or_else(|| match &self.origin {
+        self.plan.caller_override.clone().or_else(|| match &self.origin {
             ExecutionOrigin::Root => None,
             ExecutionOrigin::Field(parameters) => parameters.caller(),
             ExecutionOrigin::ObjectTraversal(parameters) => {
@@ -273,7 +284,7 @@ impl ExecutionParameters {
                 node_resolver.or_else(|| parameters.field_resolver_caller()).or_else(|| parameters.caller())
             }
             ExecutionOrigin::ChildQueryPlan(parameters, _) => parameters.caller().or_else(|| {
-                let attribution = self.query_plan.attribution.as_ref()?;
+                let attribution = self.plan.query_plan.attribution.as_ref()?;
                 let is_for_resolver = attribution.attribution_type() == Some(AttributionType::Resolver);
                 parameters.field_resolver_caller().filter(|_| is_for_resolver)
             }),
@@ -305,7 +316,7 @@ impl ExecutionParameters {
             ExecutionOrigin::Field(parameters) => parameters.nearest_object_ancestor(),
             ExecutionOrigin::ObjectTraversal(parameters) => owner_of_field(parameters, "object traversal"),
             ExecutionOrigin::ChildQueryPlan(parameters, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. })
-                if !self.is_query_type(self.query_plan.parent_type()) =>
+                if !self.is_query_type(self.plan.query_plan.parent_type()) =>
             {
                 owner_of_field(parameters, "resolved field child plan")
             }
@@ -344,9 +355,12 @@ impl ExecutionParameters {
         Ok(Arc::new(Self {
             // The part of the request that ran the resolver first may be over.
             constants: Arc::new(Constants { scope: selection.scope().clone(), ..Constants::clone(&self.constants) }),
-            coerced_variables: selection.coerced_variables.clone(),
+            plan: Arc::new(PlanParameters {
+                coerced_variables: selection.plan.coerced_variables.clone(),
+                query_plan: plan.clone(),
+                ..PlanParameters::clone(&self.plan)
+            }),
             field: Some(field.clone()),
-            query_plan: plan.clone(),
             selection_set: plan.selection_set.clone(),
             // An earlier call may wait for this one, so they must not be in the same batch.
             mat_batch_depth: selection.mat_batch_depth + 1,
@@ -472,7 +486,7 @@ impl ExecutionParameters {
         let is_query_plan = self.is_query_type(self.object_type_of(plan)?);
         let query = match target {
             IsolatedRootResults { query_result, .. } => query_result,
-            _ => &self.query_engine_result,
+            _ => &self.plan.query_engine_result,
         };
         let current = match target {
             CurrentObjectResult => &self.current_object_engine_result,
@@ -518,14 +532,18 @@ impl ExecutionParameters {
         }
         Ok(Arc::new(Self {
             constants,
-            coerced_variables: variables,
-            query_plan: plan.clone(),
-            query_plan_index: self.query_plan_index.merge(&plan.index()),
+            plan: Arc::new(PlanParameters {
+                query_plan: plan.clone(),
+                query_plan_index: self.plan.query_plan_index.merge(&plan.index()),
+                coerced_variables: variables,
+                query_engine_result: query,
+                error_accumulator: Arc::default(),
+                attribution: plan.attribution.clone(),
+                caller_override: self.plan.caller_override.clone(),
+            }),
             selection_set: plan.selection_set.clone(),
-            error_accumulator: Arc::default(),
             step_info,
             current_object_engine_result: current,
-            query_engine_result: query,
             local_context: if is_query_plan { &operation.local_context } else { &self.local_context }.clone(),
             source: match &target {
                 _ if is_query_plan => operation.root.clone(),
@@ -534,7 +552,6 @@ impl ExecutionParameters {
             },
             field: None,
             origin: ExecutionOrigin::ChildQueryPlan(self.clone(), target),
-            attribution: plan.attribution.clone(),
             is_child_plan: true,
             defer_usages: Arc::default(),
             defer_map: DeferMap::default(),
