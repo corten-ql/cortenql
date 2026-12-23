@@ -7,18 +7,21 @@ pub(crate) fn part(ctx: &Context, n: i32) -> Result<Part> {
     Part::builder(ctx).name(format!("Part {n}")).size(n * 10).inner(inner).build()
 }
 
-field!(FeatureHeading, feature::Heading, object("name weight"), |ctx| {
+#[resolver(object = "name weight")]
+async fn feature_heading(ctx: FieldContext<feature::Heading>) -> FieldResult<feature::Heading> {
     let it = ctx.object_value().await?;
     Ok(Some(format!("{}={}", it.name_or_throw()?, it.weight_or_throw()?.show())))
-});
+}
 
-field!(PartBig, part::Big, object("size inner { size }"), |ctx| {
+#[resolver(object = "size inner { size }")]
+async fn part_big(ctx: FieldContext<part::Big>) -> FieldResult<part::Big> {
     let it = ctx.object_value().await?;
     let inner = it.inner_or_throw()?.map(|it| it.size_or_throw()).transpose()?.flatten();
     Ok(Some(it.size_or_throw()?.unwrap() + inner.unwrap_or(0) > 20))
-});
+}
 
-field!(QueryFeature, query::Feature, |ctx| {
+#[resolver]
+async fn query_feature(ctx: FieldContext<query::Feature>) -> FieldResult<query::Feature> {
     let selections = ctx.selections();
     let full = !req(&ctx).runs_again;
     let n = ctx.arguments().n()?;
@@ -46,9 +49,10 @@ field!(QueryFeature, query::Feature, |ctx| {
         feature = feature.parts((1..=n).map(|it| part(&ctx, it)).collect::<Result<Vec<_>>>()?);
     }
     feature.build().map(Some)
-});
+}
 
-field!(QueryFeatures, query::Features, |ctx| {
+#[resolver]
+async fn query_features(ctx: FieldContext<query::Features>) -> FieldResult<query::Features> {
     let selections = ctx.selections();
     let full = !req(&ctx).runs_again;
     log(&ctx, format!("Query.features {} {}", ctx.arguments().n()?, fields(&selections)));
@@ -84,10 +88,11 @@ field!(QueryFeatures, query::Features, |ctx| {
         features.push(feature.build()?);
     }
     Ok(Some(features))
-});
+}
 
-field!(QueryPlainFeature, query::PlainFeature, |ctx| {
+#[resolver]
+async fn query_plain_feature(ctx: FieldContext<query::PlainFeature>) -> FieldResult<query::PlainFeature> {
     let n = ctx.arguments().n()?;
     let feature = Feature::builder(&ctx).name(format!("Plain {n}")).weight(n).lead(author_ref(&ctx, n)?);
     feature.part(part(&ctx, 2)?).parts(vec![part(&ctx, 1)?, part(&ctx, 3)?]).build().map(Some)
-});
+}

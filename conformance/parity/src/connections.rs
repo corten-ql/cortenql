@@ -3,7 +3,8 @@ use crate::authors::genre;
 use crate::books::{book_ref, BOOKS};
 use crate::support::*;
 
-field!(AuthorBooksConnection, author::BooksConnection, object("id"), |ctx| {
+#[resolver(object = "id")]
+async fn author_books_connection(ctx: FieldContext<author::BooksConnection>) -> FieldResult<author::BooksConnection> {
     let n = number(ctx.object_value().await?.id_or_throw()?.internal_id());
     let all: Vec<_> = (1..=n * 2).collect();
     BookConnection::builder(&ctx)
@@ -11,15 +12,17 @@ field!(AuthorBooksConnection, author::BooksConnection, object("id"), |ctx| {
         .from_list(ctx.arguments(), all, 3, |it| if it == 4 { Ok(None) } else { book_ref(&ctx, it).map(Some) })
         .build()
         .map(Some)
-});
+}
 
-field!(QueryBooksPage, query::BooksPage, |ctx| {
+#[resolver]
+async fn query_books_page(ctx: FieldContext<query::BooksPage>) -> FieldResult<query::BooksPage> {
     BookConnection::builder(&ctx)
         .from_list(ctx.arguments(), (1..=BOOKS).collect(), 5, |it| book_ref(&ctx, it).map(Some))
         .build()
-});
+}
 
-field!(QueryBooksSlice, query::BooksSlice, |ctx| {
+#[resolver]
+async fn query_books_slice(ctx: FieldContext<query::BooksSlice>) -> FieldResult<query::BooksSlice> {
     let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;
     let items: Vec<_> = (1..=BOOKS).skip(page.offset as usize).take(page.limit as usize).collect();
     let has_next = page.offset.wrapping_add(page.limit) < BOOKS;
@@ -27,9 +30,10 @@ field!(QueryBooksSlice, query::BooksSlice, |ctx| {
         .from_slice(ctx.arguments(), items, has_next, |it| book_ref(&ctx, it).map(Some))
         .build()
         .map(Some)
-});
+}
 
-field!(QueryBooksEdges, query::BooksEdges, |ctx| {
+#[resolver]
+async fn query_books_edges(ctx: FieldContext<query::BooksEdges>) -> FieldResult<query::BooksEdges> {
     let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;
     let wanted = ctx.arguments().genre()?;
     let items = (1..=BOOKS).filter(|it| genre(*it) == wanted).skip(page.offset as usize).take(page.limit as usize);
@@ -42,4 +46,4 @@ field!(QueryBooksEdges, query::BooksEdges, |ctx| {
         .from_edges(edges, page.offset.wrapping_add(page.limit) < 4, page.offset > 0)
         .build()
         .map(Some)
-});
+}
