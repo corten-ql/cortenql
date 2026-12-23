@@ -1,8 +1,22 @@
 //! The expansion of `#[resolver]`: the `impl` as it is, followed by an entry in the list of registrations.
 use proc_macro2::TokenStream as Tokens;
 use quote::quote;
+use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::{Error, GenericArgument, Ident, ItemImpl, PathArguments, Result, Token};
+
+/// The expansion of `#[resolver(arguments)]` on `item`.
+///
+/// After a mistake, `item` is still there next to the compile error. Without it, an editor would know nothing of
+/// the `impl` while somebody types the arguments, and complete nothing in it.
+pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
+    let registration = syn::parse2(item.clone()).and_then(|item| {
+        let services = Punctuated::parse_terminated.parse2(arguments)?;
+        registration(services, &item)
+    });
+    let registration = registration.unwrap_or_else(Error::into_compile_error);
+    quote!(#item #registration)
+}
 
 /// The code that registers the resolver of `item`: an `inventory` entry that adds it to a module with
 /// `with_field`, `with_batch_field`, `with_node` or `with_batch_node`, depending on the trait.
@@ -76,5 +90,21 @@ mod tests {
             impl<T> FieldResolver<T> for Books {}
         ));
         assert!(generic.starts_with("a generic resolver"), "{generic}");
+    }
+    #[test]
+    fn the_impl_stays_after_a_mistake() {
+        let item = quote!(impl FieldResolver<query::Books> for Books { fn body() {} });
+        for arguments in [quote!(first second), quote!(= "text")] {
+            let code = expand(arguments, item.clone()).to_string();
+            assert!(code.starts_with(&item.to_string()) && code.contains("compile_error"), "{code}");
+        }
+        let code = expand(
+            quote!(),
+            quote!(
+                struct Books;
+            ),
+        )
+        .to_string();
+        assert!(code.starts_with("struct Books ;") && code.contains("expected `impl`"), "{code}");
     }
 }
