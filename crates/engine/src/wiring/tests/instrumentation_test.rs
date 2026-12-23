@@ -327,7 +327,10 @@ async fn durations_are_recorded() {
         .object("Query.user", json!({"name": "Ada"}))
         .object("Query.required", json!({"name": "Ada"}))
         .field("Query.failing", failing)
-        .config(|config| config.meter_registry = Some(Arc::new(recorder)))
+        .config(|config| {
+            config.meter_registry = Some(Arc::new(recorder));
+            config.metrics_for_every_field = true;
+        })
         .engine();
     let query = "query Named { user { name } again: user { name } required { name } }";
     let named = ExecutionInput::builder().operation_text(query).operation_name("Named").build().unwrap();
@@ -356,6 +359,29 @@ async fn durations_are_recorded() {
     runner.run("{ unknown }").await;
     let recorded_now: BTreeSet<_> = recorded(&snapshotter).into_iter().filter(|line| !line.ends_with("x0")).collect();
     assert_eq!(BTreeSet::from(["cortenql.execution success=false x1".to_owned()]), recorded_now);
+}
+
+/// Also not those that take the usual way anyway, as `checked` does.
+#[tokio::test]
+async fn only_fields_with_a_resolver_are_timed_by_default() {
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let sdl = "extend type Query { user: User } type User { name: String checked: String friends: Int }";
+    let runner = module(sdl)
+        .object("Query.user", json!({"name": "Ada", "checked": "yes"}))
+        .field("User.friends", Resolver::value(json!(3)))
+        .checker("User.checked", Checker::allowing())
+        .config(|config| config.meter_registry = Some(Arc::new(recorder)))
+        .engine();
+    let expected = json!({"user": {"name": "Ada", "checked": "yes", "friends": 3}});
+    runner.assert_data("{ user { name checked friends } }", expected).await;
+    let expected = [
+        "cortenql.execution success=true x1",
+        "cortenql.operation success=true x1",
+        "cortenql.field field=Query.user success=true x1",
+        "cortenql.field field=User.friends success=true x1",
+    ];
+    assert_eq!(BTreeSet::from(expected.map(String::from)), recorded(&snapshotter));
 }
 
 /// Counts the resolvers that are done when an object is fetched.
