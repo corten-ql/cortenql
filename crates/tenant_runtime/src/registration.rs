@@ -1,7 +1,9 @@
-//! Finds the resolvers that have `#[resolver]`, and gives them the services they need.
+//! Finds the resolvers that have `#[resolver]` and the fragments that have `#[fragment]`, and gives the resolvers
+//! the services they need.
 //!
-//! `#[resolver]` adds a [`Registration`] to a list that the linker collects. [`tenant_module!`](crate::tenant_module!)
-//! takes the entries of its Rust module and makes each resolver with the [`Services`] of the module.
+//! `#[resolver]` adds a [`Registration`] to a list that the linker collects, and `#[fragment]` adds a [`Fragments`]
+//! to another. [`tenant_module!`](crate::tenant_module!) takes the entries of its Rust module, and makes each
+//! resolver with the [`Services`] of the module.
 use std::any::{type_name, Any, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -32,6 +34,22 @@ impl Registration {
     }
 }
 inventory::collect!(Registration);
+
+/// Made by `#[fragment]`: a document of named fragments.
+#[doc(hidden)]
+pub struct Fragments {
+    /// The path of the Rust module that has the constant.
+    rust_module: &'static str,
+    /// The value of the constant.
+    document: &'static str,
+}
+impl Fragments {
+    /// Called by the code that `#[fragment]` generates.
+    pub const fn new(rust_module: &'static str, document: &'static str) -> Self {
+        Self { rust_module, document }
+    }
+}
+inventory::collect!(Fragments);
 
 /// What the resolvers of a module share, such as a database or a client. There is one service of each type.
 ///
@@ -85,7 +103,7 @@ impl Services {
     }
 }
 
-/// Makes a [`TenantModule`] of all resolvers with `#[resolver]` in the
+/// Makes a [`TenantModule`] of all resolvers with `#[resolver]` and all fragments with `#[fragment]` in the
 /// Rust module it is called in and in the modules below it.
 ///
 /// The first argument is the name of the tenant module, which appears in logs and in the attribution of
@@ -145,10 +163,12 @@ pub(crate) fn is_inside(rust_module: &str, path: &str) -> bool {
     path.strip_prefix(rust_module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
-/// Adds the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
+/// Adds the fragments and the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
 /// [`tenant_module!`] and `cortenql::module!`.
 #[doc(hidden)]
 pub fn register(module: TenantModule, rust_module: &str, services: &Services) -> Result<TenantModule, Throwable> {
+    let fragments = inventory::iter::<Fragments>().filter(|it| is_inside(rust_module, it.rust_module));
+    let module = fragments.fold(module, |module, it| module.with_named_fragments(it.document));
     let registrations = inventory::iter::<Registration>().filter(|it| is_inside(rust_module, it.rust_module));
     registrations.into_iter().try_fold(module, |module, it| (it.register)(module, services))
 }

@@ -8,11 +8,13 @@
 - `schema!()` without files takes every file in the folder `schema` of the package. In a package in a folder `modules` it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.
 - `cortenql::build()`, for the `build.rs` of a module that wants its types in a file. This is optional. It generates what `schema!()` generates, but into the file `schema.rs` in `OUT_DIR`, which `module!` includes and an IDE can open. Cargo runs it again when a schema file is added, changed or removed.
 - `isOneOf` in introspection, as in `{ __type(name: "Filter") { isOneOf } }`. A tool that asked for it had its whole request refused.
+- `#[fragment]` on a constant, as in `#[fragment] const TITLE: &str = "fragment Title on Film { title }";`, makes its fragments known to the module, so that resolvers can spread them by name. The module no longer has to list them with `with_named_fragments`. A syntax mistake in the text is a compile error.
 - `#[inject(database)]`, next to `#[resolver]`, names the fields of a resolver that are services.
 - `#[resolver(object = "firstname lastname", query = "currentYear")]` declares the fields that a resolver needs before it runs. It replaces the method `requires`, which is still there for requirements that are built at runtime. `variables(short = argument("short"))` next to them gives them variables.
 - `#[resolver(..., variables(first = computed("Int!")), provider = function)]`: an async function computes the variables that are `computed`, from the arguments of the field. It must return exactly these names. Their values are not checked against the declared types.
 
 ### Changed
+- A module with two fragments of the same name does not start. Before, the one that was added last replaced the other.
 - `#[resolver(database)]` does not compile anymore, since services have an attribute of their own. Write `#[resolver]` and below it `#[inject(database)]`. The error message says so for each resolver.
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
