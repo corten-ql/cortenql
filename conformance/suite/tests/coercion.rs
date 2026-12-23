@@ -21,7 +21,6 @@ fn interceptor(schema: &Schema, ty: &Type, value: &JsonValue) -> Result<JsonValu
     let (Type::Named(name) | Type::NonNullNamed(name)) = ty else { return Ok(value.clone()) };
     match (schema.types.get(name), name.as_str()) {
         (Some(ExtendedType::Enum(_)), _) | (_, "Long") => Ok(java_string(value).into()),
-        (_, "DateTime") => scalar_type(name).serialize(value),
         (Some(ExtendedType::Scalar(_)), _) => Ok(scalar_type(name).migrate_legacy_value(value)),
         _ => Ok(value.clone()),
     }
