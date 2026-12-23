@@ -128,7 +128,7 @@ async fn character_count_summary(
 
 /// The characters with these IDs. Fails if one does not exist.
 fn characters_with_ids(ctx: &Context, all: &Characters, ids: &[String]) -> Result<Option<Vec<Option<Character>>>> {
-    let character = |id: &String| all.require(id)?.to_graphql(ctx, id).map(Some);
+    let character = |id: &String| all.require(id)?.to_character(ctx, id).map(Some);
     ids.iter().map(character).collect::<Result<_>>().map(Some)
 }
 
