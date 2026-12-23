@@ -299,7 +299,11 @@ impl Fragments {
 }
 
 /// The planned selections on one type.
+///
+/// Aligned so that the counter of an `Arc` around it is not on the same cache line. All requests share this, and each
+/// change of the counter would make the other threads load the data again.
 #[derive(Clone)]
+#[repr(align(64))]
 pub struct SelectionSet {
     /// The type that the fields directly in here are on.
     pub parent_type: Name,

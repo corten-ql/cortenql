@@ -54,6 +54,10 @@ impl PartialEq for FieldDetails {
 pub type CollectedFields = IndexMap<Name, Arc<CollectedField>>;
 
 /// All selections of one response key on one object type.
+///
+/// Aligned so that the counter of an `Arc` around it is not on the same cache line. All requests share this, and each
+/// change of the counter would make the other threads load the data again.
+#[repr(align(64))]
 pub struct CollectedField {
     /// Not merged, and never empty.
     occurrences: Vec<FieldDetails>,
