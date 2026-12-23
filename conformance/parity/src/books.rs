@@ -1,5 +1,6 @@
 //! Nodes and fields that are loaded in batches, input objects with defaults, unions and backing data.
 use crate::authors::{author_ref, genre, AUTHORS};
+use crate::magazines::magazine_ref;
 use crate::support::*;
 use cortenql::tenant_api::scalars::UtcDateTime;
 use serde_json::json;
@@ -27,6 +28,8 @@ pub(crate) fn book(ctx: &ResolverContext, id: &str) -> Result<Book> {
         n => Some(time("2001-01-01T00:00:00Z") + chrono::Duration::seconds(n as i64 * 86461)),
     };
     let metadata = json!({ "n": n, "tags": ["x", null, true], "deep": { "f": 1.5, "e": {} } });
+    let related: Option<Vec<Titled>> =
+        if n > 10 { None } else { Some(vec![book_ref(ctx, n + 1)?.into(), magazine_ref(ctx, 1 + n % 4)?.into()]) };
     Book::builder(ctx)
         .id(GlobalID::new(id))
         .title(format!("Book {n}"))
@@ -44,6 +47,7 @@ pub(crate) fn book(ctx: &ResolverContext, id: &str) -> Result<Book> {
         )
         .matrix(vec![Some(vec![Some(n), None]), None, Some(vec![])])
         .tags((1..=n % 3).map(|it| format!("t{it}")).collect::<Vec<_>>())
+        .related(related)
         .cost(n as f64 * 0.5)
         .build()
 }
@@ -60,6 +64,11 @@ pub(crate) fn review(ctx: &ResolverContext, rating: i32) -> Result<Review> {
             _ => None,
         })
         .build()
+}
+
+pub(crate) fn tip(ctx: &ResolverContext, n: i32) -> Result<Tip> {
+    let about = if n % 2 == 0 { None } else { Some(author_ref(ctx, n)?.into()) };
+    Tip::builder(ctx).text(format!("Tip {n}")).about(about).build()
 }
 
 struct BookNode;

@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -24,7 +26,15 @@ import viaduct.service.api.spi.FlagManager
 // The Kotlin side of the parity app. The Rust side in `src/` has the same resolvers under the same names.
 
 /** What belongs to one request. */
-class Request(val viewer: String?) {
+class Request(val viewer: String?, runsAgain: Boolean) {
+    /** Without running again, a selective resolver has to give everything at once. */
+    val isComplete = !runsAgain
+
+    val counter = AtomicInteger()
+
+    /** The names that `Mutation.rename` changed. */
+    val names = ConcurrentHashMap<String, String>()
+
     /** The calls of resolvers. */
     val log = ConcurrentLinkedQueue<String>()
 }
@@ -57,6 +67,9 @@ internal suspend fun <C, T> List<C>.each(block: suspend (C) -> FieldValue<T>): L
 @GraphQLFragment("fragment AuthorName on Author { id name }")
 object AuthorNameFragment : FragmentFromAnnotation<Author>()
 
+@GraphQLFragment("fragment AuthorCard on Author { ...AuthorName born displayName(title: \"Prof\") }")
+object AuthorCardFragment : FragmentFromAnnotation<Author>()
+
 /** The app with one setting of selective resolvers. */
 private class App(private val runsAgain: Boolean) : ParityContractTest() {
     private val public = setOf("public")
@@ -77,7 +90,7 @@ private class App(private val runsAgain: Boolean) : ParityContractTest() {
 
     /** What the Rust side has as `App::answer`. */
     fun answer(line: JsonNode, variables: Map<String, Any?>): Map<String, Any?> {
-        val request = Request(line["viewer"]?.textValue())
+        val request = Request(line["viewer"]?.textValue(), runsAgain)
         val input = ExecutionInput.create(line["query"].textValue(), line["operationName"]?.textValue(), variables, request)
         val schema = if (line["schema"]?.textValue() == "PUBLIC") SchemaId.Scoped("PUBLIC", public) else SchemaId.Base
         val answer = try {

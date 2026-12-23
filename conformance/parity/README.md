@@ -20,6 +20,7 @@ Add a line to a file in `golden/`, with a `name` and a `query`, `variables` and 
 |---|---|
 | `operationName` | which operation of the document |
 | `schema` | `PUBLIC` for the schema with only the public scope |
+| `runs_again` | whether selective resolvers give only what is selected, and run again if something needs more |
 
 Then let Viaduct answer. This needs Java 17 or later, and Viaduct in `.port/upstream` or `$UPSTREAM`, at the commit that
 [NOTICE](../../NOTICE) names:
@@ -41,3 +42,4 @@ and `1.5`), the names of packages and of the product. A few differences are know
 - **Fragments that contain themselves**: Viaduct gives no response, since its stack overflows. CortenQL answers with the
   validation error.
 - **A global ID of another type**, where the field expects an author: both refuse it, with other words.
+- **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
