@@ -50,6 +50,7 @@
 - If a selective resolver returns an object with a field that fails, only that field is null. The whole object was null, if the field has an object, an interface or a union as its type.
 - A field with an access check or a resolver that requires other fields, as in `parent { parent { name } }`, is answered below a field with the same name if the data is from a selective resolver. It was null with an internal error.
 - The error for a wrong `Date`, `Time` or `DateTime` says what is wrong, such as `could not be parsed at index 10` or `Invalid value for MonthOfYear (valid values 1 - 12): 13`.
+- A `DateTime` in a variable keeps all digits of its seconds, so a resolver gets `10:00:00.123456Z` and not `10:00:00.123Z`. A `DateTime` written into the query already kept them.
 - If a resolver gives up on loading a node, for example after a timeout, others that wait for the same node load it again. They failed with a `CancellationException`.
 
 ## 0.1.0 - 2026-12-20
