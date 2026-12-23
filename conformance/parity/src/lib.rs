@@ -1,5 +1,7 @@
 //! The Rust side of the parity app. The Kotlin side in `kotlin/` has the same schema and the same resolvers, and runs on
 //! Viaduct. The README says how the two are compared.
+mod authors;
+mod checks;
 pub mod compare;
 mod support;
 mod values;
@@ -66,6 +68,7 @@ fn public() -> Result<SchemaId> {
 async fn service(runs_again: bool) -> Result<CortenQL> {
     compose([module()])?
         .with_scopes([ScopeConfig::Base, ScopeConfig::scoped("PUBLIC", ["public".to_owned()])?])
+        .with_checker_executor_factory(Arc::new(checks::Checks))
         .with_mat_settings(MatSettings { is_enabled: runs_again, ..MatSettings::default() })
         .build()
         .await

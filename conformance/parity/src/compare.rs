@@ -17,7 +17,7 @@ pub enum Verdict {
 
 /// Compares what Viaduct answered with what CortenQL answered.
 pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
-    if let Some(reason) = known(viaduct) {
+    if let Some(reason) = known(viaduct, cortenql) {
         return Verdict::Known(reason);
     }
     let (expected, actual) = (whole(&by_value(viaduct)), whole(&by_value(cortenql)));
@@ -45,10 +45,10 @@ pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
     }
 }
 
-fn known(viaduct: &Value) -> Option<&'static str> {
+fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
     let failure = viaduct["failure"].as_str().unwrap_or_default();
     let errors = |answer: &Value| whole(answer)["errors"].to_string();
-    let theirs = errors(viaduct);
+    let (theirs, ours) = (errors(viaduct), errors(cortenql));
     let nulls = [
         "OneOfNullValueException",
         "NonNullableValueCoercedAsNullException",
@@ -59,6 +59,11 @@ fn known(viaduct: &Value) -> Option<&'static str> {
         Some("Viaduct gives no response, or only a part of it, for some nulls in variables")
     } else if failure.contains("StackOverflowError") {
         Some("Viaduct gives no response for fragments that contain themselves")
+    } else if theirs.contains("MissingReflection")
+        || theirs.contains("cannot be cast to class")
+        || ours.contains("nodeRef(")
+    {
+        Some("the message for a global ID of another type")
     } else {
         None
     }

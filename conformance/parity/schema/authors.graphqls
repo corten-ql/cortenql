@@ -1,0 +1,41 @@
+interface Named @scope(to: ["*"]) { name: String tag(prefix: String = "#"): String }
+
+type Author implements Node & Named @resolver @scope(to: ["*"]) {
+  id: ID!
+  name: String
+  tag(prefix: String = "#"): String @resolver
+  email: String
+  born: Date
+  genres: [Genre!]!
+  rivalId: ID @idOf(type: "Author")
+  rival: Author
+  displayName(upper: Boolean = false, title: String): String! @resolver
+  label(long: Boolean! = false): String @resolver
+  profile: Profile @resolver
+  secret: String @tenantLocal
+  secretLength: Int @resolver
+  contact: String @resolver
+  contactSoft: String @resolver
+  rivalName: String @resolver
+  aliased: String @resolver
+}
+
+type Profile @scope(to: ["*"]) {
+  owner: Author @parent
+  bio: String
+  ownerName: String @resolver
+  badges(n: Int! = 2): [Badge!] @resolver
+}
+type Badge @scope(to: ["*"]) {
+  holder: Profile @parent
+  level: Int!
+  line: String @resolver
+}
+
+extend type Query @scope(to: ["*"]) {
+  author(id: ID! @idOf(type: "Author")): Author @resolver
+  authors(ids: [ID!] @idOf(type: "Author"), limit: Int = 3): [Author!]! @resolver
+  authorBuilt(n: Int!): Author @resolver
+  named(n: Int!): Named @resolver
+  guarded(level: Int! = 0): String @resolver
+}
