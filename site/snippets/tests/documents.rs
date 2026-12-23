@@ -17,10 +17,10 @@ fn the_code_of_getting_started_is_the_program_that_runs() {
         .filter(|line| !line.starts_with("// ANCHOR"))
         .flat_map(|line| [line, "\n"])
         .collect();
-    // The steps 1 to 5. Step 6 shows parts of a service with several modules, as `src/tenants.rs` has it.
-    let steps = document.split("## 6.").next().unwrap();
+    // What follows the steps shows parts of a service with several modules.
+    let steps = document.split("## Add a module").next().unwrap();
     let code = blocks(steps, "rust");
-    assert_eq!(4, code.len());
+    assert_eq!(1, code.len());
     for block in code {
         assert!(app.contains(block), "not in getting-started/main.rs:\n{block}");
     }
