@@ -5,7 +5,7 @@ Every public type, trait, function and macro of CortenQL, with its documentation
 <div class="cq-cards">
 <a class="cq-card" href="api/cortenql/index.html"><i>::</i><b>The <code>cortenql</code> crate</b><span>Everything a service can use, by kind: structs, traits, functions and macros.</span></a>
 <a class="cq-card" href="api/cortenql/prelude/index.html"><i>*</i><b>The prelude</b><span>What <code>use cortenql::prelude::*</code> brings in: resolvers, contexts and results.</span></a>
-<a class="cq-card" href="api/cortenql/macro.schema.html"><i>!</i><b><code>schema!</code></b><span>The macro that generates the Rust types of a schema.</span></a>
+<a class="cq-card" href="api/cortenql/macro.module.html"><i>!</i><b><code>module!</code></b><span>The macro that reads the folder <code>schema</code>, generates its Rust types and finds the resolvers.</span></a>
 </div>
 
 The reference is made from the same commit as these pages. Once CortenQL is on crates.io, the reference of each release will also be at [docs.rs/cortenql](https://docs.rs/cortenql).
@@ -14,7 +14,7 @@ The reference is made from the same commit as these pages. Once CortenQL is on c
 
 | To do this | Look at |
 | --- | --- |
-| Generate the types of a schema | [`schema!`](api:cortenql/macro.schema.html) |
+| Make a crate a module, with the types of its schema | [`module!`](api:cortenql/macro.module.html) |
 | Put a service together | [`compose`](api:cortenql/fn.compose.html), [`Tenant`](api:cortenql/struct.Tenant.html), [`CortenQLBuilder`](api:cortenql/struct.CortenQLBuilder.html) |
 | Execute operations | [`CortenQL::execute`](api:cortenql/struct.CortenQL.html#method.execute), [`ExecutionInput`](api:cortenql/struct.ExecutionInput.html), [`SchemaId`](api:cortenql/enum.SchemaId.html) |
 | Write resolvers | [`#[resolver]`](api:cortenql/attr.resolver.html), [`#[provide]`](api:cortenql/attr.provide.html), [`#[fragment]`](api:cortenql/attr.fragment.html) |
