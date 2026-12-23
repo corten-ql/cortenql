@@ -1,5 +1,4 @@
 //! Adapts node resolvers of the tenant API to the executors that the engine calls.
-use std::any::type_name;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -114,7 +113,7 @@ impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
     const IS_BATCHING: bool = false;
 
     fn resolver_name() -> &'static str {
-        type_name::<R>()
+        R::resolver_name()
     }
     async fn invoke(
         &self,
@@ -143,7 +142,7 @@ impl<T: BatchedNode, R: BatchNodeResolver<T>> NodeInvoker<T> for Batched<R> {
     const IS_BATCHING: bool = true;
 
     fn resolver_name() -> &'static str {
-        type_name::<R>()
+        R::resolver_name()
     }
     async fn invoke(
         &self,
