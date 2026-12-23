@@ -1,0 +1,14 @@
+type Book {
+  title: String!
+  author: Author!
+  label: String! @resolver
+  shelfMark: String! @resolver
+}
+
+type Author {
+  name: String!
+}
+
+extend type Query {
+  bookOfTheWeek: Book! @resolver
+}

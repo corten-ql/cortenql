@@ -38,6 +38,7 @@ async fn the_responses_are_those_of_the_pages() {
     page("schema", schema::service()).await;
     page("tenants", tenants::service()).await;
     page("fields", fields::service()).await;
+    page("fields", provided::service()).await;
     page("requirements", requirements::service()).await;
     page("nodes", nodes::service()).await;
     page("nodes-by-id", nodes::service()).await;
@@ -57,6 +58,14 @@ async fn a_tenant_that_is_left_out_takes_its_fields_along() {
     assert_eq!(json!({ "data": { "bookOfTheWeek": "Tides" } }), response);
     let response = execute(&service, ExecutionInput::new("{ nextReading }")).await;
     assert!(response["errors"][0]["message"].as_str().unwrap().contains("nextReading"), "{response}");
+}
+
+#[tokio::test]
+async fn resolvers_share_a_fragment() {
+    let service = fragments::service().await.unwrap();
+    let response = execute(&service, ExecutionInput::new("{ bookOfTheWeek { label shelfMark } }")).await;
+    let book = json!({ "label": "Tides by Mara Lind", "shelfMark": "Mar-T" });
+    assert_eq!(json!({ "data": { "bookOfTheWeek": book } }), response);
 }
 
 #[tokio::test]

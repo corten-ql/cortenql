@@ -35,7 +35,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 | `FieldValue.ofValue` / `ofError` | `Ok` / `Err` |
 | interfaces and unions | enums |
 | `@GraphQLOperation` and `@GraphQLFragment` objects | strings, and `#[fragment]` on a constant for fragments that a module shares |
-| the resolver name in errors is the class name | the Rust type name |
+| the resolver name in errors, logs and metrics is the class name | the path of the function, such as `books::price` |
 | values of generated enums `NEW_HOPE` | `NewHope` |
 
 Builders of generated types collect the first error and report it from `build()`.
