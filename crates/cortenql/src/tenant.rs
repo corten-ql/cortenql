@@ -27,9 +27,9 @@ use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, Tenan
 /// - `pub fn module() -> Tenant`, which the host gives to [`compose`]. The name of the tenant is that of the
 ///   package.
 ///
-/// What resolvers need from the host, such as a database, the host adds with [`Tenant::with_service`]. What the
-/// module has itself, it makes with `#[provide]`. The macro also takes a function from `Tenant` to `Tenant`, which
-/// it calls on the module.
+/// The macro takes no arguments. What the module has itself, it declares where it is defined: a service with
+/// `#[provide]` and a fragment with `#[fragment]`. What resolvers need from the host, such as a database, the host
+/// adds with [`Tenant::with_service`].
 ///
 /// ```ignore
 /// // modules/posts/src/lib.rs, with the schema in modules/posts/schema/
@@ -49,9 +49,6 @@ use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, Tenan
 #[macro_export]
 macro_rules! module {
     () => {
-        $crate::module!(::core::convert::identity);
-    };
-    ($configure:expr $(,)?) => {
         /// The Rust types of the schema. The compiler makes them, so there is no file to open. For one, call
         /// `cortenql::build` in a `build.rs`.
         #[allow(dead_code, missing_docs)]
@@ -61,14 +58,20 @@ macro_rules! module {
 
         /// The schema and the resolvers of this crate, for `cortenql::compose`.
         pub fn module() -> $crate::Tenant {
-            $configure($crate::Tenant::__of_package(
+            $crate::Tenant::__of_package(
                 ::core::env!("CARGO_PKG_NAME"),
                 ::core::env!("CARGO_MANIFEST_DIR"),
                 $crate::tenant_runtime::__cortenql_registration_path!(),
                 schema::SDL,
                 schema::SCHEMA_FILES,
-            ))
+            )
         }
+    };
+    ($($argument:tt)+) => {
+        ::core::compile_error!(
+            "module! takes no arguments: put #[provide] on what the module makes itself and #[fragment] on its \
+             fragments, and let the app add the rest with module().with_service(...)"
+        );
     };
 }
 
