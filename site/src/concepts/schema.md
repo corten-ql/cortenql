@@ -1,4 +1,4 @@
-# The schema and `schema!`
+# The schema
 
 In CortenQL the schema comes first. You write it in GraphQL's own language, in files that end with `.graphqls`, and the Rust types are generated from it.
 
@@ -15,10 +15,10 @@ Three things are particular to CortenQL:
 ## Generate the types
 
 ```rust,ignore
-{{#include ../../snippets/src/schema.rs:generate}}
+{{#include ../../snippets/getting-started/main.rs:module}}
 ```
 
-The paths are relative to the `Cargo.toml` of the package. Without arguments, `schema!()` takes every `.graphqls` file in the folder `schema` next to the `Cargo.toml`. Call it in a module of its own, because it also defines `SDL`, the text of the schema, which the service needs later.
+[`module!`](api:cortenql/macro.module.html) goes into `lib.rs` or `main.rs`, once. It reads every `.graphqls` file in the folder `schema` next to the `Cargo.toml`, and puts the types into `crate::schema`. There is no list of files. Several schemas in one crate need [the parts of `module!`](tenants.md#by-hand).
 
 This is what the schema above becomes:
 
@@ -49,6 +49,6 @@ Methods that read a value return a `Result`, which is why there are so many `?`.
 
 ## When something is wrong
 
-A schema that is not valid, or a file that is missing, is a compile error with the name of the file. So is a resolver for a marker that does not exist or with the wrong type. Change the schema and the compiler shows you which resolvers have to follow.
+A schema that is not valid is a compile error with the name of the file. So is a resolver for a marker that does not exist or with the wrong type. Change the schema and the compiler shows you which resolvers have to follow.
 
-If you would rather have the generated code as a file, a build script can write it: see [Where the generated code is](../getting-started.md#where-the-generated-code-is).
+If you would like to open the generated code as a file, see [Where the generated code is](../getting-started.md#where-the-generated-code-is).

@@ -9,7 +9,7 @@ New here? [Getting started](../getting-started.md) builds a small app first.
 Read these three in order. The other pages build on them.
 
 <div class="cq-cards">
-<a class="cq-card" href="schema.html"><i>1</i><b>The schema and <code>schema!</code></b><span>The schema comes first, in GraphQL's own language. The Rust types are generated from it.</span></a>
+<a class="cq-card" href="schema.html"><i>1</i><b>The schema</b><span>The schema comes first, in GraphQL's own language. The Rust types are generated from it.</span></a>
 <a class="cq-card" href="tenants.html"><i>2</i><b>Tenants and composition</b><span>One team's part of the service: its schema files and resolvers. The host only lists the tenants.</span></a>
 <a class="cq-card" href="field-resolvers.html"><i>3</i><b>Field resolvers</b><span>The code behind one field: its arguments, and the database or client it uses.</span></a>
 </div>
