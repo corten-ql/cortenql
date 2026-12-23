@@ -71,7 +71,7 @@ pub fn data() -> SpeciesById {
 }
 
 /// The species as the type of the schema, with the fields that have no resolver.
-fn to_graphql(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
+fn species_from(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
     Species::builder(ctx)
         .id(ctx.global_id_for(id))
         .name(data.name)
@@ -92,14 +92,14 @@ async fn species_node(contexts: BatchNodeContext<Species>, species: &SpeciesById
     contexts.resolve_each(|ctx| {
         let id = ctx.id().internal_id();
         let data = species.get(id).ok_or_else(|| invalid(format!("Species not found: {id}")))?;
-        to_graphql(ctx, id, data)
+        species_from(ctx, id, data)
     })
 }
 
 #[resolver]
 async fn all_species(ctx: FieldContext<query::AllSpecies>, species: &SpeciesById) -> FieldResult<query::AllSpecies> {
     let species = species.iter().take(page_size(ctx.arguments().limit()?)?);
-    species.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    species.map(|(id, data)| species_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }
 
 /// Pages in both directions, and makes the edges itself.
@@ -119,7 +119,7 @@ async fn all_species_connection(
     let mut edges = vec![];
     for (position, (id, data)) in (0..).zip(all.iter()).skip(page.offset as usize).take(page.limit as usize) {
         let cursor = OffsetCursor::from_offset(position)?.0;
-        edges.push(SpeciesEdge::builder(&ctx).node(to_graphql(&ctx, id, data)?).cursor(cursor).build()?);
+        edges.push(SpeciesEdge::builder(&ctx).node(species_from(&ctx, id, data)?).cursor(cursor).build()?);
     }
     SpeciesConnection::builder(&ctx).from_edges(edges, has_next_page, page.offset > 0).build().map(Some)
 }

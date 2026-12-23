@@ -45,7 +45,7 @@ pub fn data() -> VehiclesById {
 }
 
 /// The vehicle as the type of the schema.
-fn to_graphql(ctx: &Context, id: &str, data: &VehicleData) -> Result<Vehicle> {
+fn vehicle_from(ctx: &Context, id: &str, data: &VehicleData) -> Result<Vehicle> {
     Vehicle::builder(ctx)
         .id(ctx.global_id_for(id))
         .name(data.name)
@@ -68,7 +68,7 @@ fn to_graphql(ctx: &Context, id: &str, data: &VehicleData) -> Result<Vehicle> {
 async fn vehicle_node(ctx: NodeContext<Vehicle>, vehicles: &VehiclesById) -> NodeResult<Vehicle> {
     let id = ctx.id().internal_id();
     let data = vehicles.get(id).ok_or_else(|| invalid(format!("Vehicle with ID {id} not found")))?;
-    to_graphql(&ctx, id, data)
+    vehicle_from(&ctx, id, data)
 }
 
 #[resolver]
@@ -77,5 +77,5 @@ async fn all_vehicles(
     vehicles: &VehiclesById,
 ) -> FieldResult<query::AllVehicles> {
     let vehicles = vehicles.iter().take(page_size(ctx.arguments().limit()?)?);
-    vehicles.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    vehicles.map(|(id, data)| vehicle_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }
