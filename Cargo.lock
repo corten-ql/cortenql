@@ -502,8 +502,10 @@ dependencies = [
 name = "cortenql_parity"
 version = "0.1.0"
 dependencies = [
+ "apollo-compiler",
  "base64",
  "cortenql",
+ "futures-util",
  "serde_json",
  "tokio",
 ]
