@@ -10,6 +10,7 @@
 - `isOneOf` in introspection, as in `{ __type(name: "Filter") { isOneOf } }`. A tool that asked for it had its whole request refused.
 - `#[inject(database)]`, next to `#[resolver]`, names the fields of a resolver that are services. The older form `#[resolver(database)]` still works.
 - `#[resolver(object = "firstname lastname", query = "currentYear")]` declares the fields that a resolver needs before it runs. It replaces the method `requires`, which is still there for requirements that are built at runtime. `variables(short = argument("short"))` next to them gives them variables.
+- `#[resolver(..., variables(first = computed("Int!")), provider = function)]`: an async function computes the variables that are `computed`, from the arguments of the field. It must return exactly these names. Their values are not checked against the declared types.
 
 ### Changed
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
