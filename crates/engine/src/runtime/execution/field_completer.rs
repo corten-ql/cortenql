@@ -30,13 +30,13 @@ use crate::runtime::execution::field_helpers::{
     collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
-use crate::runtime::execution::field_resolver::{fetch_plain_field, raw_result};
+use crate::runtime::execution::field_resolver::{fetch_plain_field, fetch_plain_list, raw_result, PlainList};
 use crate::runtime::execution::group::{execution_groups, Work};
 use crate::runtime::execution::object_engine_result::{
     FieldCell, LazyResolutionResult, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters, ParentFieldValue};
-use crate::runtime::execution::plain_fields::PlainObject;
+use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
 use crate::runtime::incremental::defer::{new_defer_map, ExecutionPlan};
 use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
 use crate::runtime::instrumentation::{completed, dispatched};
@@ -393,6 +393,7 @@ fn complete_value(
             Err(failure) => Value::Failed(record_failure(failure, parameters, field)),
         },
         EngineResult::List(cells) => complete_list(field, parameters, cells)?,
+        EngineResult::PlainList(list) => complete_plain_list(field, parameters, list, &result.original_source)?,
         EngineResult::Object(object) => complete_nested_object(field, parameters, object, result)?,
     };
     validate_non_null(parameters, completed)
@@ -417,6 +418,23 @@ fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed
             false => Value::Ready(value),
         })
     })
+}
+
+/// Writes a list straight into the response if that is possible. Otherwise, completes its items one by one.
+fn complete_plain_list(
+    field: &Arc<CollectedField>,
+    parameters: &Arc<ExecutionParameters>,
+    list: &PlainList,
+    value: &EngineValue,
+) -> Outcome<Completed> {
+    if let Some(plain) = PlainValue::new(parameters, field) {
+        if let Some(json) = plain.write(value) {
+            return Ok(Value::Ready(json.into()));
+        }
+        // Nothing was started for the items if they looked right.
+        fetch_plain_list(parameters, field, list)?;
+    }
+    complete_list(field, parameters, &list.cells()?)
 }
 
 /// Completes the items of a list, each with its own access check, and waits for all of them. Fails if a
