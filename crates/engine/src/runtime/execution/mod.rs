@@ -19,7 +19,7 @@
 //!    the access check. A fetched value becomes a `FieldResolutionResult` (`field_resolution_result`): a leaf,
 //!    a list of cells, or a nested object result that is fetched in turn. Queries start the fields of an
 //!    object together, mutations run them one after the other.
-//! 5. `field_completer::complete_object` runs at the same time and reads the same cells. It checks values
+//! 5. `field_completer::complete_object` reads the same cells, normally when all of them are there. It checks values
 //!    against the schema, applies access checks, records errors in the `ErrorAccumulator`
 //!    (`error_accumulator`) and moves nulls up to the nearest nullable field. The outcome is the JSON of
 //!    the response.
@@ -58,7 +58,7 @@ use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::values_resolver::{
     coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException, OneOfException,
 };
-use futures_util::future::FutureExt;
+use futures_util::future::{select, FutureExt};
 use serde_json::Value as JsonValue;
 
 use crate::api::engine_value::EngineValue;
@@ -207,13 +207,19 @@ struct RootResult {
     fetching: Value<()>,
 }
 
-/// Fetches and completes the fields at the same time. The data is null if a failure reached the root.
+/// Fetches the fields, and completes them when all are there or something failed. If completion is observed or parts
+/// can be delivered, both go on at the same time. The data is null if a failure reached the root.
 async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<RootResult> {
     let fetching = {
         let parameters = parameters.clone();
         let scope = parameters.scope().clone();
         scope.start(async move { fetch_object(&parameters, mode)?.wait().await })
     };
+    if !parameters.constants.can_deliver_in_parts && !parameters.constants.instrumentation.observes_fields() {
+        // There is only one result, so it is made when every value is there. Completion then does not have to make a
+        // future for each of them. After a failure it starts at once, since a null above can make the others needless.
+        select(Box::pin(fetching.clone().wait()), Box::pin(parameters.request.first_failure())).await;
+    }
     let completion = async { complete_object(parameters)?.wait().await };
     let completed = while_fetching(fetching.clone().wait(), completion).await?;
     let (data, work) = match completed {

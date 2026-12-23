@@ -7,8 +7,8 @@
 //! parameters. A failure, or a null where the schema allows none, makes the nearest nullable value around
 //! it null.
 //!
-//! Completion does not start any fetching, except for a plain field with a wrong value (see `plain_fields`). It runs next to `field_resolver` and waits for the cells that it
-//! needs. With `@defer`, the fields of other delivery groups are not completed here; they are left as
+//! Completion does not start any fetching, except for a plain value that is wrong (see `plain_fields`). It can run
+//! next to `field_resolver`, and waits for the cells that it needs. With `@defer`, the fields of other delivery groups are not completed here; they are left as
 //! tasks (see `group`) in the `work` of the `CompletedValue`.
 use std::sync::Arc;
 

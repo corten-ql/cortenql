@@ -66,4 +66,6 @@ One `Instrumentation` with per-request state from `for_request` replaces the cha
 
 If no instrumentation observes fields, the engine writes fields that it only reads from memory straight into the response, without a result, parameters or hooks for each of them. The items of a list from a resolver only get theirs if somebody needs them, such as a resolver that requires the list. Upstream always creates these. The response is the same.
 
+In that case it also completes the response after fetching, unless something fails or the operation has a `@defer`. Upstream always completes while it fetches.
+
 The histogram `cortenql.field` only has the fields with a resolver, so that metrics do not make the engine observe every field. Upstream times all fields. `with_metrics_for_every_field(true)` does too.
