@@ -140,7 +140,7 @@ crates/
   tenant_runtime/  runs the resolvers of tenant modules on the engine
   codegen/         generates Rust types for schema! and build scripts
   macros/          schema! and the #[resolver] attribute
-conformance/       the tests that compare the engine with the specification, not published
+conformance/       the tests that compare the engine with the specification and an app with Viaduct, not published
 examples/          services that you can run, the tutorials and the benchmarks
 docs/              getting started, the architecture, and the differences from upstream
 ```
