@@ -17,11 +17,11 @@
 //! - [`build`]: for a build script. It generates the same into a file, which `module!` includes and an IDE can open.
 //! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the parts of a tenant, to put together
 //!   by hand, for example several in one crate.
+//! - [`resolver`]: the attribute that makes an async function the resolver of a field or a node. It also names the
+//!   fields that the resolver needs before it runs. The services it needs are its parameters.
 //! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
 //!   [`NodeResolver`](prelude::NodeResolver) and [`BatchNodeResolver`](prelude::BatchNodeResolver): the traits
-//!   that resolvers implement.
-//! - [`resolver`] and [`inject`]: the attributes on these `impl`s. The first registers the resolver and names the
-//!   fields it needs before it runs, the second names its services.
+//!   that `resolver` implements for a function.
 //! - [`provide`]: the attribute on a struct or a function that makes a service of the module.
 //! - [`fragment`]: the attribute on a constant with GraphQL fragments, which the resolvers of the module can then
 //!   spread by name.
@@ -72,12 +72,12 @@ pub use cortenql_tenant_api::{batching, Result, Throwable};
 pub use cortenql_tenant_runtime::access_checks::AccessChecks;
 /// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
 pub use cortenql_tenant_runtime::fragment;
-/// Names the fields of a resolver that are services. Goes together with [`resolver`].
+/// Names the fields of a resolver that are services, if it is a struct. Goes together with [`resolver`].
 pub use cortenql_tenant_runtime::inject;
 /// Makes a service that the resolvers of its module can inject. Goes on a struct or a function.
 pub use cortenql_tenant_runtime::provide;
 pub use cortenql_tenant_runtime::registration::Services;
-/// Registers a resolver, so that [`module!`] and [`tenant_module!`] find it, and declares the fields it needs first.
+/// Makes a function a resolver that [`module!`] and [`tenant_module!`] find, and declares the fields it needs first.
 pub use cortenql_tenant_runtime::resolver;
 pub use cortenql_tenant_runtime::tenant_module;
 pub use cortenql_tenant_runtime::tenant_module::{load_modules, TenantModule};
