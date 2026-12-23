@@ -1,0 +1,64 @@
+extend union SearchResult @scope(to: ["*"]) = Magazine | Pamphlet
+
+type Magazine implements Node & Titled @resolver(isSelective: true) @scope(to: ["*"]) {
+  id: ID!
+  title: String!
+  issue: Int
+  editor: Author
+  cover: Cover
+  articles: [Article!]
+  headline: String @resolver
+  sponsor: Author @resolver
+  coverLine: String @resolver
+}
+type Cover @scope(to: ["*"]) {
+  color: String
+  size: Int
+  artist: Author
+  caption(lang: String = "en"): String @resolver
+}
+type Article @scope(to: ["*"]) {
+  title: String!
+  words: Int
+  writer: Author
+  teaser: String @resolver
+}
+type Pamphlet implements Node & Titled @resolver(isSelective: true, isBatching: true) @scope(to: ["*"]) {
+  id: ID!
+  title: String!
+  topic: String
+  folds: Int
+  about: SearchResult
+  slogan: String @resolver
+}
+
+type Feature @scope(to: ["*"]) {
+  name: String!
+  weight: Int
+  lead: Author
+  part: Part
+  parts: [Part!]
+  heading: String @resolver
+}
+type Part @scope(to: ["*"]) {
+  name: String
+  size: Int
+  inner: Part
+  big: Boolean @resolver
+}
+
+extend type Author @scope(to: ["*"]) {
+  favorite: Titled
+  liked: [SearchResult]
+  favoriteTitle: String @resolver
+}
+extend type Book @scope(to: ["*"]) { related: [Titled!] }
+extend type Query @scope(to: ["*"]) {
+  magazine(n: Int!): Magazine @resolver
+  pamphlets(ns: [Int!]! = [1, 2]): [Pamphlet] @resolver
+  search(text: String!): [SearchResult] @resolver
+  titled(ids: [ID!]! @idOf(type: "Titled")): [Titled] @resolver
+  feature(n: Int! = 1): Feature @resolver(isSelective: true)
+  features(n: Int! = 2): [Feature!] @resolver(isSelective: true)
+  plainFeature(n: Int! = 1): Feature @resolver
+}

@@ -1,8 +1,9 @@
 //! What the resolvers share: the log, texts as Kotlin prints them, and two macros for resolvers of fields.
 use cortenql::errors::throwable::IllegalStateException;
 pub(crate) use cortenql::prelude::*;
-use cortenql::tenant_api::reflect::OutputField;
+use cortenql::tenant_api::reflect::{CompositeOutput, OutputField};
 use cortenql::tenant_api::resolver::ResolverField;
+use cortenql::tenant_api::selection_set::SelectionSet;
 use cortenql::IllegalArgumentException;
 
 pub(crate) use crate::schema::*;
@@ -73,6 +74,19 @@ impl Show for Order {
         }
         .into()
     }
+}
+
+/// A list as Kotlin prints it.
+pub(crate) fn list(items: impl IntoIterator<Item = String>) -> String {
+    format!("[{}]", items.into_iter().collect::<Vec<_>>().join(", "))
+}
+pub(crate) fn sorted(items: impl IntoIterator<Item = String>) -> String {
+    let mut items: Vec<_> = items.into_iter().collect();
+    items.sort();
+    list(items)
+}
+pub(crate) fn fields<T: CompositeOutput>(selections: &SelectionSet<T>) -> String {
+    sorted(selections.selected_field_coordinates().into_iter().map(|it| it.field_name))
 }
 
 pub(crate) type Args<F> = <F as ResolverField>::Arguments;

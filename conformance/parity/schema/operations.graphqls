@@ -1,0 +1,41 @@
+type Library @namespaceType @scope(to: ["*"]) {
+  stats: LibraryStats @resolver
+  makeCover(color: String!, range: Range, size: Int = 3): Cover @resolver
+  deep: DeepLibrary
+}
+type DeepLibrary @namespaceType @scope(to: ["*"]) { answer(plus: Int = 0): Int @resolver feature(n: Int!): Feature @resolver }
+type LibraryStats @scope(to: ["*"]) { books: Int authors: Int ratio: Float perGenre: [GenreCount!] }
+type GenreCount @scope(to: ["*"]) { genre: Genre count: Int }
+
+extend type Query @scope(to: ["*"]) {
+  library: Library
+  refCover(color: String!, size: Int): Cover @resolver
+  refStats: LibraryStats @resolver
+  spin(depth: Int!): Tip @resolver
+  combined(id: ID! @idOf(type: "Author"), n: Int = 1): String @resolver
+  chained(id: ID! @idOf(type: "Author")): String @resolver
+  viaProvider(kind: String): String @resolver
+  viaFragment(id: ID! @idOf(type: "Author")): String @resolver
+  viaSub(id: ID! @idOf(type: "Author"), short: Boolean = false): String @resolver
+  viaNode(id: ID!): String @resolver
+}
+
+input NewBook @scope(to: ["*"]) {
+  title: String!
+  authorId: ID! @idOf(type: "Author")
+  genre: Genre! = FICTION
+  published: DateTime
+  metadata: JSON
+  price: Float
+}
+type LibraryMutations @namespaceType @scope(to: ["*"]) { reset: Int! @resolver bumpTwice(by: Int! = 1): Int @resolver }
+extend type Mutation @scope(to: ["*"]) {
+  bump(by: Int! = 1): Int! @resolver
+  counter: Int @resolver
+  addBook(input: NewBook!): Book @resolver
+  rename(id: ID! @idOf(type: "Author"), name: String): Author @resolver
+  pipeline(n: Int!): String @resolver
+  failing(kind: Int!): String @resolver
+  library: LibraryMutations
+}
+extend type Mutation @scope(to: ["internal"]) { purge: Boolean @resolver }

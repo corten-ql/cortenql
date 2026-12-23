@@ -4,6 +4,7 @@
 package viaduct.tenant.parity
 
 import java.time.LocalDate
+import viaduct.api.context.ExecutionContext
 import viaduct.api.context.ResolverExecutionContext
 import viaduct.api.resolver.Resolver
 import viaduct.api.resolver.Variable
@@ -15,7 +16,7 @@ internal const val AUTHORS = 6
 
 internal fun genre(n: Int) = Genre.valueOf(listOf("FICTION", "NON_FICTION", "SCIENCE")[Math.floorMod(n, 3)])
 
-internal fun nameOf(n: Int): String? = if (n == 4) null else "Author $n"
+internal fun nameOf(ctx: ExecutionContext, n: Int): String? = ctx.req.names["a$n"] ?: if (n == 4) null else "Author $n"
 
 internal fun ResolverExecutionContext<*>.authorRef(n: Int) = ref(globalIDFor(Author.Reflection, "a$n"))
 
@@ -24,12 +25,14 @@ internal fun author(ctx: ResolverExecutionContext<*>, id: String): Author {
     require(n in 1..AUTHORS) { "no author $id" }
     return Author.Builder(ctx)
         .id(ctx.globalIDFor(Author.Reflection, id))
-        .name(nameOf(n))
+        .name(nameOf(ctx, n))
         .email("$id@x.org")
         .born(LocalDate.of(1950 + n, n, 10 + n))
         .genres((0 until n % 3).map { genre(n + it) })
         .rivalId(if (n == AUTHORS) null else ctx.globalIDFor(Author.Reflection, "a${n + 1}"))
         .rival(if (n == AUTHORS) null else ctx.authorRef(n + 1))
+        .favorite(if (n == 5) ctx.bookRef(99) else if (n % 2 == 1) ctx.bookRef(n) else ctx.magazineRef(n - 1))
+        .liked(listOf(ctx.bookRef(n), null, ctx.magazineRef(n), tip(ctx, n), ctx.pamphletRef(n), ctx.authorRef(n)))
         .secret("secret $n")
         .build()
 }
