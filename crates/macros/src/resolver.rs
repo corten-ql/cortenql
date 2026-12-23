@@ -1,16 +1,12 @@
-//! The expansion of `#[resolver]` on an `impl`: the `impl` with its requirements, followed by an entry in the list of
-//! registrations. `function` makes such an `impl` for a function. `#[inject]` generates nothing itself. It moves to a place where `#[resolver]` finds it.
-use proc_macro2::{Span, TokenStream as Tokens};
+//! What is in the parentheses of `#[resolver]`, and the method `requires` that it stands for. `function` writes the
+//! rest of the expansion.
+use proc_macro2::TokenStream as Tokens;
 use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
-use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::token::Paren;
-use syn::{
-    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, Item, ItemImpl, LitStr, Member,
-    Path, PathArguments, Result, Token, Type,
-};
+use syn::{parenthesized, Error, Ident, LitStr, Path, Result, Token, Type};
 
 /// The properties of `#[resolver]`, with an example of each.
 const PROPERTIES: [(&str, &str); 4] = [
@@ -22,7 +18,7 @@ const PROPERTIES: [(&str, &str); 4] = [
 
 /// What is in the parentheses of `#[resolver]`.
 #[derive(Default)]
-struct ResolverArguments {
+pub(crate) struct ResolverArguments {
     /// The names of the properties that are there, such as `object`.
     properties: Vec<Ident>,
     /// The selections on the object that has the field.
@@ -44,12 +40,10 @@ impl Parse for ResolverArguments {
             if input.peek(Token![=]) || input.peek(Paren) {
                 arguments.parse_property(name, input)?;
             } else if let Some((_, example)) = PROPERTIES.iter().find(|(property, _)| name == property) {
-                let message = format!("`{name}` needs a value, as in `{example}`. A service belongs into #[inject]");
+                let message = format!("`{name}` needs a value, as in `{example}`");
                 return Err(Error::new_spanned(name, message));
             } else {
-                let message = format!(
-                    "`{name}` has no value. If it is a service, move it to #[inject({name})]. A function takes it as a parameter"
-                );
+                let message = format!("`{name}` has no value. If it is a service, make it a parameter of the function");
                 return Err(Error::new_spanned(name, message));
             }
             if !input.is_empty() {
@@ -144,252 +138,45 @@ impl ResolverArguments {
         self.variables.push((name, quote!(::cortenql::tenant_api::resolver::Variable::#constructor(#text, #path))));
         Ok(())
     }
-}
 
-/// The expansion of `#[resolver(arguments)]` on `item`.
-///
-/// After a mistake, `item` is still there next to the compile error. Without it, an editor would know nothing of
-/// the `impl` while somebody types the arguments, and complete nothing in it.
-pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
-    let mut item = match syn::parse2(item.clone()) {
-        Ok(Item::Impl(item)) => item,
-        Ok(Item::Fn(function)) => {
-            return crate::function::expand(arguments, &function).unwrap_or_else(|error| with_error(item, error));
+    /// The method `requires` of a resolver for `target`: the marker of a field, or the type of a node, which requires
+    /// nothing. Empty if there are no properties.
+    pub(crate) fn requires(&self, target: &Type, is_node: bool) -> Result<Tokens> {
+        let Some(property) = self.properties.first() else { return Ok(quote!()) };
+        if is_node {
+            let message = format!("the resolver of a node cannot require fields, so it has no `{property}`");
+            return Err(Error::new_spanned(property, message));
         }
-        Ok(_) => {
-            let message = "#[resolver] goes on an async function, or on an impl of a resolver trait";
-            return with_error(item, Error::new(Span::call_site(), message));
-        }
-        Err(error) => return with_error(item, error),
-    };
-    // Compilers expand the attributes of an item from the top, so an `#[inject]` below is still there.
-    let (inject, others) = item.attrs.drain(..).partition(|attribute| is_named(attribute, "inject"));
-    item.attrs = others;
-    let written = quote!(#item);
-    expand_impl(arguments, inject, item).unwrap_or_else(|error| with_error(written, error))
-}
-
-/// The expansion of `#[inject(fields)]` on `item`, if it is above `#[resolver]`: the attribute moves below it.
-pub(crate) fn expand_inject(fields: Tokens, item: Tokens) -> Tokens {
-    let mut resolver = match syn::parse2(item.clone()) {
-        Ok(Item::Impl(resolver)) => resolver,
-        Ok(Item::Fn(_)) => return with_error(item, Error::new(Span::call_site(), crate::function::NO_INJECT)),
-        Ok(_) => return with_error(item, Error::new(Span::call_site(), "#[inject] goes on the impl of a resolver")),
-        Err(error) => return with_error(item, error),
-    };
-    let Some(position) = resolver.attrs.iter().position(|attribute| is_named(attribute, "resolver")) else {
-        let message = "#[inject] goes together with #[resolver], under that name, on the impl of a resolver";
-        return with_error(item, Error::new(Span::call_site(), message));
-    };
-    resolver.attrs.insert(position + 1, parse_quote!(#[::cortenql::inject(#fields)]));
-    quote!(#resolver)
-}
-
-fn with_error(item: Tokens, error: Error) -> Tokens {
-    let error = error.into_compile_error();
-    quote!(#item #error)
-}
-
-/// Whether the attribute has this name, also with a path in front, such as `cortenql::inject`.
-fn is_named(attribute: &Attribute, name: &str) -> bool {
-    attribute.path().segments.last().is_some_and(|segment| segment.ident == name)
-}
-
-/// `item` with its requirements, and its registration, for the services in `inject`.
-fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, item: ItemImpl) -> Result<Tokens> {
-    let mut services = vec![];
-    let mut import = quote!();
-    if let Some(second) = inject.get(1) {
-        return Err(Error::new_spanned(second, "a resolver has one #[inject], with all its fields"));
+        let (object, query) = (self.object.iter(), self.query.iter());
+        let variables = self.variables.iter().map(|(_, variable)| variable);
+        let types = self.computed.iter().map(|(name, _, ty)| format!("{name}: {}", ty.value()));
+        let types = quote!(&[#(#types),*]);
+        let api = quote!(::cortenql::tenant_api::resolver);
+        // With the span of the function, also for the path of `new`, the compiler reports a wrong signature there.
+        let provider = self.provider.iter().map(|function| {
+            quote_spanned!(function.span()=>
+                ::cortenql::tenant_api::resolver::VariablesProvider::new(#types, #function))
+        });
+        Ok(quote! {
+            fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
+                #api::Requirements::default()
+                    #(.and_object(#object))*
+                    #(.and_query(#query))*
+                    #(.with_variable(#variables))*
+                    #(.with_variables_provider(#provider))*
+            }
+        })
     }
-    if let Some(inject) = inject.first() {
-        services = inject.parse_args_with(Punctuated::<_, Token![,]>::parse_terminated)?.into_iter().collect();
-        if services.is_empty() {
-            return Err(Error::new_spanned(inject, "#[inject] needs the names of fields, as in #[inject(database)]"));
-        }
-        // The compiler does not see the attribute anymore, and would call an import of it unused.
-        let path = inject.path();
-        import = quote_spanned!(path.span()=> const _: () = { #[allow(unused_imports)] use #path as _; };);
-    }
-    let resolver = &item.self_ty;
-    let implementation = implement(arguments, &quote!(#resolver).to_string(), &services, item)?;
-    Ok(quote!(#implementation #import))
-}
-
-/// `item` with its requirements, and its registration. See [`registration`] for `name` and `services`.
-pub(crate) fn implement(arguments: Tokens, name: &str, services: &[Member], mut item: ItemImpl) -> Result<Tokens> {
-    let arguments: ResolverArguments = syn::parse2(arguments)?;
-    let requires = requires(&arguments, &item)?;
-    let registration = registration(name, services, &item)?;
-    item.items.extend(requires);
-    Ok(quote!(#item #registration))
-}
-
-/// The method `requires` with what the properties say, or `None` if there are none.
-fn requires(arguments: &ResolverArguments, item: &ItemImpl) -> Result<Option<ImplItem>> {
-    let ResolverTrait { target, is_node, .. } = resolver_trait(item)?;
-    let Some(property) = arguments.properties.first() else { return Ok(None) };
-    if is_node {
-        let message = format!("the resolver of a node cannot require fields, so it has no `{property}`");
-        return Err(Error::new_spanned(property, message));
-    }
-    let written = item.items.iter().find_map(|item| match item {
-        ImplItem::Fn(method) if method.sig.ident == "requires" => Some(&method.sig.ident),
-        _ => None,
-    });
-    if let Some(written) = written {
-        let message = format!("#[resolver] has `{property}`, so it writes `requires` itself. Remove one of them");
-        return Err(Error::new_spanned(written, message));
-    }
-    let (object, query) = (arguments.object.iter(), arguments.query.iter());
-    let variables = arguments.variables.iter().map(|(_, variable)| variable);
-    let types = arguments.computed.iter().map(|(name, _, ty)| format!("{name}: {}", ty.value()));
-    let types = quote!(&[#(#types),*]);
-    let api = quote!(::cortenql::tenant_api::resolver);
-    // With the span of the function, also for the path of `new`, the compiler reports a wrong signature there.
-    let provider = arguments.provider.iter().map(|function| {
-        quote_spanned!(function.span()=>
-            ::cortenql::tenant_api::resolver::VariablesProvider::new(#types, #function))
-    });
-    Ok(Some(ImplItem::Verbatim(quote! {
-        fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
-            #api::Requirements::default() #(.and_object(#object))* #(.and_query(#query))* #(.with_variable(#variables))*
-                #(.with_variables_provider(#provider))*
-        }
-    })))
-}
-
-/// What the trait of a resolver says about it.
-struct ResolverTrait<'a> {
-    /// The method of `TenantModule` that takes the resolver.
-    register: Tokens,
-    /// The type argument: the marker of a field, or the type of a node.
-    target: &'a Type,
-    /// Whether it resolves nodes, which require nothing.
-    is_node: bool,
-}
-
-/// The trait of `item`. Fails with a compile error for an `impl` that `#[resolver]` cannot register.
-fn resolver_trait(item: &ItemImpl) -> Result<ResolverTrait<'_>> {
-    let usage = "#[resolver] needs an impl of FieldResolver, BatchFieldResolver, NodeResolver or BatchNodeResolver";
-    let Some(resolver_trait) = item.trait_.as_ref().and_then(|(_, path, _)| path.segments.last()) else {
-        return Err(Error::new_spanned(&item.self_ty, usage));
-    };
-    let (register, is_node) = match resolver_trait.ident.to_string().as_str() {
-        "FieldResolver" => (quote!(with_field), false),
-        "BatchFieldResolver" => (quote!(with_batch_field), false),
-        "NodeResolver" => (quote!(with_node), true),
-        "BatchNodeResolver" => (quote!(with_batch_node), true),
-        _ => return Err(Error::new_spanned(resolver_trait, usage)),
-    };
-    let target = match &resolver_trait.arguments {
-        PathArguments::AngleBracketed(arguments) => match arguments.args.first() {
-            Some(GenericArgument::Type(target)) if arguments.args.len() == 1 => target,
-            _ => return Err(Error::new_spanned(resolver_trait, usage)),
-        },
-        _ => return Err(Error::new_spanned(resolver_trait, usage)),
-    };
-    if !item.generics.params.is_empty() {
-        let message = "a generic resolver cannot be registered by #[resolver], use TenantModule instead";
-        return Err(Error::new_spanned(&item.generics, message));
-    }
-    Ok(ResolverTrait { register, target, is_node })
-}
-
-/// The code that registers the resolver of `item`: an `inventory` entry that adds it to a module with
-/// `with_field`, `with_batch_field`, `with_node` or `with_batch_node`, depending on the trait.
-///
-/// `services` are the fields of the resolver to fill, and `name` is what an error calls the resolver if one of them is
-/// missing. Fails with a compile error for other `impl`s.
-fn registration(name: &str, services: &[Member], item: &ItemImpl) -> Result<Tokens> {
-    let ResolverTrait { register, target, .. } = resolver_trait(item)?;
-    let resolver = &item.self_ty;
-    let (parameter, value) = if services.is_empty() {
-        // Also right for a unit struct. If there are fields, the compiler says which ones are missing.
-        (quote!(_), quote!(#resolver {}))
-    } else {
-        (quote!(services), quote!(#resolver { #(#services: services.require(#name)?),* }))
-    };
-    Ok(quote! {
-        ::cortenql::tenant_runtime::registration::inventory::submit! {
-            ::cortenql::tenant_runtime::registration::Registration::new(
-                ::cortenql::tenant_runtime::__cortenql_registration_path!(),
-                |module, #parameter| Ok(module.#register::<#target, _>(#value)),
-            )
-        }
-    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn registered(services: &[Member], item: ItemImpl) -> String {
-        registration("Books", services, &item).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
-    }
-    #[test]
-    fn each_trait_has_its_kind_of_registration() {
-        let names = ["FieldResolver", "BatchFieldResolver", "NodeResolver", "BatchNodeResolver"];
-        for (name, method) in names.iter().zip(["with_field", "with_batch_field", "with_node", "with_batch_node"]) {
-            let name = Ident::new(name, Span::call_site());
-            let code = registered(&[], parse_quote!(impl api::#name<query::Books> for Books {}));
-            assert!(code.contains(&format!("module . {method} :: < query :: Books , _ > (Books {{ }})")), "{code}");
-        }
-    }
-    #[test]
-    fn other_impls_are_refused() {
-        let error = |item| registered(&[], item);
-        assert!(error(parse_quote!(impl Books {})).starts_with("#[resolver] needs an impl of"));
-        assert!(error(parse_quote!(impl Clone for Books {})).starts_with("#[resolver] needs an impl of"));
-        assert!(error(parse_quote!(impl FieldResolver for Books {})).starts_with("#[resolver] needs an impl of"));
-        let generic = error(parse_quote!(
-            impl<T> FieldResolver<T> for Books {}
-        ));
-        assert!(generic.starts_with("a generic resolver"), "{generic}");
-    }
-    #[test]
-    fn the_impl_stays_after_a_mistake() {
-        let item = quote!(impl FieldResolver<query::Books> for Books { fn body() {} });
-        for arguments in [quote!(first second), quote!(= "text")] {
-            let code = expand(arguments, item.clone()).to_string();
-            assert!(code.starts_with(&item.to_string()) && code.contains("compile_error"), "{code}");
-        }
-        let code = expand(
-            quote!(),
-            quote!(
-                struct Books;
-            ),
-        )
-        .to_string();
-        assert!(code.starts_with("struct Books ;") && code.contains("goes on an async function"), "{code}");
-    }
-    #[test]
-    fn inject_fills_the_fields_on_either_side_of_resolver() {
-        let resolver = quote!(impl NodeResolver<Book> for BookNode {});
-        let services = "BookNode { books : services . require (\"BookNode\") ? }";
-        for inject in [quote!(#[inject(books)]), quote!(#[cortenql::inject(books,)])] {
-            let code = expand(quote!(), quote!(#inject #resolver)).to_string();
-            assert!(code.starts_with(&resolver.to_string()) && code.contains(services), "{code}");
-        }
-        // Above, it moves below and leaves the rest to `#[resolver]`.
-        let moved = expand_inject(quote!(books), quote!(#[cortenql::resolver] #[allow(unused)] #resolver));
-        let expected = quote!(#[cortenql::resolver] #[::cortenql::inject(books)] #[allow(unused)] #resolver);
-        assert_eq!(expected.to_string(), moved.to_string());
-    }
-    #[test]
-    fn mistakes_with_inject() {
-        let resolver = quote!(impl NodeResolver<Book> for BookNode {});
-        let alone = expand_inject(quote!(books), resolver.clone());
-        let expand = |arguments, inject| expand(arguments, quote!(#inject #resolver));
-        for (code, message) in [
-            (alone, "#[inject] goes together with #[resolver]"),
-            (expand(quote!(books), quote!()), "If it is a service, move it to #[inject(books)]"),
-            (expand(quote!(), quote!(#[inject(books)] #[inject(authors)])), "a resolver has one #[inject]"),
-            (expand(quote!(), quote!(#[inject()])), "needs the names of fields"),
-        ] {
-            let code = code.to_string();
-            assert!(code.starts_with(&resolver.to_string()) && code.contains(message), "{code}");
-        }
+    fn requires(arguments: Tokens, is_node: bool) -> String {
+        let requires = syn::parse2::<ResolverArguments>(arguments)
+            .and_then(|arguments| arguments.requires(&syn::parse_quote!(character::Profile), is_node));
+        requires.map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
     }
     #[test]
     fn properties_become_the_requirements() {
@@ -400,51 +187,39 @@ mod tests {
                 max = computed("Int!"),),
             provider = Self::variables,
         };
-        let item = quote!(
-            #[inject(cast)]
-            impl BatchFieldResolver<character::Profile> for Profile {
-                fn body() {}
-            }
-        );
-        let code = expand(arguments, item);
         let api = quote!(::cortenql::tenant_api::resolver);
         let expected = quote! {
-            impl BatchFieldResolver<character::Profile> for Profile {
-                fn body() {}
-                fn requires(&self) -> #api::Requirements<<character::Profile as #api::ResolverField>::Arguments> {
-                    #api::Requirements::default().and_object("id name").and_query("films { title }")
-                        .with_variable(#api::Variable::from_argument("type", "film.type"))
-                        .with_variable(#api::Variable::from_object_field("id", "id"))
-                        .with_variable(#api::Variable::from_query_field("last", "last"))
-                        .with_variables_provider(#api::VariablesProvider::new(&["max: Int!"], Self::variables))
-                }
+            fn requires(&self) -> #api::Requirements<<character::Profile as #api::ResolverField>::Arguments> {
+                #api::Requirements::default().and_object("id name").and_query("films { title }")
+                    .with_variable(#api::Variable::from_argument("type", "film.type"))
+                    .with_variable(#api::Variable::from_object_field("id", "id"))
+                    .with_variable(#api::Variable::from_query_field("last", "last"))
+                    .with_variables_provider(#api::VariablesProvider::new(&["max: Int!"], Self::variables))
             }
         };
-        assert!(code.to_string().starts_with(&expected.to_string()), "{code}");
+        assert_eq!(expected.to_string(), requires(arguments, false));
+        assert_eq!("", requires(quote!(), true));
     }
     #[test]
     fn mistakes_with_properties() {
-        let field = quote!(impl FieldResolver<query::Books> for Books { fn requires() {} });
-        let node = quote!(impl BatchNodeResolver<Book> for BookNode {});
-        for (arguments, item, message) in [
-            (quote!(objct = "id"), &field, "unknown property `objct`"),
-            (quote!(object = "id", object = "name"), &field, "already has `object`"),
-            (quote!(object = "id", books), &field, "`books` has no value"),
-            (quote!(query), &field, "`query` needs a value"),
-            (quote!(object = ), &field, "expected string literal"),
-            (quote!(variables(id = argument("id"))), &field, "the variables are for the selections"),
-            (quote!(object = "id", variables(id = "id")), &field, "expected a source, such as `argument("),
-            (quote!(object = "id", variables(id = arg("id"))), &field, "unknown source `arg`"),
-            (quote!(query = "b", variables(a = argument("a"), a = argument("b"))), &field, "already a variable `a`"),
-            (quote!(query = "b", variables(a = computed("Int"))), &field, "needs `provider`"),
-            (quote!(query = "b", variables(a = computed("a: Int"))), &field, "expected a GraphQL type"),
-            (quote!(query = "b", provider = "variables"), &field, "takes the name of an async function"),
-            (quote!(query = "b", provider = variables), &field, "that are `computed`, and there are none"),
-            (quote!(query = "books"), &field, "Remove one of them"),
-            (quote!(query = "books"), &node, "a node cannot require fields"),
+        for (arguments, message) in [
+            (quote!(objct = "id"), "unknown property `objct`"),
+            (quote!(object = "id", object = "name"), "already has `object`"),
+            (quote!(object = "id", books), "`books` has no value"),
+            (quote!(query), "`query` needs a value"),
+            (quote!(object = ), "expected string literal"),
+            (quote!(variables(id = argument("id"))), "the variables are for the selections"),
+            (quote!(object = "id", variables(id = "id")), "expected a source, such as `argument("),
+            (quote!(object = "id", variables(id = arg("id"))), "unknown source `arg`"),
+            (quote!(query = "b", variables(a = argument("a"), a = argument("b"))), "already a variable `a`"),
+            (quote!(query = "b", variables(a = computed("Int"))), "needs `provider`"),
+            (quote!(query = "b", variables(a = computed("a: Int"))), "expected a GraphQL type"),
+            (quote!(query = "b", provider = "variables"), "takes the name of an async function"),
+            (quote!(query = "b", provider = variables), "that are `computed`, and there are none"),
         ] {
-            let code = expand(arguments, item.clone()).to_string();
-            assert!(code.starts_with(&item.to_string()) && code.contains(message), "{code}");
+            let error = requires(arguments, false);
+            assert!(error.contains(message), "{error}");
         }
+        assert!(requires(quote!(query = "books"), true).contains("a node cannot require fields"));
     }
 }

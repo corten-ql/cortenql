@@ -140,10 +140,9 @@ impl Injector<'_> {
 /// What is given to the resolvers of a module from outside, such as a database or a client. There is one service
 /// of each type.
 ///
-/// A service is an `Arc<T>`, and `T` is its key. `#[inject(name)]` fills the field `name` of a resolver
-/// with the service that has the type of the field, so a field `database: Arc<Database>` gets the service that
-/// was added as an `Arc<Database>`. `T` can be a trait object: add an `Arc<dyn Trait>` and declare the field
-/// with the same type.
+/// A service is an `Arc<T>`, and `T` is its key. A parameter `database: &Database` or
+/// `database: Arc<Database>` of a resolver gets the service that was added as an `Arc<Database>`. `T` can be a trait
+/// object: add an `Arc<dyn Trait>`, and take it as `&dyn Trait`.
 ///
 /// What a module can make itself needs no entry here: put `#[provide]` on the struct or on the function that
 /// makes it. A service that is given here is used in place of a provided one of the same type.
@@ -159,12 +158,11 @@ impl Injector<'_> {
 ///     Ok(tenant_module!("filmography", services)?.with_named_fragments(FRAGMENTS))
 /// }
 ///
-/// struct AllCharacters {
-///     characters: Arc<Characters>,
-/// }
 /// #[resolver]
-/// #[inject(characters)]
-/// impl FieldResolver<query::AllCharacters> for AllCharacters { ... }
+/// async fn all_characters(
+///     ctx: FieldContext<query::AllCharacters>,
+///     characters: &Characters,
+/// ) -> FieldResult<query::AllCharacters> { ... }
 /// ```
 #[derive(Default)]
 pub struct Services(HashMap<TypeId, Box<dyn Any + Send + Sync>>);
@@ -189,7 +187,7 @@ impl Services {
 ///
 /// The first argument is the name of the tenant module, which appears in logs and in the attribution of
 /// errors. The optional second argument has the [`Services`] that the resolvers
-/// take their fields from.
+/// have as parameters.
 ///
 /// Gives a `Result`, which is an error if a resolver needs a service that is not there. Resolvers in other
 /// Rust modules are not part of the module, so one crate can have several tenant modules. That every field
