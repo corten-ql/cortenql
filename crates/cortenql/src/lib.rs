@@ -63,6 +63,8 @@ pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, Grap
 pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
 pub use cortenql_tenant_api::{batching, Result, Throwable};
 pub use cortenql_tenant_runtime::access_checks::AccessChecks;
+/// Names the fields of a resolver that are services. Goes together with [`resolver`].
+pub use cortenql_tenant_runtime::inject;
 pub use cortenql_tenant_runtime::registration::Services;
 /// Registers a resolver, so that [`module!`] and [`tenant_module!`] find it.
 pub use cortenql_tenant_runtime::resolver;
@@ -85,7 +87,8 @@ pub mod prelude {
     pub use cortenql_tenant_api::variables::Variables;
 
     pub use crate::{
-        compose, load_modules, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder, ExecutionInput,
-        MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant, TenantModule, Throwable,
+        compose, inject, load_modules, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder,
+        ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant,
+        TenantModule, Throwable,
     };
 }
