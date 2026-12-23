@@ -1,5 +1,5 @@
 //! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver),
-//! [`#[inject]`](macro@inject), [`#[provide]`](macro@provide) and [`#[fragment]`](macro@fragment).
+//! [`#[provide]`](macro@provide) and [`#[fragment]`](macro@fragment).
 //!
 //! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::tenant_api` and
 //! `::cortenql::tenant_runtime`. The `cortenql` package provides this library name by default. If you rename
@@ -127,50 +127,11 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// }
 /// ```
 ///
-/// # On an `impl`
-///
-/// The attribute also goes on the `impl` of one of the four traits. The resolver is then a unit struct, or its fields
-/// are services and [`#[inject]`](macro@inject) names them. This is for requirements that are built at runtime, or
-/// whose text is not a string literal but a constant, `concat!` or `include_str!`: write the method `requires` of the
-/// trait yourself, without the properties above.
-///
-/// A generic function or `impl` is a compile error. Register a generic resolver with the methods of `TenantModule`
-/// instead.
+/// A generic function is a compile error. For a generic resolver, implement one of the traits in
+/// `cortenql::tenant_api::resolver`, and add it with the methods of `TenantModule`.
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
-    resolver::expand(arguments.into(), item.into()).into()
-}
-
-/// Names the fields of a resolver that are services, such as a database. Goes on the `impl` together with
-/// [`#[resolver]`](macro@resolver), above or below it. A resolver that is a function has its services as parameters and
-/// does not need this.
-///
-/// The names must be all fields of the struct. Each gets the service of its type: one that was given to the
-/// module, or else one that the module makes with [`#[provide]`](macro@provide). The service does not start if one
-/// is missing.
-///
-/// The two attributes find each other by their names, so do not rename them in an import.
-///
-/// ```ignore
-/// struct CreateUser {
-///     database: Arc<Database>,
-/// }
-/// #[resolver]
-/// #[inject(database)]
-/// impl FieldResolver<mutation::CreateUser> for CreateUser {
-///     async fn resolve(&self, ctx: FieldContext<mutation::CreateUser>) -> Result<User> {
-///         let input = ctx.arguments().input()?;
-///         let id = self.database.add(&input.firstname()?, &input.lastname()?);
-///         ctx.node_ref(&GlobalID::new(id))
-///     }
-/// }
-///
-/// // In lib.rs. The app calls `users::module().with_service(database)`.
-/// cortenql::module!();
-/// ```
-#[proc_macro_attribute]
-pub fn inject(fields: TokenStream, item: TokenStream) -> TokenStream {
-    resolver::expand_inject(fields.into(), item.into()).into()
+    function::expand(arguments.into(), item.into()).into()
 }
 
 /// Makes the fragments in a constant known to the module, so that its resolvers can spread them by name in what
