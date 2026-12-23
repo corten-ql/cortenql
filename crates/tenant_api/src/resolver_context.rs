@@ -211,12 +211,12 @@ impl<F: ResolverField> FieldContext<F> {
 }
 
 impl<F: HasObjectValue> FieldContext<F> {
-    /// The object that has the field, with the fields that the resolver requires with `Requirements::object`.
+    /// The object that has the field, with the fields that the resolver requires with `object = "..."`.
     /// Waits until they are resolved. Only those fields can be read; reading another one fails.
     pub async fn object_value(&self) -> Result<F::Parent, Throwable> {
         self.value("getObjectValue", &self.0.object_value).await
     }
-    /// The query type, with the fields that the resolver requires with `Requirements::query`. Waits until they
+    /// The query type, with the fields that the resolver requires with `query = "..."`. Waits until they
     /// are resolved. Only those fields can be read.
     pub async fn query_value(&self) -> Result<F::Query, Throwable> {
         self.value("getQueryValue", &self.0.query_value).await

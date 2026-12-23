@@ -1,0 +1,10 @@
+extend type Query {
+  person: Person! @resolver
+  title(name: String!): String! @resolver
+}
+type Person {
+  first: String!
+  last: String!
+  greeting: String! @resolver
+  label: String! @resolver
+}
