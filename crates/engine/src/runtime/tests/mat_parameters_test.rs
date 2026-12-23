@@ -15,7 +15,9 @@ use crate::api::materialized_field_value_reader::DefaultMaterializedFieldValueRe
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
-use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
+use crate::runtime::execution::parameters::{
+    ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, PlanParameters,
+};
 use crate::runtime::mat::{
     selected_key_tree, FilterResult, KeyTree, LedgerMatSource, MatLedgerImpl, MatParameters, MatPath, MatResult,
     MatSource, NullMat, OutputFilter, Segment,
@@ -255,7 +257,10 @@ async fn variables_of_outer_fields_are_inlined() {
     let parameters = capture(setup, "Foo.x", "query ($v: Int! = 1) { f(arg: $v) { x } }").await;
     let ExecutionOrigin::Field(object) = &parameters.origin else { panic!("not a field") };
     let child = ExecutionParameters {
-        coerced_variables: Arc::new(map(json!({ "v": 2 }))),
+        plan: Arc::new(PlanParameters {
+            coerced_variables: Arc::new(map(json!({ "v": 2 }))),
+            ..PlanParameters::clone(&object.plan)
+        }),
         is_child_plan: true,
         ..ExecutionParameters::clone(object)
     };

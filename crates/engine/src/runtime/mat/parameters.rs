@@ -14,7 +14,9 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{illegal_state, result_key};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
-use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
+use crate::runtime::execution::parameters::{
+    ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, PlanParameters,
+};
 use crate::runtime::query_plan::{Field, Selection, SelectionSet};
 use crate::runtime::value::Outcome;
 
@@ -106,9 +108,12 @@ impl MatParameters {
             shape = shape.wrapped_in(parent_type.clone(), segment.key.clone());
             let selection_set = wrapped_in(&parameters.selection_set, field_parameters.field()?, &field_parameters)?;
             parameters = Arc::new(ExecutionParameters {
-                coerced_variables: parameters.coerced_variables.clone(),
-                query_plan: parameters.query_plan.clone(),
-                query_plan_index: parameters.query_plan_index.clone(),
+                plan: Arc::new(PlanParameters {
+                    coerced_variables: parameters.plan.coerced_variables.clone(),
+                    query_plan: parameters.plan.query_plan.clone(),
+                    query_plan_index: parameters.plan.query_plan_index.clone(),
+                    ..PlanParameters::clone(&parent_parameters.plan)
+                }),
                 selection_set,
                 // Going back does not run a resolver again.
                 mat_batch_depth,
