@@ -34,7 +34,8 @@ impl PostRow {
 struct PostNode {
     database: Arc<SqlitePool>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl BatchNodeResolver<Post> for PostNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Post>>) -> Result<NodeResults<Post>> {
         let keys: Vec<_> = contexts.iter().filter_map(|ctx| key(ctx.id()).ok()).collect();
@@ -54,7 +55,8 @@ impl BatchNodeResolver<Post> for PostNode {
 struct Posts {
     database: Arc<SqlitePool>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl FieldResolver<query::Posts> for Posts {
     async fn resolve(&self, ctx: FieldContext<query::Posts>) -> Result<PostConnection> {
         let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;
@@ -77,11 +79,8 @@ impl FieldResolver<query::Posts> for Posts {
 
 /// Needs other fields, whether or not the client selects them. One of them comes from the accounts module.
 struct Byline;
-#[resolver]
+#[resolver(object = "title author { name }")]
 impl FieldResolver<post::Byline> for Byline {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("title author { name }")
-    }
     async fn resolve(&self, ctx: FieldContext<post::Byline>) -> Result<String> {
         let post = ctx.object_value().await?;
         Ok(format!("{}, by {}", post.title_or_throw()?, post.author_or_throw()?.name_or_throw()?))
@@ -92,11 +91,9 @@ impl FieldResolver<post::Byline> for Byline {
 struct PostCount {
     database: Arc<SqlitePool>,
 }
-#[resolver(database)]
+#[resolver(object = "id")]
+#[inject(database)]
 impl BatchFieldResolver<author::PostCount> for PostCount {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn batch_resolve(&self, contexts: Vec<FieldContext<author::PostCount>>) -> Result<Vec<Result<i32>>> {
         let mut keys = vec![];
         for ctx in &contexts {
@@ -114,7 +111,8 @@ impl BatchFieldResolver<author::PostCount> for PostCount {
 struct CreatePost {
     database: Arc<SqlitePool>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl FieldResolver<mutation::CreatePost> for CreatePost {
     async fn resolve(&self, ctx: FieldContext<mutation::CreatePost>) -> Result<Option<Post>> {
         let input = ctx.arguments().input()?;
