@@ -17,7 +17,8 @@ struct Price {
     prices: Arc<Prices>,
 }
 
-#[resolver(prices)]
+#[resolver]
+#[inject(prices)]
 impl FieldResolver<query::Price> for Price {
     async fn resolve(&self, ctx: FieldContext<query::Price>) -> Result<Option<i32>> {
         let isbn = ctx.arguments().isbn()?;

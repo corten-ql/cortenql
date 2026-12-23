@@ -26,7 +26,7 @@ The resolver is a type that implements `FieldResolver` for the marker of the fie
 
 ## What resolvers share
 
-A resolver is an ordinary value that lives as long as the service. What it needs, such as a database or a client for another service, is a field of it. `#[resolver(prices)]` fills the field `prices` from the *services* of the module, by its type:
+A resolver is an ordinary value that lives as long as the service. What it needs, such as a database or a client for another service, is a field of it. `#[inject(prices)]`, below `#[resolver]`, fills the field `prices` from the *services* of the module, by its type:
 
 ```rust,ignore
 {{#include ../../snippets/src/fields.rs:module}}
@@ -40,6 +40,6 @@ Things that belong to a single request, such as who is asking, are not services.
 
 | To do this | Use |
 | --- | --- |
-| compute a field from other fields | [`requires`](required-selections.md) |
+| compute a field from other fields | [`#[resolver(object = "...")]`](required-selections.md) |
 | load an object by its ID | [a node resolver](nodes.md) |
 | compute a field for many objects with one call | [a batch resolver](batching.md) |
