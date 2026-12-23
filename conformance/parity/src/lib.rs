@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cortenql::prelude::*;
+use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 cortenql::module!(with_fragments);
@@ -52,8 +53,8 @@ impl App {
     pub async fn new() -> Result<Self> {
         Ok(Self { once: service(false).await?, again: service(true).await? })
     }
-    /// Answers one line of a file with requests. The answer has the `response`, or the `failure` if there is none, and
-    /// the `log` of the resolvers.
+    /// Answers one line of a file with requests. The answer has the `response` or the `payloads`, or the `failure` if
+    /// there is none, and the `log` of the resolvers.
     pub async fn answer(&self, line: &Value) -> Result<Value> {
         let runs_again = line["runs_again"] == true;
         let request = Arc::new(Request {
@@ -75,8 +76,14 @@ impl App {
         }
         let schema = if line["schema"] == "PUBLIC" { public()? } else { SchemaId::Base };
         let service = if runs_again { &self.again } else { &self.once };
-        let answer =
-            async { Ok(json!({ "response": service.execute(input.build()?, &schema).await?.to_specification() })) };
+        let answer = async {
+            if line["defer"] == true {
+                let payloads = service.reactive_execute(input.build()?, &schema).collect::<Vec<_>>().await;
+                let payloads = payloads.into_iter().map(|payload| Ok(payload?.to_specification()));
+                return Ok(json!({ "payloads": payloads.collect::<Result<Vec<_>>>()? }));
+            }
+            Ok(json!({ "response": service.execute(input.build()?, &schema).await?.to_specification() }))
+        };
         let answer: Result<Result<Value>, _> = tokio::time::timeout(Duration::from_secs(10), answer).await;
         let mut answer = match answer {
             Ok(Ok(answer)) => answer,
