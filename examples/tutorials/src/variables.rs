@@ -31,11 +31,8 @@ impl FieldResolver<query::User> for UserById {
 }
 
 struct AnonymousReviews;
-#[resolver]
+#[resolver(object = "id")]
 impl FieldResolver<user::AnonymousReviews> for AnonymousReviews {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<user::AnonymousReviews>) -> Result<Vec<String>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         Ok(vec![format!("Bad! ({})", id.internal_id())])
@@ -51,12 +48,11 @@ impl FieldResolver<user::VerifiedReviews> for VerifiedReviews {
 
 /// A variable with the value of an argument. Anonymous reviews are only resolved if needed.
 struct Reviews;
-#[resolver]
+#[resolver(
+    object = "anonymousReviews @include(if: $anonymous) verifiedReviews",
+    variables(anonymous = argument("anonymous")),
+)]
 impl FieldResolver<user::Reviews> for Reviews {
-    fn requires(&self) -> Requirements<UserReviewsArguments> {
-        Requirements::object("anonymousReviews @include(if: $anonymous) verifiedReviews")
-            .with_variable(Variable::from_argument("anonymous", "anonymous"))
-    }
     async fn resolve(&self, ctx: FieldContext<user::Reviews>) -> Result<Vec<String>> {
         let user = ctx.object_value().await?;
         let mut reviews = vec![];
@@ -79,19 +75,18 @@ impl FieldResolver<query::Posts> for Posts {
 
 /// Variables that a function computes from the arguments.
 struct DashboardPosts;
-#[resolver]
+#[resolver(
+    query = "posts(userId: $user, status: $status)",
+    variables(user = computed("String!"), status = computed("String!")),
+    provider = dashboard_variables,
+)]
 impl FieldResolver<query::DashboardPosts> for DashboardPosts {
-    fn requires(&self) -> Requirements<QueryDashboardPostsArguments> {
-        let types = ["user: String!", "status: String!"];
-        let provider =
-            VariablesProvider::new(&types, |ctx: VariablesContext<QueryDashboardPostsArguments>| async move {
-                let (user, status) =
-                    if ctx.arguments().user_type()? == "admin" { ("admin", "all") } else { ("guest", "published") };
-                Ok(Variables::new().with("user", user.to_owned()).with("status", status.to_owned()))
-            });
-        Requirements::query("posts(userId: $user, status: $status)").with_variables_provider(provider)
-    }
     async fn resolve(&self, ctx: FieldContext<query::DashboardPosts>) -> Result<Option<String>> {
         ctx.query_value().await?.posts()
     }
+}
+async fn dashboard_variables(ctx: VariablesContext<QueryDashboardPostsArguments>) -> Result<Variables> {
+    let (user, status) =
+        if ctx.arguments().user_type()? == "admin" { ("admin", "all") } else { ("guest", "published") };
+    Ok(Variables::new().with("user", user.to_owned()).with("status", status.to_owned()))
 }
