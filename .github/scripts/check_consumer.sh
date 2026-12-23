@@ -8,7 +8,7 @@
 #   2. changes the second of two schema files without a clean build: a stale field marker must not compile,
 #      and after the fix the new field must be served
 #   3. checks the compiler's message for an empty schema folder, an unreadable file, SDL that is not valid, a marker
-#      of a field that does not exist, and a resolver with the wrong result type
+#      of a field that does not exist, a resolver with the wrong result type, and an unknown property of #[resolver]
 #   4. links two versions of one tenant crate, which must keep their own resolvers. One generates its types in a
 #      build script
 #
@@ -137,6 +137,10 @@ must_fail "a marker of a field that the schema does not have" "Villain"
 restore
 sed -i 's/Ok(Some("Brian Kernighan".into()))/Ok(Some(1))/; /query::Author/s/String/i32/' $module/src/starter.rs
 must_fail "a resolver with the wrong result type" "i32" "String"
+
+restore
+sed -i '0,/#\[resolver\]/s//#[resolver(objct = "id")]/' $module/src/starter.rs
+must_fail "a property that #[resolver] does not have" "unknown property \`objct\`"
 
 echo "== two versions of one tenant crate"
 restore

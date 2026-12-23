@@ -72,7 +72,19 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// older form without `#[inject]`, which still works, the names are in the parentheses of `#[resolver]`, as in
 /// `#[resolver(database)]`.
 ///
-/// The `impl` itself is not changed. The attribute adds an entry to a list that the linker collects, with the
+/// A field resolver can require selections, which the engine resolves before it runs the resolver:
+///
+/// - `object = "..."`: fields of the object that has the field. Read them with `ctx.object_value()`.
+/// - `query = "..."`: fields of the query type. Read them with `ctx.query_value()`.
+/// - `variables(name = argument("path"))`: variables of the two, such as `$name`. The value is an argument of the
+///   field, or with `object_field` or `query_field` a field that is required. Paths have dots between the names.
+///
+/// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
+/// describes. The build of the service checks it against the schema, and the compiler does not. The attribute writes
+/// the method `requires` of the trait. Write that method yourself, without these properties, if the requirements are
+/// built at runtime, or if the text is not a string literal but a constant, `concat!` or `include_str!`.
+///
+/// The rest of the `impl` is not changed. The attribute also adds an entry to a list that the linker collects, with the
 /// path of the Rust module, so that `tenant_module!` can take the resolvers of its module.
 ///
 /// It is a compile error to use it on anything other than an `impl` of one of the four traits with one type
@@ -85,6 +97,16 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// impl FieldResolver<query::Greeting> for Greeting {
 ///     async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
 ///         Ok(Some("Hello, World!".into()))
+///     }
+/// }
+///
+/// // A resolver that needs two other fields of the user:
+/// struct FullName;
+/// #[resolver(object = "firstname lastname")]
+/// impl FieldResolver<user::FullName> for FullName {
+///     async fn resolve(&self, ctx: FieldContext<user::FullName>) -> Result<String> {
+///         let user = ctx.object_value().await?;
+///         Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
 ///     }
 /// }
 /// ```

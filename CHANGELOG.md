@@ -9,6 +9,7 @@
 - `cortenql::build()`, for the `build.rs` of a module that wants its types in a file. This is optional. It generates what `schema!()` generates, but into the file `schema.rs` in `OUT_DIR`, which `module!` includes and an IDE can open. Cargo runs it again when a schema file is added, changed or removed.
 - `isOneOf` in introspection, as in `{ __type(name: "Filter") { isOneOf } }`. A tool that asked for it had its whole request refused.
 - `#[inject(database)]`, next to `#[resolver]`, names the fields of a resolver that are services. The older form `#[resolver(database)]` still works.
+- `#[resolver(object = "firstname lastname", query = "currentYear")]` declares the fields that a resolver needs before it runs. It replaces the method `requires`, which is still there for requirements that are built at runtime. `variables(short = argument("short"))` next to them gives them variables.
 
 ### Changed
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.

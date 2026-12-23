@@ -50,10 +50,10 @@ pub trait SelectiveNode: ResolverNode {}
 /// For variables that have to be computed, use a [`VariablesProvider`].
 ///
 /// ```ignore
-/// fn requires(&self) -> Requirements<UserReviewsArguments> {
-///     Requirements::object("anonymousReviews @include(if: $anonymous) verifiedReviews")
-///         .with_variable(Variable::from_argument("anonymous", "anonymous"))
-/// }
+/// #[resolver(
+///     object = "anonymousReviews @include(if: $anonymous) verifiedReviews",
+///     variables(anonymous = argument("anonymous")),
+/// )]
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variable {
@@ -132,6 +132,9 @@ impl<A> VariablesProvider<A> {
 /// What a resolver needs before it runs: fields of the object that has its field, and fields of the query
 /// type. `A` is the type of the arguments of the field.
 ///
+/// Normally made by `#[resolver(object = "...", query = "...")]`. Write the method `requires` of the resolver only
+/// for requirements that are built at runtime.
+///
 /// The engine resolves these selections first, whether or not the client selects them, and the resolver
 /// reads them with `ctx.object_value()` and `ctx.query_value()`. Reading a field that is not required fails.
 ///
@@ -142,11 +145,8 @@ impl<A> VariablesProvider<A> {
 ///
 /// ```ignore
 /// struct FullName;
-/// #[resolver]
+/// #[resolver(object = "firstname lastname")]
 /// impl FieldResolver<user::FullName> for FullName {
-///     fn requires(&self) -> Requirements<NoArguments> {
-///         Requirements::object("firstname lastname")
-///     }
 ///     async fn resolve(&self, ctx: FieldContext<user::FullName>) -> Result<String> {
 ///         let user = ctx.object_value().await?;
 ///         Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
@@ -223,19 +223,16 @@ impl<A> Requirements<A> {
 /// }
 ///
 /// struct DisplayName;
-/// #[resolver]
+/// #[resolver(object = "name")]
 /// impl FieldResolver<character::DisplayName> for DisplayName {
-///     fn requires(&self) -> Requirements<NoArguments> {
-///         Requirements::object("name")
-///     }
 ///     async fn resolve(&self, ctx: FieldContext<character::DisplayName>) -> Result<Option<String>> {
 ///         ctx.object_value().await?.name_or_throw()
 ///     }
 /// }
 /// ```
 pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
-    /// The fields that the resolver needs before it runs. None by default. Called once, when the resolver is
-    /// added to its module, not for each request.
+    /// The fields that the resolver needs before it runs. None by default. The properties `object` and `query` of
+    /// `#[resolver]` write this method. Called once, when the resolver is added to its module, not for each request.
     fn requires(&self) -> Requirements<F::Arguments> {
         Requirements::default()
     }
@@ -256,12 +253,9 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
 /// struct Stock {
 ///     catalog: Arc<Catalog>,
 /// }
-/// #[resolver]
+/// #[resolver(object = "id")]
 /// #[inject(catalog)]
 /// impl BatchFieldResolver<product::Stock> for Stock {
-///     fn requires(&self) -> Requirements<NoArguments> {
-///         Requirements::object("id")
-///     }
 ///     /// The results have the order of the contexts.
 ///     async fn batch_resolve(&self, contexts: Vec<FieldContext<product::Stock>>) -> Result<Vec<Result<i32>>> {
 ///         self.catalog.stock_calls.fetch_add(1, Ordering::Relaxed);
@@ -275,8 +269,8 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
 /// }
 /// ```
 pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
-    /// The fields that the resolver needs before it runs. None by default. Called once, when the resolver is
-    /// added to its module, not for each request.
+    /// The fields that the resolver needs before it runs. None by default. The properties `object` and `query` of
+    /// `#[resolver]` write this method. Called once, when the resolver is added to its module, not for each request.
     fn requires(&self) -> Requirements<F::Arguments> {
         Requirements::default()
     }

@@ -1,28 +1,123 @@
-//! The expansion of `#[resolver]`: the `impl` as it is, followed by an entry in the list of registrations.
+//! The expansion of `#[resolver]`: the `impl` with its requirements, followed by an entry in the list of registrations.
 //! `#[inject]` generates nothing itself. It moves to a place where `#[resolver]` finds it.
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{quote, quote_spanned};
+use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
-use syn::{parse_quote, Attribute, Error, GenericArgument, Ident, ItemImpl, PathArguments, Result, Token, Type};
+use syn::token::Paren;
+use syn::{
+    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, PathArguments,
+    Result, Token, Type,
+};
+
+/// The properties of `#[resolver]`, with an example of each.
+const PROPERTIES: [(&str, &str); 3] = [
+    ("object", r#"object = "...""#),
+    ("query", r#"query = "...""#),
+    ("variables", r#"variables(name = argument("path"))"#),
+];
 
 /// What is in the parentheses of `#[resolver]`.
 #[derive(Default)]
 struct ResolverArguments {
     /// The fields of the resolver to fill with services: the older form of `#[inject]`.
     services: Vec<Ident>,
+    /// The names of the properties that are there, such as `object`.
+    properties: Vec<Ident>,
+    /// The selections on the object that has the field.
+    object: Option<LitStr>,
+    /// The selections on the query type.
+    query: Option<LitStr>,
+    /// The variables of the selections: each name, and the code that makes a `Variable` of it.
+    variables: Vec<(Ident, Tokens)>,
 }
 impl Parse for ResolverArguments {
     fn parse(input: ParseStream) -> Result<Self> {
         let mut arguments = Self::default();
         while !input.is_empty() {
-            arguments.services.push(input.parse()?);
+            let name = input.parse()?;
+            if input.peek(Token![=]) || input.peek(Paren) {
+                arguments.parse_property(name, input)?;
+            } else if let Some((_, example)) = PROPERTIES.iter().find(|(property, _)| name == property) {
+                let message = format!("`{name}` needs a value, as in `{example}`. A service belongs into #[inject]");
+                return Err(Error::new_spanned(name, message));
+            } else {
+                arguments.services.push(name);
+            }
             if !input.is_empty() {
                 input.parse::<Token![,]>()?;
             }
         }
-        Ok(arguments)
+        match arguments.services.first() {
+            Some(name) if !arguments.properties.is_empty() => {
+                let message = format!("`{name}` has no value. If it is a service, it belongs into #[inject({name})]");
+                Err(Error::new_spanned(name, message))
+            }
+            _ if arguments.object.is_none() && arguments.query.is_none() && !arguments.properties.is_empty() => {
+                let message = "the variables are for the selections in `object` and `query`, and there are none";
+                Err(Error::new_spanned(&arguments.properties[0], message))
+            }
+            _ => Ok(arguments),
+        }
+    }
+}
+impl ResolverArguments {
+    /// Reads what comes after the name of a property.
+    fn parse_property(&mut self, name: Ident, input: ParseStream) -> Result<()> {
+        if self.properties.contains(&name) {
+            return Err(Error::new_spanned(&name, format!("#[resolver] already has `{name}`")));
+        }
+        let text = |input: ParseStream| input.parse::<Token![=]>().and_then(|_| input.parse().map(Some));
+        match name.to_string().as_str() {
+            "object" => self.object = text(input)?,
+            "query" => self.query = text(input)?,
+            "variables" => {
+                let content;
+                parenthesized!(content in input);
+                while !content.is_empty() {
+                    self.parse_variable(&content)?;
+                    if !content.is_empty() {
+                        content.parse::<Token![,]>()?;
+                    }
+                }
+            }
+            _ => {
+                let message = format!("unknown property `{name}`: #[resolver] has `object`, `query` and `variables`");
+                return Err(Error::new_spanned(name, message));
+            }
+        }
+        self.properties.push(name);
+        Ok(())
+    }
+    /// Reads a variable, such as `short = argument("short")`.
+    fn parse_variable(&mut self, input: ParseStream) -> Result<()> {
+        // It can have the name of a Rust keyword, such as `$type`.
+        let name = input.call(Ident::parse_any)?.unraw();
+        if self.variables.iter().any(|(other, _)| *other == name) {
+            return Err(Error::new_spanned(&name, format!("there is already a variable `{name}`")));
+        }
+        input.parse::<Token![=]>()?;
+        let no_source = |error: Error| Error::new(error.span(), "expected a source, such as `argument(\"path\")`");
+        let source: Ident = input.parse().map_err(no_source)?;
+        let constructor = match source.to_string().as_str() {
+            "argument" => quote!(from_argument),
+            "object_field" => quote!(from_object_field),
+            "query_field" => quote!(from_query_field),
+            _ => {
+                let message =
+                    format!("unknown source `{source}`: there are `argument`, `object_field` and `query_field`");
+                return Err(Error::new_spanned(source, message));
+            }
+        };
+        let content;
+        parenthesized!(content in input);
+        let path: LitStr = content.parse()?;
+        content.parse::<Option<Token![,]>>()?;
+        let text = name.to_string();
+        self.variables.push((name, quote!(::cortenql::tenant_api::resolver::Variable::#constructor(#text, #path))));
+        Ok(())
     }
 }
 
@@ -38,10 +133,8 @@ pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
     // Compilers expand the attributes of an item from the top, so an `#[inject]` below is still there.
     let (inject, others) = item.attrs.drain(..).partition(|attribute| is_named(attribute, "inject"));
     item.attrs = others;
-    match generated(arguments, inject, &item) {
-        Ok(generated) => quote!(#item #generated),
-        Err(error) => with_error(quote!(#item), error),
-    }
+    let written = quote!(#item);
+    expand_impl(arguments, inject, item).unwrap_or_else(|error| with_error(written, error))
 }
 
 /// The expansion of `#[inject(fields)]` on `item`, if it is above `#[resolver]`: the attribute moves below it.
@@ -68,9 +161,11 @@ fn is_named(attribute: &Attribute, name: &str) -> bool {
     attribute.path().segments.last().is_some_and(|segment| segment.ident == name)
 }
 
-/// What `#[resolver]` adds to `item`.
-fn generated(arguments: Tokens, inject: Vec<Attribute>, item: &ItemImpl) -> Result<Tokens> {
-    let ResolverArguments { mut services } = syn::parse2(arguments)?;
+/// `item` with its requirements, and its registration.
+fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, mut item: ItemImpl) -> Result<Tokens> {
+    let arguments: ResolverArguments = syn::parse2(arguments)?;
+    let requires = requires(&arguments, &item)?;
+    let mut services = arguments.services;
     let mut import = quote!();
     if let Some(second) = inject.get(1) {
         return Err(Error::new_spanned(second, "a resolver has one #[inject], with all its fields"));
@@ -87,8 +182,35 @@ fn generated(arguments: Tokens, inject: Vec<Attribute>, item: &ItemImpl) -> Resu
         let path = inject.path();
         import = quote_spanned!(path.span()=> const _: () = { #[allow(unused_imports)] use #path as _; };);
     }
-    let registration = registration(&services, item)?;
-    Ok(quote!(#registration #import))
+    let registration = registration(&services, &item)?;
+    item.items.extend(requires);
+    Ok(quote!(#item #registration #import))
+}
+
+/// The method `requires` with what the properties say, or `None` if there are none.
+fn requires(arguments: &ResolverArguments, item: &ItemImpl) -> Result<Option<ImplItem>> {
+    let ResolverTrait { target, is_node, .. } = resolver_trait(item)?;
+    let Some(property) = arguments.properties.first() else { return Ok(None) };
+    if is_node {
+        let message = format!("the resolver of a node cannot require fields, so it has no `{property}`");
+        return Err(Error::new_spanned(property, message));
+    }
+    let written = item.items.iter().find_map(|item| match item {
+        ImplItem::Fn(method) if method.sig.ident == "requires" => Some(&method.sig.ident),
+        _ => None,
+    });
+    if let Some(written) = written {
+        let message = format!("#[resolver] has `{property}`, so it writes `requires` itself. Remove one of them");
+        return Err(Error::new_spanned(written, message));
+    }
+    let (object, query) = (arguments.object.iter(), arguments.query.iter());
+    let variables = arguments.variables.iter().map(|(_, variable)| variable);
+    let api = quote!(::cortenql::tenant_api::resolver);
+    Ok(Some(ImplItem::Verbatim(quote! {
+        fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
+            #api::Requirements::default() #(.and_object(#object))* #(.and_query(#query))* #(.with_variable(#variables))*
+        }
+    })))
 }
 
 /// What the trait of a resolver says about it.
@@ -97,6 +219,8 @@ struct ResolverTrait<'a> {
     register: Tokens,
     /// The type argument: the marker of a field, or the type of a node.
     target: &'a Type,
+    /// Whether it resolves nodes, which require nothing.
+    is_node: bool,
 }
 
 /// The trait of `item`. Fails with a compile error for an `impl` that `#[resolver]` cannot register.
@@ -105,11 +229,11 @@ fn resolver_trait(item: &ItemImpl) -> Result<ResolverTrait<'_>> {
     let Some(resolver_trait) = item.trait_.as_ref().and_then(|(_, path, _)| path.segments.last()) else {
         return Err(Error::new_spanned(&item.self_ty, usage));
     };
-    let register = match resolver_trait.ident.to_string().as_str() {
-        "FieldResolver" => quote!(with_field),
-        "BatchFieldResolver" => quote!(with_batch_field),
-        "NodeResolver" => quote!(with_node),
-        "BatchNodeResolver" => quote!(with_batch_node),
+    let (register, is_node) = match resolver_trait.ident.to_string().as_str() {
+        "FieldResolver" => (quote!(with_field), false),
+        "BatchFieldResolver" => (quote!(with_batch_field), false),
+        "NodeResolver" => (quote!(with_node), true),
+        "BatchNodeResolver" => (quote!(with_batch_node), true),
         _ => return Err(Error::new_spanned(resolver_trait, usage)),
     };
     let target = match &resolver_trait.arguments {
@@ -123,7 +247,7 @@ fn resolver_trait(item: &ItemImpl) -> Result<ResolverTrait<'_>> {
         let message = "a generic resolver cannot be registered by #[resolver], use TenantModule instead";
         return Err(Error::new_spanned(&item.generics, message));
     }
-    Ok(ResolverTrait { register, target })
+    Ok(ResolverTrait { register, target, is_node })
 }
 
 /// The code that registers the resolver of `item`: an `inventory` entry that adds it to a module with
@@ -131,7 +255,7 @@ fn resolver_trait(item: &ItemImpl) -> Result<ResolverTrait<'_>> {
 ///
 /// `services` are the fields of the resolver to fill. Fails with a compile error for other `impl`s.
 fn registration(services: &[Ident], item: &ItemImpl) -> Result<Tokens> {
-    let ResolverTrait { register, target } = resolver_trait(item)?;
+    let ResolverTrait { register, target, .. } = resolver_trait(item)?;
     let resolver = &item.self_ty;
     let (parameter, value) = if services.is_empty() {
         // Also right for a unit struct. If there are fields, the compiler says which ones are missing.
@@ -220,6 +344,55 @@ mod tests {
         ] {
             let code = code.to_string();
             assert!(code.starts_with(&resolver.to_string()) && code.contains(message), "{code}");
+        }
+    }
+    #[test]
+    fn properties_become_the_requirements() {
+        let arguments = quote! {
+            object = "id name",
+            query = "films { title }",
+            variables(type = argument("film.type"), id = object_field("id",), last = query_field("last"),),
+        };
+        let item = quote!(
+            #[inject(cast)]
+            impl BatchFieldResolver<character::Profile> for Profile {
+                fn body() {}
+            }
+        );
+        let code = expand(arguments, item);
+        let api = quote!(::cortenql::tenant_api::resolver);
+        let expected = quote! {
+            impl BatchFieldResolver<character::Profile> for Profile {
+                fn body() {}
+                fn requires(&self) -> #api::Requirements<<character::Profile as #api::ResolverField>::Arguments> {
+                    #api::Requirements::default().and_object("id name").and_query("films { title }")
+                        .with_variable(#api::Variable::from_argument("type", "film.type"))
+                        .with_variable(#api::Variable::from_object_field("id", "id"))
+                        .with_variable(#api::Variable::from_query_field("last", "last"))
+                }
+            }
+        };
+        assert!(code.to_string().starts_with(&expected.to_string()), "{code}");
+    }
+    #[test]
+    fn mistakes_with_properties() {
+        let field = quote!(impl FieldResolver<query::Books> for Books { fn requires() {} });
+        let node = quote!(impl BatchNodeResolver<Book> for BookNode {});
+        for (arguments, item, message) in [
+            (quote!(objct = "id"), &field, "unknown property `objct`"),
+            (quote!(object = "id", object = "name"), &field, "already has `object`"),
+            (quote!(object = "id", books), &field, "`books` has no value"),
+            (quote!(query), &field, "`query` needs a value"),
+            (quote!(object = ), &field, "expected string literal"),
+            (quote!(variables(id = argument("id"))), &field, "the variables are for the selections"),
+            (quote!(object = "id", variables(id = "id")), &field, "expected a source, such as `argument("),
+            (quote!(object = "id", variables(id = arg("id"))), &field, "unknown source `arg`"),
+            (quote!(query = "b", variables(a = argument("a"), a = argument("b"))), &field, "already a variable `a`"),
+            (quote!(query = "books"), &field, "Remove one of them"),
+            (quote!(query = "books"), &node, "a node cannot require fields"),
+        ] {
+            let code = expand(arguments, item.clone()).to_string();
+            assert!(code.starts_with(&item.to_string()) && code.contains(message), "{code}");
         }
     }
 }
