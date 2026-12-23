@@ -59,6 +59,8 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
         Some("Viaduct gives no response, or only a part of it, for some nulls in variables")
     } else if failure.contains("StackOverflowError") {
         Some("Viaduct gives no response for fragments that contain themselves")
+    } else if theirs.contains("Could not parse selections _rfr_") {
+        Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if theirs.contains("MissingReflection")
         || theirs.contains("cannot be cast to class")
         || ours.contains("nodeRef(")

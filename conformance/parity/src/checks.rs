@@ -89,6 +89,7 @@ impl CheckerExecutorFactory for Checks {
             ("Query", "guarded") => check("guarded", ty, None, true, &[], |req, arguments, _| {
                 Ok(req.viewer.as_deref() != Some("admin") && arguments["level"].as_i64().unwrap() > 2)
             }),
+            ("Mutation", "rename") => check("rename", ty, None, true, &[], |req, _, _| Ok(req.viewer.is_none())),
             ("Book", "sales") => check("sales", ty, Some("title author { name }"), true, &[], |_, _, book| {
                 let name = match book.unwrap().get("author")? {
                     EngineValue::Null => return Ok(true),
