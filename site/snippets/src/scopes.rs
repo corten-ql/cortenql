@@ -6,22 +6,14 @@ mod generated {
 }
 use generated::query;
 
-struct OpeningHours;
-
 #[resolver]
-impl FieldResolver<query::OpeningHours> for OpeningHours {
-    async fn resolve(&self, _: FieldContext<query::OpeningHours>) -> Result<String> {
-        Ok("9 to 18".into())
-    }
+async fn opening_hours(_: FieldContext<query::OpeningHours>) -> FieldResult<query::OpeningHours> {
+    Ok("9 to 18".into())
 }
 
-struct RevenueToday;
-
 #[resolver]
-impl FieldResolver<query::RevenueToday> for RevenueToday {
-    async fn resolve(&self, _: FieldContext<query::RevenueToday>) -> Result<i32> {
-        Ok(48_200)
-    }
+async fn revenue_today(_: FieldContext<query::RevenueToday>) -> FieldResult<query::RevenueToday> {
+    Ok(48_200)
 }
 
 // ANCHOR: service

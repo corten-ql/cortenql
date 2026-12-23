@@ -7,22 +7,14 @@ mod generated {
 }
 use generated::{book, query, Book};
 
-struct BookOfTheWeek;
-
 #[resolver]
-impl FieldResolver<query::BookOfTheWeek> for BookOfTheWeek {
-    async fn resolve(&self, ctx: FieldContext<query::BookOfTheWeek>) -> Result<Book> {
-        Book::builder(&ctx).title("Tides").build()
-    }
+async fn book_of_the_week(ctx: FieldContext<query::BookOfTheWeek>) -> FieldResult<query::BookOfTheWeek> {
+    Book::builder(&ctx).title("Tides").build()
 }
 
-struct Recommendations;
-
 #[resolver]
-impl FieldResolver<book::Recommendations> for Recommendations {
-    async fn resolve(&self, _: FieldContext<book::Recommendations>) -> Result<Option<Vec<String>>> {
-        Ok(Some(vec!["Salt".into(), "Harbour".into()]))
-    }
+async fn recommendations(_: FieldContext<book::Recommendations>) -> FieldResult<book::Recommendations> {
+    Ok(Some(vec!["Salt".into(), "Harbour".into()]))
 }
 
 /// The service of this page. Nothing has to be turned on for `@defer`.

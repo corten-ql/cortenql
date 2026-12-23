@@ -6,42 +6,30 @@ mod generated {
 }
 use generated::{author, book, query, Author, Book};
 
-struct BookOfTheWeek;
-
 #[resolver]
-impl FieldResolver<query::BookOfTheWeek> for BookOfTheWeek {
-    async fn resolve(&self, ctx: FieldContext<query::BookOfTheWeek>) -> Result<Book> {
-        let author = Author::builder(&ctx).name("Mara Lind").build()?;
-        Book::builder(&ctx).title("Tides").author(author).build()
-    }
+async fn book_of_the_week(ctx: FieldContext<query::BookOfTheWeek>) -> FieldResult<query::BookOfTheWeek> {
+    let author = Author::builder(&ctx).name("Mara Lind").build()?;
+    Book::builder(&ctx).title("Tides").author(author).build()
 }
 
-struct Country;
-
 #[resolver]
-impl FieldResolver<author::Country> for Country {
-    async fn resolve(&self, _: FieldContext<author::Country>) -> Result<String> {
-        Ok("Norway".into())
-    }
+async fn country(_: FieldContext<author::Country>) -> FieldResult<author::Country> {
+    Ok("Norway".into())
 }
 
 // ANCHOR: resolver
-struct Label;
-
 #[resolver(
     object = "title author { name country @include(if: $withCountry) }",
     variables(withCountry = argument("withCountry")),
 )]
-impl FieldResolver<book::Label> for Label {
-    async fn resolve(&self, ctx: FieldContext<book::Label>) -> Result<String> {
-        let book = ctx.object_value().await?;
-        let author = book.author_or_throw()?;
-        let label = format!("{} by {}", book.title_or_throw()?, author.name_or_throw()?);
-        if ctx.arguments().with_country()? {
-            return Ok(format!("{label} ({})", author.country_or_throw()?));
-        }
-        Ok(label)
+async fn label(ctx: FieldContext<book::Label>) -> FieldResult<book::Label> {
+    let book = ctx.object_value().await?;
+    let author = book.author_or_throw()?;
+    let label = format!("{} by {}", book.title_or_throw()?, author.name_or_throw()?);
+    if ctx.arguments().with_country()? {
+        return Ok(format!("{label} ({})", author.country_or_throw()?));
     }
+    Ok(label)
 }
 // ANCHOR_END: resolver
 

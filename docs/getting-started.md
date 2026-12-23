@@ -58,27 +58,21 @@ mod schema {
 use schema::query;
 ```
 
-A resolver is a type that implements `FieldResolver` for one field. The first one has nothing to look up:
+A resolver is an async function with `#[resolver]`. Its first parameter says which field it is for. The first one has nothing to look up:
 
 ```rust
-struct Greeting;
 #[resolver]
-impl FieldResolver<query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
-        Ok(Some("Hello, World!".into()))
-    }
+async fn greeting(_: FieldContext<query::Greeting>) -> FieldResult<query::Greeting> {
+    Ok(Some("Hello, World!".into()))
 }
 ```
 
 The second one reads its argument. `name()` exists because the schema says that `greet` has a `name`:
 
 ```rust
-struct Greet;
 #[resolver]
-impl FieldResolver<query::Greet> for Greet {
-    async fn resolve(&self, ctx: FieldContext<query::Greet>) -> Result<Option<String>> {
-        Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
-    }
+async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
+    Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
 }
 ```
 

@@ -13,18 +13,11 @@ use generated::query;
 /// Prices in cents by ISBN. Stands for a database.
 struct Prices(HashMap<String, i32>);
 
-struct Price {
-    prices: Arc<Prices>,
-}
-
 #[resolver]
-#[inject(prices)]
-impl FieldResolver<query::Price> for Price {
-    async fn resolve(&self, ctx: FieldContext<query::Price>) -> Result<Option<i32>> {
-        let isbn = ctx.arguments().isbn()?;
-        let copies = ctx.arguments().copies()?;
-        Ok(self.prices.0.get(&isbn).map(|price| price * copies))
-    }
+async fn price(ctx: FieldContext<query::Price>, prices: &Prices) -> FieldResult<query::Price> {
+    let isbn = ctx.arguments().isbn()?;
+    let copies = ctx.arguments().copies()?;
+    Ok(prices.0.get(&isbn).map(|price| price * copies))
 }
 // ANCHOR_END: resolver
 
