@@ -288,7 +288,7 @@ fn root_parameters(
             collect_fields: Arc::default(),
             collect_subfields: Arc::default(),
             group_ids: Arc::default(),
-            waits_for_fields_without_defer: !query_plan.contains_defer_directive(),
+            can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
             key_tree_builders: Arc::default(),
             exception_handler: operation.exception_handler,
             instrumentation: operation.instrumentation,

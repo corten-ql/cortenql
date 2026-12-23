@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::harness::*;
 use crate::api::engine_value::EngineValue;
-use crate::api::execution_result::ExecutionResult;
+use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
@@ -193,6 +193,23 @@ async fn deep_queries_give_the_same_response() {
     let query = format!("{{ threads {{ {} size {} }} }}", "size replies { ".repeat(levels), "}".repeat(levels));
     let result = run(json!([innermost]), &query, json!({})).await;
     assert_eq!(levels, data(&result).to_string().matches("replies").count());
+}
+
+/// A client that accepts parts gets the only result as fast as others, if there is no `@defer`.
+#[tokio::test]
+async fn accepting_parts_changes_nothing_without_a_defer() {
+    let query = "{ threads { quote author { name } comments { body } } }";
+    let usual_way = UsualWay::default();
+    let engine = engine(json!([thread()]), usual_way.clone());
+    let EngineExecutionResult::Complete(result) = engine.run_incrementally(query, json!({})).await else {
+        panic!("there is no `@defer`")
+    };
+    assert_eq!(["/threads".to_owned()], usual_way.0.lock().unwrap()[..]);
+    assert_eq!(engine.run(query).await.to_specification(), result.to_specification());
+
+    let deferred = "{ threads { quote ... @defer { author { name } } } }";
+    let result = engine.run_incrementally(deferred, json!({})).await;
+    assert!(matches!(result, EngineExecutionResult::Incremental(_)));
 }
 
 /// An engine keeps the plan of a query, with the fields that are the same for each request.
