@@ -15,6 +15,7 @@
 - `#[resolver(..., variables(first = computed("Int!")), provider = function)]`: an async function computes the variables that are `computed`, from the arguments of the field. It must return exactly these names. Their values are not checked against the declared types.
 
 ### Changed
+- `module!` takes no argument anymore. It took a function that finished the setup of the module, as in `module!(with_data)`. A module now declares a service with `#[provide]` and a fragment with `#[fragment]` where they are defined, and the error message for an argument says so.
 - The message for a service that is missing ends with "which is not in the services and which the module does not provide".
 - A module with two fragments of the same name does not start. Before, the one that was added last replaced the other.
 - `#[resolver(database)]` does not compile anymore, since services have an attribute of their own. Write `#[resolver]` and below it `#[inject(database)]`. The error message says so for each resolver.
