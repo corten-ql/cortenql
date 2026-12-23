@@ -240,18 +240,7 @@ impl Reader<'_> {
             match &raw.engine_result {
                 EngineResult::Null => Ok(Ok(EngineValue::Null)),
                 EngineResult::Leaf(value) => Ok(Ok(value.clone())),
-                EngineResult::List(cells) => {
-                    let mut items = Vec::with_capacity(cells.len());
-                    for (index, cell) in cells.iter().enumerate() {
-                        let path = path.as_ref().map(|path| path.segment(index));
-                        match self.read_cell(cell, state, path).await? {
-                            Ok(item) => items.push(item),
-                            // One bad item spoils the list.
-                            Err(failure) => return Ok(Err(failure)),
-                        }
-                    }
-                    Ok(Ok(items.into()))
-                }
+                EngineResult::List(cells) => self.read_items(cells, state, path).await,
                 EngineResult::Object(object) => {
                     if let Some(failure) = object.resolved_exception().await {
                         return Ok(Err(failure));
@@ -269,6 +258,25 @@ impl Reader<'_> {
             }
         }
         .boxed()
+    }
+
+    /// The items of a list, read like `read_cell`.
+    async fn read_items(
+        &self,
+        cells: &[FieldCell],
+        state: &SelectionState,
+        path: Option<ResultPath>,
+    ) -> Result<Result<EngineValue, Throwable>, Throwable> {
+        let mut items = Vec::with_capacity(cells.len());
+        for (index, cell) in cells.iter().enumerate() {
+            let path = path.as_ref().map(|path| path.segment(index));
+            match self.read_cell(cell, state, path).await? {
+                Ok(item) => items.push(item),
+                // One bad item spoils the list.
+                Err(failure) => return Ok(Err(failure)),
+            }
+        }
+        Ok(Ok(items.into()))
     }
 }
 
