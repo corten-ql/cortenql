@@ -28,6 +28,7 @@ pub struct StarshipData {
 pub type StarshipsById = BTreeMap<&'static str, StarshipData>;
 
 /// The data of all starships.
+#[provide]
 pub fn data() -> StarshipsById {
     [
         (

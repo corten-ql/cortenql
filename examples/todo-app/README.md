@@ -33,7 +33,7 @@ The tasks are in memory, so they start over with the server.
 | `src/tests.rs` | sends the operations of `app.js` to the server |
 
 - **A module for the tasks.** The crate `tasks` has the schema and all that is behind it. The app only calls `tasks::module()`.
-- **Shared state.** The resolvers get the tasks from the `Services` of their module, with `#[inject(tasks)]`.
+- **Shared state.** The store of tasks has `#[provide]`, so the module makes it once, and the resolvers get it with `#[inject(tasks)]`.
 - **A field made of others.** `progress` requires `tasks { isDone }`. The engine resolves `tasks` once, although the page selects it too.
 - **Errors.** A failed resolver does not fail the request. The response has the status 200, a null for the field and the error in `errors`, which is where the page looks. A `FieldError` has exactly the message that people should read.
 
