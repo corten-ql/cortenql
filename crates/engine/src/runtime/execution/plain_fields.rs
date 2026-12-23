@@ -18,6 +18,7 @@ use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::scalars::scalar_type;
 use serde_json::Value as JsonValue;
 
@@ -76,8 +77,18 @@ impl Shape {
         if does_something {
             return Ok(None);
         }
+        Self::of_value(parameters, &definition.ty, field, levels)
+    }
+
+    /// The shape of the value of a field, however the field gets it. `None` if something below it is not plain.
+    fn of_value(
+        parameters: &ExecutionParameters,
+        ty: &Type,
+        field: &CollectedField,
+        levels: usize,
+    ) -> Result<Option<Self>, Throwable> {
+        let registry = &parameters.request.dispatcher_registry;
         let schema = parameters.schema().schema();
-        let ty = &definition.ty;
         let nested = match schema.types.get(ty.inner_named_type()) {
             Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(Some(Self::Leaf(ty.clone()))),
             Some(ExtendedType::Object(nested)) => nested,
@@ -103,6 +114,41 @@ impl Shape {
             fields.push(PlainField { key: key.clone(), name: field.field_name().clone(), shape });
         }
         Ok(Some(Self::Object(ty.clone(), fields)))
+    }
+
+    /// The JSON for a field of `data` that has this shape. Reads the value as `PropertyDataFetcher` does.
+    fn read(&self, schema: &GraphQLSchema, data: &dyn SyncEngineObjectData, name: &str) -> Option<JsonValue> {
+        let ty = match self {
+            Self::TypeName(name) => return Some(name.as_str().into()),
+            Self::Leaf(ty) | Self::Object(ty, _) => ty,
+        };
+        let value = data.get_or_null(name).ok()?;
+        if value.is_null() && !data.is_present(name) {
+            return None;
+        }
+        self.write(schema, ty, &value)
+    }
+
+    /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
+    fn write(&self, schema: &GraphQLSchema, ty: &Type, value: &EngineValue) -> Option<JsonValue> {
+        if value.is_null() {
+            return (!ty.is_non_null()).then_some(JsonValue::Null);
+        }
+        let name = match ty {
+            Type::List(item) | Type::NonNullList(item) => {
+                let EngineValue::List(items) = value else { return None };
+                return items.iter().map(|value| self.write(schema, item, value)).collect();
+            }
+            Type::Named(name) | Type::NonNullNamed(name) => name,
+        };
+        let Self::Object(_, fields) = self else { return write_leaf(schema, name, value, ty.is_non_null()) };
+        let data = resolved_object(value)?;
+        let data = data.as_sync()?;
+        let mut object = JsonMap::with_capacity(fields.len());
+        for field in fields {
+            object.insert(field.key.to_string(), field.shape.read(schema, data, &field.name)?);
+        }
+        Some(JsonValue::Object(object))
     }
 }
 
@@ -167,56 +213,21 @@ impl<'a> PlainObject<'a> {
 
     /// The field as it appears in the response. `None` if it is not plain, or if there is something wrong with it.
     pub fn read(&self, field: &CollectedField) -> Option<JsonValue> {
-        self.read_field(self.data.as_sync()?, field.field_name(), self.shape(field)?)
+        self.shape(field)?.read(self.parameters.schema().schema(), self.data.as_sync()?, field.field_name())
     }
+}
 
-    /// The value of a field of `data`, as `PropertyDataFetcher` reads it.
-    fn read_field(&self, data: &dyn SyncEngineObjectData, name: &str, shape: &Shape) -> Option<JsonValue> {
-        let ty = match shape {
-            Shape::TypeName(name) => return Some(name.as_str().into()),
-            Shape::Leaf(ty) | Shape::Object(ty, _) => ty,
-        };
-        let value = data.get_or_null(name).ok()?;
-        if value.is_null() && !data.is_present(name) {
-            return None;
-        }
-        self.write(ty, &value, shape)
-    }
-
-    /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
-    fn write(&self, ty: &Type, value: &EngineValue, shape: &Shape) -> Option<JsonValue> {
-        if value.is_null() {
-            return (!ty.is_non_null()).then_some(JsonValue::Null);
-        }
-        let name = match ty {
-            Type::List(item) | Type::NonNullList(item) => {
-                let EngineValue::List(items) = value else { return None };
-                return items.iter().map(|value| self.write(item, value, shape)).collect();
-            }
-            Type::Named(name) | Type::NonNullNamed(name) => name,
-        };
-        let Shape::Object(_, fields) = shape else { return self.write_leaf(name, value, ty.is_non_null()) };
-        let data = resolved_object(value)?;
-        let data = data.as_sync()?;
-        let mut object = JsonMap::with_capacity(fields.len());
-        for field in fields {
-            object.insert(field.key.to_string(), self.read_field(data, &field.name, &field.shape)?);
-        }
-        Some(JsonValue::Object(object))
-    }
-
-    /// The JSON for a value of a scalar or enum type.
-    fn write_leaf(&self, type_name: &Name, value: &EngineValue, is_non_null: bool) -> Option<JsonValue> {
-        let json = match value {
-            EngineValue::Scalar(json) => json,
-            value => &value.to_json()?,
-        };
-        let json = match self.parameters.schema().schema().types.get(type_name)? {
-            ExtendedType::Enum(definition) => definition.values.contains_key(json.as_str()?).then(|| json.clone())?,
-            _ => scalar_type(type_name).serialize(json).ok()?,
-        };
-        (!is_non_null || !json.is_null()).then_some(json)
-    }
+/// The JSON for a value of a scalar or enum type.
+fn write_leaf(schema: &GraphQLSchema, type_name: &Name, value: &EngineValue, is_non_null: bool) -> Option<JsonValue> {
+    let json = match value {
+        EngineValue::Scalar(json) => json,
+        value => &value.to_json()?,
+    };
+    let json = match schema.types.get(type_name)? {
+        ExtendedType::Enum(definition) => definition.values.contains_key(json.as_str()?).then(|| json.clone())?,
+        _ => scalar_type(type_name).serialize(json).ok()?,
+    };
+    (!is_non_null || !json.is_null()).then_some(json)
 }
 
 /// The object that a value is. `None` if it is a reference that has to be resolved first.
