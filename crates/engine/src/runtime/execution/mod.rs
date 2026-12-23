@@ -296,6 +296,7 @@ fn root_parameters(
             group_ids: Arc::default(),
             can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
             key_tree_builders: Arc::default(),
+            resolver_selections: Arc::default(),
             exception_handler: operation.exception_handler,
             instrumentation: operation.instrumentation,
         }),

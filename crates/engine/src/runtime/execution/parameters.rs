@@ -29,6 +29,7 @@ use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedColle
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;
+use crate::runtime::execution::field_helpers::ResolverSelections;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
@@ -100,6 +101,8 @@ pub struct Constants {
     pub can_deliver_in_parts: bool,
     /// Builds the trees of fields that selective resolvers are asked for.
     pub key_tree_builders: Arc<KeyTreeBuilders>,
+    /// What is selected on the fields, as their resolvers see it.
+    pub resolver_selections: Arc<ResolverSelections>,
     /// Turns the failure of a data fetcher into GraphQL errors.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
     /// The hooks around the operation, its fields and its resolvers.
