@@ -9,6 +9,8 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -96,6 +98,9 @@ private class App(private val runsAgain: Boolean) : ParityContractTest() {
         val answer = try {
             runBlocking {
                 withTimeout(10_000) {
+                    if (line["defer"]?.booleanValue() == true) {
+                        return@withTimeout mapOf("payloads" to viaductService.reactiveExecute(input, schema).map { it.toSpecification() }.toList())
+                    }
                     mapOf("response" to viaductService.executeAsync(input, schema).await().toSpecification())
                 }
             }
