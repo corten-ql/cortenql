@@ -50,10 +50,10 @@ pub trait SelectiveNode: ResolverNode {}
 /// For variables that have to be computed, use a [`VariablesProvider`].
 ///
 /// ```ignore
-/// fn requires(&self) -> Requirements<UserReviewsArguments> {
-///     Requirements::object("anonymousReviews @include(if: $anonymous) verifiedReviews")
-///         .with_variable(Variable::from_argument("anonymous", "anonymous"))
-/// }
+/// #[resolver(
+///     object = "anonymousReviews @include(if: $anonymous) verifiedReviews",
+///     variables(anonymous = argument("anonymous")),
+/// )]
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variable {
