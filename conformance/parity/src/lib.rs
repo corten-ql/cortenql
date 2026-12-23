@@ -1,8 +1,10 @@
 //! The Rust side of the parity app. The Kotlin side in `kotlin/` has the same schema and the same resolvers, and runs on
 //! Viaduct. The README says how the two are compared.
 mod authors;
+mod books;
 mod checks;
 pub mod compare;
+mod connections;
 mod support;
 mod values;
 
@@ -12,7 +14,11 @@ use std::time::Duration;
 use cortenql::prelude::*;
 use serde_json::{json, Value};
 
-cortenql::module!();
+cortenql::module!(with_fragments);
+
+fn with_fragments(module: cortenql::Tenant) -> cortenql::Tenant {
+    module.with_named_fragments("fragment AuthorName on Author { id name }")
+}
 
 /// What belongs to one request.
 struct Request {
