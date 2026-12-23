@@ -17,6 +17,7 @@ impl Task {
 }
 
 /// Stands for a database. The ID of a task is its position.
+#[provide]
 pub struct Tasks(pub Mutex<Vec<Task>>);
 impl Default for Tasks {
     fn default() -> Self {
