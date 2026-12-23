@@ -260,7 +260,12 @@ mod tests {
         let films = |files| Tenant::__of_package("films", directory, "films", "", files);
         let error = combine([films(&["schema/characters.graphqls", "schema/clash.graphqls"])]).err().unwrap();
         assert!(error.to_string().contains("built without its schema file schema/planets.graphqls"), "{error}");
-        let all = &["schema/characters.graphqls", "schema/clash.graphqls", "schema/planets.graphqls"];
+        let all = &[
+            "schema/characters.graphqls",
+            "schema/clash.graphqls",
+            "schema/planets.graphqls",
+            "schema/requirements.graphqls",
+        ];
         assert!(combine([films(all)]).is_ok());
         // Where the program was not built, there are no sources.
         assert!(combine([Tenant::__of_package("films", "/missing", "films", "", &[])]).is_ok());
