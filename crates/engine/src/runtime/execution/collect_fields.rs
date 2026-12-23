@@ -63,6 +63,8 @@ pub struct CollectedField {
     selection_set: OnceLock<Result<Option<Arc<SelectionSet>>, Throwable>>,
     /// See `plain_shape`.
     plain_shape: OnceLock<Option<Shape>>,
+    /// The fields of the objects that this field resolves to.
+    pub(crate) subfields: KnownFields,
 }
 impl CollectedField {
     /// A field with these occurrences, which must all have the same response key.
@@ -71,7 +73,8 @@ impl CollectedField {
     /// If there are no occurrences.
     pub fn new(occurrences: Vec<FieldDetails>, schema: EngineSchema) -> Self {
         assert!(!occurrences.is_empty(), "a collected field has occurrences");
-        Self { occurrences, schema, selection_set: OnceLock::new(), plain_shape: OnceLock::new() }
+        let subfields = KnownFields::default();
+        Self { occurrences, schema, selection_set: OnceLock::new(), plain_shape: OnceLock::new(), subfields }
     }
     /// Every selection of this response key, in the order of the query. Never empty.
     pub fn occurrences(&self) -> &[FieldDetails] {
@@ -177,6 +180,30 @@ impl Collected {
         !parent_usages.is_empty()
             || !self.new_defer_usages.is_empty()
             || *self.has_deferred_fields.get_or_init(has_deferred_fields)
+    }
+}
+
+/// Remembers the fields of one selection set in a plan, for all requests that run the plan.
+///
+/// Only right if they do not depend on variables (see `QueryPlan::has_fixed_fields`). Keeps the result for the first
+/// object type that it is asked for, since most selections are only used on one.
+#[derive(Default)]
+pub(crate) struct KnownFields(OnceLock<(Name, Arc<Collected>)>);
+impl KnownFields {
+    /// The fields for this object type, collected now if they are not known. Not remembered if there already are
+    /// those of another type.
+    pub fn get_or_collect(
+        &self,
+        object_type: &Name,
+        collect: impl FnOnce() -> Result<Arc<Collected>, Throwable>,
+    ) -> Result<Arc<Collected>, Throwable> {
+        if let Some((_, known)) = self.0.get().filter(|(known_type, _)| known_type == object_type) {
+            return Ok(known.clone());
+        }
+        let collected = collect()?;
+        // If another request was faster, its result is the same.
+        let _ = self.0.set((object_type.clone(), collected.clone()));
+        Ok(collected)
     }
 }
 

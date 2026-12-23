@@ -18,7 +18,7 @@ use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::variables_resolver::ResolveContext;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::{
-    CollectContext, CollectFields, CollectSubfields, Collected, CollectedField,
+    CollectContext, CollectFields, CollectSubfields, Collected, CollectedField, KnownFields,
 };
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_resolution_result::FetchedValue;
@@ -37,8 +37,31 @@ use crate::runtime::value::Outcome;
 ///
 /// With incremental delivery, an object below a field collects the selections of each occurrence of that
 /// field on its own. Otherwise the merged selection set of the parameters is collected. Results are cached
-/// per execution.
+/// per execution, and with the plan if they are the same for each request.
 pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionParameters) -> Outcome<Arc<Collected>> {
+    let collect = || collect_for_request(object_type, parameters);
+    match known_fields(parameters) {
+        Some(known) => known.get_or_collect(&object_type.name, collect),
+        None => collect(),
+    }
+}
+
+/// Where the plan remembers the fields of the current object for the next requests. `None` if they can differ between
+/// requests.
+fn known_fields(parameters: &ExecutionParameters) -> Option<&KnownFields> {
+    let plan = &parameters.query_plan;
+    if parameters.request.incremental_execution_enabled || !plan.has_fixed_fields() {
+        return None;
+    }
+    let (selections, known) = match (&parameters.origin, &parameters.field) {
+        (ExecutionOrigin::ObjectTraversal(_), Some(field)) => (field.selection_set().ok()??, &field.subfields),
+        _ => (&plan.selection_set, &*plan.root_fields),
+    };
+    Arc::ptr_eq(selections, &parameters.selection_set).then_some(known)
+}
+
+/// The fields of the current object, from the cache of the request or collected now.
+fn collect_for_request(object_type: &GraphQLObjectType, parameters: &ExecutionParameters) -> Outcome<Arc<Collected>> {
     let context = collect_context(parameters);
     if let (true, ExecutionOrigin::ObjectTraversal(_), Some(field)) =
         (context.incremental_execution_enabled, &parameters.origin, &parameters.field)

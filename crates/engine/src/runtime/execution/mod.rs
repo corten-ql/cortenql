@@ -83,6 +83,7 @@ use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery, Observing};
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
 use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
+use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 use crate::runtime::value::{Outcome, Value};
 
@@ -269,8 +270,11 @@ fn root_parameters(
         Some(attribution),
         operation.use_plan_cache,
     )?;
+    // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
+    // not slow each other down by counting those pointers.
+    let query_plan = Arc::new(QueryPlan::clone(&query_plan));
     Ok(Arc::new(ExecutionParameters {
-        constants: Constants {
+        constants: Arc::new(Constants {
             operation: Arc::new(OperationContext {
                 operation_type: definition.operation_type,
                 operation_name,
@@ -288,7 +292,7 @@ fn root_parameters(
             key_tree_builders: Arc::default(),
             exception_handler: operation.exception_handler,
             instrumentation: operation.instrumentation,
-        },
+        }),
         request,
         step_info: ExecutionStepInfo::root(&root_result.object_type().name),
         current_object_engine_result: root_result,
