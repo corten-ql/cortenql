@@ -9,7 +9,7 @@ mod schema;
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::punctuated::Punctuated;
-use syn::{parse_macro_input, Error, Ident, ItemImpl, LitStr, Token};
+use syn::{parse_macro_input, Error, LitStr, Token};
 
 /// Generates the Rust types of a schema, and its text as the constant `SDL`, in the module where it is called.
 /// `cortenql::module!()` calls it for you.
@@ -105,8 +105,5 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// ```
 #[proc_macro_attribute]
 pub fn resolver(services: TokenStream, item: TokenStream) -> TokenStream {
-    let services = parse_macro_input!(services with Punctuated::<Ident, Token![,]>::parse_terminated);
-    let item = parse_macro_input!(item as ItemImpl);
-    let registration = resolver::registration(services, &item).unwrap_or_else(Error::into_compile_error);
-    quote!(#item #registration).into()
+    resolver::expand(services.into(), item.into()).into()
 }
