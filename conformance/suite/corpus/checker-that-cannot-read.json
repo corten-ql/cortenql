@@ -1,0 +1,175 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj1",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Node"
+            ],
+            "fields": [
+              {
+                "name": "o11",
+                "ty": "Int"
+              },
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj2",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "i03",
+                "ty": "Obj1"
+              },
+              {
+                "name": "f1",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "root",
+                "ty": "Obj2"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj1",
+          "id": "1"
+        },
+        "fields": {
+          "id": {
+            "Scalar": "1"
+          },
+          "o11": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Obj2",
+          "id": "1"
+        },
+        "fields": {
+          "f1": "Null",
+          "i03": {
+            "Object": {
+              "type": "Obj1",
+              "id": "1"
+            }
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "root": {
+            "Object": {
+              "type": "Obj2",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "nodes": [
+    {
+      "type_name": "Obj1",
+      "is_batching": true
+    }
+  ],
+  "checkers": [
+    {
+      "on": "Obj2.i03",
+      "denies": "Some",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "f1"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "data": [
+    {
+      "object": {
+        "type": "Obj2",
+        "id": "1"
+      },
+      "field": "f1",
+      "result": {
+        "Fail": ""
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "root",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i03",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "o11"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
