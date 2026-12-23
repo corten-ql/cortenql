@@ -68,9 +68,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// Registers a resolver, so that `cortenql::module!` and `tenant_module!` find it. Goes on the `impl` of
 /// `FieldResolver`, `BatchFieldResolver`, `NodeResolver` or `BatchNodeResolver`.
 ///
-/// The resolver is a unit struct, or its fields are services and [`#[inject]`](macro@inject) names them. In an
-/// older form without `#[inject]`, which still works, the names are in the parentheses of `#[resolver]`, as in
-/// `#[resolver(database)]`.
+/// The resolver is a unit struct, or its fields are services and [`#[inject]`](macro@inject) names them.
 ///
 /// A field resolver can require selections, which the engine resolves before it runs the resolver:
 ///

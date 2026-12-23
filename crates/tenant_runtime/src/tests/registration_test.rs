@@ -1,7 +1,7 @@
 use super::starwars::*;
 use super::*;
 use crate::registration::Services;
-use crate::{resolver, tenant_module};
+use crate::{inject, resolver, tenant_module};
 
 trait Names: Send + Sync {
     fn name(&self, id: &str) -> String;
@@ -37,7 +37,8 @@ mod team {
             names: Arc<dyn Names>,
             prefix: Arc<String>,
         }
-        #[resolver(names, prefix)]
+        #[resolver]
+        #[inject(names, prefix)]
         impl BatchNodeResolver<Human> for HumanNode {
             async fn batch_resolve(&self, contexts: Vec<NodeContext<Human>>) -> Result<NodeResults<Human>> {
                 let human = |ctx: &NodeContext<Human>| {

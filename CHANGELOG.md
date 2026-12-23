@@ -8,11 +8,12 @@
 - `schema!()` without files takes every file in the folder `schema` of the package. In a package in a folder `modules` it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.
 - `cortenql::build()`, for the `build.rs` of a module that wants its types in a file. This is optional. It generates what `schema!()` generates, but into the file `schema.rs` in `OUT_DIR`, which `module!` includes and an IDE can open. Cargo runs it again when a schema file is added, changed or removed.
 - `isOneOf` in introspection, as in `{ __type(name: "Filter") { isOneOf } }`. A tool that asked for it had its whole request refused.
-- `#[inject(database)]`, next to `#[resolver]`, names the fields of a resolver that are services. The older form `#[resolver(database)]` still works.
+- `#[inject(database)]`, next to `#[resolver]`, names the fields of a resolver that are services.
 - `#[resolver(object = "firstname lastname", query = "currentYear")]` declares the fields that a resolver needs before it runs. It replaces the method `requires`, which is still there for requirements that are built at runtime. `variables(short = argument("short"))` next to them gives them variables.
 - `#[resolver(..., variables(first = computed("Int!")), provider = function)]`: an async function computes the variables that are `computed`, from the arguments of the field. It must return exactly these names. Their values are not checked against the declared types.
 
 ### Changed
+- `#[resolver(database)]` does not compile anymore, since services have an attribute of their own. Write `#[resolver]` and below it `#[inject(database)]`. The error message says so for each resolver.
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
 - `schema!`, `module!` and `cortenql::build()` check the rules that the Gradle plugin of Viaduct checks, such as that a field with arguments has `@resolver` and that `first` of a connection can be null. A schema that breaks one does not compile, and the message names the file and the field.
