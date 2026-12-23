@@ -3,7 +3,7 @@ use cortenql::prelude::*;
 
 use blog_errors::unauthenticated;
 
-use crate::schema::{query, Author};
+use crate::schema::query;
 
 /// The author who sent the request. The server puts it in the request context, and other modules select `viewer`.
 pub struct Viewer {
@@ -18,11 +18,8 @@ impl Viewer {
 }
 
 /// Only refers to the author, whom `AuthorNode` loads.
-struct ViewerField;
 #[resolver]
-impl FieldResolver<query::Viewer> for ViewerField {
-    async fn resolve(&self, ctx: FieldContext<query::Viewer>) -> Result<Option<Author>> {
-        let viewer = ctx.request_context::<Viewer>();
-        viewer.map(|viewer| ctx.node_ref(&GlobalID::new(viewer.author_id.to_string()))).transpose()
-    }
+async fn viewer_field(ctx: FieldContext<query::Viewer>) -> FieldResult<query::Viewer> {
+    let viewer = ctx.request_context::<Viewer>();
+    viewer.map(|viewer| ctx.node_ref(&GlobalID::new(viewer.author_id.to_string()))).transpose()
 }
