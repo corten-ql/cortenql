@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use super::data::{Cast, Characters, FilmsById};
 use crate::schema::{
-    film, film_production_details, query, Character, Film, FilmCharactersArguments, FilmPlanetsArguments,
-    FilmProductionDetails, FilmSpeciesArguments, FilmsConnection, Planet, Species,
+    film, film_production_details, query, Character, Film, FilmProductionDetails, FilmsConnection, Planet, Species,
 };
 use crate::{invalid, page_size, strings, FilmArchive};
 
@@ -14,7 +13,8 @@ use crate::{invalid, page_size, strings, FilmArchive};
 struct FilmNode {
     films: Arc<FilmsById>,
 }
-#[resolver(films)]
+#[resolver]
+#[inject(films)]
 impl NodeResolver<Film> for FilmNode {
     async fn resolve(&self, ctx: NodeContext<Film>) -> Result<Film> {
         let id = ctx.id().internal_id();
@@ -52,7 +52,8 @@ impl NodeResolver<Film> for FilmNode {
 struct AllFilms {
     films: Arc<FilmsById>,
 }
-#[resolver(films)]
+#[resolver]
+#[inject(films)]
 impl FieldResolver<query::AllFilms> for AllFilms {
     async fn resolve(&self, ctx: FieldContext<query::AllFilms>) -> Result<Option<Vec<Option<Film>>>> {
         let films = self.films.iter().take(page_size(ctx.arguments().limit()?)?);
@@ -63,7 +64,8 @@ impl FieldResolver<query::AllFilms> for AllFilms {
 struct AllFilmsConnection {
     films: Arc<FilmsById>,
 }
-#[resolver(films)]
+#[resolver]
+#[inject(films)]
 impl FieldResolver<query::AllFilmsConnection> for AllFilmsConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllFilmsConnection>) -> Result<Option<FilmsConnection>> {
         let films: Vec<_> = self.films.iter().collect();
@@ -78,22 +80,16 @@ impl FieldResolver<query::AllFilmsConnection> for AllFilmsConnection {
 }
 
 struct DisplayTitle;
-#[resolver]
+#[resolver(object = "title")]
 impl FieldResolver<film::DisplayTitle> for DisplayTitle {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("title")
-    }
     async fn resolve(&self, ctx: FieldContext<film::DisplayTitle>) -> Result<Option<String>> {
         ctx.object_value().await?.title_or_throw()
     }
 }
 
 struct Summary;
-#[resolver]
+#[resolver(object = "title episodeID director")]
 impl FieldResolver<film::Summary> for Summary {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("title episodeID director")
-    }
     async fn resolve(&self, ctx: FieldContext<film::Summary>) -> Result<Option<String>> {
         let film = ctx.object_value().await?;
         let episode = film.episode_id_or_throw()?.unwrap_or_default();
@@ -105,11 +101,8 @@ impl FieldResolver<film::Summary> for Summary {
 
 /// Also sets only the fields that are selected.
 struct ProductionDetails;
-#[resolver]
+#[resolver(object = "title director producers releaseDate")]
 impl FieldResolver<film::ProductionDetails> for ProductionDetails {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("title director producers releaseDate")
-    }
     async fn resolve(&self, ctx: FieldContext<film::ProductionDetails>) -> Result<Option<FilmProductionDetails>> {
         let film = ctx.object_value().await?;
         let selections = ctx.selections();
@@ -133,11 +126,9 @@ impl FieldResolver<film::ProductionDetails> for ProductionDetails {
 struct DataSource {
     client: Arc<FilmArchive>,
 }
-#[resolver(client)]
+#[resolver(object = "id")]
+#[inject(client)]
 impl FieldResolver<film::DataSource> for DataSource {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<film::DataSource>) -> Result<Option<String>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         Ok(Some(self.client.fetch_data(id.internal_id())))
@@ -153,11 +144,9 @@ pub struct FilmCastData {
 struct CastData {
     cast: Arc<Cast>,
 }
-#[resolver(cast)]
+#[resolver(object = "id")]
+#[inject(cast)]
 impl FieldResolver<film::CastData> for CastData {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<film::CastData>) -> Result<Option<BackingData<FilmCastData>>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         let character_ids = self.cast.characters_of(id.internal_id());
@@ -170,11 +159,8 @@ fn character_ids(film: &Film) -> Result<Vec<String>> {
 }
 
 struct CharacterCountSummary;
-#[resolver]
+#[resolver(object = "title castData")]
 impl FieldResolver<film::CharacterCountSummary> for CharacterCountSummary {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("title castData")
-    }
     async fn resolve(&self, ctx: FieldContext<film::CharacterCountSummary>) -> Result<Option<String>> {
         let film = ctx.object_value().await?;
         let title = film.title_or_throw()?.unwrap_or_default();
@@ -191,11 +177,9 @@ fn characters(ctx: &Context, all: &Characters, ids: &[String]) -> Result<Option<
 struct CharactersOfFilm {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver(object = "castData")]
+#[inject(characters)]
 impl FieldResolver<film::Characters> for CharactersOfFilm {
-    fn requires(&self) -> Requirements<FilmCharactersArguments> {
-        Requirements::object("castData")
-    }
     async fn resolve(&self, ctx: FieldContext<film::Characters>) -> Result<Option<Vec<Option<Character>>>> {
         let mut ids = character_ids(&ctx.object_value().await?)?;
         ids.truncate(page_size(ctx.arguments().limit()?)?);
@@ -207,11 +191,9 @@ struct MainCharacters {
     characters: Arc<Characters>,
     cast: Arc<Cast>,
 }
-#[resolver(characters, cast)]
+#[resolver(object = "id")]
+#[inject(characters, cast)]
 impl BatchFieldResolver<film::MainCharacters> for MainCharacters {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn batch_resolve(
         &self,
         contexts: Vec<FieldContext<film::MainCharacters>>,
@@ -230,11 +212,9 @@ struct PlanetsOfFilm {
     characters: Arc<Characters>,
     cast: Arc<Cast>,
 }
-#[resolver(characters, cast)]
+#[resolver(object = "id")]
+#[inject(characters, cast)]
 impl FieldResolver<film::Planets> for PlanetsOfFilm {
-    fn requires(&self) -> Requirements<FilmPlanetsArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<film::Planets>) -> Result<Option<Vec<Option<Planet>>>> {
         let film = ctx.object_value().await?.id_or_throw()?;
         let cast = self.cast.characters_of(film.internal_id());
@@ -248,11 +228,9 @@ struct SpeciesOfFilm {
     characters: Arc<Characters>,
     cast: Arc<Cast>,
 }
-#[resolver(characters, cast)]
+#[resolver(object = "id")]
+#[inject(characters, cast)]
 impl FieldResolver<film::Species> for SpeciesOfFilm {
-    fn requires(&self) -> Requirements<FilmSpeciesArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<film::Species>) -> Result<Option<Vec<Option<Species>>>> {
         let film = ctx.object_value().await?.id_or_throw()?;
         let cast = self.cast.characters_of(film.internal_id());

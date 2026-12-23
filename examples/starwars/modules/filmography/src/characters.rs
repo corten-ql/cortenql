@@ -11,7 +11,8 @@ use crate::{invalid, page_size};
 struct CharacterNode {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver]
+#[inject(characters)]
 impl BatchNodeResolver<Character> for CharacterNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Character>>) -> Result<NodeResults<Character>> {
         let character = |ctx: &NodeContext<Character>| {
@@ -26,7 +27,8 @@ impl BatchNodeResolver<Character> for CharacterNode {
 struct AllCharacters {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver]
+#[inject(characters)]
 impl FieldResolver<query::AllCharacters> for AllCharacters {
     async fn resolve(&self, ctx: FieldContext<query::AllCharacters>) -> Result<Option<Vec<Option<Character>>>> {
         let characters = self.characters.all().into_iter().take(page_size(ctx.arguments().limit()?)?);
@@ -37,7 +39,8 @@ impl FieldResolver<query::AllCharacters> for AllCharacters {
 struct AllCharactersConnection {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver]
+#[inject(characters)]
 impl FieldResolver<query::AllCharactersConnection> for AllCharactersConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllCharactersConnection>) -> Result<Option<CharactersConnection>> {
         CharactersConnection::builder(&ctx)
@@ -53,7 +56,8 @@ impl FieldResolver<query::AllCharactersConnection> for AllCharactersConnection {
 struct SearchCharacter {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver]
+#[inject(characters)]
 impl FieldResolver<query::SearchCharacter> for SearchCharacter {
     async fn resolve(&self, ctx: FieldContext<query::SearchCharacter>) -> Result<Option<Character>> {
         let search = ctx.arguments().search()?;

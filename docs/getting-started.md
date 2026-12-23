@@ -178,7 +178,7 @@ The [CLI starter](../examples/cli-starter) has this layout. [`examples/blog-app`
 | Give resolvers a database or a client | `#[resolver(database)]` in `examples/tutorials/src/users.rs` |
 | Load objects by ID | `NodeResolver` in `examples/tutorials/src/users.rs` |
 | Fetch many objects with one call | `examples/tutorials/src/batching.rs` |
-| Compute a field from other fields | `Requirements::object(..)` in `examples/starwars/modules/filmography/src/character_fields.rs` |
+| Compute a field from other fields | `#[resolver(object = "..")]` in `examples/starwars/modules/filmography/src/character_fields.rs` |
 | Page through a list | `ConnectionBuilder` in `examples/starwars/modules/universe/src/` |
 | Give clients different schemas | `examples/tutorials/src/scopes.rs` |
 | Check who the caller is | `AccessChecks` in `examples/blog-app/src/access.rs` |
