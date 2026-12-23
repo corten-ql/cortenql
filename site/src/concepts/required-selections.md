@@ -41,13 +41,7 @@ Required selections can have variables. Here `$withCountry` has the value of the
 If several resolvers of a module need the same fields, the fields can have a name. Put a GraphQL fragment into a constant with [`#[fragment]`](api:cortenql/attr.fragment.html), in any file of the module, and spread it where it is needed:
 
 ```rust,ignore
-#[fragment]
-const BOOK_CREDITS: &str = "fragment BookCredits on Book { title author { name } }";
-
-#[resolver(object = "...BookCredits")]
-async fn label(ctx: FieldContext<book::Label>) -> FieldResult<book::Label> {
-    // ...
-}
+{{#include ../../snippets/src/fragments.rs:fragment}}
 ```
 
 The module finds the constant by itself, so there is no list of fragments to keep up to date. The queries that a resolver runs with `ctx.query` can spread the fragment as well.
