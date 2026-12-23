@@ -3,82 +3,52 @@
 use crate::schema::query;
 use cortenql::prelude::*;
 
-struct Hello1;
 #[resolver]
-impl FieldResolver<query::Hello1> for Hello1 {
-    async fn resolve(&self, _: FieldContext<query::Hello1>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello1(_: FieldContext<query::Hello1>) -> FieldResult<query::Hello1> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello2;
 #[resolver]
-impl FieldResolver<query::Hello2> for Hello2 {
-    async fn resolve(&self, _: FieldContext<query::Hello2>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello2(_: FieldContext<query::Hello2>) -> FieldResult<query::Hello2> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello3;
 #[resolver]
-impl FieldResolver<query::Hello3> for Hello3 {
-    async fn resolve(&self, _: FieldContext<query::Hello3>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello3(_: FieldContext<query::Hello3>) -> FieldResult<query::Hello3> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello4;
 #[resolver]
-impl FieldResolver<query::Hello4> for Hello4 {
-    async fn resolve(&self, _: FieldContext<query::Hello4>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello4(_: FieldContext<query::Hello4>) -> FieldResult<query::Hello4> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello5;
 #[resolver]
-impl FieldResolver<query::Hello5> for Hello5 {
-    async fn resolve(&self, _: FieldContext<query::Hello5>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello5(_: FieldContext<query::Hello5>) -> FieldResult<query::Hello5> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello6;
 #[resolver]
-impl FieldResolver<query::Hello6> for Hello6 {
-    async fn resolve(&self, _: FieldContext<query::Hello6>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello6(_: FieldContext<query::Hello6>) -> FieldResult<query::Hello6> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello7;
 #[resolver]
-impl FieldResolver<query::Hello7> for Hello7 {
-    async fn resolve(&self, _: FieldContext<query::Hello7>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello7(_: FieldContext<query::Hello7>) -> FieldResult<query::Hello7> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello8;
 #[resolver]
-impl FieldResolver<query::Hello8> for Hello8 {
-    async fn resolve(&self, _: FieldContext<query::Hello8>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello8(_: FieldContext<query::Hello8>) -> FieldResult<query::Hello8> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello9;
 #[resolver]
-impl FieldResolver<query::Hello9> for Hello9 {
-    async fn resolve(&self, _: FieldContext<query::Hello9>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello9(_: FieldContext<query::Hello9>) -> FieldResult<query::Hello9> {
+    Ok(Some("Hello!".into()))
 }
 
-struct Hello10;
 #[resolver]
-impl FieldResolver<query::Hello10> for Hello10 {
-    async fn resolve(&self, _: FieldContext<query::Hello10>) -> Result<Option<String>> {
-        Ok(Some("Hello!".into()))
-    }
+async fn hello10(_: FieldContext<query::Hello10>) -> FieldResult<query::Hello10> {
+    Ok(Some("Hello!".into()))
 }
