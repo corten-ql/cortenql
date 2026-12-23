@@ -5,9 +5,16 @@ mod books;
 mod checks;
 pub mod compare;
 mod connections;
+mod features;
+mod magazines;
+mod mutations;
+mod references;
+mod subqueries;
 mod support;
 mod values;
 
+use std::collections::HashMap;
+use std::sync::atomic::AtomicI32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -17,12 +24,20 @@ use serde_json::{json, Value};
 cortenql::module!(with_fragments);
 
 fn with_fragments(module: cortenql::Tenant) -> cortenql::Tenant {
-    module.with_named_fragments("fragment AuthorName on Author { id name }")
+    module.with_named_fragments(
+        "fragment AuthorName on Author { id name }
+         fragment AuthorCard on Author { ...AuthorName born displayName(title: \"Prof\") }",
+    )
 }
 
 /// What belongs to one request.
 struct Request {
     viewer: Option<String>,
+    /// Whether selective resolvers run again if something needs more. If not, they give everything at once.
+    runs_again: bool,
+    counter: AtomicI32,
+    /// The names that `Mutation.rename` changed.
+    names: Mutex<HashMap<String, String>>,
     /// The calls of resolvers.
     log: Mutex<Vec<String>>,
 }
@@ -41,7 +56,13 @@ impl App {
     /// the `log` of the resolvers.
     pub async fn answer(&self, line: &Value) -> Result<Value> {
         let runs_again = line["runs_again"] == true;
-        let request = Arc::new(Request { viewer: line["viewer"].as_str().map(str::to_owned), log: Default::default() });
+        let request = Arc::new(Request {
+            viewer: line["viewer"].as_str().map(str::to_owned),
+            runs_again,
+            counter: AtomicI32::new(0),
+            names: Default::default(),
+            log: Default::default(),
+        });
         // Cursors in requests are those of Viaduct.
         let query: Vec<_> =
             line["query"].as_str().expect("a request has a query").split('"').map(compare::our_cursor).collect();
