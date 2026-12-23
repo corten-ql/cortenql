@@ -190,3 +190,25 @@ async fn deep_queries_give_the_same_response() {
     let result = run(json!([innermost]), &query, json!({})).await;
     assert_eq!(levels, data(&result).to_string().matches("replies").count());
 }
+
+/// An engine keeps the plan of a query, with the fields that are the same for each request.
+#[tokio::test]
+async fn later_requests_get_the_same_response() {
+    let people = json!([
+        thread_with(json!({"owner": {"__typename": "Person", "name": "Ada"}})),
+        thread_with(json!({"owner": {"__typename": "Page", "id": "1", "title": "Home"}})),
+    ]);
+    let engine = engine(people, UsualWay::default());
+    let fixed = "{ threads { quote owner { __typename ... on Person { name } ... on Page { title } } } }";
+    let first = engine.run(fixed).await.to_specification();
+    assert_eq!(json!({"__typename": "Page", "title": "Home"}), first["data"]["threads"][1]["owner"]);
+    assert_eq!(first, engine.run(fixed).await.to_specification());
+
+    let chosen = "query($no: Boolean!) { threads { size author { name @skip(if: $no) avatar @include(if: $no) } } }";
+    for (no, author) in
+        [(false, json!({"name": "Ada"})), (true, json!({"avatar": null})), (false, json!({"name": "Ada"}))]
+    {
+        let result = engine.run_with(chosen, json!({"no": no})).await.to_specification();
+        assert_eq!(author, result["data"]["threads"][0]["author"]);
+    }
+}

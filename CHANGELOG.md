@@ -22,6 +22,7 @@
 - `Instrumentation::request_shadow_field_execution` is removed. It ran a resolver a second time to compare the results. No part of the framework ever asked for it; it was an extension point ported from Viaduct.
 - The fields that are only read from a node wait for it together, which makes lists of nodes about twice as fast. An `Instrumentation` therefore sees such a field begin when the node is loaded, and no longer before.
 - Fields that are only read from an object that a resolver returned are written straight into the response. A page of 30 comment threads, about 750 fields, takes 0.6 ms instead of 2.7 ms. This is off if an `Instrumentation` observes fields: return false from the new method `observes_fields` if yours does not. `with_meter_registry` times every field, so it also turns this off.
+- Requests on several threads slow each other down less. They counted pointers to the same parts of the engine for each object of a response; now a request has its own. The fields that a query selects are also kept with its plan, unless `@defer`, or a variable in `@skip` or `@include`, decides about them.
 - A request runs as one Tokio task, which serves more requests per second when many arrive at once. The resolvers of a request still wait at the same time, but they calculate one after another. A resolver that calculates for long should use `tokio::task::spawn_blocking`.
 
 ### Removed

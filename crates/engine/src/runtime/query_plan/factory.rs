@@ -506,6 +506,8 @@ impl<'a> QueryPlanBuilder<'a> {
             variable_definitions,
             required_selection_set_id,
             contains_defer: OnceLock::new(),
+            has_fixed_fields: OnceLock::new(),
+            root_fields: Arc::default(),
         }))
     }
 
