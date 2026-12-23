@@ -9,6 +9,7 @@ mod features;
 mod magazines;
 mod mutations;
 mod references;
+pub mod requests;
 mod subqueries;
 mod support;
 mod values;

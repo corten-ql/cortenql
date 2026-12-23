@@ -506,6 +506,7 @@ dependencies = [
  "base64",
  "chrono",
  "cortenql",
+ "cortenql_conformance_model",
  "futures-util",
  "serde_json",
  "tokio",
