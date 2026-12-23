@@ -1,4 +1,5 @@
-//! The macros of CortenQL that run in the compiler: [`schema!`] and [`#[resolver]`](macro@resolver).
+//! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver) and
+//! [`#[inject]`](macro@inject).
 //!
 //! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::tenant_api` and
 //! `::cortenql::tenant_runtime`. The `cortenql` package provides this library name by default. If you rename
@@ -67,9 +68,9 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// Registers a resolver, so that `cortenql::module!` and `tenant_module!` find it. Goes on the `impl` of
 /// `FieldResolver`, `BatchFieldResolver`, `NodeResolver` or `BatchNodeResolver`.
 ///
-/// Without arguments, the resolver must be a unit struct. With arguments, the names in parentheses are the
-/// fields of the struct, and they must be all of its fields. Each gets the service of its type from those that
-/// were given to the module, and the service does not start if one is missing.
+/// The resolver is a unit struct, or its fields are services and [`#[inject]`](macro@inject) names them. In an
+/// older form without `#[inject]`, which still works, the names are in the parentheses of `#[resolver]`, as in
+/// `#[resolver(database)]`.
 ///
 /// The `impl` itself is not changed. The attribute adds an entry to a list that the linker collects, with the
 /// path of the Rust module, so that `tenant_module!` can take the resolvers of its module.
@@ -86,12 +87,26 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 ///         Ok(Some("Hello, World!".into()))
 ///     }
 /// }
+/// ```
+#[proc_macro_attribute]
+pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
+    resolver::expand(arguments.into(), item.into()).into()
+}
+
+/// Names the fields of a resolver that are services, such as a database. Goes on the `impl` together with
+/// [`#[resolver]`](macro@resolver), above or below it.
 ///
-/// // A resolver that gets the database of its module:
+/// The names must be all fields of the struct. Each gets the service of its type from those that were given to the
+/// module, and the service does not start if one is missing.
+///
+/// The two attributes find each other by their names, so do not rename them in an import.
+///
+/// ```ignore
 /// struct CreateUser {
 ///     database: Arc<Database>,
 /// }
-/// #[resolver(database)]
+/// #[resolver]
+/// #[inject(database)]
 /// impl FieldResolver<mutation::CreateUser> for CreateUser {
 ///     async fn resolve(&self, ctx: FieldContext<mutation::CreateUser>) -> Result<User> {
 ///         let input = ctx.arguments().input()?;
@@ -104,6 +119,6 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// cortenql::module!();
 /// ```
 #[proc_macro_attribute]
-pub fn resolver(services: TokenStream, item: TokenStream) -> TokenStream {
-    resolver::expand(services.into(), item.into()).into()
+pub fn inject(fields: TokenStream, item: TokenStream) -> TokenStream {
+    resolver::expand_inject(fields.into(), item.into()).into()
 }

@@ -60,7 +60,8 @@ mod planets {
     struct Lookup {
         answer: Arc<Answer>,
     }
-    #[resolver(answer)]
+    #[cortenql::resolver]
+    #[cortenql::inject(answer)]
     impl FieldResolver<generated::query::Planet> for Lookup {
         async fn resolve(&self, _: FieldContext<generated::query::Planet>) -> Result<String> {
             Ok(self.answer.0.into())

@@ -138,7 +138,7 @@ impl Tenant {
         Self { package: Some(package), ..Self::new(sdl, TenantModule::new(name)) }
     }
 
-    /// Adds a service that resolvers get with `#[resolver(name)]`, such as a database. There is one of each type,
+    /// Adds a service that resolvers get with `#[inject(name)]`, such as a database. There is one of each type,
     /// see [`Services`]. Each module has its own.
     ///
     /// For tenants of [`module!`](crate::module!). [`compose`] refuses a tenant of [`Tenant::new`] with services, since its resolvers were made before.
