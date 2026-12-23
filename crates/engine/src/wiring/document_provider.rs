@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType, Selection};
-use apollo_compiler::parser::LineColumn;
+use apollo_compiler::diagnostic::ToCliReport;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::source_location::SourceLocation;
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
@@ -89,11 +89,11 @@ fn parse(text: &str) -> Result<Arc<Document>, GraphQLError> {
         Ok(document) if !document.definitions.is_empty() => Ok(Arc::new(document)),
         Ok(_) => Err(invalid_syntax("Invalid syntax : the document is empty".into(), Vec::new())),
         Err(failure) => {
-            let error = failure.errors.iter().next().map(|error| error.to_json());
-            let (message, locations) = error.map(|error| (error.message, error.locations)).unwrap_or_default();
-            let at = |at: LineColumn| SourceLocation::new(at.line as i32, at.column as i32, None);
-            let locations = locations.into_iter().map(at).collect();
-            Err(invalid_syntax(format!("Invalid syntax : {message}"), locations))
+            let first = failure.errors.iter().next().expect("a failure has an error");
+            let span = first.error.location();
+            let location = span.and_then(|span| SourceLocation::from_span(span, first.sources));
+            let message = format!("Invalid syntax : {}", first.to_json().message);
+            Err(invalid_syntax(message, location.into_iter().collect()))
         }
     }
 }
