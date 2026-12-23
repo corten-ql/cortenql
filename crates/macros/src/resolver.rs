@@ -23,8 +23,6 @@ const PROPERTIES: [(&str, &str); 4] = [
 /// What is in the parentheses of `#[resolver]`.
 #[derive(Default)]
 struct ResolverArguments {
-    /// The fields of the resolver to fill with services: the older form of `#[inject]`.
-    services: Vec<Ident>,
     /// The names of the properties that are there, such as `object`.
     properties: Vec<Ident>,
     /// The selections on the object that has the field.
@@ -49,32 +47,27 @@ impl Parse for ResolverArguments {
                 let message = format!("`{name}` needs a value, as in `{example}`. A service belongs into #[inject]");
                 return Err(Error::new_spanned(name, message));
             } else {
-                arguments.services.push(name);
+                let message = format!("`{name}` has no value. If it is a service, move it to #[inject({name})]");
+                return Err(Error::new_spanned(name, message));
             }
             if !input.is_empty() {
                 input.parse::<Token![,]>()?;
             }
         }
-        match arguments.services.first() {
-            Some(name) if !arguments.properties.is_empty() => {
-                let message = format!("`{name}` has no value. If it is a service, it belongs into #[inject({name})]");
-                Err(Error::new_spanned(name, message))
+        if arguments.object.is_none() && arguments.query.is_none() && !arguments.properties.is_empty() {
+            let message = "the variables are for the selections in `object` and `query`, and there are none";
+            return Err(Error::new_spanned(&arguments.properties[0], message));
+        }
+        match (arguments.computed.first(), &arguments.provider) {
+            (Some((_, computed, _)), None) => {
+                let message = "a computed variable needs `provider` with the function that computes it";
+                Err(Error::new_spanned(computed, message))
             }
-            _ if arguments.object.is_none() && arguments.query.is_none() && !arguments.properties.is_empty() => {
-                let message = "the variables are for the selections in `object` and `query`, and there are none";
-                Err(Error::new_spanned(&arguments.properties[0], message))
+            (None, Some(provider)) => {
+                let message = "the function computes the variables that are `computed`, and there are none";
+                Err(Error::new_spanned(provider, message))
             }
-            _ => match (arguments.computed.first(), &arguments.provider) {
-                (Some((_, computed, _)), None) => {
-                    let message = "a computed variable needs `provider` with the function that computes it";
-                    Err(Error::new_spanned(computed, message))
-                }
-                (None, Some(provider)) => {
-                    let message = "the function computes the variables that are `computed`, and there are none";
-                    Err(Error::new_spanned(provider, message))
-                }
-                _ => Ok(arguments),
-            },
+            _ => Ok(arguments),
         }
     }
 }
@@ -195,15 +188,12 @@ fn is_named(attribute: &Attribute, name: &str) -> bool {
 fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, mut item: ItemImpl) -> Result<Tokens> {
     let arguments: ResolverArguments = syn::parse2(arguments)?;
     let requires = requires(&arguments, &item)?;
-    let mut services = arguments.services;
+    let mut services = vec![];
     let mut import = quote!();
     if let Some(second) = inject.get(1) {
         return Err(Error::new_spanned(second, "a resolver has one #[inject], with all its fields"));
     }
     if let Some(inject) = inject.first() {
-        if let Some(service) = services.first() {
-            return Err(Error::new_spanned(service, "this field belongs into the #[inject] of the resolver"));
-        }
         services = inject.parse_args_with(Punctuated::<_, Token![,]>::parse_terminated)?.into_iter().collect();
         if services.is_empty() {
             return Err(Error::new_spanned(inject, "#[inject] needs the names of fields, as in #[inject(database)]"));
@@ -358,11 +348,9 @@ mod tests {
     fn inject_fills_the_fields_on_either_side_of_resolver() {
         let resolver = quote!(impl NodeResolver<Book> for BookNode {});
         let services = "BookNode { books : services . require (stringify ! (BookNode)) ? }";
-        let older = expand(quote!(books), resolver.clone()).to_string();
-        assert!(older.contains(services), "{older}");
         for inject in [quote!(#[inject(books)]), quote!(#[cortenql::inject(books,)])] {
             let code = expand(quote!(), quote!(#inject #resolver)).to_string();
-            assert!(code.starts_with(&older), "{code}");
+            assert!(code.starts_with(&resolver.to_string()) && code.contains(services), "{code}");
         }
         // Above, it moves below and leaves the rest to `#[resolver]`.
         let moved = expand_inject(quote!(books), quote!(#[cortenql::resolver] #[allow(unused)] #resolver));
@@ -376,7 +364,7 @@ mod tests {
         let expand = |arguments, inject| expand(arguments, quote!(#inject #resolver));
         for (code, message) in [
             (alone, "#[inject] goes together with #[resolver]"),
-            (expand(quote!(books), quote!(#[inject(authors)])), "belongs into the #[inject]"),
+            (expand(quote!(books), quote!()), "If it is a service, move it to #[inject(books)]"),
             (expand(quote!(), quote!(#[inject(books)] #[inject(authors)])), "a resolver has one #[inject]"),
             (expand(quote!(), quote!(#[inject()])), "needs the names of fields"),
         ] {

@@ -25,7 +25,8 @@ mod characters {
     struct Lookup {
         answer: Arc<Answer>,
     }
-    #[resolver(answer)]
+    #[resolver]
+    #[inject(answer)]
     impl FieldResolver<generated::query::Hero> for Lookup {
         async fn resolve(&self, _: FieldContext<generated::query::Hero>) -> Result<String> {
             Ok(self.answer.0.into())
