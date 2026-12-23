@@ -20,6 +20,7 @@ Add a line to a file in `golden/`, with a `name` and a `query`, `variables` and 
 |---|---|
 | `operationName` | which operation of the document |
 | `schema` | `PUBLIC` for the schema with only the public scope |
+| `runs_again` | whether selective resolvers give only what is selected, and run again if something needs more |
 
 Then let Viaduct answer. This needs Java 17 or later, and Viaduct in `.port/upstream` or `$UPSTREAM`, at the commit that
 [NOTICE](../../NOTICE) names:

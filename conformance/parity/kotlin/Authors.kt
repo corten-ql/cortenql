@@ -30,6 +30,8 @@ internal fun author(ctx: ResolverExecutionContext<*>, id: String): Author {
         .genres((0 until n % 3).map { genre(n + it) })
         .rivalId(if (n == AUTHORS) null else ctx.globalIDFor(Author.Reflection, "a${n + 1}"))
         .rival(if (n == AUTHORS) null else ctx.authorRef(n + 1))
+        .favorite(if (n == 5) ctx.bookRef(99) else if (n % 2 == 1) ctx.bookRef(n) else ctx.magazineRef(n - 1))
+        .liked(listOf(ctx.bookRef(n), null, ctx.magazineRef(n), tip(ctx, n), ctx.pamphletRef(n), ctx.authorRef(n)))
         .secret("secret $n")
         .build()
 }
