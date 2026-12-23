@@ -1,0 +1,76 @@
+enum Order @scope(to: ["*"]) { ASC DESC RANDOM @deprecated(reason: "not stable") }
+
+interface Titled implements Node @scope(to: ["*"]) { id: ID! title: String! }
+union SearchResult @scope(to: ["*"]) = Author | Book | Tip
+
+type Tip @scope(to: ["*"]) { text: String! about: SearchResult }
+
+type Book implements Node & Titled @resolver(isBatching: true) @scope(to: ["*"]) {
+  id: ID!
+  title: String!
+  genre: Genre!
+  price: Float
+  pages: Long
+  published: DateTime
+  author: Author
+  metadata: JSON
+  score: BigDecimal
+  sales: BigInteger
+  matrix: [[Int]]
+  tags: [String!]
+  summary(length: Int = 20): String @resolver
+  stock: Int @resolver(isBatching: true)
+  reviews(min: Int = 0): [Review!]! @resolver
+  isbn: String! @resolver
+  sequel: Book @resolver
+  coAuthor: Author! @resolver
+}
+extend type Book @scope(to: ["internal"]) { cost: Float }
+extend type Book @scope(to: ["public"]) { blurb: String }
+
+type Review @scope(to: ["*"]) {
+  code: ID!
+  rating: Int!
+  text: String
+  reviewer: Author
+  score(weight: Float! = 1.5): Float @resolver
+  reply: Review
+  verdict: String! @resolver(isBatching: true)
+}
+type BookEdge @edge @scope(to: ["*"]) { node: Book cursor: String! note: String }
+type BookConnection @connection @scope(to: ["*"]) { edges: [BookEdge!]! pageInfo: PageInfo! total: Int }
+
+input Range @scope(to: ["*"]) { from: Int! = 0 to: Int }
+input BookFilter @scope(to: ["*"]) {
+  genre: Genre
+  minPages: Long
+  text: String = ""
+  authorId: ID @idOf(type: "Author")
+  any: [BookFilter!]
+  range: Range = { to: 9 }
+}
+input Selector @oneOf @scope(to: ["*"]) {
+  author: ID @idOf(type: "Author")
+  book: ID @idOf(type: "Book")
+  name: String
+  ids: [ID!] @idOf(type: "Titled")
+}
+
+extend type Author @scope(to: ["*"]) {
+  books(genre: Genre, limit: Int! = 3): [Book] @resolver
+  bookCount: Int! @resolver(isBatching: true)
+  bookTitles(n: Int = 2, genre: Genre): [String] @resolver
+  stats: BackingData @resolver @backingData(class: "crate::books::StatsData")
+  statLine: String @resolver
+  booksConnection(first: Int, after: String, last: Int, before: String): BookConnection @resolver
+}
+extend type Query @scope(to: ["*"]) {
+  book(id: ID! @idOf(type: "Book")): Book @resolver
+  books(filter: BookFilter, order: Order = ASC): [Book!] @resolver
+  find(by: Selector!): SearchResult @resolver
+  rate(ratings: [Int!]!): [Review!] @resolver
+  failItems(kinds: [Int!]!): [Review] @resolver
+  booksPage(first: Int, after: String, last: Int, before: String): BookConnection! @resolver
+  booksSlice(first: Int, after: String): BookConnection @resolver
+  booksEdges(genre: Genre!, first: Int = 2, after: String): BookConnection @resolver
+}

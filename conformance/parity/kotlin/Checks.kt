@@ -65,11 +65,15 @@ internal object Checks : CheckerExecutorFactory {
         "Author.email" -> Check("email", typeName, "id") { req, _, author -> req.viewer != "admin" && req.viewer != id(author!!.get("id")) }
         "Author.rivalId" -> Check("rivalId", typeName, null, forResolver = false) { req, _, _ -> req.viewer == null }
         "Query.guarded" -> Check("guarded", typeName, null) { req, arguments, _ -> req.viewer != "admin" && (arguments["level"] as Int) > 2 }
+        "Book.sales" -> Check("sales", typeName, "title author { name }") { _, _, book -> (book!!.get("author") as EngineObjectData.Sync?)?.get("name") == null }
+        "Book.summary" -> Check("summary", typeName, null) { req, _, _ -> if (req.viewer == "crash") throw IllegalArgumentException("check crashed") else false }
         "Author.label" -> Check("label", typeName, "displayName(upper: \$up)", fromArguments = mapOf("up" to "long")) { _, _, author -> author!!.get("displayName") == "AUTHOR 2" }
         else -> null
     }
 
     override fun checkerExecutorForType(schema: EngineSchema, typeName: String): CheckerExecutor? = when (typeName) {
+        "Review" -> Check("Review", typeName, "rating") { _, _, review -> review!!.get("rating") == 1 }
+        "Tip" -> Check("Tip", typeName, null) { req, _, _ -> req.viewer == "blocked" }
         "Author" -> Check("Author", typeName, "id") { req, _, author -> req.viewer == "blocked" && id(author!!.get("id")) == "a2" }
         else -> null
     }

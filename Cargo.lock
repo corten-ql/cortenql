@@ -504,6 +504,7 @@ version = "0.1.0"
 dependencies = [
  "apollo-compiler",
  "base64",
+ "chrono",
  "cortenql",
  "futures-util",
  "serde_json",

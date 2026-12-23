@@ -11,7 +11,10 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
+import viaduct.api.FieldValue
 import viaduct.api.context.ExecutionContext
+import viaduct.api.documents.FragmentFromAnnotation
+import viaduct.api.documents.GraphQLFragment
 import viaduct.api.globalid.GlobalID
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.api.ExecutionInput
@@ -40,6 +43,19 @@ internal fun show(value: Any?): String = when (value) {
     is List<*> -> value.joinToString(",", "[", "]") { show(it) }
     else -> value.toString()
 }
+
+/** A failure of one item is not one of the others. */
+internal suspend fun <C, T> List<C>.each(block: suspend (C) -> FieldValue<T>): List<FieldValue<T>> =
+    map {
+        try {
+            block(it)
+        } catch (e: Exception) {
+            FieldValue.ofError(e)
+        }
+    }
+
+@GraphQLFragment("fragment AuthorName on Author { id name }")
+object AuthorNameFragment : FragmentFromAnnotation<Author>()
 
 /** The app with one setting of selective resolvers. */
 private class App(private val runsAgain: Boolean) : ParityContractTest() {
