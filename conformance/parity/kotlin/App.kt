@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.databind.node.ObjectNode
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -27,6 +29,11 @@ import viaduct.service.api.spi.FlagManager
 class Request(val viewer: String?, runsAgain: Boolean) {
     /** Without running again, a selective resolver has to give everything at once. */
     val isComplete = !runsAgain
+
+    val counter = AtomicInteger()
+
+    /** The names that `Mutation.rename` changed. */
+    val names = ConcurrentHashMap<String, String>()
 
     /** The calls of resolvers. */
     val log = ConcurrentLinkedQueue<String>()
@@ -59,6 +66,9 @@ internal suspend fun <C, T> List<C>.each(block: suspend (C) -> FieldValue<T>): L
 
 @GraphQLFragment("fragment AuthorName on Author { id name }")
 object AuthorNameFragment : FragmentFromAnnotation<Author>()
+
+@GraphQLFragment("fragment AuthorCard on Author { ...AuthorName born displayName(title: \"Prof\") }")
+object AuthorCardFragment : FragmentFromAnnotation<Author>()
 
 /** The app with one setting of selective resolvers. */
 private class App(private val runsAgain: Boolean) : ParityContractTest() {

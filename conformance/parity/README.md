@@ -42,3 +42,4 @@ and `1.5`), the names of packages and of the product. A few differences are know
 - **Fragments that contain themselves**: Viaduct gives no response, since its stack overflows. CortenQL answers with the
   validation error.
 - **A global ID of another type**, where the field expects an author: both refuse it, with other words.
+- **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
