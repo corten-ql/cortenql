@@ -357,6 +357,7 @@ fn resolve_field(
     }
 
     if parameters.step_info.arguments().is_err() {
+        parameters.request.note_failure();
         let Dispatch { deep, non_deferred, .. } = Dispatch::done();
         return Ok(Dispatch { shallow: Value::Ready(SlotValue::Null), deep, non_deferred });
     }
@@ -763,6 +764,7 @@ fn resolution_result(
     let locate = {
         let (parameters, field) = (parameters.clone(), field.clone());
         move |failure| {
+            parameters.request.note_failure();
             let location = field_location(&parameters, &field);
             InternalEngineException::wrap_unless_located(failure, parameters.path(), location)
         }
@@ -840,6 +842,10 @@ impl ResultBuilder {
         indices: &[usize],
     ) -> Outcome<Value<EngineResult>> {
         if value.is_null() {
+            // The type of a field comes without its non-null.
+            if ty.is_non_null() || (indices.is_empty() && self.parameters.step_info.ty.is_non_null()) {
+                self.parameters.request.note_failure();
+            }
             return Ok(Value::Ready(EngineResult::Null));
         }
         if let Some(parent) = ParentFieldValue::of(value) {
@@ -974,7 +980,10 @@ impl ResultBuilder {
     ) -> Outcome<FieldCell> {
         let fetched = to_fetched_value(&self.parameters, item.clone());
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = self.build(item_type, fetched, policy, indices).unwrap_or_else(Value::Failed);
+        let result = self.build(item_type, fetched, policy, indices).unwrap_or_else(|failure| {
+            self.parameters.request.note_failure();
+            Value::Failed(failure)
+        });
         let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
         let parameters = self.parameters.clone();
         let index = indices.last().copied().unwrap_or_default();
@@ -1021,7 +1030,11 @@ fn resolve_lazy_object(
     parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().launch(async move {
-        match resolve_lazy_data(&parameters, &object_type, &lazy).await {
+        let data = resolve_lazy_data(&parameters, &object_type, &lazy).await;
+        if !matches!(data, Ok(Some(_))) {
+            parameters.request.note_failure();
+        }
+        match data {
             Ok(Some(data)) => pending.resolve_to_data(data),
             Ok(None) => pending.resolve_to_null(),
             Err(failure) => pending.resolve_exceptionally(failure),
@@ -1062,6 +1075,7 @@ fn resolve_selective_node(
         match resolve.await {
             Ok(()) => result.resolve_to_value()?,
             Err(failure) => {
+                parameters.request.note_failure();
                 result.resolve_exceptionally(failure.clone())?;
                 if failure.is_cancellation() {
                     return Err(failure);
