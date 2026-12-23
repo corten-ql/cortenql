@@ -24,7 +24,8 @@ struct AuthorRow {
 struct AuthorNode {
     database: Arc<SqlitePool>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl BatchNodeResolver<Author> for AuthorNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Author>>) -> Result<NodeResults<Author>> {
         let keys: Vec<_> = contexts.iter().filter_map(|ctx| key(ctx.id()).ok()).collect();
