@@ -823,11 +823,7 @@ impl ResultBuilder {
                 let EngineValue::List(items) = value else {
                     return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
                 };
-                let cells = items.iter().enumerate().map(|(index, item)| {
-                    let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
-                    self.item(item_type, item, policy, &indices)
-                });
-                return Ok(Value::Ready(EngineResult::List(cells.collect::<Outcome<_>>()?)));
+                return Ok(Value::Ready(EngineResult::List(self.cells(item_type, items, policy, indices)?)));
             }
         };
         let schema = self.parameters.schema().schema();
@@ -858,6 +854,21 @@ impl ResultBuilder {
             _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
         };
         self.object(object_type, value, fetched, policy, indices)?.map(|object| Ok(EngineResult::Object(object)))
+    }
+
+    /// The cells of the items of a list, in their order.
+    fn cells(
+        &self,
+        item_type: &Type,
+        items: &[EngineValue],
+        policy: ResolutionPolicy,
+        indices: &[usize],
+    ) -> Outcome<Arc<[FieldCell]>> {
+        let cells = items.iter().enumerate().map(|(index, item)| {
+            let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
+            self.item(item_type, item, policy, &indices)
+        });
+        cells.collect()
     }
 
     /// The result store for an object value.
@@ -1047,10 +1058,46 @@ pub(crate) async fn with_node_observation<T>(
     data
 }
 
+/// Fetches the fields of the objects in a list, or in lists in it.
+///
+/// They are started in a task of their own. The failure of an item does not fail the dispatch.
+fn fetch_list_items(
+    cells: Arc<[FieldCell]>,
+    item_type: &Type,
+    field: &Arc<CollectedField>,
+    parameters: &Arc<ExecutionParameters>,
+) -> Outcome<Dispatch<()>> {
+    let definition = parameters.schema().schema().types.get(item_type.inner_named_type());
+    if matches!(definition, Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))) {
+        // The items of a leaf list are complete already.
+        return Ok(Dispatch::done());
+    }
+    let (item_type, field, parameters) = (item_type.clone(), field.clone(), parameters.clone());
+    // On its own, so that the fields next to a long list do not have to wait for it.
+    let items = parameters.scope().clone().start(async move {
+        let mut dispatches = Vec::with_capacity(cells.len());
+        for (index, cell) in cells.iter().enumerate() {
+            let item_parameters = parameters.for_list_item(index)?;
+            let (item_type, field) = (item_type.clone(), field.clone());
+            let item = cell
+                .get_value(RAW_VALUE_SLOT)
+                .map(move |raw| fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters))?;
+            // The failure of an item is reported when it is completed.
+            let item = Dispatch::flatten(item.or_else(|_| Ok(Value::Ready(Dispatch::done())))?)?;
+            dispatches.push(Dispatch {
+                shallow: item.shallow.or_else(|_| Ok(Value::Ready(())))?,
+                deep: item.deep.or_else(|_| Ok(Value::Ready(())))?,
+                non_deferred: item.non_deferred.or_else(|_| Ok(Value::Ready(())))?,
+            });
+        }
+        Ok(wait_for_all(parameters.scope(), &dispatches))
+    });
+    Dispatch::flatten(items)
+}
+
 /// Fetches the fields of the object, or of the objects in the list, that a field resolved to.
 ///
-/// The items of a list are started in a task of their own. The failure of an item does not fail the
-/// dispatch. Leaves and nulls have nothing below them.
+/// Leaves and nulls have nothing below them.
 fn fetch_nested_object(
     result: &FieldResolutionResult,
     ty: &Type,
@@ -1059,34 +1106,7 @@ fn fetch_nested_object(
 ) -> Outcome<Dispatch<()>> {
     match (&result.engine_result, ty) {
         (EngineResult::List(cells), Type::List(item_type) | Type::NonNullList(item_type)) => {
-            let schema = parameters.schema().schema();
-            let definition = schema.types.get(item_type.inner_named_type());
-            if matches!(definition, Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))) {
-                // The items of a leaf list are complete already.
-                return Ok(Dispatch::done());
-            }
-            let (cells, item_type) = (cells.clone(), (**item_type).clone());
-            let (field, parameters) = (field.clone(), parameters.clone());
-            // On its own, so that the fields next to a long list do not have to wait for it.
-            let items = parameters.scope().clone().start(async move {
-                let mut dispatches = Vec::with_capacity(cells.len());
-                for (index, cell) in cells.iter().enumerate() {
-                    let item_parameters = parameters.for_list_item(index)?;
-                    let (item_type, field) = (item_type.clone(), field.clone());
-                    let item = cell.get_value(RAW_VALUE_SLOT).map(move |raw| {
-                        fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters)
-                    })?;
-                    // The failure of an item is reported when it is completed.
-                    let item = Dispatch::flatten(item.or_else(|_| Ok(Value::Ready(Dispatch::done())))?)?;
-                    dispatches.push(Dispatch {
-                        shallow: item.shallow.or_else(|_| Ok(Value::Ready(())))?,
-                        deep: item.deep.or_else(|_| Ok(Value::Ready(())))?,
-                        non_deferred: item.non_deferred.or_else(|_| Ok(Value::Ready(())))?,
-                    });
-                }
-                Ok(wait_for_all(parameters.scope(), &dispatches))
-            });
-            Dispatch::flatten(items)
+            fetch_list_items(cells.clone(), item_type, field, parameters)
         }
         (EngineResult::Object(object), _) => {
             let (context, policy) = (&result.local_context, result.resolution_policy);
