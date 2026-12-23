@@ -16,7 +16,8 @@ struct AverageStars {
     reviews: Arc<Reviews>,
 }
 
-#[resolver(reviews)]
+#[resolver]
+#[inject(reviews)]
 impl FieldResolver<query::AverageStars> for AverageStars {
     async fn resolve(&self, ctx: FieldContext<query::AverageStars>) -> Result<Option<f64>> {
         let isbn = ctx.arguments().isbn()?;
@@ -31,7 +32,8 @@ struct AddReview {
     reviews: Arc<Reviews>,
 }
 
-#[resolver(reviews)]
+#[resolver]
+#[inject(reviews)]
 impl FieldResolver<mutation::AddReview> for AddReview {
     async fn resolve(&self, ctx: FieldContext<mutation::AddReview>) -> Result<Option<Review>> {
         let input = ctx.arguments().input()?;

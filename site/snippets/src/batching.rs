@@ -44,7 +44,8 @@ struct BookNode {
     database: Arc<Database>,
 }
 
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl BatchNodeResolver<Book> for BookNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Book>>) -> Result<NodeResults<Book>> {
         let isbns: Vec<_> = contexts.iter().map(|ctx| ctx.id().internal_id()).collect();
@@ -64,12 +65,9 @@ struct CopiesInStock {
     database: Arc<Database>,
 }
 
-#[resolver(database)]
+#[resolver(object = "id")]
+#[inject(database)]
 impl BatchFieldResolver<book::CopiesInStock> for CopiesInStock {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
-
     async fn batch_resolve(&self, contexts: Vec<FieldContext<book::CopiesInStock>>) -> Result<Vec<Result<i32>>> {
         let mut isbns = vec![];
         for ctx in &contexts {
