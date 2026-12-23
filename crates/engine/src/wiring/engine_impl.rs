@@ -35,7 +35,7 @@ use crate::runtime::execution::field_helpers::{collect_fields, VariableSource};
 use crate::runtime::execution::field_resolution_result::EngineResult;
 use crate::runtime::execution::field_resolver::{fetch_object, resolve_shallow_field_result, ExecutionMode};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
-use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters};
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
 use crate::runtime::execution::{execute, OperationRequest};
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
 use crate::runtime::instrumentation::tagged_metric::TaggedMetricInstrumentation;
@@ -313,8 +313,8 @@ impl EngineImpl {
         let Some((field_name, namespaces)) = path.split_last() else {
             return Err(IllegalArgumentException("rootFieldPath must not be empty".into()).into());
         };
-        let caller_override = options.caller.or_else(|| parent.caller_override.clone());
-        let parent = Arc::new(ExecutionParameters { caller_override, ..(**parent).clone() });
+        let caller_override = options.caller.or_else(|| parent.plan.caller_override.clone());
+        let parent = parent.with_plan(PlanParameters { caller_override, ..PlanParameters::clone(&parent.plan) });
         // In the query result of the request, so that other references in the namespace share it.
         let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
 
@@ -371,7 +371,7 @@ impl EngineImpl {
         path: &[String],
         attribution: &ExecutionAttribution,
     ) -> Outcome<ObjectEngineResult> {
-        let mut current = parameters.query_engine_result.clone();
+        let mut current = parameters.plan.query_engine_result.clone();
         if path.is_empty() {
             return Ok(current);
         }
@@ -428,7 +428,7 @@ impl EngineImpl {
             Ok(CompletedValue { json: JsonValue::Object(data), .. }) => Some(data),
             _ => None,
         };
-        Ok(ExecutionResult::new(data, child.error_accumulator.to_vec()))
+        Ok(ExecutionResult::new(data, child.plan.error_accumulator.to_vec()))
     }
 
     /// The parameters to complete a required selection set: its plan, the values of its variables and
@@ -443,13 +443,13 @@ impl EngineImpl {
     ) -> Outcome<Arc<ExecutionParameters>> {
         let plan_parameters = self.plan_parameters();
         let plan = self.0.query_plan_factory.build_from_required_selection_set(&plan_parameters, selection_set)?;
-        let query_plan_index = parent.query_plan_index.merge(&plan.index());
-        let parent = Arc::new(ExecutionParameters { query_plan_index, ..(**parent).clone() });
+        let query_plan_index = parent.plan.query_plan_index.merge(&plan.index());
+        let parent = parent.with_plan(PlanParameters { query_plan_index, ..PlanParameters::clone(&parent.plan) });
         let source = VariableSource {
             context: parent.engine_execution_context(),
             arguments: Arc::new(arguments.clone()),
             current_result: parent.current_object_engine_result.clone(),
-            query_result: parent.query_engine_result.clone(),
+            query_result: parent.plan.query_engine_result.clone(),
             instrumentation: None,
         };
         let variables = source.resolve(&plan).await?;

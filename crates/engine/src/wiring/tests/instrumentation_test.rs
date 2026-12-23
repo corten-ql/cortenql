@@ -446,7 +446,7 @@ impl Instrumentation for Attributions {
         &self,
         parameters: &ExecutionParameters,
     ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
-        let attribution = parameters.attribution.as_ref().and_then(|attribution| attribution.to_tag_string());
+        let attribution = parameters.plan.attribution.as_ref().and_then(|attribution| attribution.to_tag_string());
         let attribution = attribution.unwrap_or("none").to_owned();
         self.required_by.lock().unwrap().entry(coordinate(parameters)?).or_default().push(attribution);
         Ok(None)

@@ -24,7 +24,7 @@ use crate::runtime::exceptions::{
 use crate::runtime::execution::collect_fields::CollectedFields;
 use crate::runtime::execution::field_completer::{complete_group, CompletedValue};
 use crate::runtime::execution::field_helpers::illegal_state;
-use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::incremental::defer::{DeferUsageSet, DeliveryGroups};
 use crate::runtime::value::Outcome;
 
@@ -135,10 +135,10 @@ pub(crate) fn execution_groups(
 /// errors of the fields. A cancellation is passed on as an `Err`.
 async fn complete(parameters: Arc<ExecutionParameters>, fields: Arc<CollectedFields>) -> Outcome<ExecutionGroupResult> {
     // Errors are delivered together with the data that they are about.
-    let parameters =
-        Arc::new(ExecutionParameters { error_accumulator: Arc::default(), ..ExecutionParameters::clone(&parameters) });
+    let plan = PlanParameters { error_accumulator: Arc::default(), ..PlanParameters::clone(&parameters.plan) };
+    let parameters = parameters.with_plan(plan);
     let completed = async { complete_group(&parameters, &fields)?.wait().await }.await;
-    let result = to_result(completed, parameters.error_accumulator.to_vec())?;
+    let result = to_result(completed, parameters.plan.error_accumulator.to_vec())?;
     let errors = result.errors.clone();
     result.instrumented(&parameters).or_else(|failure| {
         if unwrap_concurrency_wrappers(&failure).is_cancellation() {

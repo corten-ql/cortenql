@@ -77,7 +77,7 @@ impl ExecutionStepInfo {
             Arc::new(LazyArguments {
                 field: field.field().field.clone(),
                 schema: parameters.schema().clone(),
-                variables: parameters.coerced_variables.clone(),
+                variables: parameters.plan.coerced_variables.clone(),
                 values: OnceLock::new(),
             })
         });

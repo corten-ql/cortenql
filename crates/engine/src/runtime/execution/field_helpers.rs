@@ -1,10 +1,11 @@
 //! Steps that fetching (`field_resolver`) and completing (`field_completer`) fields have in common: which
 //! fields an object has, the key of a field's result, and what a fetched value means. Also `VariableSource`,
 //! which computes the variables of child plans.
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
-use cortenql_graphql::parsed_selections::ParsedSelections;
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
 
@@ -49,7 +50,7 @@ pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionPar
 /// Where the plan remembers the fields of the current object for the next requests. `None` if they can differ between
 /// requests.
 fn known_fields(parameters: &ExecutionParameters) -> Option<&KnownFields> {
-    let plan = &parameters.query_plan;
+    let plan = &parameters.plan.query_plan;
     if parameters.constants.can_deliver_in_parts || !plan.has_fixed_fields() {
         return None;
     }
@@ -76,8 +77,8 @@ fn collect_for_request(object_type: &GraphQLObjectType, parameters: &ExecutionPa
 pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContext {
     CollectContext {
         schema: parameters.schema().clone(),
-        variables: parameters.coerced_variables.clone(),
-        fragments: parameters.query_plan.fragments.clone(),
+        variables: parameters.plan.coerced_variables.clone(),
+        fragments: parameters.plan.query_plan.fragments.clone(),
         incremental_execution_enabled: parameters.constants.can_deliver_in_parts,
     }
 }
@@ -155,26 +156,73 @@ pub fn engine_selection_set(
         let type_name = parameters.step_info.field_definition()?.ty.inner_named_type();
         let selections = parameters.field()?.selection_set()?.cloned();
         let selections = selections.unwrap_or_else(|| Arc::new(SelectionSet::new(type_name.clone(), Vec::new())));
-        let plan = Some(parameters.query_plan.clone());
+        let plan = Some(parameters.plan.query_plan.clone());
         let selections = ExecutionSelectionSet::create(&PlanContext::new(parameters), type_name, selections, plan)?;
         return Ok(Some(Arc::new(selections)));
     }
-    let occurrences = parameters.field()?.occurrences().iter();
-    let selections = occurrences.flat_map(|occurrence| occurrence.field.field.selection_set.iter().cloned());
-    let scope = context.field_scope();
+    let (field, scope) = (parameters.field()?, context.field_scope());
+    let variables = if scope.variables.is_empty() { &parameters.plan.coerced_variables } else { &scope.variables };
+    let known = &parameters.constants.resolver_selections;
+    if let Some(selections) = known.get(field, &scope.fragments, variables) {
+        return Ok(Some(selections));
+    }
+    let selections = field.occurrences().iter().flat_map(|occurrence| &occurrence.field.field.selection_set);
     let selections = ParsedSelections {
         type_name: type_name.to_string(),
-        selections: selections.collect(),
+        selections: selections.cloned().collect(),
         fragments: (*scope.fragments).clone(),
     };
-    let variables = if scope.variables.is_empty() { &parameters.coerced_variables } else { &scope.variables };
-    context.engine_selection_set_factory().from_parsed(selections, (**variables).clone()).map(Some)
+    let selections = context.engine_selection_set_factory().from_parsed(selections, (**variables).clone())?;
+    known.insert(field, &scope.fragments, variables, &selections);
+    Ok(Some(selections))
+}
+
+/// The selections that resolvers got in this operation, so that all nodes of a list share theirs. By the address of
+/// the field. Only the last ones of each field are kept, because a child plan can have new variables for every object.
+#[derive(Default)]
+pub struct ResolverSelections(Mutex<HashMap<usize, FieldSelections>>);
+/// The selections on a field, with what they were made from. Keeping that also keeps its addresses from being used
+/// for something else.
+struct FieldSelections {
+    field: Arc<CollectedField>,
+    fragments: Arc<FragmentDefinitions>,
+    variables: Arc<JsonMap>,
+    selections: Arc<dyn EngineSelectionSet>,
+}
+impl ResolverSelections {
+    fn get(
+        &self,
+        field: &Arc<CollectedField>,
+        fragments: &Arc<FragmentDefinitions>,
+        variables: &Arc<JsonMap>,
+    ) -> Option<Arc<dyn EngineSelectionSet>> {
+        let all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = all.get(&(Arc::as_ptr(field) as usize))?;
+        let is_same = Arc::ptr_eq(&known.fragments, fragments) && Arc::ptr_eq(&known.variables, variables);
+        is_same.then(|| known.selections.clone())
+    }
+    fn insert(
+        &self,
+        field: &Arc<CollectedField>,
+        fragments: &Arc<FragmentDefinitions>,
+        variables: &Arc<JsonMap>,
+        selections: &Arc<dyn EngineSelectionSet>,
+    ) {
+        let known = FieldSelections {
+            field: field.clone(),
+            fragments: fragments.clone(),
+            variables: variables.clone(),
+            selections: selections.clone(),
+        };
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.insert(Arc::as_ptr(&known.field) as usize, known);
+    }
 }
 
 /// The plan of a required selection set, from the index of the operation's plan. Fails if the index does
 /// not have it.
 pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionParameters) -> Outcome<Arc<QueryPlan>> {
-    let plan = parameters.query_plan_index.get(&id).cloned();
+    let plan = parameters.plan.query_plan_index.get(&id).cloned();
     plan.ok_or_else(|| IllegalStateException(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")).into())
 }
 

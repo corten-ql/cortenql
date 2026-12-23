@@ -151,7 +151,7 @@ impl CortenQLDataFetchingEnvironment for DataFetchingEnvironment {
 
 /// Where the field is in the document. Required selections have their own document.
 pub fn field_location(parameters: &ExecutionParameters, field: &CollectedField) -> Option<SourceLocation> {
-    parameters.query_plan.fragments.source.source_location(field.field().field.location())
+    parameters.plan.query_plan.fragments.source.source_location(field.field().field.location())
 }
 
 /// The data fetcher of a field, before other instrumentation. Upstream finds it in the code registry

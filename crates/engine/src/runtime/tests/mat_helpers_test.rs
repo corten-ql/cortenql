@@ -14,7 +14,7 @@ use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResoluti
 use crate::api::graphql_error::GraphQLError;
 use crate::api::variables_resolver::constant;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
-use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::mat::{
     failed_result, key_tree, key_tree_below, materialization_exception, materialization_plan, materialized_object,
     node_initial_resolution_filter, selected_key_tree, FilterResult, HasResolver, KeepAll, KeyTree, KeyTreeFilter,
@@ -28,7 +28,9 @@ async fn parameters(sdl: &str, coordinate: &str, query: &str) -> ExecutionParame
     ExecutionParameters::clone(&*capture(Setup::new(sdl), coordinate, query).await)
 }
 fn with_variables(parameters: &ExecutionParameters, variables: JsonValue) -> ExecutionParameters {
-    ExecutionParameters { coerced_variables: Arc::new(map(variables)), ..parameters.clone() }
+    let coerced_variables = Arc::new(map(variables));
+    let plan = PlanParameters { coerced_variables, ..PlanParameters::clone(&parameters.plan) };
+    ExecutionParameters { plan: Arc::new(plan), ..parameters.clone() }
 }
 fn below(parameters: &ExecutionParameters) -> KeyTree {
     key_tree_below(parameters, parameters.field().unwrap(), &KeepAll).unwrap()
@@ -65,7 +67,7 @@ async fn errors_of_materialized_items_are_kept() {
     };
     let value = EngineValue::List([EngineValue::Null, item.into()].into());
     let messages =
-        || -> Vec<_> { parameters.error_accumulator.to_vec().into_iter().map(|error| error.message).collect() };
+        || -> Vec<_> { parameters.plan.error_accumulator.to_vec().into_iter().map(|error| error.message).collect() };
     assert!(materialized_object(&parameters, &value, &[0]).unwrap().is_none() && messages().is_empty());
     assert!(materialized_object(&parameters, &value, &[1]).unwrap().is_some());
     assert_eq!(vec!["warning"], messages());
@@ -93,7 +95,7 @@ async fn selected_trees() {
     let parameters = parameters(items, "Query.item", query).await;
     let set = parameters.field().unwrap().selection_set().unwrap().unwrap().clone();
     for (object_type, expected) in [("Foo", "Foo.common Foo.foo"), ("Bar", "Bar.common Bar.bar")] {
-        let tree = key_tree(&parameters.query_plan, &parameters, &set, Some(&name(object_type))).unwrap();
+        let tree = key_tree(&parameters.plan.query_plan, &parameters, &set, Some(&name(object_type))).unwrap();
         assert_eq!(parse_tree(expected), tree);
     }
 }
@@ -113,7 +115,7 @@ async fn required_selections_are_not_part_of_trees() {
 #[tokio::test]
 async fn trees_are_shared_within_an_execution() {
     let parameters = parameters("type Query { x(a: Int): Int }", "Query.x", "query ($a: Int = 1) { x(a: $a) }").await;
-    let tree = |on| key_tree(&parameters.query_plan, &parameters, &parameters.selection_set, on).unwrap();
+    let tree = |on| key_tree(&parameters.plan.query_plan, &parameters, &parameters.selection_set, on).unwrap();
     assert!(tree(None).same(&tree(None)));
     assert!(tree(None).same(&tree(Some(&name("Query")))));
 
@@ -135,9 +137,9 @@ async fn materialization_plans() {
         x(n: $n) y(mode: $mode) @include(if: $yes) z }";
     let mut parameters = parameters(sdl, "Query.z", query).await;
     // The resolvers already ran. Here they would give another value.
-    let mut plan = QueryPlan::clone(&parameters.query_plan);
+    let mut plan = QueryPlan::clone(&parameters.plan.query_plan);
     plan.variables_resolvers = vec![constant(map(json!({ "n": 1 })))];
-    parameters.query_plan = Arc::new(plan);
+    Arc::make_mut(&mut parameters.plan).query_plan = Arc::new(plan);
     for shape in ["Query.x(n=2)", "Query.y(mode=\"A\")", "Query.z"] {
         let plan = materialization_plan(&parameters, &parse_tree(shape)).unwrap();
         assert!(plan.variables_resolvers.is_empty() && plan.child_plan_ids.is_empty());
