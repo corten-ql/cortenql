@@ -15,75 +15,54 @@ pub fn module() -> Result<TenantModule> {
     tenant_module!("reviews")
 }
 
-struct UserNode;
 #[resolver]
-impl NodeResolver<User> for UserNode {
-    async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
-        User::builder(&ctx).id(ctx.id().clone()).build()
-    }
+async fn user_node(ctx: NodeContext<User>) -> NodeResult<User> {
+    User::builder(&ctx).id(ctx.id().clone()).build()
 }
-struct UserById;
 #[resolver]
-impl FieldResolver<query::User> for UserById {
-    async fn resolve(&self, ctx: FieldContext<query::User>) -> Result<User> {
-        ctx.node_ref(&GlobalID::new(ctx.arguments().id()?))
-    }
+async fn user_by_id(ctx: FieldContext<query::User>) -> FieldResult<query::User> {
+    ctx.node_ref(&GlobalID::new(ctx.arguments().id()?))
 }
 
-struct AnonymousReviews;
 #[resolver(object = "id")]
-impl FieldResolver<user::AnonymousReviews> for AnonymousReviews {
-    async fn resolve(&self, ctx: FieldContext<user::AnonymousReviews>) -> Result<Vec<String>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        Ok(vec![format!("Bad! ({})", id.internal_id())])
-    }
+async fn anonymous_reviews(ctx: FieldContext<user::AnonymousReviews>) -> FieldResult<user::AnonymousReviews> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    Ok(vec![format!("Bad! ({})", id.internal_id())])
 }
-struct VerifiedReviews;
 #[resolver]
-impl FieldResolver<user::VerifiedReviews> for VerifiedReviews {
-    async fn resolve(&self, _: FieldContext<user::VerifiedReviews>) -> Result<Vec<String>> {
-        Ok(vec!["Great product!".into()])
-    }
+async fn verified_reviews(_: FieldContext<user::VerifiedReviews>) -> FieldResult<user::VerifiedReviews> {
+    Ok(vec!["Great product!".into()])
 }
 
 /// A variable with the value of an argument. Anonymous reviews are only resolved if needed.
-struct Reviews;
 #[resolver(
     object = "anonymousReviews @include(if: $anonymous) verifiedReviews",
     variables(anonymous = argument("anonymous")),
 )]
-impl FieldResolver<user::Reviews> for Reviews {
-    async fn resolve(&self, ctx: FieldContext<user::Reviews>) -> Result<Vec<String>> {
-        let user = ctx.object_value().await?;
-        let mut reviews = vec![];
-        if ctx.arguments().anonymous()? {
-            reviews = user.anonymous_reviews_or_throw()?;
-        }
-        reviews.extend(user.verified_reviews_or_throw()?);
-        Ok(reviews)
+async fn reviews(ctx: FieldContext<user::Reviews>) -> FieldResult<user::Reviews> {
+    let user = ctx.object_value().await?;
+    let mut reviews = vec![];
+    if ctx.arguments().anonymous()? {
+        reviews = user.anonymous_reviews_or_throw()?;
     }
+    reviews.extend(user.verified_reviews_or_throw()?);
+    Ok(reviews)
 }
 
-struct Posts;
 #[resolver]
-impl FieldResolver<query::Posts> for Posts {
-    async fn resolve(&self, ctx: FieldContext<query::Posts>) -> Result<Option<String>> {
-        let arguments = ctx.arguments();
-        Ok(Some(format!("Posts for {} with status {}", arguments.user_id()?, arguments.status()?)))
-    }
+async fn posts(ctx: FieldContext<query::Posts>) -> FieldResult<query::Posts> {
+    let arguments = ctx.arguments();
+    Ok(Some(format!("Posts for {} with status {}", arguments.user_id()?, arguments.status()?)))
 }
 
 /// Variables that a function computes from the arguments.
-struct DashboardPosts;
 #[resolver(
     query = "posts(userId: $user, status: $status)",
     variables(user = computed("String!"), status = computed("String!")),
     provider = dashboard_variables,
 )]
-impl FieldResolver<query::DashboardPosts> for DashboardPosts {
-    async fn resolve(&self, ctx: FieldContext<query::DashboardPosts>) -> Result<Option<String>> {
-        ctx.query_value().await?.posts()
-    }
+async fn dashboard_posts(ctx: FieldContext<query::DashboardPosts>) -> FieldResult<query::DashboardPosts> {
+    ctx.query_value().await?.posts()
 }
 async fn dashboard_variables(ctx: VariablesContext<QueryDashboardPostsArguments>) -> Result<Variables> {
     let (user, status) =

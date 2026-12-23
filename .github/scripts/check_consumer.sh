@@ -96,12 +96,9 @@ echo "ok: a new schema file without a build is reported"
 printf '\n# No final newline' >>$module/schema/greetings.graphqls
 cat >>$module/src/starter.rs <<'RUST'
 
-struct Sidekick;
 #[resolver]
-impl FieldResolver<query::Sidekick> for Sidekick {
-    async fn resolve(&self, _: FieldContext<query::Sidekick>) -> Result<String> {
-        Ok("Chewbacca".into())
-    }
+async fn sidekick(_: FieldContext<query::Sidekick>) -> FieldResult<query::Sidekick> {
+    Ok("Chewbacca".into())
 }
 RUST
 must_print '{ greeting sidekick }' '"sidekick": "Chewbacca"'
@@ -135,7 +132,7 @@ sed -i 's/query::Author/query::Villain/g' $module/src/starter.rs
 must_fail "a marker of a field that the schema does not have" "Villain"
 
 restore
-sed -i 's/Ok(Some("Brian Kernighan".into()))/Ok(Some(1))/; /query::Author/s/String/i32/' $module/src/starter.rs
+sed -i 's/Ok(Some("Brian Kernighan".into()))/Ok(Some(1i32))/' $module/src/starter.rs
 must_fail "a resolver with the wrong result type" "i32" "String"
 
 restore
@@ -161,12 +158,9 @@ TOML
   cat >"$tenant/src/lib.rs" <<RUST
 use cortenql::prelude::*;
 cortenql::module!();
-struct Release;
 #[resolver]
-impl FieldResolver<schema::query::Release> for Release {
-    async fn resolve(&self, _: FieldContext<schema::query::Release>) -> Result<String> {
-        Ok("$version".into())
-    }
+async fn release(_: FieldContext<schema::query::Release>) -> FieldResult<schema::query::Release> {
+    Ok("$version".into())
 }
 RUST
 done
