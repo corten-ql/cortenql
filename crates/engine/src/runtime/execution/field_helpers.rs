@@ -35,7 +35,7 @@ use crate::runtime::value::Outcome;
 
 /// The fields to execute on the current object, which is of type `object_type`.
 ///
-/// With incremental delivery, an object below a field collects the selections of each occurrence of that
+/// If parts can be delivered later, an object below a field collects the selections of each occurrence of that
 /// field on its own. Otherwise the merged selection set of the parameters is collected. Results are cached
 /// per execution, and with the plan if they are the same for each request.
 pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionParameters) -> Outcome<Arc<Collected>> {
@@ -50,7 +50,7 @@ pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionPar
 /// requests.
 fn known_fields(parameters: &ExecutionParameters) -> Option<&KnownFields> {
     let plan = &parameters.query_plan;
-    if parameters.request.incremental_execution_enabled || !plan.has_fixed_fields() {
+    if parameters.constants.can_deliver_in_parts || !plan.has_fixed_fields() {
         return None;
     }
     let (selections, known) = match (&parameters.origin, &parameters.field) {
@@ -78,7 +78,7 @@ pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContex
         schema: parameters.schema().clone(),
         variables: parameters.coerced_variables.clone(),
         fragments: parameters.query_plan.fragments.clone(),
-        incremental_execution_enabled: parameters.request.incremental_execution_enabled,
+        incremental_execution_enabled: parameters.constants.can_deliver_in_parts,
     }
 }
 
