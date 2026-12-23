@@ -42,7 +42,8 @@ impl FieldResolver<query::Products> for Products {
 struct ProductNode {
     catalog: Arc<Catalog>,
 }
-#[resolver(catalog)]
+#[resolver]
+#[inject(catalog)]
 impl BatchNodeResolver<Product> for ProductNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Product>>) -> Result<NodeResults<Product>> {
         self.catalog.product_calls.fetch_add(1, Ordering::Relaxed);
@@ -67,11 +68,9 @@ impl BatchNodeResolver<Product> for ProductNode {
 struct Stock {
     catalog: Arc<Catalog>,
 }
-#[resolver(catalog)]
+#[resolver(object = "id")]
+#[inject(catalog)]
 impl BatchFieldResolver<product::Stock> for Stock {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     /// The results have the order of the contexts.
     async fn batch_resolve(&self, contexts: Vec<FieldContext<product::Stock>>) -> Result<Vec<Result<i32>>> {
         self.catalog.stock_calls.fetch_add(1, Ordering::Relaxed);
