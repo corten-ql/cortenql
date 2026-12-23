@@ -1,12 +1,16 @@
 //! Fields that are only read from memory are written straight into the response (`plain_fields`). The response has to
 //! be the same as on the usual way, which an instrumentation that observes fields asks for.
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use futures_util::future::FutureExt;
 use serde_json::{json, Value};
 
 use super::harness::*;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;
+use crate::api::node_resolver_executor::NodeSelector;
+use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation};
@@ -17,7 +21,7 @@ const SDL: &str = "extend type Query { threads: [Thread] page: Page }
     type Comment { body: String! author: Person! thread: Thread votes: Int summary: String }
     type Person { name: String! avatar: String }
     type Secret { value: String }
-    type Page implements Node { id: ID! title: String! author: Person }
+    type Page implements Node { id: ID! title: String! author: Person next: Page views: Int }
     enum Kind { OPEN CLOSED }
     union Owner = Person | Page";
 
@@ -189,4 +193,23 @@ async fn deep_queries_give_the_same_response() {
     let query = format!("{{ threads {{ {} size {} }} }}", "size replies { ".repeat(levels), "}".repeat(levels));
     let result = run(json!([innermost]), &query, json!({})).await;
     assert_eq!(levels, data(&result).to_string().matches("replies").count());
+}
+
+#[tokio::test]
+async fn a_node_that_refers_to_itself_does_not_keep_the_response_waiting() {
+    // The page is its own next page. It is loaded once, so all of its `next` are the same reference, which is
+    // resolved again before the fields above are completed: those wait for `views`.
+    let load = |selector: NodeSelector, context: Context| async move {
+        let page = context.full_schema().schema().get_object("Page").unwrap();
+        let mut data = EngineObjectDataBuilder::from(page.clone());
+        data.put("title", json!("Page")).put("next", node_reference(&context, "Page", &selector.id));
+        Ok(data.build())
+    };
+    let engine = Module::of(schema(SDL))
+        .field("Query.page", Resolver::new(|call| async move { Ok(call.node("Page", "1")) }))
+        .field("Page.views", Resolver::new(|_| tokio::time::sleep(Duration::from_millis(20)).map(|()| Ok(json!(7)))))
+        .node("Page", NodeResolver::new(load))
+        .engine();
+    let expected = json!({"page": {"views": 7, "next": {"title": "Page", "next": {"title": "Page"}}}});
+    engine.assert_data("{ page { views next { title next { title } } } }", expected).await;
 }
