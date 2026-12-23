@@ -11,13 +11,14 @@ use std::sync::Arc;
 use apollo_compiler::ast::{
     Definition, DirectiveList, EnumValueDefinition, FieldDefinition, InputValueDefinition, OperationType, Value,
 };
+use apollo_compiler::diagnostic::ToCliReport;
 use apollo_compiler::parser::{Parser, SourceMap, SourceSpan};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 
 use crate::default_schema_factory::is_default_scalar;
 use crate::schema::schema_provenance::SchemaProvenance;
-use crate::source_location::SourceLocation;
+use crate::source_location::{line_and_column, SourceLocation};
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 /// A conflict or a syntax error, with the places in question.
@@ -100,8 +101,8 @@ impl Files {
             }
             Err(failure) => {
                 let first = failure.errors.iter().next().expect("a failure has an error");
-                let position = first.line_column_range().map(|range| range.start);
-                let (line, column) = position.map_or((-1, -1), |it| (it.line as i32, it.column as i32));
+                let position = first.error.location().and_then(|span| line_and_column(span, first.sources));
+                let (line, column) = position.unwrap_or((-1, -1));
                 let message = format!("at {name}:{line}:{column}: {}", first.error);
                 Err(SchemaDefinitionException {
                     message: match SchemaProvenance::supplying_plugin_of(Some(name)) {

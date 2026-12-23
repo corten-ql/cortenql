@@ -32,7 +32,17 @@ impl SourceLocation {
         if source_name == SDL_FILENAME {
             return Some(Self::new(-1, -1, Some(source_name)));
         }
-        let position = span.line_column(sources)?;
-        Some(Self::new(position.line as i32, position.column as i32, Some(source_name)))
+        let (line, column) = line_and_column(span, sources)?;
+        Some(Self::new(line, column, Some(source_name)))
     }
+}
+
+/// The line and column of the start of `span`, as graphql-java counts them: only a line feed starts a new line, and
+/// the column counts characters. `SourceSpan::line_column` counts bytes, so a letter like `ü` moves what is behind it.
+pub(crate) fn line_and_column(span: SourceSpan, sources: &SourceMap) -> Option<(i32, i32)> {
+    let before = sources.get(&span.file_id())?.source_text().get(..span.offset())?;
+    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+    let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = before[line_start..].chars().count() + 1;
+    Some((line as i32, column as i32))
 }

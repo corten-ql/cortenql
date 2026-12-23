@@ -321,6 +321,7 @@ fn find_operation<'a>(
     name: Option<&str>,
 ) -> Result<&'a Node<OperationDefinition>, GraphQLError> {
     let error = |message: String| GraphQLError {
+        locations: None,
         error_type: ErrorClassification::VALIDATION_ERROR,
         ..GraphQLError::new(message)
     };

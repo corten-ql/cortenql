@@ -18,6 +18,7 @@ use apollo_compiler::{Name, Node, Schema};
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
 use crate::scalars::{literal_text, scalar_type};
+use crate::source_location::line_and_column;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 /// Fails if a default value of an argument or input field does not fit its type, which `apollo-compiler` does
@@ -103,9 +104,9 @@ impl SchemaProblem {
     fn of(errors: &DiagnosticList) -> Self {
         let line = |error: Diagnostic<'_, DiagnosticData>| {
             let at = error.error.location().and_then(|span| {
-                let start = span.line_column_range(error.sources)?.start;
+                let (line, column) = line_and_column(span, error.sources)?;
                 let file = error.sources.get(&span.file_id())?;
-                Some(format!(" at {}:{}:{}", file.path().display(), start.line, start.column))
+                Some(format!(" at {}:{line}:{column}", file.path().display()))
             });
             format!("Error: {}{}", error.error, at.unwrap_or_default())
         };
