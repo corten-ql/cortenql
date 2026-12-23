@@ -9,6 +9,9 @@
 //! once per request ([`Shape`]). A plain field covers the objects and lists below it, if everything selected in them
 //! is plain too.
 //!
+//! A field with a resolver is not plain, but the list that the resolver returned can be ([`PlainValue`]). Then its
+//! items get no results of their own, unless somebody asks for them (`field_resolver::PlainList`).
+//!
 //! The result must be the same as without this. So there is no error handling here: if a value is not what the
 //! schema promises, `read` gives `None`, and the caller takes the usual way, which reports the error.
 use std::sync::Arc;
@@ -152,6 +155,43 @@ impl Shape {
     }
 }
 
+/// Whether every field needs a result: if somebody observes them, in a child plan (resolvers read the results of its
+/// fields), or if the operation has a `@defer`.
+fn needs_results(parameters: &ExecutionParameters) -> bool {
+    parameters.is_child_plan
+        || parameters.constants.can_deliver_in_parts
+        || parameters.constants.instrumentation.observes_fields()
+}
+
+/// The value of the current field, or an item of it, if everything selected in it is plain.
+pub struct PlainValue<'a> {
+    /// The parameters of the field or item.
+    parameters: &'a ExecutionParameters,
+    /// What the value looks like in the response.
+    shape: &'a Shape,
+}
+impl<'a> PlainValue<'a> {
+    /// `None` if something below the field is not plain, or if every field needs a result.
+    pub fn new(parameters: &'a ExecutionParameters, field: &'a CollectedField) -> Option<Self> {
+        if needs_results(parameters) {
+            return None;
+        }
+        let compute = || Shape::of_value(parameters, &parameters.step_info.ty, field, MAX_LEVELS).ok().flatten();
+        Some(Self { parameters, shape: field.value_shape(compute)? })
+    }
+    /// Whether nothing has to be started for this value. It can still turn out to be wrong.
+    pub fn is_in_memory(&self, value: &EngineValue) -> bool {
+        match self.shape {
+            Shape::TypeName(_) | Shape::Leaf(_) => true,
+            Shape::Object(_, fields) => are_in_memory(value, fields),
+        }
+    }
+    /// The value as it appears in the response, or `None` if there is something wrong with it.
+    pub fn write(&self, value: &EngineValue) -> Option<JsonValue> {
+        self.shape.write(self.parameters.schema().schema(), &self.parameters.step_info.ty, value)
+    }
+}
+
 /// The current object, if its plain fields can be read from memory.
 pub struct PlainObject<'a> {
     /// The parameters of the object.
@@ -162,13 +202,10 @@ pub struct PlainObject<'a> {
     is_reference: bool,
 }
 impl<'a> PlainObject<'a> {
-    /// `None` if the fields must take the usual way: if somebody observes them, in a child plan (resolvers read the
-    /// results of its fields), if the operation has a `@defer`, if the object can be asked for more fields later, or
-    /// if it is not there yet.
+    /// `None` if the fields must take the usual way: if every field needs a result, if the object can be asked for
+    /// more fields later, or if it is not there yet.
     pub fn new(parameters: &'a ExecutionParameters) -> Option<Self> {
-        let is_usual = parameters.is_child_plan
-            || parameters.constants.can_deliver_in_parts
-            || parameters.constants.instrumentation.observes_fields()
+        let is_usual = needs_results(parameters)
             || !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_))
             || parameters.resolution_policy != ResolutionPolicy::Standard
             || parameters.current_object_engine_result.mat_source().is_some()
