@@ -64,6 +64,17 @@ impl Show for Genre {
     }
 }
 
+impl Show for Order {
+    fn show(&self) -> String {
+        match self {
+            Order::Asc => "ASC",
+            Order::Desc => "DESC",
+            Order::Random => "RANDOM",
+        }
+        .into()
+    }
+}
+
 pub(crate) type Args<F> = <F as ResolverField>::Arguments;
 
 pub(crate) type Out<F> = <F as OutputField>::Value;
@@ -87,6 +98,26 @@ macro_rules! field {
     };
 }
 
+/// The same for a resolver of batches. The body gives the result of one context.
+macro_rules! batch_field {
+    ($name:ident, $field:ty, $requires:expr, |$ctx:ident| $body:expr) => {
+        struct $name;
+        #[resolver]
+        impl BatchFieldResolver<$field> for $name {
+            fn requires(&self) -> Requirements<Args<$field>> {
+                $requires
+            }
+            async fn batch_resolve(&self, contexts: Vec<FieldContext<$field>>) -> Result<Vec<Result<Out<$field>>>> {
+                let mut results = vec![];
+                for $ctx in contexts {
+                    let result: Result<Out<$field>> = async { $body }.await;
+                    results.push(result);
+                }
+                Ok(results)
+            }
+        }
+    };
+}
 pub(crate) fn object<A>(text: &str) -> Requirements<A> {
     Requirements::object(text)
 }
@@ -94,4 +125,4 @@ pub(crate) fn from_argument(name: &str, path: &str) -> Variable {
     Variable::from_argument(name, path)
 }
 
-pub(crate) use field;
+pub(crate) use {batch_field, field};

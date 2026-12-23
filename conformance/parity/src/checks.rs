@@ -9,6 +9,7 @@ use cortenql::engine::api::checker_result::{CheckerError, CheckerResult, Checker
 use cortenql::engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql::engine::api::engine_object_data::SyncEngineObjectData;
 use cortenql::engine::api::engine_schema::EngineSchema;
+use cortenql::engine::api::engine_value::EngineValue;
 use cortenql::engine::api::required_selection_set::RequiredSelectionSet;
 use cortenql::engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql::engine::api::selections_parser::parse_selections;
@@ -88,6 +89,21 @@ impl CheckerExecutorFactory for Checks {
             ("Query", "guarded") => check("guarded", ty, None, true, &[], |req, arguments, _| {
                 Ok(req.viewer.as_deref() != Some("admin") && arguments["level"].as_i64().unwrap() > 2)
             }),
+            ("Book", "sales") => check("sales", ty, Some("title author { name }"), true, &[], |_, _, book| {
+                let name = match book.unwrap().get("author")? {
+                    EngineValue::Null => return Ok(true),
+                    EngineValue::Object(author) => author.as_sync().unwrap().get("name")?,
+                    _ => unreachable!(),
+                };
+                Ok(name.to_json() == Some(Value::Null))
+            }),
+            ("Book", "summary") => check("summary", ty, None, true, &[], |req, _, _| {
+                if req.viewer.as_deref() == Some("crash") {
+                    argument("check crashed")
+                } else {
+                    Ok(false)
+                }
+            }),
             ("Author", "label") => {
                 let up = [SelectionSetVariable::from_argument("up", "long")];
                 check("label", ty, Some("displayName(upper: $up)"), true, &up, |_, _, author| {
@@ -99,6 +115,8 @@ impl CheckerExecutorFactory for Checks {
     }
     fn checker_executor_for_type(&self, _: &EngineSchema, ty: &str) -> Found {
         match ty {
+            "Review" => check("Review", ty, Some("rating"), true, &[], |_, _, it| Ok(read(&it, "rating")? == 1)),
+            "Tip" => check("Tip", ty, None, true, &[], |req, _, _| Ok(req.viewer.as_deref() == Some("blocked"))),
             "Author" => check("Author", ty, Some("id"), true, &[], |req, _, author| {
                 Ok(req.viewer.as_deref() == Some("blocked") && local_id(&author)? == "a2")
             }),
