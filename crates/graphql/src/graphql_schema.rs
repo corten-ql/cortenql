@@ -14,7 +14,7 @@ use apollo_compiler::diagnostic::{Diagnostic, ToCliReport};
 use apollo_compiler::schema::{Component, ComponentName, ExtendedType};
 use apollo_compiler::validation::Valid;
 use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
-use apollo_compiler::{Name, Node, Schema};
+use apollo_compiler::{name, Name, Node, Schema};
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
 use crate::scalars::{literal_text, scalar_type};
@@ -141,6 +141,20 @@ static GRAPHQL_JAVA_DIRECTIVES: LazyLock<TypeDefinitionRegistry> = LazyLock::new
     TypeDefinitionRegistry::parse(sdl, "graphql-java-directives.graphqls").expect("the built-in directives parse")
 });
 
+/// Adds `isOneOf` to the introspection type `__Type`. `apollo-compiler` does not have it yet, and the
+/// query of a tool that asks for it is refused without it.
+fn add_is_one_of(schema: &mut Schema) {
+    let Some(ExtendedType::Object(ty)) = schema.types.get_mut("__Type") else { return };
+    let field = FieldDefinition {
+        description: None,
+        name: name!("isOneOf"),
+        arguments: Vec::new(),
+        ty: Type::Named(name!("Boolean")),
+        directives: Default::default(),
+    };
+    ty.make_mut().fields.insert(name!("isOneOf"), Component::new(field));
+}
+
 /// The assembled schema plus the definitions it was made from. Cheap to clone.
 /// Dereferences to the [`Schema`] of `apollo-compiler`, where extensions are folded in.
 #[derive(Clone)]
@@ -175,13 +189,13 @@ impl GraphQLSchema {
                 registry.add(Definition::DirectiveDefinition(directive.clone()))?;
             }
         }
-        let schema = Schema::builder()
+        let mut schema = Schema::builder()
             .ignore_builtin_redefinitions()
             .add_ast(&registry.to_document())
             .build()
-            .map_err(|e| SchemaProblem::of(&e.errors))?
-            .validate()
             .map_err(|e| SchemaProblem::of(&e.errors))?;
+        add_is_one_of(&mut schema);
+        let schema = schema.validate().map_err(|e| SchemaProblem::of(&e.errors))?;
         Ok(Self { registry: Arc::new(registry), schema: Arc::new(schema) })
     }
 
