@@ -5,6 +5,7 @@
 //! `::cortenql::tenant_runtime`. The `cortenql` package provides this library name by default. If you rename
 //! the dependency to `graph`, add `extern crate graph as cortenql;` at your crate root.
 mod fragment;
+mod function;
 mod provide;
 mod resolver;
 mod schema;
@@ -67,10 +68,24 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
     quote!(::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/schema.rs"));).into()
 }
 
-/// Registers a resolver, so that `cortenql::module!` and `tenant_module!` find it. Goes on the `impl` of
-/// `FieldResolver`, `BatchFieldResolver`, `NodeResolver` or `BatchNodeResolver`.
+/// Makes a function a resolver, which `cortenql::module!` and `tenant_module!` find. Goes on an `async fn`.
 ///
-/// The resolver is a unit struct, or its fields are services and [`#[inject]`](macro@inject) names them.
+/// The first parameter says what the function resolves:
+///
+/// | First parameter                  | Resolves                                            | Returns                         |
+/// |----------------------------------|-----------------------------------------------------|---------------------------------|
+/// | `FieldContext<query::Book>`      | a field with `@resolver`                            | `FieldResult<query::Book>`      |
+/// | `BatchFieldContext<query::Book>` | a field with `@resolver(isBatching: true)`          | `BatchFieldResult<query::Book>` |
+/// | `NodeContext<Book>`              | a node of a type with `@resolver`                   | `NodeResult<Book>`              |
+/// | `BatchNodeContext<Book>`         | nodes of a type with `@resolver(isBatching: true)`  | `BatchNodeResult<Book>`         |
+///
+/// The attribute reads these names, so do not rename them in an import. The results are other names for a `Result`, so
+/// `Result<String>` is also right for a field of type `String!`.
+///
+/// Each further parameter is a service, such as a database: a `&T`, or an `Arc<T>` if the function has to keep it. `T`
+/// can be a trait, as in `&dyn Clock`. It gets the service of its type: one that was given to the module, or else one
+/// that the module makes with [`#[provide]`](macro@provide). The services are looked up once, when the module is put
+/// together, and the service does not start if one is missing.
 ///
 /// A field resolver can require selections, which the engine resolves before it runs the resolver:
 ///
@@ -84,43 +99,51 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 ///   the value with it.
 ///
 /// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
-/// describes. The build of the service checks it against the schema, and the compiler does not. The attribute writes
-/// the method `requires` of the trait. Write that method yourself, without these properties, if the requirements are
-/// built at runtime, or if the text is not a string literal but a constant, `concat!` or `include_str!`.
+/// describes. The build of the service checks it against the schema, and the compiler does not.
 ///
-/// The rest of the `impl` is not changed. The attribute also adds an entry to a list that the linker collects, with the
-/// path of the Rust module, so that `tenant_module!` can take the resolvers of its module.
-///
-/// It is a compile error to use it on anything other than an `impl` of one of the four traits with one type
-/// argument, or on a generic `impl`. Register a generic resolver with the methods of `TenantModule` instead.
+/// The function is not changed, so Rust code can call it as well. The attribute writes a struct with the services, whose
+/// `impl` of the trait calls the function, and adds an entry to a list that the linker collects, with the path of the
+/// Rust module, so that `tenant_module!` can take the resolvers of its module.
 ///
 /// ```ignore
-/// // A resolver without dependencies:
-/// struct Greeting;
 /// #[resolver]
-/// impl FieldResolver<query::Greeting> for Greeting {
-///     async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
-///         Ok(Some("Hello, World!".into()))
-///     }
+/// async fn greeting(_: FieldContext<query::Greeting>) -> FieldResult<query::Greeting> {
+///     Ok(Some("Hello, World!".into()))
 /// }
 ///
-/// // A resolver that needs two other fields of the user:
-/// struct FullName;
+/// // Needs two other fields of the user:
 /// #[resolver(object = "firstname lastname")]
-/// impl FieldResolver<user::FullName> for FullName {
-///     async fn resolve(&self, ctx: FieldContext<user::FullName>) -> Result<String> {
-///         let user = ctx.object_value().await?;
-///         Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
-///     }
+/// async fn full_name(ctx: FieldContext<user::FullName>) -> FieldResult<user::FullName> {
+///     let user = ctx.object_value().await?;
+///     Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
+/// }
+///
+/// // Needs a service:
+/// #[resolver]
+/// async fn create_user(ctx: FieldContext<mutation::CreateUser>, database: &Database) -> FieldResult<mutation::CreateUser> {
+///     let input = ctx.arguments().input()?;
+///     let id = database.add(&input.firstname()?, &input.lastname()?);
+///     ctx.node_ref(&GlobalID::new(id))
 /// }
 /// ```
+///
+/// # On an `impl`
+///
+/// The attribute also goes on the `impl` of one of the four traits. The resolver is then a unit struct, or its fields
+/// are services and [`#[inject]`](macro@inject) names them. This is for requirements that are built at runtime, or
+/// whose text is not a string literal but a constant, `concat!` or `include_str!`: write the method `requires` of the
+/// trait yourself, without the properties above.
+///
+/// A generic function or `impl` is a compile error. Register a generic resolver with the methods of `TenantModule`
+/// instead.
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
     resolver::expand(arguments.into(), item.into()).into()
 }
 
 /// Names the fields of a resolver that are services, such as a database. Goes on the `impl` together with
-/// [`#[resolver]`](macro@resolver), above or below it.
+/// [`#[resolver]`](macro@resolver), above or below it. A resolver that is a function has its services as parameters and
+/// does not need this.
 ///
 /// The names must be all fields of the struct. Each gets the service of its type: one that was given to the
 /// module, or else one that the module makes with [`#[provide]`](macro@provide). The service does not start if one
@@ -166,12 +189,9 @@ pub fn inject(fields: TokenStream, item: TokenStream) -> TokenStream {
 /// #[fragment]
 /// const CHARACTER_IDENTITY_FIELDS: &str = "fragment CharacterIdentityFields on Character { name birthYear }";
 ///
-/// struct DisplayName;
 /// #[resolver(object = "fragment _ on Character { ...CharacterIdentityFields }")]
-/// impl FieldResolver<character::DisplayName> for DisplayName {
-///     async fn resolve(&self, ctx: FieldContext<character::DisplayName>) -> Result<Option<String>> {
-///         ctx.object_value().await?.name_or_throw()
-///     }
+/// async fn display_name(ctx: FieldContext<character::DisplayName>) -> FieldResult<character::DisplayName> {
+///     ctx.object_value().await?.name_or_throw()
 /// }
 /// ```
 #[proc_macro_attribute]
@@ -179,8 +199,8 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
     fragment::expand(arguments.into(), item.into()).into()
 }
 
-/// Makes a service that the resolvers of the module get with [`#[inject]`](macro@inject), so that nobody has to
-/// hand it to the module. Goes on a struct or on a function, in any file of the module.
+/// Makes a service for the [resolvers](macro@resolver) of the module that have a parameter of its type, so that nobody
+/// has to hand it to the module. Goes on a struct or on a function, in any file of the module.
 ///
 /// - On a struct, the service is made with `Default`.
 /// - On a function, the service is what the function returns: `T` or `Arc<T>`, also in a `Result`. Its parameters
@@ -214,12 +234,8 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 ///     Cast::of(&characters, &films)
 /// }
 ///
-/// struct AllCharacters {
-///     characters: Arc<Characters>,
-/// }
 /// #[resolver]
-/// #[inject(characters)]
-/// impl FieldResolver<query::AllCharacters> for AllCharacters { ... }
+/// async fn all_characters(ctx: FieldContext<query::AllCharacters>, characters: &Characters) -> FieldResult<query::AllCharacters> { ... }
 /// ```
 #[proc_macro_attribute]
 pub fn provide(arguments: TokenStream, item: TokenStream) -> TokenStream {

@@ -356,6 +356,11 @@ impl<F: HasObjectValue> BatchObjectValues<F> for BatchFieldContext<F> {
 /// }
 /// ```
 pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
+    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
+    /// path of the function.
+    fn resolver_name() -> &'static str {
+        std::any::type_name::<Self>()
+    }
     /// The fields that the resolver needs before it runs. None by default. The properties `object` and `query` of
     /// `#[resolver]` write this method. Called once, when the resolver is added to its module, not for each request.
     fn requires(&self) -> Requirements<F::Arguments> {
@@ -389,6 +394,11 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
 /// }
 /// ```
 pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
+    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
+    /// path of the function.
+    fn resolver_name() -> &'static str {
+        std::any::type_name::<Self>()
+    }
     /// The fields that the resolver needs before it runs. None by default. The properties `object` and `query` of
     /// `#[resolver]` write this method. Called once, when the resolver is added to its module, not for each request.
     fn requires(&self) -> Requirements<F::Arguments> {
@@ -424,6 +434,11 @@ pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
 /// }
 /// ```
 pub trait NodeResolver<T: UnbatchedNode>: Send + Sync + 'static {
+    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
+    /// path of the function.
+    fn resolver_name() -> &'static str {
+        std::any::type_name::<Self>()
+    }
     /// Loads the node with the ID of the context. An `Err` fails every field that refers to the node.
     ///
     /// The node must be made with a builder, and not with
@@ -453,6 +468,11 @@ pub trait NodeResolver<T: UnbatchedNode>: Send + Sync + 'static {
 /// }
 /// ```
 pub trait BatchNodeResolver<T: BatchedNode>: Send + Sync + 'static {
+    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
+    /// path of the function.
+    fn resolver_name() -> &'static str {
+        std::any::type_name::<Self>()
+    }
     /// Gives a result for each context, with the context as its key. The order does not matter.
     ///
     /// An `Err` for a context fails that node only. An outer `Err`, a panic, a missing context or one that was
