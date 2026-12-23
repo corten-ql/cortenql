@@ -19,9 +19,11 @@ my-app/
 
 One line in `lib.rs` makes the crate a module: `cortenql::module!();`. It reads every file in the folder `schema`, generates the Rust types in `crate::schema`, and collects every `#[resolver]` of the crate. There is no list of files or resolvers to keep up to date. The host lists the modules in `compose([books::module(), authors::module()])`. What resolvers need from the host, such as a database, it adds with `books::module().with_service(database)`, and a resolver takes it as a parameter, `database: &Database`. What a module can make itself has [`#[provide]`](field-resolvers.md#what-a-module-provides-itself) where it is defined, and needs no line in `lib.rs`.
 
+To add a module to an app, run `cargo new --lib modules/films` and `cargo add films --path modules/films`, and add `films::module()` to `compose`. Nothing else changes.
+
 The name of the crate identifies the tenant in errors and metrics.
 
-The types exist only in the compiler. If you want to open them as a file, a `build.rs` can write it: see [Where the generated code is](../getting-started.md#where-the-generated-code-is).
+The types exist only in the compiler. If you want to open them as a file, a `build.rs` can write it: see [Where the generated code is](schema.md#where-the-generated-code-is).
 
 ## By hand
 

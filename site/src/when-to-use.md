@@ -39,4 +39,4 @@ These ideas are not new. They are those of [Viaduct](project/viaduct.md), which 
 
 ## Next
 
-[Getting started](getting-started.md) builds a small app in ten minutes.
+[Getting started](getting-started.md) builds a small app in four steps.
