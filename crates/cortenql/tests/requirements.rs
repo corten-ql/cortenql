@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use cortenql::prelude::*;
-use schema::{person, query, Person};
+use schema::{person, query, Person, PersonCardArguments};
 use serde_json::json;
 
 mod schema {
@@ -57,6 +57,25 @@ impl FieldResolver<person::Label> for Label {
     }
 }
 
+/// Has a variable that a function computes, next to one from an argument.
+struct Card;
+#[resolver(
+    object = "last @include(if: $formal)",
+    query = "title(name: $who)",
+    variables(who = computed("String!"), formal = argument("formal")),
+    provider = card_variables,
+)]
+impl FieldResolver<person::Card> for Card {
+    async fn resolve(&self, ctx: FieldContext<person::Card>) -> Result<String> {
+        let title = ctx.query_value().await?.title_or_throw()?;
+        Ok(if ctx.arguments().formal()? { title + " " + &ctx.object_value().await?.last_or_throw()? } else { title })
+    }
+}
+async fn card_variables(ctx: VariablesContext<PersonCardArguments>) -> Result<Variables> {
+    let who = if ctx.arguments().formal()? { "L." } else { "Luke" };
+    Ok(Variables::new().with("who", who.to_owned()))
+}
+
 #[tokio::test]
 async fn resolvers_get_what_their_attributes_name() -> Result<()> {
     let module = tenant_module!("people", Services::default().with(Arc::new(Hello("Hi"))))?;
@@ -65,6 +84,11 @@ async fn resolvers_get_what_their_attributes_name() -> Result<()> {
     let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     let person =
         json!({ "greeting": "Hi, Luke Skywalker", "short": "Hi, Luke", "label": "Hi, Luke and Luke Skywalker" });
+    assert_eq!(json!({ "data": { "person": person } }), json!(result.to_specification()));
+
+    let query = "{ person { card(formal: true) short: card(formal: false) } }";
+    let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
+    let person = json!({ "card": "Master L. Skywalker", "short": "Master Luke" });
     assert_eq!(json!({ "data": { "person": person } }), json!(result.to_specification()));
     Ok(())
 }

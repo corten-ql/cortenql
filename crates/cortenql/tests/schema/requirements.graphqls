@@ -7,4 +7,5 @@ type Person {
   last: String!
   greeting(short: Boolean!): String! @resolver
   label: String! @resolver
+  card(formal: Boolean!): String! @resolver
 }
