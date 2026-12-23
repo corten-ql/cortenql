@@ -46,6 +46,12 @@ The concepts are explained in `site/src`, with code from the crate `site/snippet
 
 The engine follows Airbnb Viaduct at the commit named in `NOTICE`. If you change what a query returns or an error says, check what upstream does and note a deliberate difference in `docs/differences-from-upstream.md`.
 
+The parity and conformance tests protect what was ported. They say nothing about a feature that Viaduct does not have, so their success is no evidence that it works:
+
+- **A new feature** comes with tests of its own. If the GraphQL specification says how it behaves, as for subscriptions, extend the model in `conformance/model` as well. It cannot be in the app of `conformance/parity`, whose schema has to run on Viaduct.
+- **Another way to write or set up the same thing** leaves the recorded answers as they are.
+- **A deliberate difference** in an answer that Viaduct gives as well is decided by the maintainer before the tests change. After that, add it to `docs/differences-from-upstream.md` and to the known differences of the test that fails, in the same pull request.
+
 ## Style
 
 - `rustfmt` with the settings in `rustfmt.toml` (lines up to 120 characters)
