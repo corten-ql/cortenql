@@ -63,6 +63,8 @@ pub struct CollectedField {
     selection_set: OnceLock<Result<Option<Arc<SelectionSet>>, Throwable>>,
     /// See `plain_shape`.
     plain_shape: OnceLock<Option<Shape>>,
+    /// See `value_shape`.
+    value_shape: OnceLock<Option<Shape>>,
     /// The fields of the objects that this field resolves to.
     pub(crate) subfields: KnownFields,
 }
@@ -74,7 +76,8 @@ impl CollectedField {
     pub fn new(occurrences: Vec<FieldDetails>, schema: EngineSchema) -> Self {
         assert!(!occurrences.is_empty(), "a collected field has occurrences");
         let subfields = KnownFields::default();
-        Self { occurrences, schema, selection_set: OnceLock::new(), plain_shape: OnceLock::new(), subfields }
+        let (plain_shape, value_shape) = (OnceLock::new(), OnceLock::new());
+        Self { occurrences, schema, selection_set: OnceLock::new(), plain_shape, value_shape, subfields }
     }
     /// Every selection of this response key, in the order of the query. Never empty.
     pub fn occurrences(&self) -> &[FieldDetails] {
@@ -112,6 +115,10 @@ impl CollectedField {
     /// when first asked for. It is the same for each object, since they all have the type that this was collected for.
     pub fn plain_shape(&self, compute: impl FnOnce() -> Option<Shape>) -> Option<&Shape> {
         self.plain_shape.get_or_init(compute).as_ref()
+    }
+    /// The same for the value of the field when it is there, also if a resolver gives it.
+    pub fn value_shape(&self, compute: impl FnOnce() -> Option<Shape>) -> Option<&Shape> {
+        self.value_shape.get_or_init(compute).as_ref()
     }
     /// Merges the selection sets of the occurrences. A set that several occurrences share is used once.
     fn merge_selection_sets(&self) -> Result<Option<Arc<SelectionSet>>, Throwable> {

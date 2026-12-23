@@ -241,6 +241,7 @@ impl Reader<'_> {
                 EngineResult::Null => Ok(Ok(EngineValue::Null)),
                 EngineResult::Leaf(value) => Ok(Ok(value.clone())),
                 EngineResult::List(cells) => self.read_items(cells, state, path).await,
+                EngineResult::PlainList(list) => self.read_items(&list.cells()?, state, path).await,
                 EngineResult::Object(object) => {
                     if let Some(failure) = object.resolved_exception().await {
                         return Ok(Err(failure));
