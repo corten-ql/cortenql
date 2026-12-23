@@ -14,11 +14,54 @@ pub(crate) fn req(ctx: &Context) -> &Request {
 pub(crate) fn log(ctx: &Context, text: String) {
     req(ctx).log.lock().expect("no resolver panics while it has the log").push(text);
 }
+pub(crate) fn number(id: &str) -> i32 {
+    id.get(1..).and_then(|n| n.parse().ok()).unwrap_or(-1)
+}
 pub(crate) fn state<T>(text: impl Into<String>) -> Result<T> {
     Err(IllegalStateException(text.into()).into())
 }
 pub(crate) fn argument<T>(text: impl Into<String>) -> Result<T> {
     Err(IllegalArgumentException(text.into()).into())
+}
+
+/// Shows a value as Kotlin does.
+pub(crate) trait Show {
+    fn show(&self) -> String;
+}
+
+impl<T: Show> Show for Option<T> {
+    fn show(&self) -> String {
+        self.as_ref().map_or("null".into(), Show::show)
+    }
+}
+
+impl<T: Show> Show for Vec<T> {
+    fn show(&self) -> String {
+        format!("[{}]", self.iter().map(Show::show).collect::<Vec<_>>().join(","))
+    }
+}
+
+impl<T> Show for GlobalID<T> {
+    fn show(&self) -> String {
+        format!("{}:{}", self.type_name(), self.internal_id())
+    }
+}
+
+macro_rules! show {
+    ($($type:ty),*) => { $(impl Show for $type { fn show(&self) -> String { self.to_string() } })* };
+}
+
+show!(i32, i64, bool, String);
+
+impl Show for Genre {
+    fn show(&self) -> String {
+        match self {
+            Genre::Fiction => "FICTION",
+            Genre::NonFiction => "NON_FICTION",
+            Genre::Science => "SCIENCE",
+        }
+        .into()
+    }
 }
 
 pub(crate) type Args<F> = <F as ResolverField>::Arguments;
@@ -42,6 +85,13 @@ macro_rules! field {
             }
         }
     };
+}
+
+pub(crate) fn object<A>(text: &str) -> Requirements<A> {
+    Requirements::object(text)
+}
+pub(crate) fn from_argument(name: &str, path: &str) -> Variable {
+    Variable::from_argument(name, path)
 }
 
 pub(crate) use field;
