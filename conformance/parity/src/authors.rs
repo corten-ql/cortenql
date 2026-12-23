@@ -11,8 +11,9 @@ pub(crate) fn genre(n: i32) -> Genre {
     [Genre::Fiction, Genre::NonFiction, Genre::Science][n.rem_euclid(3) as usize]
 }
 
-pub(crate) fn name_of(n: i32) -> Option<String> {
-    (n != 4).then(|| format!("Author {n}"))
+pub(crate) fn name_of(ctx: &Context, n: i32) -> Option<String> {
+    let changed = req(ctx).names.lock().unwrap().get(&format!("a{n}")).cloned();
+    changed.or_else(|| (n != 4).then(|| format!("Author {n}")))
 }
 
 pub(crate) fn author_ref(ctx: &ResolverContext, n: i32) -> Result<Author> {
@@ -40,7 +41,7 @@ pub(crate) fn author(ctx: &ResolverContext, id: &str) -> Result<Author> {
     ];
     Author::builder(ctx)
         .id(GlobalID::new(id))
-        .name(name_of(n))
+        .name(name_of(ctx, n))
         .email(format!("{id}@x.org"))
         .born(NaiveDate::from_ymd_opt(1950 + n, n as u32, 10 + n as u32))
         .genres((0..n % 3).map(|it| genre(n + it)).collect::<Vec<_>>())
