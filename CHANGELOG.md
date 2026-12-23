@@ -12,6 +12,7 @@
 ### Changed
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
+- `schema!`, `module!` and `cortenql::build()` check the rules that the Gradle plugin of Viaduct checks, such as that a field with arguments has `@resolver` and that `first` of a connection can be null. A schema that breaks one does not compile, and the message names the file and the field.
 - `cortenql_graphql::bit_vector` is removed. The crate `fixedbitset` does the same.
 - `with_proxy_resolver_factory` and `ResolverMetadata::is_remote` are removed. They were an extension point ported from Viaduct, for running resolvers on another server. The framework only had a placeholder that did nothing.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.

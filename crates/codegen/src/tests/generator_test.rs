@@ -141,3 +141,19 @@ fn backing_data_of_another_module_is_left_out() {
     assert!(code.contains("BackingData<crate::Own>") && code.contains("pub fn title("), "{code}");
     assert!(!code.contains("crate::Cast") && !code.contains("pub fn cast("), "{code}");
 }
+
+#[test]
+fn a_schema_has_to_follow_the_rules_of_cortenql() {
+    let connection = "extend type Query { films(first: Int!, after: String): FilmConnection @resolver }
+        type Film { title: String }
+        type FilmEdge @edge { node: Film cursor: String! }
+        type FilmConnection @connection { edges: [FilmEdge] pageInfo: PageInfo! }";
+    let refused = |sdl: &str| generate_from_sources(&[("film.graphqls", sdl)]).unwrap_err().to_string();
+    let error = refused(connection);
+    assert!(error.contains("film.graphqls:Query.films.first: "), "{error}");
+    assert!(generate_from_sources(&[("film.graphqls", &connection.replace("Int!", "Int"))]).is_ok());
+
+    // Every problem is listed, each on its own line.
+    let error = refused("extend type Query { film(id: Int): String size: Length } scalar Length");
+    assert_eq!(2, error.lines().count(), "{error}");
+}
