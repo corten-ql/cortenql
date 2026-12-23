@@ -1,7 +1,8 @@
 use super::starwars::*;
 use super::*;
 use crate::registration::Services;
-use crate::{inject, resolver, tenant_module};
+use crate::{fragment, inject, resolver, tenant_module};
+use cortenql_tenant_api::input::NoArguments;
 
 trait Names: Send + Sync {
     fn name(&self, id: &str) -> String;
@@ -69,6 +70,63 @@ mod team {
         }
     }
 }
+/// Has fragments in constants, here and in a module below.
+mod summaries {
+    use super::*;
+
+    pub fn module() -> Result<TenantModule> {
+        tenant_module!("summaries")
+    }
+
+    #[fragment]
+    pub const BASICS: &str = "fragment Basics on Film { title ...Kind }";
+
+    mod kinds {
+        use super::*;
+
+        #[fragment]
+        const KIND: &str = "fragment Kind on Film { type }";
+    }
+
+    struct FilmById;
+    #[resolver]
+    impl FieldResolver<query::Film> for FilmById {
+        async fn resolve(&self, ctx: FieldContext<query::Film>) -> Result<Option<Film>> {
+            Film::builder(&ctx).id(ctx.arguments().id()?).title("A").type_("film").build().map(Some)
+        }
+    }
+
+    struct Summary;
+    #[resolver]
+    impl FieldResolver<film::Summary> for Summary {
+        fn requires(&self) -> Requirements<NoArguments> {
+            Requirements::object("fragment _ on Film { ...Basics }")
+        }
+        async fn resolve(&self, ctx: FieldContext<film::Summary>) -> Result<Option<String>> {
+            let film = ctx.object_value().await?;
+            Ok(Some(format!("{} {}", film.title_or_throw()?, film.type_or_throw()?.unwrap_or_default())))
+        }
+    }
+}
+/// Uses a fragment of `summaries`, which it does not have.
+mod strangers {
+    use super::*;
+
+    pub fn module() -> Result<TenantModule> {
+        tenant_module!("strangers")
+    }
+
+    struct Summary;
+    #[resolver]
+    impl FieldResolver<film::Summary> for Summary {
+        fn requires(&self) -> Requirements<NoArguments> {
+            Requirements::object("fragment _ on Film { ...Basics }")
+        }
+        async fn resolve(&self, _: FieldContext<film::Summary>) -> Result<Option<String>> {
+            Ok(None)
+        }
+    }
+}
 /// Its path starts with the same letters, but it is not part of `team`.
 mod team_two {
     use super::*;
@@ -101,6 +159,19 @@ async fn each_module_has_the_resolvers_below_it() {
     let response = execute([team], ExecutionInput::new(query)).await;
     let expected = json!({ "heroes": heroes, "statistics": { "latestFilm": null } });
     assert_eq!(expected, response.data);
+}
+
+#[tokio::test]
+async fn fragments_in_constants_belong_to_their_module() {
+    let query = format!("{{ film(id: \"{}\") {{ summary }} }}", global_id("Film", "1"));
+    let response = execute([summaries::module().unwrap()], ExecutionInput::new(&query)).await;
+    assert_eq!(json!({ "film": { "summary": "A film" } }), response.into_data());
+    // The attribute leaves the constant as it is.
+    assert_eq!("fragment Basics on Film { title ...Kind }", summaries::BASICS);
+
+    let error = builder_for(STARWARS, [strangers::module().unwrap()]).unwrap().build().await.err().unwrap();
+    let error = causes(error);
+    assert!(error.contains("Undefined fragment 'Basics'"), "{error}");
 }
 
 #[test]

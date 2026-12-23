@@ -22,6 +22,8 @@
 //!   that resolvers implement.
 //! - [`resolver`] and [`inject`]: the attributes on these `impl`s. The first registers the resolver and names the
 //!   fields it needs before it runs, the second names its services.
+//! - [`fragment`]: the attribute on a constant with GraphQL fragments, which the resolvers of the module can then
+//!   spread by name.
 //! - [`FieldContext`](prelude::FieldContext) and [`NodeContext`](prelude::NodeContext): what a resolver gets.
 //! - [`GlobalID`](prelude::GlobalID) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
 //!   lists with pages.
@@ -65,6 +67,8 @@ pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, Grap
 pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
 pub use cortenql_tenant_api::{batching, Result, Throwable};
 pub use cortenql_tenant_runtime::access_checks::AccessChecks;
+/// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
+pub use cortenql_tenant_runtime::fragment;
 /// Names the fields of a resolver that are services. Goes together with [`resolver`].
 pub use cortenql_tenant_runtime::inject;
 pub use cortenql_tenant_runtime::registration::Services;
@@ -89,7 +93,7 @@ pub mod prelude {
     pub use cortenql_tenant_api::variables::Variables;
 
     pub use crate::{
-        compose, inject, load_modules, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder,
+        compose, fragment, inject, load_modules, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder,
         ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant,
         TenantModule, Throwable,
     };

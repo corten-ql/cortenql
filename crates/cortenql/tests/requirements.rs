@@ -1,4 +1,5 @@
-//! What a resolver declares with `#[resolver(...)]` and `#[inject(...)]`, in a running service.
+//! What a resolver declares with `#[resolver(...)]` and `#[inject(...)]`, and a fragment with `#[fragment]`, in a
+//! running service.
 use std::sync::Arc;
 
 use cortenql::prelude::*;
@@ -41,12 +42,16 @@ impl FieldResolver<person::Greeting> for Greeting {
     }
 }
 
+/// What `Label` requires of its person.
+#[fragment]
+const NAMES: &str = "fragment Names on Person { first last }";
+
 struct Label {
     hello: Arc<Hello>,
 }
 #[inject(hello)]
 #[resolver(
-    object = "first last",
+    object = "...Names",
     query = "person { first } title(name: $who, rank: $rank)",
     variables(who = object_field("last"), rank = query_field("person.first")),
 )]

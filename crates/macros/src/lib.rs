@@ -1,9 +1,10 @@
-//! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver) and
-//! [`#[inject]`](macro@inject).
+//! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver),
+//! [`#[inject]`](macro@inject) and [`#[fragment]`](macro@fragment).
 //!
 //! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::tenant_api` and
 //! `::cortenql::tenant_runtime`. The `cortenql` package provides this library name by default. If you rename
 //! the dependency to `graph`, add `extern crate graph as cortenql;` at your crate root.
+mod fragment;
 mod resolver;
 mod schema;
 
@@ -145,4 +146,33 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn inject(fields: TokenStream, item: TokenStream) -> TokenStream {
     resolver::expand_inject(fields.into(), item.into()).into()
+}
+
+/// Makes the fragments in a constant known to the module, so that its resolvers can spread them by name in what
+/// they require and in the queries they run. Goes on a `const` of type `&str` that has one or more definitions
+/// like `fragment Name on Type { field }`, in any file of the module.
+///
+/// The constant itself is not changed, so Rust code can use it as well. The attribute adds an entry to a list that
+/// the linker collects, with the path of the Rust module, in the same way as [`#[resolver]`](macro@resolver).
+/// `cortenql::module!` and `tenant_module!` take the entries of their module, so a fragment is only known to the
+/// module it is written in.
+///
+/// A syntax mistake in a string literal is a compile error. A field that the type does not have, and two
+/// fragments with one name in a module, are found when the service starts.
+///
+/// ```ignore
+/// #[fragment]
+/// const CHARACTER_IDENTITY_FIELDS: &str = "fragment CharacterIdentityFields on Character { name birthYear }";
+///
+/// struct DisplayName;
+/// #[resolver(object = "fragment _ on Character { ...CharacterIdentityFields }")]
+/// impl FieldResolver<character::DisplayName> for DisplayName {
+///     async fn resolve(&self, ctx: FieldContext<character::DisplayName>) -> Result<Option<String>> {
+///         ctx.object_value().await?.name_or_throw()
+///     }
+/// }
+/// ```
+#[proc_macro_attribute]
+pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
+    fragment::expand(arguments.into(), item.into()).into()
 }

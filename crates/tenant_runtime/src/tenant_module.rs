@@ -91,7 +91,7 @@ impl TenantModule {
         self.add_node::<T, _>(Batched(Arc::new(resolver)))
     }
     /// Adds a document of fragments that all operations and required selections of the module can use by name.
-    /// Can be called several times. The document is parsed by [`resolvers`](Self::resolvers).
+    /// Can be called several times. `tenant_module!` calls it for each constant with `#[fragment]`. The document is parsed by [`resolvers`](Self::resolvers).
     pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
         self.named_fragments.push(document.into());
         self
