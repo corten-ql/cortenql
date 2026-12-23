@@ -1,8 +1,7 @@
 use super::starwars::*;
 use super::*;
 use crate::registration::Services;
-use crate::{fragment, inject, provide, resolver, tenant_module};
-use cortenql_tenant_api::input::NoArguments;
+use crate::{fragment, provide, resolver, tenant_module};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 trait Names: Send + Sync {
@@ -15,6 +14,8 @@ impl Names for Upper {
     }
 }
 
+struct Prefix(&'static str);
+
 /// Has all kinds of resolvers.
 mod team {
     use super::*;
@@ -23,51 +24,35 @@ mod team {
         tenant_module!("team", services)
     }
 
-    struct Heroes;
     #[resolver]
-    impl FieldResolver<query::Heroes> for Heroes {
-        async fn resolve(&self, ctx: FieldContext<query::Heroes>) -> Result<Vec<Option<Character>>> {
-            let hero = |id: &str| Ok(Some(ctx.node_ref::<Human>(&GlobalID::new(id))?.into()));
-            ["luke", "leia"].into_iter().map(hero).collect()
-        }
+    async fn heroes(ctx: FieldContext<query::Heroes>) -> FieldResult<query::Heroes> {
+        let hero = |id: &str| Ok(Some(ctx.node_ref::<Human>(&GlobalID::new(id))?.into()));
+        ["luke", "leia"].into_iter().map(hero).collect()
     }
 
     mod nodes {
         use super::*;
 
-        struct HumanNode {
-            names: Arc<dyn Names>,
-            prefix: Arc<String>,
-        }
         #[resolver]
-        #[inject(names, prefix)]
-        impl BatchNodeResolver<Human> for HumanNode {
-            async fn batch_resolve(&self, contexts: Vec<NodeContext<Human>>) -> Result<NodeResults<Human>> {
-                let human = |ctx: &NodeContext<Human>| {
-                    let name = format!("{}{}", self.prefix, self.names.name(ctx.id().internal_id()));
-                    Human::builder(ctx).id(ctx.id().clone()).name(name).build()
-                };
-                Ok(contexts.into_iter().map(|ctx| (ctx.clone(), human(&ctx))).collect())
-            }
+        async fn human_node(
+            contexts: BatchNodeContext<Human>,
+            names: &dyn Names,
+            prefix: &Prefix,
+        ) -> BatchNodeResult<Human> {
+            contexts.resolve_each(|ctx| {
+                let name = format!("{}{}", prefix.0, names.name(ctx.id().internal_id()));
+                Human::builder(ctx).id(ctx.id().clone()).name(name).build()
+            })
         }
 
-        struct FilmNode;
         #[resolver]
-        impl NodeResolver<Film> for FilmNode {
-            async fn resolve(&self, ctx: NodeContext<Film>) -> Result<Film> {
-                Film::builder(&ctx).id(ctx.id().clone()).title("A New Hope").build()
-            }
+        async fn film_node(ctx: NodeContext<Film>) -> NodeResult<Film> {
+            Film::builder(&ctx).id(ctx.id().clone()).title("A New Hope").build()
         }
 
-        struct Rating;
         #[resolver]
-        impl BatchFieldResolver<film::Rating> for Rating {
-            async fn batch_resolve(
-                &self,
-                contexts: Vec<FieldContext<film::Rating>>,
-            ) -> Result<Vec<Result<Option<f64>>>> {
-                Ok(contexts.iter().map(|_| Ok(Some(4.5))).collect())
-            }
+        async fn rating(contexts: BatchFieldContext<film::Rating>) -> BatchFieldResult<film::Rating> {
+            contexts.resolve_each(|_| Ok(Some(4.5)))
         }
     }
 }
@@ -89,24 +74,15 @@ mod summaries {
         const KIND: &str = "fragment Kind on Film { type }";
     }
 
-    struct FilmById;
     #[resolver]
-    impl FieldResolver<query::Film> for FilmById {
-        async fn resolve(&self, ctx: FieldContext<query::Film>) -> Result<Option<Film>> {
-            Film::builder(&ctx).id(ctx.arguments().id()?).title("A").type_("film").build().map(Some)
-        }
+    async fn film_by_id(ctx: FieldContext<query::Film>) -> FieldResult<query::Film> {
+        Film::builder(&ctx).id(ctx.arguments().id()?).title("A").type_("film").build().map(Some)
     }
 
-    struct Summary;
-    #[resolver]
-    impl FieldResolver<film::Summary> for Summary {
-        fn requires(&self) -> Requirements<NoArguments> {
-            Requirements::object("fragment _ on Film { ...Basics }")
-        }
-        async fn resolve(&self, ctx: FieldContext<film::Summary>) -> Result<Option<String>> {
-            let film = ctx.object_value().await?;
-            Ok(Some(format!("{} {}", film.title_or_throw()?, film.type_or_throw()?.unwrap_or_default())))
-        }
+    #[resolver(object = "...Basics")]
+    async fn summary(ctx: FieldContext<film::Summary>) -> FieldResult<film::Summary> {
+        let film = ctx.object_value().await?;
+        Ok(Some(format!("{} {}", film.title_or_throw()?, film.type_or_throw()?.unwrap_or_default())))
     }
 }
 /// Uses a fragment of `summaries`, which it does not have.
@@ -117,15 +93,9 @@ mod strangers {
         tenant_module!("strangers")
     }
 
-    struct Summary;
-    #[resolver]
-    impl FieldResolver<film::Summary> for Summary {
-        fn requires(&self) -> Requirements<NoArguments> {
-            Requirements::object("fragment _ on Film { ...Basics }")
-        }
-        async fn resolve(&self, _: FieldContext<film::Summary>) -> Result<Option<String>> {
-            Ok(None)
-        }
+    #[resolver(object = "...Basics")]
+    async fn summary(_: FieldContext<film::Summary>) -> FieldResult<film::Summary> {
+        Ok(None)
     }
 }
 /// Makes its services itself, some of them out of others.
@@ -156,35 +126,23 @@ mod provided {
         Greeting(names.name("hello"))
     }
 
-    struct FilmById;
     #[resolver]
-    impl FieldResolver<query::Film> for FilmById {
-        async fn resolve(&self, ctx: FieldContext<query::Film>) -> Result<Option<Film>> {
-            Film::builder(&ctx).id(ctx.arguments().id()?).build().map(Some)
-        }
+    async fn film_by_id(ctx: FieldContext<query::Film>) -> FieldResult<query::Film> {
+        Film::builder(&ctx).id(ctx.arguments().id()?).build().map(Some)
     }
 
-    struct Summary {
-        greeting: Arc<Greeting>,
-    }
     #[resolver]
-    #[inject(greeting)]
-    impl FieldResolver<film::Summary> for Summary {
-        async fn resolve(&self, _: FieldContext<film::Summary>) -> Result<Option<String>> {
-            Ok(Some(self.greeting.0.clone()))
-        }
+    async fn summary(_: FieldContext<film::Summary>, greeting: &Greeting) -> FieldResult<film::Summary> {
+        Ok(Some(greeting.0.clone()))
     }
 
-    struct FilmCount {
-        greeting: Arc<Greeting>,
-        offset: Arc<Offset>,
-    }
     #[resolver]
-    #[inject(greeting, offset)]
-    impl FieldResolver<statistics::FilmCount> for FilmCount {
-        async fn resolve(&self, _: FieldContext<statistics::FilmCount>) -> Result<i32> {
-            Ok(self.offset.0 + self.greeting.0.len() as i32)
-        }
+    async fn film_count(
+        _: FieldContext<statistics::FilmCount>,
+        greeting: &Greeting,
+        offset: &Offset,
+    ) -> FieldResult<statistics::FilmCount> {
+        Ok(offset.0 + greeting.0.len() as i32)
     }
 }
 /// Modules whose services cannot be made. Each has one resolver, which needs `Count`.
@@ -194,15 +152,12 @@ mod unprovided {
     pub struct Count(i32);
     macro_rules! film_count {
         () => {
-            struct FilmCount {
-                count: Arc<Count>,
-            }
             #[resolver]
-            #[inject(count)]
-            impl FieldResolver<statistics::FilmCount> for FilmCount {
-                async fn resolve(&self, _: FieldContext<statistics::FilmCount>) -> Result<i32> {
-                    Ok(self.count.0)
-                }
+            async fn film_count(
+                _: FieldContext<statistics::FilmCount>,
+                count: &Count,
+            ) -> FieldResult<statistics::FilmCount> {
+                Ok(count.0)
             }
         };
     }
@@ -260,19 +215,16 @@ mod team_two {
         tenant_module!("team-two")
     }
 
-    struct LatestFilm;
     #[resolver]
-    impl FieldResolver<statistics::LatestFilm> for LatestFilm {
-        async fn resolve(&self, ctx: FieldContext<statistics::LatestFilm>) -> Result<Option<Film>> {
-            ctx.node_ref(&GlobalID::new("4")).map(Some)
-        }
+    async fn latest_film(ctx: FieldContext<statistics::LatestFilm>) -> FieldResult<statistics::LatestFilm> {
+        ctx.node_ref(&GlobalID::new("4")).map(Some)
     }
 }
 
 #[tokio::test]
 async fn each_module_has_the_resolvers_below_it() {
     let names: Arc<dyn Names> = Arc::new(Upper);
-    let team = team::module(Services::default().with(names).with(Arc::new("Dr. ".to_owned()))).unwrap();
+    let team = team::module(Services::default().with(names).with(Arc::new(Prefix("Dr. ")))).unwrap();
     let query = "{ heroes { name } statistics { latestFilm { title rating } } }";
     let film = json!({ "latestFilm": { "title": "A New Hope", "rating": 4.5 } });
     let heroes = json!([{ "name": "Dr. LUKE" }, { "name": "Dr. LEIA" }]);
@@ -301,8 +253,8 @@ async fn fragments_in_constants_belong_to_their_module() {
 
 #[test]
 fn missing_services_are_named() {
-    let error = team::module(Services::default().with(Arc::new("Dr. ".to_owned()))).err().unwrap();
-    let expected = "Resolver HumanNode needs a dyn cortenql_tenant_runtime::tests::registration_test::Names, which \
+    let error = team::module(Services::default().with(Arc::new(Prefix("Dr. ")))).err().unwrap();
+    let expected = "Resolver human_node needs a dyn cortenql_tenant_runtime::tests::registration_test::Names, which \
                     is not in the services and which the module does not provide";
     assert_eq!(expected, (*error).to_string());
 }
@@ -338,7 +290,7 @@ async fn a_given_service_is_used_in_place_of_a_provided_one() {
 fn services_that_cannot_be_made_are_named() {
     let count = "cortenql_tenant_runtime::tests::registration_test::unprovided::Count";
     let message = |module: Result<TenantModule>| (*module.err().unwrap()).to_string();
-    let twice = format!("Resolver FilmCount needs a {count}, which the module provides more than once");
+    let twice = format!("Resolver film_count needs a {count}, which the module provides more than once");
     assert_eq!(twice, message(unprovided::twice::module()));
     let circle = format!("Provided services need each other in a circle: {count} needs u8 needs {count}");
     assert_eq!(circle, message(unprovided::circle::module()));

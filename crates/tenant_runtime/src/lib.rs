@@ -23,9 +23,11 @@
 //!
 //! The private modules hold the adapters between the resolver traits of the tenant API and the executors
 //! that the engine calls.
-/// `#[resolver]` refers to this crate as `cortenql::tenant_runtime`.
+/// `#[resolver]` refers to this crate as `cortenql::tenant_runtime`, and to the tenant API next to it.
 #[cfg(test)]
 extern crate self as cortenql;
+#[cfg(test)]
+use cortenql_tenant_api as tenant_api;
 #[cfg(test)]
 mod tenant_runtime {
     pub use crate::__cortenql_registration_path;
