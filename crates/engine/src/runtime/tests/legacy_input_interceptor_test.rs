@@ -22,7 +22,8 @@ fn coerce(ty: &str, value: Value) -> Option<Value> {
 #[test]
 fn accepts_legacy_values() {
     for (ty, value, expected) in [
-        ("DateTime", json!("1970-01-01T00:00:00Z"), json!("1970-01-01T00:00:00.000Z")),
+        ("DateTime", json!("1970-01-01T00:00:00Z"), json!("1970-01-01T00:00:00Z")),
+        ("DateTime!", json!("1970-01-01T00:00:00.123456Z"), json!("1970-01-01T00:00:00.123456Z")),
         ("DateTime", json!(null), json!(null)),
         ("Long", json!(0), json!(0)),
         ("Long", json!(i64::MAX), json!(i64::MAX)),

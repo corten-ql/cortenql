@@ -11,7 +11,7 @@ use cortenql_conformance::runtime::{on_one_thread, without_panic, Service};
 use cortenql_conformance_model::case::{Case, OperationSpec, Requirement};
 use cortenql_conformance_model::gen::{mutation, Draw, GenConfig};
 use cortenql_conformance_model::normalize::Event;
-use cortenql_conformance_model::scalars::canonical;
+use cortenql_conformance_model::scalars::{canonical, shortest_time};
 use serde_json::{json, Value as JsonValue};
 
 /// The cases for the Kotlin engine, by name.
@@ -81,6 +81,22 @@ fn answer(case: &Case) -> JsonValue {
 /// The packages of classes that are left out, since the port has none.
 const PACKAGES: [&str; 3] = ["java.", "viaduct.", "graphql."];
 
+/// A call such as `Query.a{"b":1}`, with a `DateTime` in its shortest form. Kotlin has an object for it and prints
+/// `10:00:00.500Z` for what was sent as `10:00:00.5Z`, while the port keeps the text. Only zeros at the end are left out.
+fn normal_call(call: &str) -> String {
+    fn with_short_times(value: JsonValue) -> JsonValue {
+        match value {
+            JsonValue::Array(items) => items.into_iter().map(with_short_times).collect(),
+            JsonValue::Object(fields) => {
+                fields.into_iter().map(|(name, value)| (name, with_short_times(value))).collect()
+            }
+            value => shortest_time("DateTime", &value).map_or(value, JsonValue::from),
+        }
+    }
+    let start = call.find('{').expect("the arguments are an object");
+    let arguments = serde_json::from_str(&call[start..]).expect("the arguments are JSON");
+    format!("{}{}", &call[..start], canonical(&with_short_times(arguments)))
+}
 /// The answer with sorted errors, with classes without their packages, and with only the kind of what is no response.
 fn normal(mut answer: JsonValue) -> JsonValue {
     let problem = answer["problem"].as_str().unwrap_or_default();
@@ -102,6 +118,11 @@ fn normal(mut answer: JsonValue) -> JsonValue {
             }
         }
         errors.sort_by_key(canonical);
+    }
+    if let Some(calls) = answer["calls"].as_array_mut() {
+        for call in calls {
+            *call = normal_call(call.as_str().expect("a call is text")).into();
+        }
     }
     answer
 }

@@ -111,7 +111,6 @@ fn the_engine_follows_graphql_java() {
             "serialize" => scalar.serialize(&row.input),
             "parseLiteral" => scalar.parse_literal(&literal(&row.input), &Map::new()),
             // What `legacy_input_interceptor` of the engine does. `tests/spec.rs` sends variables through it.
-            "variable" if row.scalar == "DateTime" => scalar.serialize(&row.input).and_then(|v| scalar.parse_value(&v)),
             "variable" => scalar.parse_value(&scalar.migrate_legacy_value(&row.input)),
             other => panic!("{other}"),
         };
