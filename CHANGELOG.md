@@ -9,11 +9,13 @@
 - `cortenql::build()`, for the `build.rs` of a module that wants its types in a file. This is optional. It generates what `schema!()` generates, but into the file `schema.rs` in `OUT_DIR`, which `module!` includes and an IDE can open. Cargo runs it again when a schema file is added, changed or removed.
 - `isOneOf` in introspection, as in `{ __type(name: "Filter") { isOneOf } }`. A tool that asked for it had its whole request refused.
 - `#[fragment]` on a constant, as in `#[fragment] const TITLE: &str = "fragment Title on Film { title }";`, makes its fragments known to the module, so that resolvers can spread them by name. The module no longer has to list them with `with_named_fragments`. A syntax mistake in the text is a compile error.
+- `#[provide]` on a struct with `Default`, or on a function that returns the value, makes a service of the module that resolvers get with `#[inject]`. The module no longer has to list it with `with_service`. A function can take other services as parameters. A service that the app gives with `with_service` is used in place of a provided one of the same type.
 - `#[inject(database)]`, next to `#[resolver]`, names the fields of a resolver that are services.
 - `#[resolver(object = "firstname lastname", query = "currentYear")]` declares the fields that a resolver needs before it runs. It replaces the method `requires`, which is still there for requirements that are built at runtime. `variables(short = argument("short"))` next to them gives them variables.
 - `#[resolver(..., variables(first = computed("Int!")), provider = function)]`: an async function computes the variables that are `computed`, from the arguments of the field. It must return exactly these names. Their values are not checked against the declared types.
 
 ### Changed
+- The message for a service that is missing ends with "which is not in the services and which the module does not provide".
 - A module with two fragments of the same name does not start. Before, the one that was added last replaced the other.
 - `#[resolver(database)]` does not compile anymore, since services have an attribute of their own. Write `#[resolver]` and below it `#[inject(database)]`. The error message says so for each resolver.
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
