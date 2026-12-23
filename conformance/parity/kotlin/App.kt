@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.jupiter.api.Test
 import viaduct.api.context.ExecutionContext
+import viaduct.api.globalid.GlobalID
 import viaduct.service.SchemaScopeInfo
 import viaduct.service.api.ExecutionInput
 import viaduct.service.api.SchemaId
@@ -31,6 +32,15 @@ internal fun ExecutionContext.log(text: String) {
     req.log.add(text)
 }
 
+internal fun number(id: String): Int = id.drop(1).toIntOrNull() ?: -1
+
+internal fun show(value: Any?): String = when (value) {
+    null -> "null"
+    is GlobalID<*> -> value.type.name + ":" + value.internalID
+    is List<*> -> value.joinToString(",", "[", "]") { show(it) }
+    else -> value.toString()
+}
+
 /** The app with one setting of selective resolvers. */
 private class App(private val runsAgain: Boolean) : ParityContractTest() {
     private val public = setOf("public")
@@ -39,6 +49,7 @@ private class App(private val runsAgain: Boolean) : ParityContractTest() {
         initViaductBuilder()
         withScopedSchemas(listOf(SchemaScopeInfo.Base, SchemaScopeInfo.Scoped("PUBLIC", public)))
         withViaductBuilder {
+            withCheckerExecutorFactoryCreator { Checks }
             withFlagManager(
                 object : FlagManager {
                     override fun isEnabled(flag: FlagManager.Flag) = flag == FlagManager.Flags.ENABLE_MAT_RESOLUTION && runsAgain
