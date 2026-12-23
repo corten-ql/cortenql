@@ -25,24 +25,18 @@ pub fn module() -> Result<TenantModule> {
 }
 
 /// A field with the scope `USER`.
-struct MyOrders;
 #[resolver]
-impl FieldResolver<query::MyOrders> for MyOrders {
-    async fn resolve(&self, ctx: FieldContext<query::MyOrders>) -> Result<Vec<String>> {
-        let orders: &[&str] = match &*ctx.arguments().user_id()? {
-            "user-123" => &["Order #1001", "Order #1002"],
-            "user-456" => &["Order #2001"],
-            _ => &[],
-        };
-        Ok(orders.iter().map(|order| order.to_string()).collect())
-    }
+async fn my_orders(ctx: FieldContext<query::MyOrders>) -> FieldResult<query::MyOrders> {
+    let orders: &[&str] = match &*ctx.arguments().user_id()? {
+        "user-123" => &["Order #1001", "Order #1002"],
+        "user-456" => &["Order #2001"],
+        _ => &[],
+    };
+    Ok(orders.iter().map(|order| order.to_string()).collect())
 }
 
 /// A field with the scope `ADMIN`.
-struct AllUserData;
 #[resolver]
-impl FieldResolver<query::AllUserData> for AllUserData {
-    async fn resolve(&self, _: FieldContext<query::AllUserData>) -> Result<Vec<String>> {
-        Ok(vec!["User: john".into(), "User: jane".into()])
-    }
+async fn all_user_data(_: FieldContext<query::AllUserData>) -> FieldResult<query::AllUserData> {
+    Ok(vec!["User: john".into(), "User: jane".into()])
 }
