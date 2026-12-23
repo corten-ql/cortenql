@@ -452,7 +452,11 @@ impl<'a> Reference<'a> {
         if let WorldValue::Object(object) = value {
             // That there is no object is more important. Upstream: `FieldCompleter.combineValues`
             let referred = self.hidden(|this| this.refer(object, place, path));
-            if let Err(kind) = self.load(object, path).and(referred) {
+            if denial.is_unread {
+                // The checker could not read what it requires, so the field fails at once and nothing waits for the
+                // node. Upstream: `FieldCompleter.combineValues`, where the failed check ends the `flatMap`.
+                let _ = self.hidden(|this| this.load(object, path));
+            } else if let Err(kind) = self.load(object, path).and(referred) {
                 denial.kind = kind;
             }
         }
