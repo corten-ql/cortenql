@@ -12,7 +12,7 @@ Here, `label` is made from the title and the author:
 {{#include ../../snippets/src/requirements.rs:resolver}}
 ```
 
-`Requirements::object` is a selection on the object that has the field, written like a GraphQL query. `Requirements::query` selects from `Query` instead. `ctx.object_value()` gives the object with these fields.
+`object` is a selection on the object that has the field, written like a GraphQL query, and `ctx.object_value()` gives the object with these fields. `query` selects from `Query` instead, for `ctx.query_value()`. A resolver can have both.
 
 ```graphql
 {{#include ../../snippets/requests/requirements.graphql}}
@@ -34,4 +34,8 @@ Only fields that are required can be read. Reading another one is an error, also
 
 ## Variables
 
-Required selections can have variables. Here `$withCountry` has the value of the argument `withCountry`, so the country is only resolved if the label needs it. `Variable` can also take a value from another required field, and a `VariablesProvider` computes values with a function: see [`variables.rs`](repo:examples/tutorials/src/variables.rs) in the tutorials.
+Required selections can have variables. Here `$withCountry` has the value of the argument `withCountry`, so the country is only resolved if the label needs it. The value can also come from another required field, with `object_field("author.name")` or `query_field("...")` in place of `argument("...")`. A function can compute values from the arguments as well: see [`variables.rs`](repo:examples/tutorials/src/variables.rs) in the tutorials, and [`#[resolver]`](api:cortenql/attr.resolver.html) for everything that the attribute takes.
+
+## Requirements built at runtime
+
+The attribute takes only fixed text. If a resolver has to put its requirements together when the service starts, it implements the method `requires` of its trait in place of `object` and `query`, and returns [`Requirements`](api:cortenql/prelude/struct.Requirements.html).
