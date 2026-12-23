@@ -25,12 +25,6 @@ impl FilmArchive {
     }
 }
 
-/// Fragments that the resolvers and operations of this module can use.
-const FRAGMENTS: &str = "
-    fragment CharacterIdentityFields on Character { name birthYear }
-    fragment CharacterAppearanceFields on Character { eyeColor hairColor }
-";
-
 /// Adds what the resolvers of this module share.
 fn with_data(module: Tenant) -> Tenant {
     module
@@ -38,7 +32,6 @@ fn with_data(module: Tenant) -> Tenant {
         .with_service(Arc::new(Characters::default()))
         .with_service(Arc::new(Cast::default()))
         .with_service(Arc::new(data::films()))
-        .with_named_fragments(FRAGMENTS)
 }
 
 /// How many items a list has at most.
