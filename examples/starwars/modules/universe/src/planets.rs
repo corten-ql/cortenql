@@ -1,9 +1,8 @@
 //! Planets and their fields that have a resolver.
 use cortenql::prelude::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-use crate::schema::{planet, query, Character, Film, Planet, PlanetsConnection};
+use crate::schema::{planet, query, Planet, PlanetsConnection};
 use crate::{invalid, now, page_size, strings, UniverseCatalog};
 
 /// A planet as the database has it.
@@ -140,7 +139,7 @@ pub fn data() -> PlanetsById {
 }
 
 /// The planet as the type of the schema, with the fields that have no resolver.
-fn to_graphql(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
+fn planet_from(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
     Planet::builder(ctx)
         .id(ctx.global_id_for(id))
         .name(data.name)
@@ -157,88 +156,57 @@ fn to_graphql(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
         .build()
 }
 
-struct PlanetNode {
-    planets: Arc<PlanetsById>,
-}
 #[resolver]
-#[inject(planets)]
-impl BatchNodeResolver<Planet> for PlanetNode {
-    async fn batch_resolve(&self, contexts: Vec<NodeContext<Planet>>) -> Result<NodeResults<Planet>> {
-        let planet = |ctx: &NodeContext<Planet>| {
-            let id = ctx.id().internal_id();
-            let data = self.planets.get(id).ok_or_else(|| invalid(format!("Planet not found: {id}")))?;
-            to_graphql(ctx, id, data)
-        };
-        Ok(contexts.into_iter().map(|ctx| (ctx.clone(), planet(&ctx))).collect())
-    }
+async fn planet_node(contexts: BatchNodeContext<Planet>, planets: &PlanetsById) -> BatchNodeResult<Planet> {
+    contexts.resolve_each(|ctx| {
+        let id = ctx.id().internal_id();
+        let data = planets.get(id).ok_or_else(|| invalid(format!("Planet not found: {id}")))?;
+        planet_from(ctx, id, data)
+    })
 }
 
-struct AllPlanets {
-    planets: Arc<PlanetsById>,
-}
 #[resolver]
-#[inject(planets)]
-impl FieldResolver<query::AllPlanets> for AllPlanets {
-    async fn resolve(&self, ctx: FieldContext<query::AllPlanets>) -> Result<Option<Vec<Option<Planet>>>> {
-        let planets = self.planets.iter().take(page_size(ctx.arguments().limit()?)?);
-        planets.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
-    }
+async fn all_planets(ctx: FieldContext<query::AllPlanets>, planets: &PlanetsById) -> FieldResult<query::AllPlanets> {
+    let planets = planets.iter().take(page_size(ctx.arguments().limit()?)?);
+    planets.map(|(id, data)| planet_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }
 
 /// Pages backwards.
-struct AllPlanetsConnection {
-    planets: Arc<PlanetsById>,
-}
 #[resolver]
-#[inject(planets)]
-impl FieldResolver<query::AllPlanetsConnection> for AllPlanetsConnection {
-    async fn resolve(&self, ctx: FieldContext<query::AllPlanetsConnection>) -> Result<Option<PlanetsConnection>> {
-        PlanetsConnection::builder(&ctx)
-            .from_list(ctx.arguments(), self.planets.iter().collect(), DEFAULT_PAGE_SIZE, |(id, data)| {
-                to_graphql(&ctx, id, data).map(Some)
-            })
-            .build()
-            .map(Some)
-    }
+async fn all_planets_connection(
+    ctx: FieldContext<query::AllPlanetsConnection>,
+    planets: &PlanetsById,
+) -> FieldResult<query::AllPlanetsConnection> {
+    PlanetsConnection::builder(&ctx)
+        .from_list(ctx.arguments(), planets.iter().collect(), DEFAULT_PAGE_SIZE, |(id, data)| {
+            planet_from(&ctx, id, data).map(Some)
+        })
+        .build()
+        .map(Some)
 }
 
 /// Refers to characters by their IDs. The other module resolves them.
-struct Residents {
-    planets: Arc<PlanetsById>,
-}
 #[resolver(object = "id")]
-#[inject(planets)]
-impl FieldResolver<planet::Residents> for Residents {
-    async fn resolve(&self, ctx: FieldContext<planet::Residents>) -> Result<Option<Vec<Character>>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        let residents = self.planets.get(id.internal_id()).map_or(&[][..], |planet| planet.residents);
-        let residents = residents.iter().take(page_size(ctx.arguments().limit()?)?);
-        residents.map(|id| ctx.node_ref(&ctx.global_id_for(*id))).collect::<Result<_>>().map(Some)
-    }
+async fn residents(ctx: FieldContext<planet::Residents>, planets: &PlanetsById) -> FieldResult<planet::Residents> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    let residents = planets.get(id.internal_id()).map_or(&[][..], |planet| planet.residents);
+    let residents = residents.iter().take(page_size(ctx.arguments().limit()?)?);
+    residents.map(|id| ctx.node_ref(&ctx.global_id_for(*id))).collect::<Result<_>>().map(Some)
 }
 
-struct Films {
-    planets: Arc<PlanetsById>,
-}
 #[resolver(object = "id")]
-#[inject(planets)]
-impl FieldResolver<planet::Films> for Films {
-    async fn resolve(&self, ctx: FieldContext<planet::Films>) -> Result<Option<Vec<Film>>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        let films = self.planets.get(id.internal_id()).map_or(&[][..], |planet| planet.films);
-        let films = films.iter().take(page_size(ctx.arguments().limit()?)?);
-        films.map(|id| ctx.node_ref(&ctx.global_id_for(*id))).collect::<Result<_>>().map(Some)
-    }
+async fn films(ctx: FieldContext<planet::Films>, planets: &PlanetsById) -> FieldResult<planet::Films> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    let films = planets.get(id.internal_id()).map_or(&[][..], |planet| planet.films);
+    let films = films.iter().take(page_size(ctx.arguments().limit()?)?);
+    films.map(|id| ctx.node_ref(&ctx.global_id_for(*id))).collect::<Result<_>>().map(Some)
 }
 
-struct DataSource {
-    client: Arc<UniverseCatalog>,
-}
 #[resolver(object = "id")]
-#[inject(client)]
-impl FieldResolver<planet::DataSource> for DataSource {
-    async fn resolve(&self, ctx: FieldContext<planet::DataSource>) -> Result<Option<String>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        Ok(Some(self.client.fetch_data(id.internal_id())))
-    }
+async fn data_source(
+    ctx: FieldContext<planet::DataSource>,
+    client: &UniverseCatalog,
+) -> FieldResult<planet::DataSource> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    Ok(Some(client.fetch_data(id.internal_id())))
 }

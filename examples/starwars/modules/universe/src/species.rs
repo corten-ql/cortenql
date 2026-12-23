@@ -1,9 +1,8 @@
 //! Species and their fields that have a resolver. Some fields are only in the scope `extras`.
 use cortenql::prelude::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
-use crate::schema::{query, species, Planet, Species, SpeciesConnection, SpeciesEdge};
+use crate::schema::{query, species, Species, SpeciesConnection, SpeciesEdge};
 use crate::{invalid, now, page_size, strings};
 
 /// A species as the database has it.
@@ -72,7 +71,7 @@ pub fn data() -> SpeciesById {
 }
 
 /// The species as the type of the schema, with the fields that have no resolver.
-fn to_graphql(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
+fn species_from(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
     Species::builder(ctx)
         .id(ctx.global_id_for(id))
         .name(data.name)
@@ -88,117 +87,83 @@ fn to_graphql(ctx: &Context, id: &str, data: &SpeciesData) -> Result<Species> {
         .build()
 }
 
-struct SpeciesNode {
-    species: Arc<SpeciesById>,
-}
 #[resolver]
-#[inject(species)]
-impl BatchNodeResolver<Species> for SpeciesNode {
-    async fn batch_resolve(&self, contexts: Vec<NodeContext<Species>>) -> Result<NodeResults<Species>> {
-        let species = |ctx: &NodeContext<Species>| {
-            let id = ctx.id().internal_id();
-            let data = self.species.get(id).ok_or_else(|| invalid(format!("Species not found: {id}")))?;
-            to_graphql(ctx, id, data)
-        };
-        Ok(contexts.into_iter().map(|ctx| (ctx.clone(), species(&ctx))).collect())
-    }
+async fn species_node(contexts: BatchNodeContext<Species>, species: &SpeciesById) -> BatchNodeResult<Species> {
+    contexts.resolve_each(|ctx| {
+        let id = ctx.id().internal_id();
+        let data = species.get(id).ok_or_else(|| invalid(format!("Species not found: {id}")))?;
+        species_from(ctx, id, data)
+    })
 }
 
-struct AllSpecies {
-    species: Arc<SpeciesById>,
-}
 #[resolver]
-#[inject(species)]
-impl FieldResolver<query::AllSpecies> for AllSpecies {
-    async fn resolve(&self, ctx: FieldContext<query::AllSpecies>) -> Result<Option<Vec<Option<Species>>>> {
-        let species = self.species.iter().take(page_size(ctx.arguments().limit()?)?);
-        species.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
-    }
+async fn all_species(ctx: FieldContext<query::AllSpecies>, species: &SpeciesById) -> FieldResult<query::AllSpecies> {
+    let species = species.iter().take(page_size(ctx.arguments().limit()?)?);
+    species.map(|(id, data)| species_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }
 
 /// Pages in both directions, and makes the edges itself.
-struct AllSpeciesConnection {
-    species: Arc<SpeciesById>,
-}
 #[resolver]
-#[inject(species)]
-impl FieldResolver<query::AllSpeciesConnection> for AllSpeciesConnection {
-    async fn resolve(&self, ctx: FieldContext<query::AllSpeciesConnection>) -> Result<Option<SpeciesConnection>> {
-        let (arguments, all) = (ctx.arguments(), &self.species);
-        // The position of the last items depends on how many there are.
-        let page = if arguments.requires_total_count_for_offset_limit()? {
-            arguments.to_offset_limit_with_total(all.len() as i32, DEFAULT_PAGE_SIZE)?
-        } else {
-            arguments.to_offset_limit(DEFAULT_PAGE_SIZE)?
-        };
-        let has_next_page = all.len() as i32 > page.offset + page.limit;
-        let mut edges = vec![];
-        for (position, (id, data)) in (0..).zip(all.iter()).skip(page.offset as usize).take(page.limit as usize) {
-            let cursor = OffsetCursor::from_offset(position)?.0;
-            edges.push(SpeciesEdge::builder(&ctx).node(to_graphql(&ctx, id, data)?).cursor(cursor).build()?);
-        }
-        SpeciesConnection::builder(&ctx).from_edges(edges, has_next_page, page.offset > 0).build().map(Some)
+async fn all_species_connection(
+    ctx: FieldContext<query::AllSpeciesConnection>,
+    species: &SpeciesById,
+) -> FieldResult<query::AllSpeciesConnection> {
+    let (arguments, all) = (ctx.arguments(), species);
+    // The position of the last items depends on how many there are.
+    let page = if arguments.requires_total_count_for_offset_limit()? {
+        arguments.to_offset_limit_with_total(all.len() as i32, DEFAULT_PAGE_SIZE)?
+    } else {
+        arguments.to_offset_limit(DEFAULT_PAGE_SIZE)?
+    };
+    let has_next_page = all.len() as i32 > page.offset + page.limit;
+    let mut edges = vec![];
+    for (position, (id, data)) in (0..).zip(all.iter()).skip(page.offset as usize).take(page.limit as usize) {
+        let cursor = OffsetCursor::from_offset(position)?.0;
+        edges.push(SpeciesEdge::builder(&ctx).node(species_from(&ctx, id, data)?).cursor(cursor).build()?);
     }
+    SpeciesConnection::builder(&ctx).from_edges(edges, has_next_page, page.offset > 0).build().map(Some)
 }
 
-struct Homeworld {
-    species: Arc<SpeciesById>,
-}
 #[resolver(object = "id")]
-#[inject(species)]
-impl FieldResolver<species::Homeworld> for Homeworld {
-    async fn resolve(&self, ctx: FieldContext<species::Homeworld>) -> Result<Option<Planet>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        let species = self.species.get(id.internal_id());
-        species.map(|species| ctx.node_ref(&ctx.global_id_for(species.homeworld_id))).transpose()
-    }
+async fn homeworld(ctx: FieldContext<species::Homeworld>, species: &SpeciesById) -> FieldResult<species::Homeworld> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    let species = species.get(id.internal_id());
+    species.map(|species| ctx.node_ref(&ctx.global_id_for(species.homeworld_id))).transpose()
 }
 
-struct CulturalNotes {
-    species: Arc<SpeciesById>,
-}
 #[resolver(object = "id")]
-#[inject(species)]
-impl FieldResolver<species::CulturalNotes> for CulturalNotes {
-    async fn resolve(&self, ctx: FieldContext<species::CulturalNotes>) -> Result<Option<String>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        Ok(self.species.get(id.internal_id()).and_then(|it| it.extras.cultural_notes).map(str::to_owned))
-    }
+async fn cultural_notes(
+    ctx: FieldContext<species::CulturalNotes>,
+    species: &SpeciesById,
+) -> FieldResult<species::CulturalNotes> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    Ok(species.get(id.internal_id()).and_then(|it| it.extras.cultural_notes).map(str::to_owned))
 }
 
-struct RarityLevel {
-    species: Arc<SpeciesById>,
-}
 #[resolver(object = "id")]
-#[inject(species)]
-impl FieldResolver<species::RarityLevel> for RarityLevel {
-    async fn resolve(&self, ctx: FieldContext<species::RarityLevel>) -> Result<Option<String>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        Ok(self.species.get(id.internal_id()).and_then(|it| it.extras.rarity_level).map(str::to_owned))
-    }
+async fn rarity_level(
+    ctx: FieldContext<species::RarityLevel>,
+    species: &SpeciesById,
+) -> FieldResult<species::RarityLevel> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    Ok(species.get(id.internal_id()).and_then(|it| it.extras.rarity_level).map(str::to_owned))
 }
 
-struct SpecialAbilities {
-    species: Arc<SpeciesById>,
-}
 #[resolver(object = "id")]
-#[inject(species)]
-impl FieldResolver<species::SpecialAbilities> for SpecialAbilities {
-    async fn resolve(&self, ctx: FieldContext<species::SpecialAbilities>) -> Result<Option<Vec<Option<String>>>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        let species = self.species.get(id.internal_id());
-        Ok(species.map(|it| strings(it.extras.special_abilities).into_iter().map(Some).collect()))
-    }
+async fn special_abilities(
+    ctx: FieldContext<species::SpecialAbilities>,
+    species: &SpeciesById,
+) -> FieldResult<species::SpecialAbilities> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    let species = species.get(id.internal_id());
+    Ok(species.map(|it| strings(it.extras.special_abilities).into_iter().map(Some).collect()))
 }
 
-struct TechnologicalLevel {
-    species: Arc<SpeciesById>,
-}
 #[resolver(object = "id")]
-#[inject(species)]
-impl FieldResolver<species::TechnologicalLevel> for TechnologicalLevel {
-    async fn resolve(&self, ctx: FieldContext<species::TechnologicalLevel>) -> Result<Option<String>> {
-        let id = ctx.object_value().await?.id_or_throw()?;
-        Ok(self.species.get(id.internal_id()).and_then(|it| it.extras.technological_level).map(str::to_owned))
-    }
+async fn technological_level(
+    ctx: FieldContext<species::TechnologicalLevel>,
+    species: &SpeciesById,
+) -> FieldResult<species::TechnologicalLevel> {
+    let id = ctx.object_value().await?.id_or_throw()?;
+    Ok(species.get(id.internal_id()).and_then(|it| it.extras.technological_level).map(str::to_owned))
 }
