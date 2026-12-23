@@ -115,6 +115,7 @@ impl CheckerExecutorFactory for Checks {
     }
     fn checker_executor_for_type(&self, _: &EngineSchema, ty: &str) -> Found {
         match ty {
+            "Magazine" => check("Magazine", ty, Some("issue"), true, &[], |_, _, it| Ok(read(&it, "issue")? == 3)),
             "Review" => check("Review", ty, Some("rating"), true, &[], |_, _, it| Ok(read(&it, "rating")? == 1)),
             "Tip" => check("Tip", ty, None, true, &[], |req, _, _| Ok(req.viewer.as_deref() == Some("blocked"))),
             "Author" => check("Author", ty, Some("id"), true, &[], |req, _, author| {
