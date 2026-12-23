@@ -1,0 +1,8 @@
+extend type Query {
+  books(limit: Int! = 3): [Book!]! @resolver
+}
+type Book implements Node @resolver(isBatching: true) {
+  id: ID!
+  title: String!
+  copies: Int @resolver(isBatching: true)
+}
