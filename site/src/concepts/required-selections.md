@@ -36,6 +36,25 @@ Only fields that are required can be read. Reading another one is an error, also
 
 Required selections can have variables. Here `$withCountry` has the value of the argument `withCountry`, so the country is only resolved if the label needs it. The value can also come from another required field, with `object_field("author.name")` or `query_field("...")` in place of `argument("...")`. A function can compute values from the arguments as well: see [`variables.rs`](repo:examples/tutorials/src/variables.rs) in the tutorials, and [`#[resolver]`](api:cortenql/attr.resolver.html) for everything that the attribute takes.
 
+## Fragments that resolvers share
+
+If several resolvers of a module need the same fields, the fields can have a name. Put a GraphQL fragment into a constant with [`#[fragment]`](api:cortenql/attr.fragment.html), in any file of the module, and spread it where it is needed:
+
+```rust,ignore
+#[fragment]
+const BOOK_CREDITS: &str = "fragment BookCredits on Book { title author { name } }";
+
+struct Label;
+#[resolver(object = "...BookCredits")]
+impl FieldResolver<book::Label> for Label {
+    // ...
+}
+```
+
+The module finds the constant by itself, so there is no list of fragments to keep up to date. The queries that a resolver runs with `ctx.query` can spread the fragment as well.
+
+A fragment is known to the module it is written in, and not to others. A syntax mistake in it is a compile error. A field that the type does not have stops the service when it starts, as for any required selection.
+
 ## Requirements built at runtime
 
 The attribute takes only fixed text. If a resolver has to put its requirements together when the service starts, it implements the method `requires` of its trait in place of `object` and `query`, and returns [`Requirements`](api:cortenql/prelude/struct.Requirements.html).
