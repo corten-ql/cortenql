@@ -2,11 +2,11 @@
 //!
 //! The main entry points:
 //!
-//! - [`resolver`]: the `#[resolver]` attribute, which registers the `impl` of a resolver trait.
+//! - [`resolver`]: the `#[resolver]` attribute, which makes an async function a resolver and registers it.
 //! - [`tenant_module!`]: makes a [`tenant_module::TenantModule`] of every registered resolver in the Rust module
 //!   it is called in and in the modules below it.
-//! - [`registration::Services`]: what the resolvers of a module share, such as a database. [`inject`] names
-//!   the fields of a resolver that are filled from it.
+//! - [`registration::Services`]: what the resolvers of a module share, such as a database. A resolver takes
+//!   them as parameters.
 //! - [`provide`]: the `#[provide]` attribute, which makes a service that the module has itself.
 //! - [`fragment`]: the `#[fragment]` attribute, which makes the fragments in a constant known to the module.
 //! - [`access_checks::AccessChecks`]: who may use which field.
@@ -41,7 +41,7 @@ pub mod registration;
 pub mod tenant_module;
 mod variables_provider_executor;
 
-pub use cortenql_macros::{fragment, inject, provide, resolver};
+pub use cortenql_macros::{fragment, provide, resolver};
 
 #[cfg(test)]
 mod tests;

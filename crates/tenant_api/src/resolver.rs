@@ -1,4 +1,4 @@
-//! The traits that tenants implement to resolve fields and nodes.
+//! What resolvers get and return, and the traits that `#[resolver]` implements for them.
 use std::future::Future;
 use std::sync::Arc;
 
@@ -95,7 +95,7 @@ impl Variable {
 ///     variables(user = computed("String!"), status = computed("String!")),
 ///     provider = dashboard_variables,
 /// )]
-/// impl FieldResolver<query::DashboardPosts> for DashboardPosts { ... }
+/// async fn dashboard_posts(ctx: FieldContext<query::DashboardPosts>) -> FieldResult<query::DashboardPosts> { ... }
 ///
 /// async fn dashboard_variables(ctx: VariablesContext<QueryDashboardPostsArguments>) -> Result<Variables> {
 ///     let (user, status) =
@@ -134,8 +134,7 @@ impl<A> VariablesProvider<A> {
 /// What a resolver needs before it runs: fields of the object that has its field, and fields of the query
 /// type. `A` is the type of the arguments of the field.
 ///
-/// Normally made by `#[resolver(object = "...", query = "...")]`. Write the method `requires` of the resolver only
-/// for requirements that are built at runtime.
+/// Made by `#[resolver(object = "...", query = "...")]`.
 ///
 /// The engine resolves these selections first, whether or not the client selects them, and the resolver
 /// reads them with `ctx.object_value()` and `ctx.query_value()`. Reading a field that is not required fails.
@@ -146,13 +145,10 @@ impl<A> VariablesProvider<A> {
 /// fragment requires nothing. An invalid one makes the build of the service fail.
 ///
 /// ```ignore
-/// struct FullName;
 /// #[resolver(object = "firstname lastname")]
-/// impl FieldResolver<user::FullName> for FullName {
-///     async fn resolve(&self, ctx: FieldContext<user::FullName>) -> Result<String> {
-///         let user = ctx.object_value().await?;
-///         Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
-///     }
+/// async fn full_name(ctx: FieldContext<user::FullName>) -> FieldResult<user::FullName> {
+///     let user = ctx.object_value().await?;
+///     Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
 /// }
 /// ```
 pub struct Requirements<A> {
@@ -236,16 +232,15 @@ pub type NodeResults<T> = IndexMap<NodeContext<T>, NodeResult<T>>;
 /// Makes the result of a resolver for a [`BatchFieldContext`] or a [`BatchNodeContext`].
 ///
 /// ```ignore
-/// impl BatchFieldResolver<author::PostCount> for PostCount {
-///     async fn batch_resolve(
-///         &self,
-///         contexts: BatchFieldContext<author::PostCount>,
-///     ) -> BatchFieldResult<author::PostCount> {
-///         let authors = contexts.object_values().await?;
-///         let ids = authors.iter().map(|author| author.id_or_throw()).collect::<Result<Vec<_>>>()?;
-///         let counts = self.database.count_posts(&ids).await?;
-///         contexts.resolve_with(ids, |_, id| Ok(counts.get(&id).copied().unwrap_or(0)))
-///     }
+/// #[resolver(object = "id")]
+/// async fn post_count(
+///     contexts: BatchFieldContext<author::PostCount>,
+///     database: &Database,
+/// ) -> BatchFieldResult<author::PostCount> {
+///     let authors = contexts.object_values().await?;
+///     let ids = authors.iter().map(|author| author.id_or_throw()).collect::<Result<Vec<_>>>()?;
+///     let counts = database.count_posts(&ids).await?;
+///     contexts.resolve_with(ids, |_, id| Ok(counts.get(&id).copied().unwrap_or(0)))
 /// }
 /// ```
 pub trait Batch {
@@ -334,25 +329,19 @@ impl<F: HasObjectValue> BatchObjectValues<F> for BatchFieldContext<F> {
 /// Resolves the field `F`, one object at a time. `F` is the marker of a field with `@resolver` in the
 /// schema, such as `query::Greet` or `character::DisplayName`.
 ///
-/// Put `#[resolver]` on the `impl`, so that `tenant_module!` finds it. A resolver for a field that has no
-/// `@resolver`, or that batches, does not compile. The service does not start if a field with `@resolver` has
-/// no resolver.
+/// `#[resolver]` implements this for a function whose first parameter is a [`FieldContext`]. A resolver for a field
+/// that has no `@resolver`, or that batches, does not compile. The service does not start if a field with `@resolver`
+/// has no resolver.
 ///
 /// ```ignore
-/// struct Greet;
 /// #[resolver]
-/// impl FieldResolver<query::Greet> for Greet {
-///     async fn resolve(&self, ctx: FieldContext<query::Greet>) -> Result<Option<String>> {
-///         Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
-///     }
+/// async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
+///     Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
 /// }
 ///
-/// struct DisplayName;
 /// #[resolver(object = "name")]
-/// impl FieldResolver<character::DisplayName> for DisplayName {
-///     async fn resolve(&self, ctx: FieldContext<character::DisplayName>) -> Result<Option<String>> {
-///         ctx.object_value().await?.name_or_throw()
-///     }
+/// async fn display_name(ctx: FieldContext<character::DisplayName>) -> FieldResult<character::DisplayName> {
+///     ctx.object_value().await?.name_or_throw()
 /// }
 /// ```
 pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
@@ -377,20 +366,15 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
 /// Resolves the field `F` of several objects at once, for a field with `@resolver(isBatching: true)`.
 ///
 /// The engine collects the calls for the same field that start together into one batch, so that the resolver
-/// can fetch what it needs with one call.
+/// can fetch what it needs with one call. `#[resolver]` implements this for a function whose first parameter is a
+/// [`BatchFieldContext`].
 ///
 /// ```ignore
-/// struct Stock {
-///     catalog: Arc<Catalog>,
-/// }
 /// #[resolver(object = "id")]
-/// #[inject(catalog)]
-/// impl BatchFieldResolver<product::Stock> for Stock {
-///     async fn batch_resolve(&self, contexts: BatchFieldContext<product::Stock>) -> BatchFieldResult<product::Stock> {
-///         self.catalog.stock_calls.fetch_add(1, Ordering::Relaxed);
-///         let products = contexts.object_values().await?;
-///         contexts.resolve_with(products, |_, product| Ok(product.id_or_throw()?.internal_id().len() as i32 * 10))
-///     }
+/// async fn stock(contexts: BatchFieldContext<product::Stock>, catalog: &Catalog) -> BatchFieldResult<product::Stock> {
+///     catalog.stock_calls.fetch_add(1, Ordering::Relaxed);
+///     let products = contexts.object_values().await?;
+///     contexts.resolve_with(products, |_, product| Ok(product.id_or_throw()?.internal_id().len() as i32 * 10))
 /// }
 /// ```
 pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
@@ -415,22 +399,17 @@ pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
 /// has `@resolver` in the schema.
 ///
 /// The engine calls it for every reference to such a node, as made with `ctx.node_ref`, and for the fields
-/// `node` and `nodes` of the query type.
+/// `node` and `nodes` of the query type. `#[resolver]` implements this for a function whose first parameter is a
+/// [`NodeContext`].
 ///
 /// ```ignore
 /// /// Called for every reference to a user.
-/// struct UserNode {
-///     database: Arc<Database>,
-/// }
 /// #[resolver]
-/// #[inject(database)]
-/// impl NodeResolver<User> for UserNode {
-///     async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
-///         let id = ctx.id().internal_id();
-///         let user = self.database.users.lock().unwrap().get(id).cloned();
-///         let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
-///         User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
-///     }
+/// async fn user_node(ctx: NodeContext<User>, database: &Database) -> NodeResult<User> {
+///     let id = ctx.id().internal_id();
+///     let user = database.users.lock().unwrap().get(id).cloned();
+///     let (firstname, lastname) = user.ok_or_else(|| Throwable::message(format!("User not found: {id}")))?;
+///     User::builder(&ctx).id(ctx.id().clone()).firstname(firstname).lastname(lastname).build()
 /// }
 /// ```
 pub trait NodeResolver<T: UnbatchedNode>: Send + Sync + 'static {
@@ -448,23 +427,17 @@ pub trait NodeResolver<T: UnbatchedNode>: Send + Sync + 'static {
 }
 
 /// Resolves several nodes of type `T` at once, for a type with `@resolver(isBatching: true)`. A batch never
-/// has the same ID twice.
+/// has the same ID twice. `#[resolver]` implements this for a function whose first parameter is a [`BatchNodeContext`].
 ///
 /// ```ignore
 /// /// Gets all characters of a request at once.
-/// struct CharacterNode {
-///     characters: Arc<Characters>,
-/// }
 /// #[resolver]
-/// #[inject(characters)]
-/// impl BatchNodeResolver<Character> for CharacterNode {
-///     async fn batch_resolve(&self, contexts: BatchNodeContext<Character>) -> BatchNodeResult<Character> {
-///         contexts.resolve_each(|ctx| {
-///             let id = ctx.id().internal_id();
-///             let character = self.characters.get(id).ok_or_else(|| invalid(format!("Character not found: {id}")))?;
-///             character.to_graphql(ctx, id)
-///         })
-///     }
+/// async fn character_node(contexts: BatchNodeContext<Character>, characters: &Characters) -> BatchNodeResult<Character> {
+///     contexts.resolve_each(|ctx| {
+///         let id = ctx.id().internal_id();
+///         let character = characters.get(id).ok_or_else(|| invalid(format!("Character not found: {id}")))?;
+///         character.to_character(ctx, id)
+///     })
 /// }
 /// ```
 pub trait BatchNodeResolver<T: BatchedNode>: Send + Sync + 'static {

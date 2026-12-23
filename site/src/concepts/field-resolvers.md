@@ -60,10 +60,6 @@ Things that belong to a single request, such as who is asking, are not services.
 
 `&Prices` borrows the service for as long as the resolver runs, and that is nearly always enough. If a task that the resolver starts has to keep it for longer, take `Arc<Prices>`, which shares the ownership.
 
-### Without a function
-
-`#[resolver]` also goes on an `impl` of [`FieldResolver`](api:cortenql/prelude/trait.FieldResolver.html) for a struct of your own, and the function is a short way to write that. It is there for a resolver that has to [put its requirements together at runtime](required-selections.md#requirements-built-at-runtime).
-
 ## Other kinds of resolvers
 
 | To do this | Use |
