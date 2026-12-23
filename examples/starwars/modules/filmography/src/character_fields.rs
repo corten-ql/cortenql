@@ -3,10 +3,7 @@ use cortenql::prelude::*;
 use std::sync::Arc;
 
 use super::data::{Cast, Characters};
-use crate::schema::{
-    character, Character, CharacterCharacterProfileArguments, CharacterCharacterStatsArguments,
-    CharacterFormattedDescriptionArguments, Planet, Species,
-};
+use crate::schema::{character, Character, Planet, Species};
 
 /// Needs the fields of the fragment `CharacterIdentityFields`.
 pub fn summary(character: &Character) -> Result<String> {
@@ -19,33 +16,24 @@ fn name(character: &Character) -> Result<String> {
 }
 
 struct DisplayName;
-#[resolver]
+#[resolver(object = "name")]
 impl FieldResolver<character::DisplayName> for DisplayName {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("name")
-    }
     async fn resolve(&self, ctx: FieldContext<character::DisplayName>) -> Result<Option<String>> {
         ctx.object_value().await?.name_or_throw()
     }
 }
 
 struct DisplaySummary;
-#[resolver]
+#[resolver(object = "fragment _ on Character { ...CharacterIdentityFields }")]
 impl FieldResolver<character::DisplaySummary> for DisplaySummary {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("fragment _ on Character { ...CharacterIdentityFields }")
-    }
     async fn resolve(&self, ctx: FieldContext<character::DisplaySummary>) -> Result<Option<String>> {
         summary(&ctx.object_value().await?).map(Some)
     }
 }
 
 struct AppearanceDescription;
-#[resolver]
+#[resolver(object = "name eyeColor hairColor")]
 impl FieldResolver<character::AppearanceDescription> for AppearanceDescription {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("name eyeColor hairColor")
-    }
     async fn resolve(&self, ctx: FieldContext<character::AppearanceDescription>) -> Result<Option<String>> {
         let character = ctx.object_value().await?;
         let name = character.name_or_throw()?.unwrap_or("Someone".into());
@@ -56,11 +44,8 @@ impl FieldResolver<character::AppearanceDescription> for AppearanceDescription {
 }
 
 struct IsAdult;
-#[resolver]
+#[resolver(object = "birthYear")]
 impl FieldResolver<character::IsAdult> for IsAdult {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("birthYear")
-    }
     async fn resolve(&self, ctx: FieldContext<character::IsAdult>) -> Result<Option<bool>> {
         let Some(birth_year) = ctx.object_value().await?.birth_year_or_throw()? else { return Ok(Some(false)) };
         // The year ends with the era, such as `19BBY`.
@@ -70,11 +55,8 @@ impl FieldResolver<character::IsAdult> for IsAdult {
 }
 
 struct FormattedDescription;
-#[resolver]
+#[resolver(object = "fragment _ on Character { ...CharacterIdentityFields ...CharacterAppearanceFields }")]
 impl FieldResolver<character::FormattedDescription> for FormattedDescription {
-    fn requires(&self) -> Requirements<CharacterFormattedDescriptionArguments> {
-        Requirements::object("fragment _ on Character { ...CharacterIdentityFields ...CharacterAppearanceFields }")
-    }
     async fn resolve(&self, ctx: FieldContext<character::FormattedDescription>) -> Result<Option<String>> {
         let character = ctx.object_value().await?;
         let name = name(&character)?;
@@ -94,17 +76,16 @@ impl FieldResolver<character::FormattedDescription> for FormattedDescription {
 
 /// An argument decides which fields this resolver needs.
 struct CharacterProfile;
-#[resolver]
+#[resolver(
+    object = "
+        name
+        birthYear @include(if: $includeDetails)
+        height @include(if: $includeDetails)
+        mass @include(if: $includeDetails)
+    ",
+    variables(includeDetails = argument("includeDetails")),
+)]
 impl FieldResolver<character::CharacterProfile> for CharacterProfile {
-    fn requires(&self) -> Requirements<CharacterCharacterProfileArguments> {
-        let fields = "
-            name
-            birthYear @include(if: $includeDetails)
-            height @include(if: $includeDetails)
-            mass @include(if: $includeDetails)
-        ";
-        Requirements::object(fields).with_variable(Variable::from_argument("includeDetails", "includeDetails"))
-    }
     async fn resolve(&self, ctx: FieldContext<character::CharacterProfile>) -> Result<Option<String>> {
         let character = ctx.object_value().await?;
         let mut profile = format!("Character Profile: {}", name(&character)?);
@@ -125,11 +106,8 @@ impl FieldResolver<character::CharacterProfile> for CharacterProfile {
 }
 
 struct CharacterStats;
-#[resolver]
+#[resolver(object = "name birthYear height species { name }")]
 impl FieldResolver<character::CharacterStats> for CharacterStats {
-    fn requires(&self) -> Requirements<CharacterCharacterStatsArguments> {
-        Requirements::object("name birthYear height species { name }")
-    }
     async fn resolve(&self, ctx: FieldContext<character::CharacterStats>) -> Result<Option<String>> {
         let character = ctx.object_value().await?;
         let age = |age: Option<i32>| age.map_or("null".into(), |age| age.to_string());
@@ -154,11 +132,9 @@ impl FieldResolver<character::CharacterStats> for CharacterStats {
 struct Homeworld {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver(object = "id")]
+#[inject(characters)]
 impl BatchFieldResolver<character::Homeworld> for Homeworld {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn batch_resolve(
         &self,
         contexts: Vec<FieldContext<character::Homeworld>>,
@@ -176,11 +152,9 @@ impl BatchFieldResolver<character::Homeworld> for Homeworld {
 struct SpeciesOfCharacter {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver(object = "id")]
+#[inject(characters)]
 impl BatchFieldResolver<character::Species> for SpeciesOfCharacter {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn batch_resolve(
         &self,
         contexts: Vec<FieldContext<character::Species>>,
@@ -198,11 +172,9 @@ impl BatchFieldResolver<character::Species> for SpeciesOfCharacter {
 struct FilmCount {
     cast: Arc<Cast>,
 }
-#[resolver(cast)]
+#[resolver(object = "id")]
+#[inject(cast)]
 impl BatchFieldResolver<character::FilmCount> for FilmCount {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn batch_resolve(
         &self,
         contexts: Vec<FieldContext<character::FilmCount>>,
@@ -220,11 +192,9 @@ impl BatchFieldResolver<character::FilmCount> for FilmCount {
 struct RichSummary {
     cast: Arc<Cast>,
 }
-#[resolver(cast)]
+#[resolver(object = "fragment _ on Character { id homeworld { name } ...CharacterIdentityFields }")]
+#[inject(cast)]
 impl BatchFieldResolver<character::RichSummary> for RichSummary {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("fragment _ on Character { id homeworld { name } ...CharacterIdentityFields }")
-    }
     async fn batch_resolve(
         &self,
         contexts: Vec<FieldContext<character::RichSummary>>,
