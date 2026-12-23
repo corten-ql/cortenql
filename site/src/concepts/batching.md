@@ -18,7 +18,15 @@ A list of 100 books whose stock is looked up one by one makes 100 calls to a dat
 {{#include ../../snippets/src/batching.rs:field}}
 ```
 
-Each context has its own result, in the order of the contexts. An `Err` in the list fails one object. An `Err` in place of the list fails all of them.
+`BatchNodeContext<Book>` is a list with the context of each book, and `BatchFieldContext` is the same for a field. The names of the results match: `BatchNodeResult<Book>` has one result for each context.
+
+Three helpers are there so that you do not have to build that list yourself:
+
+- `contexts.resolve_with(values, |ctx, value| ..)` goes through the contexts together with a list of values in the same order, such as what the database returned. It fails if there are more or fewer values than contexts.
+- `contexts.resolve_each(|ctx| ..)` does the same without values. It fits if you look each object up in a map.
+- `contexts.object_values().await?` has the [required fields](required-selections.md) of each object.
+
+An `Err` from the closure fails one object. An `Err` from the function, such as from a `?` outside of the closure, fails all of them.
 
 ## What happens
 

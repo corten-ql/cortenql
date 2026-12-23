@@ -58,13 +58,9 @@ use cortenql::prelude::*;
 
 cortenql::module!();
 
-struct Lookup;
-
 #[resolver]
-impl FieldResolver<schema::query::Hero> for Lookup {
-    async fn resolve(&self, _: FieldContext<schema::query::Hero>) -> Result<String> {
-        Ok("Leia".into())
-    }
+async fn hero(_: FieldContext<schema::query::Hero>) -> FieldResult<schema::query::Hero> {
+    Ok("Leia".into())
 }
 ```
 
@@ -79,7 +75,7 @@ let response = service.execute(ExecutionInput::new("{ hero planet }"), &SchemaId
 
 `module!` finds the schema files by itself, generates the Rust types at compile time in `schema`, and collects every `#[resolver]` of the crate. The service still builds and validates the whole schema when it starts, and plans and executes each request at run time.
 
-Modules can use the types of each other's schemas, also in circles, without depending on each other's crates. What resolvers need from the app, like a database, it adds with `posts::module().with_service(database)`, and `#[inject(database)]` takes it. What a module can make itself has `#[provide]` on the struct or the function that makes it, and `#[inject]` finds it in the same way.
+Modules can use the types of each other's schemas, also in circles, without depending on each other's crates. What resolvers need from the app, like a database, it adds with `posts::module().with_service(database)`, and a resolver takes it as a parameter, `database: &Database`. What a module can make itself has `#[provide]` on the struct or the function that makes it, and a resolver takes it in the same way.
 
 ### Installation
 
