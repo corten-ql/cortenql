@@ -77,7 +77,10 @@ pub enum ExecutionOrigin {
     ChildQueryPlan(Arc<ExecutionParameters>, ChildQueryPlanTarget),
 }
 
-/// What stays the same during an operation. Cheap to clone.
+/// What stays the same during an operation.
+///
+/// Most of it belongs to the engine, so all requests share it. Copying this counts up what is shared, which is slow
+/// when several threads do it at once. So a request has one of these, and its places share that.
 #[derive(Clone)]
 pub struct Constants {
     /// The operation of the client.
@@ -149,8 +152,8 @@ impl ParentFieldValue {
 pub struct ExecutionParameters {
     /// What belongs to the request.
     pub request: Arc<RequestState>,
-    /// What stays the same during the operation.
-    pub constants: Constants,
+    /// What stays the same during the operation. One pointer, since each place in the response copies it.
+    pub constants: Arc<Constants>,
     /// The results of the object whose fields are executed.
     pub current_object_engine_result: ObjectEngineResult,
     /// The results of the query type, for required selections on it.
@@ -224,7 +227,7 @@ impl ExecutionParameters {
     }
     /// The same, but new work belongs to this part of the request.
     pub fn in_scope(&self, scope: RequestScope) -> Arc<Self> {
-        Arc::new(Self { constants: Constants { scope, ..self.constants.clone() }, ..self.clone() })
+        Arc::new(Self { constants: Arc::new(Constants { scope, ..Constants::clone(&self.constants) }), ..self.clone() })
     }
     /// The field that is executed. Fails at the root of a plan.
     pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
@@ -336,7 +339,7 @@ impl ExecutionParameters {
         }
         Ok(Arc::new(Self {
             // The part of the request that ran the resolver first may be over.
-            constants: Constants { scope: selection.scope().clone(), ..self.constants.clone() },
+            constants: Arc::new(Constants { scope: selection.scope().clone(), ..Constants::clone(&self.constants) }),
             coerced_variables: selection.coerced_variables.clone(),
             field: Some(field.clone()),
             query_plan: plan.clone(),
@@ -507,7 +510,7 @@ impl ExecutionParameters {
         };
         let mut constants = self.constants.clone();
         if let ChildQueryPlanTarget::IsolatedRootResults { root_result, .. } = &target {
-            constants.root_engine_result = root_result.clone();
+            Arc::make_mut(&mut constants).root_engine_result = root_result.clone();
         }
         Ok(Arc::new(Self {
             constants,
