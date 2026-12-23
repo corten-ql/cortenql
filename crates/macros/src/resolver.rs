@@ -8,7 +8,7 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::token::Paren;
 use syn::{
-    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, Path,
+    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, Member, Path,
     PathArguments, Result, Token, Type,
 };
 
@@ -47,7 +47,9 @@ impl Parse for ResolverArguments {
                 let message = format!("`{name}` needs a value, as in `{example}`. A service belongs into #[inject]");
                 return Err(Error::new_spanned(name, message));
             } else {
-                let message = format!("`{name}` has no value. If it is a service, move it to #[inject({name})]");
+                let message = format!(
+                    "`{name}` has no value. If it is a service, move it to #[inject({name})]. A function takes it as a parameter"
+                );
                 return Err(Error::new_spanned(name, message));
             }
             if !input.is_empty() {
@@ -184,10 +186,8 @@ fn is_named(attribute: &Attribute, name: &str) -> bool {
     attribute.path().segments.last().is_some_and(|segment| segment.ident == name)
 }
 
-/// `item` with its requirements, and its registration.
-fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, mut item: ItemImpl) -> Result<Tokens> {
-    let arguments: ResolverArguments = syn::parse2(arguments)?;
-    let requires = requires(&arguments, &item)?;
+/// `item` with its requirements, and its registration, for the services in `inject`.
+fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, item: ItemImpl) -> Result<Tokens> {
     let mut services = vec![];
     let mut import = quote!();
     if let Some(second) = inject.get(1) {
@@ -202,9 +202,18 @@ fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, mut item: ItemImpl) ->
         let path = inject.path();
         import = quote_spanned!(path.span()=> const _: () = { #[allow(unused_imports)] use #path as _; };);
     }
-    let registration = registration(&services, &item)?;
+    let resolver = &item.self_ty;
+    let implementation = implement(arguments, &quote!(#resolver).to_string(), &services, item)?;
+    Ok(quote!(#implementation #import))
+}
+
+/// `item` with its requirements, and its registration. See [`registration`] for `name` and `services`.
+fn implement(arguments: Tokens, name: &str, services: &[Member], mut item: ItemImpl) -> Result<Tokens> {
+    let arguments: ResolverArguments = syn::parse2(arguments)?;
+    let requires = requires(&arguments, &item)?;
+    let registration = registration(name, services, &item)?;
     item.items.extend(requires);
-    Ok(quote!(#item #registration #import))
+    Ok(quote!(#item #registration))
 }
 
 /// The method `requires` with what the properties say, or `None` if there are none.
@@ -281,15 +290,16 @@ fn resolver_trait(item: &ItemImpl) -> Result<ResolverTrait<'_>> {
 /// The code that registers the resolver of `item`: an `inventory` entry that adds it to a module with
 /// `with_field`, `with_batch_field`, `with_node` or `with_batch_node`, depending on the trait.
 ///
-/// `services` are the fields of the resolver to fill. Fails with a compile error for other `impl`s.
-fn registration(services: &[Ident], item: &ItemImpl) -> Result<Tokens> {
+/// `services` are the fields of the resolver to fill, and `name` is what an error calls the resolver if one of them is
+/// missing. Fails with a compile error for other `impl`s.
+fn registration(name: &str, services: &[Member], item: &ItemImpl) -> Result<Tokens> {
     let ResolverTrait { register, target, .. } = resolver_trait(item)?;
     let resolver = &item.self_ty;
     let (parameter, value) = if services.is_empty() {
         // Also right for a unit struct. If there are fields, the compiler says which ones are missing.
         (quote!(_), quote!(#resolver {}))
     } else {
-        (quote!(services), quote!(#resolver { #(#services: services.require(stringify!(#resolver))?),* }))
+        (quote!(services), quote!(#resolver { #(#services: services.require(#name)?),* }))
     };
     Ok(quote! {
         ::cortenql::tenant_runtime::registration::inventory::submit! {
@@ -305,8 +315,8 @@ fn registration(services: &[Ident], item: &ItemImpl) -> Result<Tokens> {
 mod tests {
     use super::*;
 
-    fn registered(services: &[Ident], item: ItemImpl) -> String {
-        registration(services, &item).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
+    fn registered(services: &[Member], item: ItemImpl) -> String {
+        registration("Books", services, &item).map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
     }
     #[test]
     fn each_trait_has_its_kind_of_registration() {
@@ -347,7 +357,7 @@ mod tests {
     #[test]
     fn inject_fills_the_fields_on_either_side_of_resolver() {
         let resolver = quote!(impl NodeResolver<Book> for BookNode {});
-        let services = "BookNode { books : services . require (stringify ! (BookNode)) ? }";
+        let services = "BookNode { books : services . require (\"BookNode\") ? }";
         for inject in [quote!(#[inject(books)]), quote!(#[cortenql::inject(books,)])] {
             let code = expand(quote!(), quote!(#inject #resolver)).to_string();
             assert!(code.starts_with(&resolver.to_string()) && code.contains(services), "{code}");
