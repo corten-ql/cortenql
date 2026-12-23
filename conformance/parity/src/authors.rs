@@ -1,4 +1,6 @@
 //! Nodes that are loaded one by one, fields that require others, and `@parent`.
+use crate::books::{book_ref, tip};
+use crate::magazines::{magazine_ref, pamphlet_ref};
 use crate::support::*;
 use cortenql::tenant_api::object::Object as _;
 use cortenql::tenant_api::scalars::NaiveDate;
@@ -23,6 +25,19 @@ pub(crate) fn author(ctx: &ResolverContext, id: &str) -> Result<Author> {
         return argument(format!("no author {id}"));
     }
     let is_last = n == AUTHORS;
+    let favorite: Titled = match n {
+        5 => book_ref(ctx, 99)?.into(),
+        n if n % 2 == 1 => book_ref(ctx, n)?.into(),
+        n => magazine_ref(ctx, n - 1)?.into(),
+    };
+    let liked: Vec<Option<SearchResult>> = vec![
+        Some(book_ref(ctx, n)?.into()),
+        None,
+        Some(magazine_ref(ctx, n)?.into()),
+        Some(tip(ctx, n)?.into()),
+        Some(pamphlet_ref(ctx, n)?.into()),
+        Some(author_ref(ctx, n)?.into()),
+    ];
     Author::builder(ctx)
         .id(GlobalID::new(id))
         .name(name_of(n))
@@ -31,6 +46,8 @@ pub(crate) fn author(ctx: &ResolverContext, id: &str) -> Result<Author> {
         .genres((0..n % 3).map(|it| genre(n + it)).collect::<Vec<_>>())
         .rival_id((!is_last).then(|| GlobalID::new(format!("a{}", n + 1))))
         .rival(if is_last { None } else { Some(author_ref(ctx, n + 1)?) })
+        .favorite(favorite)
+        .liked(liked)
         .secret(format!("secret {n}"))
         .build()
 }

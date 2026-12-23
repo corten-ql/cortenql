@@ -112,9 +112,11 @@ fn errors(whole: &Value) -> (Vec<String>, Vec<String>) {
     (text(seen), text(hidden))
 }
 
-/// The calls of resolvers, whose order depends on time.
+/// The log without what depends on time: how often and for which fields a selective resolver runs again.
 fn calls(whole: &Value) -> Vec<&str> {
-    let mut lines: Vec<_> = whole["log"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let depends_on_time = ["Magazine ", "Pamphlet ", "Query.feature"];
+    let lines = whole["log"].as_array().into_iter().flatten().filter_map(Value::as_str);
+    let mut lines: Vec<_> = lines.filter(|line| !depends_on_time.iter().any(|it| line.starts_with(it))).collect();
     lines.sort_unstable();
     lines
 }
