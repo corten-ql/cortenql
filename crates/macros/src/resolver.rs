@@ -2,17 +2,22 @@
 //! `#[inject]` generates nothing itself. It moves to a place where `#[resolver]` finds it.
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{quote, quote_spanned};
+use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::token::Paren;
 use syn::{
-    parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, PathArguments, Result, Token,
-    Type,
+    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, PathArguments,
+    Result, Token, Type,
 };
 
 /// The properties of `#[resolver]`, with an example of each.
-const PROPERTIES: [(&str, &str); 2] = [("object", r#"object = "...""#), ("query", r#"query = "...""#)];
+const PROPERTIES: [(&str, &str); 3] = [
+    ("object", r#"object = "...""#),
+    ("query", r#"query = "...""#),
+    ("variables", r#"variables(name = argument("path"))"#),
+];
 
 /// What is in the parentheses of `#[resolver]`.
 #[derive(Default)]
@@ -25,6 +30,8 @@ struct ResolverArguments {
     object: Option<LitStr>,
     /// The selections on the query type.
     query: Option<LitStr>,
+    /// The variables of the selections: each name, and the code that makes a `Variable` of it.
+    variables: Vec<(Ident, Tokens)>,
 }
 impl Parse for ResolverArguments {
     fn parse(input: ParseStream) -> Result<Self> {
@@ -48,6 +55,10 @@ impl Parse for ResolverArguments {
                 let message = format!("`{name}` has no value. If it is a service, it belongs into #[inject({name})]");
                 Err(Error::new_spanned(name, message))
             }
+            _ if arguments.object.is_none() && arguments.query.is_none() && !arguments.properties.is_empty() => {
+                let message = "the variables are for the selections in `object` and `query`, and there are none";
+                Err(Error::new_spanned(&arguments.properties[0], message))
+            }
             _ => Ok(arguments),
         }
     }
@@ -62,12 +73,50 @@ impl ResolverArguments {
         match name.to_string().as_str() {
             "object" => self.object = text(input)?,
             "query" => self.query = text(input)?,
+            "variables" => {
+                let content;
+                parenthesized!(content in input);
+                while !content.is_empty() {
+                    self.parse_variable(&content)?;
+                    if !content.is_empty() {
+                        content.parse::<Token![,]>()?;
+                    }
+                }
+            }
             _ => {
-                let message = format!("unknown property `{name}`: #[resolver] has `object` and `query`");
+                let message = format!("unknown property `{name}`: #[resolver] has `object`, `query` and `variables`");
                 return Err(Error::new_spanned(name, message));
             }
         }
         self.properties.push(name);
+        Ok(())
+    }
+    /// Reads a variable, such as `short = argument("short")`.
+    fn parse_variable(&mut self, input: ParseStream) -> Result<()> {
+        // It can have the name of a Rust keyword, such as `$type`.
+        let name = input.call(Ident::parse_any)?.unraw();
+        if self.variables.iter().any(|(other, _)| *other == name) {
+            return Err(Error::new_spanned(&name, format!("there is already a variable `{name}`")));
+        }
+        input.parse::<Token![=]>()?;
+        let no_source = |error: Error| Error::new(error.span(), "expected a source, such as `argument(\"path\")`");
+        let source: Ident = input.parse().map_err(no_source)?;
+        let constructor = match source.to_string().as_str() {
+            "argument" => quote!(from_argument),
+            "object_field" => quote!(from_object_field),
+            "query_field" => quote!(from_query_field),
+            _ => {
+                let message =
+                    format!("unknown source `{source}`: there are `argument`, `object_field` and `query_field`");
+                return Err(Error::new_spanned(source, message));
+            }
+        };
+        let content;
+        parenthesized!(content in input);
+        let path: LitStr = content.parse()?;
+        content.parse::<Option<Token![,]>>()?;
+        let text = name.to_string();
+        self.variables.push((name, quote!(::cortenql::tenant_api::resolver::Variable::#constructor(#text, #path))));
         Ok(())
     }
 }
@@ -155,10 +204,11 @@ fn requires(arguments: &ResolverArguments, item: &ItemImpl) -> Result<Option<Imp
         return Err(Error::new_spanned(written, message));
     }
     let (object, query) = (arguments.object.iter(), arguments.query.iter());
+    let variables = arguments.variables.iter().map(|(_, variable)| variable);
     let api = quote!(::cortenql::tenant_api::resolver);
     Ok(Some(ImplItem::Verbatim(quote! {
         fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
-            #api::Requirements::default() #(.and_object(#object))* #(.and_query(#query))*
+            #api::Requirements::default() #(.and_object(#object))* #(.and_query(#query))* #(.with_variable(#variables))*
         }
     })))
 }
@@ -298,21 +348,27 @@ mod tests {
     }
     #[test]
     fn properties_become_the_requirements() {
-        let code = expand(
-            quote!(object = "id name", query = "films { title }",),
-            quote!(
-                #[inject(cast)]
-                impl BatchFieldResolver<character::Profile> for Profile {
-                    fn body() {}
-                }
-            ),
+        let arguments = quote! {
+            object = "id name",
+            query = "films { title }",
+            variables(type = argument("film.type"), id = object_field("id",), last = query_field("last"),),
+        };
+        let item = quote!(
+            #[inject(cast)]
+            impl BatchFieldResolver<character::Profile> for Profile {
+                fn body() {}
+            }
         );
+        let code = expand(arguments, item);
         let api = quote!(::cortenql::tenant_api::resolver);
         let expected = quote! {
             impl BatchFieldResolver<character::Profile> for Profile {
                 fn body() {}
                 fn requires(&self) -> #api::Requirements<<character::Profile as #api::ResolverField>::Arguments> {
                     #api::Requirements::default().and_object("id name").and_query("films { title }")
+                        .with_variable(#api::Variable::from_argument("type", "film.type"))
+                        .with_variable(#api::Variable::from_object_field("id", "id"))
+                        .with_variable(#api::Variable::from_query_field("last", "last"))
                 }
             }
         };
@@ -328,6 +384,10 @@ mod tests {
             (quote!(object = "id", books), &field, "`books` has no value"),
             (quote!(query), &field, "`query` needs a value"),
             (quote!(object = ), &field, "expected string literal"),
+            (quote!(variables(id = argument("id"))), &field, "the variables are for the selections"),
+            (quote!(object = "id", variables(id = "id")), &field, "expected a source, such as `argument("),
+            (quote!(object = "id", variables(id = arg("id"))), &field, "unknown source `arg`"),
+            (quote!(query = "b", variables(a = argument("a"), a = argument("b"))), &field, "already a variable `a`"),
             (quote!(query = "books"), &field, "Remove one of them"),
             (quote!(query = "books"), &node, "a node cannot require fields"),
         ] {

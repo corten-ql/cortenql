@@ -23,19 +23,21 @@ struct Title;
 #[resolver]
 impl FieldResolver<query::Title> for Title {
     async fn resolve(&self, ctx: FieldContext<query::Title>) -> Result<String> {
-        Ok(format!("Master {}", ctx.arguments().name()?))
+        Ok(format!("{} {}", ctx.arguments().rank()?, ctx.arguments().name()?))
     }
 }
 
 struct Greeting {
     hello: Arc<Hello>,
 }
-#[resolver(object = "first last")]
+#[resolver(object = "first last @skip(if: $short)", variables(short = argument("short")))]
 #[inject(hello)]
 impl FieldResolver<person::Greeting> for Greeting {
     async fn resolve(&self, ctx: FieldContext<person::Greeting>) -> Result<String> {
         let person = ctx.object_value().await?;
-        Ok(format!("{}, {} {}", self.hello.0, person.first_or_throw()?, person.last_or_throw()?))
+        let first = person.first_or_throw()?;
+        let name = if ctx.arguments().short()? { first } else { format!("{first} {}", person.last_or_throw()?) };
+        Ok(format!("{}, {name}", self.hello.0))
     }
 }
 
@@ -43,7 +45,11 @@ struct Label {
     hello: Arc<Hello>,
 }
 #[inject(hello)]
-#[resolver(object = "first", query = r#"title(name: "Yoda")"#)]
+#[resolver(
+    object = "first last",
+    query = "person { first } title(name: $who, rank: $rank)",
+    variables(who = object_field("last"), rank = query_field("person.first")),
+)]
 impl FieldResolver<person::Label> for Label {
     async fn resolve(&self, ctx: FieldContext<person::Label>) -> Result<String> {
         let first = ctx.object_value().await?.first_or_throw()?;
@@ -55,9 +61,10 @@ impl FieldResolver<person::Label> for Label {
 async fn resolvers_get_what_their_attributes_name() -> Result<()> {
     let module = tenant_module!("people", Services::default().with(Arc::new(Hello("Hi"))))?;
     let service = compose([Tenant::new(schema::SDL, module)])?.build().await?;
-    let query = "{ person { greeting label } }";
+    let query = "{ person { greeting(short: false) short: greeting(short: true) label } }";
     let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
-    let person = json!({ "greeting": "Hi, Luke Skywalker", "label": "Hi, Luke and Master Yoda" });
+    let person =
+        json!({ "greeting": "Hi, Luke Skywalker", "short": "Hi, Luke", "label": "Hi, Luke and Luke Skywalker" });
     assert_eq!(json!({ "data": { "person": person } }), json!(result.to_specification()));
     Ok(())
 }

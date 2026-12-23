@@ -1,10 +1,10 @@
 extend type Query {
   person: Person! @resolver
-  title(name: String!): String! @resolver
+  title(name: String!, rank: String! = "Master"): String! @resolver
 }
 type Person {
   first: String!
   last: String!
-  greeting: String! @resolver
+  greeting(short: Boolean!): String! @resolver
   label: String! @resolver
 }

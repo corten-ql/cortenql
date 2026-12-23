@@ -76,11 +76,13 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 ///
 /// - `object = "..."`: fields of the object that has the field. Read them with `ctx.object_value()`.
 /// - `query = "..."`: fields of the query type. Read them with `ctx.query_value()`.
+/// - `variables(name = argument("path"))`: variables of the two, such as `$name`. The value is an argument of the
+///   field, or with `object_field` or `query_field` a field that is required. Paths have dots between the names.
 ///
-/// Both take a string literal with a list of fields or a document of fragments, as `Requirements` describes. The
-/// build of the service checks it against the schema, and the compiler does not. The attribute writes the method
-/// `requires` of the trait. Write that method yourself, without these properties, if the requirements are built at
-/// runtime, or if the text is not a string literal but a constant, `concat!` or `include_str!`.
+/// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
+/// describes. The build of the service checks it against the schema, and the compiler does not. The attribute writes
+/// the method `requires` of the trait. Write that method yourself, without these properties, if the requirements are
+/// built at runtime, or if the text is not a string literal but a constant, `concat!` or `include_str!`.
 ///
 /// The rest of the `impl` is not changed. The attribute also adds an entry to a list that the linker collects, with the
 /// path of the Rust module, so that `tenant_module!` can take the resolvers of its module.
