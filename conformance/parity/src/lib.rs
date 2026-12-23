@@ -23,14 +23,14 @@ use cortenql::prelude::*;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 
-cortenql::module!(with_fragments);
+cortenql::module!();
 
-fn with_fragments(module: cortenql::Tenant) -> cortenql::Tenant {
-    module.with_named_fragments(
-        "fragment AuthorName on Author { id name }
-         fragment AuthorCard on Author { ...AuthorName born displayName(title: \"Prof\") }",
-    )
-}
+/// Fragments that required selections and subqueries of the resolvers spread.
+#[fragment]
+const AUTHOR_FRAGMENTS: &str = "
+    fragment AuthorName on Author { id name }
+    fragment AuthorCard on Author { ...AuthorName born displayName(title: \"Prof\") }
+";
 
 /// What belongs to one request.
 struct Request {
