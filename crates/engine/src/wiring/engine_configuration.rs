@@ -24,8 +24,10 @@ pub struct EngineConfiguration {
     /// Turns the failure of a field into the errors of the response. The default reports nothing and
     /// lets no error builder change the errors.
     pub data_fetcher_exception_handler: Arc<dyn DataFetcherExceptionHandler>,
-    /// For the cache of query plans, and for the time that requests, operations and fields take.
+    /// For the cache of query plans, and for the time that requests, operations and fields with a resolver take.
     pub meter_registry: Option<MeterRegistry>,
+    /// Whether `meter_registry` also gets the time of fields without a resolver. This is slow for large responses.
+    pub metrics_for_every_field: bool,
     /// Several can be combined with `ChainedInstrumentation`.
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Observes resolvers. The default does nothing.
@@ -44,6 +46,7 @@ impl Default for EngineConfiguration {
                 error_builder: Arc::new(NoopResolverErrorBuilder),
             }),
             meter_registry: None,
+            metrics_for_every_field: false,
             instrumentation: Arc::new(NoInstrumentation),
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
