@@ -22,7 +22,7 @@ pub struct Character {
 }
 impl Character {
     /// The character as the type of the schema, with the fields that have no resolver.
-    pub fn to_graphql(&self, ctx: &Context, id: &str) -> Result<schema::Character> {
+    pub fn to_character(&self, ctx: &Context, id: &str) -> Result<schema::Character> {
         schema::Character::builder(ctx)
             .id(ctx.global_id_for(id))
             .name(self.name.clone())

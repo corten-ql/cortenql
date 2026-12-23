@@ -27,7 +27,7 @@ async fn create_character(
         created: now(),
     };
     let id = characters.add(character.clone());
-    character.to_graphql(&ctx, &id).map(Some)
+    character.to_character(&ctx, &id).map(Some)
 }
 
 #[resolver]
@@ -38,7 +38,7 @@ async fn update_character_name(
     require_admin(&ctx)?;
     let id = ctx.arguments().id()?;
     let character = characters.rename(id.internal_id(), ctx.arguments().name()?)?;
-    character.to_graphql(&ctx, id.internal_id()).map(Some)
+    character.to_character(&ctx, id.internal_id()).map(Some)
 }
 
 #[resolver]
@@ -84,7 +84,7 @@ async fn add_character_to_film(
     cast.add(film, character)?;
     AddCharacterToFilmPayload::builder(&ctx)
         .film(ctx.node_ref(&film_id)?)
-        .character(found.to_graphql(&ctx, character)?)
+        .character(found.to_character(&ctx, character)?)
         .build()
         .map(Some)
 }

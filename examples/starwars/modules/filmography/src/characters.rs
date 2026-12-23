@@ -12,7 +12,7 @@ async fn character_node(contexts: BatchNodeContext<Character>, characters: &Char
     contexts.resolve_each(|ctx| {
         let id = ctx.id().internal_id();
         let character = characters.get(id).ok_or_else(|| invalid(format!("Character not found: {id}")))?;
-        character.to_graphql(ctx, id)
+        character.to_character(ctx, id)
     })
 }
 
@@ -22,7 +22,7 @@ async fn all_characters(
     characters: &Characters,
 ) -> FieldResult<query::AllCharacters> {
     let characters = characters.all().into_iter().take(page_size(ctx.arguments().limit()?)?);
-    characters.map(|(id, character)| character.to_graphql(&ctx, &id).map(Some)).collect::<Result<_>>().map(Some)
+    characters.map(|(id, character)| character.to_character(&ctx, &id).map(Some)).collect::<Result<_>>().map(Some)
 }
 
 #[resolver]
@@ -32,7 +32,7 @@ async fn all_characters_connection(
 ) -> FieldResult<query::AllCharactersConnection> {
     CharactersConnection::builder(&ctx)
         .from_list(ctx.arguments(), characters.all(), DEFAULT_PAGE_SIZE, |(id, character)| {
-            character.to_graphql(&ctx, &id).map(Some)
+            character.to_character(&ctx, &id).map(Some)
         })
         .build()
         .map(Some)
@@ -55,7 +55,7 @@ async fn search_character(
         let birth_year = search.by_birth_year()?;
         characters.find(|character| character.birth_year == birth_year)
     };
-    found.map(|(id, character)| character.to_graphql(&ctx, &id)).transpose()
+    found.map(|(id, character)| character.to_character(&ctx, &id)).transpose()
 }
 
 /// Runs another query within the same request.
