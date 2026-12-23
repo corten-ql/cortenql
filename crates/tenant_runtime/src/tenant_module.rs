@@ -91,7 +91,7 @@ impl TenantModule {
         self.add_node::<T, _>(Batched(Arc::new(resolver)))
     }
     /// Adds a document of fragments that all operations and required selections of the module can use by name.
-    /// Can be called several times. The document is parsed by [`resolvers`](Self::resolvers).
+    /// Can be called several times. `tenant_module!` calls it for each constant with `#[fragment]`. The document is parsed by [`resolvers`](Self::resolvers).
     pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
         self.named_fragments.push(document.into());
         self
@@ -139,12 +139,18 @@ impl TenantModule {
     /// The resolvers as the engine takes them.
     ///
     /// Fails if the named fragments do not parse, or with an `IllegalArgumentException` if the module has more
-    /// than one resolver for a field or a node type. The executors are only created when the service is built,
+    /// than one resolver for a field or a node type, or two documents with a fragment of the same name. The executors are only created when the service is built,
     /// and invalid required selections are found then.
     pub fn resolvers(self) -> Result<ModuleResolvers, Throwable> {
         let mut fragments = FragmentDefinitions::default();
         for document in &self.named_fragments {
-            fragments.extend(&FragmentDefinitions::of_document(&parse_document(document)?));
+            let added = FragmentDefinitions::of_document(&parse_document(document)?);
+            // The second one would replace the first without a word.
+            if let Some(name) = added.names().find(|name| fragments.get(name).is_some()) {
+                let message = format!("Module '{}' has more than one fragment named '{name}'", self.name);
+                return Err(IllegalArgumentException(message).into());
+            }
+            fragments.extend(&added);
         }
         let module = Arc::new(ModuleInfo {
             fragments: Arc::new(fragments),
