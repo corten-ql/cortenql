@@ -139,7 +139,7 @@ pub fn data() -> PlanetsById {
 }
 
 /// The planet as the type of the schema, with the fields that have no resolver.
-fn to_graphql(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
+fn planet_from(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
     Planet::builder(ctx)
         .id(ctx.global_id_for(id))
         .name(data.name)
@@ -161,14 +161,14 @@ async fn planet_node(contexts: BatchNodeContext<Planet>, planets: &PlanetsById) 
     contexts.resolve_each(|ctx| {
         let id = ctx.id().internal_id();
         let data = planets.get(id).ok_or_else(|| invalid(format!("Planet not found: {id}")))?;
-        to_graphql(ctx, id, data)
+        planet_from(ctx, id, data)
     })
 }
 
 #[resolver]
 async fn all_planets(ctx: FieldContext<query::AllPlanets>, planets: &PlanetsById) -> FieldResult<query::AllPlanets> {
     let planets = planets.iter().take(page_size(ctx.arguments().limit()?)?);
-    planets.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    planets.map(|(id, data)| planet_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }
 
 /// Pages backwards.
@@ -179,7 +179,7 @@ async fn all_planets_connection(
 ) -> FieldResult<query::AllPlanetsConnection> {
     PlanetsConnection::builder(&ctx)
         .from_list(ctx.arguments(), planets.iter().collect(), DEFAULT_PAGE_SIZE, |(id, data)| {
-            to_graphql(&ctx, id, data).map(Some)
+            planet_from(&ctx, id, data).map(Some)
         })
         .build()
         .map(Some)

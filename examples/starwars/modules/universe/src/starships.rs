@@ -73,7 +73,7 @@ pub fn data() -> StarshipsById {
 }
 
 /// The starship as the type of the schema.
-fn to_graphql(ctx: &Context, id: &str, data: &StarshipData) -> Result<Starship> {
+fn starship_from(ctx: &Context, id: &str, data: &StarshipData) -> Result<Starship> {
     Starship::builder(ctx)
         .id(ctx.global_id_for(id))
         .name(data.name)
@@ -98,7 +98,7 @@ fn to_graphql(ctx: &Context, id: &str, data: &StarshipData) -> Result<Starship> 
 async fn starship_node(ctx: NodeContext<Starship>, starships: &StarshipsById) -> NodeResult<Starship> {
     let id = ctx.id().internal_id();
     let data = starships.get(id).ok_or_else(|| invalid(format!("Starship with ID {id} not found")))?;
-    to_graphql(&ctx, id, data)
+    starship_from(&ctx, id, data)
 }
 
 #[resolver]
@@ -107,7 +107,7 @@ async fn all_starships(
     starships: &StarshipsById,
 ) -> FieldResult<query::AllStarships> {
     let starships = starships.iter().take(page_size(ctx.arguments().limit()?)?);
-    starships.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
+    starships.map(|(id, data)| starship_from(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }
 
 /// Fetches one item more than needed, to know whether there is another page.
@@ -121,7 +121,7 @@ async fn all_starships_connection(
     let starships: Vec<_> = starships.iter().skip(offset).take(limit + 1).collect();
     let has_next_page = starships.len() > limit;
     StarshipsConnection::builder(&ctx)
-        .from_slice(ctx.arguments(), starships, has_next_page, |(id, data)| to_graphql(&ctx, id, data).map(Some))
+        .from_slice(ctx.arguments(), starships, has_next_page, |(id, data)| starship_from(&ctx, id, data).map(Some))
         .build()
         .map(Some)
 }
