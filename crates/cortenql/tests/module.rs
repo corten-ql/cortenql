@@ -15,7 +15,8 @@ fn with_name(module: Tenant) -> Tenant {
 struct Greeting {
     name: Arc<Name>,
 }
-#[resolver(name)]
+#[inject(name)]
+#[resolver]
 impl FieldResolver<schema::query::Greeting> for Greeting {
     async fn resolve(&self, _: FieldContext<schema::query::Greeting>) -> Result<String> {
         Ok(format!("Hello, {}!", self.name.0))
