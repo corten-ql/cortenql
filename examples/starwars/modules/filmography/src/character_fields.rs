@@ -5,6 +5,15 @@ use std::sync::Arc;
 use super::data::{Cast, Characters};
 use crate::schema::{character, Character, Planet, Species};
 
+/// What identifies a character. The resolvers below and the queries in `characters.rs` and `mutations.rs` spread it
+/// by its GraphQL name.
+#[fragment]
+const CHARACTER_IDENTITY_FIELDS: &str = "fragment CharacterIdentityFields on Character { name birthYear }";
+
+/// How a character looks.
+#[fragment]
+const CHARACTER_APPEARANCE_FIELDS: &str = "fragment CharacterAppearanceFields on Character { eyeColor hairColor }";
+
 /// Needs the fields of the fragment `CharacterIdentityFields`.
 pub fn summary(character: &Character) -> Result<String> {
     let birth_year = character.birth_year_or_throw()?.unwrap_or("Unknown birth year".into());
