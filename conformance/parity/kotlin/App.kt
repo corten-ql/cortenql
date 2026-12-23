@@ -24,7 +24,10 @@ import viaduct.service.api.spi.FlagManager
 // The Kotlin side of the parity app. The Rust side in `src/` has the same resolvers under the same names.
 
 /** What belongs to one request. */
-class Request(val viewer: String?) {
+class Request(val viewer: String?, runsAgain: Boolean) {
+    /** Without running again, a selective resolver has to give everything at once. */
+    val isComplete = !runsAgain
+
     /** The calls of resolvers. */
     val log = ConcurrentLinkedQueue<String>()
 }
@@ -77,7 +80,7 @@ private class App(private val runsAgain: Boolean) : ParityContractTest() {
 
     /** What the Rust side has as `App::answer`. */
     fun answer(line: JsonNode, variables: Map<String, Any?>): Map<String, Any?> {
-        val request = Request(line["viewer"]?.textValue())
+        val request = Request(line["viewer"]?.textValue(), runsAgain)
         val input = ExecutionInput.create(line["query"].textValue(), line["operationName"]?.textValue(), variables, request)
         val schema = if (line["schema"]?.textValue() == "PUBLIC") SchemaId.Scoped("PUBLIC", public) else SchemaId.Base
         val answer = try {

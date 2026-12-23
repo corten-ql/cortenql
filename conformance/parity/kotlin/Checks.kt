@@ -72,6 +72,7 @@ internal object Checks : CheckerExecutorFactory {
     }
 
     override fun checkerExecutorForType(schema: EngineSchema, typeName: String): CheckerExecutor? = when (typeName) {
+        "Magazine" -> Check("Magazine", typeName, "issue") { _, _, magazine -> magazine!!.get("issue") == 3 }
         "Review" -> Check("Review", typeName, "rating") { _, _, review -> review!!.get("rating") == 1 }
         "Tip" -> Check("Tip", typeName, null) { req, _, _ -> req.viewer == "blocked" }
         "Author" -> Check("Author", typeName, "id") { req, _, author -> req.viewer == "blocked" && id(author!!.get("id")) == "a2" }
