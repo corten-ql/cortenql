@@ -151,9 +151,16 @@ impl CortenQLBuilder {
     }
     /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
     ///
-    /// This also times every field, which makes large responses several times slower.
+    /// This times each request, operation and field with a resolver. See
+    /// [`with_metrics_for_every_field`](Self::with_metrics_for_every_field) for the other fields.
     pub fn with_meter_registry(mut self, meter_registry: MeterRegistry) -> Self {
         self.engine_configuration.meter_registry = Some(meter_registry);
+        self
+    }
+    /// Also times the fields that are only read from an object, as Viaduct does. Off by default, because it makes large
+    /// responses several times slower. Does nothing without [`with_meter_registry`](Self::with_meter_registry).
+    pub fn with_metrics_for_every_field(mut self, is_enabled: bool) -> Self {
+        self.engine_configuration.metrics_for_every_field = is_enabled;
         self
     }
     /// Several can be combined with `ChainedInstrumentation`. See `observes_fields` for what it costs.
