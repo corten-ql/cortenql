@@ -12,6 +12,7 @@ use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::checker_executor::CheckerType;
+use crate::api::checker_result::CheckerResult;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
@@ -174,7 +175,14 @@ fn execute(
     let metadata = checker.checker_metadata().cloned();
     let check_parameters = AccessCheckParameters { environment: environment.clone(), checker_type, metadata };
     let check = parameters.constants.instrumentation.instrument_access_check(check, &check_parameters)?;
-    Ok(parameters.scope().start(async move { check().await.map(SlotValue::Checker) }))
+    let request = parameters.request.clone();
+    Ok(parameters.scope().start(async move {
+        let result = check().await;
+        if !matches!(result, Ok(CheckerResult::Success)) {
+            request.note_failure();
+        }
+        result.map(SlotValue::Checker)
+    }))
 }
 
 /// The selections that a check requires. Their own checks are skipped.

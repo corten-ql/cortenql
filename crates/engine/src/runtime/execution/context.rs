@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
+use tokio::sync::Notify;
 
 use crate::api::batch_execution_context::{BatchExecutionContext, BatchSelector};
 use crate::api::caller::Caller;
@@ -91,6 +92,8 @@ pub struct RequestCaches {
     /// All references that were resolved, until the request ends.
     references: Mutex<Vec<LazyEngineObjectData>>,
     is_released: AtomicBool,
+    /// See `RequestState::note_failure`.
+    failure: Notify,
 }
 
 impl RequestState {
@@ -140,6 +143,15 @@ impl RequestState {
     fn clear_references(&self) {
         let references = std::mem::take(&mut *lock(&self.caches.references));
         references.iter().for_each(LazyEngineObjectData::clear);
+    }
+    /// Tells that something failed or turned out to be null, so that a part of the response may be null whatever the
+    /// fields below it are. The response is then completed without a wait for all fields.
+    pub fn note_failure(&self) {
+        self.caches.failure.notify_one();
+    }
+    /// Done when `note_failure` was called, also if that was before this.
+    pub async fn first_failure(&self) {
+        self.caches.failure.notified().await;
     }
     /// Clears the results and references and drops the data loaders. Must be called at the end of a request.
     ///
