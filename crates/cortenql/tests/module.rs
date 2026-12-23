@@ -13,15 +13,9 @@ fn name() -> Name {
     Name("World")
 }
 
-struct Greeting {
-    name: Arc<Name>,
-}
-#[inject(name)]
 #[resolver]
-impl FieldResolver<schema::query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<schema::query::Greeting>) -> Result<String> {
-        Ok(format!("Hello, {}!", self.name.0))
-    }
+async fn greeting(_: FieldContext<schema::query::Greeting>, name: &Name) -> FieldResult<schema::query::Greeting> {
+    Ok(format!("Hello, {}!", name.0))
 }
 
 #[tokio::test]

@@ -19,9 +19,6 @@
 //!   by hand, for example several in one crate.
 //! - [`resolver`]: the attribute that makes an async function the resolver of a field or a node. It also names the
 //!   fields that the resolver needs before it runs. The services it needs are its parameters.
-//! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
-//!   [`NodeResolver`](prelude::NodeResolver) and [`BatchNodeResolver`](prelude::BatchNodeResolver): the traits
-//!   that `resolver` implements for a function.
 //! - [`provide`]: the attribute on a struct or a function that makes a service of the module.
 //! - [`fragment`]: the attribute on a constant with GraphQL fragments, which the resolvers of the module can then
 //!   spread by name.
@@ -72,9 +69,7 @@ pub use cortenql_tenant_api::{batching, Result, Throwable};
 pub use cortenql_tenant_runtime::access_checks::AccessChecks;
 /// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
 pub use cortenql_tenant_runtime::fragment;
-/// Names the fields of a resolver that are services, if it is a struct. Goes together with [`resolver`].
-pub use cortenql_tenant_runtime::inject;
-/// Makes a service that the resolvers of its module can inject. Goes on a struct or a function.
+/// Makes a service that the resolvers of its module can have as a parameter. Goes on a struct or a function.
 pub use cortenql_tenant_runtime::provide;
 pub use cortenql_tenant_runtime::registration::Services;
 /// Makes a function a resolver that [`module!`] and [`tenant_module!`] find, and declares the fields it needs first.
@@ -90,17 +85,16 @@ pub mod prelude {
     pub use cortenql_tenant_api::global_id::GlobalID;
     pub use cortenql_tenant_api::input::{ConnectionArguments, NoArguments};
     pub use cortenql_tenant_api::resolver::{
-        Batch, BatchFieldContext, BatchFieldResolver, BatchFieldResult, BatchNodeContext, BatchNodeResolver,
-        BatchNodeResult, BatchObjectValues, FieldResolver, FieldResult, NodeResolver, NodeResult, NodeResults,
-        Requirements, Variable, VariablesProvider,
+        Batch, BatchFieldContext, BatchFieldResult, BatchNodeContext, BatchNodeResult, BatchObjectValues, FieldResult,
+        NodeResult, NodeResults,
     };
     pub use cortenql_tenant_api::resolver_context::{FieldContext, NodeContext, ResolverContext, VariablesContext};
     pub use cortenql_tenant_api::scalars::BackingData;
     pub use cortenql_tenant_api::variables::Variables;
 
     pub use crate::{
-        compose, fragment, inject, load_modules, provide, resolver, tenant_module, AccessChecks, CortenQL,
-        CortenQLBuilder, ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
-        Tenant, TenantModule, Throwable,
+        compose, fragment, load_modules, provide, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder,
+        ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant,
+        TenantModule, Throwable,
     };
 }

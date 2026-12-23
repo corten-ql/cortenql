@@ -1,5 +1,4 @@
-//! What a resolver declares with `#[resolver(...)]` and `#[inject(...)]`, and a fragment with `#[fragment]`, in a
-//! running service.
+//! What a resolver declares with `#[resolver(...)]`, and a fragment with `#[fragment]`, in a running service.
 use std::sync::Arc;
 
 use cortenql::prelude::*;
@@ -12,69 +11,48 @@ mod schema {
 
 struct Hello(&'static str);
 
-struct Luke;
 #[resolver]
-impl FieldResolver<query::Person> for Luke {
-    async fn resolve(&self, ctx: FieldContext<query::Person>) -> Result<Person> {
-        Person::builder(&ctx).first("Luke").last("Skywalker").build()
-    }
+async fn luke(ctx: FieldContext<query::Person>) -> FieldResult<query::Person> {
+    Person::builder(&ctx).first("Luke").last("Skywalker").build()
 }
 
-struct Title;
 #[resolver]
-impl FieldResolver<query::Title> for Title {
-    async fn resolve(&self, ctx: FieldContext<query::Title>) -> Result<String> {
-        Ok(format!("{} {}", ctx.arguments().rank()?, ctx.arguments().name()?))
-    }
+async fn title(ctx: FieldContext<query::Title>) -> FieldResult<query::Title> {
+    Ok(format!("{} {}", ctx.arguments().rank()?, ctx.arguments().name()?))
 }
 
-struct Greeting {
-    hello: Arc<Hello>,
-}
 #[resolver(object = "first last @skip(if: $short)", variables(short = argument("short")))]
-#[inject(hello)]
-impl FieldResolver<person::Greeting> for Greeting {
-    async fn resolve(&self, ctx: FieldContext<person::Greeting>) -> Result<String> {
-        let person = ctx.object_value().await?;
-        let first = person.first_or_throw()?;
-        let name = if ctx.arguments().short()? { first } else { format!("{first} {}", person.last_or_throw()?) };
-        Ok(format!("{}, {name}", self.hello.0))
-    }
+async fn greeting(ctx: FieldContext<person::Greeting>, hello: &Hello) -> FieldResult<person::Greeting> {
+    let person = ctx.object_value().await?;
+    let first = person.first_or_throw()?;
+    let name = if ctx.arguments().short()? { first } else { format!("{first} {}", person.last_or_throw()?) };
+    Ok(format!("{}, {name}", hello.0))
 }
 
 /// What `Label` requires of its person.
 #[fragment]
 const NAMES: &str = "fragment Names on Person { first last }";
 
-struct Label {
-    hello: Arc<Hello>,
-}
-#[inject(hello)]
 #[resolver(
     object = "...Names",
     query = "person { first } title(name: $who, rank: $rank)",
     variables(who = object_field("last"), rank = query_field("person.first")),
 )]
-impl FieldResolver<person::Label> for Label {
-    async fn resolve(&self, ctx: FieldContext<person::Label>) -> Result<String> {
-        let first = ctx.object_value().await?.first_or_throw()?;
-        Ok(format!("{}, {first} and {}", self.hello.0, ctx.query_value().await?.title_or_throw()?))
-    }
+async fn label(ctx: FieldContext<person::Label>, hello: &Hello) -> FieldResult<person::Label> {
+    let first = ctx.object_value().await?.first_or_throw()?;
+    Ok(format!("{}, {first} and {}", hello.0, ctx.query_value().await?.title_or_throw()?))
 }
 
 /// Has a variable that a function computes, next to one from an argument.
-struct Card;
 #[resolver(
     object = "last @include(if: $formal)",
     query = "title(name: $who)",
     variables(who = computed("String!"), formal = argument("formal")),
     provider = card_variables,
 )]
-impl FieldResolver<person::Card> for Card {
-    async fn resolve(&self, ctx: FieldContext<person::Card>) -> Result<String> {
-        let title = ctx.query_value().await?.title_or_throw()?;
-        Ok(if ctx.arguments().formal()? { title + " " + &ctx.object_value().await?.last_or_throw()? } else { title })
-    }
+async fn card(ctx: FieldContext<person::Card>) -> FieldResult<person::Card> {
+    let title = ctx.query_value().await?.title_or_throw()?;
+    Ok(if ctx.arguments().formal()? { title + " " + &ctx.object_value().await?.last_or_throw()? } else { title })
 }
 async fn card_variables(ctx: VariablesContext<PersonCardArguments>) -> Result<Variables> {
     let who = if ctx.arguments().formal()? { "L." } else { "Luke" };

@@ -53,7 +53,3 @@ async fn label(ctx: FieldContext<book::Label>) -> FieldResult<book::Label> {
 The module finds the constant by itself, so there is no list of fragments to keep up to date. The queries that a resolver runs with `ctx.query` can spread the fragment as well.
 
 A fragment is known to the module it is written in, and not to others. A syntax mistake in it is a compile error. A field that the type does not have stops the service when it starts, as for any required selection.
-
-## Requirements built at runtime
-
-The attribute takes only fixed text. If a resolver has to put its requirements together when the service starts, it is a struct with an `impl` of `FieldResolver` in place of a function. There it implements the method `requires`, which takes the place of `object` and `query` and returns [`Requirements`](api:cortenql/prelude/struct.Requirements.html).

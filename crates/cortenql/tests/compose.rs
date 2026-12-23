@@ -22,15 +22,9 @@ mod characters {
         cortenql::schema!("tests/schema/characters.graphqls");
     }
 
-    struct Lookup {
-        answer: Arc<Answer>,
-    }
     #[resolver]
-    #[inject(answer)]
-    impl FieldResolver<generated::query::Hero> for Lookup {
-        async fn resolve(&self, _: FieldContext<generated::query::Hero>) -> Result<String> {
-            Ok(self.answer.0.into())
-        }
+    async fn hero(_: FieldContext<generated::query::Hero>, answer: &Answer) -> FieldResult<generated::query::Hero> {
+        Ok(answer.0.into())
     }
 
     pub fn module(answer: &'static str) -> Result<Tenant> {
@@ -58,15 +52,12 @@ mod planets {
         cortenql::schema!("tests/schema/planets.graphqls",);
     }
 
-    struct Lookup {
-        answer: Arc<Answer>,
-    }
     #[cortenql::resolver]
-    #[cortenql::inject(answer)]
-    impl FieldResolver<generated::query::Planet> for Lookup {
-        async fn resolve(&self, _: FieldContext<generated::query::Planet>) -> Result<String> {
-            Ok(self.answer.0.into())
-        }
+    async fn planet(
+        _: FieldContext<generated::query::Planet>,
+        answer: &Answer,
+    ) -> FieldResult<generated::query::Planet> {
+        Ok(answer.0.into())
     }
 
     pub fn module(answer: &'static str) -> Result<Tenant> {
@@ -154,7 +145,7 @@ async fn each_tenant_gets_the_service_of_its_own_module() -> Result<()> {
     assert_eq!(expected, run(&service, "{ hero planet }").await);
 
     let error = characters::without_services().err().expect("the resolver needs a service").to_string();
-    assert!(error.contains("Lookup") && error.contains("Answer"), "{error}");
+    assert!(error.contains("Resolver hero") && error.contains("Answer"), "{error}");
     Ok(())
 }
 
