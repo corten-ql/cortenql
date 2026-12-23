@@ -10,7 +10,7 @@ use super::execution_test_helpers::Setup;
 use super::mat_parameters_test::capture;
 use super::{key, key_with, map};
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::mat::{filter_plan, key_tree, key_tree_below, FilterResult, KeyTree, OutputFilter, PlanContext};
 use crate::runtime::query_plan::{Selection, SelectionSet};
 
@@ -53,8 +53,8 @@ impl Fixture {
     }
     fn coverage(&self, value: i32, include_text: bool) -> KeyTree {
         let variables = Arc::new(map(json!({ "value": value, "includeText": include_text })));
-        let parameters =
-            ExecutionParameters { coerced_variables: variables, ..ExecutionParameters::clone(&self.parameters) };
+        let plan = PlanParameters { coerced_variables: variables, ..PlanParameters::clone(&self.parameters.plan) };
+        let parameters = self.parameters.with_plan(plan);
         key_tree_below(&parameters, parameters.field().unwrap(), &own_fields()).unwrap()
     }
     #[track_caller]
@@ -136,7 +136,7 @@ async fn deep_and_wide_trees_stay_shared() {
     let parameters = &fixture.parameters;
     let source = parameters.field().unwrap().selection_set().unwrap().unwrap().clone();
     let context = PlanContext::new(parameters);
-    let projected = Arc::new(filter_plan(&parameters.query_plan, &first, &context, &source, None).unwrap());
+    let projected = Arc::new(filter_plan(&parameters.plan.query_plan, &first, &context, &source, None).unwrap());
     let rebuilt = key_tree(&projected, parameters, &projected.selection_set, None).unwrap();
     let rebuilt = rebuilt.filter(&own_fields()).without_empty_type_branches();
     fixture.check(&rebuilt, 7, true, true);

@@ -223,8 +223,8 @@ async fn fetchers_know_the_objects_that_results_are_stored_in() {
         let parameters = seen.lock().unwrap().take().unwrap();
         assert_eq!(root, parameters.constants.root_engine_result.object_type().name.as_str());
         assert_eq!(root, parameters.current_object_engine_result.object_type().name.as_str());
-        assert_eq!("Query", parameters.query_engine_result.object_type().name.as_str());
-        assert_eq!(is_same, parameters.constants.root_engine_result.same(&parameters.query_engine_result));
+        assert_eq!("Query", parameters.plan.query_engine_result.object_type().name.as_str());
+        assert_eq!(is_same, parameters.constants.root_engine_result.same(&parameters.plan.query_engine_result));
     }
 }
 
