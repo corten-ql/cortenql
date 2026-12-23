@@ -4,13 +4,23 @@ use cortenql::ErroneousFieldException;
 use cortenql::FieldError;
 use serde_json::json;
 
-field!(QueryViewer, query::Viewer, |ctx| Ok(req(&ctx).viewer.clone()));
+#[resolver]
+async fn query_viewer(ctx: FieldContext<query::Viewer>) -> FieldResult<query::Viewer> {
+    Ok(req(&ctx).viewer.clone())
+}
 
-field!(QueryInternalOnly, query::InternalOnly, |_ctx| Ok(Some("internal".into())));
+#[resolver]
+async fn query_internal_only(_ctx: FieldContext<query::InternalOnly>) -> FieldResult<query::InternalOnly> {
+    Ok(Some("internal".into()))
+}
 
-field!(QueryPublicOnly, query::PublicOnly, |_ctx| Ok(Some("public".into())));
+#[resolver]
+async fn query_public_only(_ctx: FieldContext<query::PublicOnly>) -> FieldResult<query::PublicOnly> {
+    Ok(Some("public".into()))
+}
 
-field!(QueryScalars, query::Scalars, |ctx| {
+#[resolver]
+async fn query_scalars(ctx: FieldContext<query::Scalars>) -> FieldResult<query::Scalars> {
     let a = ctx.arguments();
     Scalars::builder(&ctx)
         .int_v(a.int_v()?)
@@ -32,7 +42,7 @@ field!(QueryScalars, query::Scalars, |ctx| {
         .nested(a.nested()?)
         .build()
         .map(Some)
-});
+}
 
 pub(crate) fn failure(kind: i32) -> Result<Option<String>> {
     match kind {
@@ -49,12 +59,19 @@ pub(crate) fn failure(kind: i32) -> Result<Option<String>> {
     }
 }
 
-field!(QueryFail, query::Fail, |ctx| {
+#[resolver]
+async fn query_fail(ctx: FieldContext<query::Fail>) -> FieldResult<query::Fail> {
     let kind = ctx.arguments().kind()?;
     log(&ctx, format!("Query.fail {kind}"));
     failure(kind)
-});
+}
 
-field!(QueryFailInt, query::FailInt, |ctx| Ok(failure(ctx.arguments().kind()?)?.map_or(7, |it| it.len() as i32)));
+#[resolver]
+async fn query_fail_int(ctx: FieldContext<query::FailInt>) -> FieldResult<query::FailInt> {
+    Ok(failure(ctx.arguments().kind()?)?.map_or(7, |it| it.len() as i32))
+}
 
-field!(QueryFailList, query::FailList, |ctx| Ok(failure(ctx.arguments().kind()?)?.map(|_| vec![1, 2])));
+#[resolver]
+async fn query_fail_list(ctx: FieldContext<query::FailList>) -> FieldResult<query::FailList> {
+    Ok(failure(ctx.arguments().kind()?)?.map(|_| vec![1, 2]))
+}

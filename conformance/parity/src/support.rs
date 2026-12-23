@@ -1,7 +1,9 @@
-//! What the resolvers share: the log, texts as Kotlin prints them, and two macros for resolvers of fields.
+//! What the resolvers share: the log, texts as Kotlin prints them, and a helper for batches.
+use std::future::Future;
+
 use cortenql::errors::throwable::IllegalStateException;
 pub(crate) use cortenql::prelude::*;
-use cortenql::tenant_api::reflect::{CompositeOutput, OutputField};
+use cortenql::tenant_api::reflect::CompositeOutput;
 use cortenql::tenant_api::resolver::ResolverField;
 use cortenql::tenant_api::selection_set::SelectionSet;
 use cortenql::IllegalArgumentException;
@@ -89,54 +91,14 @@ pub(crate) fn fields<T: CompositeOutput>(selections: &SelectionSet<T>) -> String
     sorted(selections.selected_field_coordinates().into_iter().map(|it| it.field_name))
 }
 
-pub(crate) type Args<F> = <F as ResolverField>::Arguments;
-
-pub(crate) type Out<F> = <F as OutputField>::Value;
-
-/// A field resolver: `field!(Name, marker, requirements, |ctx| body)`.
-macro_rules! field {
-    ($name:ident, $field:ty, |$ctx:ident| $body:expr) => {
-        field!($name, $field, Requirements::default(), |$ctx| $body);
-    };
-    ($name:ident, $field:ty, $requires:expr, |$ctx:ident| $body:expr) => {
-        struct $name;
-        #[resolver]
-        impl FieldResolver<$field> for $name {
-            fn requires(&self) -> Requirements<Args<$field>> {
-                $requires
-            }
-            async fn resolve(&self, $ctx: FieldContext<$field>) -> Result<Out<$field>> {
-                $body
-            }
-        }
-    };
+/// Resolves a batch by calling `resolve` for each context, one after the other.
+pub(crate) async fn one_by_one<F: ResolverField, O: Future<Output = FieldResult<F>>>(
+    contexts: BatchFieldContext<F>,
+    resolve: impl Fn(FieldContext<F>) -> O,
+) -> BatchFieldResult<F> {
+    let mut results = vec![];
+    for ctx in contexts {
+        results.push(resolve(ctx).await);
+    }
+    Ok(results)
 }
-
-/// The same for a resolver of batches. The body gives the result of one context.
-macro_rules! batch_field {
-    ($name:ident, $field:ty, $requires:expr, |$ctx:ident| $body:expr) => {
-        struct $name;
-        #[resolver]
-        impl BatchFieldResolver<$field> for $name {
-            fn requires(&self) -> Requirements<Args<$field>> {
-                $requires
-            }
-            async fn batch_resolve(&self, contexts: Vec<FieldContext<$field>>) -> Result<Vec<Result<Out<$field>>>> {
-                let mut results = vec![];
-                for $ctx in contexts {
-                    let result: Result<Out<$field>> = async { $body }.await;
-                    results.push(result);
-                }
-                Ok(results)
-            }
-        }
-    };
-}
-pub(crate) fn object<A>(text: &str) -> Requirements<A> {
-    Requirements::object(text)
-}
-pub(crate) fn from_argument(name: &str, path: &str) -> Variable {
-    Variable::from_argument(name, path)
-}
-
-pub(crate) use {batch_field, field};

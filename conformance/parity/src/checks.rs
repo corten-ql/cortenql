@@ -23,11 +23,12 @@ use futures_util::future::{ready, FutureExt};
 use serde_json::Value;
 use std::sync::Arc;
 
-field!(QueryGuarded, query::Guarded, |ctx| {
+#[resolver]
+async fn query_guarded(ctx: FieldContext<query::Guarded>) -> FieldResult<query::Guarded> {
     let level = ctx.arguments().level()?;
     log(&ctx, format!("Query.guarded {level}"));
     Ok(Some(format!("level {level}")))
-});
+}
 
 struct Denied(Throwable, bool);
 
