@@ -20,6 +20,7 @@ FRAMEWORK = {
     "cortenql_errors": set(),
     "cortenql_macros": {"codegen"},
     "cortenql_codegen": {"errors", "graphql"},
+    "cortenql-cli": set(),
 }
 # The packages under conformance/, in the same form. The oracles must not share code with what they judge.
 CONFORMANCE = {
