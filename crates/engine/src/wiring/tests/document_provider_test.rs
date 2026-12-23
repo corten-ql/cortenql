@@ -76,3 +76,16 @@ async fn the_engine_refuses_mixed_queries_and_invalid_documents() {
         assert_eq!(classification, result.errors[0].error_type.as_str(), "{query}");
     }
 }
+
+#[tokio::test]
+async fn errors_are_located_by_characters() {
+    let runner =
+        module("extend type Query { hello(to: String): String }").value("Query.hello", json!("world")).engine();
+    for (query, column) in
+        [("{ hello(to: \"ü😀\") { x } }", 3), ("{ a: hello(to: \"ü😀\") x }", 22), ("{ hello(to: \"ü😀\") ( }", 19)]
+    {
+        let result = runner.run(query).await;
+        let location = &result.errors[0].locations.as_ref().unwrap()[0];
+        assert_eq!((1, column), (location.line, location.column), "{query}: {:?}", errors(&result));
+    }
+}
