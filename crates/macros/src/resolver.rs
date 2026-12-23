@@ -8,15 +8,16 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::token::Paren;
 use syn::{
-    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, PathArguments,
-    Result, Token, Type,
+    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, Path,
+    PathArguments, Result, Token, Type,
 };
 
 /// The properties of `#[resolver]`, with an example of each.
-const PROPERTIES: [(&str, &str); 3] = [
+const PROPERTIES: [(&str, &str); 4] = [
     ("object", r#"object = "...""#),
     ("query", r#"query = "...""#),
     ("variables", r#"variables(name = argument("path"))"#),
+    ("provider", "provider = function"),
 ];
 
 /// What is in the parentheses of `#[resolver]`.
@@ -32,6 +33,10 @@ struct ResolverArguments {
     query: Option<LitStr>,
     /// The variables of the selections: each name, and the code that makes a `Variable` of it.
     variables: Vec<(Ident, Tokens)>,
+    /// The variables that `provider` computes: each name, the word `computed`, and the type.
+    computed: Vec<(Ident, Ident, LitStr)>,
+    /// The function that computes them.
+    provider: Option<Path>,
 }
 impl Parse for ResolverArguments {
     fn parse(input: ParseStream) -> Result<Self> {
@@ -59,7 +64,17 @@ impl Parse for ResolverArguments {
                 let message = "the variables are for the selections in `object` and `query`, and there are none";
                 Err(Error::new_spanned(&arguments.properties[0], message))
             }
-            _ => Ok(arguments),
+            _ => match (arguments.computed.first(), &arguments.provider) {
+                (Some((_, computed, _)), None) => {
+                    let message = "a computed variable needs `provider` with the function that computes it";
+                    Err(Error::new_spanned(computed, message))
+                }
+                (None, Some(provider)) => {
+                    let message = "the function computes the variables that are `computed`, and there are none";
+                    Err(Error::new_spanned(provider, message))
+                }
+                _ => Ok(arguments),
+            },
         }
     }
 }
@@ -83,8 +98,14 @@ impl ResolverArguments {
                     }
                 }
             }
+            "provider" => {
+                input.parse::<Token![=]>()?;
+                let message = "`provider` takes the name of an async function, as in `provider = function`";
+                self.provider = Some(input.parse().map_err(|error: Error| Error::new(error.span(), message))?);
+            }
             _ => {
-                let message = format!("unknown property `{name}`: #[resolver] has `object`, `query` and `variables`");
+                let known = "`object`, `query`, `variables` and `provider`";
+                let message = format!("unknown property `{name}`: #[resolver] has {known}");
                 return Err(Error::new_spanned(name, message));
             }
         }
@@ -95,7 +116,8 @@ impl ResolverArguments {
     fn parse_variable(&mut self, input: ParseStream) -> Result<()> {
         // It can have the name of a Rust keyword, such as `$type`.
         let name = input.call(Ident::parse_any)?.unraw();
-        if self.variables.iter().any(|(other, _)| *other == name) {
+        let (variables, computed) = (self.variables.iter().map(|it| &it.0), self.computed.iter().map(|it| &it.0));
+        if variables.chain(computed).any(|other| *other == name) {
             return Err(Error::new_spanned(&name, format!("there is already a variable `{name}`")));
         }
         input.parse::<Token![=]>()?;
@@ -105,9 +127,10 @@ impl ResolverArguments {
             "argument" => quote!(from_argument),
             "object_field" => quote!(from_object_field),
             "query_field" => quote!(from_query_field),
+            "computed" => quote!(),
             _ => {
-                let message =
-                    format!("unknown source `{source}`: there are `argument`, `object_field` and `query_field`");
+                let known = "`argument`, `object_field`, `query_field` and `computed`";
+                let message = format!("unknown source `{source}`: there are {known}");
                 return Err(Error::new_spanned(source, message));
             }
         };
@@ -115,6 +138,13 @@ impl ResolverArguments {
         parenthesized!(content in input);
         let path: LitStr = content.parse()?;
         content.parse::<Option<Token![,]>>()?;
+        if source == "computed" {
+            if path.value().trim().is_empty() || path.value().contains(':') {
+                return Err(Error::new_spanned(path, "expected a GraphQL type, as in `computed(\"Int!\")`"));
+            }
+            self.computed.push((name, source, path));
+            return Ok(());
+        }
         let text = name.to_string();
         self.variables.push((name, quote!(::cortenql::tenant_api::resolver::Variable::#constructor(#text, #path))));
         Ok(())
@@ -205,10 +235,18 @@ fn requires(arguments: &ResolverArguments, item: &ItemImpl) -> Result<Option<Imp
     }
     let (object, query) = (arguments.object.iter(), arguments.query.iter());
     let variables = arguments.variables.iter().map(|(_, variable)| variable);
+    let types = arguments.computed.iter().map(|(name, _, ty)| format!("{name}: {}", ty.value()));
+    let types = quote!(&[#(#types),*]);
     let api = quote!(::cortenql::tenant_api::resolver);
+    // With the span of the function, also for the path of `new`, the compiler reports a wrong signature there.
+    let provider = arguments.provider.iter().map(|function| {
+        quote_spanned!(function.span()=>
+            ::cortenql::tenant_api::resolver::VariablesProvider::new(#types, #function))
+    });
     Ok(Some(ImplItem::Verbatim(quote! {
         fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
             #api::Requirements::default() #(.and_object(#object))* #(.and_query(#query))* #(.with_variable(#variables))*
+                #(.with_variables_provider(#provider))*
         }
     })))
 }
@@ -351,7 +389,9 @@ mod tests {
         let arguments = quote! {
             object = "id name",
             query = "films { title }",
-            variables(type = argument("film.type"), id = object_field("id",), last = query_field("last"),),
+            variables(type = argument("film.type"), id = object_field("id",), last = query_field("last"),
+                max = computed("Int!"),),
+            provider = Self::variables,
         };
         let item = quote!(
             #[inject(cast)]
@@ -369,6 +409,7 @@ mod tests {
                         .with_variable(#api::Variable::from_argument("type", "film.type"))
                         .with_variable(#api::Variable::from_object_field("id", "id"))
                         .with_variable(#api::Variable::from_query_field("last", "last"))
+                        .with_variables_provider(#api::VariablesProvider::new(&["max: Int!"], Self::variables))
                 }
             }
         };
@@ -388,6 +429,10 @@ mod tests {
             (quote!(object = "id", variables(id = "id")), &field, "expected a source, such as `argument("),
             (quote!(object = "id", variables(id = arg("id"))), &field, "unknown source `arg`"),
             (quote!(query = "b", variables(a = argument("a"), a = argument("b"))), &field, "already a variable `a`"),
+            (quote!(query = "b", variables(a = computed("Int"))), &field, "needs `provider`"),
+            (quote!(query = "b", variables(a = computed("a: Int"))), &field, "expected a GraphQL type"),
+            (quote!(query = "b", provider = "variables"), &field, "takes the name of an async function"),
+            (quote!(query = "b", provider = variables), &field, "that are `computed`, and there are none"),
             (quote!(query = "books"), &field, "Remove one of them"),
             (quote!(query = "books"), &node, "a node cannot require fields"),
         ] {
