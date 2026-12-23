@@ -11,7 +11,7 @@ pub struct Task {
     pub is_done: bool,
 }
 impl Task {
-    pub fn to_graphql(&self, ctx: &Context, id: usize) -> Result<schema::Task> {
+    pub fn to_task(&self, ctx: &Context, id: usize) -> Result<schema::Task> {
         schema::Task::builder(ctx).id(id.to_string()).title(self.title.clone()).is_done(self.is_done).build()
     }
 }
