@@ -1,0 +1,89 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "i01",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q2",
+                "arguments": [
+                  {
+                    "name": "a0",
+                    "ty": "DateTime"
+                  }
+                ],
+                "ty": "[[Obj0]!]"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q2": "Null"
+        }
+      }
+    ]
+  },
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "variables": [
+          {
+            "name": "v1",
+            "ty": "DateTime"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "q2",
+              "arguments": [
+                [
+                  "a0",
+                  {
+                    "Variable": "v1"
+                  }
+                ]
+              ],
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i01"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v1": "2020-12-31T23:59:59.123456+05:30"
+  }
+}

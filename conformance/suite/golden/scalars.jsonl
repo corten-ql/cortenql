@@ -4599,97 +4599,97 @@
 {"scalar":"Date","operation":"parseLiteral","input":"\"10:00:00.12+02:00\"","error":"Invalid RFC3339 full date value : '10:00:00.12+02:00'. because of : 'Text '10:00:00.12+02:00' could not be parsed at index 0'"}
 {"scalar":"Date","operation":"parseLiteral","input":"\"10:00\"","error":"Invalid RFC3339 full date value : '10:00'. because of : 'Text '10:00' could not be parsed at index 0'"}
 {"scalar":"DateTime","operation":"parseValue","input":0,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":0,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":1,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":1,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":1,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":1,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":-1,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":-1,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":-1,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":-1,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":127,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":127,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":127,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":127,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":128,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":128,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":128,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":128,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":-128,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":-128,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":-128,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":-128,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":-129,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":-129,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":-129,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":-129,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":32767,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":32767,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":32767,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":32767,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":32768,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":32768,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":32768,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":32768,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":-32768,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":-32768,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":-32768,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":-32768,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":-32769,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":-32769,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":-32769,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":-32769,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":2147483647,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":2147483647,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":2147483647,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":2147483647,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":2147483648,"error":"Expected a 'String' but was 'Long'."}
-{"scalar":"DateTime","operation":"variable","input":2147483648,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
+{"scalar":"DateTime","operation":"variable","input":2147483648,"error":"Expected a 'String' but was 'Long'."}
 {"scalar":"DateTime","operation":"serialize","input":2147483648,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
 {"scalar":"DateTime","operation":"parseValue","input":-2147483648,"error":"Expected a 'String' but was 'Integer'."}
-{"scalar":"DateTime","operation":"variable","input":-2147483648,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
+{"scalar":"DateTime","operation":"variable","input":-2147483648,"error":"Expected a 'String' but was 'Integer'."}
 {"scalar":"DateTime","operation":"serialize","input":-2147483648,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Integer'."}
 {"scalar":"DateTime","operation":"parseValue","input":-2147483649,"error":"Expected a 'String' but was 'Long'."}
-{"scalar":"DateTime","operation":"variable","input":-2147483649,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
+{"scalar":"DateTime","operation":"variable","input":-2147483649,"error":"Expected a 'String' but was 'Long'."}
 {"scalar":"DateTime","operation":"serialize","input":-2147483649,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
 {"scalar":"DateTime","operation":"parseValue","input":9007199254740993,"error":"Expected a 'String' but was 'Long'."}
-{"scalar":"DateTime","operation":"variable","input":9007199254740993,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
+{"scalar":"DateTime","operation":"variable","input":9007199254740993,"error":"Expected a 'String' but was 'Long'."}
 {"scalar":"DateTime","operation":"serialize","input":9007199254740993,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
 {"scalar":"DateTime","operation":"parseValue","input":9223372036854775807,"error":"Expected a 'String' but was 'Long'."}
-{"scalar":"DateTime","operation":"variable","input":9223372036854775807,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
+{"scalar":"DateTime","operation":"variable","input":9223372036854775807,"error":"Expected a 'String' but was 'Long'."}
 {"scalar":"DateTime","operation":"serialize","input":9223372036854775807,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
 {"scalar":"DateTime","operation":"parseValue","input":9223372036854775808,"error":"Expected a 'String' but was 'BigInteger'."}
-{"scalar":"DateTime","operation":"variable","input":9223372036854775808,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'BigInteger'."}
+{"scalar":"DateTime","operation":"variable","input":9223372036854775808,"error":"Expected a 'String' but was 'BigInteger'."}
 {"scalar":"DateTime","operation":"serialize","input":9223372036854775808,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'BigInteger'."}
 {"scalar":"DateTime","operation":"parseValue","input":-9223372036854775808,"error":"Expected a 'String' but was 'Long'."}
-{"scalar":"DateTime","operation":"variable","input":-9223372036854775808,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
+{"scalar":"DateTime","operation":"variable","input":-9223372036854775808,"error":"Expected a 'String' but was 'Long'."}
 {"scalar":"DateTime","operation":"serialize","input":-9223372036854775808,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Long'."}
 {"scalar":"DateTime","operation":"parseValue","input":-9223372036854775809,"error":"Expected a 'String' but was 'BigInteger'."}
-{"scalar":"DateTime","operation":"variable","input":-9223372036854775809,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'BigInteger'."}
+{"scalar":"DateTime","operation":"variable","input":-9223372036854775809,"error":"Expected a 'String' but was 'BigInteger'."}
 {"scalar":"DateTime","operation":"serialize","input":-9223372036854775809,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'BigInteger'."}
 {"scalar":"DateTime","operation":"parseValue","input":123456789012345678901234567890,"error":"Expected a 'String' but was 'BigInteger'."}
-{"scalar":"DateTime","operation":"variable","input":123456789012345678901234567890,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'BigInteger'."}
+{"scalar":"DateTime","operation":"variable","input":123456789012345678901234567890,"error":"Expected a 'String' but was 'BigInteger'."}
 {"scalar":"DateTime","operation":"serialize","input":123456789012345678901234567890,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'BigInteger'."}
 {"scalar":"DateTime","operation":"parseValue","input":0.0,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":0.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":0.0,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":0.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":1.0,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":1.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":1.0,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":1.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":-1.0,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":-1.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":-1.0,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":-1.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":1.5,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":1.5,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":1.5,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":1.5,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":-0.5,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":-0.5,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":-0.5,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":-0.5,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":0.1,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":0.1,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":0.1,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":0.1,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":127.0,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":127.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":127.0,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":127.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":128.0,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":128.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":128.0,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":128.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":2147483648.0,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":2147483648.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":2147483648.0,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":2147483648.0,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":123.456,"error":"Expected a 'String' but was 'Double'."}
-{"scalar":"DateTime","operation":"variable","input":123.456,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
+{"scalar":"DateTime","operation":"variable","input":123.456,"error":"Expected a 'String' but was 'Double'."}
 {"scalar":"DateTime","operation":"serialize","input":123.456,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Double'."}
 {"scalar":"DateTime","operation":"parseValue","input":"","error":"Invalid RFC3339 value : ''. because of : 'Text '' could not be parsed at index 0'"}
 {"scalar":"DateTime","operation":"variable","input":"","error":"Invalid RFC3339 value : ''. because of : 'Text '' could not be parsed at index 0'"}
@@ -4899,10 +4899,10 @@
 {"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00.123Z","output":"2020-01-01T10:00:00.123Z"}
 {"scalar":"DateTime","operation":"serialize","input":"2020-01-01T10:00:00.123Z","output":"2020-01-01T10:00:00.123Z"}
 {"scalar":"DateTime","operation":"parseValue","input":"2020-01-01T10:00:00.1239Z","output":"2020-01-01T10:00:00.123900Z"}
-{"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00.1239Z","output":"2020-01-01T10:00:00.123Z"}
+{"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00.1239Z","output":"2020-01-01T10:00:00.123900Z"}
 {"scalar":"DateTime","operation":"serialize","input":"2020-01-01T10:00:00.1239Z","output":"2020-01-01T10:00:00.123Z"}
 {"scalar":"DateTime","operation":"parseValue","input":"2020-01-01T10:00:00.123456789Z","output":"2020-01-01T10:00:00.123456789Z"}
-{"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00.123456789Z","output":"2020-01-01T10:00:00.123Z"}
+{"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00.123456789Z","output":"2020-01-01T10:00:00.123456789Z"}
 {"scalar":"DateTime","operation":"serialize","input":"2020-01-01T10:00:00.123456789Z","output":"2020-01-01T10:00:00.123Z"}
 {"scalar":"DateTime","operation":"parseValue","input":"2020-01-01T10:00:00.1234567891Z","error":"Invalid RFC3339 value : '2020-01-01T10:00:00.1234567891Z'. because of : 'Text '2020-01-01T10:00:00.1234567891Z' could not be parsed at index 29'"}
 {"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00.1234567891Z","error":"Invalid RFC3339 value : '2020-01-01T10:00:00.1234567891Z'. because of : 'Text '2020-01-01T10:00:00.1234567891Z' could not be parsed at index 29'"}
@@ -4935,7 +4935,7 @@
 {"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00+18:01","error":"Invalid RFC3339 value : '2020-01-01T10:00:00+18:01'. because of : 'Text '2020-01-01T10:00:00+18:01' could not be parsed: Zone offset not in valid range: -18:00 to +18:00'"}
 {"scalar":"DateTime","operation":"serialize","input":"2020-01-01T10:00:00+18:01","error":"Invalid RFC3339 value : '2020-01-01T10:00:00+18:01'. because of : 'Text '2020-01-01T10:00:00+18:01' could not be parsed: Zone offset not in valid range: -18:00 to +18:00'"}
 {"scalar":"DateTime","operation":"parseValue","input":"2020-01-01T10:00:00+02:00:30","output":"2020-01-01T10:00+02:00:30"}
-{"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00+02:00:30","output":"2020-01-01T10:00+02:00"}
+{"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:00+02:00:30","output":"2020-01-01T10:00+02:00:30"}
 {"scalar":"DateTime","operation":"serialize","input":"2020-01-01T10:00:00+02:00:30","output":"2020-01-01T10:00:00.000+02:00"}
 {"scalar":"DateTime","operation":"parseValue","input":"2020-01-01T10:00:60Z","error":"Invalid RFC3339 value : '2020-01-01T10:00:60Z'. because of : 'Text '2020-01-01T10:00:60Z' could not be parsed: Invalid value for SecondOfMinute (valid values 0 - 59): 60'"}
 {"scalar":"DateTime","operation":"variable","input":"2020-01-01T10:00:60Z","error":"Invalid RFC3339 value : '2020-01-01T10:00:60Z'. because of : 'Text '2020-01-01T10:00:60Z' could not be parsed: Invalid value for SecondOfMinute (valid values 0 - 59): 60'"}
@@ -4998,16 +4998,16 @@
 {"scalar":"DateTime","operation":"variable","input":"10:00:00z","error":"Invalid RFC3339 value : '10:00:00z'. because of : 'Text '10:00:00z' could not be parsed at index 0'"}
 {"scalar":"DateTime","operation":"serialize","input":"10:00:00z","error":"Invalid RFC3339 value : '10:00:00z'. because of : 'Text '10:00:00z' could not be parsed at index 0'"}
 {"scalar":"DateTime","operation":"parseValue","input":true,"error":"Expected a 'String' but was 'Boolean'."}
-{"scalar":"DateTime","operation":"variable","input":true,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Boolean'."}
+{"scalar":"DateTime","operation":"variable","input":true,"error":"Expected a 'String' but was 'Boolean'."}
 {"scalar":"DateTime","operation":"serialize","input":true,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Boolean'."}
 {"scalar":"DateTime","operation":"parseValue","input":false,"error":"Expected a 'String' but was 'Boolean'."}
-{"scalar":"DateTime","operation":"variable","input":false,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Boolean'."}
+{"scalar":"DateTime","operation":"variable","input":false,"error":"Expected a 'String' but was 'Boolean'."}
 {"scalar":"DateTime","operation":"serialize","input":false,"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Boolean'."}
 {"scalar":"DateTime","operation":"parseValue","input":[1,"a"],"error":"Expected a 'String' but was 'List12'."}
-{"scalar":"DateTime","operation":"variable","input":[1,"a"],"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'List12'."}
+{"scalar":"DateTime","operation":"variable","input":[1,"a"],"error":"Expected a 'String' but was 'List12'."}
 {"scalar":"DateTime","operation":"serialize","input":[1,"a"],"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'List12'."}
 {"scalar":"DateTime","operation":"parseValue","input":{"a":1},"error":"Expected a 'String' but was 'Map1'."}
-{"scalar":"DateTime","operation":"variable","input":{"a":1},"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Map1'."}
+{"scalar":"DateTime","operation":"variable","input":{"a":1},"error":"Expected a 'String' but was 'Map1'."}
 {"scalar":"DateTime","operation":"serialize","input":{"a":1},"error":"Expected something we can convert to 'java.time.OffsetDateTime' but was 'Map1'."}
 {"scalar":"DateTime","operation":"parseLiteral","input":"0","error":"Expected AST type 'StringValue' but was 'IntValue'."}
 {"scalar":"DateTime","operation":"parseLiteral","input":"-0","error":"Expected AST type 'StringValue' but was 'IntValue'."}
