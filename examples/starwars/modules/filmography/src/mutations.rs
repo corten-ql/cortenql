@@ -11,7 +11,8 @@ use crate::{invalid, now};
 struct CreateCharacter {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver]
+#[inject(characters)]
 impl FieldResolver<mutation::CreateCharacter> for CreateCharacter {
     async fn resolve(&self, ctx: FieldContext<mutation::CreateCharacter>) -> Result<Option<Character>> {
         require_admin(&ctx)?;
@@ -36,7 +37,8 @@ impl FieldResolver<mutation::CreateCharacter> for CreateCharacter {
 struct UpdateCharacterName {
     characters: Arc<Characters>,
 }
-#[resolver(characters)]
+#[resolver]
+#[inject(characters)]
 impl FieldResolver<mutation::UpdateCharacterName> for UpdateCharacterName {
     async fn resolve(&self, ctx: FieldContext<mutation::UpdateCharacterName>) -> Result<Option<Character>> {
         require_admin(&ctx)?;
@@ -50,7 +52,8 @@ struct DeleteCharacter {
     characters: Arc<Characters>,
     cast: Arc<Cast>,
 }
-#[resolver(characters, cast)]
+#[resolver]
+#[inject(characters, cast)]
 impl FieldResolver<mutation::DeleteCharacter> for DeleteCharacter {
     async fn resolve(&self, ctx: FieldContext<mutation::DeleteCharacter>) -> Result<Option<bool>> {
         require_admin(&ctx)?;
@@ -80,7 +83,8 @@ struct AddCharacterToFilm {
     cast: Arc<Cast>,
     films: Arc<FilmsById>,
 }
-#[resolver(characters, cast, films)]
+#[resolver]
+#[inject(characters, cast, films)]
 impl FieldResolver<mutation::AddCharacterToFilm> for AddCharacterToFilm {
     async fn resolve(
         &self,
