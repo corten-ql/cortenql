@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use super::harness::*;
 use crate::api::caller::Caller;
+use crate::api::engine_value::EngineValue;
 
 const SDL: &str = "extend type Query { baz: Baz bazList: [Baz]! }
     type Baz implements Node { id: ID! x: Int x2: String y: String z: Int anotherBaz: Baz }";
@@ -105,6 +106,33 @@ async fn an_object_that_fails_does_not_wait_for_its_fields() {
         .engine();
     let running = runner.assert_data("{ baz { y } }", json!({"baz": null}));
     tokio::time::timeout(Duration::from_secs(5), running).await.unwrap();
+}
+
+/// The response is normally made when all fields are there. After a failure, objects that are not in it anyway do not
+/// hold it up.
+#[tokio::test]
+async fn a_failure_ends_the_wait_for_fields_that_do_not_matter_any_more() {
+    let endless = || Resolver::new(|_| std::future::pending::<Outcome<Value>>());
+    let items =
+        |call: Call| async move { Ok(EngineValue::from(vec![EngineValue::Null, call.new_object("Item", json!({}))])) };
+    let sdl = "extend type Query { guarded: Item secret: Secret items: [Item!] }
+        type Item { endless: Int }
+        type Secret { endless: Int }";
+    let runner = module(sdl)
+        .object("Query.guarded", json!({}))
+        .object("Query.secret", json!({}))
+        .field("Query.items", Resolver::new(items))
+        .field("Item.endless", endless())
+        .field("Secret.endless", endless())
+        .checker("Query.guarded", Checker::denying("denied"))
+        .type_checker("Secret", Checker::denying("denied"))
+        .engine();
+    for field in ["guarded", "secret", "items"] {
+        let query = format!("{{ {field} {{ endless }} }}");
+        let running = tokio::time::timeout(Duration::from_secs(5), runner.run(&query));
+        let result = running.await.unwrap_or_else(|_| panic!("{query} waits for a field that never ends"));
+        assert_eq!((json!({field: null}), 1), (data(&result), result.errors.len()), "for {query}");
+    }
 }
 
 #[tokio::test]
