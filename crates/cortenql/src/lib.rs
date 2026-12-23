@@ -25,7 +25,9 @@
 //! - [`provide`]: the attribute on a struct or a function that makes a service of the module.
 //! - [`fragment`]: the attribute on a constant with GraphQL fragments, which the resolvers of the module can then
 //!   spread by name.
-//! - [`FieldContext`](prelude::FieldContext) and [`NodeContext`](prelude::NodeContext): what a resolver gets.
+//! - [`FieldContext`](prelude::FieldContext) and [`NodeContext`](prelude::NodeContext): what a resolver gets. It returns
+//!   a [`FieldResult`](prelude::FieldResult) or a [`NodeResult`](prelude::NodeResult). For a batch, each of the four has
+//!   `Batch` in front of its name.
 //! - [`GlobalID`](prelude::GlobalID) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
 //!   lists with pages.
 //! - [`Throwable`] and [`Result`]: the error of every fallible call. A failed resolver fails its field, not
@@ -88,8 +90,8 @@ pub mod prelude {
     pub use cortenql_tenant_api::global_id::GlobalID;
     pub use cortenql_tenant_api::input::{ConnectionArguments, NoArguments};
     pub use cortenql_tenant_api::resolver::{
-        BatchFieldResolver, BatchNodeResolver, FieldResolver, NodeResolver, NodeResults, Requirements, Variable,
-        VariablesProvider,
+        BatchFieldContext, BatchFieldResolver, BatchFieldResult, BatchNodeContext, BatchNodeResolver, BatchNodeResult,
+        FieldResolver, FieldResult, NodeResolver, NodeResult, NodeResults, Requirements, Variable, VariablesProvider,
     };
     pub use cortenql_tenant_api::resolver_context::{FieldContext, NodeContext, ResolverContext, VariablesContext};
     pub use cortenql_tenant_api::scalars::BackingData;
