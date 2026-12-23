@@ -36,6 +36,7 @@ pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
         // After an error, it depends on time which resolvers still start.
         parts.push(("calls of resolvers", calls(&expected).join(", "), calls(&actual).join(", ")));
     }
+    parts.push(("deferred parts", expected["pending"].to_string(), actual["pending"].to_string()));
     parts.retain(|(_, expected, actual)| expected != actual);
     match parts.into_iter().next() {
         None => Verdict::Same,
@@ -55,10 +56,16 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
         "Boolean.booleanValue",
         "Could not collect selection",
     ];
-    if nulls.iter().any(|it| failure.contains(it)) || theirs.contains("has coerced Null value for NonNull type") {
+    let refuses_null = |errors: &str| errors.contains("has coerced Null value for NonNull type");
+    if nulls.iter().any(|it| failure.contains(it) || theirs.contains(it)) || refuses_null(&theirs) {
         Some("Viaduct gives no response, or only a part of it, for some nulls in variables")
     } else if failure.contains("StackOverflowError") {
         Some("Viaduct gives no response for fragments that contain themselves")
+    } else if theirs.contains("Parent job is Completed") {
+        Some("Viaduct sometimes fails if a selective resolver runs again")
+    } else if refuses_null(&ours) {
+        // Viaduct has another message for one in a list. If resolvers run again, it can lose a node without an error.
+        Some("CortenQL has an error for a null in a variable, and Viaduct another one or none")
     } else if theirs.contains("Could not parse selections _rfr_") {
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if theirs.contains("MissingReflection")
@@ -73,12 +80,62 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
 
 /// The response, or the failure if there is none, with the log.
 fn whole(answer: &Value) -> Value {
-    let mut whole = match &answer["response"] {
-        Value::Null => json!({ "failure": answer["failure"] }),
-        response => response.clone(),
+    let mut whole = match (&answer["response"], answer["payloads"].as_array()) {
+        (_, Some(payloads)) => merged(payloads),
+        (Value::Null, _) => json!({ "failure": answer["failure"] }),
+        (response, _) => response.clone(),
     };
     whole["log"] = answer["log"].clone();
     whole
+}
+/// Puts the payloads of `@defer` into one response. `pending` has the parts that the first payload announces, and those
+/// that fail. Whether a part inside a deferred part is announced depends on time, since it may be there already.
+fn merged(payloads: &[Value]) -> Value {
+    let mut data = payloads[0]["data"].clone();
+    let mut errors: Vec<Value> = Vec::new();
+    let mut parts: BTreeMap<String, Value> = BTreeMap::new();
+    let mut pending = Vec::new();
+    for payload in payloads {
+        let list = |name: &str| payload[name].as_array().cloned().unwrap_or_default();
+        errors.extend(list("errors"));
+        for part in list("pending") {
+            if payload == &payloads[0] {
+                pending.push(json!([part["path"], part["label"]]).to_string());
+            }
+            parts.insert(part["id"].to_string(), part);
+        }
+        for part in list("incremental") {
+            errors.extend(part["errors"].as_array().cloned().unwrap_or_default());
+            let path = parts[&part["id"].to_string()]["path"].as_array().into_iter().chain(part["subPath"].as_array());
+            let place = path.flatten().fold(&mut data, |place, step| match step.as_u64() {
+                Some(index) => &mut place[index as usize],
+                None => &mut place[step.as_str().expect("a step is an index or a name")],
+            });
+            merge(place, &part["data"]);
+        }
+        for part in list("completed") {
+            if part["errors"].is_array() {
+                errors.extend(part["errors"].as_array().cloned().unwrap_or_default());
+                pending.push(format!("failed {}", parts[&part["id"].to_string()]["path"]));
+            }
+        }
+    }
+    pending.sort();
+    // The order of the fields depends on which part comes first.
+    json!({ "data": sorted(&data), "errors": errors, "pending": pending })
+}
+fn merge(into: &mut Value, more: &Value) {
+    match (into, more) {
+        (Value::Object(into), Value::Object(more)) => {
+            for (name, value) in more {
+                merge(into.entry(name.clone()).or_insert(Value::Null), value);
+            }
+        }
+        (Value::Array(into), Value::Array(more)) => {
+            into.iter_mut().zip(more).for_each(|(into, more)| merge(into, more));
+        }
+        (into, more) => *into = more.clone(),
+    }
 }
 fn sorted(value: &Value) -> Value {
     match value {
