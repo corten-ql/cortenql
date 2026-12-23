@@ -16,7 +16,8 @@ use cortenql_tenant_runtime::registration::register;
 use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, TenantModule};
 
 /// Makes this crate a module of a service: its schema is in the folder `schema` next to its `Cargo.toml`, and its
-/// resolvers are those with `#[resolver]`, in any file. Goes into `lib.rs`, once.
+/// resolvers are those with `#[resolver]`, in any file. Constants with `#[fragment]` are its named fragments. Goes
+/// into `lib.rs`, once.
 ///
 /// It adds two items to the crate:
 ///
@@ -148,6 +149,7 @@ impl Tenant {
     }
 
     /// Adds a document of fragments that all operations and required selections of the tenant can use by name.
+    /// A module normally has them in constants with `#[fragment]` instead.
     pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
         self.module = self.module.with_named_fragments(document);
         self

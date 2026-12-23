@@ -47,3 +47,11 @@ async fn missing_resolvers_are_reported() {
     let error = builder.with_modules(modules).build().await.err().unwrap().to_string();
     assert!(error.contains("Query.echo") || error.contains("Query.film"), "{error}");
 }
+
+#[test]
+fn a_module_has_one_fragment_for_each_name() {
+    let module = module().with_named_fragments("fragment Title on Film { title } fragment Kind on Film { type }");
+    assert!(module.clone().with_named_fragments("fragment Year on Film { id }").resolvers().is_ok());
+    let error = module.with_named_fragments("fragment Kind on Film { id }").resolvers().err().unwrap();
+    assert_eq!("Module 'test' has more than one fragment named 'Kind'", (*error).to_string());
+}
