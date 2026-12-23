@@ -17,17 +17,15 @@ fn the_code_of_getting_started_is_the_program_that_runs() {
         .filter(|line| !line.starts_with("// ANCHOR"))
         .flat_map(|line| [line, "\n"])
         .collect();
-    // What follows the steps shows parts of a service with several modules.
-    let steps = document.split("## Add a module").next().unwrap();
-    let code = blocks(steps, "rust");
+    let code = blocks(document, "rust");
     assert_eq!(1, code.len());
     for block in code {
         assert!(app.contains(block), "not in getting-started/main.rs:\n{block}");
     }
-    assert_eq!(vec![include_str!("../schema/greetings.graphqls")], blocks(steps, "graphql"));
+    assert_eq!(vec![include_str!("../schema/greetings.graphqls")], blocks(document, "graphql"));
 
     let output = Command::new(env!("CARGO_BIN_EXE_getting_started")).output().unwrap();
     assert!(output.status.success(), "{output:?}");
     let printed = String::from_utf8(output.stdout).unwrap();
-    assert!(printed.contains("Hello, World!") && printed.contains("Hello, Ferris!"), "{printed}");
+    assert!(document.contains(&printed), "{printed}");
 }
