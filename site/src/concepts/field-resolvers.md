@@ -40,14 +40,7 @@ A module has one service of each type. Two tenants can each have their own. If a
 Here the app gives the prices to the module. Often a module can make a service without any help, and then nobody has to hand it over. Put [`#[provide]`](api:cortenql/attr.provide.html) on the struct, which is then made with `Default`, or on a function that returns the service:
 
 ```rust,ignore
-#[provide]
-#[derive(Default)]
-struct Discounts(HashMap<String, i32>);
-
-#[provide]
-fn prices(discounts: Arc<Discounts>) -> Prices {
-    // ...
-}
+{{#include ../../snippets/src/provided.rs:provide}}
 ```
 
 A resolver takes it as a parameter, as before. The parameters of a function with `#[provide]` are services too, so one service can be made of others. Each is made once, when the first resolver needs it.
