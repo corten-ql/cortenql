@@ -117,11 +117,11 @@ pub struct PlainObject<'a> {
 }
 impl<'a> PlainObject<'a> {
     /// `None` if the fields must take the usual way: if somebody observes them, in a child plan (resolvers read the
-    /// results of its fields), with incremental delivery, if the object can be asked for more fields later, or
+    /// results of its fields), if the operation has a `@defer`, if the object can be asked for more fields later, or
     /// if it is not there yet.
     pub fn new(parameters: &'a ExecutionParameters) -> Option<Self> {
         let is_usual = parameters.is_child_plan
-            || parameters.request.incremental_execution_enabled
+            || parameters.constants.can_deliver_in_parts
             || parameters.constants.instrumentation.observes_fields()
             || !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_))
             || parameters.resolution_policy != ResolutionPolicy::Standard

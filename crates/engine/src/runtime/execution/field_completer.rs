@@ -126,19 +126,16 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
 /// Whether completion waits until all fields of the object are fetched. Otherwise, each field is completed
 /// when it is there.
 ///
-/// Always true without incremental delivery. With it, the fields of another group must not hold up this
+/// Always true if there is only one result. Otherwise, the fields of another group must not hold up this
 /// one, and a failed non-null field should make the object null without a wait for the others.
 fn waits_for_all_fields(parameters: &ExecutionParameters, collected: &Collected) -> Outcome<bool> {
-    if !parameters.request.incremental_execution_enabled {
+    if !parameters.constants.can_deliver_in_parts {
         return Ok(true);
     }
     // Other plans can select other fields of the same object.
     let is_shared = !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_));
     if is_shared || !parameters.defer_usages.is_empty() || !collected.new_defer_usages.is_empty() {
         return Ok(false);
-    }
-    if parameters.constants.waits_for_fields_without_defer && !parameters.is_child_plan {
-        return Ok(true);
     }
     for field in collected.fields.values() {
         let is_deferred = field.occurrences().iter().any(|occurrence| occurrence.defer_usage.is_some());

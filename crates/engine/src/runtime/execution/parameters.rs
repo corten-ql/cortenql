@@ -95,8 +95,9 @@ pub struct Constants {
     pub collect_subfields: Arc<CachedCollectSubfields>,
     /// The ids of the `@defer` groups of the operation.
     pub group_ids: Arc<GroupIds>,
-    /// Whether an object can wait for all of its fields, because the client deferred none.
-    pub waits_for_fields_without_defer: bool,
+    /// Whether parts of the result can come later: the client accepts that, and its operation has a `@defer`.
+    /// Otherwise there is one result, and the operation runs as if the client accepted only that.
+    pub can_deliver_in_parts: bool,
     /// Builds the trees of fields that selective resolvers are asked for.
     pub key_tree_builders: Arc<KeyTreeBuilders>,
     /// Turns the failure of a data fetcher into GraphQL errors.
