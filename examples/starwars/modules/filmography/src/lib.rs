@@ -7,38 +7,22 @@ mod mutations;
 mod security;
 
 use cortenql::prelude::*;
-use cortenql::{IllegalArgumentException, Tenant};
-use std::sync::Arc;
+use cortenql::IllegalArgumentException;
 use std::time::SystemTime;
 
-use data::{Cast, Characters};
 pub use security::SecurityAccess;
 
-cortenql::module!(with_data);
+cortenql::module!();
 
 /// The other system of this module.
+#[provide]
+#[derive(Default)]
 struct FilmArchive;
 impl FilmArchive {
     /// What the system knows about this key.
     fn fetch_data(&self, key: &str) -> String {
         format!("film-archive-service:{key}")
     }
-}
-
-/// Fragments that the resolvers and operations of this module can use.
-const FRAGMENTS: &str = "
-    fragment CharacterIdentityFields on Character { name birthYear }
-    fragment CharacterAppearanceFields on Character { eyeColor hairColor }
-";
-
-/// Adds what the resolvers of this module share.
-fn with_data(module: Tenant) -> Tenant {
-    module
-        .with_service(Arc::new(FilmArchive))
-        .with_service(Arc::new(Characters::default()))
-        .with_service(Arc::new(Cast::default()))
-        .with_service(Arc::new(data::films()))
-        .with_named_fragments(FRAGMENTS)
 }
 
 /// How many items a list has at most.

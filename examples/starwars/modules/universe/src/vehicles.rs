@@ -26,6 +26,7 @@ pub struct VehicleData {
 pub type VehiclesById = BTreeMap<&'static str, VehicleData>;
 
 /// The data of all vehicles.
+#[provide]
 pub fn data() -> VehiclesById {
     let speeder_bike = VehicleData {
         name: "Speeder bike",
