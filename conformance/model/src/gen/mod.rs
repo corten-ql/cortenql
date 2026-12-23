@@ -6,7 +6,7 @@
 mod behaviours;
 pub mod exclusion;
 pub mod mutation;
-mod operation;
+pub mod operation;
 mod random;
 mod requirements;
 pub mod schemas;

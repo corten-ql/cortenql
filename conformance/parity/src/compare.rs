@@ -56,12 +56,16 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
         "Boolean.booleanValue",
         "Could not collect selection",
     ];
-    if nulls.iter().any(|it| failure.contains(it)) || theirs.contains("has coerced Null value for NonNull type") {
+    let refuses_null = |errors: &str| errors.contains("has coerced Null value for NonNull type");
+    if nulls.iter().any(|it| failure.contains(it) || theirs.contains(it)) || refuses_null(&theirs) {
         Some("Viaduct gives no response, or only a part of it, for some nulls in variables")
     } else if failure.contains("StackOverflowError") {
         Some("Viaduct gives no response for fragments that contain themselves")
-    } else if ours.contains("List item has coerced Null value for NonNull type") {
-        Some("the message for a null of a variable in a list")
+    } else if theirs.contains("Parent job is Completed") {
+        Some("Viaduct sometimes fails if a selective resolver runs again")
+    } else if refuses_null(&ours) {
+        // Viaduct has another message for one in a list. If resolvers run again, it can lose a node without an error.
+        Some("CortenQL has an error for a null in a variable, and Viaduct another one or none")
     } else if theirs.contains("Could not parse selections _rfr_") {
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if theirs.contains("MissingReflection")

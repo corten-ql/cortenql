@@ -29,7 +29,7 @@ CONFORMANCE = {
 # Example packages -> the local packages they may depend on directly.
 EXAMPLES = {
     # An app like the others, although it is under conformance/.
-    "cortenql_parity": {"cortenql"},
+    "cortenql_parity": {"cortenql", "cortenql_conformance_model"},
     "greetings": {"cortenql"},
     "cli_starter": {"cortenql", "greetings"},
     "tasks": {"cortenql"},

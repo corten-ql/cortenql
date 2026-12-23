@@ -24,7 +24,7 @@ The conformance tests live under `conformance/`. They are members of the same wo
 | --- | --- | --- | --- |
 | `conformance/model` | `cortenql_conformance_model` | test cases as data, their generators, the oracles | none |
 | `conformance/suite` | `cortenql_conformance` | runs the cases through the engine and compares | conformance_model, engine, errors, graphql |
-| `conformance/parity` | `cortenql_parity` | an app that also runs on Viaduct, to compare the answers | cortenql |
+| `conformance/parity` | `cortenql_parity` | an app that also runs on Viaduct, to compare the answers | cortenql, conformance_model |
 
 ### What the tables say
 
