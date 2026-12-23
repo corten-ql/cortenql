@@ -1,0 +1,185 @@
+//! Compares the answers of the two apps to the same request.
+use std::collections::BTreeMap;
+
+use base64::prelude::{Engine as _, BASE64_URL_SAFE, BASE64_URL_SAFE_NO_PAD};
+use serde_json::{json, Map, Value};
+
+/// Two answers are the same, or they differ for a known reason, or they should not differ.
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    /// The answers are the same.
+    Same,
+    /// Why they differ, which is a decision or a mistake of Viaduct. The README has more about each reason.
+    Known(&'static str),
+    /// What differs.
+    Different(String),
+}
+
+/// Compares what Viaduct answered with what CortenQL answered.
+pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
+    if let Some(reason) = known(viaduct) {
+        return Verdict::Known(reason);
+    }
+    let (expected, actual) = (whole(&by_value(viaduct)), whole(&by_value(cortenql)));
+    let ((expected_errors, expected_hidden), (actual_errors, actual_hidden)) = (errors(&expected), errors(&actual));
+    // As text, since the order of the fields matters too.
+    let mut parts = vec![
+        ("failure", expected["failure"].to_string(), actual["failure"].to_string()),
+        ("data", expected["data"].to_string(), actual["data"].to_string()),
+        ("errors", expected_errors.join("\n"), actual_errors.join("\n")),
+    ];
+    if !expected_hidden.iter().any(|error| actual_hidden.contains(error)) {
+        // Which ones there are depends on time, but one of them is the reason for the null.
+        parts.push(("errors below a null", expected_hidden.join("\n"), actual_hidden.join("\n")));
+    }
+    if expected_errors.is_empty() && expected_hidden.is_empty() {
+        // After an error, it depends on time which resolvers still start.
+        parts.push(("calls of resolvers", calls(&expected).join(", "), calls(&actual).join(", ")));
+    }
+    parts.retain(|(_, expected, actual)| expected != actual);
+    match parts.into_iter().next() {
+        None => Verdict::Same,
+        Some((part, expected, actual)) => {
+            Verdict::Different(format!("{part}\n    Viaduct:  {expected}\n    CortenQL: {actual}"))
+        }
+    }
+}
+
+fn known(viaduct: &Value) -> Option<&'static str> {
+    let failure = viaduct["failure"].as_str().unwrap_or_default();
+    let errors = |answer: &Value| whole(answer)["errors"].to_string();
+    let theirs = errors(viaduct);
+    let nulls = [
+        "OneOfNullValueException",
+        "NonNullableValueCoercedAsNullException",
+        "Boolean.booleanValue",
+        "Could not collect selection",
+    ];
+    if nulls.iter().any(|it| failure.contains(it)) || theirs.contains("has coerced Null value for NonNull type") {
+        Some("Viaduct gives no response, or only a part of it, for some nulls in variables")
+    } else if failure.contains("StackOverflowError") {
+        Some("Viaduct gives no response for fragments that contain themselves")
+    } else {
+        None
+    }
+}
+
+/// The response, or the failure if there is none, with the log.
+fn whole(answer: &Value) -> Value {
+    let mut whole = match &answer["response"] {
+        Value::Null => json!({ "failure": answer["failure"] }),
+        response => response.clone(),
+    };
+    whole["log"] = answer["log"].clone();
+    whole
+}
+fn sorted(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let sorted: BTreeMap<_, _> = fields.iter().map(|(name, value)| (name.clone(), sorted(value))).collect();
+            Value::Object(sorted.into_iter().collect())
+        }
+        Value::Array(items) => items.iter().map(sorted).collect(),
+        value => value.clone(),
+    }
+}
+
+/// The errors as sorted text, first those of fields that are in the data. The others are below a null, where the schema
+/// excludes a null. The two engines stop at different moments after that.
+fn errors(whole: &Value) -> (Vec<String>, Vec<String>) {
+    let is_in_data = |error: &Value| {
+        let mut place = Some(&whole["data"]);
+        for step in error["path"].as_array().into_iter().flatten() {
+            place = match place {
+                None | Some(Value::Null) => return false,
+                Some(Value::Array(items)) => step.as_u64().and_then(|index| items.get(index as usize)),
+                Some(value) => step.as_str().and_then(|name| value.get(name)),
+            };
+        }
+        place.is_some()
+    };
+    let text = |errors: Vec<&Value>| {
+        let mut errors: Vec<_> = errors.into_iter().map(|error| sorted(error).to_string()).collect();
+        errors.sort();
+        errors
+    };
+    let (seen, hidden) = whole["errors"].as_array().into_iter().flatten().partition(|error| is_in_data(error));
+    (text(seen), text(hidden))
+}
+
+/// The calls of resolvers, whose order depends on time.
+fn calls(whole: &Value) -> Vec<&str> {
+    let mut lines: Vec<_> = whole["log"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    lines.sort_unstable();
+    lines
+}
+
+/// The answer in our words, and with numbers that are written the same way if they have the same value.
+fn by_value(answer: &Value) -> Value {
+    fn numbers(value: &mut Value) {
+        match value {
+            Value::Object(fields) => fields.values_mut().for_each(numbers),
+            Value::Array(items) => items.iter_mut().for_each(numbers),
+            Value::Number(number) => *number = plain(&number.to_string()).parse().expect("it is still a number"),
+            _ => {}
+        }
+    }
+    let mut answer = in_our_words(answer);
+    numbers(&mut answer);
+    answer
+}
+/// `1.0E8` and `100000000.0` as `100000000`, and `1.50` as `15e-1`.
+fn plain(number: &str) -> String {
+    let (mantissa, exponent) = number.split_once(['e', 'E']).unwrap_or((number, "0"));
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let fraction = fraction.trim_end_matches('0');
+    let exponent = exponent.parse::<i32>().expect("an exponent is small") - fraction.len() as i32;
+    let sign = if whole.starts_with('-') { "-" } else { "" };
+    let digits = format!("{whole}{fraction}");
+    match digits.trim_start_matches(['-', '0']) {
+        "" => "0".to_owned(),
+        digits if exponent < 0 => format!("{sign}{digits}e{exponent}"),
+        digits => format!("{sign}{digits}{}", "0".repeat(exponent as usize)),
+    }
+}
+
+/// Replaces what the two name differently: classes have no package here, and cursors and extensions have the name of
+/// the product.
+pub fn in_our_words(value: &Value) -> Value {
+    match value {
+        Value::Object(fields) => {
+            let fields = fields.iter().map(|(name, value)| (our_name(name), in_our_words(value)));
+            Value::Object(fields.collect::<Map<_, _>>())
+        }
+        Value::Array(items) => items.iter().map(in_our_words).collect(),
+        Value::String(text) => cursor(text).unwrap_or_else(|| our_text(text)).into(),
+        value => value.clone(),
+    }
+}
+/// The text, or the same cursor of CortenQL if it is one of Viaduct.
+pub(crate) fn our_cursor(text: &str) -> String {
+    cursor(text).unwrap_or_else(|| text.to_owned())
+}
+fn cursor(text: &str) -> Option<String> {
+    let bytes = BASE64_URL_SAFE_NO_PAD.decode(text).or_else(|_| BASE64_URL_SAFE.decode(text)).ok()?;
+    let offset = std::str::from_utf8(&bytes).ok()?.strip_prefix("__viaduct:idx:")?;
+    Some(BASE64_URL_SAFE_NO_PAD.encode(format!("__cortenql:idx:{offset}")))
+}
+fn our_name(text: &str) -> String {
+    text.replace("VIADUCT", "CORTENQL").replace("viaduct", "cortenql").replace("Viaduct", "CortenQL")
+}
+fn our_text(text: &str) -> String {
+    let is_package = |word: &str| word.contains('.') && word.split('.').all(|part| !part.is_empty());
+    let word = |word: &str| match word.rsplit_once('.') {
+        // `java.lang.IllegalStateException:` and also `(java.lang.…`, but not `Book.summary`.
+        Some((package, class))
+            if is_package(word.trim_end_matches(':'))
+                && package.trim_start_matches('(').chars().all(|c| c.is_ascii_lowercase() || c == '.')
+                && class.starts_with(|c: char| c.is_ascii_uppercase()) =>
+        {
+            format!("{}{class}", if word.starts_with('(') { "(" } else { "" })
+        }
+        _ => word.to_owned(),
+    };
+    our_name(&text.split(' ').map(word).collect::<Vec<_>>().join(" "))
+}
