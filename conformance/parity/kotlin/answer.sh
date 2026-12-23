@@ -8,8 +8,9 @@ root=$(cd "$here/../../.." && pwd)
 upstream=${UPSTREAM:-$root/.port/upstream}
 export PARITY_REQUESTS
 PARITY_REQUESTS=$(realpath "$1")
-# A failure that happens often keeps its message.
-export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -XX:-OmitStackTraceInFastThrow"
+# A failure that happens often keeps its message, and there is memory for what Viaduct keeps about each query. Gradle sets
+# a limit of its own, which only this variable overrides.
+export _JAVA_OPTIONS="${_JAVA_OPTIONS:-} -XX:-OmitStackTraceInFastThrow -Xmx4g"
 
 package=$upstream/core/tenant/tutorials
 app=$package/src/test/kotlin/viaduct/tenant/parity
