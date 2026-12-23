@@ -3,7 +3,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::input::Arguments;
@@ -208,6 +208,129 @@ impl<A> Requirements<A> {
     }
 }
 
+/// The result of a resolver for the field `F`: a value of the type that the field has in the schema, with an `Option` if
+/// it is nullable, or an error.
+pub type FieldResult<F> = Result<<F as OutputField>::Value, Throwable>;
+/// The result of a resolver for a node of type `T`.
+pub type NodeResult<T> = Result<T, Throwable>;
+
+/// The objects whose field `F` a resolver resolves at once, for a field with `@resolver(isBatching: true)`. Each context
+/// is one object, with its own arguments. [`Batch`] has methods to make the results.
+pub type BatchFieldContext<F> = Vec<FieldContext<F>>;
+/// The result for a [`BatchFieldContext`]: one [`FieldResult`] for each context, in the same order.
+///
+/// An inner `Err` fails the field of that object only. An outer `Err`, or a list with another length, fails the field of
+/// every object in the batch.
+pub type BatchFieldResult<F> = Result<Vec<FieldResult<F>>, Throwable>;
+/// The nodes that a resolver loads at once, for a type with `@resolver(isBatching: true)`. A batch never has the same ID
+/// twice. [`Batch`] has methods to make the results.
+pub type BatchNodeContext<T> = Vec<NodeContext<T>>;
+/// The result for a [`BatchNodeContext`]: a [`NodeResult`] for each context, with the context as its key.
+///
+/// An `Err` for a context fails that node only. An outer `Err`, a missing context or one that was not in the batch
+/// fails every node of the batch.
+pub type BatchNodeResult<T> = Result<NodeResults<T>, Throwable>;
+/// The result for each node of a batch, by its context.
+pub type NodeResults<T> = IndexMap<NodeContext<T>, NodeResult<T>>;
+
+/// Makes the result of a resolver for a [`BatchFieldContext`] or a [`BatchNodeContext`].
+///
+/// ```ignore
+/// impl BatchFieldResolver<author::PostCount> for PostCount {
+///     async fn batch_resolve(
+///         &self,
+///         contexts: BatchFieldContext<author::PostCount>,
+///     ) -> BatchFieldResult<author::PostCount> {
+///         let authors = contexts.object_values().await?;
+///         let ids = authors.iter().map(|author| author.id_or_throw()).collect::<Result<Vec<_>>>()?;
+///         let counts = self.database.count_posts(&ids).await?;
+///         contexts.resolve_with(ids, |_, id| Ok(counts.get(&id).copied().unwrap_or(0)))
+///     }
+/// }
+/// ```
+pub trait Batch {
+    /// The context of one item, a [`FieldContext`] or a [`NodeContext`].
+    type Context;
+    /// The value of one item.
+    type Value;
+    /// The results of all items.
+    type Results;
+
+    /// Calls `resolve` for each context, in order, and collects the results. An `Err` fails that item only.
+    fn resolve_each(
+        &self,
+        resolve: impl FnMut(&Self::Context) -> Result<Self::Value, Throwable>,
+    ) -> Result<Self::Results, Throwable>;
+
+    /// Like [`resolve_each`](Self::resolve_each), with one of the `values` for each context, such as its key in a
+    /// database. Fails if there are not as many values as contexts.
+    fn resolve_with<V>(
+        &self,
+        values: impl IntoIterator<Item = V>,
+        resolve: impl FnMut(&Self::Context, V) -> Result<Self::Value, Throwable>,
+    ) -> Result<Self::Results, Throwable>;
+}
+impl<F: ResolverField> Batch for BatchFieldContext<F> {
+    type Context = FieldContext<F>;
+    type Value = F::Value;
+    type Results = Vec<FieldResult<F>>;
+
+    fn resolve_each(&self, resolve: impl FnMut(&FieldContext<F>) -> FieldResult<F>) -> BatchFieldResult<F> {
+        Ok(self.iter().map(resolve).collect())
+    }
+    fn resolve_with<V>(
+        &self,
+        values: impl IntoIterator<Item = V>,
+        mut resolve: impl FnMut(&FieldContext<F>, V) -> FieldResult<F>,
+    ) -> BatchFieldResult<F> {
+        Ok(with_values(self, values)?.map(|(context, value)| resolve(context, value)).collect())
+    }
+}
+impl<T: ResolverNode> Batch for BatchNodeContext<T> {
+    type Context = NodeContext<T>;
+    type Value = T;
+    type Results = NodeResults<T>;
+
+    fn resolve_each(&self, mut resolve: impl FnMut(&NodeContext<T>) -> NodeResult<T>) -> BatchNodeResult<T> {
+        Ok(self.iter().map(|context| (context.clone(), resolve(context))).collect())
+    }
+    fn resolve_with<V>(
+        &self,
+        values: impl IntoIterator<Item = V>,
+        mut resolve: impl FnMut(&NodeContext<T>, V) -> NodeResult<T>,
+    ) -> BatchNodeResult<T> {
+        Ok(with_values(self, values)?.map(|(context, value)| (context.clone(), resolve(context, value))).collect())
+    }
+}
+
+/// Each context with its value. Fails if there are not as many values as contexts.
+fn with_values<C, V>(
+    contexts: &[C],
+    values: impl IntoIterator<Item = V>,
+) -> Result<impl Iterator<Item = (&C, V)>, Throwable> {
+    let values: Vec<V> = values.into_iter().collect();
+    if values.len() != contexts.len() {
+        let message = format!("A batch of {} needs as many values, and there are {}", contexts.len(), values.len());
+        return Err(IllegalArgumentException(message).into());
+    }
+    Ok(contexts.iter().zip(values))
+}
+
+/// Reads what the resolver of a [`BatchFieldContext`] requires with `object = "..."`.
+pub trait BatchObjectValues<F: HasObjectValue> {
+    /// The [`object_value`](FieldContext::object_value) of each context, in the same order. Fails if one of them fails.
+    fn object_values(&self) -> impl Future<Output = Result<Vec<F::Parent>, Throwable>> + Send;
+}
+impl<F: HasObjectValue> BatchObjectValues<F> for BatchFieldContext<F> {
+    async fn object_values(&self) -> Result<Vec<F::Parent>, Throwable> {
+        let mut values = Vec::with_capacity(self.len());
+        for context in self {
+            values.push(context.object_value().await?);
+        }
+        Ok(values)
+    }
+}
+
 /// Resolves the field `F`, one object at a time. `F` is the marker of a field with `@resolver` in the
 /// schema, such as `query::Greet` or `character::DisplayName`.
 ///
@@ -243,7 +366,7 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
     ///
     /// An `Err` or a panic fails this field only: it becomes null with an error in the response, and the null
     /// moves up if the field is non-null. To return a node, use `ctx.node_ref` instead of loading it here.
-    fn resolve(&self, ctx: FieldContext<F>) -> impl Future<Output = Result<F::Value, Throwable>> + Send;
+    fn resolve(&self, ctx: FieldContext<F>) -> impl Future<Output = FieldResult<F>> + Send;
 }
 
 /// Resolves the field `F` of several objects at once, for a field with `@resolver(isBatching: true)`.
@@ -258,15 +381,10 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
 /// #[resolver(object = "id")]
 /// #[inject(catalog)]
 /// impl BatchFieldResolver<product::Stock> for Stock {
-///     /// The results have the order of the contexts.
-///     async fn batch_resolve(&self, contexts: Vec<FieldContext<product::Stock>>) -> Result<Vec<Result<i32>>> {
+///     async fn batch_resolve(&self, contexts: BatchFieldContext<product::Stock>) -> BatchFieldResult<product::Stock> {
 ///         self.catalog.stock_calls.fetch_add(1, Ordering::Relaxed);
-///         let mut results = vec![];
-///         for ctx in contexts {
-///             let id = ctx.object_value().await?.id_or_throw()?;
-///             results.push(Ok(id.internal_id().len() as i32 * 10));
-///         }
-///         Ok(results)
+///         let products = contexts.object_values().await?;
+///         contexts.resolve_with(products, |_, product| Ok(product.id_or_throw()?.internal_id().len() as i32 * 10))
 ///     }
 /// }
 /// ```
@@ -280,11 +398,7 @@ pub trait BatchFieldResolver<F: BatchedField>: Send + Sync + 'static {
     ///
     /// An inner `Err` fails the field of that object only. An outer `Err`, a panic, or a list with another
     /// length fails the field of every object in the batch.
-    #[allow(clippy::type_complexity)]
-    fn batch_resolve(
-        &self,
-        contexts: Vec<FieldContext<F>>,
-    ) -> impl Future<Output = Result<Vec<Result<F::Value, Throwable>>, Throwable>> + Send;
+    fn batch_resolve(&self, contexts: BatchFieldContext<F>) -> impl Future<Output = BatchFieldResult<F>> + Send;
 }
 
 /// Resolves nodes of type `T` by their ID, one at a time. `T` is an object type that implements `Node` and
@@ -315,11 +429,8 @@ pub trait NodeResolver<T: UnbatchedNode>: Send + Sync + 'static {
     /// The node must be made with a builder, and not with
     /// [`node_ref`](crate::resolver_context::ResolverContext::node_ref). It needs the fields that have no
     /// resolver of their own; a selective resolver can leave out those that are not selected.
-    fn resolve(&self, ctx: NodeContext<T>) -> impl Future<Output = Result<T, Throwable>> + Send;
+    fn resolve(&self, ctx: NodeContext<T>) -> impl Future<Output = NodeResult<T>> + Send;
 }
-
-/// The result for each node of a batch, by its context.
-pub type NodeResults<T> = IndexMap<NodeContext<T>, Result<T, Throwable>>;
 
 /// Resolves several nodes of type `T` at once, for a type with `@resolver(isBatching: true)`. A batch never
 /// has the same ID twice.
@@ -332,13 +443,12 @@ pub type NodeResults<T> = IndexMap<NodeContext<T>, Result<T, Throwable>>;
 /// #[resolver]
 /// #[inject(characters)]
 /// impl BatchNodeResolver<Character> for CharacterNode {
-///     async fn batch_resolve(&self, contexts: Vec<NodeContext<Character>>) -> Result<NodeResults<Character>> {
-///         let character = |ctx: &NodeContext<Character>| {
+///     async fn batch_resolve(&self, contexts: BatchNodeContext<Character>) -> BatchNodeResult<Character> {
+///         contexts.resolve_each(|ctx| {
 ///             let id = ctx.id().internal_id();
 ///             let character = self.characters.get(id).ok_or_else(|| invalid(format!("Character not found: {id}")))?;
 ///             character.to_graphql(ctx, id)
-///         };
-///         Ok(contexts.into_iter().map(|ctx| (ctx.clone(), character(&ctx))).collect())
+///         })
 ///     }
 /// }
 /// ```
@@ -347,8 +457,5 @@ pub trait BatchNodeResolver<T: BatchedNode>: Send + Sync + 'static {
     ///
     /// An `Err` for a context fails that node only. An outer `Err`, a panic, a missing context or one that was
     /// not in the batch fails every node of the batch. As for [`NodeResolver`], nodes must be made with a builder.
-    fn batch_resolve(
-        &self,
-        contexts: Vec<NodeContext<T>>,
-    ) -> impl Future<Output = Result<NodeResults<T>, Throwable>> + Send;
+    fn batch_resolve(&self, contexts: BatchNodeContext<T>) -> impl Future<Output = BatchNodeResult<T>> + Send;
 }
