@@ -31,13 +31,9 @@ use cortenql::prelude::*;
 
 cortenql::module!();
 
-struct Greeting;
-
 #[resolver]
-impl FieldResolver<schema::query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<schema::query::Greeting>) -> Result<String> {
-        Ok("Hello, World!".into())
-    }
+async fn greeting(_: FieldContext<schema::query::Greeting>) -> FieldResult<schema::query::Greeting> {
+    Ok("Hello, World!".into())
 }
 
 #[tokio::main(flavor = "current_thread")]

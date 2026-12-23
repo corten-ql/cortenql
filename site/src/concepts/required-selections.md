@@ -26,7 +26,7 @@ The client did not ask for the title or the author, and does not get them.
 
 ## What this gives you
 
-- **It does not matter who resolves a field.** `country` has a resolver of its own. It could belong to another tenant, and `Label` would not change.
+- **It does not matter who resolves a field.** `country` has a resolver of its own. It could belong to another tenant, and `label` would not change.
 - **Nothing runs twice.** If the client also selects `title`, or three resolvers require it, each object resolves it once.
 - **Mistakes are found early.** A selection that does not fit the schema, or a circle of resolvers that wait for each other, stops the service when it starts.
 
@@ -44,9 +44,8 @@ If several resolvers of a module need the same fields, the fields can have a nam
 #[fragment]
 const BOOK_CREDITS: &str = "fragment BookCredits on Book { title author { name } }";
 
-struct Label;
 #[resolver(object = "...BookCredits")]
-impl FieldResolver<book::Label> for Label {
+async fn label(ctx: FieldContext<book::Label>) -> FieldResult<book::Label> {
     // ...
 }
 ```
@@ -57,4 +56,4 @@ A fragment is known to the module it is written in, and not to others. A syntax 
 
 ## Requirements built at runtime
 
-The attribute takes only fixed text. If a resolver has to put its requirements together when the service starts, it implements the method `requires` of its trait in place of `object` and `query`, and returns [`Requirements`](api:cortenql/prelude/struct.Requirements.html).
+The attribute takes only fixed text. If a resolver has to put its requirements together when the service starts, it is a struct with an `impl` of `FieldResolver` in place of a function. There it implements the method `requires`, which takes the place of `object` and `query` and returns [`Requirements`](api:cortenql/prelude/struct.Requirements.html).

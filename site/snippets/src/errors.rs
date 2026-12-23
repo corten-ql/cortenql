@@ -9,38 +9,26 @@ mod generated {
 }
 use generated::{book, query, Book};
 
-struct BookOfTheWeek;
-
 #[resolver]
-impl FieldResolver<query::BookOfTheWeek> for BookOfTheWeek {
-    async fn resolve(&self, ctx: FieldContext<query::BookOfTheWeek>) -> Result<Option<Book>> {
-        Book::builder(&ctx).title("Tides").build().map(Some)
-    }
+async fn book_of_the_week(ctx: FieldContext<query::BookOfTheWeek>) -> FieldResult<query::BookOfTheWeek> {
+    Book::builder(&ctx).title("Tides").build().map(Some)
 }
 
 // ANCHOR: message
-struct Stars;
-
 #[resolver]
-impl FieldResolver<book::Stars> for Stars {
-    async fn resolve(&self, _: FieldContext<book::Stars>) -> Result<Option<f64>> {
-        Err(Throwable::message("The review service is down"))
-    }
+async fn stars(_: FieldContext<book::Stars>) -> FieldResult<book::Stars> {
+    Err(Throwable::message("The review service is down"))
 }
 // ANCHOR_END: message
 
 // ANCHOR: field_error
 use cortenql::{ErroneousFieldException, FieldError};
 
-struct Excerpt;
-
 #[resolver]
-impl FieldResolver<book::Excerpt> for Excerpt {
-    async fn resolve(&self, _: FieldContext<book::Excerpt>) -> Result<Option<String>> {
-        let mut error = FieldError::new("The publisher does not allow an excerpt");
-        error.extensions.insert("code".into(), "NOT_ALLOWED".into());
-        Err(ErroneousFieldException::new(vec![error]).into())
-    }
+async fn excerpt(_: FieldContext<book::Excerpt>) -> FieldResult<book::Excerpt> {
+    let mut error = FieldError::new("The publisher does not allow an excerpt");
+    error.extensions.insert("code".into(), "NOT_ALLOWED".into());
+    Err(ErroneousFieldException::new(vec![error]).into())
 }
 // ANCHOR_END: field_error
 
@@ -58,13 +46,9 @@ impl fmt::Display for NoPrice {
 impl std::error::Error for NoPrice {}
 impl CortenQLException for NoPrice {}
 
-struct Price;
-
 #[resolver]
-impl FieldResolver<book::Price> for Price {
-    async fn resolve(&self, _: FieldContext<book::Price>) -> Result<i32> {
-        Err(Throwable::new(NoPrice))
-    }
+async fn price(_: FieldContext<book::Price>) -> FieldResult<book::Price> {
+    Err(Throwable::new(NoPrice))
 }
 // ANCHOR_END: exception
 

@@ -6,21 +6,15 @@ mod schema {
 }
 use schema::query;
 
-struct Greeting;
 #[resolver]
-impl FieldResolver<query::Greeting> for Greeting {
-    async fn resolve(&self, _: FieldContext<query::Greeting>) -> Result<Option<String>> {
-        Ok(Some("Hello, World!".into()))
-    }
+async fn greeting(_: FieldContext<query::Greeting>) -> FieldResult<query::Greeting> {
+    Ok(Some("Hello, World!".into()))
 }
 
 // ANCHOR: greet
-struct Greet;
 #[resolver]
-impl FieldResolver<query::Greet> for Greet {
-    async fn resolve(&self, ctx: FieldContext<query::Greet>) -> Result<Option<String>> {
-        Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
-    }
+async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
+    Ok(Some(format!("Hello, {}!", ctx.arguments().name()?)))
 }
 // ANCHOR_END: greet
 

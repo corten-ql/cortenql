@@ -16,13 +16,9 @@ pub mod books {
         Ok(Tenant::new(generated::SDL, tenant_module!("books")?))
     }
 
-    struct BookOfTheWeek;
-
     #[resolver]
-    impl FieldResolver<query::BookOfTheWeek> for BookOfTheWeek {
-        async fn resolve(&self, _: FieldContext<query::BookOfTheWeek>) -> Result<String> {
-            Ok("Tides".into())
-        }
+    async fn book_of_the_week(_: FieldContext<query::BookOfTheWeek>) -> FieldResult<query::BookOfTheWeek> {
+        Ok("Tides".into())
     }
 }
 // ANCHOR_END: books
@@ -41,13 +37,9 @@ pub mod events {
         Ok(Tenant::new(generated::SDL, tenant_module!("events")?))
     }
 
-    struct NextReading;
-
     #[resolver]
-    impl FieldResolver<query::NextReading> for NextReading {
-        async fn resolve(&self, _: FieldContext<query::NextReading>) -> Result<String> {
-            Ok("Friday, 7 pm".into())
-        }
+    async fn next_reading(_: FieldContext<query::NextReading>) -> FieldResult<query::NextReading> {
+        Ok("Friday, 7 pm".into())
     }
 }
 
