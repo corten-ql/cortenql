@@ -13,7 +13,7 @@ use super::{failure, map, name, plain_schema};
 use crate::api::engine_schema::EngineSchema;
 use crate::runtime::execution::collect_fields::{
     CachedCollectFields, CachedCollectSubfields, CollectContext, CollectFields, CollectSubfields, Collected,
-    CollectedField, DefaultCollectFields, DefaultCollectSubfields, FieldDetails,
+    CollectedField, DefaultCollectFields, DefaultCollectSubfields, FieldDetails, KnownFields,
 };
 use crate::runtime::incremental::defer::{DeferUsage, DeferUsageSet, ExecutionPlan};
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, Parameters, QueryPlanFactory};
@@ -684,4 +684,31 @@ pub fn describe_groups(fields: Vec<Arc<CollectedField>>, parent_usages: &[&Arc<D
     let fields = fields.into_iter().map(|field| (field.response_key().clone(), field)).collect();
     let parent_usages = parent_usages.iter().map(|usage| (*usage).clone()).collect();
     describe_plan(&Collected::new(fields, Vec::new(), None), &parent_usages)
+}
+
+#[test]
+fn the_fields_are_fixed_if_no_variable_or_defer_decides_about_them() {
+    let sdl = "type Query { user(id: Int): User } type User { name: String friend: User }";
+    let is_fixed = |query: &str| Fixture::new(sdl, query).plan.has_fixed_fields();
+    assert!(is_fixed("query($id: Int) { user(id: $id) { name @skip(if: true) ...F } } fragment F on User { name }"));
+    for query in [
+        "query($no: Boolean!) { user { name @include(if: $no) } }",
+        "query($no: Boolean!) { user @skip(if: $no) { name } }",
+        "query($no: Boolean!) { user { ... @include(if: $no) { name } } }",
+        "query($no: Boolean!) { user { ...F @include(if: $no) } } fragment F on User { name }",
+        "query($no: Boolean!) { user { ...F } } fragment F on User { friend { name @skip(if: $no) } }",
+        "{ user { ... @defer { name } } }",
+    ] {
+        assert!(!is_fixed(query), "{query}");
+    }
+}
+
+#[test]
+fn known_fields_are_collected_once_for_the_first_type() {
+    let known = KnownFields::default();
+    let get = |ty| known.get_or_collect(&name(ty), || Ok(Arc::default())).unwrap();
+    let first = get("User");
+    assert!(Arc::ptr_eq(&first, &get("User")));
+    assert!(!Arc::ptr_eq(&first, &get("Page")));
+    assert!(Arc::ptr_eq(&first, &get("User")));
 }

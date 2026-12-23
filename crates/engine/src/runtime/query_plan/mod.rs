@@ -39,6 +39,7 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 
 use crate::runtime::constraints::Constraints;
+use crate::runtime::execution::collect_fields::KnownFields;
 use crate::runtime::index::Index;
 
 /// Finds the plan that was built for a required selection set.
@@ -72,6 +73,10 @@ pub struct QueryPlan {
     pub required_selection_set_id: Option<RequiredSelectionSetId>,
     /// The cached answer of [`QueryPlan::contains_defer_directive`].
     contains_defer: OnceLock<bool>,
+    /// The cached answer of [`QueryPlan::has_fixed_fields`].
+    has_fixed_fields: OnceLock<bool>,
+    /// The collected fields of `selection_set`. The copies of a plan share them.
+    pub(crate) root_fields: Arc<KnownFields>,
 }
 
 impl QueryPlan {
@@ -84,7 +89,13 @@ impl QueryPlan {
     /// A copy of this plan with other root selections. Everything else stays, so the new selections
     /// must only use fragments and child plans that this plan already has.
     pub(crate) fn with_selection_set(&self, selection_set: Arc<SelectionSet>) -> Self {
-        Self { selection_set, contains_defer: OnceLock::new(), ..self.clone() }
+        Self {
+            selection_set,
+            contains_defer: OnceLock::new(),
+            has_fixed_fields: OnceLock::new(),
+            root_fields: Arc::default(),
+            ..self.clone()
+        }
     }
 
     /// Finds this plan and the plans below it.
@@ -107,6 +118,26 @@ impl QueryPlan {
             self.selection_set.contains_defer_directive() || fragments.any(|set| set.contains_defer_directive())
         })
     }
+
+    /// Whether each request that runs this plan executes the same fields on an object of a type: no `@skip` or
+    /// `@include` has a variable, and there is no `@defer`. Variables in arguments do not matter.
+    ///
+    /// Child plans are not looked at. The answer is computed once and kept.
+    pub(crate) fn has_fixed_fields(&self) -> bool {
+        *self.has_fixed_fields.get_or_init(|| {
+            let mut fragments = self.fragments.map.values();
+            !self.contains_defer_directive()
+                && self.selection_set.has_fixed_fields()
+                && fragments.all(|fragment| {
+                    are_fixed(&fragment.variable_references) && fragment.selection_set.has_fixed_fields()
+                })
+        })
+    }
+}
+
+/// Whether none of these variables decides if something is selected.
+fn are_fixed(references: &[SelectionVariableReference]) -> bool {
+    references.iter().all(|reference| reference.kind != VariableUse::ConditionalDirective)
 }
 
 /// One index with the plans of all these indexes.
@@ -324,6 +355,19 @@ impl SelectionSet {
             };
             selection.defer_directive().is_some() || below.is_some_and(|set| set.contains_defer_directive())
         })
+    }
+
+    /// See [`QueryPlan::has_fixed_fields`]. Spread fragments are not looked at.
+    fn has_fixed_fields(&self) -> bool {
+        are_fixed(&self.enclosing_variable_references)
+            && self.selections.iter().all(|selection| {
+                let below = match selection {
+                    Selection::Field(field) => field.selection_set.as_deref(),
+                    Selection::InlineFragment(fragment) => Some(&*fragment.selection_set),
+                    Selection::FragmentSpread(_) => None,
+                };
+                are_fixed(selection.variable_references()) && below.is_none_or(Self::has_fixed_fields)
+            })
     }
 
     /// These selections as syntax. What is below a field comes from this plan and not from the syntax
