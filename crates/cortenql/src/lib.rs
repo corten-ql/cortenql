@@ -19,7 +19,9 @@
 //!   by hand, for example several in one crate.
 //! - [`FieldResolver`](prelude::FieldResolver), [`BatchFieldResolver`](prelude::BatchFieldResolver),
 //!   [`NodeResolver`](prelude::NodeResolver) and [`BatchNodeResolver`](prelude::BatchNodeResolver): the traits
-//!   that resolvers implement, with [`Requirements`](prelude::Requirements) for the fields they need first.
+//!   that resolvers implement.
+//! - [`resolver`] and [`inject`]: the attributes on these `impl`s. The first registers the resolver and names the
+//!   fields it needs before it runs, the second names its services.
 //! - [`FieldContext`](prelude::FieldContext) and [`NodeContext`](prelude::NodeContext): what a resolver gets.
 //! - [`GlobalID`](prelude::GlobalID) and [`ConnectionBuilder`](prelude::ConnectionBuilder): IDs of nodes, and
 //!   lists with pages.
@@ -66,7 +68,7 @@ pub use cortenql_tenant_runtime::access_checks::AccessChecks;
 /// Names the fields of a resolver that are services. Goes together with [`resolver`].
 pub use cortenql_tenant_runtime::inject;
 pub use cortenql_tenant_runtime::registration::Services;
-/// Registers a resolver, so that [`module!`] and [`tenant_module!`] find it.
+/// Registers a resolver, so that [`module!`] and [`tenant_module!`] find it, and declares the fields it needs first.
 pub use cortenql_tenant_runtime::resolver;
 pub use cortenql_tenant_runtime::tenant_module;
 pub use cortenql_tenant_runtime::tenant_module::{load_modules, TenantModule};
