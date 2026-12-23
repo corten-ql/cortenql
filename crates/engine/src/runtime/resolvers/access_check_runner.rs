@@ -22,7 +22,7 @@ use crate::runtime::execution::field_helpers::{illegal_state, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::launch_query_plan;
 use crate::runtime::execution::object_engine_result::{ObjectEngineResult, SlotValue};
-use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters};
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
 use crate::runtime::instrumentation::{AccessCheck, AccessCheckParameters};
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::flatten_index;
@@ -73,8 +73,9 @@ pub fn type_check(
     let plans = environment.field.field().field_type_child_plans.plans_for(&object_type.name)?;
     let mut parameters = parameters.clone();
     if !plans.is_empty() {
-        let query_plan_index = parameters.query_plan_index.merge(&flatten_index(plans.iter()));
-        parameters = Arc::new(ExecutionParameters { query_plan_index, ..ExecutionParameters::clone(&parameters) });
+        let query_plan_index = parameters.plan.query_plan_index.merge(&flatten_index(plans.iter()));
+        parameters =
+            parameters.with_plan(PlanParameters { query_plan_index, ..PlanParameters::clone(&parameters.plan) });
     }
     for plan in plans.iter() {
         let target = ChildQueryPlanTarget::ResolvedFieldObjectResult {
@@ -157,7 +158,7 @@ fn execute(
         context: context.clone(),
         arguments: arguments.clone(),
         current_result: object.clone(),
-        query_result: parameters.query_engine_result.clone(),
+        query_result: parameters.plan.query_engine_result.clone(),
         instrumentation: None,
     };
     let required = checker.required_selection_sets().iter().map(|(key, required)| {

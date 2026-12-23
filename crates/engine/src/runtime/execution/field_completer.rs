@@ -93,7 +93,7 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
             Err(failure) => {
                 completed(&observation, Err(&failure))?;
                 let errors = handle_failure(&failure, &parameters)?;
-                parameters.error_accumulator.add_all(errors.clone());
+                parameters.plan.error_accumulator.add_all(errors.clone());
                 return Ok(Value::Failed(FieldCompletionException { errors, cause: Some(failure) }.into()));
             }
             Ok(LazyResolutionResult::Null) => {
@@ -104,13 +104,13 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
         }
         let is_subscription = parameters.constants.operation.operation_type == OperationType::Subscription;
         if let Some(defer) = collected.enabled_defer.as_ref().filter(|_| is_subscription) {
-            let location = parameters.query_plan.fragments.source.source_location(defer.location());
+            let location = parameters.plan.query_plan.fragments.source.source_location(defer.location());
             let error = GraphQLError {
                 locations: Some(location.into_iter().collect()),
                 path: Some(parameters.path().clone()),
                 ..GraphQLError::new(SUBSCRIPTION_DEFER_MESSAGE)
             };
-            parameters.error_accumulator.add(error.clone());
+            parameters.plan.error_accumulator.add(error.clone());
             let failure: Throwable = FieldCompletionException { errors: vec![error], cause: None }.into();
             completed(&observation, Err(&failure))?;
             return Ok(Value::Failed(failure));
@@ -374,7 +374,7 @@ fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) ->
 /// back as a `FieldCompletionException`.
 fn record_failure(failure: Throwable, parameters: &ExecutionParameters, field: &CollectedField) -> Throwable {
     let failure = FieldCompletionException::at(failure, parameters.path(), field_location(parameters, field));
-    parameters.error_accumulator.add_all(failure.errors.clone());
+    parameters.plan.error_accumulator.add_all(failure.errors.clone());
     failure.into()
 }
 
@@ -385,7 +385,7 @@ fn complete_value(
     parameters: &Arc<ExecutionParameters>,
     result: &FieldResolutionResult,
 ) -> Outcome<Completed> {
-    parameters.error_accumulator.add_all(result.errors.iter().cloned());
+    parameters.plan.error_accumulator.add_all(result.errors.iter().cloned());
     let completed = match &result.engine_result {
         EngineResult::Null => completed_null(),
         EngineResult::Leaf(value) => match complete_leaf(parameters, value) {
@@ -412,7 +412,7 @@ fn validate_non_null(parameters: &Arc<ExecutionParameters>, completed: Completed
             return Ok(Value::Ready(value));
         }
         let failure = NonNullableFieldWasNullException { step_info: parameters.step_info.clone() };
-        parameters.error_accumulator.add(failure.to_graph_ql_error());
+        parameters.plan.error_accumulator.add(failure.to_graph_ql_error());
         Ok(match parameters.constants.operation.propagates_nulls {
             true => Value::Failed(failure.into()),
             false => Value::Ready(value),

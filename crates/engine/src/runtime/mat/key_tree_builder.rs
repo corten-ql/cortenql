@@ -73,7 +73,7 @@ impl PlanContext {
 /// The fields that the parameters select on the current object. Not those of required selections.
 pub fn selected_key_tree(parameters: &ExecutionParameters) -> Outcome<KeyTree> {
     let object_type = &parameters.current_object_engine_result.object_type().name;
-    let tree = key_tree(&parameters.query_plan, parameters, &parameters.selection_set, Some(object_type))?;
+    let tree = key_tree(&parameters.plan.query_plan, parameters, &parameters.selection_set, Some(object_type))?;
     Ok(tree.without_empty_type_branches())
 }
 
@@ -85,7 +85,7 @@ pub fn key_tree_below(
     filter: &dyn KeyTreeFilter,
 ) -> Outcome<KeyTree> {
     let Some(selection_set) = field.selection_set()? else { return Ok(KeyTree::empty()) };
-    let tree = key_tree(&parameters.query_plan, parameters, selection_set, None)?;
+    let tree = key_tree(&parameters.plan.query_plan, parameters, selection_set, None)?;
     Ok(tree.filter(filter).without_empty_type_branches())
 }
 
@@ -99,7 +99,7 @@ pub fn key_tree(
     selection_set: &Arc<SelectionSet>,
     object_type: Option<&Name>,
 ) -> Outcome<KeyTree> {
-    let builder = match Arc::ptr_eq(plan, &parameters.query_plan) {
+    let builder = match Arc::ptr_eq(plan, &parameters.plan.query_plan) {
         true => parameters.constants.key_tree_builders.builder_for(parameters),
         // Derived plans are used once and would only fill the cache.
         false => Arc::new(KeyTreeBuilder::new(plan, PlanContext::new(parameters).for_plan(plan))),
@@ -119,12 +119,12 @@ impl KeyTreeBuilders {
 
     /// The builder for the plan and the variables of the parameters.
     fn builder_for(&self, parameters: &ExecutionParameters) -> Arc<KeyTreeBuilder> {
-        let key = (address(&parameters.query_plan), address(&parameters.coerced_variables));
+        let key = (address(&parameters.plan.query_plan), address(&parameters.plan.coerced_variables));
         let mut builders = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(builder) = builders.get(&key) {
             return builder.clone();
         }
-        let builder = Arc::new(KeyTreeBuilder::new(&parameters.query_plan, PlanContext::new(parameters)));
+        let builder = Arc::new(KeyTreeBuilder::new(&parameters.plan.query_plan, PlanContext::new(parameters)));
         // Child plans can have new variables for every object, which would add an entry per object.
         if builders.len() < Self::MAX_BUILDERS {
             builders.insert(key, builder.clone());

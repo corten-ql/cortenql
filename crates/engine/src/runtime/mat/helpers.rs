@@ -28,7 +28,7 @@ use crate::runtime::value::Outcome;
 pub fn materialization_plan(parameters: &ExecutionParameters, shape: &KeyTree) -> Outcome<Arc<QueryPlan>> {
     let shape = shape.without_empty_type_branches();
     let object_type = Some(&parameters.current_object_engine_result.object_type().name);
-    let (plan, source) = (&parameters.query_plan, &parameters.selection_set);
+    let (plan, source) = (&parameters.plan.query_plan, &parameters.selection_set);
     let mut plan = filter_plan(plan, &shape, &PlanContext::new(parameters), source, object_type)?;
     // The variables have their values already. They must not be resolved again in another place.
     plan.variables_resolvers = Vec::new();
@@ -199,7 +199,7 @@ pub(crate) fn materialized_object(
             return fail(format!("{} items, expected index {index}", items.len()));
         };
         let item = to_fetched_value(parameters, item.clone());
-        parameters.error_accumulator.add_all(item.errors);
+        parameters.plan.error_accumulator.add_all(item.errors);
         current = unwrapped(&item.value);
     }
     if current.is_null() {

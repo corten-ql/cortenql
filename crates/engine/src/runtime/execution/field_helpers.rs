@@ -50,7 +50,7 @@ pub fn collect_fields(object_type: &GraphQLObjectType, parameters: &ExecutionPar
 /// Where the plan remembers the fields of the current object for the next requests. `None` if they can differ between
 /// requests.
 fn known_fields(parameters: &ExecutionParameters) -> Option<&KnownFields> {
-    let plan = &parameters.query_plan;
+    let plan = &parameters.plan.query_plan;
     if parameters.constants.can_deliver_in_parts || !plan.has_fixed_fields() {
         return None;
     }
@@ -77,8 +77,8 @@ fn collect_for_request(object_type: &GraphQLObjectType, parameters: &ExecutionPa
 pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContext {
     CollectContext {
         schema: parameters.schema().clone(),
-        variables: parameters.coerced_variables.clone(),
-        fragments: parameters.query_plan.fragments.clone(),
+        variables: parameters.plan.coerced_variables.clone(),
+        fragments: parameters.plan.query_plan.fragments.clone(),
         incremental_execution_enabled: parameters.constants.can_deliver_in_parts,
     }
 }
@@ -156,12 +156,12 @@ pub fn engine_selection_set(
         let type_name = parameters.step_info.field_definition()?.ty.inner_named_type();
         let selections = parameters.field()?.selection_set()?.cloned();
         let selections = selections.unwrap_or_else(|| Arc::new(SelectionSet::new(type_name.clone(), Vec::new())));
-        let plan = Some(parameters.query_plan.clone());
+        let plan = Some(parameters.plan.query_plan.clone());
         let selections = ExecutionSelectionSet::create(&PlanContext::new(parameters), type_name, selections, plan)?;
         return Ok(Some(Arc::new(selections)));
     }
     let (field, scope) = (parameters.field()?, context.field_scope());
-    let variables = if scope.variables.is_empty() { &parameters.coerced_variables } else { &scope.variables };
+    let variables = if scope.variables.is_empty() { &parameters.plan.coerced_variables } else { &scope.variables };
     let known = &parameters.constants.resolver_selections;
     if let Some(selections) = known.get(field, &scope.fragments, variables) {
         return Ok(Some(selections));
@@ -222,7 +222,7 @@ impl ResolverSelections {
 /// The plan of a required selection set, from the index of the operation's plan. Fails if the index does
 /// not have it.
 pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionParameters) -> Outcome<Arc<QueryPlan>> {
-    let plan = parameters.query_plan_index.get(&id).cloned();
+    let plan = parameters.plan.query_plan_index.get(&id).cloned();
     plan.ok_or_else(|| IllegalStateException(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")).into())
 }
 

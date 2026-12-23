@@ -76,7 +76,9 @@ use crate::runtime::execution::group::{ExecutionGroupResult, Work};
 use crate::runtime::execution::introspection::check_introspection;
 use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
-use crate::runtime::execution::parameters::{Constants, ExecutionOrigin, ExecutionParameters, OperationContext};
+use crate::runtime::execution::parameters::{
+    Constants, ExecutionOrigin, ExecutionParameters, OperationContext, PlanParameters,
+};
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::DeferMap;
@@ -226,7 +228,7 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
         Ok(CompletedValue { json: JsonValue::Object(data), work }) => (Some(data), work),
         _ => (None, Work::new()),
     };
-    let errors = parameters.error_accumulator.to_vec();
+    let errors = parameters.plan.error_accumulator.to_vec();
     if work.is_empty() {
         return Ok(RootResult { result: ExecutionResult::new(data, errors), work, fetching });
     }
@@ -303,15 +305,18 @@ fn root_parameters(
         request,
         step_info: ExecutionStepInfo::root(&root_result.object_type().name),
         current_object_engine_result: root_result,
-        query_engine_result: query_result,
-        coerced_variables,
-        query_plan_index: query_plan.index(),
         selection_set: query_plan.selection_set.clone(),
-        attribution: query_plan.attribution.clone(),
-        query_plan,
+        plan: Arc::new(PlanParameters {
+            query_plan_index: query_plan.index(),
+            coerced_variables,
+            query_engine_result: query_result,
+            error_accumulator: Arc::default(),
+            attribution: query_plan.attribution.clone(),
+            caller_override: None,
+            query_plan,
+        }),
         local_context: operation.local_context,
         source: operation.root,
-        error_accumulator: Arc::default(),
         origin: ExecutionOrigin::Root,
         field: None,
         resolution_policy: ResolutionPolicy::Standard,
@@ -319,7 +324,6 @@ fn root_parameters(
         defer_usages: Arc::default(),
         defer_map: DeferMap::default(),
         is_child_plan: false,
-        caller_override: None,
     }))
 }
 
