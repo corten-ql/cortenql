@@ -57,15 +57,16 @@ impl<T: Object> ObjectBuilder<T> {
     }
     /// Sets a selection of a field that can occur several times with different arguments.
     pub fn put_alias(&mut self, field_name: &str, alias: &str, value: impl OutputValue) {
-        let context = self.context.clone();
-        self.try_with(|data| {
+        // Both are borrowed, not copied: this runs for each field of each object.
+        let context = &self.context;
+        Self::try_with(&mut self.data, |data| {
             handle_framework_errors("ObjectBase.Builder.put failed", || {
-                let ty = data.object_type().clone();
+                let ty = data.object_type();
                 let field = ty.fields.get(field_name);
                 let field =
                     field.ok_or_else(|| usage_error(format!("Field {field_name} not found on type {}", ty.name)))?;
-                let value = value.to_engine(&context)?;
-                check_value(&context, field, &field.ty, &value)?;
+                let value = value.to_engine(context)?;
+                check_value(context, field, &field.ty, &value)?;
                 data.put(alias, value);
                 Ok(())
             })
@@ -73,12 +74,15 @@ impl<T: Object> ObjectBuilder<T> {
     }
     /// Makes [`build`](Self::build) fail with this error, unless there was an earlier one.
     pub(crate) fn fail(&mut self, error: Throwable) {
-        self.try_with(|_| Err(error));
+        Self::try_with(&mut self.data, |_| Err(error));
     }
     /// Does nothing after an earlier failure.
-    fn try_with(&mut self, action: impl FnOnce(&mut EngineObjectDataBuilder) -> Result<(), Throwable>) {
-        if let Err(error) = self.data.as_mut().map_or(Ok(()), action) {
-            self.data = Err(error);
+    fn try_with(
+        data: &mut Result<EngineObjectDataBuilder, Throwable>,
+        action: impl FnOnce(&mut EngineObjectDataBuilder) -> Result<(), Throwable>,
+    ) {
+        if let Err(error) = data.as_mut().map_or(Ok(()), action) {
+            *data = Err(error);
         }
     }
     /// The object with the fields that were set, over those of the object it was copied from, if any.
