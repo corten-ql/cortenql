@@ -499,6 +499,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortenql_parity"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "cortenql",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "cortenql_service"
 version = "0.1.0"
 dependencies = [

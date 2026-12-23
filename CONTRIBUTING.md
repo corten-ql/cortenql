@@ -6,6 +6,7 @@
 cargo test                 # all crates and examples
 cargo test -p cortenql_engine
 cargo test -p cortenql_conformance   # generated requests, see conformance/suite/README.md
+cargo test -p cortenql_parity        # recorded answers of Viaduct, see conformance/parity/README.md
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 cargo bench -p tutorials   # the benchmarks
