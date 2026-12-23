@@ -3,13 +3,14 @@ use std::sync::Arc;
 
 use cortenql::prelude::*;
 
-cortenql::module!(with_name);
+cortenql::module!();
 
 struct Name(&'static str);
 
 /// What the module has itself. The host can replace it.
-fn with_name(module: Tenant) -> Tenant {
-    module.with_service(Arc::new(Name("World")))
+#[provide]
+fn name() -> Name {
+    Name("World")
 }
 
 struct Greeting {
