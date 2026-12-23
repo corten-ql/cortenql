@@ -41,6 +41,32 @@ All but the tutorials have the same layout: each crate in `modules/` has a part 
 
 Follow [Getting started](docs/getting-started.md) to build your own service.
 
+## Start a service of your own
+
+The command `cortenql` writes the files of a new service, and of each module that you add. Install it with Cargo, which comes with [Rust](https://rustup.rs):
+
+```sh
+cargo install --git https://github.com/corten-ql/cortenql cortenql-cli
+```
+
+Create a service and run it. It has one module, `greetings`:
+
+```sh
+cortenql new my-app
+cd my-app
+cargo run
+```
+
+Open http://localhost:8080/graphiql and try `{ greeting }`. `cargo run -- 3000` uses another port.
+
+Add a module from any folder of the service:
+
+```sh
+cortenql add module films
+```
+
+This creates the crate `modules/films` with a schema and a resolver to change, adds it to `Cargo.toml` and to `compose` in `src/main.rs`. `{ films }` works after the next `cargo run`.
+
 ## Writing a service
 
 Each subject is a library crate in the folder `modules`, a *module*, with its part of the schema in a folder named `schema`. `modules/characters/schema/query.graphqls`:
@@ -136,6 +162,7 @@ crates/
   tenant_runtime/  runs the resolvers of tenant modules on the engine
   codegen/         generates Rust types for schema! and build scripts
   macros/          schema! and the #[resolver] attribute
+  cli/             the command `cortenql`, which creates services and modules
 conformance/       the tests that compare the engine with the specification and an app with Viaduct, not published
 examples/          services that you can run, the tutorials and the benchmarks
 docs/              getting started, the architecture, and the differences from upstream
