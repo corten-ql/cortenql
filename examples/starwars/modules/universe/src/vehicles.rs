@@ -1,7 +1,6 @@
 //! Vehicles.
 use cortenql::prelude::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use crate::schema::{query, Vehicle};
 use crate::{invalid, now, page_size, strings};
@@ -65,27 +64,18 @@ fn to_graphql(ctx: &Context, id: &str, data: &VehicleData) -> Result<Vehicle> {
         .build()
 }
 
-struct VehicleNode {
-    vehicles: Arc<VehiclesById>,
-}
 #[resolver]
-#[inject(vehicles)]
-impl NodeResolver<Vehicle> for VehicleNode {
-    async fn resolve(&self, ctx: NodeContext<Vehicle>) -> Result<Vehicle> {
-        let id = ctx.id().internal_id();
-        let data = self.vehicles.get(id).ok_or_else(|| invalid(format!("Vehicle with ID {id} not found")))?;
-        to_graphql(&ctx, id, data)
-    }
+async fn vehicle_node(ctx: NodeContext<Vehicle>, vehicles: &VehiclesById) -> NodeResult<Vehicle> {
+    let id = ctx.id().internal_id();
+    let data = vehicles.get(id).ok_or_else(|| invalid(format!("Vehicle with ID {id} not found")))?;
+    to_graphql(&ctx, id, data)
 }
 
-struct AllVehicles {
-    vehicles: Arc<VehiclesById>,
-}
 #[resolver]
-#[inject(vehicles)]
-impl FieldResolver<query::AllVehicles> for AllVehicles {
-    async fn resolve(&self, ctx: FieldContext<query::AllVehicles>) -> Result<Option<Vec<Option<Vehicle>>>> {
-        let vehicles = self.vehicles.iter().take(page_size(ctx.arguments().limit()?)?);
-        vehicles.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
-    }
+async fn all_vehicles(
+    ctx: FieldContext<query::AllVehicles>,
+    vehicles: &VehiclesById,
+) -> FieldResult<query::AllVehicles> {
+    let vehicles = vehicles.iter().take(page_size(ctx.arguments().limit()?)?);
+    vehicles.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }

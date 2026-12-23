@@ -1,7 +1,6 @@
 //! Starships, with a connection that fetches only the page it needs.
 use cortenql::prelude::*;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use crate::schema::{query, Starship, StarshipsConnection};
 use crate::{invalid, now, page_size, strings};
@@ -95,46 +94,34 @@ fn to_graphql(ctx: &Context, id: &str, data: &StarshipData) -> Result<Starship> 
         .build()
 }
 
-struct StarshipNode {
-    starships: Arc<StarshipsById>,
-}
 #[resolver]
-#[inject(starships)]
-impl NodeResolver<Starship> for StarshipNode {
-    async fn resolve(&self, ctx: NodeContext<Starship>) -> Result<Starship> {
-        let id = ctx.id().internal_id();
-        let data = self.starships.get(id).ok_or_else(|| invalid(format!("Starship with ID {id} not found")))?;
-        to_graphql(&ctx, id, data)
-    }
+async fn starship_node(ctx: NodeContext<Starship>, starships: &StarshipsById) -> NodeResult<Starship> {
+    let id = ctx.id().internal_id();
+    let data = starships.get(id).ok_or_else(|| invalid(format!("Starship with ID {id} not found")))?;
+    to_graphql(&ctx, id, data)
 }
 
-struct AllStarships {
-    starships: Arc<StarshipsById>,
-}
 #[resolver]
-#[inject(starships)]
-impl FieldResolver<query::AllStarships> for AllStarships {
-    async fn resolve(&self, ctx: FieldContext<query::AllStarships>) -> Result<Option<Vec<Option<Starship>>>> {
-        let starships = self.starships.iter().take(page_size(ctx.arguments().limit()?)?);
-        starships.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
-    }
+async fn all_starships(
+    ctx: FieldContext<query::AllStarships>,
+    starships: &StarshipsById,
+) -> FieldResult<query::AllStarships> {
+    let starships = starships.iter().take(page_size(ctx.arguments().limit()?)?);
+    starships.map(|(id, data)| to_graphql(&ctx, id, data).map(Some)).collect::<Result<_>>().map(Some)
 }
 
 /// Fetches one item more than needed, to know whether there is another page.
-struct AllStarshipsConnection {
-    starships: Arc<StarshipsById>,
-}
 #[resolver]
-#[inject(starships)]
-impl FieldResolver<query::AllStarshipsConnection> for AllStarshipsConnection {
-    async fn resolve(&self, ctx: FieldContext<query::AllStarshipsConnection>) -> Result<Option<StarshipsConnection>> {
-        let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;
-        let (offset, limit) = (page.offset as usize, page.limit as usize);
-        let starships: Vec<_> = self.starships.iter().skip(offset).take(limit + 1).collect();
-        let has_next_page = starships.len() > limit;
-        StarshipsConnection::builder(&ctx)
-            .from_slice(ctx.arguments(), starships, has_next_page, |(id, data)| to_graphql(&ctx, id, data).map(Some))
-            .build()
-            .map(Some)
-    }
+async fn all_starships_connection(
+    ctx: FieldContext<query::AllStarshipsConnection>,
+    starships: &StarshipsById,
+) -> FieldResult<query::AllStarshipsConnection> {
+    let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;
+    let (offset, limit) = (page.offset as usize, page.limit as usize);
+    let starships: Vec<_> = starships.iter().skip(offset).take(limit + 1).collect();
+    let has_next_page = starships.len() > limit;
+    StarshipsConnection::builder(&ctx)
+        .from_slice(ctx.arguments(), starships, has_next_page, |(id, data)| to_graphql(&ctx, id, data).map(Some))
+        .build()
+        .map(Some)
 }
