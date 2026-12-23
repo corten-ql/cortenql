@@ -11,6 +11,8 @@ above it too, as an app uses it: resolvers, fragments, variables, global IDs, sc
 
 - **For every pull request**, `cargo test` sends the requests in `golden/` to CortenQL and compares with the answers that
   Viaduct gave. This takes seconds and needs no Java.
+- **Every night**, `.github/workflows/parity.yml` makes 20,000 random requests with a new seed and sends them to both. It
+  also runs for pull requests that change this folder, and can be started by hand on the Actions page.
 
 ## To add a request
 
@@ -21,6 +23,7 @@ Add a line to a file in `golden/`, with a `name` and a `query`, `variables` and 
 | `operationName` | which operation of the document |
 | `schema` | `PUBLIC` for the schema with only the public scope |
 | `runs_again` | whether selective resolvers give only what is selected, and run again if something needs more |
+| `defer` | whether `@defer` sends its parts later |
 
 Then let Viaduct answer. This needs Java 17 or later, and Viaduct in `.port/upstream` or `$UPSTREAM`, at the commit that
 [NOTICE](../../NOTICE) names:
@@ -31,6 +34,19 @@ cargo test -p cortenql_parity
 ```
 
 The script replaces the answers in the file. Never change an answer by hand.
+
+## Random requests
+
+The same as every night, with a seed of your choice:
+
+```sh
+PARITY_REQUESTS=/tmp/parity.jsonl PARITY_SEED=1 PARITY_COUNT=5000 cargo test -p cortenql_parity --test viaduct
+conformance/parity/kotlin/answer.sh /tmp/parity.jsonl
+PARITY_ANSWERS=/tmp/parity.jsonl cargo test -p cortenql_parity --test viaduct -- --nocapture
+```
+
+If an answer is different, first ask Viaduct again a few times: it may depend on time. Then decide by the specification
+and by the code of Viaduct who is right. Fix CortenQL, and add the smallest request that shows it to `golden/`.
 
 ## What may differ
 
@@ -43,3 +59,10 @@ and `1.5`), the names of packages and of the product. A few differences are know
   validation error.
 - **A global ID of another type**, where the field expects an author: both refuse it, with other words.
 - **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
+- **A null of a variable where the schema has no nulls**: CortenQL has an error for the field. Viaduct has other words for
+  one in a list, and if selective resolvers run again, it can give null for a whole node without any error.
+- **Selective resolvers that run again**: Viaduct sometimes fails with "Parent job is Completed". The same request can
+  succeed the next time.
+
+These requests are not made, since the answer of Viaduct depends on time or is known to be wrong: two renaming mutations in
+one request, selective resolvers that run again in mutations, and a viewer for whom a checker crashes in a subquery.
