@@ -36,7 +36,7 @@ Each team owns a *tenant*: a part of the schema and the resolvers for it. The se
 ## Where to go next
 
 <div class="cq-cards">
-<a class="cq-card" href="getting-started.html"><i>&gt;_</i><b>Getting started</b><span>Install it and build a small app with two fields, in four steps.</span></a>
+<a class="cq-card" href="getting-started.html"><i>&gt;_</i><b>Getting started</b><span>Install it and build a small app, on one page.</span></a>
 <a class="cq-card" href="concepts/index.html"><i>{}</i><b>Documentation</b><span>The schema, tenants, resolvers, batching and the rest, one page each.</span></a>
 <a class="cq-card" href="examples/index.html"><i>ex</i><b>Examples</b><span>From a starter for the command line to a blog with a database.</span></a>
 <a class="cq-card" href="api-reference.html"><i>fn</i><b>API reference</b><span>Every public item of the <code>cortenql</code> crate.</span></a>

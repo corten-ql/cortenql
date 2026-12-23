@@ -51,4 +51,6 @@ Methods that read a value return a `Result`, which is why there are so many `?`.
 
 A schema that is not valid is a compile error with the name of the file. So is a resolver for a marker that does not exist or with the wrong type. Change the schema and the compiler shows you which resolvers have to follow.
 
-If you would like to open the generated code as a file, see [Where the generated code is](../getting-started.md#where-the-generated-code-is).
+## Where the generated code is
+
+`module!` makes the types inside the compiler. An editor completes them, but there is no file to open. To get one, add `cortenql` to the `[build-dependencies]` as well, and a `build.rs` next to the `Cargo.toml` whose `main` function calls `cortenql::build();`. The types are then in `schema.rs`, in a folder below `target/`.
