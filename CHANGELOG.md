@@ -7,10 +7,12 @@
 - `Tenant::with_service`, `Tenant::with_named_fragments` and `CortenQLBuilder::with_scopes`.
 - `schema!()` without files takes every file in the folder `schema` of the package. In a package in a folder `modules` it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.
 - `cortenql::build()`, for the `build.rs` of a module that wants its types in a file. This is optional. It generates what `schema!()` generates, but into the file `schema.rs` in `OUT_DIR`, which `module!` includes and an IDE can open. Cargo runs it again when a schema file is added, changed or removed.
+- `isOneOf` in introspection, as in `{ __type(name: "Filter") { isOneOf } }`. A tool that asked for it had its whole request refused.
 
 ### Changed
 - The functions of `cortenql_errors::exceptions` that ended with `_suspend` end with `_async`.
 - A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.
+- `schema!`, `module!` and `cortenql::build()` check the rules that the Gradle plugin of Viaduct checks, such as that a field with arguments has `@resolver` and that `first` of a connection can be null. A schema that breaks one does not compile, and the message names the file and the field.
 - `cortenql_graphql::bit_vector` is removed. The crate `fixedbitset` does the same.
 - `with_proxy_resolver_factory` and `ResolverMetadata::is_remote` are removed. They were an extension point ported from Viaduct, for running resolvers on another server. The framework only had a placeholder that did nothing.
 - `DateTime` refuses an offset without a colon, such as `+0200`, as graphql-java does. `+02` and `+02:00` are still accepted.
@@ -32,6 +34,8 @@
 ### Fixed
 - A deeply nested query whose resolvers wait no longer overflows the stack, which ended the process. In a release build, lists nested 300 levels deep were enough.
 - A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.
+- The column in the location of an error counts characters, as in graphql-java. It counted bytes, so it was too high behind letters like `ü` or an emoji.
+- An error about the name of the operation, such as `Unknown operation named 'C'.`, no longer has an empty list of locations.
 - The literal `-0` for an `ID` is `"0"`, as in graphql-java.
 - The messages about `BigInteger` and `BigDecimal` literals, and the error class of a null in a non-null variable, are those of graphql-java.
 - A null variable in `@skip` or `@include`, as in `query($hide: Boolean = false) { name @skip(if: $hide) }` with `{"hide": null}`, counts as false. The whole request failed without a response.

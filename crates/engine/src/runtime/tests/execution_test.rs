@@ -33,6 +33,7 @@ async fn finds_the_operation() {
     let result = setup.run(both).await;
     assert_eq!(None, result.data);
     assert_eq!(vec![": Must provide operation name if query contains multiple operations."], errors(&result));
+    assert_eq!(None, result.to_specification()["errors"][0].get("locations"));
     setup.operation_name = Some("B".into());
     assert_eq!(json!({"b": 2}), setup.data(both).await);
     setup.operation_name = Some("C".into());
@@ -75,6 +76,7 @@ const INTROSPECTED: &str = r#"
     union Both = Foo | Bar
     enum Color { RED GREEN @deprecated }
     input In { x: Int! = 1 y: [String] }
+    input One @oneOf { a: Int b: Int }
     scalar Url @specifiedBy(url: "https://example.com")
 "#;
 
@@ -101,8 +103,9 @@ async fn introspection_describes_types() {
         color: __type(name: "Color") {
             kind enumValues { name } all: enumValues(includeDeprecated: true) { name deprecationReason }
         }
-        input: __type(name: "In") { kind inputFields { name defaultValue type { kind ofType { name } } } }
-        url: __type(name: "Url") { kind specifiedByURL }
+        oneOf: __type(name: "One") { isOneOf }
+        input: __type(name: "In") { kind isOneOf inputFields { name defaultValue type { kind ofType { name } } } }
+        url: __type(name: "Url") { kind specifiedByURL isOneOf }
         missing: __type(name: "Missing") { name }
         __typename
     }"#;
@@ -147,12 +150,14 @@ async fn introspection_describes_types() {
         {"name": "GREEN", "deprecationReason": "No longer supported"},
     ]});
     assert_eq!(color, data["color"]);
-    let input = json!({"kind": "INPUT_OBJECT", "inputFields": [
+    let input = json!({"kind": "INPUT_OBJECT", "isOneOf": false, "inputFields": [
         {"name": "x", "defaultValue": "1", "type": {"kind": "NON_NULL", "ofType": {"name": "Int"}}},
         {"name": "y", "defaultValue": null, "type": {"kind": "LIST", "ofType": {"name": "String"}}},
     ]});
     assert_eq!(input, data["input"]);
-    assert_eq!(json!({"kind": "SCALAR", "specifiedByURL": "https://example.com"}), data["url"]);
+    assert_eq!(json!({"isOneOf": true}), data["oneOf"]);
+    let url = json!({"kind": "SCALAR", "specifiedByURL": "https://example.com", "isOneOf": null});
+    assert_eq!(url, data["url"]);
     assert_eq!((json!(null), json!("Query")), (data["missing"].clone(), data["__typename"].clone()));
 }
 
