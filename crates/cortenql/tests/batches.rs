@@ -7,37 +7,28 @@ mod schema {
     cortenql::schema!("tests/schema/books.graphqls");
 }
 
-struct Books;
 #[resolver]
-impl FieldResolver<query::Books> for Books {
-    async fn resolve(&self, ctx: FieldContext<query::Books>) -> FieldResult<query::Books> {
-        (1..=ctx.arguments().limit()?).map(|id| ctx.node_ref(&GlobalID::new(id.to_string()))).collect()
-    }
+async fn books(ctx: FieldContext<query::Books>) -> FieldResult<query::Books> {
+    (1..=ctx.arguments().limit()?).map(|id| ctx.node_ref(&GlobalID::new(id.to_string()))).collect()
 }
 
-struct BookNode;
 #[resolver]
-impl BatchNodeResolver<Book> for BookNode {
-    async fn batch_resolve(&self, contexts: BatchNodeContext<Book>) -> BatchNodeResult<Book> {
-        let titles = contexts.iter().map(|ctx| format!("Book {}", ctx.id().internal_id()));
-        contexts.resolve_with(titles, |ctx, title| Book::builder(ctx).id(ctx.id().clone()).title(title).build())
-    }
+async fn book_node(contexts: BatchNodeContext<Book>) -> BatchNodeResult<Book> {
+    let titles = contexts.iter().map(|ctx| format!("Book {}", ctx.id().internal_id()));
+    contexts.resolve_with(titles, |ctx, title| Book::builder(ctx).id(ctx.id().clone()).title(title).build())
 }
 
 /// Fails for the second book, and for the whole batch if there is only one.
-struct Copies;
 #[resolver(object = "id")]
-impl BatchFieldResolver<book::Copies> for Copies {
-    async fn batch_resolve(&self, contexts: BatchFieldContext<book::Copies>) -> BatchFieldResult<book::Copies> {
-        let mut books = contexts.object_values().await?;
-        if books.len() == 1 {
-            books.clear();
-        }
-        contexts.resolve_with(books, |_, book| match book.id_or_throw()?.internal_id() {
-            "2" => Err(Throwable::message("Lost")),
-            id => Ok(id.parse().ok()),
-        })
+async fn copies(contexts: BatchFieldContext<book::Copies>) -> BatchFieldResult<book::Copies> {
+    let mut books = contexts.object_values().await?;
+    if books.len() == 1 {
+        books.clear();
     }
+    contexts.resolve_with(books, |_, book| match book.id_or_throw()?.internal_id() {
+        "2" => Err(Throwable::message("Lost")),
+        id => Ok(id.parse().ok()),
+    })
 }
 
 async fn execute(query: &str) -> Result<Value> {
