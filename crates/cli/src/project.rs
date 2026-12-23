@@ -39,7 +39,8 @@ pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result
     cd {name}
     cargo run
 
-Then open http://localhost:8080/graphiql and try {{ greeting }}."
+Then open http://localhost:8080/graphiql and try {{ greeting }}.
+To add a module, run `cortenql add module films` in the folder."
     ))
 }
 

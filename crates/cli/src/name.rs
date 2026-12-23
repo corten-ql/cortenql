@@ -80,3 +80,15 @@ pub fn check(name: &str) -> Result<()> {
 pub fn in_code(name: &str) -> String {
     name.replace('-', "_")
 }
+
+/// The name of the type that stands for a field: `UserAccounts` for `user-accounts`.
+pub fn marker(name: &str) -> String {
+    let capitalized = |word: &str| word[..1].to_uppercase() + &word[1..];
+    name.split(['-', '_']).map(capitalized).collect()
+}
+
+/// The name as a GraphQL field: `userAccounts` for `user-accounts`.
+pub fn field(name: &str) -> String {
+    let marker = marker(name);
+    marker[..1].to_lowercase() + &marker[1..]
+}

@@ -1,0 +1,72 @@
+use std::path::PathBuf;
+
+use tempfile::TempDir;
+
+use super::*;
+use crate::project;
+
+/// A new service in a temporary folder.
+fn service() -> (TempDir, PathBuf) {
+    let folder = tempfile::tempdir().unwrap();
+    project::create(folder.path(), "my-app", None).unwrap();
+    let app = folder.path().join("my-app");
+    (folder, app)
+}
+fn read(app: &Path, path: &str) -> String {
+    fs::read_to_string(app.join(path)).unwrap()
+}
+
+#[test]
+fn a_module_is_added_from_any_folder_of_the_service() {
+    let (_folder, app) = service();
+    add(&app, "films").unwrap();
+    let message = add(&app.join("modules/films/src"), "user-accounts").unwrap();
+    assert!(message.contains("{ userAccounts }"), "{message}");
+
+    let manifest = read(&app, "Cargo.toml");
+    assert!(manifest.contains("user-accounts = { path = \"modules/user-accounts\" }\n"), "{manifest}");
+    let main = read(&app, "src/main.rs");
+    assert!(main.contains("compose([user_accounts::module(), films::module(), greetings::module()])"), "{main}");
+    assert!(read(&app, "modules/user-accounts/schema/user-accounts.graphqls").contains("userAccounts: String!"));
+    let lib = read(&app, "modules/user-accounts/src/lib.rs");
+    assert!(lib.contains("async fn user_accounts(_: FieldContext<query::UserAccounts>)"), "{lib}");
+}
+
+#[test]
+fn a_refused_module_changes_nothing() {
+    let (folder, app) = service();
+    fs::create_dir(app.join("modules/half")).unwrap();
+    let before = (read(&app, "Cargo.toml"), read(&app, "src/main.rs"));
+    for (name, reason) in [
+        ("greetings", "already depends on"),
+        ("serde-json", "already depends on"),
+        ("my_app", "the app itself"),
+        ("server", "hides a crate"),
+        ("half", "already there"),
+        ("Films", "cannot be a name"),
+        ("films/../..", "cannot be a name"),
+        ("type", "cannot be a name"),
+        ("module", "cannot have the name"),
+    ] {
+        let error = add(&app, name).unwrap_err().to_string();
+        assert!(error.contains(reason), "{name}: {error}");
+    }
+    assert_eq!(before, (read(&app, "Cargo.toml"), read(&app, "src/main.rs")));
+    assert!(add(folder.path(), "films").unwrap_err().to_string().contains("no service here"));
+}
+
+#[test]
+fn compose_can_be_written_in_several_ways() {
+    for (source, expected) in [
+        ("compose([])", Some("compose([films::module()])")),
+        ("compose([a::module()?])", Some("compose([films::module(), a::module()?])")),
+        (
+            "compose([\n    a::module(), // [a]\n])",
+            Some("compose([\n    films::module(),\n    a::module(), // [a]\n])"),
+        ),
+        ("// compose([])\ncompose([a])", Some("// compose([])\ncompose([films::module(), a])")),
+        ("compose(modules)", None),
+    ] {
+        assert_eq!(expected, add_to_compose(source, "films").as_deref(), "{source}");
+    }
+}

@@ -1,0 +1,10 @@
+//! The module `{{name}}`. Its schema is every file in the folder `schema`.
+use cortenql::prelude::*;
+use schema::query;
+
+cortenql::module!();
+
+#[resolver]
+async fn {{crate}}(_: FieldContext<query::{{marker}}>) -> FieldResult<query::{{marker}}> {
+    Ok("Hello from {{name}}!".into())
+}
