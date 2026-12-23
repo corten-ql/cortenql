@@ -131,9 +131,10 @@ impl<'a> PlainObject<'a> {
             return None;
         }
         let data = as_object_data(&parameters.source)?;
-        let reference = LazyEngineObjectData::of(&data);
-        let is_reference = reference.is_some();
-        let data = reference.map_or(Some(data), |reference| reference.resolved())?;
+        let is_reference = LazyEngineObjectData::of(&data).is_some();
+        // Not what the reference has at the moment: another place of the query can resolve it again, and then a
+        // field that was left out as in memory would be missing when the response is made.
+        let data = if is_reference { parameters.current_object_engine_result.data()? } else { data };
         data.as_sync()?;
         Some(Self { parameters, data, is_reference })
     }

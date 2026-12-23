@@ -14,7 +14,7 @@ use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throw
 use tokio::sync::SetOnce;
 
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
-use crate::api::engine_object_data::GraphQLObjectType;
+use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_selection_set::FieldDirectives;
 use crate::api::JsonMap;
 use crate::runtime::cell::Cell;
@@ -92,6 +92,8 @@ struct Inner {
     mat_source: Option<Arc<MatSource>>,
     /// The cells of the fields that were asked for so far.
     cells: Mutex<HashMap<Key, FieldCell>>,
+    /// What a pending object was resolved to, see [`ObjectEngineResult::data`].
+    data: Mutex<Option<Arc<dyn EngineObjectData>>>,
     /// Set when a pending object is resolved; already set for other objects.
     lazy_resolution_state: SetOnce<Outcome<LazyResolutionResult>>,
     /// Set when all fields of the object are fetched.
@@ -113,8 +115,8 @@ impl ObjectEngineResult {
         Self::with_state(object_type, mat_source, SetOnce::new_with(Some(Ok(LazyResolutionResult::Value))))
     }
 
-    /// An object that is yet to be resolved. One of `resolve_to_value`, `resolve_to_null` and
-    /// `resolve_exceptionally` has to be called for it.
+    /// An object that is yet to be resolved. One of `resolve_to_value`, `resolve_to_data`,
+    /// `resolve_to_null` and `resolve_exceptionally` has to be called for it.
     pub fn new_pending(object_type: GraphQLObjectType, mat_source: Option<Arc<MatSource>>) -> Self {
         Self::with_state(object_type, mat_source, SetOnce::new())
     }
@@ -124,7 +126,8 @@ impl ObjectEngineResult {
         lazy_resolution_state: SetOnce<Outcome<LazyResolutionResult>>,
     ) -> Self {
         let (cells, field_resolution_state) = (Mutex::default(), SetOnce::new());
-        Self(Arc::new(Inner { object_type, mat_source, cells, lazy_resolution_state, field_resolution_state }))
+        let data = Mutex::default();
+        Self(Arc::new(Inner { object_type, mat_source, cells, data, lazy_resolution_state, field_resolution_state }))
     }
 
     /// The concrete type of the object.
@@ -134,6 +137,14 @@ impl ObjectEngineResult {
     /// How missing fields of this object can be fetched, if it has such a source.
     pub fn mat_source(&self) -> Option<&Arc<MatSource>> {
         self.0.mat_source.as_ref()
+    }
+    /// The data that the fields of this object are read from, if it was resolved with
+    /// [`resolve_to_data`](Self::resolve_to_data).
+    ///
+    /// Several places of a query can have the same reference to a node, and each of them resolves it for its own
+    /// selections. This is the data for the selections at this place.
+    pub fn data(&self) -> Option<Arc<dyn EngineObjectData>> {
+        self.0.data.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
     /// Whether both are the same object, and not just equal ones.
     pub fn same(&self, other: &Self) -> bool {
@@ -213,7 +224,8 @@ impl ObjectEngineResult {
         }
         // Dropping the fields can run code of tenants, so not under the lock.
         let cells = std::mem::take(&mut *self.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
-        drop(cells);
+        let data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner).take();
+        drop((cells, data));
     }
 
     /// Waits until this object is resolved and gives its failure, if any.
@@ -239,6 +251,13 @@ impl ObjectEngineResult {
             Some(current) if current == failure => Ok(()),
             cause => Err(AlreadyResolvedException { message: "Invariant: already resolved", cause }.into()),
         }
+    }
+
+    /// Resolves a pending object, and keeps the data that its fields are read from. Fails if this object is resolved
+    /// to something else.
+    pub fn resolve_to_data(&self, data: Arc<dyn EngineObjectData>) -> Outcome<()> {
+        *self.0.data.lock().unwrap_or_else(PoisonError::into_inner) = Some(data);
+        self.resolve_to_value()
     }
 
     /// Fails if this object is resolved to something else.

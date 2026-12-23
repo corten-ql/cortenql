@@ -963,7 +963,7 @@ fn resolve_lazy_object(
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().launch(async move {
         match resolve_lazy_data(&parameters, &object_type, &lazy).await {
-            Ok(Some(_)) => pending.resolve_to_value(),
+            Ok(Some(data)) => pending.resolve_to_data(data),
             Ok(None) => pending.resolve_to_null(),
             Err(failure) => pending.resolve_exceptionally(failure),
         }
