@@ -1,0 +1,23 @@
+enum Genre @scope(to: ["*"]) { FICTION NON_FICTION SCIENCE }
+
+type Scalars @scope(to: ["*"]) {
+  intV: Int floatV: Float string: String booleanV: Boolean id: ID
+  longV: Long shortV: Short byteV: Byte date: Date dateTime: DateTime time: Time
+  bigDecimal: BigDecimal bigInteger: BigInteger json: JSON genre: Genre
+  ints: [Int] nested: [[String!]]
+}
+
+extend type Query @scope(to: ["*"]) {
+  viewer: String @resolver
+  scalars(
+    intV: Int floatV: Float string: String booleanV: Boolean id: ID
+    longV: Long shortV: Short byteV: Byte date: Date dateTime: DateTime time: Time
+    bigDecimal: BigDecimal bigInteger: BigInteger json: JSON genre: Genre
+    ints: [Int] nested: [[String!]]
+  ): Scalars @resolver
+  fail(kind: Int!): String @resolver
+  failInt(kind: Int!): Int! @resolver
+  failList(kind: Int!): [Int!] @resolver
+}
+extend type Query @scope(to: ["internal"]) { internalOnly: String @resolver }
+extend type Query @scope(to: ["public"]) { publicOnly: String @resolver }
