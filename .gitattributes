@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
+# Recorded by a script, so GitHub folds them in a pull request.
+conformance/parity/golden/*.jsonl linguist-generated
