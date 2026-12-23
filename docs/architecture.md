@@ -18,12 +18,13 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 
 ### Not part of the framework
 
-The conformance tests live under `conformance/`. They are members of the same workspace and are not published. `conformance/suite/README.md` explains them.
+The conformance tests live under `conformance/`. They are members of the same workspace and are not published. `conformance/suite/README.md` and `conformance/parity/README.md` explain them.
 
 | Directory | Package | Owns | Direct dependencies in this repository |
 | --- | --- | --- | --- |
 | `conformance/model` | `cortenql_conformance_model` | test cases as data, their generators, the oracles | none |
 | `conformance/suite` | `cortenql_conformance` | runs the cases through the engine and compares | conformance_model, engine, errors, graphql |
+| `conformance/parity` | `cortenql_parity` | an app that also runs on Viaduct, to compare the answers | cortenql |
 
 ### What the tables say
 
