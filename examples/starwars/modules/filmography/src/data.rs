@@ -39,6 +39,7 @@ impl Character {
 }
 
 /// All characters by ID.
+#[provide]
 pub struct Characters(Mutex<BTreeMap<u32, Character>>);
 impl Default for Characters {
     fn default() -> Self {
@@ -110,6 +111,7 @@ fn not_found(id: &str) -> Throwable {
 }
 
 /// Which characters are in which film, by ID.
+#[provide]
 pub struct Cast(Mutex<Vec<(String, String)>>);
 impl Default for Cast {
     /// The first five characters are in all films.
@@ -159,6 +161,7 @@ pub struct Film {
 pub type FilmsById = BTreeMap<&'static str, Film>;
 
 /// The data of all films.
+#[provide]
 pub fn films() -> FilmsById {
     [
         (
