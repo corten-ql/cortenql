@@ -175,8 +175,8 @@ The [CLI starter](../examples/cli-starter) has this layout. [`examples/blog-app`
 | Serve GraphQL over HTTP with GraphiQL | `examples/cli-starter/src/server.rs` |
 | Call it from a page in the browser | `examples/todo-app/static/app.js` |
 | Use a database, with one statement per batch | `examples/blog-app/modules/accounts/src/lib.rs` |
-| Give resolvers a database or a client | `#[inject(database)]` in `examples/tutorials/src/users.rs` |
-| Load objects by ID | `NodeResolver` in `examples/tutorials/src/users.rs` |
+| Give resolvers a database or a client | the parameter `database` in `examples/tutorials/src/users.rs` |
+| Load objects by ID | `NodeContext` in `examples/tutorials/src/users.rs` |
 | Fetch many objects with one call | `examples/tutorials/src/batching.rs` |
 | Compute a field from other fields | `#[resolver(object = "..")]` in `examples/starwars/modules/filmography/src/character_fields.rs` |
 | Page through a list | `ConnectionBuilder` in `examples/starwars/modules/universe/src/` |
