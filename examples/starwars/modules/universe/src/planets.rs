@@ -30,6 +30,7 @@ const ALL_FILMS: &[&str] = &["1", "2", "3"];
 pub type PlanetsById = BTreeMap<&'static str, PlanetData>;
 
 /// The data of all planets.
+#[provide]
 pub fn data() -> PlanetsById {
     [
         (

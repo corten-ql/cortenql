@@ -31,6 +31,7 @@ struct Extras {
 pub type SpeciesById = BTreeMap<&'static str, SpeciesData>;
 
 /// The data of all species.
+#[provide]
 pub fn data() -> SpeciesById {
     [
         (
