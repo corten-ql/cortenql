@@ -9,6 +9,9 @@
 //! once per request ([`Shape`]). A plain field covers the objects and lists below it, if everything selected in them
 //! is plain too.
 //!
+//! A field with a resolver is not plain, but the list that the resolver returned can be ([`PlainValue`]). Then its
+//! items get no results of their own, unless somebody asks for them (`field_resolver::PlainList`).
+//!
 //! The result must be the same as without this. So there is no error handling here: if a value is not what the
 //! schema promises, `read` gives `None`, and the caller takes the usual way, which reports the error.
 use std::sync::Arc;
@@ -18,6 +21,7 @@ use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::scalars::scalar_type;
 use serde_json::Value as JsonValue;
 
@@ -76,8 +80,18 @@ impl Shape {
         if does_something {
             return Ok(None);
         }
+        Self::of_value(parameters, &definition.ty, field, levels)
+    }
+
+    /// The shape of the value of a field, however the field gets it. `None` if something below it is not plain.
+    fn of_value(
+        parameters: &ExecutionParameters,
+        ty: &Type,
+        field: &CollectedField,
+        levels: usize,
+    ) -> Result<Option<Self>, Throwable> {
+        let registry = &parameters.request.dispatcher_registry;
         let schema = parameters.schema().schema();
-        let ty = &definition.ty;
         let nested = match schema.types.get(ty.inner_named_type()) {
             Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(Some(Self::Leaf(ty.clone()))),
             Some(ExtendedType::Object(nested)) => nested,
@@ -104,6 +118,78 @@ impl Shape {
         }
         Ok(Some(Self::Object(ty.clone(), fields)))
     }
+
+    /// The JSON for a field of `data` that has this shape. Reads the value as `PropertyDataFetcher` does.
+    fn read(&self, schema: &GraphQLSchema, data: &dyn SyncEngineObjectData, name: &str) -> Option<JsonValue> {
+        let ty = match self {
+            Self::TypeName(name) => return Some(name.as_str().into()),
+            Self::Leaf(ty) | Self::Object(ty, _) => ty,
+        };
+        let value = data.get_or_null(name).ok()?;
+        if value.is_null() && !data.is_present(name) {
+            return None;
+        }
+        self.write(schema, ty, &value)
+    }
+
+    /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
+    fn write(&self, schema: &GraphQLSchema, ty: &Type, value: &EngineValue) -> Option<JsonValue> {
+        if value.is_null() {
+            return (!ty.is_non_null()).then_some(JsonValue::Null);
+        }
+        let name = match ty {
+            Type::List(item) | Type::NonNullList(item) => {
+                let EngineValue::List(items) = value else { return None };
+                return items.iter().map(|value| self.write(schema, item, value)).collect();
+            }
+            Type::Named(name) | Type::NonNullNamed(name) => name,
+        };
+        let Self::Object(_, fields) = self else { return write_leaf(schema, name, value, ty.is_non_null()) };
+        let data = resolved_object(value)?;
+        let data = data.as_sync()?;
+        let mut object = JsonMap::with_capacity(fields.len());
+        for field in fields {
+            object.insert(field.key.to_string(), field.shape.read(schema, data, &field.name)?);
+        }
+        Some(JsonValue::Object(object))
+    }
+}
+
+/// Whether every field needs a result: if somebody observes them, in a child plan (resolvers read the results of its
+/// fields), or if the operation has a `@defer`.
+fn needs_results(parameters: &ExecutionParameters) -> bool {
+    parameters.is_child_plan
+        || parameters.constants.can_deliver_in_parts
+        || parameters.constants.instrumentation.observes_fields()
+}
+
+/// The value of the current field, or an item of it, if everything selected in it is plain.
+pub struct PlainValue<'a> {
+    /// The parameters of the field or item.
+    parameters: &'a ExecutionParameters,
+    /// What the value looks like in the response.
+    shape: &'a Shape,
+}
+impl<'a> PlainValue<'a> {
+    /// `None` if something below the field is not plain, or if every field needs a result.
+    pub fn new(parameters: &'a ExecutionParameters, field: &'a CollectedField) -> Option<Self> {
+        if needs_results(parameters) {
+            return None;
+        }
+        let compute = || Shape::of_value(parameters, &parameters.step_info.ty, field, MAX_LEVELS).ok().flatten();
+        Some(Self { parameters, shape: field.value_shape(compute)? })
+    }
+    /// Whether nothing has to be started for this value. It can still turn out to be wrong.
+    pub fn is_in_memory(&self, value: &EngineValue) -> bool {
+        match self.shape {
+            Shape::TypeName(_) | Shape::Leaf(_) => true,
+            Shape::Object(_, fields) => are_in_memory(value, fields),
+        }
+    }
+    /// The value as it appears in the response, or `None` if there is something wrong with it.
+    pub fn write(&self, value: &EngineValue) -> Option<JsonValue> {
+        self.shape.write(self.parameters.schema().schema(), &self.parameters.step_info.ty, value)
+    }
 }
 
 /// The current object, if its plain fields can be read from memory.
@@ -116,13 +202,10 @@ pub struct PlainObject<'a> {
     is_reference: bool,
 }
 impl<'a> PlainObject<'a> {
-    /// `None` if the fields must take the usual way: if somebody observes them, in a child plan (resolvers read the
-    /// results of its fields), if the operation has a `@defer`, if the object can be asked for more fields later, or
-    /// if it is not there yet.
+    /// `None` if the fields must take the usual way: if every field needs a result, if the object can be asked for
+    /// more fields later, or if it is not there yet.
     pub fn new(parameters: &'a ExecutionParameters) -> Option<Self> {
-        let is_usual = parameters.is_child_plan
-            || parameters.constants.can_deliver_in_parts
-            || parameters.constants.instrumentation.observes_fields()
+        let is_usual = needs_results(parameters)
             || !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_))
             || parameters.resolution_policy != ResolutionPolicy::Standard
             || parameters.current_object_engine_result.mat_source().is_some()
@@ -167,56 +250,21 @@ impl<'a> PlainObject<'a> {
 
     /// The field as it appears in the response. `None` if it is not plain, or if there is something wrong with it.
     pub fn read(&self, field: &CollectedField) -> Option<JsonValue> {
-        self.read_field(self.data.as_sync()?, field.field_name(), self.shape(field)?)
+        self.shape(field)?.read(self.parameters.schema().schema(), self.data.as_sync()?, field.field_name())
     }
+}
 
-    /// The value of a field of `data`, as `PropertyDataFetcher` reads it.
-    fn read_field(&self, data: &dyn SyncEngineObjectData, name: &str, shape: &Shape) -> Option<JsonValue> {
-        let ty = match shape {
-            Shape::TypeName(name) => return Some(name.as_str().into()),
-            Shape::Leaf(ty) | Shape::Object(ty, _) => ty,
-        };
-        let value = data.get_or_null(name).ok()?;
-        if value.is_null() && !data.is_present(name) {
-            return None;
-        }
-        self.write(ty, &value, shape)
-    }
-
-    /// The JSON for a value of type `ty`, which is the type of the shape or of items in it.
-    fn write(&self, ty: &Type, value: &EngineValue, shape: &Shape) -> Option<JsonValue> {
-        if value.is_null() {
-            return (!ty.is_non_null()).then_some(JsonValue::Null);
-        }
-        let name = match ty {
-            Type::List(item) | Type::NonNullList(item) => {
-                let EngineValue::List(items) = value else { return None };
-                return items.iter().map(|value| self.write(item, value, shape)).collect();
-            }
-            Type::Named(name) | Type::NonNullNamed(name) => name,
-        };
-        let Shape::Object(_, fields) = shape else { return self.write_leaf(name, value, ty.is_non_null()) };
-        let data = resolved_object(value)?;
-        let data = data.as_sync()?;
-        let mut object = JsonMap::with_capacity(fields.len());
-        for field in fields {
-            object.insert(field.key.to_string(), self.read_field(data, &field.name, &field.shape)?);
-        }
-        Some(JsonValue::Object(object))
-    }
-
-    /// The JSON for a value of a scalar or enum type.
-    fn write_leaf(&self, type_name: &Name, value: &EngineValue, is_non_null: bool) -> Option<JsonValue> {
-        let json = match value {
-            EngineValue::Scalar(json) => json,
-            value => &value.to_json()?,
-        };
-        let json = match self.parameters.schema().schema().types.get(type_name)? {
-            ExtendedType::Enum(definition) => definition.values.contains_key(json.as_str()?).then(|| json.clone())?,
-            _ => scalar_type(type_name).serialize(json).ok()?,
-        };
-        (!is_non_null || !json.is_null()).then_some(json)
-    }
+/// The JSON for a value of a scalar or enum type.
+fn write_leaf(schema: &GraphQLSchema, type_name: &Name, value: &EngineValue, is_non_null: bool) -> Option<JsonValue> {
+    let json = match value {
+        EngineValue::Scalar(json) => json,
+        value => &value.to_json()?,
+    };
+    let json = match schema.types.get(type_name)? {
+        ExtendedType::Enum(definition) => definition.values.contains_key(json.as_str()?).then(|| json.clone())?,
+        _ => scalar_type(type_name).serialize(json).ok()?,
+    };
+    (!is_non_null || !json.is_null()).then_some(json)
 }
 
 /// The object that a value is. `None` if it is a reference that has to be resolved first.

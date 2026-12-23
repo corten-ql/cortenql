@@ -12,7 +12,7 @@
 //! keeps all of it going.
 use std::collections::VecDeque;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::Type;
 use apollo_compiler::schema::ExtendedType;
@@ -35,7 +35,7 @@ use crate::runtime::execution::field_helpers::{
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
-use crate::runtime::execution::plain_fields::PlainObject;
+use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
@@ -775,7 +775,36 @@ fn resolution_result(
         .or_else(move |failure| Ok(Value::Failed(locate(failure))))
 }
 
+/// A list from a resolver whose items get no cells for now, because the response is usually written without them.
+///
+/// Others can still ask for the cells: a resolver that requires the field, or another place of the query that selects
+/// something in it that has to be fetched.
+pub struct PlainList {
+    /// Makes the cells.
+    builder: ResultBuilder,
+    /// The type of the items.
+    item_type: Type,
+    /// The items as the resolver returned them.
+    items: Arc<[EngineValue]>,
+    /// The positions of the list in the value of the field, if it is in another list.
+    indices: Vec<usize>,
+    /// The cells, once somebody asked for them.
+    cells: OnceLock<Outcome<Arc<[FieldCell]>>>,
+}
+impl PlainList {
+    /// One cell per item. Everybody gets the same ones.
+    pub fn cells(&self) -> Outcome<Arc<[FieldCell]>> {
+        let policy = ResolutionPolicy::Standard;
+        self.cells.get_or_init(|| self.builder.cells(&self.item_type, &self.items, policy, &self.indices)).clone()
+    }
+    /// The number of items.
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+}
+
 /// Makes an engine result of a fetched value.
+#[derive(Clone)]
 struct ResultBuilder {
     /// The parameters of the field that was fetched.
     parameters: Arc<ExecutionParameters>,
@@ -823,11 +852,16 @@ impl ResultBuilder {
                 let EngineValue::List(items) = value else {
                     return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
                 };
-                let cells = items.iter().enumerate().map(|(index, item)| {
-                    let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
-                    self.item(item_type, item, policy, &indices)
-                });
-                return Ok(Value::Ready(EngineResult::List(cells.collect::<Outcome<_>>()?)));
+                return Ok(Value::Ready(match self.can_be_plain(policy)? {
+                    true => EngineResult::PlainList(Arc::new(PlainList {
+                        builder: self.clone(),
+                        item_type: (**item_type).clone(),
+                        items: items.clone(),
+                        indices: indices.to_vec(),
+                        cells: OnceLock::new(),
+                    })),
+                    false => EngineResult::List(self.cells(item_type, items, policy, indices)?),
+                }));
             }
         };
         let schema = self.parameters.schema().schema();
@@ -858,6 +892,31 @@ impl ResultBuilder {
             _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
         };
         self.object(object_type, value, fetched, policy, indices)?.map(|object| Ok(EngineResult::Object(object)))
+    }
+
+    /// Whether the items of a list in the value may be written without cells. They may not if the objects could be
+    /// asked for more fields later, which `object` finds out for each of them.
+    fn can_be_plain(&self, policy: ResolutionPolicy) -> Outcome<bool> {
+        let (parameters, field) = (&*self.parameters, self.parameters.field()?);
+        Ok(policy == ResolutionPolicy::Standard
+            && parameters.current_object_engine_result.mat_source().is_none()
+            && PlainValue::new(parameters, field).is_some()
+            && !is_field_mat_backed(parameters, field)?)
+    }
+
+    /// The cells of the items of a list, in their order.
+    fn cells(
+        &self,
+        item_type: &Type,
+        items: &[EngineValue],
+        policy: ResolutionPolicy,
+        indices: &[usize],
+    ) -> Outcome<Arc<[FieldCell]>> {
+        let cells = items.iter().enumerate().map(|(index, item)| {
+            let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
+            self.item(item_type, item, policy, &indices)
+        });
+        cells.collect()
     }
 
     /// The result store for an object value.
@@ -1047,10 +1106,58 @@ pub(crate) async fn with_node_observation<T>(
     data
 }
 
+/// Fetches the fields of the objects in a list, or in lists in it.
+///
+/// They are started in a task of their own. The failure of an item does not fail the dispatch.
+fn fetch_list_items(
+    cells: Arc<[FieldCell]>,
+    item_type: &Type,
+    field: &Arc<CollectedField>,
+    parameters: &Arc<ExecutionParameters>,
+) -> Outcome<Dispatch<()>> {
+    let definition = parameters.schema().schema().types.get(item_type.inner_named_type());
+    if matches!(definition, Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))) {
+        // The items of a leaf list are complete already.
+        return Ok(Dispatch::done());
+    }
+    let (item_type, field, parameters) = (item_type.clone(), field.clone(), parameters.clone());
+    // On its own, so that the fields next to a long list do not have to wait for it.
+    let items = parameters.scope().clone().start(async move {
+        let mut dispatches = Vec::with_capacity(cells.len());
+        for (index, cell) in cells.iter().enumerate() {
+            let item_parameters = parameters.for_list_item(index)?;
+            let (item_type, field) = (item_type.clone(), field.clone());
+            let item = cell
+                .get_value(RAW_VALUE_SLOT)
+                .map(move |raw| fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters))?;
+            // The failure of an item is reported when it is completed.
+            let item = Dispatch::flatten(item.or_else(|_| Ok(Value::Ready(Dispatch::done())))?)?;
+            dispatches.push(Dispatch {
+                shallow: item.shallow.or_else(|_| Ok(Value::Ready(())))?,
+                deep: item.deep.or_else(|_| Ok(Value::Ready(())))?,
+                non_deferred: item.non_deferred.or_else(|_| Ok(Value::Ready(())))?,
+            });
+        }
+        Ok(wait_for_all(parameters.scope(), &dispatches))
+    });
+    Dispatch::flatten(items)
+}
+
+/// Fetches what is below the items of a list that was left out because it is in memory, if a value in it is not what
+/// the schema promises. Then `field_completer` can report what is wrong, as for any other list.
+pub(crate) fn fetch_plain_list(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    list: &PlainList,
+) -> Outcome<()> {
+    let dispatch = fetch_list_items(list.cells()?, &list.item_type, field, parameters)?;
+    parameters.scope().drive(dispatch.deep);
+    Ok(())
+}
+
 /// Fetches the fields of the object, or of the objects in the list, that a field resolved to.
 ///
-/// The items of a list are started in a task of their own. The failure of an item does not fail the
-/// dispatch. Leaves and nulls have nothing below them.
+/// Leaves, nulls and lists that are in memory have nothing below them that has to be fetched.
 fn fetch_nested_object(
     result: &FieldResolutionResult,
     ty: &Type,
@@ -1059,34 +1166,14 @@ fn fetch_nested_object(
 ) -> Outcome<Dispatch<()>> {
     match (&result.engine_result, ty) {
         (EngineResult::List(cells), Type::List(item_type) | Type::NonNullList(item_type)) => {
-            let schema = parameters.schema().schema();
-            let definition = schema.types.get(item_type.inner_named_type());
-            if matches!(definition, Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))) {
-                // The items of a leaf list are complete already.
-                return Ok(Dispatch::done());
+            fetch_list_items(cells.clone(), item_type, field, parameters)
+        }
+        (EngineResult::PlainList(list), Type::List(item_type) | Type::NonNullList(item_type)) => {
+            let plain = PlainValue::new(parameters, field);
+            match plain.is_some_and(|plain| plain.is_in_memory(&result.original_source)) {
+                true => Ok(Dispatch::done()),
+                false => fetch_list_items(list.cells()?, item_type, field, parameters),
             }
-            let (cells, item_type) = (cells.clone(), (**item_type).clone());
-            let (field, parameters) = (field.clone(), parameters.clone());
-            // On its own, so that the fields next to a long list do not have to wait for it.
-            let items = parameters.scope().clone().start(async move {
-                let mut dispatches = Vec::with_capacity(cells.len());
-                for (index, cell) in cells.iter().enumerate() {
-                    let item_parameters = parameters.for_list_item(index)?;
-                    let (item_type, field) = (item_type.clone(), field.clone());
-                    let item = cell.get_value(RAW_VALUE_SLOT).map(move |raw| {
-                        fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters)
-                    })?;
-                    // The failure of an item is reported when it is completed.
-                    let item = Dispatch::flatten(item.or_else(|_| Ok(Value::Ready(Dispatch::done())))?)?;
-                    dispatches.push(Dispatch {
-                        shallow: item.shallow.or_else(|_| Ok(Value::Ready(())))?,
-                        deep: item.deep.or_else(|_| Ok(Value::Ready(())))?,
-                        non_deferred: item.non_deferred.or_else(|_| Ok(Value::Ready(())))?,
-                    });
-                }
-                Ok(wait_for_all(parameters.scope(), &dispatches))
-            });
-            Dispatch::flatten(items)
         }
         (EngineResult::Object(object), _) => {
             let (context, policy) = (&result.local_context, result.resolution_policy);
@@ -1110,7 +1197,9 @@ fn fetch_nested_object(
                 Ok(Dispatch { deep, non_deferred, ..dispatch })
             }))
         }
-        (EngineResult::List(_), _) => Err(illegal_state("Expected iterable engineResult only for a list type")),
+        (EngineResult::List(_) | EngineResult::PlainList(_), _) => {
+            Err(illegal_state("Expected iterable engineResult only for a list type"))
+        }
         (EngineResult::Null | EngineResult::Leaf(_), _) => Ok(Dispatch::done()),
     }
 }

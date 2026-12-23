@@ -14,6 +14,7 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
+use crate::runtime::execution::field_resolver::PlainList;
 use crate::runtime::execution::object_engine_result::{FieldCell, ObjectEngineResult};
 
 /// What the engine makes of a fetched value, by the type of the field.
@@ -28,6 +29,8 @@ pub enum EngineResult {
     Object(ObjectEngineResult),
     /// One cell per item, with the item's `FieldResolutionResult` and access check.
     List(Arc<[FieldCell]>),
+    /// A list that can probably be written straight into the response. Its cells are only made if somebody needs them.
+    PlainList(Arc<PlainList>),
 }
 /// Shows a list only by its length.
 impl fmt::Debug for EngineResult {
@@ -37,6 +40,7 @@ impl fmt::Debug for EngineResult {
             Self::Leaf(value) => value.fmt(f),
             Self::Object(object) => object.fmt(f),
             Self::List(cells) => write!(f, "List({} items)", cells.len()),
+            Self::PlainList(list) => write!(f, "PlainList({} items)", list.len()),
         }
     }
 }

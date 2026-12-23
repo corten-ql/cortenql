@@ -252,3 +252,83 @@ async fn a_node_that_refers_to_itself_does_not_keep_the_response_waiting() {
     let expected = json!({"page": {"views": 7, "next": {"title": "Page", "next": {"title": "Page"}}}});
     engine.assert_data("{ page { views next { title next { title } } } }", expected).await;
 }
+
+/// Writes down the objects that are completed on their own, and not as a part of a list.
+#[derive(Clone, Default)]
+struct Objects(Arc<Mutex<Vec<String>>>);
+impl Instrumentation for Objects {
+    fn observes_fields(&self) -> bool {
+        false
+    }
+    fn begin_complete_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<Value>> {
+        self.0.lock().unwrap().push(parameters.path().to_string());
+        Ok(None)
+    }
+}
+
+/// An engine whose resolvers return lists, some with wrong items.
+fn engine_with_lists(instrumentation: impl Instrumentation + 'static) -> Runner {
+    let schema = schema(
+        "extend type Query { people: [Person] wrong: [Person] strict: [Person!] rows: [[Person!]] words: [String!]
+            kinds: [Kind] notList: [Person] names: String }
+        type Person { name: String! friends: [Person!] shout: String }
+        enum Kind { OPEN CLOSED }",
+    );
+    let person = |fields: Value| EngineValue::from(object(&schema, "Person", fields));
+    let ada = || person(json!({"name": "Ada", "friends": [{"name": "Bob"}]}));
+    let nameless = || person(json!({"name": null, "friends": [{"name": "Bob"}, {"name": null}]}));
+    let shout = Resolver::new(|call| async move { Ok(json!(format!("{}!", call.object.text("name")?))) });
+    let names = Resolver::new(|call| async move {
+        let EngineValue::List(people) = call.query.get("people")? else { return Err(failure("not a list")) };
+        let EngineValue::Object(first) = &people[0] else { return Err(failure("not an object")) };
+        Ok(json!(format!("{} of {}", sync(first).unwrap().text("name")?, people.len())))
+    });
+    let rows: Vec<EngineValue> = vec![vec![ada()].into(), EngineValue::Null, vec![ada(), nameless()].into()];
+    Module::of(schema.clone())
+        .field("Query.people", Resolver::value(vec![ada(), EngineValue::Null, ada()]))
+        .field("Query.wrong", Resolver::value(vec![ada(), EngineValue::Null, nameless(), ada()]))
+        .field("Query.strict", Resolver::value(vec![ada(), EngineValue::Null]))
+        .field("Query.rows", Resolver::value(rows))
+        .field("Query.words", Resolver::value(json!(["a", null])))
+        .field("Query.kinds", Resolver::value(json!(["OPEN", null, "WRONG"])))
+        .field("Query.notList", Resolver::value(ada()))
+        .field("Query.names", names.query(required("Query", "people { name }")))
+        .field("Person.shout", shout.object(required("Person", "name")))
+        .config(|config| config.instrumentation = Arc::new(instrumentation))
+        .engine()
+}
+
+#[tokio::test]
+async fn the_list_of_a_resolver_is_written_in_one_go() {
+    let objects = Objects::default();
+    let result = engine_with_lists(objects.clone()).run("{ people { name friends { name } } }").await;
+    let ada = json!({"name": "Ada", "friends": [{"name": "Bob"}]});
+    assert_eq!(json!({"people": [ada, null, ada]}), data(&result));
+    assert_eq!(1, objects.0.lock().unwrap().len(), "only the root is completed");
+}
+
+#[tokio::test]
+async fn the_list_of_a_resolver_gives_the_same_response_as_on_the_usual_way() {
+    // Each with the number of errors.
+    let queries = [
+        ("{ people { __typename name friends { n: name } } }", 0),
+        ("{ people { name shout } }", 0),
+        // A resolver reads the list, before and after it is written.
+        ("{ names people { name friends { name } } }", 0),
+        ("{ people { friends { name } } names }", 0),
+        ("{ people { name } other: people { shout } people { friends { name } } }", 0),
+        ("{ wrong { name } }", 1),
+        ("{ wrong { friends { name } } people { name } }", 1),
+        ("{ wrong { name shout } }", 2),
+        ("{ strict { name } }", 1),
+        ("{ rows { name friends { name } } }", 2),
+        ("{ words kinds }", 2),
+        ("{ notList { name } people { name } }", 1),
+    ];
+    for (query, count) in queries {
+        let (usual, plain) = (engine_with_lists(EveryField), engine_with_lists(UsualWay::default()));
+        let (usual, plain) = (usual.run(query).await, plain.run(query).await);
+        assert_eq!(usual.to_specification(), plain.to_specification(), "for {query}");
+        assert_eq!(count, plain.errors.len(), "for {query}: {:?}", errors(&plain));
+    }
+}
