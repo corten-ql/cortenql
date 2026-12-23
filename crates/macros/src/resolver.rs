@@ -1,5 +1,5 @@
-//! The expansion of `#[resolver]`: the `impl` with its requirements, followed by an entry in the list of registrations.
-//! `#[inject]` generates nothing itself. It moves to a place where `#[resolver]` finds it.
+//! The expansion of `#[resolver]` on an `impl`: the `impl` with its requirements, followed by an entry in the list of
+//! registrations. `function` makes such an `impl` for a function. `#[inject]` generates nothing itself. It moves to a place where `#[resolver]` finds it.
 use proc_macro2::{Span, TokenStream as Tokens};
 use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
@@ -8,8 +8,8 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::token::Paren;
 use syn::{
-    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, ItemImpl, LitStr, Member, Path,
-    PathArguments, Result, Token, Type,
+    parenthesized, parse_quote, Attribute, Error, GenericArgument, Ident, ImplItem, Item, ItemImpl, LitStr, Member,
+    Path, PathArguments, Result, Token, Type,
 };
 
 /// The properties of `#[resolver]`, with an example of each.
@@ -151,8 +151,15 @@ impl ResolverArguments {
 /// After a mistake, `item` is still there next to the compile error. Without it, an editor would know nothing of
 /// the `impl` while somebody types the arguments, and complete nothing in it.
 pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
-    let mut item: ItemImpl = match syn::parse2(item.clone()) {
-        Ok(item) => item,
+    let mut item = match syn::parse2(item.clone()) {
+        Ok(Item::Impl(item)) => item,
+        Ok(Item::Fn(function)) => {
+            return crate::function::expand(arguments, &function).unwrap_or_else(|error| with_error(item, error));
+        }
+        Ok(_) => {
+            let message = "#[resolver] goes on an async function, or on an impl of a resolver trait";
+            return with_error(item, Error::new(Span::call_site(), message));
+        }
         Err(error) => return with_error(item, error),
     };
     // Compilers expand the attributes of an item from the top, so an `#[inject]` below is still there.
@@ -164,8 +171,10 @@ pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
 
 /// The expansion of `#[inject(fields)]` on `item`, if it is above `#[resolver]`: the attribute moves below it.
 pub(crate) fn expand_inject(fields: Tokens, item: Tokens) -> Tokens {
-    let mut resolver: ItemImpl = match syn::parse2(item.clone()) {
-        Ok(resolver) => resolver,
+    let mut resolver = match syn::parse2(item.clone()) {
+        Ok(Item::Impl(resolver)) => resolver,
+        Ok(Item::Fn(_)) => return with_error(item, Error::new(Span::call_site(), crate::function::NO_INJECT)),
+        Ok(_) => return with_error(item, Error::new(Span::call_site(), "#[inject] goes on the impl of a resolver")),
         Err(error) => return with_error(item, error),
     };
     let Some(position) = resolver.attrs.iter().position(|attribute| is_named(attribute, "resolver")) else {
@@ -208,7 +217,7 @@ fn expand_impl(arguments: Tokens, inject: Vec<Attribute>, item: ItemImpl) -> Res
 }
 
 /// `item` with its requirements, and its registration. See [`registration`] for `name` and `services`.
-fn implement(arguments: Tokens, name: &str, services: &[Member], mut item: ItemImpl) -> Result<Tokens> {
+pub(crate) fn implement(arguments: Tokens, name: &str, services: &[Member], mut item: ItemImpl) -> Result<Tokens> {
     let arguments: ResolverArguments = syn::parse2(arguments)?;
     let requires = requires(&arguments, &item)?;
     let registration = registration(name, services, &item)?;
@@ -352,7 +361,7 @@ mod tests {
             ),
         )
         .to_string();
-        assert!(code.starts_with("struct Books ;") && code.contains("expected `impl`"), "{code}");
+        assert!(code.starts_with("struct Books ;") && code.contains("goes on an async function"), "{code}");
     }
     #[test]
     fn inject_fills_the_fields_on_either_side_of_resolver() {

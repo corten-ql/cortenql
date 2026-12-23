@@ -1,0 +1,15 @@
+extend type Query {
+  featured: Book! @resolver
+  book(id: ID!): Book! @resolver
+}
+type Book implements Node @resolver(isBatching: true) {
+  id: ID!
+  title: String!
+  author: Author!
+  label(loud: Boolean!): String! @resolver
+  copies: Int! @resolver(isBatching: true)
+}
+type Author implements Node @resolver {
+  id: ID!
+  name: String!
+}
