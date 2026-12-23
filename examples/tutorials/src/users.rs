@@ -36,7 +36,8 @@ pub fn module(database: Arc<Database>) -> Result<TenantModule> {
 struct UserNode {
     database: Arc<Database>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl NodeResolver<User> for UserNode {
     async fn resolve(&self, ctx: NodeContext<User>) -> Result<User> {
         let id = ctx.id().internal_id();
@@ -78,11 +79,8 @@ impl FieldResolver<query::UserWithArgs> for UserFromArguments {
 
 /// Needs other fields of the user, whether or not the client selects them.
 struct FullName;
-#[resolver]
+#[resolver(object = "firstname lastname")]
 impl FieldResolver<user::FullName> for FullName {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("firstname lastname")
-    }
     async fn resolve(&self, ctx: FieldContext<user::FullName>) -> Result<String> {
         let user = ctx.object_value().await?;
         Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
@@ -93,7 +91,8 @@ impl FieldResolver<user::FullName> for FullName {
 struct CreateUser {
     database: Arc<Database>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl FieldResolver<mutation::CreateUser> for CreateUser {
     async fn resolve(&self, ctx: FieldContext<mutation::CreateUser>) -> Result<User> {
         let input = ctx.arguments().input()?;
@@ -106,7 +105,8 @@ impl FieldResolver<mutation::CreateUser> for CreateUser {
 struct UpdateUser {
     database: Arc<Database>,
 }
-#[resolver(database)]
+#[resolver]
+#[inject(database)]
 impl FieldResolver<mutation::UpdateUser> for UpdateUser {
     async fn resolve(&self, ctx: FieldContext<mutation::UpdateUser>) -> Result<Option<User>> {
         let (id, input) = (ctx.arguments().id()?, ctx.arguments().input()?);
