@@ -36,8 +36,8 @@ type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Sen
 /// share.
 ///
 /// Normally made with [`tenant_module!`](crate::tenant_module!), which finds the resolvers that have
-/// `#[resolver]`. They can also be registered one by one, for example in tests. Dependencies of a
-/// resolver are its fields, so no injector is needed.
+/// `#[resolver]`. A type that implements one of the traits in `cortenql_tenant_api::resolver` can also be added by
+/// hand. That is for generic resolvers and for tests.
 ///
 /// A service takes its modules through [`load_modules`].
 ///
@@ -47,7 +47,7 @@ type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Sen
 ///     tenant_module!("products", Services::default().with(catalog))
 /// }
 ///
-/// // One by one:
+/// // By hand:
 /// TenantModule::new("starwars").with_node(CharacterResolver { database }).with_field(FilmCount)
 /// ```
 #[derive(Clone)]
