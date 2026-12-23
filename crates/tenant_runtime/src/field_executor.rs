@@ -3,7 +3,6 @@
 //! A [`FieldExecutor`] holds what the engine has to know about a resolver: its required selections, its
 //! variables and its metadata. Its invoker, [`Unbatched`] or [`Batched`], makes the contexts and calls the
 //! resolver, and attributes failures to it.
-use std::any::type_name;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -211,7 +210,7 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
     const IS_BATCHING: bool = false;
 
     fn resolver_name() -> &'static str {
-        type_name::<R>()
+        R::resolver_name()
     }
     async fn invoke(
         &self,
@@ -223,7 +222,7 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
         let selector = single(selectors)?;
         let resolve = async {
             let context = executor.context(context, selector)?;
-            let value = handle_tenant_errors_async(type_name::<R>(), async { self.0.resolve(context.clone()).await });
+            let value = handle_tenant_errors_async(R::resolver_name(), async { self.0.resolve(context.clone()).await });
             value.await?.to_engine(&context)
         };
         Ok(FieldResults::from_iter([(selector.clone(), resolve.await)]))
@@ -252,7 +251,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
     const IS_BATCHING: bool = true;
 
     fn resolver_name() -> &'static str {
-        type_name::<R>()
+        R::resolver_name()
     }
     async fn invoke(
         &self,
@@ -270,7 +269,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
             .map(|selector| executor.context(&invocation_context_for(context, &**selector)?, selector))
             .collect();
         let contexts = contexts?;
-        let results = handle_tenant_errors_async(type_name::<R>(), async {
+        let results = handle_tenant_errors_async(R::resolver_name(), async {
             if let Some(it) = instrumentation {
                 it.instrumentation.on_batch_resolver_invocation(metadata, count, Some(&it.state));
             }
