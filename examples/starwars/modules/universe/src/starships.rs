@@ -97,7 +97,8 @@ fn to_graphql(ctx: &Context, id: &str, data: &StarshipData) -> Result<Starship> 
 struct StarshipNode {
     starships: Arc<StarshipsById>,
 }
-#[resolver(starships)]
+#[resolver]
+#[inject(starships)]
 impl NodeResolver<Starship> for StarshipNode {
     async fn resolve(&self, ctx: NodeContext<Starship>) -> Result<Starship> {
         let id = ctx.id().internal_id();
@@ -109,7 +110,8 @@ impl NodeResolver<Starship> for StarshipNode {
 struct AllStarships {
     starships: Arc<StarshipsById>,
 }
-#[resolver(starships)]
+#[resolver]
+#[inject(starships)]
 impl FieldResolver<query::AllStarships> for AllStarships {
     async fn resolve(&self, ctx: FieldContext<query::AllStarships>) -> Result<Option<Vec<Option<Starship>>>> {
         let starships = self.starships.iter().take(page_size(ctx.arguments().limit()?)?);
@@ -121,7 +123,8 @@ impl FieldResolver<query::AllStarships> for AllStarships {
 struct AllStarshipsConnection {
     starships: Arc<StarshipsById>,
 }
-#[resolver(starships)]
+#[resolver]
+#[inject(starships)]
 impl FieldResolver<query::AllStarshipsConnection> for AllStarshipsConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllStarshipsConnection>) -> Result<Option<StarshipsConnection>> {
         let page = ctx.arguments().to_offset_limit(DEFAULT_PAGE_SIZE)?;

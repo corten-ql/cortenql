@@ -3,9 +3,7 @@ use cortenql::prelude::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use crate::schema::{
-    planet, query, Character, Film, Planet, PlanetFilmsArguments, PlanetResidentsArguments, PlanetsConnection,
-};
+use crate::schema::{planet, query, Character, Film, Planet, PlanetsConnection};
 use crate::{invalid, now, page_size, strings, UniverseCatalog};
 
 /// A planet as the database has it.
@@ -161,7 +159,8 @@ fn to_graphql(ctx: &Context, id: &str, data: &PlanetData) -> Result<Planet> {
 struct PlanetNode {
     planets: Arc<PlanetsById>,
 }
-#[resolver(planets)]
+#[resolver]
+#[inject(planets)]
 impl BatchNodeResolver<Planet> for PlanetNode {
     async fn batch_resolve(&self, contexts: Vec<NodeContext<Planet>>) -> Result<NodeResults<Planet>> {
         let planet = |ctx: &NodeContext<Planet>| {
@@ -176,7 +175,8 @@ impl BatchNodeResolver<Planet> for PlanetNode {
 struct AllPlanets {
     planets: Arc<PlanetsById>,
 }
-#[resolver(planets)]
+#[resolver]
+#[inject(planets)]
 impl FieldResolver<query::AllPlanets> for AllPlanets {
     async fn resolve(&self, ctx: FieldContext<query::AllPlanets>) -> Result<Option<Vec<Option<Planet>>>> {
         let planets = self.planets.iter().take(page_size(ctx.arguments().limit()?)?);
@@ -188,7 +188,8 @@ impl FieldResolver<query::AllPlanets> for AllPlanets {
 struct AllPlanetsConnection {
     planets: Arc<PlanetsById>,
 }
-#[resolver(planets)]
+#[resolver]
+#[inject(planets)]
 impl FieldResolver<query::AllPlanetsConnection> for AllPlanetsConnection {
     async fn resolve(&self, ctx: FieldContext<query::AllPlanetsConnection>) -> Result<Option<PlanetsConnection>> {
         PlanetsConnection::builder(&ctx)
@@ -204,11 +205,9 @@ impl FieldResolver<query::AllPlanetsConnection> for AllPlanetsConnection {
 struct Residents {
     planets: Arc<PlanetsById>,
 }
-#[resolver(planets)]
+#[resolver(object = "id")]
+#[inject(planets)]
 impl FieldResolver<planet::Residents> for Residents {
-    fn requires(&self) -> Requirements<PlanetResidentsArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<planet::Residents>) -> Result<Option<Vec<Character>>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         let residents = self.planets.get(id.internal_id()).map_or(&[][..], |planet| planet.residents);
@@ -220,11 +219,9 @@ impl FieldResolver<planet::Residents> for Residents {
 struct Films {
     planets: Arc<PlanetsById>,
 }
-#[resolver(planets)]
+#[resolver(object = "id")]
+#[inject(planets)]
 impl FieldResolver<planet::Films> for Films {
-    fn requires(&self) -> Requirements<PlanetFilmsArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<planet::Films>) -> Result<Option<Vec<Film>>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         let films = self.planets.get(id.internal_id()).map_or(&[][..], |planet| planet.films);
@@ -236,11 +233,9 @@ impl FieldResolver<planet::Films> for Films {
 struct DataSource {
     client: Arc<UniverseCatalog>,
 }
-#[resolver(client)]
+#[resolver(object = "id")]
+#[inject(client)]
 impl FieldResolver<planet::DataSource> for DataSource {
-    fn requires(&self) -> Requirements<NoArguments> {
-        Requirements::object("id")
-    }
     async fn resolve(&self, ctx: FieldContext<planet::DataSource>) -> Result<Option<String>> {
         let id = ctx.object_value().await?.id_or_throw()?;
         Ok(Some(self.client.fetch_data(id.internal_id())))
