@@ -35,20 +35,11 @@ bash tools/publish-site.sh
 
 The script commits `site/book` with a `CNAME` file and `.nojekyll` to a new `gh-pages` branch and replaces the one on GitHub. The second command asks before it pushes.
 
-**The site is public, also while the repository is private.** It has the documents, the whole public API and links to files of the repository. Until the repository is public, readers get a 404 for those links.
+The site is public. It has the documents, the whole public API and links to files of the repository.
 
 ## Set it up once
 
-These steps need the rights of the owner of the organization and of the domains.
-
-### Check these two things first
-
-1. **Is Pages available for a private repository on the plan of the organization?** It depends on the plan. If it is not, *Settings → Pages* of the repository says so. Then the repository has to be public, the plan has to change, or the built site goes into a public repository of its own.
-2. **Does a site deploy from a branch while Actions is disabled?** Do not count on it. [GitHub's documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) says that a Pages site is always deployed with an Actions run, also when it is published from a branch. Publish once and see whether the site appears. If it does not, enable Actions for the repository. To keep the workflows of this repository from using minutes, disable them one by one on the *Actions* tab. Whether the deployment itself uses minutes of the plan is also worth checking.
-
-If either answer is no, `site/book` is a directory of plain files that any static host can serve.
-
-### Steps
+These steps need the rights of the owner of the organization and of the domains. GitHub deploys the branch with an Actions run, so Actions has to be enabled for the repository.
 
 1. **Verify the domains for the organization**, before anything points to GitHub, so that nobody else can claim them there. In the settings of the organization, under *Pages*, choose *Add a domain*, enter `cortenql.dev`, and create the `TXT` record that GitHub shows, with a name like `_github-pages-challenge-corten-ql.cortenql.dev`. Keep the record. Do the same for `cortenql.com` if it will ever point to GitHub.
 2. **Publish the branch** with `tools/publish-site.sh`.
