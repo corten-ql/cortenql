@@ -63,6 +63,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(BackingDataFieldsRule),
         Box::new(IdOfTypeValidationRule),
         Box::new(NamespaceTypeConstraintsRule::default()),
+        Box::new(ParentFieldConstraintsRule::default()),
         Box::new(FieldArgumentsRequireResolverRule),
         Box::new(ConnectionTypeStructureRule),
         Box::new(ConnectionEdgeStructureRule),
@@ -72,6 +73,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
+        Box::new(ScopeDirectivesRule { validate_scope_consistency: false }),
         Box::new(NodeInterfaceIdConsistencyRule),
     ]])
 });

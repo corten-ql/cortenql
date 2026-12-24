@@ -25,6 +25,10 @@ fn the_parent_contains_the_child() {
          type Child { parent: Container @parent }",
         "type Query { container: Container @resolver }  union Container = Folder | Archive
          type Folder { child: Child }  type Archive { child: Child }  type Child { parent: Container @parent }",
+        "type Query { shelf: Shelf @resolver }  interface Item { a: Int }  type Shelf { items: [Item] }
+         type Book implements Item { a: Int shelf: Shelf @parent }",
+        "type Query { shelf: Shelf @resolver }  union Item = Book  type Shelf { items: [Item] }
+         type Book { shelf: Shelf @parent }",
     ] {
         check(sdl, &[]);
     }
