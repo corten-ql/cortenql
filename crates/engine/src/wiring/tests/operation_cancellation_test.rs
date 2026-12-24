@@ -440,3 +440,53 @@ async fn an_operation_that_is_never_polled_does_nothing() {
     drop(runner.engine.execute(ExecutionInput::new("{ test }"), false));
     assert!(!work.entered.happens_soon().await);
 }
+
+/// A resolver gives up its query while the batch in it runs. Others still get what they need of that batch.
+#[tokio::test]
+async fn a_batch_goes_on_without_the_caller_that_was_first() {
+    let sdl = "extend type Query { hasGivenUp: Boolean slow: Int foo(id: ID!): Foo later(id: ID!): Foo }
+        type Foo implements Node { id: ID! x: Int }";
+    let foos = || {
+        NodeResolver::batch(|selectors, context| async move {
+            let slow = execute_selections(&context, "Query", "slow", json!({})).await?.int("slow")?;
+            each(selectors, |_| Ok(object(context.full_schema(), "Foo", json!({ "x": slow })) as _))
+        })
+    };
+    // The other one has a key of its own, or shares the one of the query.
+    for id in [2, 1] {
+        let has_given_up = Arc::new(Event::default());
+        let release = has_given_up.clone();
+        let give_up = Resolver::new(move |call| {
+            let release = release.clone();
+            async move {
+                let query = call.run_query("foo(id: 1) { x }", json!({}));
+                let result = timeout(Duration::from_millis(20), query).await;
+                release.set();
+                Ok(json!(result.is_err()))
+            }
+        });
+        let slow = Resolver::new(move |_| {
+            let has_given_up = has_given_up.clone();
+            async move {
+                has_given_up.wait().await;
+                Ok(json!(7))
+            }
+        });
+        // Late enough to be second in the batch.
+        let later = Resolver::new(|call| async move {
+            for _ in 0..10 {
+                tokio::task::yield_now().await;
+            }
+            Ok(call.node("Foo", &call.args.text("id")?))
+        });
+        let engine = module(sdl)
+            .field("Query.hasGivenUp", give_up)
+            .field("Query.slow", slow)
+            .field("Query.foo", Resolver::new(|call| async move { Ok(call.node("Foo", &call.args.text("id")?)) }))
+            .field("Query.later", later)
+            .node("Foo", foos())
+            .engine();
+        let query = format!("{{ hasGivenUp later(id: {id}) {{ x }} }}");
+        engine.assert_data(&query, json!({ "hasGivenUp": true, "later": { "x": 7 } })).await;
+    }
+}
