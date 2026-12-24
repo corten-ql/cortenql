@@ -42,12 +42,11 @@ pub use cortenql_engine as engine;
 pub use cortenql_errors as errors;
 /// GraphQL documents and schemas.
 pub use cortenql_graphql as graphql;
+/// What modules are written with, in `api`, and what registers and runs their resolvers, in `runtime`. Generated code
+/// and `#[resolver]` refer to this.
+pub use cortenql_module as module;
 /// Setting up a service and executing operations.
 pub use cortenql_service as service;
-/// What resolvers are written with. Generated code refers to this.
-pub use cortenql_tenant_api as tenant_api;
-/// Tenant modules and the registration of resolvers. `#[resolver]` refers to this.
-pub use cortenql_tenant_runtime as tenant_runtime;
 
 mod tenant;
 
@@ -58,6 +57,17 @@ pub use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException
 #[doc(hidden)]
 pub use cortenql_macros::__module_types;
 pub use cortenql_macros::schema;
+pub use cortenql_module::api::{batching, Result, Throwable};
+pub use cortenql_module::runtime::access_checks::AccessChecks;
+/// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
+pub use cortenql_module::runtime::fragment;
+/// Makes a service that the resolvers of its module can have as a parameter. Goes on a struct or a function.
+pub use cortenql_module::runtime::provide;
+pub use cortenql_module::runtime::registration::Services;
+/// Makes a function a resolver that [`module!`] and [`tenant_module!`] find, and declares the fields it needs first.
+pub use cortenql_module::runtime::resolver;
+pub use cortenql_module::runtime::tenant_module;
+pub use cortenql_module::runtime::tenant_module::{load_modules, TenantModule};
 pub use cortenql_service::api::execution_input::ExecutionInput;
 pub use cortenql_service::api::execution_result::OperationResult;
 pub use cortenql_service::api::global_id_codec::GlobalIDCodec;
@@ -67,32 +77,21 @@ pub use cortenql_service::builder::CortenQLBuilder;
 pub use cortenql_service::cortenql::CortenQL;
 pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
-pub use cortenql_tenant_api::{batching, Result, Throwable};
-pub use cortenql_tenant_runtime::access_checks::AccessChecks;
-/// Makes the fragments in a constant known to its module, so that resolvers can spread them by name.
-pub use cortenql_tenant_runtime::fragment;
-/// Makes a service that the resolvers of its module can have as a parameter. Goes on a struct or a function.
-pub use cortenql_tenant_runtime::provide;
-pub use cortenql_tenant_runtime::registration::Services;
-/// Makes a function a resolver that [`module!`] and [`tenant_module!`] find, and declares the fields it needs first.
-pub use cortenql_tenant_runtime::resolver;
-pub use cortenql_tenant_runtime::tenant_module;
-pub use cortenql_tenant_runtime::tenant_module::{load_modules, TenantModule};
 pub use tenant::{compose, Tenant};
 
 /// What most services and resolvers need: `use cortenql::prelude::*;`
 pub mod prelude {
-    pub use cortenql_tenant_api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
-    pub use cortenql_tenant_api::context::Context;
-    pub use cortenql_tenant_api::global_id::GlobalID;
-    pub use cortenql_tenant_api::input::{ConnectionArguments, NoArguments};
-    pub use cortenql_tenant_api::resolver::{
+    pub use cortenql_module::api::connection::{ConnectionBuilder, OffsetCursor, DEFAULT_PAGE_SIZE};
+    pub use cortenql_module::api::context::Context;
+    pub use cortenql_module::api::global_id::GlobalID;
+    pub use cortenql_module::api::input::{ConnectionArguments, NoArguments};
+    pub use cortenql_module::api::resolver::{
         Batch, BatchFieldContext, BatchFieldResult, BatchNodeContext, BatchNodeResult, BatchObjectValues, FieldResult,
         NodeResult, NodeResults,
     };
-    pub use cortenql_tenant_api::resolver_context::{FieldContext, NodeContext, ResolverContext, VariablesContext};
-    pub use cortenql_tenant_api::scalars::BackingData;
-    pub use cortenql_tenant_api::variables::Variables;
+    pub use cortenql_module::api::resolver_context::{FieldContext, NodeContext, ResolverContext, VariablesContext};
+    pub use cortenql_module::api::scalars::BackingData;
+    pub use cortenql_module::api::variables::Variables;
 
     pub use crate::{
         compose, fragment, load_modules, provide, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder,

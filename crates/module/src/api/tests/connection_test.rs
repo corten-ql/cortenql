@@ -1,0 +1,84 @@
+// Ported from ConnectionArgumentsTest.kt and ConnectionBuilderTest.kt. The tests of tenant/shared cover the rules.
+use super::starwars::*;
+use super::*;
+use crate::api::connection::{ConnectionBuilder, OffsetCursor};
+use crate::api::input::{ConnectionArguments, Paging};
+use crate::api::OffsetLimit;
+
+fn arguments() -> QueryFilmsArgumentsBuilder {
+    QueryFilmsArguments::builder(&context())
+}
+fn cursor(offset: i32) -> String {
+    OffsetCursor::from_offset(offset).unwrap().0
+}
+fn film(title: &str) -> Result<Option<Film>, Throwable> {
+    Film::builder(&context()).title(title).build().map(Some)
+}
+
+#[test]
+fn offset_and_limit() {
+    let none = arguments().build().unwrap();
+    let expected = Paging::Multidirectional { first: None, after: None, last: None, before: None };
+    assert_eq!(expected, none.paging().unwrap());
+    assert_eq!(OffsetLimit { offset: 0, limit: 7 }, none.to_offset_limit(7).unwrap());
+    let last = arguments().last(3).build().unwrap();
+    assert!(last.requires_total_count_for_offset_limit().unwrap());
+    assert!(!none.requires_total_count_for_offset_limit().unwrap());
+    assert_eq!(OffsetLimit { offset: 7, limit: 3 }, last.to_offset_limit_with_total(10, 20).unwrap());
+    assert_error("totalCount must be non-negative, got: -1", last.to_offset_limit_with_total(-1, 20));
+    let after = arguments().first(2).after(cursor(4)).build().unwrap();
+    assert_eq!(OffsetLimit { offset: 5, limit: 2 }, after.to_offset_limit(20).unwrap());
+    assert!(after.validate().is_ok());
+    assert!(arguments().first(2).last(2).build().unwrap().validate().is_err());
+}
+
+#[test]
+fn errors_wait_until_the_connection_is_built() {
+    let build = |arguments: QueryFilmsArgumentsBuilder, default_size: i32| {
+        let connection = FilmConnection::builder(&context());
+        connection.from_list(&arguments.build().unwrap(), vec!["a"], default_size, film).build()
+    };
+    assert!(build(arguments(), 1).is_ok());
+    assert_error("defaultPageSize must be positive, got: 0", build(arguments().first(1), 0));
+    assert!(build(arguments().first(-1), 1).is_err());
+    let failing = |_| Err(crate::api::output_value::usage_error("bad item".into()));
+    let connection = FilmConnection::builder(&context());
+    let connection = connection.from_list(&arguments().build().unwrap(), vec!["a"], 1, failing);
+    assert_usage_error("bad item", connection.build());
+}
+
+#[test]
+fn huge_pages_do_not_overflow() {
+    let titles = |arguments: QueryFilmsArgumentsBuilder| {
+        let connection = FilmConnection::builder(&context());
+        let connection = connection.from_list(&arguments.build().unwrap(), vec!["a", "b", "c"], 20, film);
+        let connection = connection.build().unwrap();
+        let edges = connection.edges().unwrap().unwrap();
+        let title = |edge: Option<FilmEdge>| edge.unwrap().node().unwrap().unwrap().title_or_throw().unwrap();
+        let has_next = connection.page_info_or_throw().unwrap().has_next_page_or_throw().unwrap();
+        (edges.into_iter().map(title).collect::<String>(), has_next)
+    };
+    assert_eq!(("abc".to_owned(), false), titles(arguments().first(i32::MAX)));
+    assert_eq!(("bc".to_owned(), false), titles(arguments().first(i32::MAX).after(cursor(0))));
+    assert_eq!(("abc".to_owned(), false), titles(arguments().last(i32::MAX)));
+    assert_eq!((String::new(), false), titles(arguments().first(1).after(cursor(99))));
+}
+
+#[test]
+fn slices_have_at_most_the_limit() {
+    let limit = OffsetLimit { offset: 3, limit: 2 };
+    let connection = FilmConnection::builder(&context()).from_slice_at(limit, ["a", "b", "c"], true, film);
+    let connection = connection.build().unwrap();
+    let cursors = connection.edges().unwrap().unwrap().into_iter().map(|edge| edge.unwrap().cursor_or_throw().unwrap());
+    assert_eq!([cursor(3), cursor(4)], cursors.collect::<Vec<_>>()[..]);
+    let negative = OffsetLimit { offset: -2, limit: 2 };
+    let connection = FilmConnection::builder(&context()).from_slice_at(negative, ["a"], true, film);
+    assert_error("from_slice requires a resolved, non-negative offset, got: -2.", connection.build());
+}
+
+#[test]
+fn edges_need_a_cursor() {
+    let edge = FilmEdge::builder(&context()).node(film("a").unwrap()).build().unwrap();
+    let connection = FilmConnection::builder(&context()).from_edges(vec![edge], false, false);
+    assert_error("Cursor not found in edge", connection.build());
+}

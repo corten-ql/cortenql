@@ -16,7 +16,7 @@ libfuzzer-sys = "0.4"
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 cortenql_engine = { path = "../../../crates/engine" }
 cortenql_graphql = { path = "../../../crates/graphql" }
-cortenql_tenant_api = { path = "../../../crates/tenant_api" }
+cortenql_module = { path = "../../../crates/module" }
 
 [[bin]]
 name = "document"

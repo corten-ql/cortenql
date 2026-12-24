@@ -1,6 +1,6 @@
 //! What resolvers read from the query type: requirements with variables, named fragments and `ctx.query`.
 use crate::support::*;
-use cortenql::tenant_api::object::Object as _;
+use cortenql::module::api::object::Object as _;
 
 #[resolver(
     query = "fragment _ on Query { author(id: $id) { name books(limit: $n) { title } } }",

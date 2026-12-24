@@ -10,8 +10,8 @@ use std::sync::Arc;
 
 use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_graphql::schema_files::schema_files;
+use cortenql_module::runtime::registration::register;
 use cortenql_service::builder::CortenQLBuilder;
-use cortenql_tenant_runtime::registration::register;
 
 use crate::{load_modules, CortenQL, Result, SchemaConfiguration, Services, TenantModule};
 
@@ -61,7 +61,7 @@ macro_rules! module {
             $crate::Tenant::__of_package(
                 ::core::env!("CARGO_PKG_NAME"),
                 ::core::env!("CARGO_MANIFEST_DIR"),
-                $crate::tenant_runtime::__cortenql_registration_path!(),
+                $crate::module::runtime::__cortenql_registration_path!(),
                 schema::SDL,
                 schema::SCHEMA_FILES,
             )

@@ -22,7 +22,7 @@ cortenql_errors.workspace = true
 cortenql_graphql.workspace = true
 
 [dev-dependencies]
-cortenql_tenant_api.workspace = true
+cortenql_module.workspace = true
 
 [lints]
 workspace = true

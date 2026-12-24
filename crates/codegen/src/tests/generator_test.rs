@@ -32,11 +32,11 @@ fn the_code_for_the_tests_is_up_to_date() {
 #[test]
 fn types_with_names_of_the_standard_library_do_not_hide_it() {
     let code = generate("extend type Query { option: Option vec: [Int] } type Option { string: String }");
-    let result = "-> ::cortenql_tenant_api::Result<::std::option::Option";
+    let result = "-> ::cortenql_module::api::Result<::std::option::Option";
     assert!(code.contains(&format!("pub fn string(&self) {result}<::std::string::String>>")));
     assert!(code.contains(&format!("pub fn vec(&self) {result}<::std::vec::Vec<")));
     let code = generate("extend type Query { a: [String] }");
-    assert!(code.contains("pub fn a(&self) -> ::cortenql_tenant_api::Result<Option<Vec<Option<String>>>>"));
+    assert!(code.contains("pub fn a(&self) -> ::cortenql_module::api::Result<Option<Vec<Option<String>>>>"));
 }
 
 #[test]
@@ -100,15 +100,18 @@ fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
 #[test]
 fn services_get_the_path_of_the_facade_and_texts_of_the_schema_stay_as_they_are() {
     let sdl = r#"extend type Query {
-        "Not ::cortenql_tenant_api::scalars but a text"
-        cast: BackingData @backingData(class: "crate::cortenql_tenant_api::Cast")
+        "Not ::cortenql_module::api::scalars but a text"
+        cast: BackingData @backingData(class: "crate::cortenql_module::api::Cast")
     }"#;
     let code = generate_from_sources(&[("query.graphqls", sdl)]).unwrap();
-    assert!(code.contains("/// Not ::cortenql_tenant_api::scalars but a text"), "{code}");
-    assert!(code.contains("::cortenql::tenant_api::scalars::BackingData<crate::cortenql_tenant_api::Cast>"), "{code}");
+    assert!(code.contains("/// Not ::cortenql_module::api::scalars but a text"), "{code}");
+    assert!(
+        code.contains("::cortenql::module::api::scalars::BackingData<crate::cortenql_module::api::Cast>"),
+        "{code}"
+    );
     let from_the_schema =
-        code.matches("Not ::cortenql_tenant_api").count() + code.matches("crate::cortenql_tenant_api").count();
-    assert_eq!(from_the_schema, code.matches("cortenql_tenant_api").count());
+        code.matches("Not ::cortenql_module").count() + code.matches("crate::cortenql_module").count();
+    assert_eq!(from_the_schema, code.matches("cortenql_module").count());
     assert!(!generate(sdl).contains("::cortenql::"));
 }
 
@@ -121,7 +124,7 @@ fn files_for_a_build_script_refer_to_the_facade() {
     generate_from_files(&[&schema], &output).unwrap();
     let code = std::fs::read_to_string(&output).unwrap();
     std::fs::remove_dir_all(&directory).unwrap();
-    assert!(code.contains("::cortenql::tenant_api::graphql_object!") && !code.contains("cortenql_tenant_api"));
+    assert!(code.contains("::cortenql::module::api::graphql_object!") && !code.contains("cortenql_module"));
 }
 
 #[test]
