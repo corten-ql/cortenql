@@ -80,7 +80,7 @@ use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery};
-use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
+use crate::runtime::instrumentation::OperationCall;
 use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
@@ -102,8 +102,6 @@ pub struct OperationRequest {
     pub root: EngineValue,
     /// Builds the plan of the operation.
     pub plan_factory: Arc<dyn QueryPlanFactory>,
-    /// Observes the operation and its resolvers.
-    pub instrumentation: Arc<dyn Instrumentation>,
     /// Turns the failures of data fetchers into errors of the response.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
 }
@@ -172,11 +170,17 @@ async fn execute_in(
         OperationType::Query => ExecutionMode::Normal,
         OperationType::Mutation | OperationType::Subscription => ExecutionMode::Serial,
     };
-    let observation = parameters.constants.instrumentation.begin_execute_operation(&parameters)?;
-    dispatched(&observation)?;
-    let first = execute_root_selection_set(&parameters, mode).await;
-    completed(&observation, first.as_ref().map(|first| &first.result))?;
-    let RootResult { result, work, fetching } = first?;
+    let instrumentation = &parameters.request.instrumentation;
+    let call = OperationCall { name: definition.name.as_deref(), operation_type: definition.operation_type };
+    // What is left to do after the first result. Nothing, if the instrumentation answers without the operation.
+    let mut rest = (Work::new(), Value::Ready(()));
+    let execute = async {
+        let RootResult { result, work, fetching } = execute_root_selection_set(&parameters, mode).await?;
+        rest = (work, fetching);
+        Ok(result)
+    };
+    let result = instrumentation.around_operation(call, execute.boxed()).await?;
+    let (work, fetching) = rest;
     if work.is_empty() {
         return Ok(Some(result));
     }
@@ -282,7 +286,6 @@ fn root_parameters(
             key_tree_builders: Arc::default(),
             resolver_selections: Arc::default(),
             exception_handler: operation.exception_handler,
-            instrumentation: operation.instrumentation,
         }),
         request,
         step_info: ExecutionStepInfo::root(&root_result.object_type().name),

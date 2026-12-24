@@ -1,23 +1,20 @@
 //! Combines instrumentations. Upstream: `OptimizedChainedInstrumentation`.
 //!
-//! [`ChainedInstrumentation`] calls a list of instrumentations in order: observers are notified in that order,
-//! and each `instrument_*` hook gets what the one before it returned.
+//! The first instrumentation is the outermost: it starts before the others and ends after them.
 use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
-use futures_util::future::{BoxFuture, FutureExt};
-
 use crate::api::engine_value::EngineValue;
-use crate::api::execution_result::ExecutionResult;
+use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::ExecutionInput;
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::instrumentation::{Call, Instrumentation, NoInstrumentation, Observation, Observer, ResolverCall};
+use crate::runtime::instrumentation::{
+    Call, ExecuteRequest, Instrumentation, NoInstrumentation, OperationCall, ResolverCall,
+};
 use crate::runtime::value::Outcome;
 
 /// An instrumentation that can be shared between requests.
 type SharedInstrumentation = Arc<dyn Instrumentation>;
 
-/// Calls all instrumentations, in their order.
+/// Calls all instrumentations, each within the one before it.
 pub struct ChainedInstrumentation(Vec<SharedInstrumentation>);
 impl ChainedInstrumentation {
     /// One instrumentation that stands for all of them.
@@ -29,40 +26,6 @@ impl ChainedInstrumentation {
             1 => instrumentations.remove(0),
             _ => Arc::new(Self(instrumentations)),
         }
-    }
-
-    /// Calls `begin` on each instrumentation and combines the observers that they return.
-    ///
-    /// `None` if none observes, the observer itself if there is exactly one, and a chain otherwise. Stops at the
-    /// first instrumentation that fails.
-    fn observe<T: 'static>(
-        &self,
-        begin: impl Fn(&dyn Instrumentation) -> Outcome<Observation<T>>,
-    ) -> Outcome<Observation<T>> {
-        let mut first = None;
-        let mut all = Vec::new();
-        for instrumentation in &self.0 {
-            let Some(observer) = begin(&**instrumentation)? else { continue };
-            match first {
-                None if all.is_empty() => first = Some(observer),
-                _ => {
-                    all.extend(first.take());
-                    all.push(observer);
-                }
-            }
-        }
-        Ok(first.or_else(|| (!all.is_empty()).then(|| Arc::new(ChainedObserver(all)) as _)))
-    }
-}
-
-/// Notifies several observers in order. A failure of one keeps the next ones from being called.
-struct ChainedObserver<T>(Vec<Arc<dyn Observer<T>>>);
-impl<T> Observer<T> for ChainedObserver<T> {
-    fn on_dispatched(&self) -> Outcome<()> {
-        self.0.iter().try_for_each(|observer| observer.on_dispatched())
-    }
-    fn on_completed(&self, result: Result<&T, &Throwable>) -> Outcome<()> {
-        self.0.iter().try_for_each(|observer| observer.on_completed(result))
     }
 }
 
@@ -79,29 +42,23 @@ impl Instrumentation for ChainedInstrumentation {
         let all = self.0.iter().zip(for_request).map(|(shared, own)| own.unwrap_or_else(|| shared.clone()));
         Ok(Some(Self::of(all.collect())))
     }
-    fn instrument_execution_input(&self, input: ExecutionInput) -> Outcome<ExecutionInput> {
-        self.0.iter().try_fold(input, |input, each| each.instrument_execution_input(input))
-    }
-    fn begin_execution(&self, input: &ExecutionInput) -> Outcome<Observation<ExecutionResult>> {
-        self.observe(|each| each.begin_execution(input))
-    }
-    fn begin_execute_operation(&self, parameters: &ExecutionParameters) -> Outcome<Observation<ExecutionResult>> {
-        self.observe(|each| each.begin_execute_operation(parameters))
-    }
-    fn instrument_execution_result<'a>(
+    fn around_request<'a>(
         &'a self,
-        mut result: ExecutionResult,
-        input: &'a ExecutionInput,
-    ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
-        async move {
-            for each in &self.0 {
-                result = each.instrument_execution_result(result, input).await?;
-            }
-            Ok(result)
-        }
-        .boxed()
+        input: ExecutionInput,
+        execute: ExecuteRequest<'a>,
+    ) -> Call<'a, EngineExecutionResult> {
+        let around = |execute, each: &'a SharedInstrumentation| -> ExecuteRequest<'a> {
+            Box::new(move |input| each.around_request(input, execute))
+        };
+        self.0.iter().rev().fold(execute, around)(input)
     }
-    /// The first instrumentation is the outermost.
+    fn around_operation<'a>(
+        &'a self,
+        operation: OperationCall<'a>,
+        call: Call<'a, ExecutionResult>,
+    ) -> Call<'a, ExecutionResult> {
+        self.0.iter().rev().fold(call, |call, each| each.around_operation(operation, call))
+    }
     fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
         self.0.iter().rev().fold(call, |call, each| each.around_resolver(resolver, call))
     }

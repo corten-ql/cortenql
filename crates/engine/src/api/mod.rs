@@ -11,8 +11,7 @@
 //!   `selection_set_variable`.
 //! - Errors and observability: `graphql_error`, `resolver_error`, `error_reporter`.
 //!
-//! The instrumentation of whole operations and fields takes the runtime's execution types as
-//! parameters, so it is in `runtime::instrumentation` and not here.
+//! The hooks around requests, operations and resolvers are in `runtime::instrumentation`.
 pub mod batch_execution_context;
 pub mod caller;
 pub mod checker_executor;

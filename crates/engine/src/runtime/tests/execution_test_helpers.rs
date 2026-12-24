@@ -36,7 +36,7 @@ use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::probe::{Probe, Step};
 use crate::runtime::execution::{execute, OperationRequest};
-use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
+use crate::runtime::instrumentation::NoInstrumentation;
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
@@ -85,7 +85,6 @@ pub struct Setup {
     pub registry: DispatcherRegistry,
     /// Replaces the required selections of the registry.
     pub required: Option<Arc<MockRegistry>>,
-    pub instrumentation: Arc<dyn Instrumentation>,
     pub variables: JsonValue,
     pub operation_name: Option<String>,
     pub root: JsonValue,
@@ -103,7 +102,6 @@ impl Setup {
             probe: Probe { every_field_has_a_result: true, ..Default::default() },
             registry: DispatcherRegistry::default(),
             required: None,
-            instrumentation: Arc::new(NoInstrumentation),
             variables: json!({}),
             operation_name: None,
             root: json!({}),
@@ -189,7 +187,7 @@ impl Setup {
                 field_checkers: self.registry.field_checkers.clone(),
                 type_checkers: self.registry.type_checkers.clone(),
             }),
-            instrumentation: self.instrumentation.clone(),
+            instrumentation: Arc::new(NoInstrumentation),
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             subscription: None,
@@ -212,7 +210,6 @@ impl Setup {
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
             plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
-            instrumentation: self.instrumentation.clone(),
             exception_handler: self.exception_handler.clone(),
         };
         let result = tokio::time::timeout(Duration::from_secs(10), execute(operation)).await;

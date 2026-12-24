@@ -4,6 +4,7 @@
 //! parsed and validated only once.
 use std::sync::Arc;
 
+use futures_util::future::FutureExt;
 use futures_util::stream::{self, StreamExt};
 
 use crate::api::event_source::Events;
@@ -12,7 +13,7 @@ use crate::api::ExecutionInput;
 use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::value::Outcome;
-use crate::wiring::engine_impl::{instrumented, EngineImpl, Operation};
+use crate::wiring::engine_impl::{EngineImpl, Operation};
 
 /// A subscription that started. Dropping it ends the stream of its resolver.
 struct Subscription {
@@ -49,7 +50,7 @@ impl Subscription {
     }
 }
 
-/// Executes the operation for one event, and tells the instrumentation as for a request.
+/// Executes the operation for one event, within the instrumentation, as for a request.
 async fn execute_event(
     engine: &EngineImpl,
     input: &ExecutionInput,
@@ -57,7 +58,10 @@ async fn execute_event(
     step: Arc<SubscriptionStep>,
 ) -> Outcome<ExecutionResult> {
     let instrumentation = engine.instrumentation_for(input)?;
-    let execution = engine.execute_document(input, &instrumentation, operation, false, Some(step));
-    let result = instrumented(input, &instrumentation, execution).await?;
+    let execute = |input: ExecutionInput| {
+        let instrumentation = &instrumentation;
+        async move { engine.execute_document(&input, instrumentation, operation, false, Some(step)).await }.boxed()
+    };
+    let result = instrumentation.around_request(input.clone(), Box::new(execute)).await?;
     Ok(result.result().clone())
 }
