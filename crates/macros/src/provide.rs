@@ -66,7 +66,7 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
             let call = quote!(#name(#(#arguments),*));
             let (output, call) = match inside(output, "Result") {
                 Some(output) => {
-                    let failed = quote!(|error| __injector.failed(stringify!(#name), error.into()));
+                    let failed = quote!(|__error| __injector.failed(stringify!(#name), __error.into()));
                     (output, quote!(#call.map_err(#failed)?))
                 }
                 None => (&**output, call),
@@ -78,7 +78,8 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
         }
         _ => return Err(Error::new(Span::call_site(), usage)),
     };
-    // A deprecated service is reported where it is declared, and not again here.
+    // The names with `__` cannot be those of a constant, which would be compared instead of set. A deprecated service is
+    // reported where it is declared, and not again here.
     Ok(quote! {
         #[allow(deprecated)]
         const _: () = { ::cortenql::module::runtime::registration::inventory::submit! {
@@ -89,8 +90,8 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
                 |__injector| {
                     // Not used by a struct or a function without parameters.
                     let _ = __injector;
-                    let service: ::std::sync::Arc<#service> = #value;
-                    ::core::result::Result::Ok(::std::boxed::Box::new(service))
+                    let __service: ::std::sync::Arc<#service> = #value;
+                    ::core::result::Result::Ok(::std::boxed::Box::new(__service))
                 },
             )
         } };
@@ -119,9 +120,9 @@ mod tests {
     fn a_function_is_called_with_a_service_for_each_parameter() {
         for (item, service, value) in [
             ("fn films() -> Films { todo!() }", "Films", ":: std :: sync :: Arc :: new (films ())"),
-            ("fn films() -> Result<Films> { todo!() }", "Films", ":: std :: sync :: Arc :: new (films () . map_err (| error | __injector . failed (stringify ! (films) , error . into ())) ?)"),
+            ("fn films() -> Result<Films> { todo!() }", "Films", ":: std :: sync :: Arc :: new (films () . map_err (| __error | __injector . failed (stringify ! (films) , __error . into ())) ?)"),
             ("fn client() -> Arc<dyn Client> { todo!() }", "dyn Client", "client ()"),
-            ("fn client() -> cortenql::Result<sync::Arc<dyn Client>> { todo!() }", "dyn Client", "client () . map_err (| error | __injector . failed (stringify ! (client) , error . into ())) ?"),
+            ("fn client() -> cortenql::Result<sync::Arc<dyn Client>> { todo!() }", "dyn Client", "client () . map_err (| __error | __injector . failed (stringify ! (client) , __error . into ())) ?"),
         ] {
             let code = entry_of(item);
             assert!(code.contains(&format!("TypeId :: of :: < {service} > ()")), "{code}");
