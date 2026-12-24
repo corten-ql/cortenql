@@ -19,5 +19,5 @@ static DOCUMENT: LazyLock<Document> = LazyLock::new(|| {
 fuzz_target!(|text: &str| {
     let Ok(given) = serde_json::from_str::<Map<String, Value>>(text) else { return };
     let operation = DOCUMENT.definitions[0].as_operation_definition().expect("it is one");
-    let _ = coerce_variable_values(&SCHEMA, operation.variables.iter().map(|variable| &**variable), &given, None);
+    let _ = coerce_variable_values(&SCHEMA, operation.variables.iter().map(|variable| &**variable), &given);
 });
