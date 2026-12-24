@@ -82,11 +82,11 @@ impl InternalEngineException {
     }
 }
 impl FieldFetchingException {
-    /// The wrapped exception. Wrapping it twice for one field is a mistake, and gives an
-    /// `IllegalArgumentException`.
+    /// The wrapped exception. One that is wrapped for this path already stays as it is: a resolver can pass on the
+    /// failure of its own `ctx.query`, where a field can have the same path.
     pub fn wrap(cause: Throwable, path: ResultPath, location: Option<SourceLocation>) -> Throwable {
         if cause.downcast_ref::<Self>().is_some_and(|inner| inner.path == path) {
-            return illegal_argument("FieldFetchingException should not be recursively applied for the same field");
+            return cause;
         }
         Self { path, location, cause }.into()
     }

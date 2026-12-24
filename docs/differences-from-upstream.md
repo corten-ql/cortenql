@@ -59,6 +59,7 @@ Builders of generated types collect the first error and report it from `build()`
 - After each mutation field, nodes and required fields of the query type are loaded again, and `ctx.query` in the resolver of a mutation reads nodes again each time. Upstream loads them once for the whole request, so the second mutation of a request answers with the data from before it.
 - A resolver that waits for a node that waits for this resolver gets an error. Upstream waits forever.
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as the specification says. Upstream fails.
+- If a field fails because of a field with the same path, as a required field or in `ctx.query`, the error has the reason. Upstream has an internal error in its place.
 - The ID of a node of another type is refused for an argument or a field with `@idOf`. Upstream passes it to the resolver, whose `internalID` is then that of the other object.
 - `__schema` and `__type` answer from the schema of the client at any depth. The ported code used the full schema below a field that returns `Query`.
 - Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.

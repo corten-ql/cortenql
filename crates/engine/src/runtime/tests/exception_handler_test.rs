@@ -159,7 +159,8 @@ fn exceptions_are_not_wrapped_twice() {
     let is_mistake = |exception: Throwable| exception.is::<IllegalArgumentException>();
     let fetching = FieldFetchingException::wrap(error("x"), place(), None);
     assert!(fetching.is::<FieldFetchingException>() && fetching.is_passthrough());
-    assert!(is_mistake(FieldFetchingException::wrap(fetching.clone(), place(), None)));
+    let twice = FieldFetchingException::wrap(fetching.clone(), place(), None);
+    assert!(twice.throwable_cause().is_some_and(|cause| !cause.is::<FieldFetchingException>()));
     // Another field can fail because of this one.
     assert!(FieldFetchingException::wrap(fetching, ResultPath::root(), None).is::<FieldFetchingException>());
 
