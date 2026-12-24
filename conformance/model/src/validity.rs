@@ -10,9 +10,9 @@ use apollo_compiler::diagnostic::Diagnostic;
 use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{ExecutableDocument, Schema};
 
+use crate::case::{is_root, ObjectId, OperationDefinition, OperationSpec, ResolverSpec, MUTATION, QUERY, SUBSCRIPTION};
 use crate::case::{Behaviour, Case, InputSpec, InputValue, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue};
 use crate::case::{DataSpec, FieldSpec, RequiredVariable, Requirement, VariableSource};
-use crate::case::{ObjectId, OperationDefinition, OperationSpec, MUTATION, QUERY};
 use crate::gen::exclusion::{NULL_FOR_ONE_OF, SHAPE_OF_TYPENAME};
 use crate::scalars;
 
@@ -30,6 +30,7 @@ pub fn check(case: &Case) -> Result<(), String> {
     }
     check_world(case)?;
     check_behaviours(case)?;
+    check_events(case)?;
     check_nodes(case)?;
     let resolvers = case.resolvers.iter().map(|resolver| (&resolver.coordinate, &resolver.requires));
     let mut all = resolvers.chain(case.checkers.iter().map(|checker| (&checker.on, &checker.requires)));
@@ -225,7 +226,7 @@ fn check_world(case: &Case) -> Result<(), String> {
             }
         }
     }
-    let roots = [QUERY, MUTATION].into_iter().filter(|root| case.schema.get(root).is_some());
+    let roots = case.schema.objects().filter(|name| is_root(name));
     match roots.map(ObjectId::root).find(|root| !ids.contains(root)) {
         Some(missing) => Err(format!("there is no {missing}")),
         None => Ok(()),
@@ -278,6 +279,32 @@ fn check_behaviours(case: &Case) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The type has one field, which has a resolver without anything special. The events are like values of that field.
+fn check_events(case: &Case) -> Result<(), String> {
+    if case.schema.get(SUBSCRIPTION).is_none() && case.events.is_empty() {
+        return Ok(());
+    }
+    let [field] = case.schema.fields(SUBSCRIPTION) else { return Err("a subscription has one field".into()) };
+    let is_simple = |resolver: &ResolverSpec| {
+        resolver.requires.is_empty() && !resolver.is_batching && !resolver.is_selective && {
+            matches!(resolver.result, Behaviour::World | Behaviour::Fail(_))
+        }
+    };
+    if !case.resolver(SUBSCRIPTION, &field.name).is_some_and(is_simple) {
+        return Err(format!("the resolver of {} gives no events", field.name));
+    }
+    let checker = case.checker(&format!("{SUBSCRIPTION}.{}", field.name));
+    if checker.is_some_and(|checker| !checker.requires.is_empty()) || case.checker(SUBSCRIPTION).is_some() {
+        return Err("a subscription has a checker that requires something".into());
+    }
+    case.events.iter().try_for_each(|event| {
+        if !conforms(case, &field.ty, &event.value) || event.result == Behaviour::Digest {
+            return Err(format!("{event:?} is no event of a {}", field.ty));
+        }
+        check_raw(case, &event.result, SUBSCRIPTION, &field.name)
+    })
 }
 
 /// Nothing says what happens to a wrong value for an object type, which is not checked, or how a list is printed

@@ -8,12 +8,14 @@ use cortenql_conformance_model::case::{Case, OperationSpec, Requirement};
 use cortenql_conformance_model::coverage::Coverage;
 use cortenql_conformance_model::gen::exclusion::shows;
 use cortenql_conformance_model::gen::{Cases, GenConfig};
-use cortenql_conformance_model::{normalize, reference, validity};
+use cortenql_conformance_model::normalize::{self, Observed};
+use cortenql_conformance_model::reference::{self, Response};
+use cortenql_conformance_model::validity;
 use proptest::prelude::{any, Strategy};
 use proptest::test_runner::{Config, RngSeed, TestCaseError, TestError, TestRunner};
 
 use crate::corpus::{self, Known};
-use crate::runtime;
+use crate::runtime::{self, on_one_thread, without_panic, Service, Subscription};
 
 /// The number of cases of a property, unless `CONFORMANCE_CASES` has another one.
 const CASES: u32 = 500;
@@ -24,6 +26,9 @@ pub fn verdict(case: &Case) -> Result<BTreeSet<&'static str>, String> {
     if let Ok(path) = env::var("CONFORMANCE_LAST") {
         std::fs::write(path, case.to_json()).expect("the file can be written");
     }
+    if case.is_subscription() {
+        return verdict_of_subscription(case);
+    }
     let expected = reference::execute(case);
     if expected.is_too_large() {
         return Ok(BTreeSet::from(["too_large"]));
@@ -31,6 +36,44 @@ pub fn verdict(case: &Case) -> Result<BTreeSet<&'static str>, String> {
     let observed = runtime::run(case).map_err(|problem| problem.to_string())?;
     normalize::compare(&expected, &observed)?;
     Ok(expected.features.into_keys().collect())
+}
+
+/// The same for a subscription: how it starts, and the response to each event. A client that leaves after the first half
+/// gets the same until then.
+fn verdict_of_subscription(case: &Case) -> Result<BTreeSet<&'static str>, String> {
+    let expected = reference::subscribe(case);
+    let responses = expected.as_ref().map_or_else(|refused| std::slice::from_ref(&**refused), |it| &it.responses[..]);
+    if responses.iter().any(Response::is_too_large) {
+        return Ok(BTreeSet::from(["too_large"]));
+    }
+    let mut features: BTreeSet<_> = responses.iter().flat_map(|response| response.features.keys().copied()).collect();
+    for count in [usize::MAX, case.events.len() / 2] {
+        let run = || on_one_thread(async { Service::new(case)?.subscribe(case, count).await });
+        let observed = without_panic(case, run).and_then(|result| result).map_err(|problem| problem.to_string())?;
+        match (&expected, observed) {
+            (Err(expected), Subscription::Refused(observed)) => {
+                normalize::compare(expected, &observed)?;
+                features.insert("subscription.refused");
+            }
+            (Ok(expected), Subscription::Started { start, responses }) => {
+                let calls = Response { calls: expected.start.clone(), ..Response::default() };
+                normalize::compare(&calls, &Observed { journal: start, ..Observed::default() })
+                    .map_err(|problem| format!("at the start: {problem}"))?;
+                let (count, given) = (expected.responses.len().min(count), responses.len());
+                if given != count {
+                    return Err(format!("{given} events have a response and not {count}"));
+                }
+                for (number, (expected, observed)) in expected.responses.iter().zip(&responses).enumerate() {
+                    normalize::compare(expected, observed).map_err(|problem| format!("event {number}: {problem}"))?;
+                }
+                features.insert("subscription.started");
+                features.extend((count > 1).then_some("subscription.several_events"));
+                features.extend((expected.responses.len() < case.events.len()).then_some("subscription.ends_early"));
+            }
+            (expected, observed) => return Err(format!("expected: {expected:?}\nobserved: {observed:?}")),
+        }
+    }
+    Ok(features)
 }
 
 /// Checks that the engine agrees with oracle A on the cases of a generator.
@@ -154,6 +197,9 @@ pub fn describe(case: &Case) -> String {
         let clients = if checker.is_for_clients_only { " but not to resolvers" } else { "" };
         line("checker", &format!("{} denies {:?}{clients} {:?}", checker.on, checker.denies, checker.timing));
         requirement(&checker.requires, &mut line);
+    }
+    for event in &case.events {
+        line("event", &format!("{:?} {:?} {:?}", event.value, event.result, event.timing));
     }
     for data in &case.data {
         line("data", &format!("{}.{} {:?} {:?}", data.object, data.field, data.result, data.timing));

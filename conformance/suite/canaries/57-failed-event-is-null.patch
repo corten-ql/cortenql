@@ -1,0 +1,12 @@
+An event that is a failure becomes a null without an error.
+
+--- a/crates/engine/src/runtime/execution/subscription.rs
++++ b/crates/engine/src/runtime/execution/subscription.rs
+@@ -86,6 +86,6 @@ impl DataFetcher for StartFetcher {
+ pub struct EventFetcher(pub Result<EngineValue, Throwable>);
+ impl DataFetcher for EventFetcher {
+     fn get(&self, _: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
+-        Ok(Value::from_outcome(self.0.clone()))
++        Ok(Value::Ready(self.0.clone().unwrap_or(EngineValue::Null)))
+     }
+ }

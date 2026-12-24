@@ -102,6 +102,7 @@ fn case(variables: JsonMap, items: usize, name: &str) -> Case {
         checkers: Vec::new(),
         data: Vec::new(),
         is_by_reference: false,
+        events: Vec::new(),
         operation: OperationSpec { operations: Vec::new(), fragments: Vec::new(), operation_name },
         variables,
     }
