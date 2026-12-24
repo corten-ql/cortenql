@@ -7,7 +7,7 @@
 //!
 //! - Executing: `engine`, `execution_input`, `execution_result`, `schema_id`, `engine_schema`.
 //! - What tenant code implements: `field_resolver_executor`, `node_resolver_executor`, `checker_executor`,
-//!   `variables_resolver`.
+//!   `variables_resolver`. The resolver of a subscription field returns an `event_source`.
 //! - What tenant code is given: `engine_execution_context`, `engine_selection_set`, `engine_object_data`,
 //!   `engine_value`.
 //! - Required selections: `required_selection_set`, `required_selection_set_support`, `selections_parser`,
@@ -33,6 +33,7 @@ pub mod engine_selection_set;
 pub mod engine_value;
 pub mod error_builder;
 pub mod error_reporter;
+pub mod event_source;
 pub mod exceptions;
 pub mod execution_attribution;
 pub mod execution_input;

@@ -30,6 +30,7 @@
 //! - `context` has the state of a request and the `EngineExecutionContextImpl` that tenant code sees.
 //! - `composite_local_context` carries context from a field to the fields below it.
 //! - `field_helpers` has steps that fetching and completing share, and the variables of child plans.
+//! - `subscription` starts a subscription, and gives each of its events to an execution of its own.
 //! - `introspection` answers `__schema`, `__type` and `__typename`.
 pub(crate) mod collect_fields;
 pub(crate) mod composite_local_context;
@@ -46,6 +47,7 @@ pub(crate) mod parameters;
 pub(crate) mod plain_fields;
 pub(crate) mod request_scope;
 pub(crate) mod step_info;
+pub(crate) mod subscription;
 
 use std::sync::Arc;
 
@@ -234,6 +236,13 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
         // future for each of them. After a failure it starts at once, since a null above can make the others needless.
         select(Box::pin(fetching.clone().wait()), Box::pin(parameters.request.first_failure())).await;
     }
+    if let Some(step) = &parameters.request.subscription {
+        let is_fetched = fetching.clone().wait().await.is_ok();
+        if is_fetched && step.has_started() {
+            // There is no event yet, so there is nothing to complete.
+            return Ok(RootResult { result: ExecutionResult::new(None, vec![]), work: Work::new(), fetching });
+        }
+    }
     let completion = async { complete_object(parameters)?.wait().await };
     let completed = while_fetching(fetching.clone().wait(), completion).await?;
     let (data, work) = match completed {
@@ -343,7 +352,7 @@ fn root_parameters(
 ///
 /// The `Err` is a validation error: no such operation, or no name although there are several.
 /// graphql-java: `NodeUtil.getOperation`.
-fn find_operation<'a>(
+pub(crate) fn find_operation<'a>(
     document: &'a Document,
     name: Option<&str>,
 ) -> Result<&'a Node<OperationDefinition>, GraphQLError> {

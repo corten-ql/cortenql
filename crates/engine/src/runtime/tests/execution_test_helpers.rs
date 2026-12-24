@@ -190,6 +190,7 @@ impl Setup {
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
+            subscription: None,
             incremental_execution_enabled: false,
             mat: Default::default(),
             engine: Arc::new(TestEngine(engine)),
@@ -220,7 +221,7 @@ impl Setup {
         let result = tokio::time::timeout(Duration::from_secs(10), execute(operation)).await;
         match result.expect("the execution hangs")? {
             EngineExecutionResult::Complete(result) => Ok(result),
-            EngineExecutionResult::Incremental(_) => panic!("expected a complete result"),
+            _ => panic!("expected a complete result"),
         }
     }
 }

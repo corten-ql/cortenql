@@ -1,7 +1,8 @@
 //! Checks that a document can be executed against a schema. graphql-java: `Validator` and
 //! `OperationValidator`, with the same messages.
 //!
-//! Viaduct turns off the limits on the size of queries and on introspection, so these are left out.
+//! Viaduct turns off the limits of graphql-java on the size of queries and on introspection, so these are left out.
+//! In their place there are [`MAX_SELECTION_DEPTH`] and [`MAX_VALIDATION_STEPS`].
 //! The rules for `@defer` are not part of this either, since graphql-java only applies them if incremental
 //! support is enabled in its context, which is never the case during validation.
 //!
@@ -35,6 +36,13 @@ pub const MAX_VALIDATION_ERRORS: usize = 100;
 /// Upstream has no limit. On the JVM a query that is too deep fails with a `StackOverflowError`, but
 /// here it would end the process.
 pub const MAX_SELECTION_DEPTH: usize = 610;
+
+/// How much work the validation of one document may take, about one step for each selection that it looks at.
+///
+/// The rules look at a selection again for each operation that uses it, and for each combination of fields that end up
+/// in the same place of the response. Large queries of real clients take some ten thousand steps, but one of a few
+/// kilobytes can be written to take billions. graphql-java has limits too, which upstream turns off.
+pub const MAX_VALIDATION_STEPS: usize = 1_000_000;
 
 /// The kind of a [`ValidationError`].
 ///
@@ -113,6 +121,14 @@ pub enum ValidationErrorType {
     UnknownOperation,
     /// Selections are nested more deeply than [`MAX_SELECTION_DEPTH`]. Then this is the only error.
     MaxQueryDepthExceeded,
+    /// Validation took more than [`MAX_VALIDATION_STEPS`]. Then this is the only error.
+    MaxValidationStepsExceeded,
+}
+impl ValidationErrorType {
+    /// Whether the document is too large to be checked, so that nobody knows what else is wrong with it.
+    pub fn is_limit(self) -> bool {
+        matches!(self, Self::MaxQueryDepthExceeded | Self::MaxValidationStepsExceeded)
+    }
 }
 impl fmt::Display for ValidationErrorType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -143,14 +159,14 @@ impl ValidationError {
 ///
 /// An empty list means the document is valid. At most [`MAX_VALIDATION_ERRORS`] errors are returned. A
 /// document that nests selections more deeply than [`MAX_SELECTION_DEPTH`] gets that one error and is not
-/// checked further.
+/// checked further, and neither is one that takes more than [`MAX_VALIDATION_STEPS`].
 pub fn validate_document(schema: &GraphQLSchema, document: &Document) -> Vec<ValidationError> {
     if let Some(depth) = excessive_depth(document) {
         let message = format!("Query depth {depth} exceeds maximum allowed depth {MAX_SELECTION_DEPTH}");
         return vec![ValidationError::new(ValidationErrorType::MaxQueryDepthExceeded, message)];
     }
     let mut validator = Validator::new(schema, document);
-    // An `Err` only says that there are too many errors.
+    // An `Err` only says that validation stopped early, and the last error says why.
     let _ = validator.check_document();
     validator.errors
 }
@@ -230,10 +246,10 @@ fn fragments_by_name(document: &Document) -> IndexMap<&Name, &Node<FragmentDefin
     fragments.map(|fragment| (&fragment.name, fragment)).collect()
 }
 
-/// There are too many errors to go on.
-struct TooManyErrors;
+/// There are too many errors to go on, or the document takes too much work.
+struct Stopped;
 /// The result of a check: `Err` only when validation must stop.
-type Checked = Result<(), TooManyErrors>;
+type Checked<T = ()> = Result<T, Stopped>;
 
 /// A field in a merged selection set.
 #[derive(Clone)]
@@ -260,6 +276,8 @@ struct Validator<'a> {
     document: &'a Document,
     fragments: IndexMap<&'a Name, &'a Node<FragmentDefinition>>,
     errors: Vec<ValidationError>,
+    /// The work so far.
+    steps: usize,
 
     // Where the traversal is. graphql-java: `TraversalContext`.
     output_types: Vec<Option<Type>>,
@@ -290,6 +308,8 @@ struct Validator<'a> {
     operation_names: HashSet<&'a Name>,
     fragment_names: HashSet<&'a Name>,
     implementers: Option<HashMap<Name, Vec<Name>>>,
+    /// The answers of `never_overlap`.
+    disjoint_types: HashMap<(Name, Name), bool>,
 }
 
 use ValidationErrorType as E;
@@ -301,6 +321,7 @@ impl<'a> Validator<'a> {
             document,
             fragments: fragments_by_name(document),
             errors: Vec::new(),
+            steps: 0,
             output_types: Vec::new(),
             parent_types: Vec::new(),
             input_types: Vec::new(),
@@ -324,6 +345,7 @@ impl<'a> Validator<'a> {
             operation_names: HashSet::new(),
             fragment_names: HashSet::new(),
             implementers: None,
+            disjoint_types: HashMap::new(),
         };
         validator.find_circular_fragments();
         validator
@@ -331,8 +353,11 @@ impl<'a> Validator<'a> {
 
     /// Adds an error with the standard prefix and the current path, located at the spans in `at`.
     ///
-    /// Returns `Err` once the limit is reached, after adding the error that says so in place of this one.
+    /// Returns `Err` once the limit of errors is reached, after adding the error that says so in place of this one.
     fn error(&mut self, error_type: E, at: impl IntoIterator<Item = Option<SourceSpan>>, message: &str) -> Checked {
+        let spans: Vec<_> = at.into_iter().flatten().collect();
+        // Finding the line of a span reads the text up to it.
+        self.count_steps(spans.iter().map(|span| span.offset() / 4_096).sum())?;
         let prefix = if error_type == E::UniqueObjectFieldName { "Validation Error" } else { "Validation error" };
         let path = match self.names.is_empty() {
             true => String::new(),
@@ -340,8 +365,7 @@ impl<'a> Validator<'a> {
         };
         // The message for this one has no space before the colon upstream.
         let separator = if error_type == E::UnknownOperation { ": " } else { " : " };
-        let locations = at.into_iter().flatten();
-        let locations = locations.filter_map(|span| SourceLocation::from_span(span, &self.document.sources));
+        let locations = spans.into_iter().filter_map(|span| SourceLocation::from_span(span, &self.document.sources));
         let error = ValidationError {
             error_type,
             message: format!("{prefix} ({error_type}{path}){separator}{message}"),
@@ -352,10 +376,23 @@ impl<'a> Validator<'a> {
             let message =
                 format!("The maximum number of validation errors has been reached. ({MAX_VALIDATION_ERRORS})");
             self.errors.push(ValidationError::new(E::MaxValidationErrorsReached, message));
-            return Err(TooManyErrors);
+            return Err(Stopped);
         }
         self.errors.push(error);
         Ok(())
+    }
+
+    /// Counts work. Returns `Err` once there was too much of it, with that as the only error.
+    fn count_steps(&mut self, steps: usize) -> Checked {
+        self.steps = self.steps.saturating_add(steps);
+        if self.steps <= MAX_VALIDATION_STEPS {
+            return Ok(());
+        }
+        let message =
+            "The query is too complex to be checked. Use fewer operations in one document, or fewer fragments \
+                       that select the same fields.";
+        self.errors = vec![ValidationError::new(E::MaxValidationStepsExceeded, message)];
+        Err(Stopped)
     }
 
     /// Whether the rules that do not depend on the operation apply here.
@@ -502,6 +539,7 @@ impl<'a> Validator<'a> {
     fn check_selections(&mut self, selections: &'a [Selection]) -> Checked {
         let parent = self.output_type().map(Type::inner_named_type).cloned();
         self.parent_types.push(parent.filter(|name| self.schema.types.get(name).is_some_and(is_composite)));
+        self.count_steps(selections.len())?;
         for selection in selections {
             match selection {
                 Selection::Field(field) => self.check_field(field)?,
@@ -623,6 +661,7 @@ impl<'a> Validator<'a> {
     }
 
     fn check_directive(&mut self, directive: &'a Node<Directive>, location: DirectiveLocation) -> Checked {
+        self.count_steps(1)?;
         let schema = self.schema;
         let definition = schema.directive_definitions.get(&directive.name);
         if self.is_first_visit() {
@@ -689,6 +728,7 @@ impl<'a> Validator<'a> {
     }
 
     fn check_value(&mut self, value: &'a Node<Value>) -> Checked {
+        self.count_steps(1)?;
         match &**value {
             Value::Variable(name) if self.in_operation => self.check_variable(name, value.location()),
             Value::List(items) => {
@@ -1001,10 +1041,16 @@ impl<'a> Validator<'a> {
         if a == b {
             return false;
         }
-        match (self.possible_types(a), self.possible_types(b)) {
+        let types = (a.clone(), b.clone());
+        if let Some(known) = self.disjoint_types.get(&types) {
+            return *known;
+        }
+        let is_disjoint = match (self.possible_types(a), self.possible_types(b)) {
             (Some(a), Some(b)) => a.is_disjoint(&b),
             _ => false,
-        }
+        };
+        self.disjoint_types.insert(types, is_disjoint);
+        is_disjoint
     }
     /// The object types that a value of the composite type `name` can have. `None` for other types.
     fn possible_types(&mut self, name: &Name) -> Option<HashSet<Name>> {
@@ -1034,10 +1080,10 @@ impl<'a> Validator<'a> {
     /// parent type but differ in name or arguments. A set is reported once per document.
     fn check_overlapping_fields(&mut self, selections: &'a [Selection], ty: Option<&Type>) -> Checked {
         let mut fields = FieldMap::default();
-        self.collect_fields(&mut fields, selections, ty, &mut HashSet::new());
+        self.collect_fields(&mut fields, selections, ty, &mut HashSet::new())?;
         let mut conflicts = Vec::new();
-        self.find_shape_conflicts(fields.clone(), &[], &mut conflicts);
-        self.find_parent_conflicts(fields, &[], &mut conflicts);
+        self.find_shape_conflicts(fields.clone(), &[], &mut conflicts)?;
+        self.find_parent_conflicts(fields, &[], &mut conflicts)?;
         for conflict in conflicts {
             let mut key: Vec<usize> = conflict.fields.iter().map(|field| address(field)).collect();
             key.sort_unstable();
@@ -1052,18 +1098,20 @@ impl<'a> Validator<'a> {
     /// Adds the fields of `selections` to `fields` by response key, looking through inline fragments and
     /// fragment spreads. `visited` keeps a fragment from being entered twice.
     fn collect_fields(
-        &self,
+        &mut self,
         fields: &mut FieldMap<'a>,
         selections: &'a [Selection],
         parent: Option<&Type>,
         visited: &mut HashSet<&'a Name>,
-    ) {
-        let type_of = |name: &Name| self.schema.types.contains_key(name).then(|| Type::Named(name.clone()));
+    ) -> Checked {
+        self.count_steps(selections.len())?;
+        let schema = self.schema;
+        let type_of = |name: &Name| schema.types.contains_key(name).then(|| Type::Named(name.clone()));
         for selection in selections {
             match selection {
                 Selection::Field(field) => {
                     let parent_type = parent.map(Type::inner_named_type).cloned();
-                    let explicit = parent_type.as_ref().and_then(|parent| match self.schema.types.get(parent)? {
+                    let explicit = parent_type.as_ref().and_then(|parent| match schema.types.get(parent)? {
                         ExtendedType::Object(object) => object.fields.get(&field.name),
                         ExtendedType::Interface(interface) => interface.fields.get(&field.name),
                         _ => None,
@@ -1075,29 +1123,36 @@ impl<'a> Validator<'a> {
                 Selection::InlineFragment(fragment) => {
                     let own = fragment.type_condition.as_ref().map(type_of);
                     let ty = own.as_ref().map_or(parent, Option::as_ref);
-                    self.collect_fields(fields, &fragment.selection_set, ty, visited);
+                    self.collect_fields(fields, &fragment.selection_set, ty, visited)?;
                 }
                 Selection::FragmentSpread(spread) => {
-                    let fragment = self.fragments.get(&spread.fragment_name);
+                    let fragment = self.fragments.get(&spread.fragment_name).copied();
                     if let Some(fragment) = fragment.filter(|_| visited.insert(&spread.fragment_name)) {
                         let ty = type_of(&fragment.type_condition);
-                        self.collect_fields(fields, &fragment.selection_set, ty.as_ref(), visited);
+                        self.collect_fields(fields, &fragment.selection_set, ty.as_ref(), visited)?;
                     }
                 }
             }
         }
+        Ok(())
     }
     /// The merged selections below all fields that share one response key.
-    fn merge_subselections(&self, same_key: &FieldsOfKey<'a>) -> FieldMap<'a> {
+    fn merge_subselections(&mut self, same_key: &FieldsOfKey<'a>) -> Checked<FieldMap<'a>> {
         let mut fields = FieldMap::default();
         for FieldAndType { field, ty, .. } in same_key.values() {
-            self.collect_fields(&mut fields, &field.selection_set, ty.as_ref(), &mut HashSet::new());
+            self.collect_fields(&mut fields, &field.selection_set, ty.as_ref(), &mut HashSet::new())?;
         }
-        fields
+        Ok(fields)
     }
 
-    fn find_shape_conflicts(&mut self, fields: FieldMap<'a>, path: &[&Name], conflicts: &mut Vec<Conflict<'a>>) {
+    fn find_shape_conflicts(
+        &mut self,
+        fields: FieldMap<'a>,
+        path: &[&Name],
+        conflicts: &mut Vec<Conflict<'a>>,
+    ) -> Checked {
         for (key, same_key) in fields {
+            self.count_steps(same_key.len())?;
             if !self.checked_shapes.insert(addresses(&same_key)) {
                 continue;
             }
@@ -1106,9 +1161,13 @@ impl<'a> Validator<'a> {
                 Some((what, fields)) => {
                     conflicts.push(Conflict { fields, message: conflict_message(&path, &what) });
                 }
-                None => self.find_shape_conflicts(self.merge_subselections(&same_key), &path, conflicts),
+                None => {
+                    let below = self.merge_subselections(&same_key)?;
+                    self.find_shape_conflicts(below, &path, conflicts)?;
+                }
             }
         }
+        Ok(())
     }
     /// What differs, and the fields up to the first one that differs.
     fn different_shapes(&self, fields: &FieldsOfKey<'a>) -> Option<(String, Vec<&'a Node<Field>>)> {
@@ -1145,10 +1204,16 @@ impl<'a> Validator<'a> {
         None
     }
 
-    fn find_parent_conflicts(&mut self, fields: FieldMap<'a>, path: &[&Name], conflicts: &mut Vec<Conflict<'a>>) {
+    fn find_parent_conflicts(
+        &mut self,
+        fields: FieldMap<'a>,
+        path: &[&Name],
+        conflicts: &mut Vec<Conflict<'a>>,
+    ) -> Checked {
         for (key, same_key) in fields {
             let path = [path, &[key]].concat();
             for group in self.group_by_common_parents(same_key) {
+                self.count_steps(group.values().map(|field| steps_to_compare(field.field)).sum())?;
                 if !self.checked_parents.insert(addresses(&group)) {
                     continue;
                 }
@@ -1156,10 +1221,14 @@ impl<'a> Validator<'a> {
                     Some((what, fields)) => {
                         conflicts.push(Conflict { fields, message: conflict_message(&path, &what) });
                     }
-                    None => self.find_parent_conflicts(self.merge_subselections(&group), &path, conflicts),
+                    None => {
+                        let below = self.merge_subselections(&group)?;
+                        self.find_parent_conflicts(below, &path, conflicts)?;
+                    }
                 }
             }
         }
+        Ok(())
     }
     /// Fields of different object types never meet in a response, so these need not be the same.
     fn group_by_common_parents(&self, fields: FieldsOfKey<'a>) -> Vec<FieldsOfKey<'a>> {
@@ -1201,6 +1270,20 @@ fn addresses(fields: &FieldsOfKey<'_>) -> Vec<usize> {
 fn conflict_message(path: &[&Name], what: &str) -> String {
     let path: Vec<&str> = path.iter().map(|name| name.as_str()).collect();
     format!("'{}' : {what}", path.join("/"))
+}
+
+/// The work of comparing the arguments of a field with those of another one.
+fn steps_to_compare(field: &Field) -> usize {
+    fn values(value: &Value) -> usize {
+        1 + match value {
+            Value::List(items) => items.iter().map(|item| values(item)).sum(),
+            Value::Object(fields) => fields.iter().map(|(_, value)| values(value)).sum(),
+            _ => 0,
+        }
+    }
+    // Each argument is searched by its name, and comparing two names is much less work than a step.
+    let to_find = field.arguments.len().saturating_mul(field.arguments.len()) / 32;
+    1 + to_find + field.arguments.iter().map(|argument| values(&argument.value)).sum::<usize>()
 }
 
 /// What differs, and the fields up to the first one that differs.

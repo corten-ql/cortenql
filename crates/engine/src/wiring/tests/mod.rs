@@ -26,4 +26,5 @@ mod selective_helpers;
 mod selective_node_test;
 mod selective_source_test;
 mod subquery_test;
+mod subscription_test;
 mod variables_resolver_test;
