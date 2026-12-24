@@ -294,7 +294,8 @@ fn scopes() {
     check_by("scopes", GenConfig::default(), &required, judge, |_| String::new());
 }
 
-/// Clients that see a part of the schema get the same answers, but only if the operation stays within that part.
+/// Clients that see a part of the schema get the same answers, but only if the operation stays within that part, and
+/// without the objects of types that are hidden from them.
 #[test]
 fn clients_with_scopes() {
     let judge = |case: &Case, number: u64| {
@@ -331,13 +332,7 @@ fn clients_with_scopes() {
         let observed = result.and_then(|result| result).map_err(|problem| problem.to_string())?;
         let with_view = |problem: String| format!("{problem}\nfor {selected:?} of\n{}", scoping.to_sdl(&case.schema));
         if is_allowed {
-            let mut expected = reference::execute(case);
-            // A variable can have a value that the view hides. Then the request is an error for this client.
-            let for_client = reference::execute(&Case { schema: view, ..case.clone() });
-            if for_client.data.is_none() {
-                expected = for_client;
-            }
-            compare(&expected, &observed).map_err(with_view)?;
+            compare(&reference::execute_for(case, &view), &observed).map_err(with_view)?;
             return Ok(Some("allowed"));
         }
         let is_rejected = observed.data.is_none() && observed.errors.iter().all(|(_, e)| *e == ErrorKind::Request);
