@@ -1,4 +1,4 @@
-//! How long the engine takes for whole operations: `cargo bench -p tutorials`.
+//! How long the engine takes for whole operations: `cargo bench -p tutorials` in the folder `examples`.
 // `criterion_group!` makes a public function without documentation.
 #![allow(missing_docs)]
 use std::sync::Arc;
