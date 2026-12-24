@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::harness::*;
 use crate::wiring::document_provider::check_introspections;
+use crate::wiring::query_limits::QueryLimits;
 
 /// Whether the operation asks about the schema, and why it may not.
 fn check(query: &str, operation_name: Option<&str>) -> (bool, Option<String>) {
@@ -87,5 +88,68 @@ async fn errors_are_located_by_characters() {
         let result = runner.run(query).await;
         let location = &result.errors[0].locations.as_ref().unwrap()[0];
         assert_eq!((1, column), (location.line, location.column), "{query}: {:?}", errors(&result));
+    }
+}
+
+#[tokio::test]
+async fn queries_that_ask_for_too_much_are_refused() {
+    let engine = |change: fn(&mut QueryLimits)| {
+        let module = module("extend type Query { a: Int nested: Nested } type Nested { query: Query }");
+        module.value("Query.a", json!(1)).config(|config| change(&mut config.query_limits)).engine()
+    };
+    let by_default = |_: &mut QueryLimits| {};
+    // Each fragment spreads the next one twice, so this stands for more than 16,000 fields.
+    let fragment = |i| {
+        format!(
+            "fragment F{i} on Query {{ x: nested {{ query {{ ...F{0} }} }} y: nested {{ query {{ ...F{0} }} }} }} ",
+            i + 1
+        )
+    };
+    let fragments = format!("{{ ...F0 }} {} fragment F12 on Query {{ a }}", (0..12).map(fragment).collect::<String>());
+    let below_itself =
+        "{ __type(name: \"Query\") { ...T } } fragment T on __Type { fields { type { fields { name } } } }";
+    let schema_often: String = (0..200).map(|i| format!("s{i}: __schema {{ types {{ name }} }} ")).collect();
+    // The query of GraphiQL and most tools.
+    let graphiql = "query IntrospectionQuery {
+            __schema {
+                description queryType { name } mutationType { name } subscriptionType { name }
+                types { ...FullType }
+                directives { name description isRepeatable locations args(includeDeprecated: true) { ...InputValue } }
+            }
+        }
+        fragment FullType on __Type {
+            kind name description specifiedByURL isOneOf
+            fields(includeDeprecated: true) {
+                name description args(includeDeprecated: true) { ...InputValue } type { ...TypeRef }
+                isDeprecated deprecationReason
+            }
+            inputFields(includeDeprecated: true) { ...InputValue }
+            interfaces { ...TypeRef }
+            enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason }
+            possibleTypes { ...TypeRef }
+        }
+        fragment InputValue on __InputValue {
+            name description type { ...TypeRef } defaultValue isDeprecated deprecationReason
+        }"
+    .to_owned()
+        + &format!("fragment TypeRef on __Type {{ {} kind name {} }}", "kind name ofType {".repeat(9), "}".repeat(9));
+    let nested_introspection = "{ nested { query { __schema { types { name } } } } }";
+    let cases: [(fn(&mut QueryLimits), &str, Option<&str>); 9] = [
+        (by_default, &fragments, Some("only 10000 are allowed. A fragment counts wherever it is used")),
+        (by_default, below_itself, Some("cannot select 'fields' below 'fields'")),
+        (by_default, &format!("{{ {schema_often} }}"), Some("selects 600 fields about the schema, and only 500")),
+        (by_default, &graphiql, None),
+        (|limits| limits.max_fields = 2, "{ a b: a }", None),
+        (|limits| limits.max_fields = 2, "{ a b: a c: a }", Some("selects 3 fields, and only 2 are allowed")),
+        (|limits| limits.max_depth = 1, "{ nested { __typename } }", Some("nests 2 fields, and only 1 are allowed")),
+        (|limits| limits.allows_introspection = false, nested_introspection, Some("Introspection has been disabled")),
+        (|limits| limits.allows_introspection = false, "{ __typename }", None),
+    ];
+    for (limits, query, expected) in cases {
+        let errors = errors(&engine(limits).run(query).await);
+        match expected {
+            Some(expected) => assert!(errors.len() == 1 && errors[0].contains(expected), "{query}: {errors:?}"),
+            None => assert!(errors.is_empty(), "{query}: {errors:?}"),
+        }
     }
 }

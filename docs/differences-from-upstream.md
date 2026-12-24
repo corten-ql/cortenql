@@ -47,6 +47,7 @@ Builders of generated types collect the first error and report it from `build()`
 - Syntax errors have other texts, because the parser is another one.
 - An operation name `""` counts as no name when introspection is checked.
 - A query that takes too much work to validate is refused with the error `MaxValidationStepsExceeded`. graphql-java can limit the size of queries, but upstream turns that off.
+- An operation can select at most 10,000 fields, and at most 500 about the schema, with fragments written out. The lists of `__Type`, such as `fields`, cannot be selected below themselves. graphql-java has such rules as well, but upstream turns them off.
 - A field that has a value and an error is null if its access check denies access. The ported code ran the check only for a field without errors, so the client got the value.
 - The variables of a request have to fit the schema of the client, as the rest of the document does. The ported code checked them against the full schema.
 - A variable has to be of the type that it is declared with, as the specification says: `"true"` is not a `Boolean`, `"5"` is not an `Int` and `5` is not a `String`. Upstream converts these with the `LegacyCoercingInputInterceptor` of graphql-java, which is there for clients from before graphql-java was strict. An `ID` can still be a number, and a `Long` or a `BigDecimal` can still be text, which JavaScript needs for large ones.

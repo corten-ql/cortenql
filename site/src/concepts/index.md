@@ -43,6 +43,7 @@ Read these three in order. The other pages build on them.
 | [Errors](errors.md) | What a client gets when a resolver fails, and how to give it a message and a code. |
 | [`@defer`](defer.md) | Parts of a response that may arrive later, so that a client does not wait for the slowest field. |
 | [Instrumentation](instrumentation.md) | Metrics, traces and logs, through hooks of the engine and not in resolvers. |
+| [Limits](limits.md) | What a query may ask for, when clients are not all your own. |
 
 ## Beyond these pages
 
