@@ -11,7 +11,8 @@ use super::scope_directives_rule::ScopeDirectivesRule;
 use super::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
     NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    NodeInterfaceIdConsistencyRule, SelectiveResolverNeedsSubfieldsRule, StructuralDirectivesOnBaseTypeRule,
+    SubscriptionFieldsRule,
 };
 use super::{SchemaValidationError, SchemaValidator, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
@@ -44,11 +45,12 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
     if is_strict {
         rules.push(Box::new(StrictConnectionPageInfoRule));
     }
-    let more: [Box<dyn ValidationRule>; 6] = [
+    let more: [Box<dyn ValidationRule>; 7] = [
         Box::new(ConnectionArgumentsRule),
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
+        Box::new(SelectiveResolverNeedsSubfieldsRule),
         Box::new(ScopeDirectivesRule { validate_scope_consistency }),
         Box::new(NodeInterfaceIdConsistencyRule),
     ];
@@ -75,6 +77,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
+        Box::new(SelectiveResolverNeedsSubfieldsRule),
         Box::new(ScopeDirectivesRule { validate_scope_consistency: false }),
         Box::new(NodeInterfaceIdConsistencyRule),
     ]])
