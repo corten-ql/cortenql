@@ -16,7 +16,6 @@ use serde_json::Value as JsonValue;
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType};
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{EngineObjectData, RootFieldReference, SyncEngineObjectData};
@@ -225,16 +224,9 @@ pub struct Required {
     /// Create the resolver of variables, for a checker or not.
     variables: Vec<Arc<dyn Fn(bool) -> Arc<dyn VariablesResolver> + Send + Sync>>,
     arguments: Vec<SelectionSetVariable>,
-    is_disabled: bool,
 }
 pub fn required(type_name: &str, selections: &str) -> Required {
-    Required {
-        type_name: type_name.into(),
-        selections: selections.into(),
-        variables: vec![],
-        arguments: vec![],
-        is_disabled: false,
-    }
+    Required { type_name: type_name.into(), selections: selections.into(), variables: vec![], arguments: vec![] }
 }
 impl Required {
     pub fn variables(
@@ -288,22 +280,13 @@ impl Required {
         self.arguments.push(SelectionSetVariable::from_argument(name, path));
         self
     }
-    /// The plan for the selections is never executed.
-    pub fn disabled(mut self) -> Self {
-        self.is_disabled = true;
-        self
-    }
     pub fn build(&self, for_checker: bool, attribution: Option<ExecutionAttribution>) -> Arc<RequiredSelectionSet> {
         let selections = parse_selections(&self.type_name, &self.selections).unwrap();
         let both = Some(&selections);
         let arguments =
             from_selection_set_variables(both, both, &self.arguments, for_checker, attribution.as_ref()).unwrap();
         let variables = self.variables.iter().map(|create| create(for_checker)).chain(arguments).collect();
-        let mut required = RequiredSelectionSet::new(selections, variables, for_checker).unwrap();
-        if self.is_disabled {
-            let never = |_: Option<&dyn CortenQLDataFetchingEnvironment>| false;
-            required = required.with_execution_condition(Arc::new(never));
-        }
+        let required = RequiredSelectionSet::new(selections, variables, for_checker).unwrap();
         Arc::new(required.with_attribution(Some(attribution.unwrap_or_default())))
     }
 }

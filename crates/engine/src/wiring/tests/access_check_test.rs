@@ -379,24 +379,6 @@ async fn checkers_resolve_interface_fields_on_the_concrete_type() {
     }
 }
 
-#[tokio::test]
-async fn disabled_selections_of_checkers_are_empty_and_run_nothing() {
-    for root_type in ["Item", "Query"] {
-        // This variable has selections of its own.
-        let seed = never(&["s"], required(root_type, "seed(prefix: $s)")).disabled().build(true, None);
-        let from_seed = FromField::new("prefix", vec!["seed".into()], seed).unwrap();
-        let seeded = never(&["s"], required(root_type, "seed(prefix: $s) policy(prefix: $prefix)"));
-        for disabled in [
-            never(&["unused"], required(root_type, "policy(prefix: $unused)")),
-            never(&["unused"], required(root_type, "policy @include(if: $unused)")),
-            seeded.variable(Arc::new(from_seed)),
-        ] {
-            let inputs = checker_inputs(root_type, disabled.disabled(), false).await;
-            assert_eq!(Vec::<String>::new(), inputs[0].get_selections().unwrap());
-        }
-    }
-}
-
 /// What a checker reads of `kept` and `guarded`: one of a field, one of a type, and one of a field
 /// that selects the object.
 async fn reads(selections: &str, flag: Option<bool>) -> Vec<Value> {

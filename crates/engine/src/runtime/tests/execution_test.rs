@@ -1,6 +1,5 @@
 //! What graphql-java does upstream, and resolvers from end to end.
 use std::future::ready;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cortenql_errors::throwable::Throwable;
@@ -579,33 +578,6 @@ async fn variables_can_come_from_fields() {
         .resolver("Foo.field", resolver);
     setup.root = json!({"foo": {}, "number": 21});
     assert_eq!(json!({"foo": {"field": 42}}), setup.data("{ foo { field } }").await);
-}
-
-#[tokio::test]
-async fn required_selections_can_have_a_condition() {
-    for is_required in [false, true] {
-        let fetches = Arc::new(AtomicUsize::new(0));
-        let count = fetches.clone();
-        let selections = parse_selections("User", "extra").unwrap();
-        let required = RequiredSelectionSet::new(selections, vec![], true).unwrap();
-        let condition = move |_: Option<&dyn CortenQLDataFetchingEnvironment>| is_required;
-        let required = required.with_execution_condition(Arc::new(condition));
-        let checker = TestChecker::new(move |_, data| {
-            let extra = data["key"].get_or_null("extra");
-            // Data that was not required is missing, rather than null.
-            assert_eq!(is_required, extra.is_ok_and(|extra| extra.to_json() == Some(json!(1))));
-            Ok(CheckerResult::Success)
-        });
-        let setup = Setup::new("type Query { user: User } type User { id: Int extra: Int }")
-            .fetch_value("Query.user", json!({"id": 1}))
-            .fetch("User.extra", move |_| {
-                count.fetch_add(1, Ordering::SeqCst);
-                super::execution_test_helpers::value(json!(1))
-            })
-            .type_checker("User", checker.requiring_set("key", required));
-        assert_eq!(json!({"user": {"id": 1}}), setup.data("{ user { id } }").await);
-        assert_eq!(usize::from(is_required), fetches.load(Ordering::SeqCst));
-    }
 }
 
 struct FailingFetch(&'static str);

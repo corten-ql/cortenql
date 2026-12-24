@@ -231,8 +231,7 @@ fn with_argument_variables(
     let attribution = required.attribution();
     resolvers.extend(from_selection_set_variables(Some(selections), Some(selections), &variables, false, attribution)?);
     let adapted = RequiredSelectionSet::new(selections.clone(), resolvers, required.for_checker())?
-        .with_attribution(attribution.cloned())
-        .with_execution_condition(required.execution_condition().clone());
+        .with_attribution(attribution.cloned());
     Ok(Arc::new(adapted))
 }
 

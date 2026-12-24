@@ -14,13 +14,11 @@ use serde_json::json;
 
 use super::mock_registry::MockRegistry;
 use super::{failure, name, plain_schema, schema, select};
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
@@ -619,18 +617,6 @@ fn many_cycles_between_implementations() {
     assert!(fixture.describe("{ i { x } }").contains("<A.z:Query{v{v}}>"));
 }
 
-#[test]
-fn execution_conditions() {
-    let registry = MockRegistry::default().field_resolver("Query.x", "y", vec![]);
-    let mut fixture = Fixture::new("type Query { x: Int, y: Int }", registry);
-    assert!(fixture.plan("{ x }").execution_condition.should_execute(None));
-    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn CortenQLDataFetchingEnvironment>| false);
-    fixture.parameters.execution_condition = never;
-    let plan = fixture.plan("{ x }");
-    assert!(!plan.execution_condition.should_execute(None));
-    assert!(child(&plan, "x").execution_condition.should_execute(None));
-}
-
 struct MockResolver {
     is_selective: bool,
     metadata: ResolverMetadata,
@@ -745,27 +731,23 @@ fn the_cache_is_limited_by_memory() {
 fn cached_subqueries() {
     let fixture = Fixture::new("type Query { x: Int, y: Int }", MockRegistry::default());
     let factory = CachedQueryPlanFactory::default();
-    let build = |selections: &ParsedSelections,
-                 attribution: &ExecutionAttribution,
-                 condition: &Arc<dyn QueryPlanExecutionCondition>| {
+    let build = |selections: &ParsedSelections, attribution: &ExecutionAttribution| {
         let attribution = Some(attribution.clone());
-        factory.build_from_parsed_selections(&fixture.parameters, selections, attribution, condition.clone()).unwrap()
+        factory.build_from_parsed_selections(&fixture.parameters, selections, attribution).unwrap()
     };
     let x = parse_selections("Query", "x").unwrap();
     let default = ExecutionAttribution::default();
-    let never: Arc<dyn QueryPlanExecutionCondition> = Arc::new(|_: Option<&dyn CortenQLDataFetchingEnvironment>| false);
-    let plan = build(&x, &default, &always_execute());
-    assert!(Arc::ptr_eq(&plan, &build(&x, &default, &always_execute())));
-    let patched = build(&x, &ExecutionAttribution::from_resolver("One"), &never);
+    let plan = build(&x, &default);
+    assert!(Arc::ptr_eq(&plan, &build(&x, &default)));
+    let patched = build(&x, &ExecutionAttribution::from_resolver("One"));
     assert_eq!(Some(ExecutionAttribution::from_resolver("One")), patched.attribution);
-    assert!(Arc::ptr_eq(&never, &patched.execution_condition));
     assert!(Arc::ptr_eq(&plan.selection_set, &patched.selection_set));
     assert_eq!(1, factory.stats().miss_count());
 
     // The same spread of different fragments. Upstream gives both the first plan.
     for field_name in ["x", "y"] {
         let text = format!("fragment Main on Query {{ ...F }} fragment F on Query {{ {field_name} }}");
-        let plan = build(&parse_selections("Query", &text).unwrap(), &default, &always_execute());
+        let plan = build(&parse_selections("Query", &text).unwrap(), &default);
         field(&plan.fragments.get("F").unwrap().selection_set, field_name);
     }
 }
@@ -870,8 +852,7 @@ fn metrics() {
             if is_document {
                 fixture.build(&factory, "{ x }");
             } else {
-                let condition = always_execute();
-                factory.build_from_parsed_selections(&fixture.parameters, &selections, None, condition).unwrap();
+                factory.build_from_parsed_selections(&fixture.parameters, &selections, None).unwrap();
             }
         }
         let recorded = recorded(&snapshotter);
@@ -895,8 +876,7 @@ fn build_from_selections() {
     let factory = CachedQueryPlanFactory::default();
     let build = |type_name: &str, selections: &str, variables| {
         let selections = select(&schema, type_name, selections, variables);
-        let condition = always_execute();
-        factory.build_from_selections(&parameters, &selections, None, condition, &Default::default())
+        factory.build_from_selections(&parameters, &selections, None, &Default::default())
     };
     for (type_name, selections, variables, expected) in [
         ("Query", "user { id name }", json!({}), "Query{on Query{user{id name}}}"),
@@ -920,10 +900,5 @@ fn build_from_selections() {
     let error = failure::<IllegalArgumentException>(build("Query", "user @skip(if: true) { id }", json!({})));
     assert_eq!("Empty EngineSelectionSet is not supported for subquery execution", (*error).to_string());
     let empty = ParsedSelections::empty("Query");
-    failure::<IllegalArgumentException>(factory.build_from_parsed_selections(
-        &parameters,
-        &empty,
-        None,
-        always_execute(),
-    ));
+    failure::<IllegalArgumentException>(factory.build_from_parsed_selections(&parameters, &empty, None));
 }

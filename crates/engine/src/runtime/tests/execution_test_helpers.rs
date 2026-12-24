@@ -29,7 +29,6 @@ use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, F
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::query_plan_execution_condition::QueryPlanExecutionCondition;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};
 use crate::api::resolver_metadata::ResolverMetadata;
@@ -265,10 +264,6 @@ impl TestChecker {
         self.required.insert(key.into(), Some(required(type_name, selections, true)));
         self
     }
-    pub fn requiring_set(mut self, key: &str, required: RequiredSelectionSet) -> Self {
-        self.required.insert(key.into(), Some(Arc::new(required)));
-        self
-    }
 }
 impl CheckerExecutor for TestChecker {
     fn required_selection_sets(&self) -> &CheckerSelectionSets {
@@ -494,7 +489,6 @@ impl TestPlanFactory {
         };
         Parameters {
             dispatcher_registry: parameters.dispatcher_registry.clone(),
-            execution_condition: parameters.execution_condition.clone(),
             ..Parameters::new(&parameters.query, parameters.schema.clone(), registry)
         }
     }
@@ -516,10 +510,9 @@ impl QueryPlanFactory for TestPlanFactory {
         parameters: &Parameters,
         selections: &ParsedSelections,
         attribution: Option<ExecutionAttribution>,
-        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     ) -> Outcome<Arc<QueryPlan>> {
         let parameters = self.parameters(parameters);
-        DefaultQueryPlanFactory.build_from_parsed_selections(&parameters, selections, attribution, execution_condition)
+        DefaultQueryPlanFactory.build_from_parsed_selections(&parameters, selections, attribution)
     }
     fn build_from_required_selection_set(
         &self,
