@@ -13,7 +13,7 @@ A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb
 
 > **Status: 0.1.0, unstable.** This is an early release for trying out and for feedback, not for production.
 >
-> - The API will change between 0.1 versions without a deprecation period.
+> - The API will change before 1.0 without a deprecation period. A version that breaks something raises the second number, as from 0.1 to 0.2.
 > - It differs from upstream in [known ways](docs/differences-from-upstream.md), and the conformance tests have [open findings](conformance/suite/findings/known.toml).
 >
 > Please report what breaks as an [issue](https://github.com/corten-ql/cortenql/issues).
