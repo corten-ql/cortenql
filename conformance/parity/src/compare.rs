@@ -195,12 +195,17 @@ fn errors(whole: &Value) -> (Vec<String>, Vec<String>) {
     (text(seen), text(hidden))
 }
 
-/// The log without what depends on time: how often and for which fields a selective resolver runs again.
+/// The log without what depends on time: how often and for which fields a selective resolver runs again. With mutations,
+/// it has each node once, since CortenQL loads a node again after a mutation and Viaduct does not.
 fn calls(whole: &Value) -> Vec<&str> {
     let depends_on_time = ["Magazine ", "Pamphlet ", "Query.feature"];
     let lines = whole["log"].as_array().into_iter().flatten().filter_map(Value::as_str);
     let mut lines: Vec<_> = lines.filter(|line| !depends_on_time.iter().any(|it| line.starts_with(it))).collect();
     lines.sort_unstable();
+    if lines.iter().any(|line| line.starts_with("Mutation.")) {
+        let is_node = |line: &str| !line.split(' ').next().unwrap_or_default().contains('.');
+        lines.dedup_by(|line, before| line == before && is_node(line));
+    }
     lines
 }
 

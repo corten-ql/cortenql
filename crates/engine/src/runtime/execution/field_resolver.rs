@@ -219,7 +219,8 @@ fn wait_for_all<T: Clone + Send + Sync + 'static>(scope: &RequestScope, dispatch
 }
 
 /// Each field starts when the one before it is done, with everything below it that is not deferred.
-/// If one fails, the fields after it are not executed.
+/// If one fails, the fields after it are not executed. Each has a query result of its own, because the field before it
+/// can have changed what is in there.
 fn dispatch_serially(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
@@ -237,7 +238,8 @@ fn serial_step(
     mut dispatches: Vec<Dispatch<SlotValue>>,
 ) -> Outcome<Value<Dispatch<()>>> {
     while let Some(field) = fields.pop_front() {
-        let mut dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, true)?;
+        let mut dispatch =
+            resolve_field(&parameters.with_new_query_result().for_field(&object_type, &field)?, &field, true)?;
         // What is deferred goes on while the next field runs.
         dispatch.deep = parameters.scope().drive(dispatch.deep);
         let non_deferred = dispatch.non_deferred.clone();
@@ -275,17 +277,23 @@ fn resolve_field(
         parameters.request.probe.step(Step::ExecuteField, parameters)?;
     }
 
+    // What is below a mutation must not see anything that was read before the mutation ran.
+    let after = match is_mutation_or_subscription_field(parameters)? {
+        true => parameters.with_new_query_result(),
+        false => parameters.clone(),
+    };
+
     let result = parameters.current_object_engine_result.compute_if_absent(&key, || {
         launch_field_child_plans(parameters, field)?;
         let (result, check) = match is_parent {
             true => fetch_parent_field(parameters, field, &environment)?,
-            false => fetch_field(parameters, field, &environment),
+            false => fetch_field(parameters, &after, field, &environment),
         };
         Ok([result.map(|result| Ok(SlotValue::Raw(result)))?, check])
     })?;
 
     let nested = {
-        let (parameters, field) = (parameters.clone(), field.clone());
+        let (parameters, field) = (after, field.clone());
         result.clone().then(move |outcome| match outcome.and_then(raw_result) {
             Ok(result) if resolve_nested => {
                 let ty = parameters.step_info.ty.clone();
@@ -423,10 +431,11 @@ pub fn launch_query_plan(
 /// Gives the result and the access check. A failure of the engine is in both.
 fn fetch_field(
     parameters: &Arc<ExecutionParameters>,
+    after: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
 ) -> (FieldResult, CheckValue) {
-    try_fetch_field(parameters, field, environment).unwrap_or_else(|failure| {
+    try_fetch_field(parameters, after, field, environment).unwrap_or_else(|failure| {
         let location = field_location(parameters, field);
         let failure = InternalEngineException::wrap(failure, parameters.path().clone(), location);
         (Value::Failed(failure.clone()), Value::Failed(failure))
@@ -436,9 +445,11 @@ fn fetch_field(
 /// Starts the access check and the data fetcher of a field, and builds the result of the fetched value.
 ///
 /// The returned check combines the check of the field with that of the type it resolved to. Fields of
-/// mutations and subscriptions only run their data fetcher after the field check passed.
+/// mutations and subscriptions only run their data fetcher after the field check passed. `after` are the parameters
+/// for what happens once the data fetcher is done.
 fn try_fetch_field(
     parameters: &Arc<ExecutionParameters>,
+    after: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<(FieldResult, CheckValue)> {
@@ -446,11 +457,18 @@ fn try_fetch_field(
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let is_gated = is_mutation_or_subscription_field(parameters)?;
     let gate = is_gated.then(|| field_check.clone());
-    let fetched = fetch_value(parameters, field, environment, gate)?;
+    let mut fetched = fetch_value(parameters, field, environment, gate)?;
+    if is_gated && field.field_name() != "__typename" {
+        let request = parameters.request.clone();
+        fetched = fetched.then(move |fetched| {
+            request.forget_loaded();
+            Ok(Value::from_outcome(fetched))
+        })?;
+    }
 
     let field_type = parameters.step_info.unwrapped_non_null_type();
-    let result = resolution_result(parameters, field, &field_type, fetched)?;
-    let check = combine_with_type_check(parameters, environment, field_check.clone(), &field_type, result.clone())?;
+    let result = resolution_result(after, field, &field_type, fetched)?;
+    let check = combine_with_type_check(after, environment, field_check.clone(), &field_type, result.clone())?;
     Ok((result, check))
 }
 

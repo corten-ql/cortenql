@@ -61,6 +61,8 @@ and `1.5`), the names of packages and of the product. A few differences are know
   validation error.
 - **A global ID of another type**, where the field expects an author: CortenQL refuses it. Viaduct gives it to the
   resolver, which fails in some other way or answers with the wrong object.
+- **A node that is read again after a mutation**: CortenQL loads it again in the same request, since the mutation can have
+  changed it. Viaduct answers with what it loaded before. The log of a request with mutations has each node once.
 - **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
 - **A null in `@skip` or `@include`**: CortenQL takes it for false. Viaduct gives no response, or `data: null` without an
   error that says why, if it runs a selective resolver of a list again.
