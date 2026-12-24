@@ -28,7 +28,7 @@ fn golden() -> Vec<Row> {
     // Infinity is not JSON. Nothing in Rust can hold it, and the specification forbids it.
     let text = text.replace("\"output\":Infinity", "\"error\":\"\"").replace("\"output\":-Infinity", "\"error\":\"\"");
     let rows: Vec<Row> = text.lines().map(|line| serde_json::from_str(line).expect("it is JSON")).collect();
-    assert!(rows.len() > 5000, "{}", rows.len());
+    assert!(rows.len() > 3500, "{}", rows.len());
     rows.into_iter().filter(|row| !is_left_out(row)).collect()
 }
 fn is_left_out(row: &Row) -> bool {
@@ -90,7 +90,7 @@ fn literal(text: &JsonValue) -> Literal {
 fn the_oracle_follows_graphql_java() {
     let different = differences(|row| {
         let value = match row.operation.as_str() {
-            "variable" => model::from_variable(&row.scalar, &row.input),
+            "parseValue" => model::from_variable(&row.scalar, &row.input),
             "serialize" => model::to_response(&row.scalar, &row.input),
             "parseLiteral" => {
                 model::from_literal(&row.scalar, &InputValue::from_ast(&literal(&row.input)), &Map::new())
@@ -110,8 +110,6 @@ fn the_engine_follows_graphql_java() {
             "parseValue" => scalar.parse_value(&row.input),
             "serialize" => scalar.serialize(&row.input),
             "parseLiteral" => scalar.parse_literal(&literal(&row.input), &Map::new()),
-            // What `legacy_input_interceptor` of the engine does. `tests/spec.rs` sends variables through it.
-            "variable" => scalar.parse_value(&scalar.migrate_legacy_value(&row.input)),
             other => panic!("{other}"),
         };
         let message = |error: &str| error.trim_start_matches("CoercingException: ").to_owned();

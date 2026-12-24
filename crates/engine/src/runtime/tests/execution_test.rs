@@ -51,18 +51,18 @@ async fn variables_are_coerced() {
     assert_eq!(json!({"echo": 5}), setup.data(query).await);
     setup.variables = json!({"v": 7});
     assert_eq!(json!({"echo": 7}), setup.data(query).await);
-    // Numbers were strings once.
-    setup.variables = json!({"v": "7"});
-    assert_eq!(json!({"echo": 7}), setup.data(query).await);
-    setup.variables = json!({"v": {}});
-    let result = setup.run(query).await;
-    assert_eq!(None, result.data);
-    assert_eq!(1, result.errors.len());
-    assert!(result.errors[0].message.contains("'v'"), "{:?}", result.errors);
-    assert_eq!((1, 8), {
-        let location = &result.errors[0].locations.as_ref().unwrap()[0];
-        (location.line, location.column)
-    });
+    // A number as text is not a number.
+    for wrong in [json!("7"), json!({})] {
+        setup.variables = json!({"v": wrong});
+        let result = setup.run(query).await;
+        assert_eq!(None, result.data);
+        assert_eq!(1, result.errors.len());
+        assert!(result.errors[0].message.contains("'v'"), "{:?}", result.errors);
+        assert_eq!((1, 8), {
+            let location = &result.errors[0].locations.as_ref().unwrap()[0];
+            (location.line, location.column)
+        });
+    }
 }
 
 const INTROSPECTED: &str = r#"

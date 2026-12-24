@@ -23,13 +23,14 @@ pub fn is_scalar(name: &str) -> bool {
 
 /// The value that a resolver gets for what a client sent for a variable. `None` if it does not fit.
 ///
-/// This is more lenient than the specification: upstream's `LegacyInputInterceptor` makes a value what older
-/// versions of graphql-java accepted, such as `"true"` for a `Boolean`. A `DateTime` keeps its microseconds, as the
-/// Kotlin engine showed.
+/// The scalars of the specification only take their own kind of JSON, except that an `ID` can be anything. The others
+/// also take numbers that are written as text. A `DateTime` keeps its microseconds, as the Kotlin engine showed.
 pub fn from_variable(scalar: &str, value: &JsonValue) -> Option<JsonValue> {
     match (scalar, value) {
-        ("String" | "ID", _) => Some(java_text(value).into()),
-        ("Int" | "Float" | "Boolean", _) => to_response(scalar, value),
+        ("ID", _) => Some(java_text(value).into()),
+        ("String", JsonValue::String(_)) | ("Boolean", JsonValue::Bool(_)) => Some(value.clone()),
+        ("Int" | "Float", JsonValue::Number(_)) => to_response(scalar, value),
+        ("Int" | "Float" | "String" | "Boolean", _) => None,
         _ => convert(scalar, value),
     }
 }
