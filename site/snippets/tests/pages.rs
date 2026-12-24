@@ -114,7 +114,7 @@ async fn a_server_sends_deferred_fields_in_a_part_of_their_own() {
     let send = |accept: &'static str| {
         let request = defer_http::Request { query: request("defer"), operation_name: None, variables: None };
         let headers = HeaderMap::from_iter([(ACCEPT, HeaderValue::from_static(accept))]);
-        let response = defer_http::graphql(State(service.clone()), headers, Json(request));
+        let response = defer_http::graphql(State(service.clone()), headers, Ok(Json(request)));
         async {
             let response = response.await;
             let content_type = response.headers()[CONTENT_TYPE].to_str().unwrap().to_string();
@@ -159,7 +159,7 @@ async fn a_server_sends_events() {
     let send = |query: String, accept: &'static str| {
         let request = defer_http::Request { query, operation_name: None, variables: None };
         let headers = HeaderMap::from_iter([(ACCEPT, HeaderValue::from_static(accept))]);
-        subscriptions_http::graphql(State(service.clone()), headers, Json(request))
+        subscriptions_http::graphql(State(service.clone()), headers, Ok(Json(request)))
     };
     let response = send(request("subscriptions"), "text/event-stream, application/json").await;
     assert_eq!("text/event-stream", response.headers()[CONTENT_TYPE]);
