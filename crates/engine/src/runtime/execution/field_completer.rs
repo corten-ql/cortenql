@@ -24,6 +24,7 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
 use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNullException};
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
+use crate::runtime::execution::context::RequestState;
 use crate::runtime::execution::field_helpers::{
     collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
 };
@@ -364,6 +365,10 @@ fn complete_value(
         },
         EngineResult::List(cells) => complete_list(field, parameters, cells)?,
         EngineResult::PlainList(list) => complete_plain_list(field, parameters, list, &result.original_source)?,
+        EngineResult::Object(object) if is_hidden(parameters, object) => {
+            let message = "The client gets no value here, because its schema does not have the type of the object";
+            Value::Failed(record_failure(illegal_state(message), parameters, field))
+        }
         EngineResult::Object(object) => complete_nested_object(field, parameters, object, result)?,
     };
     validate_non_null(parameters, completed)
@@ -437,6 +442,15 @@ fn complete_list(
     })
 }
 
+/// Whether the schema of the client does not have this object here: its type, or that this is one of the types of the
+/// interface or union. Resolvers work with the full schema, so they can return it.
+fn is_hidden(parameters: &ExecutionParameters, object: &ObjectEngineResult) -> bool {
+    let RequestState { scoped_schema, active_schema, .. } = &*parameters.request;
+    let (declared, actual) = (parameters.step_info.ty.inner_named_type(), &object.object_type().name);
+    let schema = scoped_schema.schema();
+    scoped_schema != active_schema && declared != actual && !schema.is_subtype(declared, actual)
+}
+
 /// Completes the object that a field or item resolved to. For a `@parent` field, that is the object around
 /// the current one, with the parameters that it was fetched with.
 fn complete_nested_object(
@@ -466,14 +480,24 @@ fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outco
         let message = format!("Can't serialize value of type '{name}'");
         return Err(CoercingException { stage: CoercionStage::Serialize, message }.into());
     };
-    match parameters.schema().schema().types.get(name) {
-        Some(ExtendedType::Enum(definition)) => complete_enum(definition, json),
+    let RequestState { scoped_schema, active_schema, .. } = &*parameters.request;
+    match active_schema.schema().types.get(name) {
+        Some(ExtendedType::Enum(definition)) => {
+            let json = complete_enum(definition, json)?;
+            let is_visible = matches!(scoped_schema.schema().types.get(name),
+                Some(ExtendedType::Enum(visible)) if json.as_str().is_some_and(|value| visible.values.contains_key(value)));
+            if !is_visible {
+                let message = "The client gets no value here, because its schema does not have this value of the enum";
+                return Err(illegal_state(message));
+            }
+            Ok(json)
+        }
         _ => scalar_type(name).serialize(&json),
     }
 }
 
-/// Checks that the value is the name of a value of the enum. Only names in the schema that the request is
-/// executed against are valid; module code can know others.
+/// Checks that the value is the name of a value of the enum in the schema that the request is executed against. Module
+/// code can know others.
 fn complete_enum(definition: &EnumType, value: JsonValue) -> Outcome<JsonValue> {
     match &value {
         JsonValue::String(name) if definition.values.contains_key(name.as_str()) => Ok(value),

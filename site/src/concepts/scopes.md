@@ -38,4 +38,6 @@ On the website, `revenueToday` does not exist:
 
 A field outside of the scopes cannot be found by introspection either. Resolvers always work on the full schema, so a resolver for the website can [require](required-selections.md) a field that the website cannot see.
 
+A resolver can also return something that the client must not see: an object of a hidden type where the field has an interface or a union, or a hidden value of an enum. The client then gets null and an error in that place.
+
 If a schema has scopes, all types need them. `@scope(to: ["*"])` is for types that every client may use.

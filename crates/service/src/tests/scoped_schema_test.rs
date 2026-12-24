@@ -106,6 +106,55 @@ async fn introspection_below_the_root_shows_only_what_is_in_scope() {
 }
 
 #[tokio::test]
+async fn answers_have_only_what_is_in_scope() {
+    let sdl = r#"
+        interface Animal @scope(to: ["PUBLIC", "ADMIN"]) { name: String level: Level }
+        type Cat implements Animal @scope(to: ["PUBLIC", "ADMIN"]) { name: String level: Level }
+        type Spy implements Animal @scope(to: ["ADMIN"]) { name: String level: Level }
+        type Dog @scope(to: ["PUBLIC", "ADMIN"]) { name: String }
+        union Pet @scope(to: ["PUBLIC", "ADMIN"]) = Cat
+        extend union Pet @scope(to: ["ADMIN"]) = Dog
+        enum Level @scope(to: ["PUBLIC", "ADMIN"]) { LOW }
+        extend enum Level @scope(to: ["ADMIN"]) { SECRET }
+        extend type Query @scope(to: ["PUBLIC", "ADMIN"]) { animals: [Animal] pet: Pet level: Level levels: [Level] }"#;
+    let scopes = [scoped("PUBLIC"), scoped("ADMIN")];
+    let [public, admin] = scopes.each_ref().map(ScopeConfig::schema_id);
+    let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes(scopes);
+    let object = |context: &Arc<dyn EngineExecutionContext>, name: &str, fields: &[(&str, &str)]| {
+        let object_type = context.full_schema().schema().get_object(name).unwrap().clone();
+        let mut object = EngineObjectDataBuilder::from(object_type);
+        for (field, value) in fields {
+            object.put(*field, json!(value));
+        }
+        EngineValue::Object(object.build())
+    };
+    let module = Module::new("test")
+        .field("Query.animals", move |_, context| async move {
+            let animals = [("Cat", "LOW"), ("Spy", "LOW"), ("Cat", "SECRET")];
+            let animals = animals.map(|(name, level)| object(&context, name, &[("name", name), ("level", level)]));
+            Ok(EngineValue::List(animals.into()))
+        })
+        .field("Query.pet", move |_, context| async move { Ok(object(&context, "Dog", &[("name", "Rex")])) })
+        .value("Query.level", json!("SECRET"))
+        .value("Query.levels", json!(["LOW", "SECRET"]));
+    let cortenql = module.builder("").with_schema_configuration(configuration).build().await.unwrap();
+
+    let query = "{ animals { __typename level } pet { __typename } level levels }";
+    let animal = |name: &str, level: &str| json!({ "__typename": name, "level": level });
+    let expected = json!({ "animals": [animal("Cat", "LOW"), animal("Spy", "LOW"), animal("Cat", "SECRET")],
+        "pet": { "__typename": "Dog" }, "level": "SECRET", "levels": ["LOW", "SECRET"] });
+    assert_eq!(data(expected), run_for(&cortenql, &admin, query).await);
+
+    let result = run_for(&cortenql, &public, query).await;
+    let expected = json!({ "animals": [animal("Cat", "LOW"), null, { "__typename": "Cat", "level": null }],
+        "pet": null, "level": null, "levels": ["LOW", null] });
+    assert_eq!(expected, result["data"]);
+    assert_eq!(5, result["errors"].as_array().unwrap().len());
+    let text = result.to_string();
+    assert!(!["Spy", "Dog", "SECRET"].iter().any(|hidden| text.contains(hidden)), "{text}");
+}
+
+#[tokio::test]
 async fn unknown_schemas_give_an_error() {
     let (cortenql, ..) = cortenql().await;
     for id in [SchemaId::Base, SchemaId::None, SchemaId::scoped("other", ["SCOPE1"]).unwrap()] {
