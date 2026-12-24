@@ -160,7 +160,7 @@ fn coerce_variables(operation: &OperationRequest, definition: &OperationDefiniti
     let RequestState { scoped_schema, active_schema, .. } = &*operation.request;
     let coerce = |schema: &EngineSchema| {
         let definitions = definition.variables.iter().map(|variable| &**variable);
-        coerce_variable_values(schema.schema(), definitions, &operation.variables, None)
+        coerce_variable_values(schema.schema(), definitions, &operation.variables)
     };
     let variables = coerce(scoped_schema)?;
     if scoped_schema == active_schema {

@@ -104,7 +104,7 @@ fn coerce_variables(definitions: &str, raw: Value) -> Result<Value, cortenql_err
     let document = parse_document(&format!("query({definitions}) {{ __typename }}")).unwrap();
     let operation = document.definitions[0].as_operation_definition().unwrap();
     let definitions = operation.variables.iter().map(|definition| &**definition);
-    coerce_variable_values(&schema, definitions, raw.as_object().unwrap(), None).map(Value::Object)
+    coerce_variable_values(&schema, definitions, raw.as_object().unwrap()).map(Value::Object)
 }
 
 #[test]

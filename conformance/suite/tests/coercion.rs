@@ -28,7 +28,7 @@ fn judge(case: &Case, number: u64) -> Result<BTreeSet<&'static str>, String> {
             let given = gen::variables(&config, &case.schema, definitions, &mut draw);
             let expected = coercion::coerce_variable_values(&case.schema, definitions, &given);
             let variables = operation.variables.iter().map(|variable| &**variable);
-            let actual = coerce_variable_values(schema.schema(), variables, &given, None);
+            let actual = coerce_variable_values(schema.schema(), variables, &given);
             let form = |values| canonical(&JsonValue::Object(values));
             let (expected, actual) = (expected.map(form).ok(), actual.map(form));
             if expected.as_ref() != actual.as_ref().ok() {

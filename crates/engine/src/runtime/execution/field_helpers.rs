@@ -254,7 +254,7 @@ impl VariableSource {
                 raw.extend(resolver.resolve(&resolve_context, &context).await?);
             }
             let schema = self.context.full_schema().schema();
-            coerce_variable_values(schema, &plan.variable_definitions, &raw, None).map(Arc::new)
+            coerce_variable_values(schema, &plan.variable_definitions, &raw).map(Arc::new)
         }
         .boxed()
     }
