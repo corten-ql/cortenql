@@ -1,4 +1,4 @@
-//! The state of a request, and what tenant code can reach while the request executes.
+//! The state of a request, and what module code can reach while the request executes.
 //!
 //! `RequestState` holds what every part of a request shares: the schemas, the registry of resolvers, the
 //! settings and the caches of data loaders. `ExecutionParameters` (see `parameters`) refer to it from every
@@ -186,7 +186,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// What the runtime needs from its engine, in addition to the public interface. Upstream:
 /// `SubqueryInstrumentationEngine` and `SelectionSetCompletionEngine`.
 pub trait RuntimeEngine: Send + Sync {
-    /// The same engine, as tenant code sees it.
+    /// The same engine, as module code sees it.
     fn as_engine(&self) -> &Arc<dyn Engine>;
 
     /// Executes selections on a root type for a resolver at `parameters`, and waits for all their fields.

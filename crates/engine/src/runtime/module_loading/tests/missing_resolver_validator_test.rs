@@ -4,12 +4,12 @@ use std::sync::Arc;
 use cortenql_errors::throwable::Throwable;
 
 use super::{assert_contains, schema, TestResolver};
-use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
-use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
-use crate::runtime::tenant_loading::missing_resolver_validator::{
+use crate::runtime::module_loading::missing_resolver_validator::{
     MissingResolverValidationCtx, MissingResolverValidator, MissingResolversException,
 };
-use crate::runtime::tenant_loading::validator::Validator;
+use crate::runtime::module_loading::validator::Validator;
+use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
+use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 use crate::runtime::tests::failure;
 
 const SCHEMA: &str = "extend type Query { zebra: String @resolver, alpha: String @resolver, plain: Int, user: User }

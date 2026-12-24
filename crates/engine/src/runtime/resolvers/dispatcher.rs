@@ -1,8 +1,8 @@
 //! What the engine calls for fields, nodes and access checks, and where it finds them.
 //!
-//! A dispatcher wraps one executor of a tenant module and hides how it is called (directly, or through a data
+//! A dispatcher wraps one executor of a module and hides how it is called (directly, or through a data
 //! loader). The [`DispatcherRegistry`] of a schema maps coordinates and type names to dispatchers. It is built at
-//! startup by `tenant_loading` and read by execution and, as a [`RequiredSelectionSetRegistry`], by the planner.
+//! startup by `module_loading` and read by execution and, as a [`RequiredSelectionSetRegistry`], by the planner.
 use std::collections::HashMap;
 use std::sync::Arc;
 

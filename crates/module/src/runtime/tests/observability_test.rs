@@ -6,9 +6,7 @@ use cortenql_engine::api::resolver_instrumentation::{
 };
 use cortenql_engine::api::resolver_metadata::ResolverMetadata;
 use cortenql_engine::runtime::mat::MatSettings;
-use cortenql_errors::exceptions::{
-    ErroneousFieldException, FrameworkException, TenantResolverException, TenantUsageException,
-};
+use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
 
 use super::starwars::*;
 use super::*;
@@ -156,9 +154,9 @@ async fn error_of_item(error: impl Into<Throwable>) -> Throwable {
 }
 #[tokio::test]
 async fn errors_of_items_are_attributed_to_the_resolver() {
-    for error in [failure("broken"), TenantUsageException::new("broken", None).into()] {
+    for error in [failure("broken"), UsageException::new("broken", None).into()] {
         let error = error_of_item(error).await;
-        assert_eq!(["Film.rating"], error.downcast_ref::<TenantResolverException>().unwrap().resolvers()[..]);
+        assert_eq!(["Film.rating"], error.downcast_ref::<ResolverException>().unwrap().resolvers()[..]);
         assert_eq!("broken", (**error.throwable_cause().unwrap()).to_string());
     }
 }
@@ -166,8 +164,8 @@ async fn errors_of_items_are_attributed_to_the_resolver() {
 async fn errors_that_are_already_attributed_stay_as_they_are() {
     assert!(error_of_item(FrameworkException::new("broken", None)).await.is::<FrameworkException>());
     assert!(error_of_item(ErroneousFieldException::new(vec![])).await.is::<ErroneousFieldException>());
-    let error = error_of_item(TenantResolverException::new(failure("broken"), "Other.field")).await;
-    assert_eq!(["Other.field"], error.downcast_ref::<TenantResolverException>().unwrap().resolvers()[..]);
+    let error = error_of_item(ResolverException::new(failure("broken"), "Other.field")).await;
+    assert_eq!(["Other.field"], error.downcast_ref::<ResolverException>().unwrap().resolvers()[..]);
 }
 
 #[tokio::test]

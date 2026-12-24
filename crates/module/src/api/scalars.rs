@@ -39,12 +39,12 @@ trait Scalar: Sized {
     fn format(self) -> Option<Value>;
 }
 
-/// Reads a scalar from its internal form. Fails with a `TenantUsageException` if it has another form.
+/// Reads a scalar from its internal form. Fails with a `UsageException` if it has another form.
 fn parse<T: Scalar>(ty: &Type, value: &Value) -> Result<T, Throwable> {
     T::parse(value)
         .ok_or_else(|| usage_error(format!("Failed to parse value {value} for scalar type {}", ty.inner_named_type())))
 }
-/// The internal form of a scalar. Fails with a `TenantUsageException` if the value has none, such as NaN.
+/// The internal form of a scalar. Fails with a `UsageException` if the value has none, such as NaN.
 fn format<T: Scalar>(value: T) -> Result<Value, Throwable> {
     value.format().ok_or_else(|| usage_error(format!("Value cannot be converted from {}", type_name::<T>())))
 }

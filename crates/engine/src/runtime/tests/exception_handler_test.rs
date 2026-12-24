@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use cortenql_errors::exceptions::{
-    ErroneousFieldException, FieldError, FrameworkException, PathSegment as ErrorPathSegment, TenantResolverException,
+    ErroneousFieldException, FieldError, FrameworkException, PathSegment as ErrorPathSegment, ResolverException,
 };
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use serde_json::{json, Value as JsonValue};
@@ -83,8 +83,8 @@ async fn ordinary_failures() {
 #[tokio::test]
 async fn failures_of_resolvers_and_of_the_framework() {
     let actual = error("foo");
-    let inner = TenantResolverException::new(actual.clone(), "Human.name").into();
-    let outer = TenantResolverException::new(inner, "Starship.pilot").into();
+    let inner = ResolverException::new(actual.clone(), "Human.name").into();
+    let outer = ResolverException::new(inner, "Starship.pilot").into();
     let (errors, reported, _, metadata) = fail(&outer, Arc::new(NoopResolverErrorBuilder)).await;
     assert!(actual.same(&reported));
     assert_eq!(format!("{}: foo", actual.class_name()), errors[0].message);
@@ -107,7 +107,7 @@ async fn failures_of_resolvers_and_of_the_framework() {
 #[tokio::test]
 async fn nested_failures() {
     let actual = error("actual");
-    let resolver = TenantResolverException::new(actual.clone(), "Test.field").into();
+    let resolver = ResolverException::new(actual.clone(), "Test.field").into();
     let place = || ResultPath::root().segment("elsewhere");
     let fetching = FieldFetchingException::wrap(resolver, place(), None);
     let (errors, reported, _, metadata) = fail(&fetching, Arc::new(NoopResolverErrorBuilder)).await;
