@@ -1,7 +1,7 @@
 //! [`CortenQLBuilder`]: the settings of a service, and how a `CortenQL` is built from them.
 use std::sync::Arc;
 
-use cortenql_engine::api::checker_executor::{CheckerExecutorFactory, NoOpCheckerExecutorFactory};
+use cortenql_engine::api::checker_executor::CheckerExecutorFactory;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::error_reporter::ErrorReporter;
 use cortenql_engine::api::exceptions::GraphQLBuildError;
@@ -24,6 +24,7 @@ use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
+use crate::access_checks::CombinedCheckers;
 use crate::cortenql::CortenQL;
 use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory, DEFAULT_MAXIMUM_BYTES};
 use crate::engine_registry::EngineRegistry;
@@ -63,7 +64,7 @@ pub struct CortenQLBuilder {
     document_cache_bytes: u64,
     modules: Vec<ModuleResolvers>,
     has_builtin_resolvers: bool,
-    checker_executor_factory_creator: CheckerExecutorFactoryCreator,
+    checker_executor_factory_creators: Vec<CheckerExecutorFactoryCreator>,
     lenient_resolver_validation: bool,
 }
 impl Default for CortenQLBuilder {
@@ -78,7 +79,7 @@ impl Default for CortenQLBuilder {
             document_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             modules: Vec::new(),
             has_builtin_resolvers: true,
-            checker_executor_factory_creator: Arc::new(|_| Ok(Arc::new(NoOpCheckerExecutorFactory))),
+            checker_executor_factory_creators: Vec::new(),
             lenient_resolver_validation: false,
         }
     }
@@ -113,7 +114,10 @@ impl CortenQLBuilder {
         self.lenient_resolver_validation = is_lenient;
         self
     }
-    /// Sets the access checks of fields and types. By default nothing is checked.
+    /// Adds access checks of fields and types. By default nothing is checked.
+    ///
+    /// Can be called several times. If several have a check for the same field or type, all of them must allow access:
+    /// they run in the order in which they were added, and the first one that does not gives the error.
     pub fn with_checker_executor_factory(self, factory: Arc<dyn CheckerExecutorFactory>) -> Self {
         self.with_checker_executor_factory_creator(move |_| Ok(factory.clone()))
     }
@@ -123,7 +127,7 @@ impl CortenQLBuilder {
         mut self,
         create: impl Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync + 'static,
     ) -> Self {
-        self.checker_executor_factory_creator = Arc::new(create);
+        self.checker_executor_factory_creators.push(Arc::new(create));
         self
     }
     /// Sets how the engine of each schema gets parsed and validated documents. By default each engine caches
@@ -226,8 +230,9 @@ impl CortenQLBuilder {
     /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
     async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
         let full_schema = schemas.full_schema().clone();
+        let checkers = self.checker_executor_factory_creators.iter().map(|create| create(&full_schema));
         let mut factory = DispatcherRegistryFactory {
-            checker_executor_factory: (self.checker_executor_factory_creator)(&full_schema)?,
+            checker_executor_factory: Arc::new(CombinedCheckers(checkers.collect::<Result<_, _>>()?)),
             ..DispatcherRegistryFactory::new(&full_schema)
         };
         if !self.lenient_resolver_validation {
