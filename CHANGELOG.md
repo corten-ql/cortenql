@@ -39,6 +39,9 @@
 ### Fixed
 - A type with `@namespaceType` that contains itself, as in `type Films @namespaceType { films: Films }`, is an error that names the fields. Before, the compiler never finished.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
+- A schema without a query field compiles, as in an app whose first module only has types. The query type gets the field `_` then, for which the generated code was not valid. A schema can use the name `_` itself too: in Rust it is `__`.
+- Types can be called `Ok`, `Err`, `Some`, `None`, `From` and `SDL`, as in `union Result = Ok | Err`. In Rust, `SDL` is `SDL_`, because the text of the schema has that name.
+- A field called `clone` is `clone_` in Rust, so that the types still have the `clone` of Rust.
 
 ## 0.1.0 - 2026-12-24
 

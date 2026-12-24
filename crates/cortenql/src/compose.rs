@@ -274,8 +274,10 @@ mod tests {
             "schema/characters.graphqls",
             "schema/clash.graphqls",
             "schema/functions.graphqls",
+            "schema/names.graphqls",
             "schema/planets.graphqls",
             "schema/requirements.graphqls",
+            "schema/types.graphqls",
         ];
         assert!(combine([films(all)]).is_ok());
         // Where the program was not built, there are no sources.
