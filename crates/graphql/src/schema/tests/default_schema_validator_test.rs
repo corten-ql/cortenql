@@ -71,10 +71,7 @@ fn both_validators_find_what_is_wrong_within_a_file() {
         (
             "interface Named { name: String @inaccessible }
              type User implements Named { name: String @inaccessible }  type Query { user: User @inaccessible }",
-            vec![
-                "INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD",
-                "INACCESSIBLE_INTERFACE_FIELD",
-            ],
+            vec!["INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD", "INACCESSIBLE_INTERFACE_FIELD"],
             vec!["INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD", "INACCESSIBLE_INTERFACE_FIELD"],
         ),
         (
@@ -92,7 +89,7 @@ fn both_validators_find_what_is_wrong_within_a_file() {
 #[test]
 fn strict_mode_and_scope_consistency_are_optional() {
     let page_info = format!(
-        "{PREAMBLE} type MyEdge @edge {{ node: Int }}  union U = PageInfo
+        "{PREAMBLE} type MyEdge @edge {{ node: Int cursor: String }}  union U = PageInfo
          type MyConnection @connection {{ edges: [MyEdge] pageInfo: PageInfo! }}"
     );
     let scope = format!("{PREAMBLE} type Query @scope(to: [\"*\"]) {{ a: Int }}  extend type Query {{ b: Int }}");
