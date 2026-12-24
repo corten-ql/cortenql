@@ -7,9 +7,7 @@ use crate::api::resolver::VariablesProvider;
 use crate::api::resolver_context::VariablesContext;
 use apollo_compiler::collections::IndexSet;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
-use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
 use cortenql_engine::api::required_selection_set_support::parse_variable_type_entries;
-use cortenql_engine::api::variable_definitions::VariableFromFunctionDefinitions;
 use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
 use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::handle_module_errors_async;
@@ -54,19 +52,6 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
             .into());
         }
         Ok(variables)
-    }
-}
-impl<A: Arguments> VariableFromFunctionDefinitions for VariablesProviderExecutor<A> {
-    fn variable_names(&self) -> &IndexSet<String> {
-        &self.names
-    }
-    fn provide_variables<'a>(
-        &'a self,
-        _: &'a Arc<dyn SyncEngineObjectData>,
-        arguments: &'a JsonMap,
-        context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
-        self.provide(arguments, context).boxed()
     }
 }
 impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
