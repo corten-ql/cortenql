@@ -20,6 +20,8 @@
 - The answer to a client with a scope never has a type or an enum value that its scope hides. If a resolver returned one, through an interface, a union, `node` or an enum, the client got it, even with the name of the type. Now that place is null, with an error that names neither.
 - A schema is refused if the default value of an input field leads back to itself, as in `input Filter { not: Filter = {} }`. It has no end, so a request that used it overflowed the stack, which ends the whole process. The error names the fields, both when the schema is compiled and when the service starts.
 
+- The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB.
+
 ### Added
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 - `with_introspection(false)` on the builder refuses `__schema` and `__type` in the queries of clients.

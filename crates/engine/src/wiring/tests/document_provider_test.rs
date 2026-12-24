@@ -92,6 +92,31 @@ async fn errors_are_located_by_characters() {
 }
 
 #[tokio::test]
+async fn a_variable_counts_wherever_it_is_used() {
+    let schema = "extend type Query { a(texts: [String], json: JSON): Int }";
+    let resolver = || Resolver::new(|_| async { Ok(json!(1)) });
+    let engine = |bytes| {
+        module(schema).field("Query.a", resolver()).config(|c| c.query_limits.max_argument_bytes = bytes).engine()
+    };
+    let long = "x".repeat(1_000);
+    let ten_fields: String = (0..10).map(|i| format!("a{i}: a(texts: [$v]) ")).collect();
+    let queries = [
+        ten_fields,
+        format!("a(texts: [{}])", "$v ".repeat(10)),
+        format!("a(json: {{ list: [{}] }})", "$v ".repeat(10)),
+        format!("a(texts: [$v]) {}", (0..9).map(|i| format!("b{i}: a(texts: [\"{long}\"]) ")).collect::<String>()),
+    ];
+    for query in queries {
+        let query = format!("query($v: String) {{ {query} }}");
+        let refused = engine(9_999).run_with(&query, json!({"v": long})).await;
+        assert!(errors(&refused)[0].contains("and only 9999 are allowed"), "{query}: {:?}", errors(&refused));
+        assert!(!refused.is_data_present);
+        let accepted = engine(12_000).run_with(&query, json!({"v": long})).await;
+        assert!(errors(&accepted).is_empty(), "{query}: {:?}", errors(&accepted));
+    }
+}
+
+#[tokio::test]
 async fn queries_that_ask_for_too_much_are_refused() {
     let engine = |change: fn(&mut QueryLimits)| {
         let module = module("extend type Query { a: Int nested: Nested } type Nested { query: Query }");
