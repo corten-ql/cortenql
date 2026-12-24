@@ -92,7 +92,7 @@ impl<T: Object> ObjectBuilder<T> {
     pub fn build(self) -> Result<T, Throwable> {
         let overlay = self.data?.into_object();
         let data: Arc<dyn EngineObjectData> = match self.base {
-            Some(base) => Arc::new(OverlayEngineObjectData::new(overlay, base)),
+            Some(base) => Arc::new(OverlayEngineObjectData::new(overlay, base)?),
             None => overlay,
         };
         Ok(T::from_base(ObjectBase::new(self.context, EngineObjectRef::Data(data))))

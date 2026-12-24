@@ -26,7 +26,7 @@ fn object(fields: &[(&str, Value)]) -> Arc<dyn SyncEngineObjectData> {
 #[tokio::test]
 async fn fields_come_from_the_overlay_first() {
     let base = object(&[("a", json!("base")), ("b", json!(10))]);
-    let data = OverlayEngineObjectData::new(object(&[("a", json!(null)), ("c", json!("overlay"))]), base);
+    let data = OverlayEngineObjectData::new(object(&[("a", json!(null)), ("c", json!("overlay"))]), base).unwrap();
     for (field, expected) in [("a", json!(null)), ("b", json!(10)), ("c", json!("overlay"))] {
         let expected = EngineValue::from(expected);
         assert!(data.is_present(field));
@@ -82,11 +82,24 @@ impl SyncEngineObjectData for Unreadable {
 fn the_base_is_only_read_for_fields_that_are_not_replaced() {
     let object_type = object_type();
     let base = Arc::new(Unreadable(object_type.clone()));
-    let once = OverlayEngineObjectData::new(object(&[("a", json!("first"))]), base);
-    let twice = OverlayEngineObjectData::new(object(&[("a", json!("second"))]), Arc::new(once));
+    let once = OverlayEngineObjectData::new(object(&[("a", json!("first"))]), base).unwrap();
+    let twice = OverlayEngineObjectData::new(object(&[("a", json!("second"))]), Arc::new(once)).unwrap();
     assert_eq!(&object_type, twice.object_type());
     assert_eq!(EngineValue::from(json!("second")), twice.get("a").unwrap());
     assert!(twice.is_present("b") && !twice.is_present("c"));
     assert_eq!("unreadable", (*twice.get("b").unwrap_err()).to_string());
     assert_eq!("unreadable", (*twice.get_or_null("b").unwrap_err()).to_string());
+}
+
+/// Each copy used to keep the one before it, and dropping or reading a long chain of them overflows the stack.
+#[test]
+fn copies_of_copies_are_not_a_chain() {
+    let mut data: Arc<dyn SyncEngineObjectData> = object(&[("a", json!("base")), ("c", json!("base"))]);
+    let first = object(&[("a", json!(1))]);
+    let others = [object(&[("b", json!(2))]), object(&[("b", json!(3))])];
+    for overlay in [first].iter().chain(others.iter().cycle().take(100_000)) {
+        data = Arc::new(OverlayEngineObjectData::new(overlay.clone(), data).unwrap());
+    }
+    let read = |field| data.get(field).unwrap();
+    assert_eq!([json!(1), json!(3), json!("base")].map(EngineValue::from), ["a", "b", "c"].map(read));
 }
