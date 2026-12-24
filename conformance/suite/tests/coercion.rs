@@ -2,29 +2,15 @@
 //! within a request, but leaves out what a finding excludes, and can only see what a resolver gets.
 use std::collections::BTreeSet;
 
-use apollo_compiler::ast::{Document, Type};
-use apollo_compiler::schema::ExtendedType;
-use apollo_compiler::Schema;
+use apollo_compiler::ast::Document;
 use cortenql_conformance::adapter;
 use cortenql_conformance::property::check_by;
 use cortenql_conformance_model::case::{Case, TypeKind};
 use cortenql_conformance_model::gen::{self, Draw, GenConfig};
 use cortenql_conformance_model::reference::coercion;
 use cortenql_conformance_model::scalars::canonical;
-use cortenql_errors::throwable::Throwable;
-use cortenql_graphql::scalars::{java_string, scalar_type};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use serde_json::Value as JsonValue;
-
-/// What `LegacyInputInterceptor` of upstream does. The engine has the same, but not for others to use.
-fn interceptor(schema: &Schema, ty: &Type, value: &JsonValue) -> Result<JsonValue, Throwable> {
-    let (Type::Named(name) | Type::NonNullNamed(name)) = ty else { return Ok(value.clone()) };
-    match (schema.types.get(name), name.as_str()) {
-        (Some(ExtendedType::Enum(_)), _) | (_, "Long") => Ok(java_string(value).into()),
-        (Some(ExtendedType::Scalar(_)), _) => Ok(scalar_type(name).migrate_legacy_value(value)),
-        _ => Ok(value.clone()),
-    }
-}
 
 fn judge(case: &Case, number: u64) -> Result<BTreeSet<&'static str>, String> {
     let schema = adapter::schema(case).map_err(|error| error.to_string())?;
@@ -42,7 +28,7 @@ fn judge(case: &Case, number: u64) -> Result<BTreeSet<&'static str>, String> {
             let given = gen::variables(&config, &case.schema, definitions, &mut draw);
             let expected = coercion::coerce_variable_values(&case.schema, definitions, &given);
             let variables = operation.variables.iter().map(|variable| &**variable);
-            let actual = coerce_variable_values(schema.schema(), variables, &given, Some(interceptor));
+            let actual = coerce_variable_values(schema.schema(), variables, &given);
             let form = |values| canonical(&JsonValue::Object(values));
             let (expected, actual) = (expected.map(form).ok(), actual.map(form));
             if expected.as_ref() != actual.as_ref().ok() {

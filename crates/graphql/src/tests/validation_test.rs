@@ -3,7 +3,7 @@
 
 use crate::ast_node::parse_document;
 use crate::graphql_schema::GraphQLSchema;
-use crate::validation::{validate_document, ValidationError};
+use crate::validation::{validate_document, ValidationError, ValidationErrorType};
 
 const SCHEMA: &str = include_str!("fixtures/validation/schema.graphqls");
 const EXPECTED: &str = include_str!("fixtures/validation/expected.txt");
@@ -26,4 +26,46 @@ fn gives_the_errors_of_graphql_java() {
         queries += 1;
     }
     assert!(queries > 500, "only {queries} queries");
+}
+
+/// Both documents are small, and valid otherwise.
+#[test]
+fn documents_that_take_too_much_work_are_refused() {
+    let schema = super::schema(
+        "type Query { a: Any } interface Any { next: Any }
+        type A implements Any { next: Any } type B implements Any { next: Any }",
+    );
+    // Every operation looks at all fields of the fragment.
+    let operations = |count: usize| {
+        let operations: String = (0..count).map(|i| format!("query q{i} {{ ...F }} ")).collect();
+        format!("{operations} fragment F on Query {{ {} }}", "__typename ".repeat(count))
+    };
+    // On each level, the fields below `A` are merged with others than those below `B`.
+    let combinations = |levels: usize| {
+        let mut text = "{ a { ...F0 } } ".to_owned();
+        for i in 0..levels {
+            let next = i + 1;
+            text += &format!(
+                "fragment F{i} on Any {{ ... on A {{ next {{ ...F{next} ...A{i}_{next} }} }}
+                    ... on B {{ next {{ ...F{next} ...B{i}_{next} }} }} }} "
+            );
+            for name in ["A", "B"] {
+                for j in next..levels {
+                    text += &format!("fragment {name}{i}_{j} on Any {{ next {{ ...{name}{i}_{} }} }} ", j + 1);
+                }
+                text += &format!("fragment {name}{i}_{levels} on Any {{ __typename }} ");
+            }
+        }
+        text + &format!("fragment F{levels} on Any {{ __typename }}")
+    };
+    let errors = |text: String| {
+        let errors = validate_document(&schema, &parse_document(&text).unwrap());
+        Vec::from_iter(errors.into_iter().map(|error| error.error_type))
+    };
+    for text in [operations(100), combinations(8)] {
+        assert!(errors(text).is_empty());
+    }
+    for text in [operations(2_000), combinations(30)] {
+        assert_eq!([ValidationErrorType::MaxValidationStepsExceeded], errors(text)[..]);
+    }
 }

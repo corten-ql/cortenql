@@ -9,8 +9,10 @@
 - A service does not start if its own `CheckerExecutorFactory` has a check for an interface, a field of one, a union or a root type such as `Query`. The engine never runs such a check, so it had no effect either.
 - A value that a data fetcher of the engine returns together with an error is guarded by the access check of its field. Before, the error let the value past the check. Resolvers with `#[resolver]` cannot return both.
 - The caches of parsed queries and of query plans are limited by the memory that they take, about 192 MiB together, and no longer by the number of queries. Before, 30 different queries of 0.2 MB kept 2.7 GB. `with_query_cache_bytes` on the builder changes the limit. Queries with errors are not remembered anymore.
+- The validation of a query stops after a million steps, which take a fraction of a second, and refuses the query with one error. Before, a query of 19 KB could keep a processor core busy for 27 seconds.
 
 ### Changed
+- A variable has to be of the type that it is declared with, as the GraphQL specification says. A request with `"true"` for a `Boolean`, `"5"` for an `Int`, `"1.5"` for a `Float` or `5` for a `String` is now an error. Before, such values were converted, as old versions of graphql-java did. Variables that a resolver gives to its required selections follow the same rule. An `ID` can still be a number, and a `Long` or a `BigDecimal` text.
 - `cortenql_tenant_api` and `cortenql_tenant_runtime` are one package, `cortenql_module`. `cortenql::tenant_api` is now `cortenql::module::api`, and `cortenql::tenant_runtime` is `cortenql::module::runtime`. `cortenql::module::runtime::tenant_module` is `cortenql::module::runtime::resolvers`.
 - A tenant is now called a module, the word that `module!` and `cortenql add module` had already. `Tenant` is `Module`, `TenantModule` is `Resolvers` and `tenant_module!` is `resolvers!`. A service whose modules use `module!` compiles without a change.
 - `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
