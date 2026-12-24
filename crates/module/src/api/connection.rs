@@ -57,7 +57,8 @@ fn invalid(message: String) -> Throwable {
 /// - [`from_edges`](Self::from_edges): the resolver made the edges and their cursors itself.
 ///
 /// The functions that take items leave out those for which `build_node` gives `None`. The other
-/// items keep the cursor of their position. None of the methods fails: as with other builders, an error is
+/// items keep the cursor of their position. If a page has only such items, the page info has the cursors of the first and
+/// last one, so that the client can go on to the next page. None of the methods fails: as with other builders, an error is
 /// kept and `build()` returns it.
 ///
 /// ```ignore
@@ -88,14 +89,13 @@ pub trait ConnectionBuilder: Sized {
         has_previous_page: bool,
     ) -> Self {
         let builder = self.object_builder();
-        let page_info = handle_framework_errors("ConnectionBuilder.fromEdges", || {
+        let cursors = handle_framework_errors("ConnectionBuilder.fromEdges", || {
             let start_cursor = edges.first().map(|edge| cursor(edge.base())).transpose()?;
             let end_cursor = edges.last().map(|edge| cursor(edge.base())).transpose()?;
-            page_info(builder.context(), has_next_page, has_previous_page, [start_cursor, end_cursor])
+            Ok([start_cursor, end_cursor])
         });
-        builder.put("edges", edges);
-        match page_info {
-            Ok(page_info) => builder.put("pageInfo", PageInfo(page_info)),
+        match cursors {
+            Ok(cursors) => put_page(builder, edges, has_next_page, has_previous_page, cursors),
             Err(error) => builder.fail(error),
         }
         self
@@ -153,18 +153,26 @@ pub trait ConnectionBuilder: Sized {
                      the slice."
                 )));
             }
-            let mut edges = vec![];
+            let (mut edges, mut left_out) = (vec![], [None, None]);
             for (position, item) in (offset..).zip(items.into_iter().take(limit.max(0) as usize)) {
-                let Some(node) = build_node(item)? else { continue };
+                let Some(node) = build_node(item)? else {
+                    let cursor = OffsetCursor::from_offset(position)?.0;
+                    left_out = [left_out[0].take().or_else(|| Some(cursor.clone())), Some(cursor)];
+                    continue;
+                };
                 let mut edge = ObjectBuilder::<<Self::Connection as Connection>::Edge>::new(&context);
                 edge.put("node", node);
                 edge.put("cursor", OffsetCursor::from_offset(position)?.0);
                 edges.push(edge.build()?);
             }
-            Ok(edges)
+            Ok((edges, left_out))
         };
         match build_edges() {
-            Ok(edges) => self.from_edges(edges, has_next_page, offset > 0),
+            Ok((edges, left_out)) if edges.is_empty() => {
+                put_page(self.object_builder(), edges, has_next_page, offset > 0, left_out);
+                self
+            }
+            Ok((edges, _)) => self.from_edges(edges, has_next_page, offset > 0),
             Err(error) => {
                 self.object_builder().fail(error);
                 self
@@ -199,6 +207,22 @@ pub trait ConnectionBuilder: Sized {
         let has_next_page = i64::from(offset) + i64::from(limit) < i64::from(count);
         let items = items.into_iter().skip(offset as usize);
         self.from_slice_at(OffsetLimit { offset, limit }, items, has_next_page, build_node)
+    }
+}
+
+/// Sets the edges and the page info of a connection. The cursors are the start and the end cursor.
+fn put_page<C: Connection>(
+    builder: &mut ObjectBuilder<C>,
+    edges: Vec<C::Edge>,
+    has_next_page: bool,
+    has_previous_page: bool,
+    cursors: [Option<String>; 2],
+) {
+    let page_info = page_info(builder.context(), has_next_page, has_previous_page, cursors);
+    builder.put("edges", edges);
+    match page_info {
+        Ok(page_info) => builder.put("pageInfo", PageInfo(page_info)),
+        Err(error) => builder.fail(error),
     }
 }
 
