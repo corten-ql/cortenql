@@ -2,6 +2,7 @@
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use cortenql_engine::api::caller::Caller;
@@ -24,7 +25,7 @@ use crate::input::Arguments;
 use crate::object::{to_object, EngineObjectRef, Object};
 use crate::output_value::usage_error;
 use crate::reflect::{CompositeField, GraphQLType, Mutation, NodeObject, Query, RootObjectField};
-use crate::resolver::{HasObjectValue, MutationField, ResolverField, SelectiveField, SelectiveNode};
+use crate::resolver::{HasObjectValue, MutationField, ResolverField, SelectiveField, SelectiveNode, SubscriptionField};
 use crate::selection_set::SelectionSet;
 use crate::variables::Variables;
 
@@ -39,6 +40,8 @@ struct ResolverInner {
     engine: Arc<dyn EngineExecutionContext>,
     /// The named fragments of the module, which operations can use.
     fragments: Arc<FragmentDefinitions>,
+    /// Whether the resolver of a subscription has returned its stream, which goes on after the request.
+    stream_runs: AtomicBool,
 }
 
 impl Deref for ResolverContext {
@@ -52,7 +55,7 @@ impl ResolverContext {
     /// Called by the tenant runtime. `fragments` are the named fragments of the module.
     pub fn new(engine: Arc<dyn EngineExecutionContext>, fragments: Arc<FragmentDefinitions>) -> Self {
         let context = Context::from_engine(&*engine);
-        Self(Arc::new(ResolverInner { context, engine, fragments }))
+        Self(Arc::new(ResolverInner { context, engine, fragments, stream_runs: AtomicBool::new(false) }))
     }
 
     /// Runs a query within the same request and returns its result as the query type. `operation` is a document
@@ -81,6 +84,12 @@ impl ResolverContext {
         variables: Variables,
         options: ResolveSelectionSetOptions,
     ) -> Result<T, Throwable> {
+        if self.0.stream_runs.load(Ordering::Relaxed) {
+            return Err(usage_error(format!(
+                "ctx.{name} only works before the resolver of a subscription returns its stream. An event can refer to \
+                 nodes with ctx.node_ref, and the engine loads them for each event."
+            )));
+        }
         let selections =
             handle_framework_errors("selectionsForOperation", || self.selections(T::NAME, operation, variables))?;
         handle_framework_errors_async(name, async {
@@ -253,6 +262,49 @@ impl<F: SelectiveField + CompositeField> FieldContext<F> {
     /// have their own resolver.
     pub fn owned_selections(&self) -> Result<SelectionSet<F::Type>, Throwable> {
         owned(self, self.0.selections.as_ref(), ResolverType::Field)
+    }
+}
+
+/// What the resolver of the subscription field `F` gets: the arguments of the field, and what it needs to make the
+/// value for each event.
+///
+/// It dereferences to [`ResolverContext`] and from there to [`Context`], like a [`FieldContext`]. Cheap to clone.
+///
+/// The stream goes on after the request that started it. There, [`node_ref`](ResolverContext::node_ref),
+/// [`root_field_ref`](ResolverContext::root_field_ref) and builders work, and the engine loads what they refer to anew
+/// for each event. But [`query`](ResolverContext::query) only works before the resolver returns the stream.
+pub struct SubscriptionContext<F: SubscriptionField>(Arc<SubscriptionInner<F>>);
+
+/// The shared content of a [`SubscriptionContext`].
+struct SubscriptionInner<F: SubscriptionField> {
+    resolver: ResolverContext,
+    arguments: F::Arguments,
+}
+
+impl<F: SubscriptionField> Clone for SubscriptionContext<F> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+impl<F: SubscriptionField> Deref for SubscriptionContext<F> {
+    type Target = ResolverContext;
+    fn deref(&self) -> &ResolverContext {
+        &self.0.resolver
+    }
+}
+impl<F: SubscriptionField> SubscriptionContext<F> {
+    /// Called by the tenant runtime.
+    pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Throwable> {
+        let arguments = F::Arguments::from_data(&resolver, &selector.arguments)?;
+        Ok(Self(Arc::new(SubscriptionInner { resolver, arguments })))
+    }
+    /// Called by the tenant runtime when the resolver has returned its stream. Queries fail from then on.
+    pub fn stream_runs(&self) {
+        self.0.resolver.0.stream_runs.store(true, Ordering::Relaxed);
+    }
+    /// The arguments of the field, as the generated arguments type, or `NoArguments`.
+    pub fn arguments(&self) -> &F::Arguments {
+        &self.0.arguments
     }
 }
 

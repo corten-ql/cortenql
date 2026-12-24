@@ -71,6 +71,18 @@ fn mutations_can_neither_be_batched_nor_selective() {
 }
 
 #[test]
+fn subscriptions_have_a_kind_of_resolver_of_their_own() {
+    let sdl = "extend type Query { a: Int } extend type Subscription { a: Int @resolver }";
+    let code = generate(sdl);
+    assert!(code.contains("SubscriptionField for subscription::A"), "{code}");
+    assert!(!code.contains("UnbatchedField") && !code.contains("HasObjectValue"), "{code}");
+    for option in ["isBatching", "isSelective"] {
+        let expected = format!("@resolver({option}: true) is not supported on subscription field Subscription.a");
+        assert_eq!(expected, error(&sdl.replace("@resolver", &format!("@resolver({option}: true)"))));
+    }
+}
+
+#[test]
 fn id_of_needs_a_node_type() {
     let expected = "@idOf(type: \"Nothing\") references undefined type `Nothing`";
     assert_eq!(expected, error("extend type Query { a: ID @idOf(type: \"Nothing\") }"));

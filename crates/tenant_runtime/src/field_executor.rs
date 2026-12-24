@@ -1,7 +1,7 @@
 //! Adapts field resolvers of the tenant API to the executors that the engine calls.
 //!
 //! A [`FieldExecutor`] holds what the engine has to know about a resolver: its required selections, its
-//! variables and its metadata. Its invoker, [`Unbatched`] or [`Batched`], makes the contexts and calls the
+//! variables and its metadata. Its invoker, [`Unbatched`], [`Batched`] or [`Subscribing`], makes the contexts and calls the
 //! resolver, and attributes failures to it.
 use std::future::Future;
 use std::marker::PhantomData;
@@ -12,6 +12,7 @@ use cortenql_engine::api::batch_execution_context::invocation_context_for;
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::event_source::EventSource;
 use cortenql_engine::api::execution_attribution::ExecutionAttribution;
 use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use cortenql_engine::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
@@ -34,10 +35,12 @@ use cortenql_graphql::selections_parser::{
 use cortenql_tenant_api::output_value::OutputValue;
 use cortenql_tenant_api::reflect::{Field, GraphQLType};
 use cortenql_tenant_api::resolver::{
-    BatchFieldResolver, BatchedField, FieldResolver, ResolverField, UnbatchedField, VariablesProvider,
+    BatchFieldResolver, BatchedField, FieldResolver, ResolverField, SubscriptionField, SubscriptionResolver,
+    UnbatchedField, VariablesProvider,
 };
-use cortenql_tenant_api::resolver_context::{FieldContext, ResolverContext};
+use cortenql_tenant_api::resolver_context::{FieldContext, ResolverContext, SubscriptionContext};
 use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::stream::{self, StreamExt};
 
 use crate::variables_provider_executor::VariablesProviderExecutor;
 
@@ -230,6 +233,47 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
 }
 
 impl<R> Clone for Unbatched<R> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone())
+    }
+}
+
+/// Calls the resolver of a subscription field, which gives a stream of events.
+pub(crate) struct Subscribing<R>(pub Arc<R>);
+impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subscribing<R> {
+    const IS_BATCHING: bool = false;
+
+    fn resolver_name() -> &'static str {
+        R::resolver_name()
+    }
+    async fn invoke(
+        &self,
+        executor: &FieldExecutor<F, Self>,
+        selectors: &[Arc<FieldSelector>],
+        context: &Arc<dyn EngineExecutionContext>,
+        _: Instrumentation<'_>,
+    ) -> Result<FieldResults, Throwable> {
+        let selector = single(selectors)?;
+        let start = async {
+            let context = ResolverContext::new(context.clone(), executor.fragments.clone());
+            let context = SubscriptionContext::<F>::new(context, selector)?;
+            let events =
+                handle_tenant_errors_async(R::resolver_name(), async { self.0.subscribe(context.clone()).await })
+                    .await?;
+            context.stream_runs();
+            let events = stream::try_unfold((events, context), |(mut events, context)| async {
+                // The stream is code of the tenant too, and it can panic.
+                let next = async { events.next().await.transpose() };
+                let Some(event) = handle_tenant_errors_async(R::resolver_name(), next).await? else { return Ok(None) };
+                Ok(Some((event.to_engine(&context)?, (events, context))))
+            });
+            Ok(EventSource::value(events.boxed()))
+        };
+        Ok(FieldResults::from_iter([(selector.clone(), start.await)]))
+    }
+}
+
+impl<R> Clone for Subscribing<R> {
     fn clone(&self) -> Self {
         Self(self.0.clone())
     }
