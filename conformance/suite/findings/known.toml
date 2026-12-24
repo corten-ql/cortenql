@@ -120,6 +120,17 @@ examples = ["validation: 035-variable-in-list-of-json.graphql"]
 excludes = ["variable_in_list_of_json"]
 
 [[finding]]
+id = "036-failure-of-a-denied-field"
+title = "A denied field that failed has the error of the checker, while the Kotlin engine shows that of the resolver"
+examples = [
+    "jvm: 015-denied-missing-node",
+    "jvm: selective-15",
+    "jvm: selective-32",
+    "jvm: viaduct-15",
+    "jvm: viaduct-32",
+]
+
+[[finding]]
 id = "037-batch-item-of-a-denied-object"
 title = "A batch resolver may not be called for an object that is denied, while the Kotlin engine calls it"
 examples = ["jvm: viaduct-54", "jvm: selective-54"]
