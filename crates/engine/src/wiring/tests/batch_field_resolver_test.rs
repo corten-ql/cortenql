@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::join_all;
 use serde_json::{json, Value};
+use tokio::sync::Notify;
 
 use super::harness::*;
 
@@ -126,4 +127,30 @@ async fn the_resolver_of_a_node_needs_the_same_batch() {
         .field("User.role", roles())
         .engine();
     engine.assert_data("{ me { role } }", json!({"me": {"role": "role of role of Ada"}})).await;
+}
+
+#[tokio::test]
+async fn a_batch_that_only_needs_ids_does_not_wait_for_the_nodes() {
+    let stock_is_known = Arc::new(Notify::new());
+    let has_stock = stock_is_known.clone();
+    let sdl = "extend type Query { book: Book } type Book implements Node { id: ID! title: String stock: Int }";
+    let stock = Resolver::batch(move |selectors, _| {
+        has_stock.notify_one();
+        async move { each(selectors, |_| Ok(json!(3).into())) }
+    });
+    let engine = module(sdl)
+        .field("Query.book", Resolver::new(|call| async move { Ok(call.node("Book", "1")) }))
+        .node(
+            "Book",
+            NodeResolver::new(move |_, context| {
+                let stock_is_known = stock_is_known.clone();
+                async move {
+                    stock_is_known.notified().await;
+                    Ok(object(context.full_schema(), "Book", json!({"title": "Tides"})) as _)
+                }
+            }),
+        )
+        .field("Book.stock", stock.object(required("Book", "id")))
+        .engine();
+    engine.assert_data("{ book { title stock } }", json!({"book": {"title": "Tides", "stock": 3}})).await;
 }

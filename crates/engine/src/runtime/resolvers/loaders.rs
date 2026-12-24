@@ -7,11 +7,12 @@
 //! every key.
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::pin::pin;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
-use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::future::{select, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -273,7 +274,7 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
         async move {
             let context = resolver_context(context, self.resolver_metadata())?;
             if self.resolver.is_batching() && self.object_selection_set.is_some() {
-                wait_for_object(&context).await;
+                wait_for_object(&context, &*object_value).await;
             }
             let resolver = ResolverCall {
                 metadata: self.resolver_metadata(),
@@ -296,14 +297,16 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
         .boxed()
     }
 }
-/// Waits until the object of the field is there, if it comes from a reference.
+/// Waits until the object of the field is there, if it comes from a reference, or until all that the resolver requires
+/// of it is. The `id` of a node is known before the node is loaded, and a resolver that only needs that should not wait.
 ///
-/// The batch waits for the required data of all its items. If an item of an object that is not there yet were in it,
-/// the batch would hang when that object needs another item of the same batch, for its access check for example.
-async fn wait_for_object(context: &EngineExecutionContextImpl) {
+/// The batch waits for the required data of all its items. If an item that still needs its object were in it, the batch
+/// would hang when that object needs another item of the same batch, for its access check for example.
+async fn wait_for_object(context: &EngineExecutionContextImpl, required: &dyn EngineObjectDataFactory) {
     if let Some(parameters) = &context.execution {
-        // The resolver gets a failure when it reads the object.
-        let _ = parameters.current_object_engine_result.resolution().wait().await;
+        let resolution = parameters.current_object_engine_result.resolution();
+        // The resolver gets the failure of either when it reads the object.
+        select(pin!(resolution.wait()), required.create()).await;
     }
 }
 /// Wraps a factory as the getter that a selector carries.
