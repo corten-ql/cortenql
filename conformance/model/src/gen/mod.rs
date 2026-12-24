@@ -10,6 +10,7 @@ pub mod operation;
 mod random;
 mod requirements;
 pub mod schemas;
+mod subscription;
 mod values;
 mod world;
 
@@ -97,6 +98,8 @@ pub struct GenConfig {
     pub operation_count_weight: f64,
     /// That the operation is a mutation, if the schema has any.
     pub mutation_weight: f64,
+    /// That a query becomes a subscription.
+    pub subscription_weight: f64,
     /// That a nullable value of the world is null.
     pub implicit_null_value_weight: f64,
     /// That a field gives null against its type, or has such an item.
@@ -146,6 +149,7 @@ impl Default for GenConfig {
             explicit_null_value_weight: 0.1,
             operation_count_weight: 0.1,
             mutation_weight: 0.3,
+            subscription_weight: 0.0,
             implicit_null_value_weight: 0.1,
             null_non_nullable_weight: 0.03,
             resolver_exception_weight: 0.05,
@@ -178,8 +182,13 @@ impl GenConfig {
         let (operation, variables) = operation::generate(self, &schema, &mut draw);
         let checkers = Vec::new();
         let is_by_reference = own.chance(self.reference_weight);
-        let mut case = Case { schema, world, resolvers, nodes, checkers, data, is_by_reference, operation, variables };
+        let events = Vec::new();
+        let mut case =
+            Case { schema, world, resolvers, nodes, checkers, data, is_by_reference, events, operation, variables };
         requirements::generate(self, &mut case, &mut own);
+        if own.chance(self.subscription_weight) {
+            subscription::subscribe(self, &mut case, &mut own);
+        }
         exclusion::limit_repetition(&mut case);
         for (feature, correct) in exclusion::CORRECTIONS {
             if self.excluded.contains(*feature) {
