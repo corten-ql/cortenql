@@ -38,9 +38,9 @@ impl Executors {
     }
 }
 /// A module of the resolvers with these IDs, which `executors` creates.
-fn module_of(tenant: &str, ids: &[&str], executors: Executors) -> ModuleResolvers {
+fn module_of(name: &str, ids: &[&str], executors: Executors) -> ModuleResolvers {
     let executors = Arc::new(executors);
-    ids.iter().fold(ModuleResolvers::new(tenant), |module, id| {
+    ids.iter().fold(ModuleResolvers::new(name), |module, id| {
         let (id, executors) = (id.to_string(), executors.clone());
         match id.split_once('.') {
             Some((type_name, field_name)) => {
@@ -51,10 +51,10 @@ fn module_of(tenant: &str, ids: &[&str], executors: Executors) -> ModuleResolver
         }
     })
 }
-fn module(tenant: &str, resolvers: Vec<TestResolver>) -> ModuleResolvers {
+fn module(name: &str, resolvers: Vec<TestResolver>) -> ModuleResolvers {
     let ids: Vec<&str> = resolvers.iter().map(|resolver| resolver.id.as_str()).collect();
     let executors = Executors(resolvers.iter().map(|resolver| (resolver.id.clone(), resolver.clone())).collect());
-    module_of(tenant, &ids, executors)
+    module_of(name, &ids, executors)
 }
 fn resolvers(ids: &[&str]) -> Vec<TestResolver> {
     ids.iter().map(|id| TestResolver::new(id)).collect()
@@ -153,8 +153,8 @@ fn two_resolvers_for_the_same_coordinate() {
     assert_contains(&error, &["Duplicate node resolver for Foo"]);
 
     let schema = schema(SCHEMA);
-    let [tenant, builtin] = modules("Foo.a");
-    let error = failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[tenant], &[builtin]));
+    let [module, builtin] = modules("Foo.a");
+    let error = failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[module], &[builtin]));
     assert_contains(&error, &["Cannot replace built-in field resolver for Foo.a: registration from module "]);
 }
 

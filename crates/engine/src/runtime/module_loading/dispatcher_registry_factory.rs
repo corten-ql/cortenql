@@ -1,4 +1,4 @@
-//! Builds the dispatcher registry from the modules of the tenants, and validates it.
+//! Builds the dispatcher registry from the modules of the service, and validates it.
 //!
 //! [`DispatcherRegistryFactory::create`] is the entry point of this group. The registry that it returns is what
 //! execution uses to find resolvers and checkers, and what the planner uses to find required selections.

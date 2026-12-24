@@ -217,7 +217,7 @@ struct ChildPlanResults {
 }
 
 impl ExecutionParameters {
-    /// The parameters behind a handle that was given to tenant code. Fails if the handle comes from
+    /// The parameters behind a handle that was given to module code. Fails if the handle comes from
     /// another engine.
     pub fn from_handle(handle: &Arc<dyn ExecutionHandle>) -> Result<Arc<Self>, Throwable> {
         let handle: Arc<dyn Any + Send + Sync> = handle.clone();
@@ -248,7 +248,7 @@ impl ExecutionParameters {
     pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
         self.field.as_ref().ok_or_else(|| illegal_state("Expected parameters.field to be non-null.".into()))
     }
-    /// The context for the tenant code that runs at this place.
+    /// The context for the module code that runs at this place.
     pub fn engine_execution_context(self: &Arc<Self>) -> EngineExecutionContextImpl {
         EngineExecutionContextImpl::for_execution(self.clone())
     }
@@ -257,7 +257,7 @@ impl ExecutionParameters {
         self.schema().schema().schema_definition.query.as_ref().is_some_and(|root| root.name == type_name)
     }
 
-    /// What tenant code at this place needs for selections of its own: the fragments and variables of
+    /// What module code at this place needs for selections of its own: the fragments and variables of
     /// the current plan, the resolution policy, the attribution and the caller.
     pub fn field_scope(&self) -> FieldExecutionScope {
         FieldExecutionScope {

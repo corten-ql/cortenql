@@ -37,7 +37,7 @@ impl VariableFromFieldDefinitions {
     }
 }
 
-/// Variables that a function of the tenant computes.
+/// Variables that a function of the module computes.
 pub trait VariableFromFunctionDefinitions: Send + Sync {
     /// The variables that [`provide_variables`](Self::provide_variables) returns.
     fn variable_names(&self) -> &IndexSet<String>;

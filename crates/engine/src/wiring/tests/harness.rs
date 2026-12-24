@@ -308,7 +308,7 @@ impl Required {
     }
 }
 
-/// Executors have to tell the instrumentation about the calls to their tenant.
+/// Executors have to tell the instrumentation about the calls to their module.
 fn report_batch(context: Option<&ResolverInstrumentationContext>, metadata: &ResolverMetadata, size: usize) {
     let context = context.expect("the engine gives every executor an instrumentation context");
     context.instrumentation.on_batch_resolver_invocation(metadata, size, Some(&context.state));
@@ -687,7 +687,7 @@ impl Module {
     }
     fn try_engine_for(self, schema: EngineSchema) -> Outcome<Runner> {
         let builtin = if self.has_builtin_resolvers { builtin_modules(&self.schema)? } else { vec![] };
-        let module = ModuleResolvers::of_executors("test/tenant", self.fields, self.nodes);
+        let module = ModuleResolvers::of_executors("test/module", self.fields, self.nodes);
         let instrumentation = self.config.resolver_instrumentation.clone();
         let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(self.checkers),

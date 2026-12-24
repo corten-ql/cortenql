@@ -1,6 +1,6 @@
-//! The resolvers that a tenant module hands the engine.
+//! The resolvers that a module hands the engine.
 //!
-//! A [`ModuleResolvers`] is the engine's view of a tenant module. The tenant runtime builds one for each module,
+//! A [`ModuleResolvers`] is the engine's view of a module. The module runtime builds one for each module,
 //! and `dispatcher_registry_factory` turns them into the dispatcher registry.
 use std::fmt;
 use std::hash::Hash;

@@ -78,7 +78,7 @@ pub fn materialization_exception(
 
 /// Records a failure, which is reported by the fields that read the result.
 ///
-/// A failure of a tenant is kept as it is, so that it is reported like any resolver failure. Everything else
+/// A failure of a module is kept as it is, so that it is reported like any resolver failure. Everything else
 /// becomes an engine exception that names the mat and what was requested.
 pub(crate) fn failed_result(
     mat_name: &str,

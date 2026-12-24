@@ -1,4 +1,4 @@
-//! Selection sets as tenant APIs and resolvers see them, and the factory that creates them.
+//! Selection sets as module APIs and resolvers see them, and the factory that creates them.
 //!
 //! `runtime::select` has the implementation. The syntax behind a selection set is a
 //! `ParsedSelections`, or a `Fragment` when it is turned back into text.
@@ -27,7 +27,7 @@ pub struct EngineSelection {
     pub selection_name: String,
 }
 
-/// Selections on a type, with the operations that the engine and tenant APIs need.
+/// Selections on a type, with the operations that the engine and module APIs need.
 ///
 /// Unlike a plain list of selections, this applies `@skip` and `@include` where it can, and a view
 /// for a narrower type keeps the fields selected on the wider one.

@@ -1,4 +1,4 @@
-//! The executor of a node resolver: the engine's view of a tenant's function that loads nodes by ID.
+//! The executor of a node resolver: the engine's view of a module's function that loads nodes by ID.
 //!
 //! The counterpart for fields is `field_resolver_executor`.
 use std::hash::{Hash, Hasher};
@@ -38,7 +38,7 @@ impl Hash for NodeSelector {
 /// The result of a batch: one entry for every selector.
 pub type NodeResults = IndexMap<NodeSelector, Result<Arc<dyn EngineObjectData>, Throwable>>;
 
-/// Runs a node resolver function written by a tenant.
+/// Runs a node resolver function written by a module.
 pub trait NodeResolverExecutor: Send + Sync {
     /// The node type that this resolves.
     fn type_name(&self) -> &str;

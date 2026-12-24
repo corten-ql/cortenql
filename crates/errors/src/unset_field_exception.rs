@@ -1,4 +1,4 @@
-//! [`UnsetFieldException`]: tenant code read a field of an object that was not set.
+//! [`UnsetFieldException`]: module code read a field of an object that was not set.
 //
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/UnsetFieldException.kt
 use std::fmt;
@@ -14,7 +14,7 @@ pub trait ObjectTypeInfo {
     fn has_field(&self, field_name: &str) -> bool;
 }
 
-/// Raised when tenant code reads a field that was not set. A `UsageException`
+/// Raised when module code reads a field that was not set. A `UsageException`
 /// upstream, so it carries the same classification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsetFieldException {

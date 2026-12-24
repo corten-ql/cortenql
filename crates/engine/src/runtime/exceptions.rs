@@ -2,7 +2,7 @@
 //!
 //! `execution` wraps what a resolver or the engine fails with into an exception that knows the path and the
 //! location of the field. When the field is completed, the exception becomes the `GraphQLError` of the response,
-//! with a classification that tells tenant failures from engine failures.
+//! with a classification that tells module failures from engine failures.
 use std::fmt;
 use std::sync::Arc;
 

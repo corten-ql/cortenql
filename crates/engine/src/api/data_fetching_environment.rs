@@ -1,4 +1,4 @@
-//! What the engine knows about the field it is fetching, as tenant APIs and instrumentation see it.
+//! What the engine knows about the field it is fetching, as module APIs and instrumentation see it.
 //!
 //! The runtime implements [`CortenQLDataFetchingEnvironment`]. Selection set factories and query plan
 //! conditions take it as input.

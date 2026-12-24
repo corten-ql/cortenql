@@ -508,7 +508,7 @@ fn complete_leaf(parameters: &ExecutionParameters, value: &EngineValue) -> Outco
 }
 
 /// Checks that the value is the name of a value of the enum. Only names in the schema that the request is
-/// executed against are valid; tenant code can know others.
+/// executed against are valid; module code can know others.
 fn complete_enum(definition: &EnumType, value: JsonValue) -> Outcome<JsonValue> {
     match &value {
         JsonValue::String(name) if definition.values.contains_key(name.as_str()) => Ok(value),

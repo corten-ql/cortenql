@@ -416,7 +416,7 @@ impl MatLedger for MatLedgerImpl {
     }
 
     fn clear(&self) {
-        // Dropping the data can run code of tenants, so not under the lock.
+        // Dropping the data can run code of modules, so not under the lock.
         let state = std::mem::take(&mut *self.state());
         drop(state);
     }
