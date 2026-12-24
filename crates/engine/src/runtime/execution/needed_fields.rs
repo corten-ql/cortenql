@@ -25,6 +25,7 @@ use crate::runtime::constraints::{is_conditional_directive, Ctx};
 use crate::runtime::execution::field_helpers::ResolverSelections;
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
 use crate::runtime::mat::{typename_syntax, VariableInliner};
+use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
 use crate::runtime::value::Outcome;
 
@@ -203,6 +204,61 @@ impl Told {
             }
         }
         selections
+    }
+}
+
+/// What a selective resolver knew about the arguments of a field of its object.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ToldArguments {
+    /// The object is not from a selective resolver, the field has no arguments, or the resolver was told these.
+    These,
+    /// The resolver was told others. The object has one value for a field, which is not the one for these arguments.
+    Others,
+    /// The resolver was not told about the field, because its arguments depend on data.
+    None,
+}
+impl ToldArguments {
+    /// For the current field with its coerced arguments.
+    pub fn of(field: &ExecutionParameters, arguments: &JsonMap) -> Outcome<Self> {
+        if arguments.is_empty() || field.request.mat.is_enabled || !is_from_selective_resolver(field)? {
+            return Ok(Self::These);
+        }
+        let Some((needed, object)) = NeededFields::at(field)? else { return Ok(Self::These) };
+        Ok(match needed.objects[object].arguments.get(field.field()?.field_name()) {
+            Some(told) if told == arguments => Self::These,
+            Some(_) => Self::Others,
+            None => Self::None,
+        })
+    }
+}
+
+/// Whether the object that the field is on, or the one around it that it came with, is from a selective resolver.
+fn is_from_selective_resolver(field: &ExecutionParameters) -> Outcome<bool> {
+    let registry = &field.request.dispatcher_registry;
+    let mut place = field;
+    loop {
+        if let Some(node) = as_node(&place.source) {
+            return Ok(registry
+                .node_resolver(&node.object_type().name)
+                .is_some_and(|resolver| resolver.is_selective()));
+        }
+        // To the field that leads to the object, over the plans that are executed on it.
+        place = loop {
+            match &place.origin {
+                ExecutionOrigin::Root => return Ok(false),
+                ExecutionOrigin::ObjectTraversal(field) => break field,
+                ExecutionOrigin::ChildQueryPlan(field, ChildQueryPlanTarget::ResolvedFieldObjectResult { .. }) => {
+                    break field
+                }
+                ExecutionOrigin::Field(parameters) | ExecutionOrigin::ChildQueryPlan(parameters, _) => {
+                    place = parameters;
+                }
+            }
+        };
+        let resolver = registry.field_resolver(&place.step_info.object_type()?.name, place.field()?.field_name());
+        if let Some(resolver) = resolver {
+            return Ok(resolver.is_selective());
+        }
     }
 }
 
