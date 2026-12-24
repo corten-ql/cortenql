@@ -13,6 +13,15 @@ fail() {
   exit 1
 }
 
+# The file that the shell of the user reads. bash leaves out ~/.profile if there is a ~/.bash_profile.
+profile() {
+  case "${SHELL:-}" in
+    */zsh) echo "~/.zshrc" ;;
+    */bash) if [ -f "$HOME/.bash_profile" ]; then echo "~/.bash_profile"; else echo "~/.profile"; fi ;;
+    *) echo "~/.profile" ;;
+  esac
+}
+
 # In a function, so that nothing runs if the download of this script stops halfway.
 main() {
   repository=corten-ql/cortenql
@@ -39,6 +48,7 @@ main() {
         sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
       [ -n "$version" ] || fail "cannot find the newest release"
     fi
+    version=v${version#v}
     downloads=https://github.com/$repository/releases/download/$version
   fi
 
@@ -54,15 +64,24 @@ main() {
 
   tar -xzf "$work/$archive" -C "$work"
   mkdir -p "$bin"
-  # Moved and not written over, so that a running `cortenql` is not in the way.
+  bin=$(cd "$bin" && pwd)
+  [ ! -d "$bin/cortenql" ] || fail "$bin/cortenql is a folder"
+  # Moved and not written over, so that a running `cortenql` is not in the way. An old one stays if this one is broken.
   cp "$work/cortenql" "$bin/.cortenql.new"
   chmod +x "$bin/.cortenql.new"
+  installed=$("$bin/.cortenql.new" --version) || {
+    rm -f "$bin/.cortenql.new"
+    fail "the program does not run on this computer"
+  }
   mv "$bin/.cortenql.new" "$bin/cortenql"
 
-  echo "Installed $("$bin/cortenql" --version) in $bin."
+  echo "Installed $installed in $bin."
   case ":$PATH:" in
-    *":$bin:"*) ;;
-    *) echo "Add $bin to your PATH, for example with: echo 'export PATH=\"$bin:\$PATH\"' >> ~/.profile" ;;
+    *":$bin:"*)
+      found=$(command -v cortenql)
+      [ "$found" = "$bin/cortenql" ] || echo "But \`cortenql\` is still $found, which comes first in your PATH. Remove it."
+      ;;
+    *) echo "Add $bin to your PATH, for example with: echo 'export PATH=\"$bin:\$PATH\"' >> $(profile)" ;;
   esac
   command -v cargo >/dev/null || echo "To run a service you also need Rust: https://rustup.rs"
 }

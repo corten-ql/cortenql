@@ -12,6 +12,7 @@
 - The validation of a query stops after a million steps, which take a fraction of a second, and refuses the query with one error. Before, a query of 19 KB could keep a processor core busy for 27 seconds.
 - An operation can select at most 10,000 fields, where a fragment counts wherever it is spread. `with_max_query_fields` on the builder changes that, and `with_max_query_depth` sets how many fields can be nested.
 - A query about the schema can select at most 500 fields, and none of the lists of `__Type` below itself, as in `fields { type { fields { name } } }`. Before, 109 bytes could ask for 4.4 MB. The queries of GraphiQL and other tools fit.
+- `with_checker_executor_factory` on the builder adds access checks, as `with_modules` adds modules. Before, a second call replaced the checks of the first without a word, so its fields were open to everybody. If several have a check for the same field or type, all of them must allow access.
 
 ### Added
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
@@ -38,17 +39,19 @@
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
+- A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
 - `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
-- `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
-- `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
-- `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
 - A type with `@namespaceType` that contains itself, as in `type Films @namespaceType { films: Films }`, is an error that names the fields. Before, the compiler never finished.
 - A schema without a query field compiles, as in an app whose first module only has types. The query type gets the field `_` then, for which the generated code was not valid. A schema can use the name `_` itself too: in Rust it is `__`.
 - Types can be called `Ok`, `Err`, `Some`, `None`, `From` and `SDL`, as in `union Result = Ok | Err`. In Rust, `SDL` is `SDL_`, because the text of the schema has that name.
 - A field called `clone` is `clone_` in Rust, so that the types still have the `clone` of Rust.
 - `cargo test` does not run code in the descriptions of a schema anymore if it is in `~~~`, in more than three backticks, in a quote or a list, or marked as `rust`. A description with a single `\r`, or with a character that changes the direction of text, compiles.
 - The types of `module!` give no warnings, also if they are in the file of a `build.rs`. Some names of a schema, such as `a__b`, gave some.
+- `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
+- `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
+- `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
+- The install script names the file that the shell reads, which is `~/.zshrc` on a Mac. It fails if the program does not run, and says so if another `cortenql` comes first in the `PATH`.
 
 ## 0.1.0 - 2026-12-24
 
