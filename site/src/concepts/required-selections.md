@@ -46,4 +46,4 @@ If several resolvers of a module need the same fields, the fields can have a nam
 
 The module finds the constant by itself, so there is no list of fragments to keep up to date. The queries that a resolver runs with `ctx.query` can spread the fragment as well.
 
-A fragment is known to the module it is written in, and not to others. A syntax mistake in it is a compile error. A field that the type does not have stops the service when it starts, as for any required selection.
+A fragment is known to the module it is written in, and not to others. A syntax mistake in it is a compile error. A field that the type does not have stops the service when it starts, also if no resolver uses the fragment.

@@ -1,4 +1,6 @@
 //! The expansion of `#[fragment]`: the constant as it is, followed by an entry in the list of fragments.
+use std::collections::HashSet;
+
 use apollo_compiler::ast::Definition;
 use apollo_compiler::parser::Parser;
 use proc_macro2::{Span, TokenStream as Tokens};
@@ -30,6 +32,11 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
         if parsed.definitions.is_empty() || !only_fragments {
             let message = "#[fragment] needs one or more definitions like `fragment Name on Type { field }`";
             return Err(Error::new_spanned(document, message));
+        }
+        let mut names = HashSet::new();
+        let mut fragments = parsed.definitions.iter().filter_map(Definition::as_fragment_definition);
+        if let Some(twice) = fragments.find(|fragment| !names.insert(&fragment.name)) {
+            return Err(Error::new_spanned(document, format!("there is already a fragment `{}`", twice.name)));
         }
     }
     let name = &item.ident;
@@ -72,6 +79,7 @@ mod tests {
         for (value, message) in [
             (r#""fragment Title on Film { title""#, "expected R_CURLY"),
             (r#""{ title }""#, "#[fragment] needs one or more definitions"),
+            (r#""fragment A on Film { title } fragment A on Film { id }""#, "already a fragment `A`"),
             ("1", "#[fragment] needs a constant"),
         ] {
             let (code, item) = expanded(value);

@@ -240,6 +240,25 @@ async fn named_fragments_of_the_module() {
     }
 }
 
+/// Also if nothing uses the fragment.
+#[tokio::test]
+async fn mistakes_in_named_fragments_are_found_at_startup() {
+    for (document, expected) in [
+        ("fragment A on Film { nope }", "Field 'nope' in type 'Film' is undefined"),
+        ("fragment A on Nope { title }", "Nope"),
+        ("fragment A on Film { ...A }", "Fragment cycles not allowed"),
+        ("fragment A on Film { title } fragment A on Film { type }", "more than one fragment named 'A'"),
+        ("fragment A on Film { title", "a named fragment with a mistake: InvalidSyntaxException"),
+        ("{ film { title } }", "something else among its named fragments"),
+    ] {
+        let Err(error) = service([with_search().with_named_fragments(document)]).await else {
+            panic!("{document} was accepted")
+        };
+        let error = causes(error);
+        assert!(error.contains(expected) && error.contains("odule '"), "{document}: {error}");
+    }
+}
+
 #[tokio::test]
 async fn the_caller_is_the_resolver_that_requires_a_field() {
     let callers = Log::default();
