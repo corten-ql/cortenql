@@ -1,6 +1,7 @@
-//! The results of executing an operation: a complete one, or an initial one followed by updates for
-//! `@defer`. Each type can render itself as the JSON of a GraphQL response.
+//! The results of executing an operation: a complete one, an initial one followed by updates for
+//! `@defer`, or one for each event of a subscription. Each type can render itself as the JSON of a GraphQL response.
 use std::fmt;
+use std::sync::LazyLock;
 
 use cortenql_errors::throwable::Throwable;
 use futures_util::stream::BoxStream;
@@ -46,26 +47,46 @@ impl ExecutionResult {
 }
 
 /// What executing an operation gives.
-#[derive(Debug)]
 pub enum EngineExecutionResult {
     /// Everything at once.
     Complete(ExecutionResult),
     /// An initial result, with the deferred parts in later updates.
     Incremental(IncrementalExecutionResult),
+    /// A subscription that started, with a complete result for each event.
+    Subscription(SubscriptionResults),
 }
+
+/// The results of a subscription, in the order of its events. Dropping the stream ends the subscription.
+///
+/// An event whose execution fails has errors in its result, like any operation. An `Err` means that the engine itself
+/// failed, and is the last one.
+pub type SubscriptionResults = BoxStream<'static, Result<ExecutionResult, Throwable>>;
+
 impl EngineExecutionResult {
-    /// The complete result, or the first part of an incremental one.
+    /// The complete result, or the first part of an incremental one. A subscription that started has no data yet.
     pub fn result(&self) -> &ExecutionResult {
+        static STARTED: LazyLock<ExecutionResult> = LazyLock::new(|| ExecutionResult::new(None, vec![]));
         match self {
             Self::Complete(result) => result,
             Self::Incremental(incremental) => &incremental.initial_result,
+            Self::Subscription(_) => &STARTED,
         }
     }
     /// The response to the client, or the first payload of an incremental one.
     pub fn to_specification(&self) -> JsonMap {
         match self {
-            Self::Complete(result) => result.to_specification(),
             Self::Incremental(incremental) => incremental.to_specification(),
+            Self::Complete(_) | Self::Subscription(_) => self.result().to_specification(),
+        }
+    }
+}
+
+impl fmt::Debug for EngineExecutionResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Complete(result) => f.debug_tuple("Complete").field(result).finish(),
+            Self::Incremental(result) => f.debug_tuple("Incremental").field(result).finish(),
+            Self::Subscription(_) => f.write_str("Subscription(..)"),
         }
     }
 }
