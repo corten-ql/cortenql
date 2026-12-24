@@ -104,6 +104,7 @@
 - An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.
 - A type of the schema can be called `Cortenql`, `Std`, `Vec` or `Box`. With the first two, `use schema::*` hid the crates `cortenql` and `std`, so their modules of fields are now `cortenql_` and `std_`. With the others, `@backingData(class: "Vec<...>")` meant the type of the schema.
 - `#[provide]` works in a file with a constant called `error` or `service`.
+- `#[provide]` on a function with `impl Trait` says that the type of a service needs a name. Before, the errors were about generated code.
 
 ## 0.1.0 - 2026-12-24
 
