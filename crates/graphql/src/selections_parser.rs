@@ -234,6 +234,14 @@ fn operation_document_as_fragment_document(mut document: Document, type_name: &s
         ))
         .into());
     };
+    if document
+        .definitions
+        .iter()
+        .any(|it| it.as_fragment_definition().is_some() && it.name() == Some(&ENTRY_POINT_FRAGMENT_NAME))
+    {
+        let message = "a fragment next to an operation cannot be called Main, which is the name of the operation's own selections";
+        return Err(IllegalArgumentException(message.into()).into());
+    }
     let entry = operation.same_location(FragmentDefinition {
         name: ENTRY_POINT_FRAGMENT_NAME,
         type_condition: to_type_name(type_name)?,
