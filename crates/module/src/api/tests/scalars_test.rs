@@ -59,7 +59,17 @@ fn dates_and_times() {
     let without_digits = read::<DateTime<Utc>>("DateTime", json!("2024-02-29T01:30:00.+02:00")).unwrap();
     assert_eq!(with_offset, without_digits);
     assert_eq!("23:15:10Z", "23:15:10.Z".parse::<OffsetTime>().unwrap().to_string());
-    for wrong in ["", "12:30.Z", "12:30", "25:00Z", "12:30:00+x"] {
+    for wrong in [
+        "",
+        "12:30.Z",
+        "12:30",
+        "25:00Z",
+        "12:30:00+x",
+        "10:15+999999:00",
+        "10:15+01:99",
+        "10:15+19",
+        "10:15+01:00:00:00",
+    ] {
         assert!(wrong.parse::<OffsetTime>().is_err(), "{wrong}");
     }
     assert_eq!(None, read::<NaiveDate>("Date", json!("tomorrow")));
