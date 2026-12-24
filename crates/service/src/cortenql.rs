@@ -117,12 +117,15 @@ impl CortenQL {
     /// Yields either one standard result, or an initial result followed by its updates in
     /// delivery order. Nothing runs until the stream is polled, and dropping it cancels the
     /// execution.
-    pub fn reactive_execute<'a>(
-        &'a self,
+    ///
+    /// The stream borrows nothing, so it can outlive the call, such as in the body of an HTTP response.
+    pub fn reactive_execute(
+        &self,
         execution_input: ExecutionInput,
-        schema_id: &'a SchemaId,
-    ) -> BoxStream<'a, Result<ExecutionResult, Throwable>> {
-        let results = self.execute_incrementally(execution_input, schema_id);
+        schema_id: &SchemaId,
+    ) -> BoxStream<'static, Result<ExecutionResult, Throwable>> {
+        let (service, schema_id) = (self.clone(), schema_id.clone());
+        let results = async move { service.execute_incrementally(execution_input, &schema_id).await };
         let results = results.map(|results| results.unwrap_or_else(|error| stream::once(ready(Err(error))).boxed()));
         stream::once(results).flatten().boxed()
     }
