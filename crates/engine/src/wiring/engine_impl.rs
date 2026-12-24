@@ -3,9 +3,10 @@
 //!
 //! The work itself is in `runtime`. This module prepares the state of a request and the parameters of
 //! each execution, and implements the `Engine` trait of `api` on top of that.
+use std::future::Future;
 use std::sync::Arc;
 
-use apollo_compiler::ast::OperationType as RootType;
+use apollo_compiler::ast::{Document, OperationType as RootType};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
@@ -75,6 +76,35 @@ struct Shared {
     instrumentation: Arc<dyn Instrumentation>,
 }
 
+/// Runs `execution` between the hooks of the instrumentation for a whole request.
+async fn instrumented(
+    input: &ExecutionInput,
+    instrumentation: &Arc<dyn Instrumentation>,
+    execution: impl Future<Output = Outcome<EngineExecutionResult>>,
+) -> Outcome<EngineExecutionResult> {
+    let observation = instrumentation.begin_execution(input)?;
+    dispatched(&observation)?;
+    let result = execution.await;
+    completed(&observation, result.as_ref().map(EngineExecutionResult::result))?;
+    Ok(match result? {
+        EngineExecutionResult::Complete(result) => {
+            EngineExecutionResult::Complete(instrumentation.instrument_execution_result(result, input).await?)
+        }
+        EngineExecutionResult::Incremental(mut result) => {
+            let initial = std::mem::take(&mut result.initial_result);
+            result.initial_result = instrumentation.instrument_execution_result(initial, input).await?;
+            EngineExecutionResult::Incremental(result)
+        }
+    })
+}
+
+/// A valid document of a client, ready to be executed.
+struct Operation {
+    document: Arc<Document>,
+    /// Whether it asks about the schema.
+    is_introspective: bool,
+}
+
 impl EngineImpl {
     /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for
     /// metrics runs before the configured one.
@@ -110,23 +140,15 @@ impl EngineImpl {
     /// Executes an operation inside the instrumentation, which can replace the input and the result.
     /// Of an incremental result, only the initial part goes through the instrumentation here.
     async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
-        let shared = &self.0.instrumentation;
-        let instrumentation = shared.for_request(&input)?.unwrap_or_else(|| shared.clone());
+        let instrumentation = self.instrumentation_for(&input)?;
         let input = instrumentation.instrument_execution_input(input)?;
-        let observation = instrumentation.begin_execution(&input)?;
-        dispatched(&observation)?;
-        let result = self.execute_operation(&input, &instrumentation, is_incremental).await;
-        completed(&observation, result.as_ref().map(EngineExecutionResult::result))?;
-        Ok(match result? {
-            EngineExecutionResult::Complete(result) => {
-                EngineExecutionResult::Complete(instrumentation.instrument_execution_result(result, &input).await?)
-            }
-            EngineExecutionResult::Incremental(mut result) => {
-                let initial = std::mem::take(&mut result.initial_result);
-                result.initial_result = instrumentation.instrument_execution_result(initial, &input).await?;
-                EngineExecutionResult::Incremental(result)
-            }
-        })
+        instrumented(&input, &instrumentation, self.execute_operation(&input, &instrumentation, is_incremental)).await
+    }
+
+    /// The instrumentation for one execution of `input`.
+    fn instrumentation_for(&self, input: &ExecutionInput) -> Outcome<Arc<dyn Instrumentation>> {
+        let shared = &self.0.instrumentation;
+        Ok(shared.for_request(input)?.unwrap_or_else(|| shared.clone()))
     }
 
     /// Gets the validated document from the provider and executes it. Syntax errors, validation errors
@@ -149,10 +171,23 @@ impl EngineImpl {
             return failed(errors);
         }
 
+        let operation = Operation { document, is_introspective };
+        self.execute_document(input, instrumentation, &operation, is_incremental).await
+    }
+
+    /// Executes an operation of a valid document.
+    async fn execute_document(
+        &self,
+        input: &ExecutionInput,
+        instrumentation: &Arc<dyn Instrumentation>,
+        operation: &Operation,
+        is_incremental: bool,
+    ) -> Outcome<EngineExecutionResult> {
+        let shared = &self.0;
         execute(OperationRequest {
-            request: self.request_state(input, is_introspective, is_incremental),
+            request: self.request_state(input, operation.is_introspective, is_incremental),
             query: input.operation_text().into(),
-            document,
+            document: operation.document.clone(),
             operation_name: input.operation_name().map(str::to_owned),
             variables: input.variables().clone(),
             root: EngineValue::Null,
