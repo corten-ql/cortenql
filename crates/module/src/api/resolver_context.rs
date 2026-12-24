@@ -21,7 +21,7 @@ use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::selections_parser::{parse_operation_selections, OperationSelections};
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
-use cortenql_graphql::values_resolver::literal_to_internal_value;
+use cortenql_graphql::values_resolver::coerce_variable_values;
 
 use crate::api::context::Context;
 use crate::api::global_id::GlobalID;
@@ -69,7 +69,7 @@ impl ResolverContext {
     /// of the module. Only what the operation selects can be read from the result.
     ///
     /// The operation is validated like that of a client, but against the full schema. Fails if it is invalid or uses
-    /// `@defer`, or if `variables` has one that it does not declare.
+    /// `@defer`, or if `variables` has one that it does not declare or a value of another type.
     ///
     /// ```ignore
     /// let query = "query ($name: String!) {
@@ -189,7 +189,8 @@ fn check_operation(
     Err(usage_error(format!("The operation given to ctx.{expected} is not valid: {}", messages.join("; "))))
 }
 
-/// Adds the default values that the operation declares. Fails if a variable is not declared.
+/// Checks the values against their types, as for a client, and adds the default values that the operation declares.
+/// Fails if a variable is not declared.
 ///
 /// A value that is missing is no error here, also if its type is not nullable. The argument it is for can have a
 /// default value of its own.
@@ -202,12 +203,10 @@ fn complete_variables(
     if let Some(name) = values.keys().find(|name| !is_declared(name)) {
         return Err(usage_error(format!("There is a value for ${name}, but the operation does not declare it")));
     }
-    for variable in &operation.variables {
-        let (name, ty) = (variable.name.as_str(), &*variable.ty);
-        if let (false, Some(default)) = (values.contains_key(name), &variable.default_value) {
-            values.insert(name.to_owned(), literal_to_internal_value(schema, ty, default, &JsonMap::new())?);
-        }
-    }
+    let variables = operation.variables.iter().map(|variable| &**variable);
+    let known = variables.filter(|variable| variable.default_value.is_some() || values.contains_key(&*variable.name));
+    *values = coerce_variable_values(schema, known, values)
+        .map_err(|error| usage_error(format!("A value for ctx.{} is wrong: {error}", operation.operation_type)))?;
     Ok(())
 }
 
