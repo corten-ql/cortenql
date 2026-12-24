@@ -334,27 +334,13 @@ fn serial_step(
 /// instrumentation as a field execution.
 ///
 /// Does nothing if the arguments of the field are invalid, such as a null variable for a non-null one. That only
-/// concerns this field, and `field_completer` reports it. Fails with an illegal state if the field carries a child
-/// plan that belongs to another field.
+/// concerns this field, and `field_completer` reports it.
 fn resolve_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     reader: Option<&LedgerReader>,
     resolve_nested: bool,
 ) -> Outcome<Dispatch<SlotValue>> {
-    let object_type = &parameters.step_info.object_type()?.name;
-    let field_name = field.field_name();
-    for plan in field.child_plans() {
-        let (origin_type, origin_field) = &plan.origin_coordinate;
-        if field_name != origin_field.as_str() || object_type != origin_type.as_str() {
-            let message = format!(
-                "FieldChildPlan with originCoordinate=({origin_type}, {origin_field}) leaked into resolution of \
-                 {object_type}.{field_name}"
-            );
-            return Err(illegal_state(message));
-        }
-    }
-
     if parameters.step_info.arguments().is_err() {
         parameters.request.note_failure();
         let Dispatch { deep, non_deferred, .. } = Dispatch::done();
@@ -440,7 +426,7 @@ pub async fn resolve_shallow_field_result(
 ///
 /// Each required selection set is launched once. The object selections of the resolver go to the
 /// current object and its query selections to the query result; other plans go where their parent type
-/// says. Plans that belong to another type or field are skipped.
+/// says. `collect_fields` has already left out the plans of other types and fields.
 fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &CollectedField) -> Outcome<()> {
     if field.child_plans().is_empty() {
         return Ok(());
@@ -452,12 +438,8 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
     let query_selections = resolver.and_then(|resolver| resolver.query_selection_set()).map(|set| set.id());
     let mut seen: Vec<RequiredSelectionSetId> = Vec::new();
     for child in field.child_plans() {
-        // A field of an abstract type can have plans for other types. Their variables may need an
-        // object of that type.
-        let (origin_type, origin_field) = &child.origin_coordinate;
-        let is_own = object_type == origin_type.as_str() && field_name == origin_field.as_str();
         let id = child.required_selection_set_id;
-        if !is_own || seen.contains(&id) {
+        if seen.contains(&id) {
             continue;
         }
         let plan = find_required_plan(id, parameters)?;
