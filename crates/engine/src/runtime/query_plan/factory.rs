@@ -228,7 +228,7 @@ pub(super) fn build_selections_plan(
     required_plans: &Arc<RequiredPlans>,
 ) -> Result<Arc<QueryPlan>, Throwable> {
     if selections.selections.is_empty() {
-        let message = "Empty selections are not supported for completeSelectionSet execution";
+        let message = "Empty selections cannot be executed";
         return Err(IllegalArgumentException(message.into()).into());
     }
     let parent_type = composite_type(&parameters.schema, &selections.type_name)?;

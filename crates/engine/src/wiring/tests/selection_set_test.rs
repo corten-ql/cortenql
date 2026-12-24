@@ -1,92 +1,11 @@
-//! Selections that a resolver executes or completes through its context.
-//! Kotlin: `CompleteSelectionSetContract`, `ResolveSelectionSetContract`, `SubquerySchemaContract`.
+//! Selections that a resolver executes through its context.
+//! Kotlin: `ResolveSelectionSetContract`, `SubquerySchemaContract`.
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 
 use serde_json::json;
 
 use super::harness::*;
-use crate::api::options::CompleteSelectionSetOptions;
-
-async fn complete(call: &Call, selections: &Required) -> Outcome<serde_json::Value> {
-    let selections = selections.build(false, None);
-    let options = CompleteSelectionSetOptions::default();
-    Ok(data(&call.context.complete_selection_set(&selections, &call.args, options).await?))
-}
-
-fn container(fields: &str) -> Module {
-    module(&format!("extend type Query {{ container: Container }} type Container {{ {fields} }}"))
-        .object("Query.container", json!({}))
-}
-
-#[tokio::test]
-async fn object_selections_complete() {
-    let resolver =
-        Resolver::new(
-            |call| async move { Ok(json!(complete(&call, &required("Container", "x y")).await?.to_string())) },
-        );
-    let runner = container("x: Int y: String completedResult: String")
-        .value("Container.x", json!(42))
-        .value("Container.y", json!("hello"))
-        .field("Container.completedResult", resolver.object(required("Container", "x y")))
-        .engine();
-    let expected = json!({"container": {"completedResult": r#"{"x":42,"y":"hello"}"#}});
-    runner.assert_data("{ container { completedResult } }", expected).await;
-}
-
-#[tokio::test]
-async fn completion_resolves_the_variables_of_its_selections() {
-    let resolver = Resolver::new(|call| async move {
-        let selections = required("Container", "value @include(if: $includeValue)")
-            .variables(&["includeValue"], |_| Ok(json!({"includeValue": true})));
-        Ok(complete(&call, &selections).await?["value"].clone())
-    });
-    let runner = container("value: Int completedResult: Int")
-        .value("Container.value", json!(42))
-        .field("Container.completedResult", resolver.object(required("Container", "value")))
-        .engine();
-    runner.assert_data("{ container { completedResult } }", json!({"container": {"completedResult": 42}})).await;
-}
-
-#[tokio::test]
-async fn variables_of_a_completion_can_need_selections_of_their_own() {
-    let resolver = Resolver::new(|call| async move {
-        let gate = required("Container", "gate");
-        let selections = required("Container", "value @include(if: $includeValue)").variables_async(
-            &["includeValue"],
-            Some(gate),
-            |variables, _| async move {
-                let gate = variables.object_data.fetch("gate").await?.to_json();
-                Ok(json!({"includeValue": gate}))
-            },
-        );
-        Ok(complete(&call, &selections).await?["value"].clone())
-    });
-    let runner = container("value: Int gate: Boolean completedResult: Int")
-        .value("Container.value", json!(42))
-        .value("Container.gate", json!(true))
-        .field("Container.completedResult", resolver.object(required("Container", "value gate")))
-        .engine();
-    runner.assert_data("{ container { completedResult } }", json!({"container": {"completedResult": 42}})).await;
-}
-
-#[tokio::test]
-async fn query_selections_complete() {
-    let sdl = "extend type Query { rootValue: Int name: String container: Container }
-        type Container { completedResult: String }";
-    let resolver = Resolver::new(|call| async move {
-        let result = complete(&call, &required("Query", "rootValue name")).await?;
-        Ok(json!(format!("{} {}", result["rootValue"], result["name"])))
-    });
-    let runner = module(sdl)
-        .value("Query.rootValue", json!(42))
-        .value("Query.name", json!("Alice"))
-        .object("Query.container", json!({}))
-        .field("Container.completedResult", resolver.query(required("Query", "rootValue name")))
-        .engine();
-    let expected = json!({"container": {"completedResult": "42 \"Alice\""}});
-    runner.assert_data("{ container { completedResult } }", expected).await;
-}
 
 #[tokio::test]
 async fn resolved_selections_are_read_without_waiting() {
