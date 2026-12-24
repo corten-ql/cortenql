@@ -27,6 +27,7 @@
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 - `with_introspection(false)` on the builder refuses `__schema` and `__type` in the queries of clients.
 - Subscriptions. A field of `extend type Subscription` has `@resolver`, and its resolver gets a `SubscriptionContext` and returns a stream, as in `Ok(news.changes(id).map(move |id| ctx.node_ref(&id)).boxed())`. With `partial_response(true)` on the input, `execute` gives an `OperationResult` with `is_subscription()`, and its `into_payloads` has a result for each event. Each one sees new data, and the access checks run again.
+- `ctx.arguments().check_page_size(100)?` in the resolver of a connection refuses a request for a page with more than 100 items.
 - The GraphiQL page runs subscriptions, if the server sends the events as server-sent events. It loads a fixed version of each package now, because the newest ones do not work together.
 
 ### Changed
