@@ -51,7 +51,9 @@ and by the code of Viaduct who is right. Fix CortenQL, and add the smallest requ
 ## What may differ
 
 `src/compare.rs` decides when two answers are the same. It ignores what depends on time, how a number is written (`1.50`
-and `1.5`), the names of packages and of the product. A few differences are known, and the test counts them:
+and `1.5`), the names of packages and of the product. A few differences are known, and the test counts them. An error of
+CortenQL is only a known difference if the request has the mistake that the error names, since CortenQL could be wrong
+about it:
 
 - **Some nulls in variables**: Viaduct gives no response at all, or loses more than the field. CortenQL answers with an
   error for the field.
