@@ -11,7 +11,7 @@ use apollo_compiler::schema::InputObjectType;
 use apollo_compiler::Node;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::{handle_framework_errors, FrameworkException, TenantUsageException};
+use cortenql_errors::exceptions::{handle_framework_errors, FrameworkException, UsageException};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::values_resolver::literal_to_internal_value;
 use serde_json::Value;
@@ -108,7 +108,7 @@ pub trait InputObject: GraphQLType + Clone + Send + Sync {
 pub fn from_data<T: InputObject>(context: &Context, data: &JsonMap) -> Result<T, Throwable> {
     InputBase::new(context, T::input_type(context.schema())?, data.clone()).map(T::from_base)
 }
-/// An input object from a JSON object in the internal form. Fails with a `TenantUsageException` for other JSON.
+/// An input object from a JSON object in the internal form. Fails with a `UsageException` for other JSON.
 #[doc(hidden)]
 pub fn from_json<T: InputObject>(context: &Context, value: &Value) -> Result<T, Throwable> {
     let Value::Object(data) = value else {
@@ -172,12 +172,12 @@ impl<T: InputObject> InputBuilder<T> {
             Err(error) => self.input_type = Err(error),
         }
     }
-    /// The input object. Fails with the first error of [`put`](Self::put), or with a `TenantUsageException` if a
+    /// The input object. Fails with the first error of [`put`](Self::put), or with a `UsageException` if a
     /// required field is missing or a `@oneOf` type does not have exactly one field.
     pub fn build(self) -> Result<T, Throwable> {
         let input_type = self.input_type?;
         validate_fields(&input_type, &self.data)
-            .map_err(|e| TenantUsageException::new(format!("Failed to build {} ({e})", input_type.name), Some(e)))?;
+            .map_err(|e| UsageException::new(format!("Failed to build {} ({e})", input_type.name), Some(e)))?;
         InputBase::new(&self.context, input_type, self.data).map(T::from_base)
     }
 }

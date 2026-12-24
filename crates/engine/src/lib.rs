@@ -1,6 +1,6 @@
-//! The engine of CortenQL: it plans and executes GraphQL operations against the resolvers of tenant modules.
+//! The engine of CortenQL: it plans and executes GraphQL operations against the resolvers of modules.
 //!
-//! - [`api`] has the traits and values that the service and the tenant runtime use.
+//! - [`api`] has the traits and values that the service and the module runtime use.
 //! - [`runtime`] plans operations, executes them and calls the resolvers.
 //! - [`wiring`] creates an engine from a schema, a configuration and the resolvers of the modules.
 //!

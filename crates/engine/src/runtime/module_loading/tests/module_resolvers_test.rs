@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use super::{assert_contains, schema, TestResolver};
-use crate::api::exceptions::TenantModuleException;
-use crate::runtime::tenant_loading::module_resolvers::{is_known_field, is_known_node, ModuleResolvers};
+use crate::api::exceptions::ModuleException;
+use crate::runtime::module_loading::module_resolvers::{is_known_field, is_known_node, ModuleResolvers};
 use crate::runtime::tests::failure;
 
 const SCHEMA: &str = "type TestType { aField: String }
@@ -43,11 +43,11 @@ fn creates_executors_for_known_entries() {
 #[test]
 fn duplicates_of_known_entries_are_an_error() {
     let fields = module(&[("TestType", "aField", "One"), ("TestType", "aField", "Other")], &[]);
-    let error = failure::<TenantModuleException>(fields.field_resolver_executors(&schema(SCHEMA)));
+    let error = failure::<ModuleException>(fields.field_resolver_executors(&schema(SCHEMA)));
     let expected = "Duplicate resolver for type TestType and field aField: One and Other both define this field.";
     assert_contains(&error, &[expected]);
     let nodes = module(&[], &[("TestNode", "One"), ("TestNode", "Other")]);
-    let error = failure::<TenantModuleException>(nodes.node_resolver_executors(&schema(SCHEMA)));
+    let error = failure::<ModuleException>(nodes.node_resolver_executors(&schema(SCHEMA)));
     assert_contains(&error, &["Duplicate node resolver for type TestNode: One and Other both define this node."]);
     // Duplicates that the schema does not have are left out.
     let unknown = module(&[("Ghost", "a", "One"), ("Ghost", "a", "Other")], &[("Ghost", "One"), ("Ghost", "Other")]);

@@ -25,7 +25,7 @@ pub struct EngineFactory {
 }
 impl EngineFactory {
     /// The full schema is the one that requests are executed against. It has everything, also what
-    /// tenants hide from others.
+    /// modules hide from others.
     pub fn new(
         full_schema: FullSchema,
         config: EngineConfiguration,

@@ -11,12 +11,12 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::from_selection_set_variables;
-use crate::runtime::tenant_loading::checker_validators::*;
-use crate::runtime::tenant_loading::executor_validator::{
+use crate::runtime::module_loading::checker_validators::*;
+use crate::runtime::module_loading::executor_validator::{
     CheckerExecutorValidationCtx, FieldResolverExecutorValidationCtx,
 };
-use crate::runtime::tenant_loading::resolver_validators::*;
-use crate::runtime::tenant_loading::validator::Validator;
+use crate::runtime::module_loading::resolver_validators::*;
+use crate::runtime::module_loading::validator::Validator;
 use crate::runtime::tests::failure;
 
 fn resolver_schema() -> EngineSchema {

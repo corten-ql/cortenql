@@ -37,7 +37,7 @@ pub enum EngineValue {
     StandardResolution(StandardResolutionValue),
     /// A value that contains some of the fields below it. See [`ParentSuppliedValue`].
     ParentSupplied(ParentSuppliedValue),
-    /// A value only its tenant understands. Its fields must have resolvers.
+    /// A value only its module understands. Its fields must have resolvers.
     Opaque(Arc<dyn Any + Send + Sync>),
 }
 

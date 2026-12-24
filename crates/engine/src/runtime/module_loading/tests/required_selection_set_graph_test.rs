@@ -1,6 +1,6 @@
 // Ported from RequiredSelectionSetGraphTest.kt
 use super::at;
-use crate::runtime::tenant_loading::required_selection_set_graph::RequiredSelectionSetGraph;
+use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionSetGraph;
 
 /// Each line is like `T.x -> T.y T` for a resolver, or `check T.x -> T.y` for a checker.
 fn graph(nodes: &str) -> RequiredSelectionSetGraph {

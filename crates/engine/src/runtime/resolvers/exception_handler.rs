@@ -6,13 +6,13 @@
 //! fallback for when a handler fails itself.
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, TenantResolverException};
+use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::error_reporter::{ErrorReporter, Metadata};
-use crate::api::exceptions::TenantModuleException;
+use crate::api::exceptions::ModuleException;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_error::PathSegment;
 use crate::api::resolver_error_builder::ResolverErrorBuilder;
@@ -115,12 +115,12 @@ fn to_segment(segment: &cortenql_errors::exceptions::PathSegment) -> PathSegment
 /// Describes the failed field for the reporter and the error builder.
 ///
 /// `is_framework_error` is `Some(true)` for a framework exception, `Some(false)` for a failure of a resolver or a
-/// tenant module, and `None` if neither is known.
+/// module, and `None` if neither is known.
 fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Metadata {
-    let resolver_failure = exception.downcast_ref::<TenantResolverException>();
+    let resolver_failure = exception.downcast_ref::<ResolverException>();
     let is_framework_error = if exception.is::<FrameworkException>() {
         Some(true)
-    } else if resolver_failure.is_some() || exception.is_tenant() || exception.is::<TenantModuleException>() {
+    } else if resolver_failure.is_some() || exception.is_module_error() || exception.is::<ModuleException>() {
         Some(false)
     } else {
         None
@@ -132,7 +132,7 @@ fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Met
         parent_type: Some(environment.parent_type().name.to_string()),
         operation_name: parameters.constants.operation.operation_name.clone(),
         is_framework_error,
-        resolvers: resolver_failure.map(TenantResolverException::resolvers),
+        resolvers: resolver_failure.map(ResolverException::resolvers),
         execution_path: Some(environment.path().to_vec()),
         source_location: definition
             .location()

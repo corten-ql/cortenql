@@ -1,7 +1,7 @@
 //! Variables resolvers: they produce the values of the variables that required selections use.
 //!
 //! A value comes from an argument of the field ([`FromArgument`]), from a field that is itself
-//! required ([`FromField`]), from a constant, or from a function of the tenant. A
+//! required ([`FromField`]), from a constant, or from a function of the module. A
 //! `RequiredSelectionSet` holds the resolvers for its variables.
 use std::any::Any;
 use std::collections::{HashMap, HashSet};

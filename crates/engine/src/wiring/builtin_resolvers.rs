@@ -20,9 +20,9 @@ use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::JsonMap;
-use crate::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
+use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 
-/// The built-in resolvers for the fields that the schema has. Tenants can not have resolvers for the
+/// The built-in resolvers for the fields that the schema has. Modules can not have resolvers for the
 /// same fields.
 pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Throwable> {
     let (mut query_node, mut namespace_type) = (FieldExecutors::new(), FieldExecutors::new());
@@ -95,7 +95,7 @@ enum Kind {
 struct BuiltinResolver {
     /// The coordinate of the field, as `Type.field`.
     id: String,
-    /// Names the resolver in metrics. Built-in resolvers have no tenant.
+    /// Names the resolver in metrics. Built-in resolvers have no module.
     metadata: ResolverMetadata,
     kind: Kind,
 }

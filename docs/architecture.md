@@ -78,7 +78,7 @@ A subscription goes through this once to start: its resolver returns a stream of
 | `runtime::mat` | selective resolvers: running a resolver again when more of its fields are needed |
 | `runtime::incremental` | `@defer`: groups, the order of updates, validation |
 | `runtime::instrumentation` | hooks around operations, fields and resolvers |
-| `runtime::tenant_loading` | checks at startup: missing resolvers, invalid required selections, variables |
+| `runtime::module_loading` | checks at startup: missing resolvers, invalid required selections, variables |
 | `wiring` | creates an engine from a schema and modules; the built-in `node` and `nodes` fields |
 | `dataloader` | batching by tick |
 

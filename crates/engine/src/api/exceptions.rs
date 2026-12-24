@@ -39,8 +39,8 @@ exception_with_cause! {
     GraphQLBuildError,
     /// A selection that a resolver asked for could not be planned or resolved.
     SubqueryExecutionException,
-    /// One tenant module could not be loaded. The engine logs it and loads the others.
-    TenantModuleException,
+    /// One module could not be loaded. The engine logs it and loads the others.
+    ModuleException,
 }
 
 impl SubqueryExecutionException {

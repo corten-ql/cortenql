@@ -186,7 +186,7 @@ impl NodeDataLoader {
 
 /// Runs the resolver of a field through the loader of the request.
 pub struct FieldResolverDispatcherImpl {
-    /// The executor of the tenant module.
+    /// The executor of the module.
     resolver: Arc<dyn FieldResolverExecutor>,
     /// What the resolver requires on its parent, with variables from arguments added.
     object_selection_set: Option<Arc<RequiredSelectionSet>>,
@@ -284,7 +284,7 @@ fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
 
 /// Runs the resolver of a node type through the loader of the request.
 pub struct NodeResolverDispatcherImpl {
-    /// The executor of the tenant module.
+    /// The executor of the module.
     resolver: Arc<dyn NodeResolverExecutor>,
 }
 impl NodeResolverDispatcherImpl {

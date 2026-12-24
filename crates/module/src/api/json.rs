@@ -32,7 +32,7 @@ fn type_of<T: GraphQLType>() -> Type {
 
 /// Reads an object, interface or union type from JSON whose keys are the names of fields.
 ///
-/// Fails with a `TenantUsageException` if a value does not fit its type in the schema, or if the type is
+/// Fails with a `UsageException` if a value does not fit its type in the schema, or if the type is
 /// abstract and the JSON does not say which object type it is.
 pub fn object_from_json<T: CompositeOutput + OutputValue>(context: &Context, json: &Value) -> Result<T, Throwable> {
     read_object(context, json, None)

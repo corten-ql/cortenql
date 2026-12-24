@@ -27,7 +27,7 @@
 //!
 //! # Other parts
 //!
-//! - `context` has the state of a request and the `EngineExecutionContextImpl` that tenant code sees.
+//! - `context` has the state of a request and the `EngineExecutionContextImpl` that module code sees.
 //! - `composite_local_context` carries context from a field to the fields below it.
 //! - `field_helpers` has steps that fetching and completing share, and the variables of child plans.
 //! - `subscription` starts a subscription, and gives each of its events to an execution of its own.
