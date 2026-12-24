@@ -74,6 +74,15 @@ cargo publish --locked -p cortenql
 
 `cortenql` is last, so a release that stops halfway is not visible to users. Finish it with the same commit: the archives record it. If the code has to change, raise the version of all nine and start again.
 
+## The command line tool
+
+The pushed tag starts `.github/workflows/release.yml`. It builds the command `cortenql` for Linux, macOS and Windows, installs it with `tools/install.sh` and with Homebrew, and makes a draft of the release with the files. The tag must be the version in `Cargo.toml`. Services that this command creates use the framework of the tag.
+
+1. Look at the draft on GitHub, write its notes and publish it. The install script finds it from then on.
+2. Copy the file `cortenql.rb` of the release to `Formula/cortenql.rb` in the repository `corten-ql/homebrew-tap`, which must be public. `brew install corten-ql/tap/cortenql` reads it from there.
+
+A pull request that changes the tool runs the same workflow without the draft.
+
 ## Yanking
 
 A yanked version stays on crates.io and keeps working for projects that have it in their `Cargo.lock`. It is not chosen for new projects.
