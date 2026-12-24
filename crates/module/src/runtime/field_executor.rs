@@ -123,7 +123,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         Ok(Self {
             invoker,
             id: format!("{}.{}", <F::Parent as GraphQLType>::NAME, <F as Field>::NAME),
-            metadata: ResolverMetadata::for_modern(name, ResolverType::Field, Some(module)),
+            metadata: ResolverMetadata::new(name, ResolverType::Field, Some(module)),
             fragments,
             required,
             argument_variables,

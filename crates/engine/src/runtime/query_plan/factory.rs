@@ -33,7 +33,6 @@ use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::VariablesResolver;
 use crate::runtime::constraints::{conditional_directive_variable_name, is_conditional_directive, Constraints, Ctx};
@@ -51,19 +50,11 @@ pub struct Parameters {
     pub registry: Arc<dyn RequiredSelectionSetRegistry>,
     /// Tells which fields have a resolver, for `Field::resolved_by_coordinate`. Empty by default.
     pub dispatcher_registry: Arc<DispatcherRegistry>,
-    /// For the plan of a document. Not for the plans below it.
-    pub execution_condition: Arc<dyn QueryPlanExecutionCondition>,
 }
 impl Parameters {
-    /// Parameters with no dispatchers and a condition that always executes.
+    /// Parameters with no dispatchers.
     pub fn new(query: &str, schema: EngineSchema, registry: Arc<dyn RequiredSelectionSetRegistry>) -> Self {
-        Self {
-            query: query.into(),
-            schema,
-            registry,
-            dispatcher_registry: Arc::default(),
-            execution_condition: always_execute(),
-        }
+        Self { query: query.into(), schema, registry, dispatcher_registry: Arc::default() }
     }
 }
 
@@ -110,7 +101,7 @@ pub trait QueryPlanFactory: Send + Sync {
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
     /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
-    /// resolver. The plan gets this attribution and condition, not those of the parameters.
+    /// resolver. The plan gets this attribution, not that of the parameters.
     ///
     /// Fails if nothing is selected or if the type is not an object, interface or union type of the
     /// schema.
@@ -119,11 +110,10 @@ pub trait QueryPlanFactory: Send + Sync {
         parameters: &Parameters,
         selections: &ParsedSelections,
         attribution: Option<ExecutionAttribution>,
-        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
-    /// The plan for a required selection set. Keeps the variable resolvers, the attribution and the
-    /// condition of the required selections.
+    /// The plan for a required selection set. Keeps the variable resolvers and the attribution of
+    /// the required selections.
     fn build_from_required_selection_set(
         &self,
         parameters: &Parameters,
@@ -137,7 +127,6 @@ pub trait QueryPlanFactory: Send + Sync {
         parameters: &Parameters,
         selections: &dyn EngineSelectionSet,
         attribution: Option<ExecutionAttribution>,
-        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
         fragments: &FragmentDefinitions,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         if selections.is_empty() {
@@ -149,7 +138,7 @@ pub trait QueryPlanFactory: Send + Sync {
             selections: selections.to_executable_selection_set()?,
             fragments: fragments.clone(),
         };
-        self.build_from_parsed_selections(parameters, &parsed, attribution, execution_condition)
+        self.build_from_parsed_selections(parameters, &parsed, attribution)
     }
 }
 
@@ -173,9 +162,8 @@ impl QueryPlanFactory for DefaultQueryPlanFactory {
         parameters: &Parameters,
         selections: &ParsedSelections,
         attribution: Option<ExecutionAttribution>,
-        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     ) -> Result<Arc<QueryPlan>, Throwable> {
-        build_selections_plan(parameters, selections, attribution, execution_condition, &Arc::default())
+        build_selections_plan(parameters, selections, attribution, &Arc::default())
     }
     fn build_from_required_selection_set(
         &self,
@@ -223,12 +211,10 @@ pub(super) fn build_document_plan(
             (fragment.selection_set.clone(), composite_type(schema, &fragment.type_condition)?)
         }
     };
-    let condition = parameters.execution_condition.clone();
     QueryPlanBuilder::new(parameters, &Arc::new(fragments), &[], required_plans, &mut Vec::new()).build(
         &selections,
         parent_type,
         attribution,
-        condition,
         None,
     )
 }
@@ -239,11 +225,10 @@ pub(super) fn build_selections_plan(
     parameters: &Parameters,
     selections: &ParsedSelections,
     attribution: Option<ExecutionAttribution>,
-    execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     required_plans: &Arc<RequiredPlans>,
 ) -> Result<Arc<QueryPlan>, Throwable> {
     if selections.selections.is_empty() {
-        let message = "Empty selections are not supported for completeSelectionSet execution";
+        let message = "Empty selections cannot be executed";
         return Err(IllegalArgumentException(message.into()).into());
     }
     let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
@@ -252,7 +237,6 @@ pub(super) fn build_selections_plan(
         &selections.selections,
         parent_type,
         attribution,
-        execution_condition,
         None,
     )
 }
@@ -355,7 +339,6 @@ fn build_required_plan(
         &selections.selections,
         parent_type,
         required.attribution().cloned(),
-        required.execution_condition().clone(),
         Some(id),
     );
     building.pop();
@@ -476,7 +459,6 @@ impl<'a> QueryPlanBuilder<'a> {
         selections: &[ast::Selection],
         parent_type: Name,
         attribution: Option<ExecutionAttribution>,
-        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
         required_selection_set_id: Option<RequiredSelectionSetId>,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         let mut dependencies = Dependencies::default();
@@ -502,7 +484,6 @@ impl<'a> QueryPlanBuilder<'a> {
             child_plan_ids: dependencies.child_plan_ids.into_iter().collect(),
             base_index: dependencies.index,
             attribution,
-            execution_condition,
             variable_definitions,
             required_selection_set_id,
             contains_defer: OnceLock::new(),

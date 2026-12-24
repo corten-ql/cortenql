@@ -82,7 +82,7 @@ pub fn type_check(
             object_result: object.clone(),
             source: field_result.original_source.clone(),
         };
-        launch_query_plan(&parameters, plan, Some(&**environment), target, &[])?;
+        launch_query_plan(&parameters, plan, target, &[])?;
     }
     execute(&parameters, environment, checker, object, Arc::default(), CheckerType::Type)
 }
@@ -162,8 +162,8 @@ fn execute(
         instrumentation: None,
     };
     let required = checker.required_selection_sets().iter().map(|(key, required)| {
-        let (source, required, environment) = (source.clone(), required.clone(), environment.clone());
-        let data: Arc<dyn EngineObjectDataFactory> = Arc::new(CheckerData { source, required, environment });
+        let (source, required) = (source.clone(), required.clone());
+        let data: Arc<dyn EngineObjectDataFactory> = Arc::new(CheckerData { source, required });
         (key.clone(), data)
     });
     let object_data: IndexMap<_, _> = required.collect();
@@ -192,8 +192,6 @@ struct CheckerData {
     source: VariableSource,
     /// `None` if the checker declared this entry without selections: the data is then empty.
     required: Option<Arc<RequiredSelectionSet>>,
-    /// The field being checked, for the execution condition of the selections.
-    environment: Arc<DataFetchingEnvironment>,
 }
 impl EngineObjectDataFactory for CheckerData {
     fn create<'a>(
@@ -204,10 +202,8 @@ impl EngineObjectDataFactory for CheckerData {
             let source = VariableSource { instrumentation: instrumentation.cloned(), ..self.source.clone() };
             let required = self.required.as_ref();
             let selections = match required {
-                Some(required) if required.execution_condition().should_execute(Some(&*self.environment)) => {
-                    Some(source.selections(required).await?)
-                }
-                _ => None,
+                Some(required) => Some(source.selections(required).await?),
+                None => None,
             };
             let result = match required {
                 Some(required) => source.result_for(&required.selections().type_name),

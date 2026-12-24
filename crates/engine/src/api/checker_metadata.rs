@@ -9,12 +9,3 @@ pub struct CheckerMetadata {
     /// `None` for a checker attached to a type.
     pub field_name: Option<String>,
 }
-impl CheckerMetadata {
-    /// `checker:Type.field`, or `checker:Type` for a checker on a type. Used as a tag in metrics.
-    pub fn to_tag_string(&self) -> String {
-        match &self.field_name {
-            Some(field_name) => format!("{}:{}.{field_name}", self.checker_name, self.type_name),
-            None => format!("{}:{}", self.checker_name, self.type_name),
-        }
-    }
-}

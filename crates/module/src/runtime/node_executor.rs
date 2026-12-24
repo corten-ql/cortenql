@@ -53,7 +53,7 @@ pub(crate) struct NodeExecutor<T, I> {
 impl<T: ResolverNode, I: NodeInvoker<T>> NodeExecutor<T, I> {
     /// An executor that calls the resolver through `invoker`.
     pub fn new(invoker: I, fragments: Arc<FragmentDefinitions>, module: ModuleMetadata) -> Self {
-        let metadata = ResolverMetadata::for_modern(I::resolver_name(), ResolverType::Node, Some(module));
+        let metadata = ResolverMetadata::new(I::resolver_name(), ResolverType::Node, Some(module));
         Self { invoker, metadata, fragments, marker: PhantomData }
     }
     /// The context that the resolver gets for one selector. Fails if the ID of the selector is not a global ID.

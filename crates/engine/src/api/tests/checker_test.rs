@@ -7,7 +7,6 @@ use serde_json::json;
 
 use super::{map, schema};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerType, NoOpCheckerExecutorFactory};
-use crate::api::checker_metadata::CheckerMetadata;
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
@@ -37,18 +36,6 @@ fn no_op_factory_has_no_checkers() {
     let factory = NoOpCheckerExecutorFactory;
     assert!(factory.checker_executor_for_field(&schema, "Query", "x").unwrap().is_none());
     assert!(factory.checker_executor_for_type(&schema, "Query").unwrap().is_none());
-}
-
-#[test]
-fn metadata_tags() {
-    let mut metadata = CheckerMetadata {
-        checker_name: "Permissions".into(),
-        type_name: "User".into(),
-        field_name: Some("email".into()),
-    };
-    assert_eq!("Permissions:User.email", metadata.to_tag_string());
-    metadata.field_name = None;
-    assert_eq!("Permissions:User", metadata.to_tag_string());
 }
 
 struct TestDirectives;
