@@ -14,7 +14,6 @@
 
 ### Changed
 - `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
-- A service made with `cortenql new` sends the parts with `@defer` when they are ready, to clients that accept them.
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 
 ## 0.1.0 - 2026-12-24
