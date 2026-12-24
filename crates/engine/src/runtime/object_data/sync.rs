@@ -148,7 +148,7 @@ impl Reader<'_> {
         for selection in projected.selections() {
             let name = selection.selection_name;
             let resolved = selections.resolve_selection(type_name, &name)?;
-            let arguments = selections.arguments_of_selection(&resolved.type_condition, &name)?.unwrap_or_default();
+            let arguments = selections.arguments_of_selection(type_name, &name)?.unwrap_or_default();
             let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
             let state = SelectionState {
                 cell: result.cell_optimistically(&key),
