@@ -99,6 +99,9 @@ async fn each_client_sees_its_schema() {
 async fn deferred_fields_come_later() {
     let service = defer::service().await.unwrap();
     check("defer", defer::payloads(&service, &request("defer")).await.unwrap().into());
+
+    let complete = json!({"data": {"bookOfTheWeek": {"title": "Tides", "recommendations": ["Salt", "Harbour"]}}});
+    assert_eq!(complete, execute(&service, ExecutionInput::new(request("defer"))).await);
 }
 
 #[tokio::test]

@@ -2,9 +2,98 @@
 //!
 //! The errors here are those that a service can read. The response format also holds details that these leave
 //! out, such as error classifications, so each payload keeps the result of the engine that it was made from.
+use std::fmt;
+use std::future::ready;
+
 use cortenql_engine::api::execution_result as engine;
 use cortenql_engine::api::resolver_error::{GraphQLError, PathSegment};
+use cortenql_errors::throwable::Throwable;
+use futures_util::stream::{self, BoxStream, StreamExt};
 use serde_json::{Map, Value};
+
+/// What [`CortenQL::execute`](crate::cortenql::CortenQL::execute) gives.
+///
+/// It is complete, unless the input allows a
+/// [partial response](cortenql_engine::api::execution_input::Builder::partial_response) and the operation defers a part
+/// of it with `@defer`. Then it has what is not deferred, and [`into_payloads`](Self::into_payloads) gives the rest.
+/// Dropping it cancels what is left of the execution.
+pub struct OperationResult(Kind);
+enum Kind {
+    Complete(StandardResult),
+    Partial(InitialResult, Payloads),
+}
+type Payloads = BoxStream<'static, Result<ExecutionResult, Throwable>>;
+
+impl OperationResult {
+    pub(crate) fn complete(result: StandardResult) -> Self {
+        Self(Kind::Complete(result))
+    }
+    pub(crate) fn partial(initial: InitialResult, updates: Payloads) -> Self {
+        Self(Kind::Partial(initial, updates))
+    }
+
+    /// Whether this is only the first part, and more follows.
+    pub fn is_partial(&self) -> bool {
+        matches!(self.0, Kind::Partial(..))
+    }
+    /// All parts in the order to send them, each as soon as it is ready. The first is this result, and a complete
+    /// result is the only one.
+    ///
+    /// An `Err` means that the engine itself failed after the first part, and is the last one.
+    pub fn into_payloads(self) -> BoxStream<'static, Result<ExecutionResult, Throwable>> {
+        let first = |result| stream::once(ready(Ok(result)));
+        match self.0 {
+            Kind::Complete(result) => first(ExecutionResult::Standard(result)).boxed(),
+            Kind::Partial(initial, updates) => first(ExecutionResult::Initial(initial)).chain(updates).boxed(),
+        }
+    }
+
+    /// The data by response name. `None` if it is absent or execution failed at the root. See
+    /// [`is_data_present`](Self::is_data_present) to tell these apart.
+    pub fn data(&self) -> Option<&Map<String, Value>> {
+        match &self.0 {
+            Kind::Complete(result) => result.data(),
+            Kind::Partial(result, _) => result.data(),
+        }
+    }
+    /// Errors from parsing, validation or execution.
+    pub fn errors(&self) -> &[GraphQLError] {
+        match &self.0 {
+            Kind::Complete(result) => result.errors(),
+            Kind::Partial(result, _) => result.errors(),
+        }
+    }
+    /// Whether the response has a `data` field, even if that is null.
+    pub fn is_data_present(&self) -> bool {
+        match &self.0 {
+            Kind::Complete(result) => result.is_data_present(),
+            Kind::Partial(result, _) => result.result.is_data_present,
+        }
+    }
+    /// The `extensions` of the response, if there are any.
+    pub fn extensions(&self) -> Option<&Map<String, Value>> {
+        match &self.0 {
+            Kind::Complete(result) => result.extensions(),
+            Kind::Partial(result, _) => result.extensions(),
+        }
+    }
+    /// The GraphQL response format: `data` if present, and `errors` and `extensions` if there are any. The first part
+    /// of a partial result also has `pending` and `hasNext`.
+    pub fn to_specification(&self) -> Map<String, Value> {
+        match &self.0 {
+            Kind::Complete(result) => result.to_specification(),
+            Kind::Partial(result, _) => result.to_specification(),
+        }
+    }
+}
+impl fmt::Debug for OperationResult {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Kind::Complete(result) => f.debug_tuple("Complete").field(result).finish(),
+            Kind::Partial(result, _) => f.debug_tuple("Partial").field(result).finish_non_exhaustive(),
+        }
+    }
+}
 
 /// One payload of a result. [`StandardResult`] is complete. Incremental results start with an
 /// [`InitialResult`], followed by [`UpdateResult`]s. Errors are sorted by path, then by message.
@@ -24,6 +113,14 @@ impl ExecutionResult {
             Self::Standard(result) => result.to_specification(),
             Self::Initial(result) => result.to_specification(),
             Self::Update(result) => result.to_specification(),
+        }
+    }
+    /// Whether more payloads follow this one.
+    pub fn has_next(&self) -> bool {
+        match self {
+            Self::Standard(_) => false,
+            Self::Initial(result) => result.has_next(),
+            Self::Update(result) => result.has_next(),
         }
     }
 }

@@ -19,6 +19,7 @@ pub struct ExecutionInput {
     variables: Map<String, Value>,
     execution_id: String,
     request_context: Option<RequestContext>,
+    partial_response: bool,
 }
 
 impl ExecutionInput {
@@ -32,6 +33,7 @@ impl ExecutionInput {
             variables: Map::new(),
             execution_id: generate_execution_id(),
             request_context: None,
+            partial_response: false,
         }
     }
     /// A builder, for inputs with variables, an operation name, ids or a request context.
@@ -62,6 +64,10 @@ impl ExecutionInput {
     pub fn request_context(&self) -> Option<&RequestContext> {
         self.request_context.as_ref()
     }
+    /// Whether the result may be partial, with the parts under `@defer` coming later.
+    pub fn partial_response(&self) -> bool {
+        self.partial_response
+    }
 }
 
 /// Leaves out the variables and the context, which may hold private data.
@@ -84,6 +90,7 @@ pub struct Builder {
     variables: Map<String, Value>,
     execution_id: Option<String>,
     request_context: Option<RequestContext>,
+    partial_response: bool,
 }
 impl Builder {
     /// Required.
@@ -116,6 +123,12 @@ impl Builder {
         self.request_context = Some(request_context);
         self
     }
+    /// Whether the result may be partial, with the parts under `@defer` coming later. Turn this on if the client can
+    /// read them. Defaults to false: `@defer` has no effect and the result is complete.
+    pub fn partial_response(mut self, partial_response: bool) -> Self {
+        self.partial_response = partial_response;
+        self
+    }
     /// Fails with an `IllegalStateException` without an operation text, and with an
     /// `IllegalArgumentException` if the operation id or the execution id is blank.
     pub fn build(self) -> Result<ExecutionInput, Throwable> {
@@ -137,6 +150,7 @@ impl Builder {
             variables: self.variables,
             execution_id,
             request_context: self.request_context,
+            partial_response: self.partial_response,
         })
     }
 }
