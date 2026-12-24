@@ -18,7 +18,6 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::VariablesResolver;
@@ -94,7 +93,6 @@ impl FieldResolverExecutor for TestResolver {
         &'a self,
         _: &'a [Arc<FieldSelector>],
         _: &'a Arc<dyn EngineExecutionContext>,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
         unreachable!("only validated")
     }
@@ -116,7 +114,6 @@ impl NodeResolverExecutor for TestResolver {
         &'a self,
         _: &'a [NodeSelector],
         _: &'a Arc<dyn EngineExecutionContext>,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
         unreachable!("only validated")
     }

@@ -13,13 +13,9 @@ async fn the_default_changes_nothing() {
     let state = instrumentation.create_instrumentation_state();
     assert!((&*state as &dyn std::any::Any).is::<NoState>());
 
-    let metadata = ResolverMetadata::for_mock("TestResolver");
-    instrumentation.on_batch_resolver_dispatch(&metadata, 3, Some(&state));
-    instrumentation.on_batch_resolver_invocation(&metadata, 2, None);
-
     let expected = EngineValue::from(json!("test result"));
     let parameters = InstrumentExecuteResolverParameters {
-        resolver_metadata: metadata,
+        resolver_metadata: ResolverMetadata::for_mock("TestResolver"),
         field_coordinate: None,
         execution_path: None,
     };

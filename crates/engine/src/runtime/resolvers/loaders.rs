@@ -20,7 +20,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector, SyncValueGetter};
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::variable_definitions::VariableFromArgumentDefinitions;
@@ -36,32 +35,23 @@ type Context = Arc<dyn EngineExecutionContext>;
 /// A resolved node.
 type ObjectData = Arc<dyn EngineObjectData>;
 
-/// Where a load came from.
-#[derive(Clone)]
-struct Invocation {
-    /// The execution context of the field that asked for the load.
-    context: Context,
-    /// Present if the call of the resolver should be instrumented.
-    instrumentation: Option<ResolverInstrumentationContext>,
-}
-
-/// The keys of a batch, and the invocation to call the executor with.
+/// The keys of a batch, and the context to call the executor with.
 ///
-/// It has the context and the instrumentation of the first key. For more than one key, the context is a copy that
-/// also knows the context of each key; `batch_contexts` puts them into the right map. Fails if the batch is empty.
-fn batch_invocation<K: Clone + Eq + Hash>(
-    batch: IndexMap<K, Invocation>,
+/// It is the context of the first key. For more than one key, it is a copy that also knows the context of each key;
+/// `batch_contexts` puts them into the right map. Fails if the batch is empty.
+fn batch_context<K: Clone + Eq + Hash>(
+    batch: IndexMap<K, Context>,
     batch_contexts: impl FnOnce(HashMap<K, Context>) -> BatchContexts,
-) -> Result<(Vec<K>, Invocation), Throwable> {
+) -> Result<(Vec<K>, Context), Throwable> {
     let keys: Vec<_> = batch.keys().cloned().collect();
     let first = batch.values().next().cloned();
-    let mut invocation = first.ok_or_else(|| illegal_state("A batch must have keys".into()))?;
-    if keys.len() > 1 {
-        let contexts = batch.into_iter().map(|(key, invocation)| (key, invocation.context)).collect();
-        let context = EngineExecutionContextImpl::of(&invocation.context)?.for_batch(batch_contexts(contexts));
-        invocation.context = Arc::new(context);
+    let first = first.ok_or_else(|| illegal_state("A batch must have keys".into()))?;
+    if keys.len() == 1 {
+        return Ok((keys, first));
     }
-    Ok((keys, invocation))
+    let contexts = batch_contexts(batch.into_iter().collect());
+    let context = EngineExecutionContextImpl::of(&first)?.for_batch(contexts);
+    Ok((keys, Arc::new(context)))
 }
 
 /// Calls `batch_resolve` of a field resolver for the selectors of one batch.
@@ -70,19 +60,18 @@ impl BatchLoader for FieldBatchLoader {
     type Key = Arc<FieldSelector>;
     /// A failure of the resolver is a value here, so that it is kept like one.
     type Value = Result<EngineValue, Throwable>;
-    type Context = Invocation;
+    type Context = Context;
     /// Selectors are their own cache keys: equal selectors share one call.
     type CacheKey = Arc<FieldSelector>;
 
     fn load_batch(
         &self,
-        batch: IndexMap<Self::Key, Invocation>,
+        batch: IndexMap<Self::Key, Context>,
     ) -> BoxFuture<'_, Loaded<Arc<FieldSelector>, Self::Value>> {
         async move {
             let contexts = |fields| BatchContexts { fields, ..BatchContexts::default() };
-            let (selectors, invocation) = batch_invocation(batch, contexts)?;
-            let instrumentation = invocation.instrumentation.as_ref();
-            Ok(self.0.batch_resolve(&selectors, &invocation.context, instrumentation).await?.into_iter().collect())
+            let (selectors, context) = batch_context(batch, contexts)?;
+            Ok(self.0.batch_resolve(&selectors, &context).await?.into_iter().collect())
         }
         .boxed()
     }
@@ -110,14 +99,8 @@ impl FieldDataLoader {
     ///
     /// `Err` is the failure of the resolver, or of the batch that the selector was in. Fails with an illegal state
     /// if the resolver returned no result for the selector.
-    pub async fn load(
-        &self,
-        selector: Arc<FieldSelector>,
-        context: &Context,
-        instrumentation: Option<&ResolverInstrumentationContext>,
-    ) -> Result<EngineValue, Throwable> {
-        let invocation = Invocation { context: context.clone(), instrumentation: instrumentation.cloned() };
-        let result = self.loader.load(selector, invocation).await?;
+    pub async fn load(&self, selector: Arc<FieldSelector>, context: &Context) -> Result<EngineValue, Throwable> {
+        let result = self.loader.load(selector, context.clone()).await?;
         result.unwrap_or_else(|| {
             Err(illegal_state(format!("Received null FieldDataLoader value for field: {}", self.resolver_id)))
         })
@@ -129,19 +112,15 @@ struct NodeBatchLoader(Arc<dyn NodeResolverExecutor>);
 impl BatchLoader for NodeBatchLoader {
     type Key = NodeSelector;
     type Value = Result<ObjectData, Throwable>;
-    type Context = Invocation;
+    type Context = Context;
     /// The global id of the node.
     type CacheKey = String;
 
-    fn load_batch(
-        &self,
-        batch: IndexMap<NodeSelector, Invocation>,
-    ) -> BoxFuture<'_, Loaded<NodeSelector, Self::Value>> {
+    fn load_batch(&self, batch: IndexMap<NodeSelector, Context>) -> BoxFuture<'_, Loaded<NodeSelector, Self::Value>> {
         async move {
             let contexts = |nodes| BatchContexts { nodes, ..BatchContexts::default() };
-            let (selectors, invocation) = batch_invocation(batch, contexts)?;
-            let instrumentation = invocation.instrumentation.as_ref();
-            Ok(self.0.resolve(&selectors, &invocation.context, instrumentation).await?.into_iter().collect())
+            let (selectors, context) = batch_context(batch, contexts)?;
+            Ok(self.0.resolve(&selectors, &context).await?.into_iter().collect())
         }
         .boxed()
     }
@@ -171,15 +150,9 @@ impl NodeDataLoader {
     ///
     /// `Err` is the failure of the resolver, or of the batch that the node was in. Fails with an illegal state if the
     /// resolver returned no result for the selector.
-    pub async fn load(
-        &self,
-        selector: NodeSelector,
-        context: &Context,
-        instrumentation: Option<&ResolverInstrumentationContext>,
-    ) -> Result<ObjectData, Throwable> {
+    pub async fn load(&self, selector: NodeSelector, context: &Context) -> Result<ObjectData, Throwable> {
         let id = selector.id.clone();
-        let invocation = Invocation { context: context.clone(), instrumentation: instrumentation.cloned() };
-        let result = self.0.load(selector, invocation).await?;
+        let result = self.0.load(selector, context.clone()).await?;
         result.unwrap_or_else(|| Err(illegal_state(format!("Received null NodeDataLoader value for node ID: {id}"))))
     }
 }
@@ -258,7 +231,6 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
         query_value: Arc<dyn EngineObjectDataFactory>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
         context: &'a Context,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
             let loader = EngineExecutionContextImpl::of(context)?.field_data_loader(&self.resolver);
@@ -268,7 +240,7 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
                 sync_object_value_getter: getter(object_value),
                 sync_query_value_getter: getter(query_value),
             };
-            loader.load(Arc::new(selector), context, instrumentation).await
+            loader.load(Arc::new(selector), context).await
         }
         .boxed()
     }
@@ -307,11 +279,10 @@ impl NodeResolverDispatcher for NodeResolverDispatcherImpl {
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,
         context: &'a Context,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<ObjectData, Throwable>> {
         async move {
             let loader = EngineExecutionContextImpl::of(context)?.request.node_data_loader(&self.resolver);
-            loader.load(NodeSelector { id: id.to_owned(), selections }, context, instrumentation).await
+            loader.load(NodeSelector { id: id.to_owned(), selections }, context).await
         }
         .boxed()
     }

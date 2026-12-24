@@ -15,9 +15,7 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverInstrumentationContext,
-};
+use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters};
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::JsonMap;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
@@ -26,12 +24,6 @@ use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolv
 
 /// The resolver instrumentation of a request.
 type Instrumentation = Arc<dyn CortenQLResolverInstrumentation>;
-
-/// A context with a new state, for one call of a resolver.
-fn new_context(instrumentation: &Instrumentation) -> ResolverInstrumentationContext {
-    let state = instrumentation.create_instrumentation_state();
-    ResolverInstrumentationContext { instrumentation: instrumentation.clone(), state }
-}
 
 /// The context for a resolver. What it executes is attributed to it.
 fn resolver_context(
@@ -44,8 +36,6 @@ fn resolver_context(
 }
 
 /// Wraps the call of a field resolver with `instrument_resolver_execution`.
-///
-/// The context that the caller passes to `resolve` is ignored: each call gets its own.
 pub struct InstrumentedFieldResolverDispatcher {
     /// The dispatcher that does the work.
     pub dispatcher: Arc<dyn FieldResolverDispatcher>,
@@ -77,10 +67,9 @@ impl FieldResolverDispatcher for InstrumentedFieldResolverDispatcher {
         query_value: Arc<dyn EngineObjectDataFactory>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
         context: &'a Arc<dyn EngineExecutionContext>,
-        _instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            let own = new_context(&self.instrumentation);
+            let state = self.instrumentation.create_instrumentation_state();
             let metadata = self.resolver_metadata();
             let context = resolver_context(context, metadata)?;
             let parameters = InstrumentExecuteResolverParameters {
@@ -89,10 +78,9 @@ impl FieldResolverDispatcher for InstrumentedFieldResolverDispatcher {
                 execution_path: context.field_path.clone(),
             };
             let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
+            let resolver = || self.dispatcher.resolve(arguments, object_value, query_value, selections, &context);
             let resolver =
-                || self.dispatcher.resolve(arguments, object_value, query_value, selections, &context, Some(&own));
-            let state = Some(&own.state);
-            let resolver = self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, state);
+                self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, Some(&state));
             resolver().await
         }
         .boxed()
@@ -123,10 +111,9 @@ impl NodeResolverDispatcher for InstrumentedNodeResolverDispatcher {
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,
         context: &'a Arc<dyn EngineExecutionContext>,
-        _instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<Arc<dyn EngineObjectData>, Throwable>> {
         async move {
-            let own = new_context(&self.instrumentation);
+            let state = self.instrumentation.create_instrumentation_state();
             let metadata = self.resolver_metadata();
             let context: Arc<dyn EngineExecutionContext> = Arc::new(resolver_context(context, metadata)?);
             let parameters = InstrumentExecuteResolverParameters {
@@ -134,12 +121,10 @@ impl NodeResolverDispatcher for InstrumentedNodeResolverDispatcher {
                 field_coordinate: None,
                 execution_path: None,
             };
-            let resolver = || {
-                async { self.dispatcher.resolve(id, selections, &context, Some(&own)).await.map(EngineValue::Object) }
-                    .boxed()
-            };
-            let state = Some(&own.state);
-            let resolver = self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, state);
+            let resolver =
+                || async { self.dispatcher.resolve(id, selections, &context).await.map(EngineValue::Object) }.boxed();
+            let resolver =
+                self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, Some(&state));
             match resolver().await? {
                 EngineValue::Object(data) => Ok(data),
                 other => Err(illegal_state(format!("Expected the instrumentation to return an object, got {other:?}"))),

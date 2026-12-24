@@ -17,7 +17,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::JsonMap;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
@@ -167,7 +166,6 @@ impl FieldResolverExecutor for BuiltinResolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Arc<dyn EngineExecutionContext>,
-        _instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
         let results = selectors.iter().map(|selector| (selector.clone(), self.resolve(&selector.arguments, context)));
         ready(Ok(results.collect())).boxed()

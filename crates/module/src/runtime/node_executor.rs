@@ -11,7 +11,6 @@ use cortenql_engine::api::batch_execution_context::invocation_context_for;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::EngineObjectData;
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
-use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_errors::exceptions::{handle_module_errors_async, FrameworkException, ResolverException, UsageException};
 use cortenql_errors::throwable::Throwable;
@@ -20,8 +19,6 @@ use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::runtime::field_executor::{attributed_to_resolver, single, Batched, Unbatched};
 
-/// The resolver instrumentation of the request and its state, if there is one.
-type Instrumentation<'a> = Option<&'a ResolverInstrumentationContext>;
 /// The data of a node, or why it could not be resolved.
 type NodeResult = Result<Arc<dyn EngineObjectData>, Throwable>;
 
@@ -37,7 +34,6 @@ pub(crate) trait NodeInvoker<T: ResolverNode>: Send + Sync + 'static {
         executor: &NodeExecutor<T, Self>,
         selectors: &[NodeSelector],
         context: &Arc<dyn EngineExecutionContext>,
-        instrumentation: Instrumentation<'_>,
     ) -> impl Future<Output = Result<Vec<NodeResult>, Throwable>> + Send
     where
         Self: Sized;
@@ -82,10 +78,9 @@ impl<T: ResolverNode, I: NodeInvoker<T>> NodeResolverExecutor for NodeExecutor<T
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation: Instrumentation<'a>,
     ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
         async move {
-            let results = self.invoker.invoke(self, selectors, context, instrumentation).await?;
+            let results = self.invoker.invoke(self, selectors, context).await?;
             Ok(selectors.iter().cloned().zip(results).collect())
         }
         .boxed()
@@ -118,7 +113,6 @@ impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
         executor: &NodeExecutor<T, Self>,
         selectors: &[NodeSelector],
         context: &Arc<dyn EngineExecutionContext>,
-        _: Instrumentation<'_>,
     ) -> Result<Vec<NodeResult>, Throwable> {
         let selector = single(selectors)?;
         let resolve = async {
@@ -147,12 +141,7 @@ impl<T: BatchedNode, R: BatchNodeResolver<T>> NodeInvoker<T> for Batched<R> {
         executor: &NodeExecutor<T, Self>,
         selectors: &[NodeSelector],
         context: &Arc<dyn EngineExecutionContext>,
-        instrumentation: Instrumentation<'_>,
     ) -> Result<Vec<NodeResult>, Throwable> {
-        let metadata = &executor.metadata;
-        if let Some(it) = instrumentation {
-            it.instrumentation.on_batch_resolver_dispatch(metadata, selectors.len(), Some(&it.state));
-        }
         let inputs: Result<Vec<_>, Throwable> = selectors
             .iter()
             .map(|selector| {
@@ -160,12 +149,7 @@ impl<T: BatchedNode, R: BatchNodeResolver<T>> NodeInvoker<T> for Batched<R> {
                 Ok(NodeBatchContext { internal_id: context.id().internal_id().to_owned(), context })
             })
             .collect();
-        let invoke = |contexts: Vec<NodeContext<T>>| async move {
-            if let Some(it) = instrumentation {
-                it.instrumentation.on_batch_resolver_invocation(metadata, contexts.len(), Some(&it.state));
-            }
-            self.0.batch_resolve(contexts).await
-        };
+        let invoke = |contexts: Vec<NodeContext<T>>| self.0.batch_resolve(contexts);
         let unwrap =
             |node: Result<T, Throwable>| node.and_then(unwrap).map_err(|error| attributed_to_resolver(error, T::NAME));
         Ok(execute_node_batch(inputs?, T::NAME, invoke, unwrap).await)

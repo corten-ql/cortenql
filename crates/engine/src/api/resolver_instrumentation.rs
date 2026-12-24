@@ -39,23 +39,6 @@ pub trait CortenQLResolverInstrumentation: Send + Sync {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(NoState)
     }
-    /// A batch executor received its selectors. This is before it prepares the inputs for the module
-    /// or splits the batch.
-    fn on_batch_resolver_dispatch(
-        &self,
-        _metadata: &ResolverMetadata,
-        _batch_size: usize,
-        _state: Option<&Arc<dyn InstrumentationState>>,
-    ) {
-    }
-    /// A batch resolver of a module is called, after grouping, deduplication and splitting.
-    fn on_batch_resolver_invocation(
-        &self,
-        _metadata: &ResolverMetadata,
-        _batch_size: usize,
-        _state: Option<&Arc<dyn InstrumentationState>>,
-    ) {
-    }
     /// Wraps the execution of a resolver.
     fn instrument_resolver_execution<'a>(
         &'a self,
@@ -71,12 +54,3 @@ pub trait CortenQLResolverInstrumentation: Send + Sync {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DefaultResolverInstrumentation;
 impl CortenQLResolverInstrumentation for DefaultResolverInstrumentation {}
-
-/// Carries the instrumentation and its state through the execution of a resolver.
-#[derive(Clone)]
-pub struct ResolverInstrumentationContext {
-    /// The instrumentation to call.
-    pub instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
-    /// The state that the instrumentation created with `create_instrumentation_state`.
-    pub state: Arc<dyn InstrumentationState>,
-}

@@ -1,15 +1,13 @@
 //! Combines resolver instrumentations.
 //!
 //! [`ChainedResolverInstrumentation`] implements `CortenQLResolverInstrumentation` over a list. Its state is the
-//! list of the states of its parts. Notifications go to all parts in order, and wrapping hooks are applied so
-//! that the first instrumentation is the outermost wrapper.
+//! list of the states of its parts. The first instrumentation is the outermost wrapper.
 use std::any::Any;
 use std::sync::Arc;
 
 use crate::api::resolver_instrumentation::{
     CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
 };
-use crate::api::resolver_metadata::ResolverMetadata;
 
 /// Calls several instrumentations. Each has its own state, and wraps what the next ones make of a function.
 pub struct ChainedResolverInstrumentation {
@@ -42,16 +40,6 @@ impl CortenQLResolverInstrumentation for ChainedResolverInstrumentation {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         let states = self.instrumentations.iter().map(|each| each.create_instrumentation_state());
         Arc::new(ChainedState(states.collect()))
-    }
-    fn on_batch_resolver_dispatch(&self, metadata: &ResolverMetadata, batch_size: usize, state: State<'_>) {
-        for (instrumentation, state) in self.with_states(state) {
-            instrumentation.on_batch_resolver_dispatch(metadata, batch_size, state);
-        }
-    }
-    fn on_batch_resolver_invocation(&self, metadata: &ResolverMetadata, batch_size: usize, state: State<'_>) {
-        for (instrumentation, state) in self.with_states(state) {
-            instrumentation.on_batch_resolver_invocation(metadata, batch_size, state);
-        }
     }
     fn instrument_resolver_execution<'a>(
         &'a self,

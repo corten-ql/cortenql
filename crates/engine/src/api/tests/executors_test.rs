@@ -14,7 +14,6 @@ use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector, SyncValueGetter};
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 
@@ -84,7 +83,6 @@ impl FieldResolverExecutor for TestExecutor {
         &'a self,
         _: &'a [Arc<FieldSelector>],
         _: &'a Arc<dyn EngineExecutionContext>,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
         ready(Ok(FieldResults::default())).boxed()
     }
