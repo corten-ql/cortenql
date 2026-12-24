@@ -48,6 +48,7 @@ Builders of generated types collect the first error and report it from `build()`
 - The error codes are `CORTENQL_INTERNAL_ENGINE_EXCEPTION`, `CORTENQL_FIELD_FETCHING_EXCEPTION` and `CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD`. Upstream's start with `VIADUCT_`, so a client that matches on them has to know which service it talks to.
 - Syntax errors have other texts, because the parser is another one.
 - An operation name `""` counts as no name when introspection is checked.
+- A query that takes too much work to validate is refused with the error `MaxValidationStepsExceeded`. graphql-java can limit the size of queries, but upstream turns that off.
 - A field that has a value and an error is null if its access check denies access. The ported code ran the check only for a field without errors, so the client got the value.
 - The variables of a request have to fit the schema of the client, as the rest of the document does. The ported code checked them against the full schema.
 - `__schema` and `__type` answer from the schema of the client at any depth. The ported code used the full schema below a field that returns `Query`.
