@@ -26,6 +26,10 @@ if [ -n "$(git status --porcelain)" ]; then
   echo "The checkout has changes that are not committed, so the site would not be that of $commit."
   $dry_run || exit 1
 fi
+if [ "$(cat site/book/.commit 2>/dev/null)" != "$(git rev-parse HEAD)" ]; then
+  echo "site/book was not built from $commit: run tools/build-site.sh again."
+  $dry_run || exit 1
+fi
 remote=$(git remote get-url origin)
 name=$(git config user.name)
 email=$(git config user.email)
@@ -33,6 +37,7 @@ email=$(git config user.email)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp -r site/book/. "$work"
+rm -f "$work/.commit"
 echo "$domain" >"$work/CNAME"
 # Without this file, Pages runs Jekyll, which leaves out some files.
 touch "$work/.nojekyll"
