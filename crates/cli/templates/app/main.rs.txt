@@ -7,7 +7,12 @@ use cortenql::prelude::*;
 
 /// Builds the service from its modules.
 async fn create_cortenql() -> Result<CortenQL> {
-    compose([greetings::module()])?.build().await
+    compose([
+        greetings::module(),
+        // `cortenql add module` adds the next one at the top.
+    ])?
+    .build()
+    .await
 }
 
 #[tokio::main]

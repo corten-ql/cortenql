@@ -26,7 +26,10 @@ fn a_module_is_added_from_any_folder_of_the_service() {
     let manifest = text(&app, "Cargo.toml");
     assert!(manifest.contains("user-accounts = { path = \"modules/user-accounts\" }\n"), "{manifest}");
     let main = text(&app, "src/main.rs");
-    assert!(main.contains("compose([user_accounts::module(), films::module(), greetings::module()])"), "{main}");
+    assert!(
+        main.contains("        user_accounts::module(),\n        films::module(),\n        greetings::module(),\n"),
+        "{main}"
+    );
     assert!(text(&app, "modules/user-accounts/schema/user-accounts.graphqls").contains("userAccounts: String!"));
     let lib = text(&app, "modules/user-accounts/src/lib.rs");
     assert!(lib.contains("async fn user_accounts(_: FieldContext<query::UserAccounts>)"), "{lib}");
