@@ -14,13 +14,10 @@ use super::{failure, key, key_with, name, object_type, plain_schema};
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::{
-    DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
-};
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::exceptions::InternalEngineException;
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::mat::{KeyTree, LedgerSource, Mat, MatLedger, MatLedgerImpl, MatPath, MatResult, NullMat, Segment};
+use crate::runtime::mat::{KeyTree, LedgerSource, Mat, MatLedger, MatLedgerImpl, MatPath, MatResult, Segment};
 use crate::runtime::value::cancellation;
 use crate::runtime::value::Outcome;
 
@@ -58,7 +55,7 @@ impl Ledger {
     {
         let requests = Arc::<Mutex<Vec<_>>>::default();
         let mat = FakeMat { requests: requests.clone(), materialize: Box::new(materialize) };
-        let ledger = MatLedgerImpl::new("Foo".into(), Box::new(mat), Arc::new(DefaultMaterializedFieldValueReader));
+        let ledger = MatLedgerImpl::new("Foo".into(), Box::new(mat));
         Self { ledger: Arc::new(ledger), requests }
     }
     /// All materializations give this.
@@ -68,10 +65,6 @@ impl Ledger {
     /// Has only a first result.
     fn with(coverage: KeyTree, data: JsonValue) -> Self {
         Self::new(|_, requested| panic!("{requested:?} is not expected")).initialize(coverage, data)
-    }
-    fn reading_with(reader: impl MaterializedFieldValueReader + 'static, coverage: KeyTree, data: JsonValue) -> Self {
-        let ledger = Arc::new(MatLedgerImpl::new("Foo".into(), Box::new(NullMat), Arc::new(reader)));
-        Self { ledger, requests: Arc::default() }.initialize(coverage, data)
     }
     fn initialize(self, coverage: KeyTree, data: JsonValue) -> Self {
         self.ledger.initialize(result(coverage, data)).unwrap();
@@ -255,40 +248,18 @@ async fn pending_materializations_are_not_ready() {
     assert_eq!(1, ledger.requests().len());
 }
 
-/// Reads by the response key, and only when it may wait.
-struct Reader {
-    calls: Arc<AtomicUsize>,
-    is_missing: bool,
-}
-impl MaterializedFieldValueReader for Reader {
-    fn read<'a>(
-        &'a self,
-        source: &'a dyn EngineObjectData,
-        _: &'a str,
-        response_key: &'a str,
-    ) -> BoxFuture<'a, Outcome<ReadResult>> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
-        async move { Ok(ReadResult { value: source.fetch(response_key).await?, field_is_missing: self.is_missing }) }
-            .boxed()
-    }
-}
-
+/// The data has the names of the fields and not their aliases.
 #[tokio::test]
-async fn custom_readers() {
+async fn aliases_on_the_way_to_an_object() {
     let one = key_with("bar", Some("selectedObject"), json!({}));
     let many = key_with("bars", Some("selectedList"), json!({}));
     let coverage = foo_bar(&one, &["x"]).plus(&foo_bar(&many, &["x"]));
-    let data = json!({ "selectedObject": { "x": "object" }, "selectedList": [null, { "x": "list" }] });
-    let calls = Arc::<AtomicUsize>::default();
-    let reader = Reader { calls: calls.clone(), is_missing: false };
-    let ledger = Ledger::reading_with(reader, coverage.clone(), data.clone());
-    assert!(ledger.ready(&path(&one, &[]), &key("x")).is_none());
-    assert_eq!(0, calls.load(Ordering::SeqCst));
+    let data = json!({ "bar": { "x": "object" }, "bars": [null, { "x": "list" }] });
+    let ledger = Ledger::with(coverage.clone(), data);
     assert_eq!("object", ledger.fetch_at(&path(&one, &[]), &key("x")).await);
     assert_eq!("list", ledger.fetch_at(&path(&many, &[1]), &key("x")).await);
-    assert_eq!(2, calls.load(Ordering::SeqCst));
 
-    let ledger = Ledger::reading_with(Reader { calls, is_missing: true }, coverage, data);
+    let ledger = Ledger::with(coverage, json!({}));
     assert!(matches!(ledger.source(&path(&one, &[]), &key("x")).await, Ok(LedgerSource::Missing)));
 }
 

@@ -24,6 +24,7 @@
 //! then read through the `LedgerReader`. What a resolver returned without being asked is found by
 //! `CoverageFinder`, so that it is not fetched again.
 mod field_mat;
+mod field_value;
 mod helpers;
 mod key_tree;
 mod key_tree_builder;
@@ -41,6 +42,7 @@ mod source;
 mod variable_inliner;
 
 pub use field_mat::FieldMat;
+pub use field_value::{read_field, read_field_if_ready, ReadResult};
 pub use helpers::{
     embedded_mat_source, is_field_mat_backed, is_node_mat_backed, materialization_exception, materialization_plan,
 };

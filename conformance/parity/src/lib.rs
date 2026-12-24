@@ -104,7 +104,7 @@ async fn service(runs_again: bool) -> Result<CortenQL> {
     compose([module()])?
         .with_scopes([ScopeConfig::Base, ScopeConfig::scoped("PUBLIC", ["public".to_owned()])?])
         .with_checker_executor_factory(Arc::new(checks::Checks))
-        .with_mat_settings(MatSettings { is_enabled: runs_again, ..MatSettings::default() })
+        .with_mat_settings(MatSettings { is_enabled: runs_again })
         .build()
         .await
 }

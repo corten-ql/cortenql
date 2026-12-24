@@ -9,11 +9,13 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
 
-use super::{materialization_exception, KeyTree, LedgerSource, Mat, MatLedger, MatPath, MatResult, Segment};
+use super::{
+    materialization_exception, read_field, read_field_if_ready, KeyTree, LedgerSource, Mat, MatLedger, MatPath,
+    MatResult, ReadResult, Segment,
+};
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::{MaterializedFieldValueReader, ReadResult};
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::value::{cancellation, Outcome};
@@ -31,8 +33,6 @@ pub struct MatLedgerImpl {
     name: String,
     /// Fetches what is missing.
     mat: Box<dyn Mat>,
-    /// Reads the fields on the way to an object.
-    field_value_reader: Arc<dyn MaterializedFieldValueReader>,
     /// Never locked while materializing, because that may read from this ledger.
     state: Mutex<State>,
 }
@@ -111,8 +111,8 @@ enum Action {
 
 impl MatLedgerImpl {
     /// An empty ledger for `mat`. `name` says what is materialized, for error messages.
-    pub fn new(name: String, mat: Box<dyn Mat>, field_value_reader: Arc<dyn MaterializedFieldValueReader>) -> Self {
-        Self { name, mat, field_value_reader, state: Mutex::default() }
+    pub fn new(name: String, mat: Box<dyn Mat>) -> Self {
+        Self { name, mat, state: Mutex::default() }
     }
 
     /// Locks the state. A poisoned lock is used as it is.
@@ -387,7 +387,7 @@ impl MatLedger for MatLedgerImpl {
             self.check_type(&object.object_type().name, &root_type)?;
             for (index, segment) in path.segments.iter().enumerate() {
                 let key = &segment.key;
-                let read = self.field_value_reader.read(&*object, key.name(), key.response_key()).await?;
+                let read = read_field(&*object, key.name()).await?;
                 match self.follow(read, segment, path.segments.get(index + 1))? {
                     Ok(next) => object = next,
                     Err(end) => return Ok(end),
@@ -412,7 +412,7 @@ impl MatLedger for MatLedgerImpl {
         self.check_type(&object.object_type().name, &root_type)?;
         for (index, segment) in path.segments.iter().enumerate() {
             let key = &segment.key;
-            let read = self.field_value_reader.read_if_ready(&*object, key.name(), key.response_key())?;
+            let read = read_field_if_ready(&*object, key.name())?;
             let Some(read) = read else { return Ok(None) };
             match self.follow(read, segment, path.segments.get(index + 1))? {
                 Ok(next) => object = next,
