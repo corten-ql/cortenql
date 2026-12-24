@@ -43,6 +43,25 @@ async fn named_fragments_can_be_used_in_queries() {
     assert_eq!(json!({ "film": { "summary": "8" } }), data(module, &summary()).await);
 }
 
+/// Such a query used to overflow the stack, which ends the process.
+#[tokio::test]
+async fn fragments_in_queries_cannot_spread_themselves() {
+    for (query, circle) in [
+        ("{ film(id: 1) { ...A } }", "A -> B -> A"),
+        ("{ film(id: 1) { ...F } } fragment F on Film { title ...F }", "F -> F"),
+        ("{ heroes { ...H } } fragment H on Character { ... on Human { homePlanet } ...H }", "H -> H"),
+    ] {
+        let module = with_summary(move |ctx| async move {
+            let error = ctx.query::<Query>(query, Variables::new()).await.err().unwrap();
+            Ok(Some(error.to_string()))
+        });
+        let module = module.with_named_fragments("fragment A on Film { ...B } fragment B on Film { title ...A }");
+        let data = data(module, &summary()).await;
+        let text = data["film"]["summary"].as_str().unwrap();
+        assert!(text.contains(&format!("A fragment cannot spread itself: {circle}")), "{text}");
+    }
+}
+
 #[tokio::test]
 async fn failures_within_a_query_are_failures_of_its_fields() {
     let module = with_summary(|ctx| async move {
