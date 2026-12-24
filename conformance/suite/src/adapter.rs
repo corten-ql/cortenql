@@ -6,8 +6,8 @@ use std::time::Duration;
 use apollo_compiler::collections::IndexMap;
 use cortenql_conformance_model::behaviour::Produced;
 use cortenql_conformance_model::case::{
-    Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, RequiredVariable, Requirement, SchemaSpec,
-    Selection, Timing, TypeKind, VariableSource, WorldValue, MUTATION, QUERY,
+    is_root, Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, RequiredVariable, Requirement, SchemaSpec,
+    Selection, Timing, TypeKind, VariableSource, WorldValue, MUTATION, QUERY, SUBSCRIPTION,
 };
 use cortenql_conformance_model::reference::{ErrorKind, Path, Segment};
 use cortenql_engine::api::batch_execution_context::invocation_context_for;
@@ -23,6 +23,7 @@ use cortenql_engine::api::engine_object_data::{
 use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
 use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
 use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::event_source::{EventSource, Events};
 use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use cortenql_engine::api::graphql_error::{ErrorClassification, GraphQLError};
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
@@ -43,6 +44,7 @@ use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults, Includ
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 use futures_util::future::{join_all, BoxFuture, FutureExt};
+use futures_util::stream::{self, StreamExt};
 use serde_json::Value as JsonValue;
 
 use crate::observe::Journal;
@@ -51,8 +53,6 @@ use crate::observe::Journal;
 const FAILURE: &str = "requested failure: ";
 /// Begins the names of the root fields that give an object by its id.
 const REFERENCE: &str = "the_";
-/// The defaults would add a definition without the mutations, since they only know types that they add.
-const MUTATIONS: &str = "schema {\n  query: Query\n  mutation: Mutation\n}\n";
 /// Begins the message of every checker that denies access.
 const DENIAL: &str = "access denied: ";
 
@@ -83,10 +83,17 @@ pub fn sdl(case: &Case) -> String {
         let fields = case.schema.objects().map(|name| format!("  {REFERENCE}{name}(id: ID!): {name}\n"));
         sdl += &format!("extend type Query {{\n{}}}\n", fields.collect::<String>());
     }
-    if case.schema.get(MUTATION).is_some() {
-        sdl += MUTATIONS;
+    sdl + &roots(&case.schema)
+}
+/// The defaults would add a definition without the mutations, since they only know types that they add.
+fn roots(spec: &SchemaSpec) -> String {
+    let has = |root: &&str| spec.get(root).is_some();
+    let others: Vec<_> = [MUTATION, SUBSCRIPTION].into_iter().filter(has).collect();
+    if others.is_empty() {
+        return String::new();
     }
-    sdl
+    let others = others.iter().map(|root| format!("  {}: {root}\n", root.to_lowercase())).collect::<String>();
+    format!("schema {{\n  query: Query\n{others}}}\n")
 }
 /// The schema of a case, with the defaults that every application gets.
 pub fn schema(case: &Case) -> Result<EngineSchema, Throwable> {
@@ -94,9 +101,7 @@ pub fn schema(case: &Case) -> Result<EngineSchema, Throwable> {
 }
 /// The same for another text, such as one with directives that a case does not have.
 pub fn schema_of(spec: &SchemaSpec, mut sdl: String) -> Result<EngineSchema, Throwable> {
-    if spec.get(MUTATION).is_some() {
-        sdl += MUTATIONS;
-    }
+    sdl += &roots(spec);
     parse(&sdl)
 }
 fn parse(sdl: &str) -> Result<EngineSchema, Throwable> {
@@ -124,7 +129,7 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
     let mut resolvers: FieldExecutors = Vec::new();
     for ty in &case.schema.types {
         let TypeKind::Object { fields, .. } = &ty.kind else { continue };
-        let is_root = ty.name == QUERY || ty.name == MUTATION;
+        let is_root = is_root(&ty.name);
         for field in fields.iter().filter(|field| is_root || case.has_resolver(&ty.name, &field.name)) {
             let spec = case.resolver(&ty.name, &field.name);
             let mut requires = spec.map(|spec| spec.requires.clone()).unwrap_or_default();
@@ -295,8 +300,27 @@ impl Resolver {
         }
         let (produced, timing) = self.shared.case.resolve(&self.type_name, &self.field, arguments, &read);
         wait(timing).await;
+        if let (SUBSCRIPTION, Produced::Value(_)) = (&self.type_name[..], &produced) {
+            return Ok(EventSource::value(self.events(arguments.clone(), context.clone())));
+        }
         let selected = selector.selections.clone().filter(|_| self.is_selective);
         to_result(&self.shared, context, produced, &selected)
+    }
+}
+impl Resolver {
+    /// Gives the events of the case, each one when the engine asks for it.
+    fn events(&self, arguments: JsonMap, context: Context) -> Events {
+        let (shared, field) = (self.shared.clone(), self.field.clone());
+        let events = stream::iter(shared.case.events.clone()).then(move |event| {
+            let (shared, context) = (shared.clone(), context.clone());
+            let case = shared.case.at_event(&event);
+            let (produced, timing) = case.resolve(SUBSCRIPTION, &field, &arguments, &JsonMap::new());
+            async move {
+                wait(timing).await;
+                to_result(&shared, &context, produced, &None)
+            }
+        });
+        events.boxed()
     }
 }
 impl FieldResolverExecutor for Resolver {

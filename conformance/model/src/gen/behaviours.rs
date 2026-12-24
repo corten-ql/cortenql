@@ -1,7 +1,7 @@
 //! How the resolvers and the objects of a case behave.
 use super::{values, Draw, GenConfig};
 use crate::case::{
-    Behaviour, DataSpec, Requirement, ResolverSpec, SchemaSpec, Timing, TypeRef, World, WorldValue, MUTATION, QUERY,
+    is_root, Behaviour, DataSpec, Requirement, ResolverSpec, SchemaSpec, Timing, TypeRef, World, WorldValue,
 };
 
 /// Resolvers for some fields, and faults and waiting times for resolvers and plain data.
@@ -13,7 +13,7 @@ pub fn generate(
 ) -> (Vec<ResolverSpec>, Vec<DataSpec>) {
     let (mut resolvers, mut data) = (Vec::new(), Vec::new());
     for type_name in schema.objects() {
-        let is_root = type_name == QUERY || type_name == MUTATION;
+        let is_root = is_root(type_name);
         for field in schema.fields(type_name) {
             // Only a resolver sees arguments.
             let weight = if field.arguments.is_empty() { config.undeclared_field_resolver_weight } else { 0.8 };
@@ -50,7 +50,13 @@ pub fn generate(
 }
 
 /// What can go wrong with a field of this type.
-fn fault(config: &GenConfig, schema: &SchemaSpec, world: &World, ty: &TypeRef, draw: &mut Draw) -> Option<Behaviour> {
+pub(super) fn fault(
+    config: &GenConfig,
+    schema: &SchemaSpec,
+    world: &World,
+    ty: &TypeRef,
+    draw: &mut Draw,
+) -> Option<Behaviour> {
     if draw.chance(config.resolver_exception_weight) {
         return Some(Behaviour::Fail(format!("failure {}", draw.below(100))));
     }

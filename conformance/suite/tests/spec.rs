@@ -154,6 +154,38 @@ fn results() {
     );
 }
 
+/// Subscriptions: whether they start, and the response to each event, which is like one to a query.
+#[test]
+fn subscriptions() {
+    let config = GenConfig {
+        subscription_weight: 1.0,
+        mutation_weight: 0.0,
+        undeclared_field_resolver_weight: 0.3,
+        requirement_weight: 0.2,
+        batching_weight: 0.2,
+        node_weight: 0.3,
+        checker_weight: 0.1,
+        reference_weight: 0.2,
+        selective_weight: 0.1,
+        latency_weight: 0.4,
+        ..GenConfig::default()
+    };
+    check(
+        "subscriptions",
+        config,
+        &[
+            ("checker.subscription", 1),
+            ("node", 4),
+            ("propagation.root", 1),
+            ("subscription.ends_early", 2),
+            ("subscription.refused", 3),
+            ("subscription.several_events", 21),
+            ("subscription.started", 38),
+            ("timing.later", 25),
+        ],
+    );
+}
+
 /// Replays the corpus, or only the file in `CONFORMANCE_CASE`, and then shows all about it.
 #[test]
 fn replay() {
@@ -162,6 +194,13 @@ fn replay() {
     };
     let case = corpus::load(&corpus::directory("corpus").join(file));
     println!("{}", describe(&case));
+    if case.is_subscription() {
+        println!("expected: {:#?}", reference::subscribe(&case));
+        let observed =
+            runtime::on_one_thread(async { runtime::Service::new(&case)?.subscribe(&case, usize::MAX).await });
+        println!("observed: {observed:#?}");
+        return verdict(&case).map(drop).unwrap_or_else(|problem| panic!("{problem}"));
+    }
     let expected = reference::execute(&case);
     println!("expected data: {:?}", expected.data.as_ref().map(ToString::to_string));
     println!("expected errors: {:?}", expected.errors);

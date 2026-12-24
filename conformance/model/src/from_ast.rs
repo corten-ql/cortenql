@@ -27,8 +27,8 @@ impl InputValue {
     }
 }
 impl OperationSpec {
-    /// The operations and fragments of a document. It has no place for subscriptions and for other directives than
-    /// `@skip` and `@include`, which are left out.
+    /// The operations and fragments of a document. It has no place for other directives than `@skip` and
+    /// `@include`, which are left out.
     pub fn from_ast(document: &Document) -> Self {
         let (mut operations, mut fragments) = (Vec::new(), Vec::new());
         for definition in &document.definitions {
@@ -36,7 +36,8 @@ impl OperationSpec {
                 Definition::OperationDefinition(operation) => operations.push(OperationDefinition {
                     kind: match operation.operation_type {
                         ast::OperationType::Mutation => OperationKind::Mutation,
-                        _ => OperationKind::Query,
+                        ast::OperationType::Subscription => OperationKind::Subscription,
+                        ast::OperationType::Query => OperationKind::Query,
                     },
                     name: operation.name.as_ref().map(ToString::to_string),
                     variables: operation.variables.iter().map(|variable| from_variable(variable)).collect(),

@@ -3,9 +3,8 @@
 use serde_json::Value as JsonValue;
 
 use crate::case::{
-    Behaviour, Case, CheckerSpec, Denies, JsonMap, NodeSpec, ObjectId, ResolverSpec, Timing, WorldValue,
+    is_root, Behaviour, Case, CheckerSpec, Denies, JsonMap, NodeSpec, ObjectId, ResolverSpec, Timing, WorldValue,
 };
-use crate::case::{MUTATION, QUERY};
 use crate::scalars::canonical;
 
 /// What a field gives.
@@ -20,8 +19,7 @@ pub enum Produced {
 impl Case {
     /// Whether a resolver gives the field, and not the data of its object.
     pub fn has_resolver(&self, type_name: &str, field: &str) -> bool {
-        let is_root = type_name == QUERY || type_name == MUTATION;
-        is_root || self.resolver(type_name, field).is_some()
+        is_root(type_name) || self.resolver(type_name, field).is_some()
     }
     /// The resolver of the field, if it is listed.
     pub fn resolver(&self, type_name: &str, field: &str) -> Option<&ResolverSpec> {
