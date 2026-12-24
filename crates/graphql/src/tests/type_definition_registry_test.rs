@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use apollo_compiler::ast::{Definition, ObjectTypeDefinition};
 use apollo_compiler::{name, Node};
 
+use crate::graphql_schema::GraphQLSchema;
 use crate::tests::registry;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
@@ -105,4 +106,14 @@ fn a_file_can_have_only_comments() {
         assert!(TypeDefinitionRegistry::parse(sdl, "test").unwrap().get_type("A").is_none(), "{sdl:?}");
     }
     assert!(TypeDefinitionRegistry::parse("# a\ntype A { x: Int }", "test").unwrap().get_type("A").is_some());
+}
+
+#[test]
+fn a_wrong_default_value_is_shown_as_it_is_in_the_schema() {
+    for (ty, default) in [("Int", r#""a""#), ("[Int]", r#"[1, "a"]"#), ("I", "{b: 1}")] {
+        let sdl = format!("type Query {{ a(x: {ty} = {default}): Int }}  input I {{ a: Int }}");
+        let error = GraphQLSchema::parse(&sdl, "test").err().unwrap().to_string();
+        let expected = format!("Invalid default value {default} for type {ty} of 'x' in 'Query.a' at test:1:16");
+        assert!(error.contains(&expected), "{error}");
+    }
 }
