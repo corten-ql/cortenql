@@ -544,7 +544,7 @@ fn to_fetched(
 }
 
 /// Why an access check does not allow access, if so.
-fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
+pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
     match check {
         Ok(SlotValue::Checker(CheckerResult::Error(error))) => Some(error.error()),
         Ok(_) => None,

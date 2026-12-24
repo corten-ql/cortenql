@@ -275,25 +275,27 @@ impl ObjectEngineResult {
         Err(AlreadyResolvedException { message, cause }.into())
     }
 
-    /// Reads a field for a resolver, waiting for its value and its access check. Errors of the field
-    /// come before those of its access check, and the check decides whether its error counts for
+    /// Reads a field for a resolver, waiting for its value and its access check. The error of the access
+    /// check comes before those of the field, and the check decides whether its error counts for
     /// resolvers. `field_directives` are the directives on the selection that the resolver reads.
     pub async fn fetch_for_resolver(
         &self,
         key: &Key,
         field_directives: Option<Arc<dyn FieldDirectives>>,
     ) -> Outcome<Arc<FieldResolutionResult>> {
-        let SlotValue::Raw(result) = self.fetch(key, RAW_VALUE_SLOT).await? else {
+        let result = self.fetch(key, RAW_VALUE_SLOT).await;
+        let check = self.fetch(key, ACCESS_CHECK_SLOT).await?;
+        if let Some(failure) = resolver_checker_failure(&check, field_directives) {
+            return Err(failure);
+        }
+        let SlotValue::Raw(result) = result? else {
             let message = format!("Expected raw slot for `{key:?}` to contain a FieldResolutionResult");
             return Err(IllegalStateException(message).into());
         };
         if !result.errors.is_empty() {
             return Err(FieldErrorsException { errors: result.errors.clone() }.into());
         }
-        match resolver_checker_failure(&self.fetch(key, ACCESS_CHECK_SLOT).await?, field_directives) {
-            Some(failure) => Err(failure),
-            None => Ok(result),
-        }
+        Ok(result)
     }
 }
 

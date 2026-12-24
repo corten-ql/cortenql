@@ -13,6 +13,7 @@ use crate::api::engine_object_data::{EngineObject, EngineObjectData};
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::resolver_error::GraphQLError;
+use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::api::variables_resolver::FromField;
 use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
@@ -101,17 +102,54 @@ impl EngineObjectData for FailingBoo {
 }
 
 #[tokio::test]
-async fn the_error_of_a_field_hides_that_of_its_checker() {
+async fn a_denied_field_does_not_say_why_it_failed() {
     let denying = || Checker::denying("permission denied");
     let failing = Resolver::new(|_| async move { Err::<Value, _>(failure("not found")) });
     let boo = module(SDL).field("Query.boo", failing).checker("Query.boo", denying());
-    assert_denied(boo, "{ boo { value } }", json!({"boo": null}), "/boo", "not found").await;
+    assert_denied(boo, "{ boo { value } }", json!({"boo": null}), "/boo", "permission denied").await;
 
     let module = module(SDL);
     let boo = FailingBoo(module.schema.schema().get_object("Boo").unwrap().clone());
     let value = module.value("Query.boo", EngineValue::Object(Arc::new(boo))).checker("Boo.value", denying());
     let expected = json!({"boo": {"value": null}});
-    assert_denied(value, "{ boo { value } }", expected, "/boo/value", "FakeBoo.value is throwing").await;
+    assert_denied(value, "{ boo { value } }", expected, "/boo/value", "permission denied").await;
+}
+
+/// What the client does not see is still reported.
+#[tokio::test]
+async fn the_failure_of_a_denied_field_is_reported() {
+    let sdl = "extend type Query { field: Int item: Item list: [Item] } type Item implements Node { id: ID! }";
+    let item = || Resolver::new(|call| async move { Ok(call.node("Item", "5")) });
+    let list = Resolver::new(|call| async move { Ok(EngineValue::from(vec![call.node("Item", "5")])) });
+    let missing = |message: &'static str| NodeResolver::new(move |_, _| async move { Err(failure(message)) });
+    let module = || {
+        module(sdl)
+            .field("Query.field", Resolver::new(|_| async { Err::<Value, _>(failure("row 5 not found")) }))
+            .checker("Query.field", Checker::denying("denied"))
+            .field("Query.item", item())
+            .checker("Query.item", Checker::denying("denied"))
+            .node("Item", missing("row 5 not found"))
+    };
+    for (module, query) in [
+        (module(), "{ x: field }"),
+        (module(), "{ x: item { id } }"),
+        (module().field("Query.list", list).type_checker("Item", Checker::denying("denied")), "{ x: list { id } }"),
+    ] {
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let reported = reports.clone();
+        let report = move |failure: &Throwable, _: &str, _: &Metadata| {
+            reported.lock().unwrap().push(failure.to_string());
+        };
+        let handler = CortenQLDataFetcherExceptionHandler {
+            error_reporter: Arc::new(report),
+            error_builder: Arc::new(NoopResolverErrorBuilder),
+        };
+        let module = module.config(|config| config.data_fetcher_exception_handler = Arc::new(handler));
+        let errors = errors(&module.engine().run(query).await);
+        assert!(errors.len() == 1 && errors[0].contains("denied"), "{query}: {errors:?}");
+        let reports = reports.lock().unwrap();
+        assert!(reports.iter().any(|report| report.contains("row 5 not found")), "{query}: {reports:?}");
+    }
 }
 
 #[tokio::test]
@@ -126,10 +164,10 @@ async fn a_denied_field_fails_the_resolver_that_requires_it() {
     allowed.engine().assert_data("{ string1 }", json!({"string1": "1st & 2nd"})).await;
     let denied = string1().value("Query.string2", json!("2nd")).checker("Query.string2", Checker::denying("denied"));
     assert_denied(denied, "{ string1 }", null(), "/string1", "denied").await;
-    for checker in [Checker::allowing(), Checker::denying("denied")] {
+    for (checker, message) in [(Checker::allowing(), "resolver throws"), (Checker::denying("denied"), "denied")] {
         let failing = Resolver::new(|_| async move { Err::<Value, _>(failure("resolver throws")) });
         let failed = string1().field("Query.string2", failing).checker("Query.string2", checker);
-        assert_denied(failed, "{ string1 }", null(), "/string1", "resolver throws").await;
+        assert_denied(failed, "{ string1 }", null(), "/string1", message).await;
     }
 }
 

@@ -456,23 +456,30 @@ async fn a_value_with_an_error_is_checked() {
     let allowing = || TestChecker::new(|_, _| Ok(CheckerResult::Success));
     let denying = || TestChecker::denying("by check");
     assert_eq!((json!("partial"), by_fetcher.clone()), run(json!("partial"), allowing()).await);
-    assert_eq!((json!(null), by_check), run(json!("partial"), denying()).await);
-    // Without a value, there is nothing to guard.
-    assert_eq!((json!(null), by_fetcher), run(json!(null), denying()).await);
+    assert_eq!((json!(null), by_check.clone()), run(json!("partial"), denying()).await);
+    // Without a value, the error can still say something about the field.
+    assert_eq!((json!(null), by_check), run(json!(null), denying()).await);
+    assert_eq!((json!(null), by_fetcher), run(json!(null), allowing()).await);
 }
 
-/// Such as a check that needs a field of the object.
+/// The check of a type can need a field of the object. The one of a field does not, and it must not tell a client
+/// without access that there is no object.
 #[tokio::test]
-async fn a_failed_check_of_an_object_that_turns_out_to_be_null_is_ignored() {
-    let resolver = TestResolver::new(|_, context| async move {
-        let user = object_type(context.full_schema(), "User");
-        // The engine of these tests resolves all such references to null.
-        let reference = context.create_root_field_reference(vec!["other".into()], &user, Default::default());
-        Ok(EngineValue::RootFieldReference(reference))
-    });
-    let setup = Setup::new(NODES).resolver("Query.user", resolver);
-    let setup = setup.field_checker("Query.user", TestChecker::denying("no access"));
-    assert_eq!(json!({"user": null}), setup.data("{ user { name } }").await);
+async fn only_the_check_of_a_type_is_ignored_if_the_object_turns_out_to_be_null() {
+    let resolver = || {
+        TestResolver::new(|_, context| async move {
+            let user = object_type(context.full_schema(), "User");
+            // The engine of these tests resolves all such references to null.
+            let reference = context.create_root_field_reference(vec!["other".into()], &user, Default::default());
+            Ok(EngineValue::RootFieldReference(reference))
+        })
+    };
+    let setup = || Setup::new(NODES).resolver("Query.user", resolver());
+    let of_type = setup().type_checker("User", TestChecker::denying("no access"));
+    assert_eq!(json!({"user": null}), of_type.data("{ user { name } }").await);
+    let of_field = setup().field_checker("Query.user", TestChecker::denying("no access"));
+    let result = of_field.run("{ user { name } }").await;
+    assert_eq!((json!({"user": null}), 1), (data(&result), result.errors.len()));
 }
 
 #[derive(Default)]
