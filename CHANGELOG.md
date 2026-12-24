@@ -33,6 +33,7 @@
 - `Instrumentation` has three hooks: `around_request`, `around_operation` and `around_resolver`. Each gets the call that the engine is about to make as a future, and returns the one that is made instead. They replace `CortenQLResolverInstrumentation`, `with_resolver_instrumentation`, the `begin_*` and `instrument_*` methods with their observers, and `observes_fields`. Parsing, validation, access checks and fields without a resolver have no hook anymore, so large responses are always written the fast way.
 - The metric `cortenql.field` is the time of the resolver itself, without the access checks and required fields that it waits for, and the label `field` is always like `Film.title`. `with_metrics_for_every_field` is gone, so fields without a resolver are not timed.
 - `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
+- A selective resolver sees all fields that are needed of its object, also those that other resolvers and access checks require. Before, it saw only what the client selected. If it left out a field that a resolver needed, that was an error, unless `MatSettings` let the resolver run again.
 
 ## 0.1.0 - 2026-12-24
 
