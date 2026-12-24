@@ -87,6 +87,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A field that requires other fields of its object is answered directly below a field with the same name, as in `parent { parent { name } }`, also if the data is from a selective resolver. In upstream the inner field is null with an internal error (finding 018).
 - A schema is refused if the default value of an input field leads back to itself, as in `input I { a: I = {} }`. The specification forbids it since September 2025. Here it would overflow the stack in a request, which ends the process.
 - `@resolver(isSelective: true)` is refused on a field whose type is a scalar or an enum, because it has no effect there. The ported rules accept it.
+- A default value for an argument or an input field with `@idOf` has to be the ID of such a node, or the service does not start. The ported code failed in each request that used the default.
 - SDL output keeps the `schema` definition and scalar extensions.
 - Float literals in a schema keep the text they were written with.
 

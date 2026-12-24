@@ -112,6 +112,7 @@
 - `#[provide]` works in a file with a constant called `error` or `service`.
 - `#[provide]` on a function with `impl Trait` says that the type of a service needs a name. Before, the errors were about generated code.
 - `@resolver(isSelective: true)` on a field whose type is a scalar or an enum is an error. It had no effect, since nothing can be selected there. Remove `isSelective` from such a field.
+- A service does not start if a default value for `@idOf` is not the ID of such a node, as in `id: ID = "x" @idOf(type: "Film")`. Before, each request that used the default failed.
 
 ## 0.1.0 - 2026-12-24
 
