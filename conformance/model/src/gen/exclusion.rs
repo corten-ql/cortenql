@@ -195,7 +195,8 @@ fn correct_arguments(case: &mut Case) -> bool {
     is_changed
 }
 /// Whether a field without resolver can be there with arguments that its object was not asked for: with others than
-/// somewhere else, or with a variable that has its value from another field. This only looks at names, so it can
+/// somewhere else, or with a variable that has its value from another field. A variable that has its value from an
+/// argument is different for each value of that argument. This only looks at names, so it can
 /// also be true if the fields are on different objects.
 fn has_different_arguments(case: &Case) -> bool {
     /// Adds the arguments of all fields that have any. Variables are different in each document.
@@ -221,14 +222,21 @@ fn has_different_arguments(case: &Case) -> bool {
     let operations = case.operation.operations.iter().map(|operation| &operation.selections);
     let fragments = case.operation.fragments.iter().map(|fragment| &fragment.selections);
     operations.chain(fragments).for_each(|selections| collect(selections, 0, &mut fields));
-    let resolvers = case.resolvers.iter().map(|resolver| &resolver.requires);
-    let requires: Vec<_> = resolvers.chain(case.checkers.iter().map(|checker| &checker.requires)).collect();
-    for (index, requires) in requires.iter().enumerate() {
+    let resolvers = case.resolvers.iter().map(|resolver| (&resolver.coordinate, &resolver.requires));
+    let checkers = case.checkers.iter().map(|checker| (&checker.on, &checker.requires));
+    let requires: Vec<_> = resolvers.chain(checkers).collect();
+    for (index, (_, requires)) in requires.iter().enumerate() {
         [&requires.object, &requires.query].iter().for_each(|set| collect(set, index + 1, &mut fields));
     }
-    let depends_on_data = |document: &str| {
+    let is_open = |document: &str| {
         let requires = document.parse::<usize>().ok().and_then(|document| requires.get(document.checked_sub(1)?));
-        requires.is_some_and(|it| it.variables.iter().any(|it| matches!(it.from, VariableSource::Object(_))))
+        requires.is_some_and(|(on, it)| {
+            let field = on.split_once('.').and_then(|(_, name)| fields.get(name));
+            // The variables of the operation have one value, and those of a requirement can have several.
+            let is_fixed = |text: &String| !text.contains(" in ") || text.ends_with(" in 0");
+            let is_one = field.is_none_or(|texts| texts.len() == 1 && texts.iter().all(is_fixed));
+            it.variables.iter().any(|it| matches!(it.from, VariableSource::Object(_)) || !is_one)
+        })
     };
     let types = || case.schema.objects().filter(|name| !is_root(name));
     fields.iter().any(|(name, arguments)| {
@@ -236,7 +244,7 @@ fn has_different_arguments(case: &Case) -> bool {
             let field = case.schema.field(ty, name);
             field.is_some_and(|field| !field.arguments.is_empty()) && !case.has_resolver(ty, name)
         };
-        let is_known = |text: &String| !text.rsplit_once(" in ").is_some_and(|(_, document)| depends_on_data(document));
+        let is_known = |text: &String| !text.rsplit_once(" in ").is_some_and(|(_, document)| is_open(document));
         types().any(is_data) && (arguments.len() > 1 || !arguments.iter().all(is_known))
     })
 }
