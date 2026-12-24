@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 
 use apollo_compiler::ast::{Field, FieldDefinition};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
@@ -31,8 +31,10 @@ use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::introspection;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::execution::parameters::{ExecutionParameters, ResolverOutputContext};
+use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::mat::LedgerReader;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
+use crate::runtime::resolvers::dispatcher::FieldResolverDispatcher;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
@@ -166,11 +168,32 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
     if field_name.starts_with("__") || object_type.name.starts_with("__") {
         return INTROSPECTION.clone();
     }
+    let resolver = |resolver: &Arc<dyn FieldResolverDispatcher>| -> Arc<dyn DataFetcher> {
+        Arc::new(ResolverDataFetcher::new(&object_type.name, field_name, resolver.clone(), parameters))
+    };
+    let resolver =
+        || parameters.request.dispatcher_registry.field_resolver(&object_type.name, field_name).map(resolver);
+    if let Some(step) = &parameters.request.subscription {
+        let root = &parameters.schema().schema().schema_definition.subscription;
+        if root.as_ref().is_some_and(|root| root.name == object_type.name) {
+            return match &**step {
+                SubscriptionStep::Event { event, .. } => Arc::new(EventFetcher(event.clone())),
+                SubscriptionStep::Start(_) => match resolver() {
+                    Some(resolver) => Arc::new(StartFetcher { resolver, step: step.clone() }),
+                    None => {
+                        let message =
+                            format!("{}.{field_name} has no resolver that gives its events", object_type.name);
+                        Arc::new(EventFetcher(Err(IllegalStateException(message).into())))
+                    }
+                },
+            };
+        }
+    }
     let is_supplied_by_parent = parameters.resolution_policy == ResolutionPolicy::ParentManaged
         || object.mat_source().is_some_and(|source| source.supplies_field(object_type, field_name));
     if !is_supplied_by_parent {
-        if let Some(resolver) = parameters.request.dispatcher_registry.field_resolver(&object_type.name, field_name) {
-            return Arc::new(ResolverDataFetcher::new(&object_type.name, field_name, resolver.clone(), parameters));
+        if let Some(resolver) = resolver() {
+            return resolver;
         }
     }
     PROPERTY.clone()
