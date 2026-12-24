@@ -7,9 +7,8 @@ use std::sync::Arc;
 use cortenql_errors::throwable::Throwable;
 use serde_json::Value as JsonValue;
 
-use super::{KeyTree, LedgerSource, MatLedger, MatPath};
+use super::{read_field, read_field_if_ready, KeyTree, LedgerSource, MatLedger, MatPath, ReadResult};
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::{MaterializedFieldValueReader, ReadResult};
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::value::Outcome;
 
@@ -28,8 +27,6 @@ struct Ready {
     path: MatPath,
     /// What was requested of the object at `path`.
     requested: KeyTree,
-    /// Reads the field from the object that the ledger found.
-    field_value_reader: Arc<dyn MaterializedFieldValueReader>,
     /// The global ID, if the object at the start of the path is a reference to a node.
     root_node_id: Option<String>,
 }
@@ -42,11 +39,10 @@ impl LedgerReader {
         ledger: Arc<dyn MatLedger>,
         path: MatPath,
         requested_shape: &KeyTree,
-        field_value_reader: Arc<dyn MaterializedFieldValueReader>,
         root_node_id: Option<String>,
     ) -> Self {
         let requested = requested_shape.subtree_at(&path);
-        Self(Ok(Ready { ledger, path, requested, field_value_reader, root_node_id }))
+        Self(Ok(Ready { ledger, path, requested, root_node_id }))
     }
 
     /// A reader that fails with this for every field.
@@ -79,9 +75,7 @@ impl LedgerReader {
             return Ok(id);
         }
         match reader.ledger.resolve_source(&reader.path, key).await? {
-            LedgerSource::Resolved(Some(source)) => {
-                reader.field_value_reader.read(&*source, key.name(), key.response_key()).await
-            }
+            LedgerSource::Resolved(Some(source)) => read_field(&*source, key.name()).await,
             other => Ok(without_object(&other)),
         }
     }
@@ -94,9 +88,7 @@ impl LedgerReader {
         }
         match reader.ledger.resolve_source_if_ready(&reader.path, key)? {
             None => Ok(None),
-            Some(LedgerSource::Resolved(Some(source))) => {
-                reader.field_value_reader.read_if_ready(&*source, key.name(), key.response_key())
-            }
+            Some(LedgerSource::Resolved(Some(source))) => read_field_if_ready(&*source, key.name()),
             Some(other) => Ok(Some(without_object(&other))),
         }
     }

@@ -13,7 +13,6 @@ mod executors_test;
 mod fragment_test;
 mod global_id_codec_default_test;
 mod input_value_reader_test;
-mod materialized_field_value_reader_test;
 mod required_selection_set_support_test;
 mod required_selection_set_test;
 mod resolved_engine_object_data_test;

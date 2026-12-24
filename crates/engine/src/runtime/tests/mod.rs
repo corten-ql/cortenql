@@ -13,6 +13,7 @@ mod execution_selection_set_test;
 mod execution_test;
 mod execution_test_helpers;
 mod field_completer_test;
+mod field_value_test;
 mod incremental_delivery_test;
 mod incremental_directive_validation_test;
 mod index_test;

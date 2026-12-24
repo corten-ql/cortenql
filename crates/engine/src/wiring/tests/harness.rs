@@ -600,7 +600,7 @@ impl Module {
         // Kotlin: `EngineConfiguration.featureTestDefault`, which turns the runtime flags on.
         let config = EngineConfiguration {
             missing_field_errors_enabled: true,
-            mat: MatSettings { is_enabled: true, ..MatSettings::default() },
+            mat: MatSettings { is_enabled: true },
             ..EngineConfiguration::default()
         };
         let (fields, nodes, checkers) = Default::default();

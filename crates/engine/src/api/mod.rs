@@ -40,7 +40,6 @@ pub mod global_id_codec;
 pub mod global_id_codec_default;
 pub mod graphql_error;
 mod input_value_reader;
-pub mod materialized_field_value_reader;
 pub mod node_resolver_executor;
 pub mod options;
 mod print;

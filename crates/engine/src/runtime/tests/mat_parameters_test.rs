@@ -9,7 +9,6 @@ use super::key_tree_test::parse_tree;
 use super::{failure, key, key_with, map, name, object_type};
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::DefaultMaterializedFieldValueReader;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{
@@ -45,7 +44,7 @@ pub fn object<const N: usize>(
     Arc::new(ResolvedEngineObjectData::new(object_type, fields.collect()))
 }
 fn ledger() -> MatLedgerImpl {
-    MatLedgerImpl::new("Foo".into(), Box::new(NullMat), Arc::new(DefaultMaterializedFieldValueReader))
+    MatLedgerImpl::new("Foo".into(), Box::new(NullMat))
 }
 fn source() -> LedgerMatSource {
     LedgerMatSource::new(Arc::new(ledger()))

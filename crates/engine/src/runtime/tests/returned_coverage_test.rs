@@ -12,9 +12,6 @@ use super::key_tree_test::parse_tree;
 use super::{map, object_type, plain_schema};
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::{
-    DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
-};
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::mat::{CoverageFinder, KeyTree, OutputFilter};
 use crate::runtime::object_data::lazy::{NodeEngineObjectDataImpl, ObjectRootFieldReference};
@@ -64,54 +61,31 @@ impl EngineObjectData for Counting {
     }
 }
 
-/// Reads by the response key. Fields can also be reported as not readable.
-struct ByResponseKey {
-    is_readable: bool,
-}
-impl MaterializedFieldValueReader for ByResponseKey {
-    fn read<'a>(
-        &'a self,
-        source: &'a dyn EngineObjectData,
-        _: &'a str,
-        response_key: &'a str,
-    ) -> BoxFuture<'a, Outcome<ReadResult>> {
-        async move {
-            let field_is_missing = !source.fetch_selections().await?.iter().any(|name| name == response_key);
-            Ok(ReadResult { value: source.fetch_or_null(response_key).await?, field_is_missing })
-        }
-        .boxed()
-    }
-    fn read_for_coverage<'a>(
-        &'a self,
-        source: &'a dyn EngineObjectData,
-        field_name: &'a str,
-        response_key: &'a str,
-    ) -> BoxFuture<'a, Outcome<Option<ReadResult>>> {
-        match self.is_readable {
-            true => self.read(source, field_name, response_key).map(|read| read.map(Some)).boxed(),
-            false => ready(Ok(None)).boxed(),
-        }
-    }
-}
-
 /// The field `broken` fails.
-struct Failing;
-impl MaterializedFieldValueReader for Failing {
-    fn read<'a>(
-        &'a self,
-        source: &'a dyn EngineObjectData,
-        field_name: &'a str,
-        response_key: &'a str,
-    ) -> BoxFuture<'a, Outcome<ReadResult>> {
-        match field_name {
+struct Failing(ObjectData);
+impl EngineObject for Failing {
+    fn object_type(&self) -> &GraphQLObjectType {
+        self.0.object_type()
+    }
+}
+impl EngineObjectData for Failing {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
+        self.0.fetch(selection)
+    }
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
+        match selection {
             "broken" => ready(Err(IllegalStateException("broken".into()).into())).boxed(),
-            _ => DefaultMaterializedFieldValueReader.read(source, field_name, response_key),
+            _ => self.0.fetch_or_null(selection),
         }
+    }
+    fn fetch_selections(&self) -> BoxFuture<'_, Outcome<Vec<String>>> {
+        self.0.fetch_selections()
     }
 }
 
 /// Objects are of type `Bar`, unless they have a `__typename`. `$only` lists the fields of an object
-/// whose values must not be read, `$reference` makes a `node` or a root `field`.
+/// whose values must not be read, `$reference` makes a `node` or a root `field`,
+/// and `broken` is a field that fails.
 fn object(value: JsonValue, default_type: &str) -> ObjectData {
     let schema = plain_schema("type Query { x: Int } type Foo { x: Int } type Bar { x: Int } type Other { x: Int }");
     let mut fields = map(value);
@@ -129,8 +103,13 @@ fn object(value: JsonValue, default_type: &str) -> ObjectData {
             return Arc::new(ObjectRootFieldReference::new(path, object_type, map(json!({})), None));
         }
     }
+    let fails = fields.contains_key("broken");
     let fields = fields.into_iter().map(|(name, value)| (name, engine_value(value))).collect();
-    Arc::new(ResolvedEngineObjectData::new(object_type, fields))
+    let object: ObjectData = Arc::new(ResolvedEngineObjectData::new(object_type, fields));
+    match fails {
+        true => Arc::new(Failing(object)),
+        false => object,
+    }
 }
 fn engine_value(value: JsonValue) -> EngineValue {
     match value {
@@ -143,20 +122,14 @@ fn engine_value(value: JsonValue) -> EngineValue {
 struct Finder {
     sdl: &'static str,
     filter: OutputFilter,
-    reader: Arc<dyn MaterializedFieldValueReader>,
 }
 impl Finder {
     fn new(sdl: &'static str) -> Self {
-        let (filter, reader) =
-            (OutputFilter::for_field(Arc::new(|_, _| false)), Arc::new(DefaultMaterializedFieldValueReader));
-        Self { sdl, filter, reader }
-    }
-    fn reader(self, reader: impl MaterializedFieldValueReader + 'static) -> Self {
-        Self { reader: Arc::new(reader), ..self }
+        Self { sdl, filter: OutputFilter::for_field(Arc::new(|_, _| false)) }
     }
     /// These fields have their own resolver.
     fn resolvers(self, fields: &'static [&str]) -> Self {
-        Self { filter: OutputFilter::for_field(Arc::new(|_, name| fields.contains(&name))), ..self }
+        Self { filter: OutputFilter::for_field(Arc::new(|_, name| fields.contains(&name))), sdl: self.sdl }
     }
 
     async fn find(&self, data: Option<ObjectData>, selections: KeyTree) -> KeyTree {
@@ -164,7 +137,6 @@ impl Finder {
             schema: plain_schema(&format!("type Query {{ x: Int }} {}", self.sdl)),
             selections,
             filter: self.filter.clone(),
-            reader: self.reader.clone(),
         };
         let found = tokio::time::timeout(Duration::from_secs(5), finder.find(data.as_ref())).await;
         found.expect("it waits for a reference").unwrap()
@@ -235,7 +207,7 @@ async fn objects() {
 #[tokio::test]
 async fn fields_that_fail() {
     let sdl = "type Foo { y: Int bar: Bar broken: Bar bars: [Bar] } type Bar { x: Int broken: Bar }";
-    let find = Finder::new(sdl).reader(Failing);
+    let find = Finder::new(sdl);
     for (data, selections, expected) in [
         (json!({ "broken": {}, "y": 1 }), "Foo.broken[Bar.x]", "Foo.broken[Bar.x] Foo.y"),
         (
@@ -251,35 +223,6 @@ async fn fields_that_fail() {
     ] {
         find.check(data, selections, expected).await;
     }
-}
-
-#[tokio::test]
-async fn aliases_with_their_own_values() {
-    let sdl = "type Foo { bar: Bar } type Bar { x: Int y: Int z(n: Int): Int }";
-    let find = Finder::new(sdl).reader(ByResponseKey { is_readable: true });
-    for (data, selections, expected) in [
-        (
-            json!({ "bar": { "x": 1, "y": 2 }, "a": { "x": 1 }, "b": { "y": 2 } }),
-            "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]",
-            "Foo.a:bar[Bar.x] Foo.b:bar[Bar.y]",
-        ),
-        // The value for `a` was not asked for `z(n: 2)`, and not for the alias `q`.
-        (
-            json!({ "bar": { "y": 1, "z": 2 }, "a": { "y": 1, "z": 99 }, "b": { "z": 2 } }),
-            "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]",
-            "Foo.a:bar[Bar.y] Foo.b:bar[Bar.z(n=2)]",
-        ),
-        (
-            json!({ "bar": { "x": 2, "q": 2 }, "a": { "x": 1, "p": 1 }, "b": { "x": 2, "q": 2 } }),
-            "Foo.a:bar[Bar.p:x] Foo.b:bar[Bar.q:x]",
-            "Foo.a:bar[Bar.p:x] Foo.b:bar[Bar.q:x]",
-        ),
-        (json!({ "bar": { "x": 1 }, "a": { "x": 1 } }), "Foo.a:bar[Bar.x] Foo.b:bar[Bar.x]", "Foo.a:bar[Bar.x]"),
-    ] {
-        find.check(data, selections, expected).await;
-    }
-    let unreadable = Finder::new(sdl).reader(ByResponseKey { is_readable: false });
-    unreadable.check(json!({ "$only": ["bar"] }), "Foo.bar[Bar.x]", "").await;
 }
 
 #[tokio::test]

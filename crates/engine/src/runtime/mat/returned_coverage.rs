@@ -10,11 +10,10 @@ use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Schema};
 use futures_util::future::{BoxFuture, FutureExt};
 
-use super::{Fields, FilterResult, KeyTree, KeyTreeFilter, OutputFilter};
+use super::{read_field, Fields, FilterResult, KeyTree, KeyTreeFilter, OutputFilter};
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::MaterializedFieldValueReader;
 use crate::api::JsonMap;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
@@ -35,8 +34,6 @@ pub struct CoverageFinder {
     pub selections: KeyTree,
     /// Keeps the fields that the resolver is responsible for.
     pub filter: OutputFilter,
-    /// Reads the values of fields, to look into the objects below.
-    pub reader: Arc<dyn MaterializedFieldValueReader>,
 }
 
 impl CoverageFinder {
@@ -107,13 +104,15 @@ impl CoverageFinder {
                 match self.filter.apply(object_type, &key, is_root) {
                     FilterResult::Drop => {}
                     FilterResult::KeepAndRecurse if can_recurse => {
-                        let read = self.reader.read_for_coverage(&**data, key.name(), key.response_key()).await;
+                        let read = read_field(&**data, key.name()).await;
                         let Ok(read) = read else {
                             // Whoever reads the field gets the failure. The other fields are fine.
                             returned.insert(key, self.absent(&below, false));
                             continue;
                         };
-                        let Some(read) = read.filter(|read| !read.field_is_missing) else { continue };
+                        if read.field_is_missing {
+                            continue;
+                        }
                         match by_value.iter_mut().find(|(value, _)| is_same(value, &read.value)) {
                             Some((_, keys)) => keys.push((key, below)),
                             None => by_value.push((read.value, vec![(key, below)])),

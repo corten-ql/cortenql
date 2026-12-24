@@ -202,7 +202,7 @@ async fn selective_fields_are_resolved_again_for_other_selections_if_enabled() {
                 seen.add(ctx.selections().contains(character::Name).unwrap());
                 async move { Ok(Some(vec![Droid::builder(&ctx).name("R2").build()?.into()])) }
             });
-        let settings = MatSettings { is_enabled, ..MatSettings::default() };
+        let settings = MatSettings { is_enabled };
         let service = builder([module]).unwrap().with_mat_settings(settings).build().await.unwrap();
         let query = "{ search(filter: {}) { ... on Film { summary characters { name } } } }";
         service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
