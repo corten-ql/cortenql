@@ -64,7 +64,8 @@ main() {
 
   tar -xzf "$work/$archive" -C "$work"
   mkdir -p "$bin"
-  bin=$(cd "$bin" && pwd)
+  # With CDPATH, `cd` could go to another folder of this name, and prints where it went.
+  bin=$(CDPATH= cd -- "$bin" && pwd)
   [ ! -d "$bin/cortenql" ] || fail "$bin/cortenql is a folder"
   # Moved and not written over, so that a running `cortenql` is not in the way. An old one stays if this one is broken.
   cp "$work/cortenql" "$bin/.cortenql.new"
@@ -76,12 +77,19 @@ main() {
   mv "$bin/.cortenql.new" "$bin/cortenql"
 
   echo "Installed $installed in $bin."
-  case ":$PATH:" in
+  # A folder in PATH can end with a slash.
+  case "$(printf '%s\n' ":$PATH:" | sed 's,//*:,:,g')" in
     *":$bin:"*)
-      found=$(command -v cortenql)
+      found=$(command -v cortenql | sed 's,//*,/,g')
       [ "$found" = "$bin/cortenql" ] || echo "But \`cortenql\` is still $found, which comes first in your PATH. Remove it."
       ;;
-    *) echo "Add $bin to your PATH, for example with: echo 'export PATH=\"$bin:\$PATH\"' >> $(profile)" ;;
+    *)
+      case "${SHELL:-}" in
+        */fish) add="fish_add_path '$bin'" ;;
+        *) add="echo 'export PATH=\"$bin:\$PATH\"' >> $(profile)" ;;
+      esac
+      echo "Add $bin to your PATH, for example with: $add"
+      ;;
   esac
   command -v cargo >/dev/null || echo "To run a service you also need Rust: https://rustup.rs"
 }
