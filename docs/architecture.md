@@ -6,10 +6,9 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
-| `cortenql` | what consumers import: the prelude, tenants and their composition | codegen, engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
+| `cortenql` | what consumers import: the prelude, tenants and their composition | codegen, engine, errors, graphql, macros, module, service |
 | `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
-| `tenant_runtime` | registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros, tenant_api |
-| `tenant_api` | resolver traits, contexts, support for generated types | engine, errors, graphql |
+| `module` | `api`: resolver traits, contexts, support for generated types. `runtime`: registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros |
 | `engine` | planning, execution, batching, wiring | errors, graphql |
 | `graphql` | SDL, the schema model, coercion, validation, scopes | errors |
 | `errors` | the shared errors | none |
@@ -34,7 +33,8 @@ These are the normal dependencies; tests may use more. `python3 .github/scripts/
 What follows from them:
 
 - The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
-- The service does not depend on the crates that tenants are written with.
+- The service does not depend on the crate that modules are written with.
+- In `module`, `runtime` uses `api` and not the other way around. No tool checks this one.
 - Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time. `cortenql` depends on it only to give build scripts `cortenql::build`, so that a service needs no other framework crate.
 - No framework package depends on an example.
 - The oracles of `conformance/model` cannot share a mistake with the engine, since they share no code with it.
@@ -69,7 +69,7 @@ A subscription goes through this once to start: its resolver returns a stream of
 
 | Module | Concern |
 | --- | --- |
-| `api` | the traits and values that the service and the tenant runtime use |
+| `api` | the traits and values that the service and the `runtime` of the module crate use |
 | `runtime::query_plan` | building and caching plans |
 | `runtime::select` | selection sets as resolvers see them |
 | `runtime::execution` | walking the plan, completing values, collecting errors |
