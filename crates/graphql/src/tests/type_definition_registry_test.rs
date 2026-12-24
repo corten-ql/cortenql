@@ -98,3 +98,11 @@ fn redefinitions_and_queries_are_rejected() {
     assert!(error("query { x }").contains("non schema definition language (SDL) element at test:1:1"));
     assert!(!error("type A {").is_empty());
 }
+
+#[test]
+fn a_file_can_have_only_comments() {
+    for sdl in ["", " \n", "# a", "\u{FEFF}# a\r\n\n  # type A { x: Int }\n"] {
+        assert!(TypeDefinitionRegistry::parse(sdl, "test").unwrap().get_type("A").is_none(), "{sdl:?}");
+    }
+    assert!(TypeDefinitionRegistry::parse("# a\ntype A { x: Int }", "test").unwrap().get_type("A").is_some());
+}
