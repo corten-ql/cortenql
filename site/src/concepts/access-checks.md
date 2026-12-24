@@ -44,7 +44,7 @@ The same request, from a customer and from staff:
 {{#include ../../snippets/requests/access-staff.json}}
 ```
 
-A field that is denied to the client is also denied to a resolver that [requires](required-selections.md) it. A denied mutation does not run. The resolver of any other field can run, but the client does not get its value.
+A field that is denied to the client is also denied to a resolver that [requires](required-selections.md) it. A denied mutation does not run. The resolver of any other field can run, but the client does not get its value. If it fails, the client only gets the error of the check, and the failure goes to the [error reporter](instrumentation.md#get-every-failure).
 
 The [blog app](../examples/blog-app.md) guards mutations and emails like this.
 

@@ -177,8 +177,8 @@ impl Reader<'_> {
 
     /// The value in the cell of a field or of a list item, with what is below it.
     ///
-    /// The outer error is a mistake in the selections. The inner one belongs to the field: its own
-    /// failure, the failure of its access check, its GraphQL errors, or those of an item of its list.
+    /// The outer error is a mistake in the selections. The inner one belongs to the field: the failure of
+    /// its access check, its own failure, its GraphQL errors, or those of an item of its list.
     /// An object that resolved to null reads as null.
     fn read_cell<'a>(
         &'a self,
@@ -186,11 +186,7 @@ impl Reader<'_> {
         state: &'a SelectionState,
     ) -> BoxFuture<'a, Result<Result<EngineValue, Throwable>, Throwable>> {
         async move {
-            // A failed field can fail the check too. The field's own failure comes first.
-            let raw = match cell.fetch(RAW_VALUE_SLOT).await {
-                Ok(raw) => raw,
-                Err(failure) => return Ok(Err(failure)),
-            };
+            // Without access, nobody learns why the field failed.
             if !self.skip_access_check {
                 let check = match cell.fetch(ACCESS_CHECK_SLOT).await {
                     Ok(check) => check,
@@ -200,6 +196,10 @@ impl Reader<'_> {
                     return Ok(Err(failure));
                 }
             }
+            let raw = match cell.fetch(RAW_VALUE_SLOT).await {
+                Ok(raw) => raw,
+                Err(failure) => return Ok(Err(failure)),
+            };
             let SlotValue::Raw(raw) = raw else { return Ok(Ok(EngineValue::Null)) };
             if !raw.errors.is_empty() {
                 return Ok(Err(FieldErrorsException { errors: raw.errors.clone() }.into()));

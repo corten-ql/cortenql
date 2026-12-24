@@ -118,3 +118,14 @@ id = "035-variable-in-list-of-json"
 title = "A variable of any type can be in a list for a `JSON`, as in graphql-java"
 examples = ["validation: 035-variable-in-list-of-json.graphql"]
 excludes = ["variable_in_list_of_json"]
+
+[[finding]]
+id = "036-failure-of-a-denied-field"
+title = "A denied field that failed has the error of the checker, while the Kotlin engine shows that of the resolver"
+examples = [
+    "jvm: 015-denied-missing-node",
+    "jvm: selective-15",
+    "jvm: selective-32",
+    "jvm: viaduct-15",
+    "jvm: viaduct-32",
+]
