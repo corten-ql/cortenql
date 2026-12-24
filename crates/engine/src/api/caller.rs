@@ -12,3 +12,9 @@ pub struct Caller {
     /// `None` for a node resolver, which resolves a whole type.
     pub field_name: Option<String>,
 }
+impl Caller {
+    /// The type and the name of the field. `None` for a node resolver.
+    pub fn coordinate(&self) -> Option<(&str, &str)> {
+        Some((&self.type_name, self.field_name.as_deref()?))
+    }
+}

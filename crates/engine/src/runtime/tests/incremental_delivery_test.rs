@@ -16,9 +16,9 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::result_path::ResultPath;
 use crate::runtime::exceptions::FieldCompletionException;
 use crate::runtime::execution::field_completer::CompletedValue;
-use crate::runtime::execution::group::{retain_for_data, to_result, ExecutionGroupResult, ExecutionGroupTask};
+use crate::runtime::execution::group::{to_result, ExecutionGroupResult, ExecutionGroupTask};
 use crate::runtime::incremental::defer::{DeliveryGroup, DeliveryGroups, GroupIds};
-use crate::runtime::incremental::delivery::{delivery, pending_entries, to_update, Observing, WorkQueue};
+use crate::runtime::incremental::delivery::{delivery, pending_entries, to_update, WorkQueue};
 use crate::runtime::value::cancellation;
 use crate::runtime::work_graph::{GroupValue, WorkEvent};
 
@@ -158,7 +158,7 @@ async fn engine_failures_after_the_first_result() {
     let (first, one) = task(&[&group("a", None)]);
     let request = async move {
         let result = ExecutionResult::default();
-        delivery.deliver(result, vec![one], &GroupIds::default(), &Observing::default()).await?;
+        delivery.deliver(result, vec![one], &GroupIds::default()).await?;
         Ok(None)
     };
     let result = delivered.from_request(request.boxed()).await.unwrap();
@@ -232,42 +232,4 @@ fn results_of_groups() {
     let failure = || Throwable::from(IllegalStateException("broken".into()));
     assert!(to_result(Err(failure()), errors.clone()).is_err());
     assert!(to_result(Err(cancellation("stopped")), errors).unwrap_err().is_cancellation());
-}
-
-#[test]
-fn work_below_removed_data() {
-    let (root, hero) = (group("root", None), group_at("hero", None, &["hero"]));
-    let friend = group_at("friend", None, &["hero", "friend"]);
-    let work = || vec![task(&[&root]).1, task(&[&hero, &root]).1, task(&[&friend]).1];
-    let original = map(json!({ "hero": { "friend": { "x": 1 } } }));
-    let retained = |data: Option<JsonValue>| {
-        let data = data.map(map);
-        let work = retain_for_data(work(), Some(&original), data.as_ref(), &ResultPath::root());
-        let groups = |task: &Arc<ExecutionGroupTask>| labels(&task.groups.iter().cloned().collect::<Vec<_>>());
-        work.iter().map(groups).collect::<Vec<_>>().join(", ")
-    };
-    assert_eq!("root, hero root, friend", retained(Some(json!({ "hero": { "friend": {} } }))));
-    assert_eq!("root, hero root", retained(Some(json!({ "hero": { "friend": null } }))));
-    assert_eq!("root, hero root", retained(Some(json!({ "hero": {} }))));
-    assert_eq!("root", retained(Some(json!({ "hero": null }))));
-    assert_eq!("root", retained(Some(json!({}))));
-    assert_eq!("", retained(None));
-
-    // The object is delivered by another group.
-    let work = retain_for_data(work(), Some(&map(json!({}))), Some(&map(json!({}))), &ResultPath::root());
-    assert_eq!(3, work.len());
-    // Items of lists.
-    let item = |index: usize| {
-        let path = path(&["list"]).segment(index);
-        let group = DeliveryGroup { path, label: Some(index.to_string()), parent: None };
-        task(&[&Arc::new(group)]).1
-    };
-    let data = map(json!({ "list": [null, {}] }));
-    let original_list = map(json!({ "list": [{}, {}] }));
-    let work = retain_for_data(vec![item(0), item(1)], Some(&original_list), Some(&data), &path(&[]));
-    assert_eq!(["/list[1]"], work.iter().map(|task| task.path.to_string()).collect::<Vec<_>>()[..]);
-    // A group that does not survive leaves its shared task.
-    let shared = task(&[&root, &hero]).1;
-    let work = retain_for_data(vec![shared], Some(&original), Some(&map(json!({ "hero": null }))), &path(&[]));
-    assert_eq!("root", labels(&work[0].groups.iter().cloned().collect::<Vec<_>>()));
 }

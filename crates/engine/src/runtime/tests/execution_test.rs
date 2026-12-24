@@ -18,10 +18,8 @@ use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::from_selection_set_variables;
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::instrumentation::{Instrumentation, Observation};
+use crate::runtime::execution::probe::Step;
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
-use crate::runtime::value::Outcome;
 
 #[tokio::test]
 async fn finds_the_operation() {
@@ -608,22 +606,17 @@ async fn variables_can_come_from_fields() {
     assert_eq!(json!({"foo": {"field": 42}}), setup.data("{ foo { field } }").await);
 }
 
-struct FailingFetch(&'static str);
-impl Instrumentation for FailingFetch {
-    fn begin_fetch_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<()>> {
-        match parameters.path().to_string() == self.0 {
-            true => Err(error("cannot fetch")),
-            false => Ok(None),
-        }
-    }
-}
-
 #[tokio::test]
 async fn a_request_fails_if_its_fields_cannot_be_fetched() {
-    let mut setup = Setup::new("type Query { foo: Foo list: [Foo] } type Foo { a: Int }");
-    setup.root = json!({"foo": {"a": 1}, "list": [{"a": 1}]});
     for path in ["", "/foo", "/list[0]"] {
-        setup.instrumentation = Arc::new(FailingFetch(path));
+        let mut setup = Setup::new("type Query { foo: Foo list: [Foo] } type Foo { a: Int }");
+        setup.root = json!({"foo": {"a": 1}, "list": [{"a": 1}]});
+        let setup = setup.on_step(move |step, parameters| {
+            match step == Step::FetchObject && parameters.path().to_string() == path {
+                true => Err(error("cannot fetch")),
+                false => Ok(()),
+            }
+        });
         let failure = setup.try_run("{ foo { a } list { a } }").await.unwrap_err();
         assert!(failure.to_string().contains("cannot fetch"), "{failure}");
     }

@@ -1,9 +1,8 @@
 // Ported from BatchResolverMetricsTest.kt, FieldBatchResolverExecutorImplTest.kt and BatchResolverExecutorTest.kt
 use crate::api::context::Context;
+use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::error_reporter::Metadata;
-use cortenql_engine::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
-};
+use cortenql_engine::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
 use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
 
@@ -15,16 +14,9 @@ use super::*;
 struct Recorder {
     errors: Log<Throwable>,
 }
-impl CortenQLResolverInstrumentation for Recorder {
-    fn instrument_resolver_execution<'a>(
-        &'a self,
-        resolver: ResolverFunction<'a>,
-        _: &'a InstrumentExecuteResolverParameters,
-    ) -> ResolverFunction<'a> {
-        Box::new(move || {
-            let resolve = async move { resolver().await.inspect_err(|error| self.errors.add(error.clone())) };
-            Box::pin(resolve)
-        })
+impl Instrumentation for Recorder {
+    fn around_resolver<'a>(&'a self, _: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
+        Box::pin(async move { call.await.inspect_err(|error| self.errors.add(error.clone())) })
     }
 }
 
@@ -44,7 +36,7 @@ async fn observe(module: Resolvers, query: &str) -> Observed {
     let recorder = Recorder::default();
     let errors = recorder.errors.clone();
     let builder = builder([module]).unwrap().with_resolver_error_reporter(Arc::new(reporter));
-    let service = builder.with_resolver_instrumentation(Arc::new(recorder)).build().await.unwrap();
+    let service = builder.with_instrumentation(Arc::new(recorder)).build().await.unwrap();
     service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
     Observed { reports: reports.take(), errors: errors.take() }
 }
