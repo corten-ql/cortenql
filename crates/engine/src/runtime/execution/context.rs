@@ -112,6 +112,13 @@ impl RequestState {
         loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone()))).clone()
     }
 
+    /// Forgets what the data loaders have loaded, since a mutation may have changed it. Loads that are running go on,
+    /// and those who wait for them get their results.
+    pub fn forget_loaded(&self) {
+        lock(&self.caches.field_loaders).clear();
+        lock(&self.caches.node_loaders).clear();
+    }
+
     /// Remembers a result so that `release` can clear it. Must be called for every object that fields are
     /// fetched into.
     ///
@@ -156,8 +163,7 @@ impl RequestState {
         results.iter().for_each(ObjectEngineResult::clear);
         self.caches.is_released.store(true, SeqCst);
         self.clear_references();
-        lock(&self.caches.field_loaders).clear();
-        lock(&self.caches.node_loaders).clear();
+        self.forget_loaded();
     }
 }
 

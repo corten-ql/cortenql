@@ -223,6 +223,12 @@ impl ExecutionParameters {
     pub fn with_plan(&self, plan: PlanParameters) -> Arc<Self> {
         Arc::new(Self { plan: Arc::new(plan), ..self.clone() })
     }
+    /// The same place, but what is required of the query type from here on is fetched again.
+    pub fn with_new_query_result(&self) -> Arc<Self> {
+        let query_engine_result = ObjectEngineResult::new(self.plan.query_engine_result.object_type().clone());
+        self.request.add_result(&query_engine_result);
+        self.with_plan(PlanParameters { query_engine_result, ..PlanParameters::clone(&self.plan) })
+    }
     /// The field that is executed. Fails at the root of a plan.
     pub fn field(&self) -> Result<&Arc<CollectedField>, Throwable> {
         self.field.as_ref().ok_or_else(|| illegal_state("Expected parameters.field to be non-null.".into()))

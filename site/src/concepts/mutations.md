@@ -12,7 +12,7 @@ A mutation is a field of `Mutation`, and its resolver is an ordinary [field reso
 
 The mutations of one request run one after the other, in the order of the request, as GraphQL demands. Their selections are resolved like those of queries.
 
-To return an object that others own, or that has more fields than you have at hand, return a [reference to the node](nodes.md): `ctx.node_ref(..)`. Its resolver runs after the change and sees it.
+To return an object that others own, or that has more fields than you have at hand, return a [reference to the node](nodes.md): `ctx.node_ref(..)`. Its resolver runs after the change and sees it, also if the node was loaded before in the same request.
 
 ## Run other operations
 
