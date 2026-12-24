@@ -61,9 +61,10 @@ struct NeededObject {
     /// The object with the field that leads here, for `@parent`.
     parent: Option<usize>,
     fields: IndexMap<FieldKey, NeededField>,
-    /// The arguments that the resolver of the object is told for each field. An object has one value for a field,
-    /// so only the first ones count. Those are of the operation, if it selects the field.
-    arguments: HashMap<Name, JsonMap>,
+    /// The arguments that the resolver of the object is told for each field that has some, by the name of the field
+    /// and the type of the object. An object has one value for a field, so only the first ones count. Those are of the
+    /// operation, if it selects the field.
+    arguments: HashMap<(Name, Name), JsonMap>,
     /// What the resolver of the object was told.
     told: ResolverSelections,
 }
@@ -76,6 +77,10 @@ struct NeededField {
     object: Option<usize>,
 }
 
+/// The coerced arguments of a field for each type that the object can have there. The types can have other defaults
+/// than their interface. Empty if the field has no arguments.
+type ArgumentsByType = Vec<(Name, JsonMap)>;
+
 /// A place that selects a field.
 struct Occurrence {
     /// The type that the field is selected on.
@@ -83,7 +88,7 @@ struct Occurrence {
     /// The field without `@skip` and `@include`, and with values in place of variables if they are known.
     syntax: Node<ast::Field>,
     /// The coerced arguments. `None` if they depend on data, so that nobody can be told about them yet.
-    arguments: Option<JsonMap>,
+    arguments: Option<ArgumentsByType>,
     /// The plan that selects the field.
     plan: Arc<QueryPlan>,
     /// Whether the field is selected through a `@parent` field, and not where the object itself is selected.
@@ -183,17 +188,26 @@ impl Told {
         for ((name, _), needed) in fields {
             let mut by_type = IndexMap::default();
             for occurrence in &needed.occurrences {
-                let syntax = match (&occurrence.arguments, arguments.get(name)) {
-                    (Some(own), Some(told)) if own == told => Some(occurrence.syntax.clone()),
-                    // The variables of the plan that runs now have values already.
-                    (None, None) if Arc::ptr_eq(&occurrence.plan, &field.plan.query_plan) => {
-                        let variables = &field.plan.coerced_variables;
-                        with_values(field, &occurrence.on, &occurrence.syntax, variables).map(|(syntax, _)| syntax)
+                let told = |object_type: &Name| arguments.get(&(name.clone(), object_type.clone()));
+                let (syntax, on) = match &occurrence.arguments {
+                    Some(own) => {
+                        let same = own.iter().filter(|(object_type, own)| told(object_type) == Some(own));
+                        let same: Vec<_> = same.map(|(object_type, _)| object_type.clone()).collect();
+                        let is_all = same.len() == own.len();
+                        (Some(occurrence.syntax.clone()), if is_all { vec![occurrence.on.clone()] } else { same })
                     }
-                    _ => None,
+                    // The variables of the plan that runs now have values already.
+                    None if Arc::ptr_eq(&occurrence.plan, &field.plan.query_plan) => {
+                        let variables = &field.plan.coerced_variables;
+                        let known = with_values(field, &occurrence.on, &occurrence.syntax, variables);
+                        let is_told = arguments.keys().any(|(told, _)| told == name);
+                        (known.filter(|_| !is_told).map(|(syntax, _)| syntax), vec![occurrence.on.clone()])
+                    }
+                    None => (None, Vec::new()),
                 };
-                if let Some(syntax) = syntax {
-                    by_type.entry(&occurrence.on).or_insert(syntax);
+                let Some(syntax) = syntax else { continue };
+                for on in on {
+                    by_type.entry(on).or_insert_with(|| syntax.clone());
                 }
             }
             for (on, syntax) in &by_type {
@@ -221,10 +235,10 @@ impl Told {
                     syntax.make_mut().selection_set = selections;
                 }
                 let syntax = ast::Selection::Field(syntax);
-                selections.push(match *on == type_name {
+                selections.push(match on == type_name {
                     true => syntax,
                     false => ast::Selection::InlineFragment(Node::new(ast::InlineFragment {
-                        type_condition: Some((*on).clone()),
+                        type_condition: Some(on.clone()),
                         directives: Default::default(),
                         selection_set: vec![syntax],
                     })),
@@ -252,7 +266,8 @@ impl ToldArguments {
             return Ok(Self::These);
         }
         let Some((needed, object)) = NeededFields::at(field)? else { return Ok(Self::These) };
-        Ok(match needed.objects[object].arguments.get(field.field()?.field_name()) {
+        let place = (field.field()?.field_name().clone(), field.step_info.object_type()?.name.clone());
+        Ok(match needed.objects[object].arguments.get(&place) {
             Some(told) if told == arguments => Self::These,
             Some(_) => Self::Others,
             None => Self::None,
@@ -485,7 +500,17 @@ impl<'a> Builder<'a> {
             !collect_variable_references(AstNode::Field(&own)).is_empty()
         };
         let variables = todo.variables.clone().or_else(|| (!has_variables).then(|| self.no_variables.clone()));
-        let known = variables.and_then(|variables| with_values(self.root, on, &syntax, &variables));
+        let known = variables.as_ref().and_then(|variables| with_values(self.root, on, &syntax, variables));
+        let mut by_type = ArgumentsByType::new();
+        if let Some(variables) = variables.filter(|_| known.is_some() && !definition.arguments.is_empty()) {
+            for object_type in schema.rels().possible_object_types(on)?.iter() {
+                let Ok(own) = schema.schema().type_field(object_type, &field.field.name) else { continue };
+                // If they are not valid for this type, the field fails where it is executed.
+                if let Ok(own) = argument_values(schema.schema(), &own.arguments, &syntax.arguments, &variables) {
+                    by_type.push((object_type.clone(), own));
+                }
+            }
+        }
         let (syntax, arguments) = match known {
             Some((syntax, arguments)) => (syntax, Some(arguments)),
             None => (syntax, None),
@@ -495,7 +520,8 @@ impl<'a> Builder<'a> {
             let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
             // What a checker reads is not checked.
             if !(todo.plan.is_for_checker && plan.is_for_checker) {
-                self.add_plan(todo.object, &plan, arguments.as_ref());
+                let own = by_type.iter().find(|(object_type, _)| object_type == plan.parent_type());
+                self.add_plan(todo.object, &plan, own.map(|(_, own)| own).or(arguments.as_ref()));
             }
         }
         let below = |object, set: &Arc<SelectionSet>, is_through_parent| Todo {
@@ -512,14 +538,14 @@ impl<'a> Builder<'a> {
 
         let next = self.needed.objects.len();
         let here = &mut self.needed.objects[todo.object];
-        if let Some(arguments) = &arguments {
-            here.arguments.entry(field.field.name.clone()).or_insert_with(|| arguments.clone());
+        for (object_type, own) in &by_type {
+            here.arguments.entry((field.field.name.clone(), object_type.clone())).or_insert_with(|| own.clone());
         }
         let needed = here.fields.entry(key(&field.field.name, field.field.alias.as_ref())).or_default();
         needed.occurrences.push(Occurrence {
             on: on.clone(),
             syntax,
-            arguments,
+            arguments: arguments.map(|_| by_type),
             plan: todo.plan.clone(),
             is_through_parent: todo.is_through_parent,
         });

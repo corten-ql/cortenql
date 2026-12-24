@@ -28,7 +28,8 @@ fn prices(discounts: Arc<Discounts>) -> Prices {
 #[resolver]
 async fn price(ctx: FieldContext<query::Price>, prices: &Prices) -> FieldResult<query::Price> {
     let copies = ctx.arguments().copies()?;
-    Ok(prices.0.get(&ctx.arguments().isbn()?).map(|price| price * copies))
+    let Some(price) = prices.0.get(&ctx.arguments().isbn()?) else { return Ok(None) };
+    price.checked_mul(copies).map(Some).ok_or_else(|| Throwable::message("That is too many copies"))
 }
 
 /// The service of `fields.rs`, but nobody has to give it the prices.

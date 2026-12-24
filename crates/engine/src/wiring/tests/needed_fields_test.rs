@@ -1,6 +1,7 @@
 //! What a selective resolver is told: everything that is needed of its object, before its only call.
 use std::sync::{Arc, Mutex};
 
+use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 
 use super::harness::*;
@@ -371,4 +372,41 @@ async fn the_same_field_on_two_types_at_every_level() {
     let result = engine(a).run(&query(20, "J")).await;
     let message = "/a: IllegalStateException: More than 50000 fields are needed below a selective resolver";
     assert_eq!(vec![message], errors(&result));
+}
+
+/// An object has one of the types, so each of them can need the field with arguments of its own.
+#[tokio::test]
+async fn arguments_that_depend_on_the_type() {
+    let sdl = "extend type Query { all: [Priced] }
+        interface Priced { label: Int price(currency: String! = \"EUR\"): Int }
+        type Book implements Priced { label: Int price(currency: String! = \"USD\"): Int }
+        type Film implements Priced { label: Int price(currency: String! = \"EUR\"): Int }";
+    let all = Resolver::new(|call| async move {
+        let selections = call.selections.as_ref().unwrap();
+        let price = |type_name: &str| {
+            let of_type = selections.selection_set_for_type(type_name)?;
+            let name = of_type.selections().into_iter().find(|field| field.field_name == "price").unwrap();
+            let arguments = of_type.arguments_of_selection(type_name, &name.selection_name)?.unwrap();
+            let price = if arguments["currency"] == "USD" { 100 } else { 90 };
+            Ok::<_, Throwable>(call.new_object(type_name, json!({ "price": price })))
+        };
+        Ok(vec![price("Book")?, price("Film")?])
+    });
+    let engine = module(sdl)
+        .field("Query.all", all.selective())
+        .field("Book.label", price_label().object(required("Book", r#"price(currency: "EUR")"#)))
+        .field("Film.label", price_label().object(required("Film", r#"price(currency: "USD")"#)))
+        .engine();
+    engine.assert_data("{ all { label } }", json!({ "all": [{ "label": 90 }, { "label": 100 }] })).await;
+    // The operation comes first for books, and does not select the price of films.
+    let query = "{ all { ... on Book { price } label } }";
+    let result = engine.run(query).await;
+    assert_eq!(json!({ "all": [{ "price": 100, "label": null }, { "label": 100 }] }), data(&result));
+    for (query, book, film) in [
+        (r#"{ all { ... on Book { price(currency: "EUR") } ... on Film { price(currency: "USD") } } }"#, 90, 100),
+        ("{ all { price } }", 100, 90),
+        (r#"{ all { ... on Film { price(currency: "USD") } ... on Book { price } } }"#, 100, 100),
+    ] {
+        engine.assert_data(query, json!({ "all": [{ "price": book }, { "price": film }] })).await;
+    }
 }

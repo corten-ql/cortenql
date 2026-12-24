@@ -40,32 +40,51 @@ pub fn classify(selections: &str) -> SelectionsForm {
     }
 }
 
-/// Whether the first thing after leading comments is `{` or an operation keyword.
-fn starts_with_operation(mut text: &str) -> bool {
-    text = text.trim_start();
-    while text.starts_with('#') {
-        let Some(end) = text.find('\n') else { return false };
-        text = text[end..].trim_start();
+/// Like [`classify`], for the selections that a resolver requires. `is_on_query` says whether they are on the query type.
+///
+/// They only read, so `mutation` and `subscription` are fields there, and `query` is one except on the query type.
+pub fn classify_requirement(selections: &str, is_on_query: bool) -> SelectionsForm {
+    let text = after_comments(selections);
+    let is_operation = text.starts_with('{') || is_on_query && split_word(text).0 == "query";
+    match classify(selections) {
+        SelectionsForm::Operation if !is_operation => SelectionsForm::Shorthand,
+        form => form,
     }
-    text.starts_with('{')
-        || ["query", "mutation", "subscription"].iter().any(|keyword| {
-            text.strip_prefix(keyword)
-                .is_some_and(|rest| !rest.starts_with(|c: char| c == '_' || c.is_ascii_alphanumeric()))
-        })
+}
+
+/// Whether the first thing after leading comments is `{` or an operation keyword.
+fn starts_with_operation(text: &str) -> bool {
+    let text = after_comments(text);
+    text.starts_with('{') || ["query", "mutation", "subscription"].contains(&split_word(text).0)
+}
+
+/// The text without the whitespace, commas and comments at its start.
+fn after_comments(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start_matches(|c: char| c.is_whitespace() || c == ',' || c == '\u{feff}');
+        if !text.starts_with('#') {
+            return text;
+        }
+        text = text.find('\n').map_or("", |end| &text[end..]);
+    }
+}
+
+/// The name at the start of the text, which can be empty, and what follows it.
+fn split_word(text: &str) -> (&str, &str) {
+    text.split_at(text.find(|c: char| c != '_' && !c.is_ascii_alphanumeric()).unwrap_or(text.len()))
 }
 
 /// Whether a selections string is a field set, such as `id name`, as opposed to having a full
 /// fragment definition, such as `fragment Main on User { id name }`, at the start of some line.
+///
+/// A field can be called `fragment` too, so the name and the `on` after it count as well.
 pub fn is_shorthand_form(selections: &str) -> bool {
-    let mut lines = selections.lines().peekable();
-    while let Some(line) = lines.next() {
-        if let Some(rest) = line.trim_start().strip_prefix("fragment") {
-            if rest.starts_with(char::is_whitespace) || (rest.is_empty() && lines.peek().is_some()) {
-                return false;
-            }
-        }
-    }
-    true
+    let mut line_starts = std::iter::once(0).chain(selections.match_indices('\n').map(|(at, _)| at + 1));
+    !line_starts.any(|start| {
+        let (keyword, rest) = split_word(selections[start..].trim_start());
+        let (name, rest) = split_word(after_comments(rest));
+        keyword == "fragment" && !name.is_empty() && split_word(after_comments(rest)).0 == "on"
+    })
 }
 
 /// Converts `id name` to `fragment Main on User { id name }`.
@@ -86,16 +105,17 @@ fn trim_indent(text: &str) -> String {
     kept.map(|(_, line)| line.chars().skip(common).collect::<String>()).collect::<Vec<_>>().join("\n")
 }
 
-/// Turns any selections string into a document of fragments with a `fragment Main on <type_name>`.
+/// Turns a selections string of this form into a document of fragments with a `fragment Main on <type_name>`.
 /// The variable definitions of an operation are dropped, since variables bind by value at execution time.
 ///
 /// Fails if an operation document does not contain exactly one operation.
 pub fn normalize_to_fragment_document(
     selections: &str,
+    form: SelectionsForm,
     type_name: &str,
     parse: impl FnOnce(&str) -> Result<Document, Throwable>,
 ) -> Result<Document, Throwable> {
-    match classify(selections) {
+    match form {
         SelectionsForm::Shorthand => parse(&wrap_shorthand_as_fragment(selections, type_name)),
         SelectionsForm::Fragments => parse(selections),
         SelectionsForm::Operation => operation_document_as_fragment_document(parse(selections)?, type_name),
@@ -135,7 +155,7 @@ pub fn parse_operation_selections(
     parse: impl FnOnce(&str) -> Result<Document, Throwable>,
 ) -> Result<OperationSelections, Throwable> {
     let mut own_operation = None;
-    let normalized = normalize_to_fragment_document(operation_text, type_name, |text| {
+    let normalized = normalize_to_fragment_document(operation_text, classify(operation_text), type_name, |text| {
         let document = parse(text)?;
         own_operation = document.definitions.iter().find_map(Definition::as_operation_definition).cloned();
         Ok(document)

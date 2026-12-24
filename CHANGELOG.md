@@ -72,8 +72,10 @@
 - What an access check reads is only checked itself if somebody else asks for it. The result of that check was never used, but it ran. If the check of `User` read another `User`, such as the manager, that one was checked too, and so on until the request was over, which loaded hundreds of objects.
 - A batch resolver waits for an object from a reference before the object goes into a batch. Before, a request waited forever if the access check of that object, or the resolver of the node, needed another item of the same batch.
 - A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
+- A required field can be called `subscription`, `mutation`, `query` or `fragment`. `#[resolver(object = "subscription { plan }")]` was read as a GraphQL operation, so the resolver got the field `plan` of the object itself. Only on the query type, `query { .. }` still means an operation. An operation there cannot give its variables default values, which were ignored.
 - If a required selection passes an argument on, as in `books(limit: $limit)` with `variables(limit = argument("limit"))`, and the client leaves it out, it is left out there as well. The default value of the required field applies then. Before, the field got `null`.
 - `ctx.query` and `ctx.mutation` use the default values of variables, as in `query ($count: Int = 5) { .. }`. They were ignored, so the field got its own default value, and `@skip(if: $flag)` failed.
+- The values that a resolver gives to the variables of `ctx.query` and `ctx.mutation` are checked against their types, like those of a client. Before, a text for an `Int` or an unknown enum value reached the resolver of the other field, and an unknown field of an input object was left out without an error.
 - `ctx.query` and `ctx.mutation` check their operation like that of a client, and the error says what is wrong. Before, two fields with one name and different arguments ran with the first arguments, variables that were not declared or not used went unnoticed, `mutation { .. }` ran as a query, and an unknown field was only "Failed to build QueryPlan for subquery execution". A value for a variable that the operation does not declare is an error as well.
 - If `ctx.query` or `ctx.mutation` fails, the message has the reason. Before, it was only "Failed to build QueryPlan for subquery execution" or "Failed to resolve fields during subquery execution".
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as for a client. Before, the resolver failed with "Failed to build QueryPlan for subquery execution".
@@ -118,6 +120,8 @@
 - A type of the schema can be called `Cortenql`, `Std`, `Vec` or `Box`. With the first two, `use schema::*` hid the crates `cortenql` and `std`, so their modules of fields are now `cortenql_` and `std_`. With the others, `@backingData(class: "Vec<...>")` meant the type of the schema.
 - `#[provide]` works in a file with a constant called `error` or `service`.
 - `#[provide]` on a function with `impl Trait` says that the type of a service needs a name. Before, the errors were about generated code.
+- `@resolver(isSelective: true)` on a field whose type is a scalar or an enum is an error. It had no effect, since nothing can be selected there. Remove `isSelective` from such a field.
+- A service does not start if a default value for `@idOf` is not the ID of such a node, as in `id: ID = "x" @idOf(type: "Film")`. Before, each request that used the default failed.
 
 ## 0.1.0 - 2026-12-24
 

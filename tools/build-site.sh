@@ -42,4 +42,6 @@ cat >site/book/api/index.html <<'HTML'
 HTML
 
 python3 site/check.py
+# For publish-site.sh, which refuses a site that is not of the commit that is checked out.
+[ -n "$(git status --porcelain)" ] || git rev-parse HEAD >site/book/.commit
 echo "Built site/book. To read it: python3 -m http.server --directory site/book 8000, then http://localhost:8000"
