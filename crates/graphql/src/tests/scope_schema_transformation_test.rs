@@ -86,8 +86,8 @@ fn assert_equals_fixture(actual: &GraphQLSchema, expected: &str) {
 
 #[test]
 fn full_view_preserves_an_unscoped_schema_without_validation() {
-    let builder = unscoped("type Query { publicField: String tenantOnly: String @tenantLocal }");
-    assert_query_fields(&view(&builder, SchemaView::Full), &["publicField", "tenantOnly"], &[]);
+    let builder = unscoped("type Query { publicField: String hidden: String @inaccessible }");
+    assert_query_fields(&view(&builder, SchemaView::Full), &["publicField", "hidden"], &[]);
 }
 
 #[test]
@@ -106,8 +106,8 @@ fn does_not_transform_the_full_schema() {
 }
 
 #[test]
-fn base_view_hides_tenant_local_fields_without_requiring_scopes() {
-    let builder = unscoped("type Query { publicField: String internalOnly: String @tenantLocal }");
+fn base_view_hides_inaccessible_fields_without_requiring_scopes() {
+    let builder = unscoped("type Query { publicField: String internalOnly: String @inaccessible }");
     assert_query_fields(&view(&builder, SchemaView::Base), &["publicField"], &["internalOnly"]);
 }
 
@@ -148,11 +148,11 @@ fn public_members(sdl: &str, type_name: &str) -> Vec<String> {
 }
 
 #[test]
-fn base_view_removes_types_emptied_by_tenant_local_fields() {
+fn base_view_removes_types_emptied_by_inaccessible_fields() {
     let builder = unscoped(
         "
-        type Query { publicField: String internalOnly: InternalOnly @tenantLocal }
-        type InternalOnly { value: String @tenantLocal }
+        type Query { publicField: String internalOnly: InternalOnly @inaccessible }
+        type InternalOnly { value: String @inaccessible }
         ",
     );
     let base = view(&builder, SchemaView::Base);
@@ -163,31 +163,31 @@ fn base_view_removes_types_emptied_by_tenant_local_fields() {
 const SHARED_AND_INTERNAL: &str = r#"
     type Query @scope(to: ["public", "internal"]) {
         shared: String
-        tenantOnly: String @tenantLocal
+        hidden: String @inaccessible
     }
 
     extend type Query @scope(to: ["internal"]) {
         internal: String
-        internalTenantOnly: String @tenantLocal
+        internalHidden: String @inaccessible
     }
 "#;
 
 #[test]
 fn semantic_views_distinguish_full_base_and_scoped_schemas() {
     let builder = scope_aware(SHARED_AND_INTERNAL, &["public", "internal"]);
-    assert_query_fields(&view(&builder, SchemaView::Full), &["tenantOnly", "internal"], &[]);
-    assert_query_fields(&view(&builder, SchemaView::Base), &["internal"], &["tenantOnly"]);
-    assert_query_fields(&scoped(&builder, &["public"]), &["shared"], &["tenantOnly", "internal"]);
-    assert_query_fields(&scoped(&builder, &["public", "internal"]), &["internal"], &["tenantOnly"]);
+    assert_query_fields(&view(&builder, SchemaView::Full), &["hidden", "internal"], &[]);
+    assert_query_fields(&view(&builder, SchemaView::Base), &["internal"], &["hidden"]);
+    assert_query_fields(&scoped(&builder, &["public"]), &["shared"], &["hidden", "internal"]);
+    assert_query_fields(&scoped(&builder, &["public", "internal"]), &["internal"], &["hidden"]);
 }
 
 #[test]
-fn build_scoped_full_includes_tenant_local_fields_for_requested_scopes() {
+fn build_scoped_full_includes_inaccessible_fields_for_requested_scopes() {
     let builder = scope_aware(SHARED_AND_INTERNAL, &["public", "internal"]);
     let public = scoped_full(&builder, &["public"]);
-    assert_query_fields(&public, &["tenantOnly"], &["internal", "internalTenantOnly"]);
+    assert_query_fields(&public, &["hidden"], &["internal", "internalHidden"]);
     let internal = scoped_full(&builder, &["internal"]);
-    assert_query_fields(&internal, &["tenantOnly", "internal", "internalTenantOnly"], &[]);
+    assert_query_fields(&internal, &["hidden", "internal", "internalHidden"], &[]);
 }
 
 #[test]
@@ -205,42 +205,42 @@ fn scoped_views_require_scope_aware_schemas_and_known_non_empty_scopes() {
 }
 
 #[test]
-fn scope_metadata_excludes_tenant_local_and_backing_data_fields() {
+fn scope_metadata_excludes_inaccessible_and_backing_data_fields() {
     let sdl = r#"
         type Query @scope(to: ["public"]) {
             publicField: String
-            internalOnly: String @tenantLocal
+            internalOnly: String @inaccessible
             backingData: BackingData @backingData(class: "com.acme.TestBackingData")
         }
     "#;
     assert_eq!(public_members(sdl, "Query"), ["publicField"]);
 }
 
-const UNSCOPED_TENANT_LOCAL_EXTENSION: &str = r#"
+const UNSCOPED_INACCESSIBLE_EXTENSION: &str = r#"
     type Query @scope(to: ["public"]) { publicField: String }
     type Parent @scope(to: ["public"]) { value: String }
     extend type Query {
-        internalOnly: String @tenantLocal
+        internalOnly: String @inaccessible
         backingData: BackingData @backingData(class: "com.acme.TestBackingData")
         parent: Parent @parent
     }
 "#;
 
 #[test]
-fn unscoped_tenant_local_extensions_are_omitted() {
-    let builder = scope_aware(UNSCOPED_TENANT_LOCAL_EXTENSION, &["public"]);
+fn unscoped_inaccessible_extensions_are_omitted() {
+    let builder = scope_aware(UNSCOPED_INACCESSIBLE_EXTENSION, &["public"]);
     for schema in [scoped(&builder, &["public"]), scoped_full(&builder, &["public"])] {
         assert_query_fields(&schema, &["publicField"], &["internalOnly", "backingData", "parent"]);
     }
 }
 
 #[test]
-fn build_scoped_full_requires_explicit_scopes_for_tenant_local_only_extensions() {
+fn build_scoped_full_requires_explicit_scopes_for_inaccessible_only_extensions() {
     let builder = scope_aware(
         r#"
         type Query @scope(to: ["public"]) { publicField: String }
-        extend type Query { internalOnly: String @tenantLocal }
-        extend type Query @scope(to: ["public"]) { scopedInternalOnly: String @tenantLocal }
+        extend type Query { internalOnly: String @inaccessible }
+        extend type Query @scope(to: ["public"]) { scopedInternalOnly: String @inaccessible }
         "#,
         &["public"],
     );

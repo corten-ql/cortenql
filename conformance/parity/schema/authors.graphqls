@@ -12,7 +12,7 @@ type Author implements Node & Named @resolver @scope(to: ["*"]) {
   displayName(upper: Boolean = false, title: String): String! @resolver
   label(long: Boolean! = false): String @resolver
   profile: Profile @resolver
-  secret: String @tenantLocal
+  secret: String @inaccessible
   secretLength: Int @resolver
   contact: String @resolver
   contactSoft: String @resolver

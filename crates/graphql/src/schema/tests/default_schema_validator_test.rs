@@ -8,7 +8,7 @@ const PREAMBLE: &str = "
     directive @backingData(class: String!) on FIELD_DEFINITION
     directive @idOf(type: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
     directive @namespaceType on OBJECT  directive @parent on FIELD_DEFINITION
-    directive @tenantLocal on FIELD_DEFINITION
+    directive @inaccessible on FIELD_DEFINITION
     directive @connection on OBJECT  directive @edge on OBJECT  directive @scope(to: [String!]!) repeatable on OBJECT
     interface Node { id: ID! }
     type PageInfo { hasNextPage: Boolean! hasPreviousPage: Boolean! startCursor: String endCursor: String }";
@@ -69,12 +69,12 @@ fn both_validators_find_what_is_wrong_within_a_file() {
             vec!["RESOLVER_ON_NON_NODE_OBJECT"],
         ),
         (
-            "interface Named { name: String @tenantLocal }
-             type User implements Named { name: String @tenantLocal }  type Query { user: User @tenantLocal }",
+            "interface Named { name: String @inaccessible }
+             type User implements Named { name: String @inaccessible }  type Query { user: User @inaccessible }",
             vec![
-                "TENANT_LOCAL_FIELD_TYPE_NOT_SCALAR",
-                "TENANT_LOCAL_IMPLEMENTED_INTERFACE_FIELD",
-                "TENANT_LOCAL_INTERFACE_FIELD",
+                "INACCESSIBLE_FIELD_TYPE_NOT_SCALAR",
+                "INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD",
+                "INACCESSIBLE_INTERFACE_FIELD",
             ],
             vec![],
         ),
@@ -127,7 +127,7 @@ fn strict_mode_and_scope_consistency_are_optional() {
     }
     // The scope of everything needs no field of its own.
     let schema = try_schema(&format!(
-        "{PREAMBLE} type Query @scope(to: [\"*\"]) {{ a: Int @tenantLocal }}
+        "{PREAMBLE} type Query @scope(to: [\"*\"]) {{ a: Int @inaccessible }}
          extend type Query @scope(to: [\"public\"]) {{ b: Int }}"
     ));
     assert_eq!(codes(&default_schema_validator(false, true).validate(&schema.unwrap())), Vec::<&str>::new());

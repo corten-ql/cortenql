@@ -101,7 +101,7 @@ fn default_directives_have_the_expected_arguments_and_locations() {
     assert_eq!(locations("connection"), ["OBJECT"]);
     assert_eq!(locations("edge"), ["OBJECT"]);
     assert_eq!(locations("namespaceType"), ["OBJECT"]);
-    assert_eq!(locations("tenantLocal"), ["FIELD_DEFINITION"]);
+    assert_eq!(locations("inaccessible"), ["FIELD_DEFINITION"]);
     assert_eq!(locations("parent"), ["FIELD_DEFINITION"]);
 }
 

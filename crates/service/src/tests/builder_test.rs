@@ -35,7 +35,7 @@ fn build_error(result: Outcome<CortenQL>) -> (String, Option<Throwable>) {
 
 #[tokio::test]
 async fn resolvers_must_not_be_missing() {
-    for field in ["missing: String @resolver", "missing: String @tenantLocal @resolver"] {
+    for field in ["missing: String @resolver", "missing: String @inaccessible @resolver"] {
         let sdl = format!("extend type Query {{ visible: String  {field} }}");
         let (message, cause) = build_error(build(&sdl).await);
         assert!(message.contains("Query.missing"), "{message}");
@@ -43,6 +43,13 @@ async fn resolvers_must_not_be_missing() {
         let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
         assert!(builder.with_lenient_resolver_validation(true).build().await.is_ok());
     }
+}
+
+/// With its old name the directive hides nothing, so a schema that still has it must not start.
+#[tokio::test]
+async fn the_old_name_of_inaccessible_is_refused() {
+    let error = build("extend type Query { visible: String  hidden: String @tenantLocal }").await.err().unwrap();
+    assert!(format!("{error:?}").contains("tenantLocal"), "{error:?}");
 }
 
 #[tokio::test]
@@ -109,7 +116,7 @@ async fn each_engine_has_its_own_document_provider() {
     let ids = Arc::new(Mutex::new(vec![]));
     let add = ids.clone();
     let module = Module::new("test").value("Query.hidden", json!("value"));
-    let builder = module.builder("extend type Query { visible: String  hidden: String @tenantLocal @resolver }");
+    let builder = module.builder("extend type Query { visible: String  hidden: String @inaccessible @resolver }");
     let cortenql = builder.with_document_provider_factory(Arc::new(move |id, schema| {
         add.lock().unwrap().push((id.clone(), fields_of_query(schema).len()));
         Arc::new(NoOpPreparsedDocumentProvider)

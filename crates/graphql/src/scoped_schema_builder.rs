@@ -11,9 +11,9 @@ use std::collections::BTreeSet;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::graphql_schema::{get_children_for_type, GraphQLSchema};
-use crate::scope_directive_parser::{is_tenant_local_child, ScopeDirectiveParser};
+use crate::scope_directive_parser::{is_inaccessible_child, ScopeDirectiveParser};
 use crate::scope_visitors::{
-    traverse, FilterChildrenVisitor, FilterTenantLocalFieldsVisitor, SchemaTransformations, TypeRemovalVisitor,
+    traverse, FilterChildrenVisitor, FilterInaccessibleFieldsVisitor, SchemaTransformations, TypeRemovalVisitor,
     ValidateRequiredScopesVisitor, ValidateScopesVisitor,
 };
 use crate::transformations_visitor::transform_registry;
@@ -54,7 +54,7 @@ impl SchemaScopingMode {
 pub enum SchemaView {
     /// Everything, for internal use.
     Full,
-    /// Everything except tenant-local fields.
+    /// Everything except inaccessible fields.
     Base,
     /// Only what the selected scopes contain.
     Scoped(ScopeSet),
@@ -105,8 +105,8 @@ impl ScopedSchemaBuilder {
     /// Builds `view`.
     ///
     /// The full view is the input schema; with a scope-aware mode the root types are first checked to declare
-    /// their scopes. The base view drops tenant-local fields and the types that are left with nothing useful.
-    /// A scoped view keeps only the members in the selected scopes, again without tenant-local fields.
+    /// their scopes. The base view drops inaccessible fields and the types that are left with nothing useful.
+    /// A scoped view keeps only the members in the selected scopes, again without inaccessible fields.
     ///
     /// Fails with an `IllegalArgumentException` for a scoped view of an unscoped schema or of scopes that are
     /// not valid, with a `SchemaScopeValidationError` when `@scope` is used incorrectly, and with a
@@ -115,7 +115,7 @@ impl ScopedSchemaBuilder {
         self.build_view(view, false)
     }
 
-    /// A scoped view that keeps the tenant-local fields of those scopes.
+    /// A scoped view that keeps the inaccessible fields of those scopes.
     #[cfg(test)]
     pub(crate) fn build_scoped_full<S: Into<String>>(
         &self,
@@ -124,7 +124,7 @@ impl ScopedSchemaBuilder {
         self.build_view(&SchemaView::scoped(scopes)?, true)
     }
 
-    /// Builds `view`. With `include_internal`, tenant-local fields of the selected scopes are kept.
+    /// Builds `view`. With `include_internal`, inaccessible fields of the selected scopes are kept.
     fn build_view(&self, view: &SchemaView, include_internal: bool) -> Result<ScopedGraphQLSchema, Throwable> {
         let schema = &self.input_schema;
         let unchanged = || ScopedGraphQLSchema { original: schema.clone(), filtered: schema.clone() };
@@ -137,9 +137,9 @@ impl ScopedSchemaBuilder {
                 }
                 return Ok(unchanged());
             }
-            SchemaView::Base if !has_tenant_local_fields(schema) => return Ok(unchanged()),
+            SchemaView::Base if !has_inaccessible_fields(schema) => return Ok(unchanged()),
             SchemaView::Base => {
-                traverse(schema, &mut changes, &mut [&mut FilterTenantLocalFieldsVisitor, &mut TypeRemovalVisitor])?;
+                traverse(schema, &mut changes, &mut [&mut FilterInaccessibleFieldsVisitor, &mut TypeRemovalVisitor])?;
             }
             SchemaView::Scoped(scopes) => {
                 let valid_scopes = self.require_scope_aware(scopes)?;
@@ -148,7 +148,7 @@ impl ScopedSchemaBuilder {
                 let mut filter = FilterChildrenVisitor {
                     applied_scopes: scopes.get(),
                     metadata: &|name| parser.metadata_for_type(name),
-                    include_tenant_local_fields: include_internal,
+                    include_inaccessible_fields: include_internal,
                 };
                 traverse(schema, &mut changes, &mut [&mut validate, &mut filter, &mut TypeRemovalVisitor])?;
             }
@@ -169,7 +169,7 @@ impl ScopedSchemaBuilder {
     }
 }
 
-/// Whether any type has a tenant-local field. Without one the base view is the input schema.
-fn has_tenant_local_fields(schema: &GraphQLSchema) -> bool {
-    schema.types.values().filter_map(get_children_for_type).flatten().any(|child| is_tenant_local_child(&child))
+/// Whether any type has an inaccessible field. Without one the base view is the input schema.
+fn has_inaccessible_fields(schema: &GraphQLSchema) -> bool {
+    schema.types.values().filter_map(get_children_for_type).flatten().any(|child| is_inaccessible_child(&child))
 }

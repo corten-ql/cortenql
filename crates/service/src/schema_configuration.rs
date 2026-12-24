@@ -22,7 +22,7 @@ use cortenql_graphql::scoped_schema_builder::{SchemaScopingMode, SchemaView};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ScopeConfig {
-    /// Everything except tenant-local fields.
+    /// Everything except inaccessible fields.
     Base,
     /// Only the types and fields whose `@scope` has one of the selected scopes.
     Scoped(ScopedSchemaId),
