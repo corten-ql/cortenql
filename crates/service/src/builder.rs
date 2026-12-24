@@ -294,8 +294,7 @@ fn to_build_error(cause: Throwable) -> Throwable {
     } else if cause.is::<IllegalArgumentException>() {
         format!("Illegal Argument found : {}", &*cause)
     } else {
-        "Invalid DispatcherRegistryFactory configuration. This is likely invalid schema or fragment configuration."
-            .to_owned()
+        format!("Invalid DispatcherRegistryFactory configuration. {}", &*cause)
     };
     GraphQLBuildError::new(message, Some(cause)).into()
 }
