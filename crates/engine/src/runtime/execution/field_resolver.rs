@@ -772,7 +772,8 @@ async fn resolve_lazy_data(
     lazy: &LazyEngineObjectData,
 ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
     let context = parameters.engine_execution_context();
-    let selections = engine_selection_set(parameters, &context)?;
+    let is_root_field = matches!(lazy, LazyEngineObjectData::RootField(_));
+    let selections = engine_selection_set(parameters, &context, is_root_field)?;
     let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
     lazy.resolve_data(&selections, &context).await
 }
