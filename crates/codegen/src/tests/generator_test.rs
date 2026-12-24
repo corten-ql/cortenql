@@ -90,6 +90,7 @@ fn only_code_in_another_language_keeps_it() {
         ("````\n```\na\n```\n````\n```\nb\n```", "````text|```|a|```|````|```text|b|```"),
         ("> ```\n> a\n> ```\n- ```\n  b\n  ```", "> ```text|> a|> ```|- ```text|b|```"),
         ("```rust\na\n```\n```graphql\nb\n```\n```c``` d", "```rust,ignore|a|```|```graphql|b|```|```c``` d"),
+        ("```no_run\na\n```\n```edition2021\nb\n```", "```no_run,ignore|a|```|```edition2021,ignore|b|```"),
     ] {
         let code = generate(&format!("extend type Query {{ \"\"\"\n{description}\n\"\"\" a: Int }}"));
         let expected: String = expected.split('|').map(|line| format!("    /// {line}\n")).collect();

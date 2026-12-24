@@ -351,7 +351,7 @@ impl<'a> Generator<'a> {
                     fence = Some(marks);
                     if language.is_empty() {
                         text += "text";
-                    } else if language.split([',', ' ']).any(|word| word == "rust") {
+                    } else if language.split([',', ' ', '\t']).any(marks_rust) {
                         text += ",ignore";
                     }
                 }
@@ -715,6 +715,13 @@ fn code_fence(line: &str) -> Option<(&str, &str)> {
     let (marks, language) = line.split_at(line.len() - line.trim_start_matches(mark).len());
     // Marks of the same kind behind them make it code within a line.
     (marks.len() >= 3 && !language.contains('`')).then_some((marks, language.trim()))
+}
+
+/// Whether a word behind the marks of a block makes it Rust code for `rustdoc`, which would run it as a test.
+fn marks_rust(word: &str) -> bool {
+    matches!(word, "rust" | "no_run" | "should_panic" | "compile_fail" | "test_harness" | "standalone_crate")
+        || word.starts_with("edition")
+        || word.starts_with("ignore-")
 }
 
 /// Whether the character changes the direction in which the text around it is shown.
