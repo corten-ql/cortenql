@@ -173,8 +173,7 @@ fn execute(
     let check: AccessCheck = Box::new(move || {
         async move { dispatcher.execute(&arguments, &object_data, &context, checker_type).await }.boxed()
     });
-    let metadata = checker.checker_metadata().cloned();
-    let check_parameters = AccessCheckParameters { environment: environment.clone(), checker_type, metadata };
+    let check_parameters = AccessCheckParameters { environment: environment.clone(), checker_type };
     let check = parameters.constants.instrumentation.instrument_access_check(check, &check_parameters)?;
     let request = parameters.request.clone();
     Ok(parameters.scope().start(async move {

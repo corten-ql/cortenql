@@ -16,7 +16,6 @@
 pub mod batch_execution_context;
 pub mod caller;
 pub mod checker_executor;
-pub mod checker_metadata;
 pub mod checker_result;
 pub mod coordinate;
 pub mod data_fetching_environment;
