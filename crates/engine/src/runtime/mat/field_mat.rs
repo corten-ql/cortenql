@@ -10,13 +10,14 @@ use futures_util::future::{BoxFuture, FutureExt};
 use super::helpers::{failed_result, materialized_object};
 use super::{
     has_resolver, key_tree_below, materialization_exception, materialization_plan, CoverageFinder, KeyTree,
-    LedgerMatSource, Mat, MatLedgerImpl, MatResult, MatSource, OutputFilter, VariableInliner,
+    LedgerMatSource, Mat, MatLedgerImpl, MatResult, MatSource, OutputFilter,
 };
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::execution::field_resolver::{fetch_again, prepare_plan_launch};
 use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::variable_inliner::VariableInliner;
 use crate::runtime::query_plan::{Field, SelectionSet};
 use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
 use crate::runtime::value::Outcome;

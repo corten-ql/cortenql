@@ -9,13 +9,14 @@ use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use super::execution_selection_set::ExecutionSelectionSet;
+use super::extensions::typename_syntax;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
 use super::selection_set::{is_composite, EngineSelectionSetImpl, FieldSelection};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::resolver_metadata::ResolverType;
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::mat::{filter_plan, typename_syntax, Fields, KeyTree, KeyTreeBuilder, PlanContext};
+use crate::runtime::mat::{filter_plan, Fields, KeyTree, KeyTreeBuilder, PlanContext};
 use crate::runtime::query_plan::{QueryPlan, SelectionSet};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 

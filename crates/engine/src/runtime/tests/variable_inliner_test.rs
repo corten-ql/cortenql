@@ -12,7 +12,7 @@ use serde_json::{json, Value as JsonValue};
 use super::defer_usage_test::usage;
 use super::{failure, map, plain_schema};
 use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
-use crate::runtime::mat::VariableInliner;
+use crate::runtime::execution::variable_inliner::VariableInliner;
 use crate::runtime::query_plan;
 
 /// For the field `f` of the query type.

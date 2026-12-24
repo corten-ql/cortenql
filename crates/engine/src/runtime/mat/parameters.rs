@@ -6,13 +6,14 @@ use std::sync::Arc;
 
 use apollo_compiler::Name;
 
-use super::{KeyTree, LedgerReader, MatLedger, MatPath, Segment, VariableInliner};
+use super::{KeyTree, LedgerReader, MatLedger, MatPath, Segment};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{illegal_state, result_key};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{
     ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, PlanParameters,
 };
+use crate::runtime::execution::variable_inliner::VariableInliner;
 use crate::runtime::query_plan::{Field, Selection, SelectionSet};
 use crate::runtime::value::Outcome;
 

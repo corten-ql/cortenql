@@ -39,7 +39,6 @@ mod plan_filter;
 mod returned_coverage;
 mod settings;
 mod source;
-mod variable_inliner;
 
 pub use field_mat::FieldMat;
 pub use field_value::{read_field, read_field_if_ready, ReadResult};
@@ -58,8 +57,6 @@ pub use output_filter::{has_resolver, node_initial_resolution_filter, HasResolve
 pub use parameters::MatParameters;
 pub use path::{MatPath, Segment};
 pub use plan_filter::filter_plan;
-pub(crate) use plan_filter::typename_syntax;
 pub use returned_coverage::CoverageFinder;
 pub use settings::MatSettings;
 pub use source::{LedgerMatSource, MatSource};
-pub use variable_inliner::VariableInliner;

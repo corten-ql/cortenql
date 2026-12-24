@@ -24,9 +24,10 @@ use crate::api::JsonMap;
 use crate::runtime::constraints::{is_conditional_directive, Ctx};
 use crate::runtime::execution::field_helpers::ResolverSelections;
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
-use crate::runtime::mat::{typename_syntax, VariableInliner};
+use crate::runtime::execution::variable_inliner::VariableInliner;
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
+use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
 
 /// How many levels below a resolver it is told about. Deeper objects have resolvers of their own, and syntax that is
