@@ -118,6 +118,25 @@ async fn fields_of_objects() {
     assert!(data.get("x").is_err());
 }
 
+// Not from upstream, which waits forever for the field with the argument of the interface.
+#[tokio::test]
+async fn arguments_have_the_defaults_of_the_object_type() {
+    let schema = schema(
+        "type Query { named: [Named] }
+        interface Named { name(size: Int = 1): String }
+        type User implements Named { name(size: Int): String }",
+    );
+    let user = object(&schema, "User", vec![(key("name"), leaf(json!("Ada")), allowed())]);
+    let users = list(vec![item(result(EngineResult::Object(user)), allowed())]);
+    let query = object(&schema, "Query", vec![(key("named"), users, allowed())]);
+    let data = tokio::time::timeout(Duration::from_secs(1), read(&READER, &query, &schema, "named { name }")).await;
+    let EngineValue::List(users) = data.expect("the field has a result").get("named").unwrap() else {
+        panic!("expected a list");
+    };
+    let EngineValue::Object(user) = &users[0] else { panic!("expected an object") };
+    assert_eq!(json!("Ada"), json_of(user.as_sync().unwrap().get("name")));
+}
+
 #[tokio::test]
 async fn failures_are_kept_for_the_one_who_reads_the_field() {
     let failed = error("field failed");
