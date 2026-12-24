@@ -31,5 +31,5 @@ async fn shelf_mark(ctx: FieldContext<book::ShelfMark>) -> FieldResult<book::She
 
 /// The service of this part of the page.
 pub async fn service() -> Result<CortenQL> {
-    compose([Tenant::new(generated::SDL, tenant_module!("books")?)])?.build().await
+    compose([Module::new(generated::SDL, resolvers!("books")?)])?.build().await
 }

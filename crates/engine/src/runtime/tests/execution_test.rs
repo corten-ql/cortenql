@@ -371,11 +371,11 @@ async fn parent_fields_lead_to_the_object_around() {
     let mut setup = Setup::new(sdl)
         .resolver("User.companyName", of_user.on_object("User", "parent { name }"))
         .resolver("Profile.companyName", of_profile.on_object("Profile", "parent { parent { name } }"));
-    setup.root = json!({"company": {"name": "Airbnb", "users": [{"profile": {}}, {}]}});
+    setup.root = json!({"company": {"name": "Acme", "users": [{"profile": {}}, {}]}});
     let data = setup.data("{ company { users { companyName profile { companyName parent { companyName } } } } }").await;
     let expected = json!({"company": {"users": [
-        {"companyName": "Airbnb", "profile": {"companyName": "Airbnb", "parent": {"companyName": "Airbnb"}}},
-        {"companyName": "Airbnb", "profile": null},
+        {"companyName": "Acme", "profile": {"companyName": "Acme", "parent": {"companyName": "Acme"}}},
+        {"companyName": "Acme", "profile": null},
     ]}});
     assert_eq!(expected, data);
 

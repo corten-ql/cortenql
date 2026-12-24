@@ -2,7 +2,7 @@
 //! the services they need.
 //!
 //! `#[resolver]` adds a [`Registration`] to a list that the linker collects, `#[fragment]` adds a [`Fragments`]
-//! to another and `#[provide]` a [`Provider`] to a third. [`tenant_module!`](crate::tenant_module!) takes the
+//! to another and `#[provide]` a [`Provider`] to a third. [`resolvers!`](crate::resolvers!) takes the
 //! entries of its Rust module. It makes each resolver with the [`Services`] that were given to the module, and
 //! with what the module provides for the rest.
 use std::any::{type_name, Any, TypeId};
@@ -12,14 +12,14 @@ use std::sync::Arc;
 
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
-use crate::runtime::tenant_module::TenantModule;
+use crate::runtime::resolvers::Resolvers;
 
 /// Used by the macros.
 #[doc(hidden)]
 pub use inventory;
 
 /// Adds one resolver to a module, taking its fields from the injector.
-type Register = fn(TenantModule, &Injector<'_>) -> Result<TenantModule, Throwable>;
+type Register = fn(Resolvers, &Injector<'_>) -> Result<Resolvers, Throwable>;
 
 /// Made by `#[resolver]`.
 #[doc(hidden)]
@@ -148,14 +148,14 @@ impl Injector<'_> {
 /// makes it. A service that is given here is used in place of a provided one of the same type.
 ///
 /// ```ignore
-/// pub fn module() -> Result<TenantModule> {
+/// pub fn module() -> Result<Resolvers> {
 ///     let client: Arc<dyn ExternalDataClient> = Arc::new(FilmArchive);
 ///     let services = Services::default()
 ///         .with(client)
 ///         .with(Arc::new(Characters::default()))
 ///         .with(Arc::new(Cast::default()))
 ///         .with(Arc::new(data::films()));
-///     Ok(tenant_module!("filmography", services)?.with_named_fragments(FRAGMENTS))
+///     Ok(resolvers!("filmography", services)?.with_named_fragments(FRAGMENTS))
 /// }
 ///
 /// #[resolver]
@@ -182,47 +182,47 @@ impl Services {
     }
 }
 
-/// Makes a [`TenantModule`] of all resolvers with `#[resolver]` and all fragments with `#[fragment]` in the
-/// Rust module it is called in and in the modules below it.
+/// Makes a [`Resolvers`] of all resolvers with `#[resolver]` and all fragments with `#[fragment]` in the
+/// Rust module it is called in and in the Rust modules below it.
 ///
-/// The first argument is the name of the tenant module, which appears in logs and in the attribution of
+/// The first argument is the name of the module, which appears in logs and in the attribution of
 /// errors. The optional second argument has the [`Services`] that the resolvers
 /// have as parameters.
 ///
 /// Gives a `Result`, which is an error if a resolver needs a service that is not there. Resolvers in other
-/// Rust modules are not part of the module, so one crate can have several tenant modules. That every field
+/// Rust modules are left out, so one crate can have several modules. That every field
 /// with `@resolver` has a resolver is checked later, when the service is built.
 ///
 /// Registration is scoped to the calling Cargo package, version and Rust module. For example,
-/// `app::films_extra` is outside `app::films`, and linking two versions of a tenant keeps their
+/// `app::films_extra` is outside `app::films`, and linking two versions of a module keeps their
 /// resolvers separate.
 ///
 /// ```ignore
 /// // Without services:
-/// pub fn module() -> Result<TenantModule> {
-///     tenant_module!("hello")
+/// pub fn module() -> Result<Resolvers> {
+///     resolvers!("hello")
 /// }
 ///
 /// // With services:
-/// pub fn module(database: Arc<Database>) -> Result<TenantModule> {
-///     tenant_module!("users", Services::default().with(database))
+/// pub fn module(database: Arc<Database>) -> Result<Resolvers> {
+///     resolvers!("users", Services::default().with(database))
 /// }
 /// ```
 #[macro_export]
-macro_rules! tenant_module {
+macro_rules! resolvers {
     ($name:expr $(,)?) => {
-        $crate::tenant_module!($name, $crate::runtime::registration::Services::default())
+        $crate::resolvers!($name, $crate::runtime::registration::Services::default())
     };
     ($name:expr, $services:expr $(,)?) => {
         $crate::runtime::registration::register(
-            $crate::runtime::tenant_module::TenantModule::new($name),
+            $crate::runtime::resolvers::Resolvers::new($name),
             $crate::__cortenql_registration_path!(),
             &$services,
         )
     };
 }
 
-/// Shared by the resolver attribute and tenant_module! so both use the caller's package identity.
+/// Shared by the resolver attribute and resolvers! so both use the caller's package identity.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __cortenql_registration_path {
@@ -243,9 +243,9 @@ pub(crate) fn is_inside(rust_module: &str, path: &str) -> bool {
 }
 
 /// Adds the fragments and the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
-/// [`tenant_module!`] and `cortenql::module!`.
+/// [`resolvers!`] and `cortenql::module!`.
 #[doc(hidden)]
-pub fn register(module: TenantModule, rust_module: &str, services: &Services) -> Result<TenantModule, Throwable> {
+pub fn register(module: Resolvers, rust_module: &str, services: &Services) -> Result<Resolvers, Throwable> {
     let fragments = inventory::iter::<Fragments>().filter(|it| is_inside(rust_module, it.rust_module));
     let module = fragments.fold(module, |module, it| module.with_named_fragments(it.document));
     let injector = Injector { rust_module, given: services, made: RefCell::default(), making: RefCell::default() };

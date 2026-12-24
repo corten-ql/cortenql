@@ -7,20 +7,20 @@ use super::*;
 
 const SDL: &str = include_str!("../../../../codegen/testdata/contracts.graphqls");
 
-async fn run(module: TenantModule, query: &str) -> Response {
+async fn run(module: Resolvers, query: &str) -> Response {
     run_with(SDL, [module], ExecutionInput::new(query)).await
 }
-async fn data(module: TenantModule, query: &str) -> JsonValue {
+async fn data(module: Resolvers, query: &str) -> JsonValue {
     run(module, query).await.into_data()
 }
-fn with_greeting() -> TenantModule {
+fn with_greeting() -> Resolvers {
     module().field::<custom_query::Greeting, _>(|ctx| async move {
         let arguments = ctx.arguments();
         Ok(Some(format!("Hello, {}{}", arguments.name()?, arguments.mark()?.unwrap_or_default())))
     })
 }
 /// Twice the number, or -1 without an input.
-fn with_inner() -> TenantModule {
+fn with_inner() -> Resolvers {
     module().field::<custom_query::Inner, _>(|ctx| async move {
         ctx.arguments().inp()?.map_or(Ok(-1), |input| Ok(input.x()? * 2))
     })

@@ -16,15 +16,15 @@ impl NodeResolver<Film> for Nothing {
 
 #[tokio::test]
 async fn resolvers_of_several_modules() {
-    let first = TenantModule::new("first").with_field::<query::Echo, _>(Nothing);
-    let second = TenantModule::new("second").field::<query::Heroes, _>(|_| async { Ok(vec![]) });
+    let first = Resolvers::new("first").with_field::<query::Echo, _>(Nothing);
+    let second = Resolvers::new("second").field::<query::Heroes, _>(|_| async { Ok(vec![]) });
     let response = execute([first, second], ExecutionInput::new("{ echo { int } heroes { name } }")).await;
     assert_eq!(Response { data: json!({ "echo": null, "heroes": [] }), errors: vec![] }, response);
 }
 
 #[tokio::test]
 async fn a_module_has_one_resolver_for_each_field_and_node() {
-    let error = |module: TenantModule| async { (*service([module]).await.err().unwrap()).to_string() };
+    let error = |module: Resolvers| async { (*service([module]).await.err().unwrap()).to_string() };
     let fields = module().with_field::<query::Echo, _>(Nothing).with_field::<query::Echo, _>(Nothing);
     assert_eq!("Module 'test' has more than one resolver for Query.echo", error(fields).await);
     let nodes = module().with_node::<Film, _>(Nothing).with_node::<Film, _>(Nothing);

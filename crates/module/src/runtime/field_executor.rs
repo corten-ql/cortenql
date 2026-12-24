@@ -1,4 +1,4 @@
-//! Adapts field resolvers of the tenant API to the executors that the engine calls.
+//! Adapts field resolvers of [`api`](crate::api) to the executors that the engine calls.
 //!
 //! A [`FieldExecutor`] holds what the engine has to know about a resolver: its required selections, its
 //! variables and its metadata. Its invoker, [`Unbatched`], [`Batched`] or [`Subscribing`], makes the contexts and calls the
@@ -89,7 +89,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         variables: Vec<SelectionSetVariable>,
         variables_provider: Option<VariablesProvider<F::Arguments>>,
         fragments: Arc<FragmentDefinitions>,
-        tenant: TenantModuleMetadata,
+        module: TenantModuleMetadata,
     ) -> Result<Self, Throwable> {
         let name = I::resolver_name();
         let parse = |type_name: &str, fragment: Option<&str>| {
@@ -123,7 +123,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         Ok(Self {
             invoker,
             id: format!("{}.{}", <F::Parent as GraphQLType>::NAME, <F as Field>::NAME),
-            metadata: ResolverMetadata::for_modern(name, ResolverType::Field, Some(tenant)),
+            metadata: ResolverMetadata::for_modern(name, ResolverType::Field, Some(module)),
             fragments,
             required,
             argument_variables,
@@ -262,7 +262,7 @@ impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subsc
                     .await?;
             context.stream_runs();
             let events = stream::try_unfold((events, context), |(mut events, context)| async {
-                // The stream is code of the tenant too, and it can panic.
+                // The stream is code of the module too, and it can panic.
                 let next = async { events.next().await.transpose() };
                 let Some(event) = handle_tenant_errors_async(R::resolver_name(), next).await? else { return Ok(None) };
                 Ok(Some((event.to_engine(&context)?, (events, context))))

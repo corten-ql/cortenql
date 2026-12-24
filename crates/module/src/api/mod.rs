@@ -1,4 +1,4 @@
-//! What tenants write resolvers with.
+//! What the resolvers of a module are written with.
 //!
 //! The generated code has a Rust type for each GraphQL type and a marker type for each field, such
 //! as `character::FilmCount`. A marker stands for its field wherever upstream uses reflection: to
@@ -63,7 +63,7 @@ pub use crate::api::support::connection_arguments_support::OffsetLimit;
 /// [`Throwable::message`].
 pub use cortenql_errors::throwable::Throwable;
 
-/// The result of a resolver and of most calls of the tenant API: `Result<T>` fails with a [`Throwable`].
+/// The result of a resolver and of most calls of this API: `Result<T>` fails with a [`Throwable`].
 pub type Result<T, E = Throwable> = std::result::Result<T, E>;
 
 #[cfg(test)]

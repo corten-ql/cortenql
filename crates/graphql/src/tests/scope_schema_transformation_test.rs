@@ -117,7 +117,7 @@ fn base_view_hides_backing_data_fields_without_requiring_scopes() {
         r#"
         type Query {
             publicField: String
-            backingData: BackingData @backingData(class: "com.airbnb.TestBackingData")
+            backingData: BackingData @backingData(class: "com.acme.TestBackingData")
         }
         "#,
     );
@@ -210,7 +210,7 @@ fn scope_metadata_excludes_tenant_local_and_backing_data_fields() {
         type Query @scope(to: ["public"]) {
             publicField: String
             internalOnly: String @tenantLocal
-            backingData: BackingData @backingData(class: "com.airbnb.TestBackingData")
+            backingData: BackingData @backingData(class: "com.acme.TestBackingData")
         }
     "#;
     assert_eq!(public_members(sdl, "Query"), ["publicField"]);
@@ -221,7 +221,7 @@ const UNSCOPED_TENANT_LOCAL_EXTENSION: &str = r#"
     type Parent @scope(to: ["public"]) { value: String }
     extend type Query {
         internalOnly: String @tenantLocal
-        backingData: BackingData @backingData(class: "com.airbnb.TestBackingData")
+        backingData: BackingData @backingData(class: "com.acme.TestBackingData")
         parent: Parent @parent
     }
 "#;
@@ -261,7 +261,7 @@ fn mixed_unscoped_extensions_still_require_scope_directives() {
         type Query @scope(to: ["public"]) { publicField: String }
         extend type Query {
             unscopedPublic: String
-            backingData: BackingData @backingData(class: "com.airbnb.TestBackingData")
+            backingData: BackingData @backingData(class: "com.acme.TestBackingData")
         }
         "#,
         &["public"],

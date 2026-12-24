@@ -58,7 +58,7 @@ pub async fn service(log: Log) -> Result<CortenQL> {
         let field = metadata.field_name.as_deref().unwrap_or("?");
         errors.lock().unwrap().push(format!("error in {field}: {error}"));
     };
-    compose([Tenant::new(generated::SDL, tenant_module!("shop")?)])?
+    compose([Module::new(generated::SDL, resolvers!("shop")?)])?
         .with_resolver_instrumentation(Arc::new(LogResolvers(log)))
         .with_resolver_error_reporter(Arc::new(report))
         .build()

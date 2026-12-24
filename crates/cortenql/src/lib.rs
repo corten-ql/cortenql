@@ -12,11 +12,11 @@
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
 //! - [`module!`]: makes a crate a module of the service, with the schema in its folder `schema` and all its
 //!   resolvers.
-//! - [`Tenant`] and [`compose`]: a module with its schema and its resolvers, and the service made of the modules
+//! - [`Module`] and [`compose`]: a module with its schema and its resolvers, and the service made of the modules
 //!   that a host selects.
 //! - [`schema!`]: generates the types of schema files at compile time, with their text as `SDL`. `module!` uses it.
 //! - [`build`]: for a build script. It generates the same into a file, which `module!` includes and an IDE can open.
-//! - [`TenantModule`], [`tenant_module!`], [`Services`] and [`load_modules`]: the parts of a tenant, to put together
+//! - [`Resolvers`], [`resolvers!`], [`Services`] and [`load_modules`]: the parts of a module, to put together
 //!   by hand, for example several in one crate.
 //! - [`resolver`]: the attribute that makes an async function the resolver of a field or a node. It also names the
 //!   fields that the resolver needs before it runs. The services it needs are its parameters.
@@ -48,8 +48,9 @@ pub use cortenql_module as module;
 /// Setting up a service and executing operations.
 pub use cortenql_service as service;
 
-mod tenant;
+mod compose;
 
+pub use compose::{compose, Module};
 pub use cortenql_codegen::build;
 pub use cortenql_engine::runtime::mat::MatSettings;
 pub use cortenql_errors::exceptions::{ErroneousFieldException, FieldError};
@@ -64,10 +65,10 @@ pub use cortenql_module::runtime::fragment;
 /// Makes a service that the resolvers of its module can have as a parameter. Goes on a struct or a function.
 pub use cortenql_module::runtime::provide;
 pub use cortenql_module::runtime::registration::Services;
-/// Makes a function a resolver that [`module!`] and [`tenant_module!`] find, and declares the fields it needs first.
+/// Makes a function a resolver that [`module!`] and [`resolvers!`] find, and declares the fields it needs first.
 pub use cortenql_module::runtime::resolver;
-pub use cortenql_module::runtime::tenant_module;
-pub use cortenql_module::runtime::tenant_module::{load_modules, TenantModule};
+pub use cortenql_module::runtime::resolvers;
+pub use cortenql_module::runtime::resolvers::{load_modules, Resolvers};
 pub use cortenql_service::api::execution_input::ExecutionInput;
 pub use cortenql_service::api::execution_result::OperationResult;
 pub use cortenql_service::api::global_id_codec::GlobalIDCodec;
@@ -77,7 +78,6 @@ pub use cortenql_service::builder::CortenQLBuilder;
 pub use cortenql_service::cortenql::CortenQL;
 pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
-pub use tenant::{compose, Tenant};
 
 /// What most services and resolvers need: `use cortenql::prelude::*;`
 pub mod prelude {
@@ -96,8 +96,8 @@ pub mod prelude {
     pub use cortenql_module::api::variables::Variables;
 
     pub use crate::{
-        compose, fragment, load_modules, provide, resolver, tenant_module, AccessChecks, CortenQL, CortenQLBuilder,
-        ExecutionInput, MatSettings, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Tenant,
-        TenantModule, Throwable,
+        compose, fragment, load_modules, provide, resolver, resolvers, AccessChecks, CortenQL, CortenQLBuilder,
+        ExecutionInput, MatSettings, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
+        Throwable,
     };
 }
