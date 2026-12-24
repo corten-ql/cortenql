@@ -1,14 +1,26 @@
 # Getting started
 
-**1. Create a project.** You need [Rust](https://rustup.rs) 1.89 or newer.
+**1. Install the command.** You need [Rust](https://rustup.rs) 1.89 or newer.
 
 ```sh
-cargo new my-app && cd my-app
-cargo add cortenql --git https://github.com/corten-ql/cortenql
-cargo add tokio --features macros,rt-multi-thread
+cargo install cortenql-cli
 ```
 
-**2. Write the schema** in `schema/greetings.graphqls`. Every `.graphqls` file in the folder `schema` is found by itself.
+**2. Create a service and run it.**
+
+```sh
+cortenql new my-app
+cd my-app
+cargo run
+```
+
+Open http://localhost:8080/graphiql and send `{ greet(name: "World") }`. The `data` of the answer is:
+
+```json
+{"greet":"Hello, World!"}
+```
+
+**3. Change the schema** in `modules/greetings/schema/greetings.graphqls`. Every `.graphqls` file in the folder `schema` is found by itself, and `@resolver` marks the fields that have code.
 
 ```graphql
 extend type Query {
@@ -16,33 +28,19 @@ extend type Query {
 }
 ```
 
-**3. Write the resolver** in `src/main.rs`. `module!` makes the Rust types from the schema and finds your resolvers.
+**4. Change the resolvers** in `modules/greetings/src/lib.rs`. `cortenql::module!()` makes the Rust types from the schema and finds your resolvers.
 
 ```rust
-use cortenql::prelude::*;
-
-cortenql::module!();
-use schema::query;
-
 #[resolver]
 async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
     Ok(format!("Hello, {}!", ctx.arguments().name()?))
 }
-
-#[tokio::main]
-async fn main() -> Result<()> {
-    let service = compose([module()])?.build().await?;
-    let query = ExecutionInput::new(r#"{ greet(name: "World") }"#);
-    let response = service.execute(query, &SchemaId::Base).await?;
-    println!("{}", response.to_specification()["data"]);
-    Ok(())
-}
 ```
 
-**4. Run it** with `cargo run`:
+**5. Add a module** for the next subject. It gets a schema and resolvers of its own in `modules/films`, and the app serves it after the next `cargo run`.
 
-```json
-{"greet":"Hello, World!"}
+```sh
+cortenql add module films
 ```
 
-Next: [serve it over HTTP](../examples/cli-starter/src/server.rs), or look at [the examples](../examples).
+Next: look at [the examples](../examples), or add CortenQL to a project that you have with `cargo add cortenql`, as [its page on crates.io](https://crates.io/crates/cortenql) shows.

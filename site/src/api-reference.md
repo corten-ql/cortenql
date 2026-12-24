@@ -8,7 +8,7 @@ Every public type, trait, function and macro of CortenQL, with its documentation
 <a class="cq-card" href="api/cortenql/macro.module.html"><i>!</i><b><code>module!</code></b><span>The macro that reads the folder <code>schema</code>, generates its Rust types and finds the resolvers.</span></a>
 </div>
 
-The reference is made from the same commit as these pages. Once CortenQL is on crates.io, the reference of each release will also be at [docs.rs/cortenql](https://docs.rs/cortenql).
+The reference is made from the same commit as these pages. The reference of each release is at [docs.rs/cortenql](https://docs.rs/cortenql).
 
 ## Find it by task
 

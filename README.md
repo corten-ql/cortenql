@@ -15,7 +15,6 @@ A Rust port of the original engine of [Airbnb Viaduct](https://github.com/airbnb
 >
 > - The API will change between 0.1 versions without a deprecation period.
 > - It differs from upstream in [known ways](docs/differences-from-upstream.md), and the conformance tests have [open findings](conformance/suite/findings/known.toml).
-> - It is not on crates.io yet. Until it is, depend on this repository: `cortenql = { git = "https://github.com/corten-ql/cortenql", tag = "v0.1.0" }`.
 >
 > Please report what breaks as an [issue](https://github.com/corten-ql/cortenql/issues).
 
@@ -46,10 +45,10 @@ Follow [Getting started](docs/getting-started.md) to build your own service.
 The command `cortenql` writes the files of a new service, and of each module that you add. Install it with Cargo, which comes with [Rust](https://rustup.rs):
 
 ```sh
-cargo install --git https://github.com/corten-ql/cortenql cortenql-cli
+cargo install cortenql-cli
 ```
 
-Releases after 0.1.0 have the program ready to use, so that it installs in a second. On Linux, WSL and macOS, the script puts it into `~/.local/bin`:
+Each release also has the program ready to use, so that nothing has to compile. On Linux, WSL and macOS, a script puts it into `~/.local/bin`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/corten-ql/cortenql/main/tools/install.sh | sh
@@ -115,7 +114,7 @@ Modules can use the types of each other's schemas, also in circles, without depe
 
 The public package and its Rust library are both named **`cortenql`**. Use Rust 1.89 or newer for consumers and current stable Rust for development.
 
-After the first release, add `cortenql = "0.1"` under `[dependencies]` or run `cargo add cortenql`. The [package quickstart](crates/cortenql/README.md) includes a complete application.
+Run `cargo add cortenql`, or add `cortenql = "0.1"` under `[dependencies]`. The [package quickstart](crates/cortenql/README.md) includes a complete application.
 
 - **One framework dependency.** Import the library with `use cortenql::prelude::*;`. Generated code uses `::cortenql`. If your manifest uses another alias such as `graph`, add `extern crate graph as cortenql;` at your crate root.
 - **Declared in each package that uses it.** A workspace names the source once under `[workspace.dependencies]`, and the host and every tenant have `cortenql.workspace = true`.
@@ -123,10 +122,8 @@ After the first release, add `cortenql = "0.1"` under `[dependencies]` or run `c
 
 ```toml
 [workspace.dependencies]
-cortenql = { path = "../cortenql/crates/cortenql" }
+cortenql = "0.1"
 ```
-
-Until publication, use the checkout path above. See the [release checks](docs/release.md) for local verification.
 
 ### See the generated types
 
