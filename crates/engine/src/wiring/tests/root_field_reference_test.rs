@@ -333,3 +333,20 @@ async fn callers_are_the_resolvers_that_made_the_object() {
     runner.assert_data("{ page { highlights { title { localized } } } }", expected).await;
     seen_by(&all, "pages:Page.highlights");
 }
+
+#[tokio::test]
+async fn references_that_lead_in_a_circle_are_errors() {
+    let sdl = "type Thing { x: Int y: Int }
+        extend type Query { own: Thing first: Thing second: Thing into: Thing good: Thing }";
+    let good = Resolver::new(|call| async move { Ok(call.new_object("Thing", json!({"x": 1}))) });
+    let y = Resolver::new(|call| async move { Ok(json!(call.object.int("x")?)) }).object(required("Thing", "x"));
+    let module = module(sdl).field("Query.own", refer("Thing", "own")).field("Query.good", good);
+    let module = module.field("Query.first", refer("Thing", "second")).field("Query.second", refer("Thing", "first"));
+    let runner = module.field("Query.into", refer("Thing", "first")).field("Thing.y", y).engine();
+    for field in ["own", "first", "into"] {
+        let result = runner.run(&format!("{{ {field} {{ x y }} good {{ x }} }}")).await;
+        let errors = errors(&result);
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert!(errors.iter().all(|error| error.contains("leads to itself")), "{errors:?}");
+    }
+}

@@ -4,6 +4,7 @@
 //! validated `apollo-compiler` schema with extensions folded in, and the definitions as they were written.
 //! [`SchemaChild`] and [`get_children_for_type`] list the members of a type for the scope filtering in
 //! `scope_visitors`.
+use std::collections::HashSet;
 use std::fmt;
 use std::ops::Deref;
 use std::sync::{Arc, LazyLock};
@@ -54,6 +55,72 @@ fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
         }
     }
     Ok(())
+}
+
+/// Fails if the default value of an input field leads back to itself, as in `input I { a: I = {} }`. Such a
+/// value has no end, so filling it in would overflow the stack. Expects that the default values fit their
+/// types. Specification: `InputObjectDefaultValueHasCycle`.
+fn check_default_cycles(schema: &Schema) -> Result<(), SchemaProblem> {
+    let mut search = DefaultCycleSearch { schema, path: Vec::new(), finished: HashSet::new() };
+    for (type_name, ty) in &schema.types {
+        let ExtendedType::InputObject(input) = ty else { continue };
+        for field in input.fields.values() {
+            search.visit(type_name, field)?;
+        }
+    }
+    Ok(())
+}
+
+/// Follows default values from field to field.
+struct DefaultCycleSearch<'a> {
+    schema: &'a Schema,
+    /// The type and name of the fields whose defaults lead to the current one.
+    path: Vec<(&'a Name, &'a Name)>,
+    /// The fields whose defaults have an end. Without it, the work can double with each type.
+    finished: HashSet<(&'a Name, &'a Name)>,
+}
+
+impl<'a> DefaultCycleSearch<'a> {
+    /// Follows the default of `field`, if it has one.
+    fn visit(&mut self, type_name: &'a Name, field: &'a InputValueDefinition) -> Result<(), SchemaProblem> {
+        let key = (type_name, &field.name);
+        let Some(default) = &field.default_value else { return Ok(()) };
+        if self.finished.contains(&key) {
+            return Ok(());
+        }
+        if let Some(start) = self.path.iter().position(|visited| *visited == key) {
+            let fields = self.path[start..].iter().chain([&key]).map(|(ty, name)| format!("{ty}.{name}"));
+            return Err(SchemaProblem::new(format!(
+                "The default value of '{type_name}.{}' leads back to itself: {}{}",
+                field.name,
+                fields.collect::<Vec<_>>().join(", "),
+                at(default.location(), &self.schema.sources)
+            )));
+        }
+        self.path.push(key);
+        self.visit_value(field.ty.inner_named_type(), default)?;
+        self.path.pop();
+        self.finished.insert(key);
+        Ok(())
+    }
+
+    /// Follows the defaults that `value` of the type `type_name`, or a list of it, is filled up with.
+    fn visit_value(&mut self, type_name: &Name, value: &'a Value) -> Result<(), SchemaProblem> {
+        match value {
+            Value::List(items) => items.iter().try_for_each(|item| self.visit_value(type_name, item)),
+            Value::Object(given) => {
+                let Some((type_name, ExtendedType::InputObject(input))) = self.schema.types.get_key_value(type_name)
+                else {
+                    return Ok(());
+                };
+                input.fields.values().try_for_each(|field| match given.iter().find(|(name, _)| *name == field.name) {
+                    Some((_, value)) => self.visit_value(field.ty.inner_named_type(), value),
+                    None => self.visit(type_name, field),
+                })
+            }
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Whether a literal without variables is a valid value of the type. graphql-java: `ValidationUtil.isValidLiteralValue`.
@@ -168,6 +235,7 @@ impl GraphQLSchema {
     pub fn make_unexecutable_schema(registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
         let schema = Self::assemble(registry)?;
         check_default_values(&schema.schema)?;
+        check_default_cycles(&schema.schema)?;
         Ok(schema)
     }
 
