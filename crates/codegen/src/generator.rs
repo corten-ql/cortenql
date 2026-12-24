@@ -99,6 +99,8 @@ struct Generator<'a> {
     types: Vec<&'a ExtendedType>,
     /// The Rust name of each of these types.
     names: HashMap<Name, String>,
+    /// The Rust modules with the markers of these types, by the Rust name of the type.
+    modules: HashMap<String, String>,
     /// All names at the top level of the code.
     scope: Scope,
     /// The standard names that need their full path.
@@ -127,7 +129,7 @@ struct Accessor<'a> {
     description: Option<&'a str>,
     /// The name of the getter and of the setter.
     function: String,
-    /// Gives the failure of the field, if there was one.
+    /// The name of the getter that gives the failure of the field, if there was one. Empty for inputs.
     strict_function: String,
     ty: &'a Type,
     /// The type without lists and nulls.
@@ -158,13 +160,28 @@ impl<'a> Generator<'a> {
         let mut scope = Scope::default();
         // The constant with the text of the schema.
         scope.add("SDL".into());
-        let names: HashMap<_, _> =
-            types.iter().map(|ty| (ty.name().clone(), scope.add(pascal_case(ty.name())))).collect();
+        let type_names = types.iter().map(|ty| ty.name());
+        let rust_names = scope.add_all(type_names.clone().map(Name::as_str), pascal_case);
+        let names: HashMap<_, _> = type_names.cloned().zip(rust_names).collect();
+        let mut with_fields: Vec<_> = types.iter().filter(|ty| !ty.is_enum()).map(|ty| &names[ty.name()]).collect();
+        with_fields.sort();
+        let modules = with_fields.into_iter().map(|name| (name.clone(), scope.add(snake_case(name)))).collect();
         let field_names = types.iter().flat_map(|ty| field_names(ty)).map(|name| pascal_case(name));
         let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
         let shadowed = STANDARD_NAMES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
-        Self { schema, types, names, scope, shadowed, mutation_types: mutation_types(schema), foreign, api, code }
+        Self {
+            schema,
+            types,
+            names,
+            modules,
+            scope,
+            shadowed,
+            mutation_types: mutation_types(schema),
+            foreign,
+            api,
+            code,
+        }
     }
 
     /// Whether this module can use the field: it is not backing data of another module.
@@ -276,36 +293,43 @@ impl<'a> Generator<'a> {
         parent: &ExtendedType,
         fields: impl IntoIterator<Item = &'f FieldDefinition>,
     ) -> Result<Vec<Accessor<'f>>, Throwable> {
+        let fields: Vec<_> = fields.into_iter().collect();
         let mut scope = Scope::default();
-        let accessor = |field: &'f FieldDefinition| {
+        let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
+        // After all fields, since one can be called `filmOrThrow`.
+        let or_throw = |name: &str| snake_case(name) + "_or_throw";
+        let strict_functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), or_throw);
+        let accessor = |((field, function), strict_function): ((&'f FieldDefinition, String), String)| {
             Ok(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
-                function: scope.add(snake_case(&field.name)),
-                strict_function: scope.add(snake_case(&field.name) + "_or_throw"),
+                function,
+                strict_function,
                 ty: &field.ty,
                 base: self.output_base(parent, field)?,
             })
         };
-        fields.into_iter().map(accessor).collect()
+        fields.into_iter().zip(functions).zip(strict_functions).map(accessor).collect()
     }
     /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types.
     fn input_accessors<'f>(
         &self,
         fields: impl IntoIterator<Item = &'f InputValueDefinition>,
     ) -> Result<Vec<Accessor<'f>>, Throwable> {
-        let mut scope = Scope::default();
-        let accessor = |field: &'f InputValueDefinition| {
+        let fields: Vec<_> = fields.into_iter().collect();
+        let functions = Scope::default().add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
+        let accessor = |(field, function): (&'f InputValueDefinition, String)| {
             Ok(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
-                function: scope.add(snake_case(&field.name)),
-                strict_function: scope.add(snake_case(&field.name) + "_or_throw"),
+                function,
+                // The values of an input cannot have failed.
+                strict_function: String::new(),
                 ty: &field.ty,
                 base: self.input_base(field)?,
             })
         };
-        fields.into_iter().map(accessor).collect()
+        fields.into_iter().zip(functions).map(accessor).collect()
     }
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
@@ -328,10 +352,11 @@ impl<'a> Generator<'a> {
         emit!(self, "\n{api}::graphql_enum! {{");
         self.docs("    ", definition.description.as_deref(), &format!("The enum `{}` of the schema.", definition.name));
         emit!(self, "    pub enum {} = \"{}\" {{", self.names[&definition.name], definition.name);
-        let mut scope = Scope::default();
-        for value in definition.values.values() {
+        let names = definition.values.keys().map(Name::as_str);
+        let names = Scope::default().add_all(names, enum_value_name);
+        for (value, name) in definition.values.values().zip(names) {
             self.docs("        ", value.description.as_deref(), &format!("`{}` in the schema.", value.value));
-            emit!(self, "        {} = \"{}\",", scope.add(enum_value_name(&value.value)), value.value);
+            emit!(self, "        {} = \"{}\",", name, value.value);
         }
         emit!(self, "    }}\n}}");
     }
@@ -373,16 +398,16 @@ impl<'a> Generator<'a> {
     /// the markers.
     fn field_module(&mut self, parent: &str, accessors: &[Accessor], is_output: bool) -> (String, Vec<String>) {
         let api = self.api;
-        let module = self.scope.add(snake_case(parent));
+        // The arguments of a field are not a type of the schema, so theirs is made here.
+        let module = self.modules.get(parent).cloned().unwrap_or_else(|| self.scope.add(snake_case(parent)));
         emit!(
             self,
             "/// Markers for the fields of [`{parent}`], which name a field in resolvers and selections.\n\
              pub mod {module} {{\n    {api}::graphql_fields! {{"
         );
         let mut scope = Scope::default();
-        let mut markers = vec![];
-        for Accessor { name, ty, base, .. } in accessors {
-            let marker = scope.add(pascal_case(name));
+        let markers = scope.add_all(accessors.iter().map(|accessor| accessor.name.as_str()), pascal_case);
+        for (Accessor { name, ty, base, .. }, marker) in accessors.iter().zip(&markers) {
             emit!(self, "        /// The field `{name}` of [`{parent}`](super::{parent}).");
             let value = if is_output {
                 let value = self.type_text(ty, base, Place::FieldModule);
@@ -397,7 +422,6 @@ impl<'a> Generator<'a> {
                 String::new()
             };
             emit!(self, "        pub {marker}: super::{parent}, \"{name}\"{value};");
-            markers.push(marker);
         }
         if is_output {
             emit!(self, "        /// The name of the object type, for selections.");
@@ -456,6 +480,7 @@ impl<'a> Generator<'a> {
         let (module, markers) = self.field_module(&name, &accessors, true);
         let path = path_from_query_root(self.schema, object)?;
         for (field, marker) in fields.into_iter().zip(markers) {
+            let arguments_name = format!("{name}{marker}Arguments");
             let marker = format!("{module}::{marker}");
             let is_object = self.schema.get_object(field.ty.inner_named_type()).is_some();
             let root_path = path.as_ref().filter(|_| is_object && !field.ty.is_list());
@@ -463,7 +488,7 @@ impl<'a> Generator<'a> {
             let arguments = if field.arguments.is_empty() {
                 format!("{api}::input::NoArguments")
             } else {
-                self.arguments(object, &name, field)?
+                self.arguments(object, arguments_name, field)?
             };
             if let Some(path) = root_path {
                 let path: Vec<_> = path.iter().chain([&field.name]).map(|name| format!("\"{name}\"")).collect();
@@ -625,14 +650,8 @@ impl<'a> Generator<'a> {
     }
 
     /// Generates the type for the arguments of a field, and gives its name.
-    fn arguments(
-        &mut self,
-        object: &ObjectType,
-        object_name: &str,
-        field: &FieldDefinition,
-    ) -> Result<String, Throwable> {
-        let field_name = pascal_case(&field.name);
-        let name = self.scope.add(format!("{object_name}{field_name}Arguments"));
+    fn arguments(&mut self, object: &ObjectType, name: String, field: &FieldDefinition) -> Result<String, Throwable> {
+        let name = self.scope.add(name);
         let accessors = self.input_accessors(field.arguments.iter().map(|argument: &Node<_>| &**argument))?;
         let description = format!("The arguments of `{}.{}`.", object.name, field.name);
         let schema_name = format!("\"{}_{}_Arguments\"", object.name, capitalized(&field.name));

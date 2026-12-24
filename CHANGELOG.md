@@ -35,6 +35,7 @@
 - `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 - A selective resolver sees all fields that are needed of its object, also those that other resolvers and access checks require. Before, it saw only what the client selected. If it left out a field that a resolver needed, that was an error, unless `MatSettings` let the resolver run again.
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
+- If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
 - A type with `@namespaceType` that contains itself, as in `type Films @namespaceType { films: Films }`, is an error that names the fields. Before, the compiler never finished.
