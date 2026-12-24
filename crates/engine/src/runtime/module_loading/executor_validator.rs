@@ -17,7 +17,8 @@ use super::required_selections_validators::{
 use super::resolver_validators::{ResolverSelectionSetsAreProperlyTyped, SelectiveResolverNotAllowedOnMutations};
 use super::validator::{Unvalidated, Validator};
 use super::variable_validators::{
-    FromArgumentVariablesHaveValidPaths, FromFieldVariablesAreNotConditions, FromFieldVariablesHaveValidPaths,
+    DeclaredTypesFitTheirUsages, FromArgumentVariablesHaveValidPaths, FromFieldVariablesAreNotConditions,
+    FromFieldVariablesHaveValidPaths,
 };
 use super::TypeOrFieldCoordinate;
 use crate::api::checker_executor::CheckerExecutor;
@@ -123,6 +124,7 @@ impl ExecutorValidator {
             Arc::new(FromArgumentVariablesHaveValidPaths::new(schema())),
             Arc::new(FromFieldVariablesHaveValidPaths::new(schema())),
             Arc::new(FromFieldVariablesAreNotConditions),
+            Arc::new(DeclaredTypesFitTheirUsages::new(schema())),
         ];
         let checkers: Vec<Arc<dyn Validator<CheckerExecutorValidationCtx>>> = vec![
             Arc::new(CheckerSelectionSetsAreProperlyTyped::new(schema())),
