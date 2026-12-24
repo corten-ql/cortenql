@@ -69,6 +69,7 @@
 - A node resolver that gives an object with another ID than the requested one is an error for that node. Before, the client got the data of the other object with the ID that it asked for, for example if a batch mixed up two rows.
 - `input_from_json` checks nested inputs too: a missing required field or a wrong `@oneOf` was only found when the value was read.
 - `object_from_json` reads what `object_to_json` wrote if the type has a required field with backing data. It refused the `null` that stands for it.
+- `"10:15+01:99".parse::<OffsetTime>()` is an error, and a very large offset no longer panics in a debug build. The times of clients were always checked.
 - An object that is copied with `to_builder()` tens of thousands of times in a row no longer overflows the stack, which stopped the process.
 - A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said `hasNextPage: true` without a cursor, so the client could not reach the items after it.
 - `last: 3` with a `before` cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.

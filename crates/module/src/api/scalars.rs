@@ -174,15 +174,21 @@ impl FromStr for OffsetTime {
         parse().ok_or_else(|| IllegalArgumentException(format!("Text '{text}' could not be parsed as a time")).into())
     }
 }
-/// Parses `Z`, `+01`, `+01:30` and `+01:30:15`.
+/// Parses `Z`, `+01`, `+01:30` and `+01:30:15`, up to 18 hours as in the schema.
 fn parse_offset(text: &str) -> Option<FixedOffset> {
     if text.eq_ignore_ascii_case("z") {
         return FixedOffset::east_opt(0);
     }
     let (sign, digits) = text.split_at_checked(1)?;
+    let mut units = [3600, 60, 1].into_iter();
     let mut seconds = 0;
-    for (part, unit) in digits.split(':').zip([3600, 60, 1]) {
-        seconds += part.parse::<i32>().ok()? * unit;
+    for part in digits.split(':') {
+        let is_number = part.len() == 2 && part.bytes().all(|byte| byte.is_ascii_digit());
+        let number: i32 = part.parse().ok().filter(|number| is_number && *number < 60)?;
+        seconds += number * units.next()?;
+    }
+    if seconds > 18 * 3600 {
+        return None;
     }
     FixedOffset::east_opt(if sign == "-" { -seconds } else { seconds })
 }
