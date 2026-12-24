@@ -85,8 +85,8 @@ async fn copies(contexts: BatchFieldContext<book::Copies>) -> BatchFieldResult<b
 #[tokio::test]
 async fn functions_resolve_fields_and_nodes() -> Result<()> {
     let names: Arc<dyn Names> = Arc::new(Tolkien);
-    let module = tenant_module!("books", Services::default().with(names))?;
-    let service = compose([Tenant::new(schema::SDL, module)])?.build().await?;
+    let module = resolvers!("books", Services::default().with(names))?;
+    let service = compose([Module::new(schema::SDL, module)])?.build().await?;
     let query = "{ featured { title copies label(loud: true) } book(id: 1) { copies label(loud: false) } }";
     let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     let expected = json!({
@@ -99,6 +99,6 @@ async fn functions_resolve_fields_and_nodes() -> Result<()> {
 
 #[test]
 fn a_missing_service_names_the_function() {
-    let error = tenant_module!("books").err().map(|error| error.to_string()).unwrap_or_default();
+    let error = resolvers!("books").err().map(|error| error.to_string()).unwrap_or_default();
     assert!(error.contains("author_node needs a dyn ") || error.contains("label needs a dyn "), "{error}");
 }

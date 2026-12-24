@@ -54,7 +54,7 @@ async fn price(_: FieldContext<book::Price>) -> FieldResult<book::Price> {
 
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
-    compose([Tenant::new(generated::SDL, tenant_module!("books")?)])?.build().await
+    compose([Module::new(generated::SDL, resolvers!("books")?)])?.build().await
 }
 
 // ANCHOR: builder
@@ -71,7 +71,7 @@ fn to_client(error: &Throwable, _metadata: &Metadata) -> Option<Vec<GraphQLError
 
 /// The same service with errors made for its clients.
 pub async fn service_with_codes() -> Result<CortenQL> {
-    let tenant = Tenant::new(generated::SDL, tenant_module!("books")?);
-    compose([tenant])?.with_resolver_error_builder(Arc::new(to_client)).build().await
+    let module = Module::new(generated::SDL, resolvers!("books")?);
+    compose([module])?.with_resolver_error_builder(Arc::new(to_client)).build().await
 }
 // ANCHOR_END: builder

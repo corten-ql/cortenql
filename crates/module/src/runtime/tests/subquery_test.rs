@@ -5,7 +5,7 @@ use super::starwars::*;
 use super::*;
 
 /// `Query.film` has the number of its ID as title. `Film.summary` is up to the test.
-fn with_summary<O>(resolve: impl Fn(FieldContext<film::Summary>) -> O + Send + Sync + 'static) -> TenantModule
+fn with_summary<O>(resolve: impl Fn(FieldContext<film::Summary>) -> O + Send + Sync + 'static) -> Resolvers
 where
     O: Future<Output = Result<Option<String>>> + Send + 'static,
 {

@@ -74,7 +74,7 @@ struct Observed {
     /// As the resolvers gave them, before the engine adds where they occurred.
     errors: Vec<Throwable>,
 }
-async fn observe(module: TenantModule, query: &str) -> Observed {
+async fn observe(module: Resolvers, query: &str) -> Observed {
     let reports = Log::default();
     let seen = reports.clone();
     let reporter = move |error: &Throwable, _: &str, metadata: &Metadata| {
@@ -93,7 +93,7 @@ fn film(context: &Context) -> Result<SearchResult> {
     Ok(Film::builder(context).title("A").build()?.into())
 }
 /// As many films as the limit says. Their ratings are resolved together.
-fn with_ratings<O>(rate: impl Fn(Vec<FieldContext<film::Rating>>) -> O + Send + Sync + 'static) -> TenantModule
+fn with_ratings<O>(rate: impl Fn(Vec<FieldContext<film::Rating>>) -> O + Send + Sync + 'static) -> Resolvers
 where
     O: Future<Output = Result<Vec<Result<Option<f64>>>>> + Send + 'static,
 {

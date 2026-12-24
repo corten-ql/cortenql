@@ -11,7 +11,7 @@
 
 - [Overview](concepts/index.md)
 - [The schema](concepts/schema.md)
-- [Tenants and composition](concepts/tenants.md)
+- [Modules and composition](concepts/modules.md)
 - [Field resolvers](concepts/field-resolvers.md)
 - [Required selections](concepts/required-selections.md)
 - [Nodes and global IDs](concepts/nodes.md)

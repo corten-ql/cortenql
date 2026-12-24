@@ -61,8 +61,8 @@ async fn card_variables(ctx: VariablesContext<PersonCardArguments>) -> Result<Va
 
 #[tokio::test]
 async fn resolvers_get_what_their_attributes_name() -> Result<()> {
-    let module = tenant_module!("people", Services::default().with(Arc::new(Hello("Hi"))))?;
-    let service = compose([Tenant::new(schema::SDL, module)])?.build().await?;
+    let module = resolvers!("people", Services::default().with(Arc::new(Hello("Hi"))))?;
+    let service = compose([Module::new(schema::SDL, module)])?.build().await?;
     let query = "{ person { greeting(short: false) short: greeting(short: true) label } }";
     let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await?;
     let person =

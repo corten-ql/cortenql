@@ -19,7 +19,7 @@ async fn recommendations(_: FieldContext<book::Recommendations>) -> FieldResult<
 
 /// The service of this page. Nothing has to be turned on for `@defer`.
 pub async fn service() -> Result<CortenQL> {
-    compose([Tenant::new(generated::SDL, tenant_module!("books")?)])?.build().await
+    compose([Module::new(generated::SDL, resolvers!("books")?)])?.build().await
 }
 
 // ANCHOR: execute

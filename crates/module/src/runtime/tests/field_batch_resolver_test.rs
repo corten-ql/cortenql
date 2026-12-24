@@ -5,7 +5,7 @@ use super::*;
 const QUERY: &str = "{ search(filter: {}) { ... on Film { title rating } } }";
 
 /// Films without IDs, and a resolver for their ratings.
-fn with_ratings<O>(rate: impl Fn(Vec<FieldContext<film::Rating>>) -> O + Send + Sync + 'static) -> TenantModule
+fn with_ratings<O>(rate: impl Fn(Vec<FieldContext<film::Rating>>) -> O + Send + Sync + 'static) -> Resolvers
 where
     O: Future<Output = Result<Vec<Result<Option<f64>>>>> + Send + 'static,
 {

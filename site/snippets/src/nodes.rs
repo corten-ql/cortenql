@@ -30,5 +30,5 @@ async fn book_by_isbn(ctx: FieldContext<query::BookByIsbn>) -> FieldResult<query
 
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
-    compose([Tenant::new(generated::SDL, tenant_module!("books")?)])?.build().await
+    compose([Module::new(generated::SDL, resolvers!("books")?)])?.build().await
 }
