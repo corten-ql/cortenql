@@ -7,7 +7,9 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::validation::{validate_document, ValidationErrorType};
 use log::warn;
 
 use crate::api::coordinate::Coordinate;
@@ -37,17 +39,19 @@ pub struct ModuleResolvers {
     fields: Vec<(Coordinate, CreateExecutor<dyn FieldResolverExecutor>)>,
     /// The node resolvers, in the order in which they were added.
     nodes: Vec<(String, CreateExecutor<dyn NodeResolverExecutor>)>,
+    /// The named fragments that the resolvers can use.
+    fragments: Arc<FragmentDefinitions>,
 }
 impl ModuleResolvers {
     /// A module without resolvers. The name is for messages.
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), fields: vec![], nodes: vec![] }
+        Self { name: name.into(), fields: vec![], nodes: vec![], fragments: Arc::default() }
     }
     /// A module of executors that already exist.
     pub fn of_executors(name: impl Into<String>, fields: FieldExecutors, nodes: NodeExecutors) -> Self {
         let fields = fields.into_iter().map(|(coordinate, executor)| (coordinate, ready(executor)));
         let nodes = nodes.into_iter().map(|(type_name, executor)| (type_name, ready(executor)));
-        Self { name: name.into(), fields: fields.collect(), nodes: nodes.collect() }
+        Self { fields: fields.collect(), nodes: nodes.collect(), ..Self::new(name) }
     }
     /// Adds the resolver of a field. `create` runs each time the executors are asked for.
     pub fn with_field(
@@ -64,9 +68,27 @@ impl ModuleResolvers {
         self.nodes.push((type_name.into(), create));
         self
     }
+    /// Sets the named fragments of the module, for [`check_fragments`](Self::check_fragments). The resolvers have them
+    /// already.
+    pub fn with_fragments(mut self, fragments: Arc<FragmentDefinitions>) -> Self {
+        self.fragments = fragments;
+        self
+    }
     /// The name that the module was created with.
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// Fails with an `IllegalArgumentException` if a named fragment does not fit `schema`, also if nothing uses it.
+    pub fn check_fragments(&self, schema: &EngineSchema) -> Result<(), Throwable> {
+        let mut errors = validate_document(schema.schema(), &self.fragments.to_document());
+        // There is no operation, so the rule finds every fragment unused.
+        errors.retain(|error| error.error_type != ValidationErrorType::UnusedFragment);
+        if errors.is_empty() {
+            return Ok(());
+        }
+        let errors = errors.iter().map(|error| format!("\n{}", error.message)).collect::<String>();
+        Err(IllegalArgumentException(format!("The named fragments of {self} do not fit the schema:{errors}")).into())
     }
 
     /// Creates the executors of the fields that `schema` has, in the order in which they were added.
