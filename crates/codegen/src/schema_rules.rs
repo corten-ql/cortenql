@@ -33,7 +33,7 @@ pub fn is_node(ty: &ExtendedType) -> bool {
 /// The arguments of `@resolver`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolverConfig {
-    /// The resolver gives only the fields that it is asked for. The argument can also be called `selective`.
+    /// The resolver gives only the fields that it is asked for.
     pub is_selective: bool,
     /// The resolver gets all objects of a request at once.
     pub is_batching: bool,
@@ -46,7 +46,7 @@ impl ResolverConfig {
         let is_true = |name| {
             directive.as_ref().specified_argument_by_name(name).and_then(|value| value.to_bool()).unwrap_or(false)
         };
-        Some(Self { is_selective: is_true("isSelective") || is_true("selective"), is_batching: is_true("isBatching") })
+        Some(Self { is_selective: is_true("isSelective"), is_batching: is_true("isBatching") })
     }
 }
 
