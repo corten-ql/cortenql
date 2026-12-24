@@ -14,6 +14,7 @@
 - A query about the schema can select at most 500 fields, and none of the lists of `__Type` below itself, as in `fields { type { fields { name } } }`. Before, 109 bytes could ask for 4.4 MB. The queries of GraphiQL and other tools fit.
 - `with_checker_executor_factory` on the builder adds access checks, as `with_modules` adds modules. Before, a second call replaced the checks of the first without a word, so its fields were open to everybody. If several have a check for the same field or type, all of them must allow access.
 - An argument or an input field with `@idOf(type: "Book")` only takes the ID of a book. Before, a client could send the ID of an author, and the resolver got its internal ID as a `GlobalID<Book>`, so it could load or change the book with the same number.
+- A selective resolver of a root field that another field refers to is told what access checks and other resolvers need of its object. Before, it was told only what the client selected. An access check that requires another field through the reference read `null` in place of its value, and could allow what it should refuse.
 
 ### Added
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.

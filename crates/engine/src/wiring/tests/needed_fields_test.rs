@@ -265,3 +265,37 @@ async fn queries_of_resolvers() {
     calls.sort();
     assert_eq!(vec!["age", "full first"], calls);
 }
+
+#[tokio::test]
+async fn a_root_field_behind_a_reference() {
+    let sdl = "extend type Query { mine: User, all: [User], user: User, alias: User, summary: Int, isOpen: Boolean }
+        type User { name: String, level: Int, hidden: Boolean }";
+    let refer = |path| Resolver::new(move |call| std::future::ready(Ok(call.root_field("User", path, json!({})))));
+    let (user, told) = giving_told("User", json!({ "name": "Ada", "level": 3, "hidden": true }));
+    let all = |call: Call| async move { Ok(vec![call.root_field("User", "user", json!({}))]) };
+    let summary = Resolver::new(|call| async move { child(&call.object, "mine")?.json("level") });
+    let is_visible = Checker::new(|_, data| match child(&data["query"], "mine")?.json("hidden")? == json!(true) {
+        true => Err(failure("hidden")),
+        false => Ok(()),
+    });
+    let engine = module(sdl)
+        // Reading null in place of a missing field must not open a check.
+        .config(|config| config.missing_field_errors_enabled = false)
+        .field("Query.user", user)
+        .field("Query.alias", refer("user"))
+        .field("Query.mine", refer("alias"))
+        .field("Query.all", Resolver::new(all))
+        .field("Query.summary", summary.object(required("Query", "mine { level }")))
+        .value("Query.isOpen", json!(true))
+        .checker("Query.isOpen", is_visible.requiring("query", required("Query", "mine { hidden }")))
+        .type_checker("User", Checker::allowing().requiring("user", required("User", "level")))
+        .engine();
+
+    engine.assert_data("{ all { name } }", json!({ "all": [{ "name": "Ada" }] })).await;
+    assert_told(&told, &["name level"]);
+    engine.assert_data("{ mine { name } summary }", json!({ "mine": { "name": "Ada" }, "summary": 3 })).await;
+    assert_told(&told, &["name level"]);
+    let expected = json!({ "mine": { "name": "Ada" }, "isOpen": null });
+    assert_fails(&engine, "{ mine { name } isOpen }", expected, "/isOpen", "hidden").await;
+    assert_told(&told, &["name level hidden"]);
+}
