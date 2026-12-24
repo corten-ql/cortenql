@@ -13,6 +13,8 @@
 //!    `variable_validators`. `missing_resolver_validator` can also demand a resolver for everything that is
 //!    marked with `@resolver`.
 //!
+//! `default_id_validator` checks the default values in the schema that are global IDs.
+//!
 //! The first failure stops the build of the service. Only a module that fails with a `ModuleException`
 //! is skipped with a warning.
 use std::fmt;
@@ -22,6 +24,7 @@ use apollo_compiler::ast::OperationType;
 use crate::api::engine_schema::EngineSchema;
 
 pub mod checker_validators;
+pub mod default_id_validator;
 pub mod dispatcher_registry_factory;
 pub mod executor_validator;
 pub mod missing_resolver_validator;
