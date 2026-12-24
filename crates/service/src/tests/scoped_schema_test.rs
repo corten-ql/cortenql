@@ -67,7 +67,7 @@ async fn variables_cannot_have_what_is_out_of_scope() {
         let query = "query($filter: Filter, $level: Level) { search(filter: $filter, level: $level) }";
         let input = ExecutionInput::builder().operation_text(query).variables(variables.as_object().unwrap().clone());
         let result = cortenql.execute(input.build().unwrap(), id).await.unwrap().to_specification();
-        serde_json::from_str::<JsonValue>(result["data"]["search"].as_str()?).ok()
+        serde_json::from_str::<JsonValue>(result.get("data")?["search"].as_str()?).ok()
     };
 
     for variables in [json!({"filter": {"deleted": true}}), json!({"level": "SECRET"})] {
@@ -191,10 +191,19 @@ async fn every_part_of_a_type_needs_a_scope() {
 }
 
 #[tokio::test]
-async fn invalid_documents_have_null_data() {
+async fn refused_requests_have_no_data() {
     let (cortenql, one, _) = cortenql().await;
+    for query in [
+        "query",
+        "{ unknown }",
+        "query($v: Int!) { __typename @skip(if: false) }",
+        "query A { __typename } query B { __typename }",
+    ] {
+        let result = cortenql.execute(ExecutionInput::new(query), &one).await.unwrap();
+        assert!(!result.is_data_present() && !result.errors().is_empty(), "{query}");
+        assert!(!result.to_specification().contains_key("data"), "{query}");
+    }
     let result = cortenql.execute(ExecutionInput::new("query"), &one).await.unwrap();
-    assert!(result.is_data_present() && result.data().is_none());
     let [error] = result.errors() else { panic!("{:?}", result.errors()) };
     assert!(error.message.starts_with("Invalid syntax"), "{}", error.message);
     assert_eq!(json!("InvalidSyntax"), result.to_specification()["errors"][0]["extensions"]["classification"]);

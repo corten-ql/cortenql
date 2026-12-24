@@ -64,13 +64,13 @@ async fn the_engine_gets_the_input_as_it_is() {
 }
 
 #[tokio::test]
-async fn only_a_complete_result_always_has_data() {
+async fn a_refused_request_has_no_data() {
     let cortenql = cortenql_over(|_, _| async {
         let errors = ["b", "a"].map(GraphQLError::new).into();
         Ok(EngineExecutionResult::Complete(EngineResult::from_errors(errors)))
     });
     let result = run(&cortenql, "{ test }").await;
-    assert_eq!((Some(&JsonValue::Null), "a"), (result.get("data"), result["errors"][0]["message"].as_str().unwrap()));
+    assert_eq!((None, "a"), (result.get("data"), result["errors"][0]["message"].as_str().unwrap()));
     let results = stream(&cortenql, "{ test }").await;
     let result = results[0].as_ref().unwrap();
     assert_eq!((None, "a"), (result.get("data"), result["errors"][0]["message"].as_str().unwrap()));

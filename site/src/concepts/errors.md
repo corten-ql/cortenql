@@ -74,6 +74,6 @@ Logs still have the original error, through the [error reporter](instrumentation
 
 ## Errors that stop more
 
-- A document that is not valid is not executed at all. The response has `errors` and no data.
+- A document that is not valid is not executed at all. The response has `errors` and no `data`, not even `"data": null`. The same holds for variables that do not fit, and for a subscription whose only field is left out with `@skip` or `@include`. `is_data_present()` of the result tells you which one it is.
 - A mistake in the schema or in the resolvers stops `build()`, so the service does not start.
 - `execute` itself returns `Err` only if the engine failed. Invalid requests and failed resolvers are part of the result.
