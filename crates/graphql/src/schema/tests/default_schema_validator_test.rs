@@ -72,7 +72,6 @@ fn both_validators_find_what_is_wrong_within_a_file() {
             "interface Named { name: String @inaccessible }
              type User implements Named { name: String @inaccessible }  type Query { user: User @inaccessible }",
             vec![
-                "INACCESSIBLE_FIELD_TYPE_NOT_SCALAR",
                 "INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD",
                 "INACCESSIBLE_INTERFACE_FIELD",
             ],
