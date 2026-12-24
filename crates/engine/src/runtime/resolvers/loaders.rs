@@ -273,11 +273,11 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
         .boxed()
     }
 }
-/// Wraps a factory as the getter that a selector carries. The data is created without instrumentation.
+/// Wraps a factory as the getter that a selector carries.
 fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
     Arc::new(move || {
         let factory = factory.clone();
-        async move { factory.create(None).await }.boxed()
+        async move { factory.create().await }.boxed()
     })
 }
 

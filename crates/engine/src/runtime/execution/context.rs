@@ -32,14 +32,13 @@ use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, ResolverInstrumentationContext};
+use crate::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::SubscriptionStep;
-use crate::runtime::instrumentation::engine_object_data::InstrumentedEngineObjectData;
 use crate::runtime::mat::MatSettings;
 use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeEngineObjectDataImpl, ObjectRootFieldReference};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
@@ -188,13 +187,11 @@ pub trait RuntimeEngine: Send + Sync {
     fn as_engine(&self) -> &Arc<dyn Engine>;
 
     /// Executes selections on a root type for a resolver at `parameters`, and waits for all their fields.
-    /// `instrumentation` observes what the resolver reads from the result.
     fn resolve_selection_set<'a>(
         &'a self,
         parameters: &'a Arc<ExecutionParameters>,
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveSelectionSetOptions,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
 
     /// Resolves the object at a path of fields from the query type. Gives what its resolver returned, or
@@ -211,8 +208,8 @@ pub trait RuntimeEngine: Send + Sync {
 
 /// The `EngineExecutionContext` of this engine.
 ///
-/// Upstream has wrappers that add instrumentation or the inputs of a batch. Here these are optional
-/// parts of the same context. Cheap to clone.
+/// Upstream has a wrapper that adds the inputs of a batch. Here these are an optional part of the same
+/// context. Cheap to clone.
 #[derive(Clone)]
 pub struct EngineExecutionContextImpl {
     /// The request that this context belongs to.
@@ -224,8 +221,6 @@ pub struct EngineExecutionContextImpl {
     pub current_resolver: Option<Caller>,
     /// The field that this context is for, if any.
     pub field_path: Option<ResultPath>,
-    /// Observes the selections that a resolver makes through this context.
-    instrumentation: Option<ResolverInstrumentationContext>,
     /// Set for the context of a batch: the contexts of its inputs.
     batch: Option<Arc<BatchContexts>>,
     /// The scope that was set, or else the one of the parameters, computed when first asked for.
@@ -249,7 +244,6 @@ impl EngineExecutionContextImpl {
             execution: None,
             current_resolver: None,
             field_path: None,
-            instrumentation: None,
             batch: None,
             field_scope: OnceLock::new(),
         }
@@ -284,16 +278,10 @@ impl EngineExecutionContextImpl {
         let field_scope = FieldExecutionScope { attribution, ..self.field_scope().clone() };
         self.with_field_scope(field_scope)
     }
-    /// Makes `instrumentation` observe the selections that are resolved through this context.
-    #[must_use]
-    pub fn with_instrumentation(mut self, instrumentation: ResolverInstrumentationContext) -> Self {
-        self.instrumentation = Some(instrumentation);
-        self
-    }
     /// A context for a call that resolves a batch. `contexts` are those of its inputs.
     ///
     /// The inputs can be from different fields, so nothing here may be specific to one of them: the result
-    /// has no resolver, field path or instrumentation, and a default scope.
+    /// has no resolver or field path, and a default scope.
     #[must_use]
     pub fn for_batch(&self, contexts: BatchContexts) -> Self {
         let batch = Self { execution: self.execution.clone(), ..Self::new(self.request.clone()) };
@@ -376,14 +364,7 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         async move {
             let parameters = self.require_execution()?;
             let options = ResolveSelectionSetOptions { attribution: self.field_scope().attribution.clone(), ..options };
-            let instrumentation = self.instrumentation.as_ref();
-            let engine = &self.request.engine;
-            let data = engine.resolve_selection_set(parameters, selection_set, options, instrumentation);
-            let data = counted(data).await?;
-            Ok(match instrumentation {
-                Some(instrumentation) => InstrumentedEngineObjectData::wrap(data, instrumentation),
-                None => data,
-            })
+            counted(self.request.engine.resolve_selection_set(parameters, selection_set, options)).await
         }
         .boxed()
     }

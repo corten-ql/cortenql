@@ -16,8 +16,6 @@ use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
-use crate::api::result_path::ResultPath;
 use crate::runtime::execution::field_helpers::{engine_selection_set, VariableSource};
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -90,19 +88,16 @@ async fn resolve(
         arguments: environment.shared_arguments().clone(),
         current_result: parameters.current_object_engine_result.clone(),
         query_result: parameters.plan.query_engine_result.clone(),
-        instrumentation: None,
     };
     let object_value = Arc::new(RequiredData {
         result: source.current_result.clone(),
         selections: selections(&source, dispatcher.object_selection_set()).await?,
         error_message: "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue",
-        path: environment.path().parent().cloned(),
     });
     let query_value = Arc::new(RequiredData {
         result: source.query_result.clone(),
         selections: selections(&source, dispatcher.query_selection_set()).await?,
         error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
-        path: Some(ResultPath::root()),
     });
     let selected = engine_selection_set(parameters, &context)?;
     let arguments = environment.arguments().clone();
@@ -129,17 +124,12 @@ struct RequiredData {
     selections: Option<Arc<dyn EngineSelectionSet>>,
     /// Tells the author of the resolver how to fix a read of a field that was not required.
     error_message: &'static str,
-    /// The path of the object in the response, for errors.
-    path: Option<ResultPath>,
 }
 impl EngineObjectDataFactory for RequiredData {
-    fn create<'a>(
-        &'a self,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
         async move {
-            let reader = Reader { error_message: self.error_message, skip_access_check: false, instrumentation };
-            let data = reader.read(&self.result, self.selections.as_ref(), self.path.as_ref()).await?;
+            let reader = Reader { error_message: self.error_message, skip_access_check: false };
+            let data = reader.read(&self.result, self.selections.as_ref()).await?;
             Ok(Arc::new(data) as Arc<dyn SyncEngineObjectData>)
         }
         .boxed()

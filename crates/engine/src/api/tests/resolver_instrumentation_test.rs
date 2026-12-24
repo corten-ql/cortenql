@@ -3,8 +3,7 @@ use serde_json::json;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, DefaultResolverInstrumentation, InstrumentExecuteResolverParameters,
-    InstrumentFetchSelectionParameters, NoState,
+    CortenQLResolverInstrumentation, DefaultResolverInstrumentation, InstrumentExecuteResolverParameters, NoState,
 };
 use crate::api::resolver_metadata::ResolverMetadata;
 
@@ -27,12 +26,5 @@ async fn the_default_changes_nothing() {
     let value = expected.clone();
     let resolver = Box::new(move || ready(Ok(value)).boxed());
     let resolver = instrumentation.instrument_resolver_execution(resolver, &parameters, None);
-    assert_eq!(Ok(expected.clone()), resolver().await);
-
-    let parameters =
-        InstrumentFetchSelectionParameters { selection: "x".into(), parent_type_name: None, result_path: None };
-    instrumentation.begin_fetch_selection(&parameters, None)(None);
-    let value = expected.clone();
-    let fetch = instrumentation.instrument_read_selection(Box::new(move || Ok(value)), &parameters, Some(&state));
-    assert_eq!(Ok(expected), fetch());
+    assert_eq!(Ok(expected), resolver().await);
 }
