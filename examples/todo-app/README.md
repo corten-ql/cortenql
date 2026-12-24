@@ -1,6 +1,6 @@
 # Todo app
 
-A list of tasks that you can use right away. The server has the page, the GraphQL API behind it and GraphiQL in one program. The page is plain HTML, CSS and JavaScript: no Node, no build step, and nothing loaded from elsewhere. Run it from the root of the repository:
+A list of tasks that you can use right away. The server has the page, the GraphQL API behind it and GraphiQL in one program. The page is plain HTML, CSS and JavaScript: no Node, no build step, and nothing loaded from elsewhere. Run it from the folder `examples` of the repository:
 
 ```sh
 cargo run -p todo_app

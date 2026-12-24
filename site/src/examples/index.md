@@ -1,6 +1,6 @@
 # Guide to the examples
 
-The examples are in [`examples/`](repo:examples) of the repository. They are tested with the framework, and they are never published as packages. Run them from the root of a checkout.
+The examples are in [`examples/`](repo:examples) of the repository. They use the CortenQL of crates.io, as your own service does, and they are never published as packages. Run them from the folder `examples` of a checkout.
 
 | Example | Read it for |
 | --- | --- |
