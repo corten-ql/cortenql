@@ -315,3 +315,30 @@ async fn different_arguments_behind_a_reference_to_a_root_field() {
     let expected = json!({ "best": { "usd": 100, "eur": null } });
     assert_fails(&engine, query, expected, "/best/eur", "different arguments").await;
 }
+
+#[tokio::test]
+async fn types_whose_fields_have_the_same_name() {
+    let sdl = "extend type Query { mine: Shelf, shelf: Shelf }
+        type Shelf { item: Item }
+        interface Item { label: String }
+        type Book implements Item { label: String, detail: Boolean, by: Author }
+        type Film implements Item { label: String, detail: Detail, by: Studio }
+        type Detail { text: String }
+        type Author { name: String }
+        type Studio { city: String }";
+    for is_selective in [false, true] {
+        let shelf = Resolver::new(|call| async move {
+            let book = json!({ "__typename": "Book", "detail": true, "by": { "name": "Ada" } });
+            Ok(call.new_object("Shelf", json!({ "item": book })))
+        });
+        let label = |by| Resolver::new(move |call| async move { child(&call.object, "by")?.json(by) });
+        let engine = module(sdl)
+            .field("Query.mine", Resolver::new(|call| async move { Ok(call.root_field("Shelf", "shelf", json!({}))) }))
+            .field("Query.shelf", if is_selective { shelf.selective() } else { shelf })
+            .field("Book.label", label("name").object(required("Book", "detail by { name }")))
+            .field("Film.label", label("city").object(required("Film", "detail { text } by { city }")))
+            .engine();
+        let expected = json!({ "mine": { "item": { "label": "Ada" } } });
+        engine.assert_data("{ mine { item { label } } }", expected).await;
+    }
+}
