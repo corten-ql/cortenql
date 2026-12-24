@@ -43,3 +43,28 @@ async fn all_checks_of_a_field_must_allow_access() {
         }
     }
 }
+
+/// Whoever looks at the object through the type or through the interface, all checks of both apply.
+#[tokio::test]
+async fn a_check_on_an_interface_guards_the_types_that_implement_it() {
+    let droid =
+        |ctx: NodeContext<Droid>| async move { Droid::builder(&ctx).id(ctx.id().clone()).name("R2-D2").build() };
+    let denying = |error: &'static str| move |_: &Context| Err(failure(error));
+    let allowing = |_: &Context| Ok(());
+    for (checks, denied) in [
+        (AccessChecks::new().field(character::Name, denying("character")), "character"),
+        (AccessChecks::new().field(character::Name, allowing).field(droid::Name, denying("droid")), "droid"),
+        (AccessChecks::new().field(droid::Name, allowing).field(character::Name, denying("character")), "character"),
+    ] {
+        let service = builder([module().node::<Droid, _>(droid)]).unwrap();
+        let service = service.with_checker_executor_factory(Arc::new(checks)).build().await.unwrap();
+        for type_name in ["Character", "Droid"] {
+            let query =
+                format!("{{ node(id: \"{}\") {{ ... on {type_name} {{ id name }} }} }}", global_id("Droid", "1"));
+            let result = service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+            let response = JsonValue::Object(result.to_specification());
+            assert_eq!(json!({"id": global_id("Droid", "1"), "name": null}), response["data"]["node"]);
+            assert!(response["errors"][0]["message"].as_str().unwrap().contains(denied), "{response}");
+        }
+    }
+}

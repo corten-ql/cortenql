@@ -311,16 +311,17 @@ fn complete_field(
     })
 }
 
-/// The result, or the failure of the access check. Errors of the result come first.
+/// The result, or the failure of the access check.
 ///
-/// The check is ignored if there is none, or if the field is an object that resolved to null.
+/// The check is ignored if there is none, and if there is no value to guard: the field failed, or it is an object
+/// that resolved to null.
 fn checked_result(raw: Value<SlotValue>, check: Value<SlotValue>) -> Outcome<Value<Arc<FieldResolutionResult>>> {
     let result = raw.map(raw_result)?;
     if matches!(check, Value::Ready(SlotValue::Null)) {
         return Ok(result);
     }
     result.and_then(move |result| {
-        if !result.errors.is_empty() {
+        if !result.errors.is_empty() && matches!(result.engine_result, EngineResult::Null) {
             return Ok(Value::Ready(result));
         }
         check.and_then(move |check| {
