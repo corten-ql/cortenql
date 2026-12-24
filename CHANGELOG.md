@@ -7,9 +7,10 @@
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
 
 ### Added
-- `CortenQL::respond` executes an operation and gives an `HttpResponse`: a content type, and the body as a stream that any web framework can send. A client that accepts `multipart/mixed` gets the parts with `@defer` as soon as they are ready, and any other client gets one JSON object as before.
+- `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 
 ### Changed
+- `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 
 ## 0.1.0 - 2026-12-24
