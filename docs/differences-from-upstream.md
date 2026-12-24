@@ -20,7 +20,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 | Upstream | Here |
 | --- | --- |
 | `BasicViaductFactory`, `ViaductBuilder` find everything on the class path | `CortenQL::builder()` gets the schema and the modules as values |
-| a flag manager | `MatSettings` and plain builder methods |
+| a flag manager | plain builder methods |
 | `build()` | `build().await` |
 | `registerSchema` (deprecated) | not there |
 
@@ -67,8 +67,8 @@ Builders of generated types collect the first error and report it from `build()`
 - If an argument has a default in an interface and another one, or none, in the object type, a resolver can require the field through the interface. It gets the value for the default of the object type, which is the one that the engine uses. In upstream it waits forever for the other one (finding 032).
 - An item of a list that does not fit its type, such as an object of an impossible type, is null with an error, and the other items stay, as the specification says. In upstream the whole list is null (finding 006).
 - If one field of an object from a selective resolver fails, only that field is null, as with other resolvers. In upstream the whole object is null if the field has an object, an interface or a union as its type (finding 016).
-- Without `MatSettings`, a selective resolver is told everything that is needed of its object, also by other resolvers and by access checks. In upstream it only sees what is selected on its field, and a field that it leaves out is missing for the others.
-- Without `MatSettings`, a field that a selective resolver was asked for with other arguments is an error. In upstream it has the value for the other arguments.
+- A selective resolver is called once and is told everything that is needed of its object, also by other resolvers and by access checks. In upstream it only sees what is selected on its field. If the flag for materialization is on, it runs again for what is missing, and otherwise that is missing for the others.
+- A field that a selective resolver was asked for with other arguments is an error. In upstream it has the value for the other arguments, or the resolver runs again for it.
 - A field that requires other fields of its object is answered directly below a field with the same name, as in `parent { parent { name } }`, also if the data is from a selective resolver. In upstream the inner field is null with an internal error (finding 018).
 - SDL output keeps the `schema` definition and scalar extensions.
 - Float literals in a schema keep the text they were written with.

@@ -192,7 +192,6 @@ impl Setup {
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             subscription: None,
             incremental_execution_enabled: false,
-            mat: Default::default(),
             engine: Arc::new(TestEngine(engine)),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
             caches: Default::default(),

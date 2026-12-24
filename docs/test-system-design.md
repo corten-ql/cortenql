@@ -92,7 +92,7 @@ pub struct Case {
     pub checkers: Vec<CheckerSpec>,  // keyed by "Type.field" or "Type"
     pub operation: OperationSpec,    // typed model; prints a document
     pub variables: serde_json::Map<String, Value>,
-    pub config: ConfigSpec,          // MAT on/off, flags of EngineConfiguration, client scope
+    pub config: ConfigSpec,          // flags of EngineConfiguration, client scope
     pub schedule: ScheduleSpec,      // runtime flavour, seed, yields, cancellation point
 }
 ```
@@ -157,7 +157,7 @@ Rules the model must have, as currently understood from the tests and documents:
 3. Requirements can chain. A failed required field fails the resolver that reads it, at that resolver's field.
 4. A node reference is resolved by the node resolver of its type; equal references in one request share data; a failed node gives one error at the field that referred to it.
 5. A field checker runs with the field; a denied field is null with an error at its path, and its resolver result is hidden. A resolver that requires a denied field fails, unless the checker's error says it is not an error for resolvers (bypass). The selections a checker requires are read without checks. Type checkers apply wherever the type occurs, per list item, and combine with the field check with the type result first. A denied mutation field does not run its resolver.
-6. Selective resolvers and MAT never change the response. They change only how often resolvers run.
+6. Selective resolvers never change the response. They only change what a resolver is asked for.
 7. Batching never changes the response. Items that start in the same tick are one batch; an item can fail alone; a failed batch fails all its items.
 8. `@scope`: a client schema shows a subset. An operation that is valid against a client schema gives the same response as against the full schema; an operation that uses a hidden element fails validation and names it.
 9. `@defer`: the initial result merged with all updates equals the response without `@defer`, and every update is delivered once.
@@ -176,7 +176,7 @@ Each takes a case, produces a second case, and states how the two responses rela
 | duplicate a selection | equal |
 | reorder fields of a query (not of a mutation) | equal up to key order, which follows the new order |
 | add an unrelated field | the original response is a projection of the new one, unless null propagation reaches a common ancestor |
-| batching on/off; selective on/off; MAT on/off | equal |
+| batching on/off; selective on/off | equal |
 | every `timing` set to immediate, or to random yields | equal data; equal error set |
 | current-thread, multi-thread, and adversarial scheduler | equal data; equal error set |
 | first execution versus second execution on the same engine (plan and document caches warm) | equal |
@@ -216,7 +216,7 @@ Generate valid documents and apply one mutation each (unknown field, wrong argum
 Full cases. Engine response equals oracle B then A. And on the journal:
 
 - **Witness:** every resolver call recorded the data it read; it equals what the model says that resolver reads for that object. (This is asserted outside the resolver, after the request, so that a failure cannot be swallowed as a field error.)
-- **At most once:** no `(resolver, object, arguments)` is resolved twice, except selective resolvers and MAT re-runs, which are bounded by the model.
+- **At most once:** no `(resolver, object, arguments)` is resolved twice, except nodes with a selective resolver that are needed in several places.
 - **Necessity:** no resolver runs for a field that is neither selected nor required by something that ran. No resolver runs for a denied mutation field.
 - **Batches:** a non-batching resolver always gets one selector. For a batching resolver over the items of one list with immediate timing, there is one batch. Every selector appears in exactly one batch and gets exactly one result.
 - **Checkers:** a checker runs at most once per `(coordinate, object, arguments)`; the data it read equals the model's, unchecked.
@@ -297,7 +297,7 @@ Each is one pull request and is useful alone.
 | 1 | Both crates; `Case`; generators for curated schemas, worlds, operations without Viaduct features; oracle A; `spec.rs`; corpus and replay; panic and timeout checks from 6.7 | the existing random test's findings are reproduced by `spec.rs`; 10 canaries in execution and collection are caught |
 | 2 | Random schemas with all scalars, inputs, `@oneOf`; coercion sub-properties; `validation.rs`; 6.8 round trips and fuzz targets | canaries in `validation.rs`, `scalars.rs`, `values_resolver.rs` are caught |
 | 3 | Behaviours with required selections, variables, nodes, batching; witnesses and journal; oracle B rules 1–4, 7; `cortenql.rs` | canaries in `resolvers`, `select`, `query_plan`, `dataloader` are caught |
-| 4 | Checkers (rule 5), selective and MAT (rule 6), subqueries, root field references, `@parent`; startup validation 6.6 | canaries in `access_check_runner`, `mat`, `module_loading` are caught |
+| 4 | Checkers (rule 5), selective resolvers (rule 6), subqueries, root field references, `@parent`; startup validation 6.6 | canaries in `access_check_runner`, `needed_fields`, `module_loading` are caught |
 | 5 | `metamorphic.rs`; schedules, cancellation, leaks, depth, isolation, order (rest of 6.7) | canaries for a missing wake, a strong cycle, a held lock and a `HashMap` order are caught |
 | 6 | `@defer` (6.5), `@scope` (rule 8), introspection oracle, `facade.rs` | canaries in `incremental` and scope transformation are caught |
 | 7 | `tools/jvm-oracle`, goldens, `jvm_golden.rs`; resolve every `UNVERIFIED` rule | goldens for every feature of sections 4 and 6 exist; differences are in `findings/` or in `docs/differences-from-upstream.md` |

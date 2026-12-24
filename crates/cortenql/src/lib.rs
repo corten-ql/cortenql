@@ -52,7 +52,6 @@ mod compose;
 
 pub use compose::{compose, Module};
 pub use cortenql_codegen::build;
-pub use cortenql_engine::runtime::mat::MatSettings;
 pub use cortenql_errors::exceptions::{ErroneousFieldException, FieldError};
 pub use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException};
 #[doc(hidden)]
@@ -97,7 +96,6 @@ pub mod prelude {
 
     pub use crate::{
         compose, fragment, load_modules, provide, resolver, resolvers, AccessChecks, CortenQL, CortenQLBuilder,
-        ExecutionInput, MatSettings, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services,
-        Throwable,
+        ExecutionInput, Module, Resolvers, Result, SchemaConfiguration, SchemaId, ScopeConfig, Services, Throwable,
     };
 }

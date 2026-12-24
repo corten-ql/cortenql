@@ -85,18 +85,6 @@ impl QueryPlan {
         &self.selection_set.parent_type
     }
 
-    /// A copy of this plan with other root selections. Everything else stays, so the new selections
-    /// must only use fragments and child plans that this plan already has.
-    pub(crate) fn with_selection_set(&self, selection_set: Arc<SelectionSet>) -> Self {
-        Self {
-            selection_set,
-            contains_defer: OnceLock::new(),
-            has_fixed_fields: OnceLock::new(),
-            root_fields: Arc::default(),
-            ..self.clone()
-        }
-    }
-
     /// Finds this plan and the plans below it.
     ///
     /// The plan itself is only in the index if it is for a required selection set.

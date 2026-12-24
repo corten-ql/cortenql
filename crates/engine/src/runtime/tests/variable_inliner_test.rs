@@ -2,18 +2,15 @@
 use std::sync::Arc;
 
 use apollo_compiler::ast::{self, Field};
-use apollo_compiler::{name, Node};
+use apollo_compiler::Node;
 use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_graphql::ast_node::{parse_document, AstNode};
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::argument_values;
 use serde_json::{json, Value as JsonValue};
 
-use super::defer_usage_test::usage;
 use super::{failure, map, plain_schema};
-use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::execution::variable_inliner::VariableInliner;
-use crate::runtime::query_plan;
 
 /// For the field `f` of the query type.
 fn inliner(sdl: &str, variables: JsonValue) -> VariableInliner {
@@ -26,15 +23,6 @@ fn fields(query: &str) -> Vec<Node<Field>> {
     let ast::Definition::OperationDefinition(operation) = &document.definitions[0] else { panic!() };
     let field = |selection: &ast::Selection| selection.as_field().unwrap().clone();
     operation.selection_set.iter().map(field).collect()
-}
-/// The second one is deferred.
-fn collected(inliner: &VariableInliner, query: &str) -> Arc<CollectedField> {
-    let usages = [None, Some(usage(Some("label"), None))];
-    let occurrences = fields(query).into_iter().zip(usages).map(|(field, defer_usage)| FieldDetails {
-        field: Arc::new(query_plan::Field::without_plans(name!("f"), field, None)),
-        defer_usage,
-    });
-    Arc::new(CollectedField::new(occurrences.collect(), inliner.schema.clone()))
 }
 fn text(field: &Node<Field>) -> String {
     field.serialize().no_indent().to_string()
@@ -103,25 +91,10 @@ fn the_arguments_stay_the_same() {
 }
 
 #[test]
-fn every_occurrence_is_inlined() {
-    let inliner = inliner("type Query { f(a: Int!): Int }", json!({ "v": 3 }));
-    let original = collected(&inliner, "{ f(a: $v) f(a: $v) }");
-    let inlined = inliner.collected_field(&original).unwrap();
-    let texts = |field: &CollectedField| -> Vec<_> {
-        let occurrences = field.occurrences().iter();
-        occurrences.map(|details| (text(&details.field.field), details.defer_usage.is_some())).collect()
-    };
-    assert_eq!(vec![("f(a: 3)".to_owned(), false), ("f(a: 3)".to_owned(), true)], texts(&inlined));
-    assert_eq!(vec![("f(a: $v)".to_owned(), false), ("f(a: $v)".to_owned(), true)], texts(&original));
-}
-
-#[test]
 fn nothing_is_copied_without_variables() {
     let inliner = inliner("type Query { f(a: Int!): Int }", json!({}));
     let field = &fields("{ f(a: 3) }")[0];
     assert!(inliner.field(field).unwrap().ptr_eq(field));
-    let collected = collected(&inliner, "{ f(a: 3) }");
-    assert!(Arc::ptr_eq(&collected, &inliner.collected_field(&collected).unwrap()));
 }
 
 #[test]

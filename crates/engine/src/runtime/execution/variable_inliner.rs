@@ -1,7 +1,7 @@
 //! Writes the values of variables into the syntax of a field.
 //!
-//! A materialization runs a field in another plan than the one it came from. That plan has its own variables,
-//! so the field must not refer to those of the original plan any more.
+//! What a resolver is told of a field can come from several plans, each with its own variables. So the fields must not
+//! refer to them.
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Argument, Directive, Field, InputValueDefinition, Type, Value};
@@ -17,9 +17,6 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::conditional_directive_variable_name;
-use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::query_plan;
 use crate::runtime::value::Outcome;
 
 /// Replaces the variables in the arguments and directives of a field with their values.
@@ -38,33 +35,6 @@ pub struct VariableInliner {
 }
 
 impl VariableInliner {
-    /// For the field that the parameters are at, with their variables. Fails if the definition of the field is
-    /// not known.
-    pub fn new(parameters: &ExecutionParameters) -> Outcome<Self> {
-        Ok(Self {
-            schema: parameters.schema().clone(),
-            variables: parameters.plan.coerced_variables.clone(),
-            argument_definitions: parameters.step_info.field_definition()?.arguments.clone(),
-        })
-    }
-
-    /// All occurrences of the field. Gives the same field if there is nothing to replace.
-    pub fn collected_field(&self, field: &Arc<CollectedField>) -> Outcome<Arc<CollectedField>> {
-        let mut is_changed = false;
-        let mut occurrences = Vec::with_capacity(field.occurrences().len());
-        for details in field.occurrences() {
-            let syntax = self.field(&details.field.field)?;
-            if syntax.ptr_eq(&details.field.field) {
-                occurrences.push(details.clone());
-                continue;
-            }
-            is_changed = true;
-            let field = Arc::new(query_plan::Field { field: syntax, ..query_plan::Field::clone(&details.field) });
-            occurrences.push(FieldDetails { field, ..details.clone() });
-        }
-        Ok(if is_changed { Arc::new(CollectedField::new(occurrences, self.schema.clone())) } else { field.clone() })
-    }
-
     /// The field with literals instead of variables. Gives the same field if there is nothing to replace.
     ///
     /// Fails if an argument cannot be coerced or a directive or argument is not defined in the schema.

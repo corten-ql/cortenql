@@ -1,0 +1,252 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "In0",
+        "kind": {
+          "Input": {
+            "one_of": true,
+            "fields": [
+              {
+                "name": "d",
+                "ty": "Boolean"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj1",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face0",
+              "Face1",
+              "Node"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "[Face1]"
+              },
+              {
+                "name": "i10",
+                "arguments": [
+                  {
+                    "name": "a1",
+                    "ty": "[In0]"
+                  }
+                ],
+                "ty": "[[Long]]"
+              },
+              {
+                "name": "i12",
+                "arguments": [
+                  {
+                    "name": "a1",
+                    "ty": "Int!"
+                  }
+                ],
+                "ty": "[[[Boolean]!]]"
+              },
+              {
+                "name": "f0",
+                "ty": "[Date]"
+              },
+              {
+                "name": "id",
+                "ty": "ID!"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face0",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "[Face1]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face1",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i12",
+                "arguments": [
+                  {
+                    "name": "a1",
+                    "ty": "Int!"
+                  }
+                ],
+                "ty": "[[[Boolean]!]]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q0",
+                "ty": "Face0"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Node",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj1",
+          "id": "2"
+        },
+        "fields": {
+          "f0": "Null",
+          "i00": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Obj1",
+                  "id": "2"
+                }
+              }
+            ]
+          },
+          "i10": "Null",
+          "i12": "Null",
+          "id": {
+            "Scalar": "2"
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q0": {
+            "Object": {
+              "type": "Obj1",
+              "id": "2"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Obj1.f0",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i10"
+            }
+          },
+          {
+            "Field": {
+              "alias": "r11_3",
+              "name": "i10",
+              "arguments": [
+                [
+                  "a1",
+                  {
+                    "List": []
+                  }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "type_name": "Obj1",
+      "is_selective": true
+    }
+  ],
+  "checkers": [
+    {
+      "on": "Obj1.i12",
+      "denies": "Some",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "f0"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "q0",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i00",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "i12",
+                          "arguments": [
+                            [
+                              "a1",
+                              {
+                                "Int": 7
+                              }
+                            ]
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

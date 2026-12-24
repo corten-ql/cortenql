@@ -31,7 +31,6 @@ use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::{DeferMap, DeferUsageSet, GroupIds};
-use crate::runtime::mat::KeyTreeBuilders;
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
@@ -95,8 +94,6 @@ pub struct Constants {
     /// Whether parts of the result can come later: the client accepts that, and its operation has a `@defer`.
     /// Otherwise there is one result, and the operation runs as if the client accepted only that.
     pub can_deliver_in_parts: bool,
-    /// Builds the trees of fields that selective resolvers are asked for.
-    pub key_tree_builders: Arc<KeyTreeBuilders>,
     /// What is selected on the fields, as their resolvers see it.
     pub resolver_selections: Arc<ResolverSelections>,
     /// Turns the failure of a data fetcher into GraphQL errors.
@@ -179,8 +176,6 @@ pub struct ExecutionParameters {
     pub origin: ExecutionOrigin,
     /// The field that is executed. `None` at the root of a plan.
     pub field: Option<Arc<CollectedField>>,
-    /// Keeps reruns of a resolver out of the batch that they may be needed for.
-    pub mat_batch_depth: usize,
     /// The `@defer`s that the current fields are delivered with. Empty for the first result.
     pub defer_usages: Arc<DeferUsageSet>,
     /// The groups of the `@defer`s around the current object.
@@ -318,36 +313,6 @@ impl ExecutionParameters {
             field: Some(field.clone()),
             origin: ExecutionOrigin::Field(self.clone()),
             ..Self::clone(self)
-        }))
-    }
-
-    /// The same field, to run its resolver again for selections of another place.
-    ///
-    /// `plan` holds the selections to resolve, and `selection` is the place that needs them: its scope
-    /// and variables are used. Fails unless these are the parameters of a field.
-    pub fn for_field_materialization(
-        &self,
-        field: &Arc<CollectedField>,
-        plan: &Arc<QueryPlan>,
-        selection: &Self,
-    ) -> Result<Arc<Self>, Throwable> {
-        if !matches!(self.origin, ExecutionOrigin::Field(_)) {
-            let message = "Expected field materialization to start from field execution parameters";
-            return Err(illegal_state(message.into()));
-        }
-        Ok(Arc::new(Self {
-            // The part of the request that ran the resolver first may be over.
-            constants: Arc::new(Constants { scope: selection.scope().clone(), ..Constants::clone(&self.constants) }),
-            plan: Arc::new(PlanParameters {
-                coerced_variables: selection.plan.coerced_variables.clone(),
-                query_plan: plan.clone(),
-                ..PlanParameters::clone(&self.plan)
-            }),
-            field: Some(field.clone()),
-            selection_set: plan.selection_set.clone(),
-            // An earlier call may wait for this one, so they must not be in the same batch.
-            mat_batch_depth: selection.mat_batch_depth + 1,
-            ..self.clone()
         }))
     }
 

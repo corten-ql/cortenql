@@ -8,7 +8,6 @@ use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use cortenql_engine::runtime::instrumentation::Instrumentation;
-use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::{
     MissingResolverValidator, MissingResolversException,
@@ -194,11 +193,6 @@ impl CortenQLBuilder {
     /// All modules share this codec, so that they understand the IDs of each other.
     pub fn with_global_id_codec(mut self, codec: Arc<dyn GlobalIDCodec>) -> Self {
         self.engine_configuration.global_id_codec = codec;
-        self
-    }
-    /// For selective resolvers.
-    pub fn with_mat_settings(mut self, settings: MatSettings) -> Self {
-        self.engine_configuration.mat = settings;
         self
     }
     /// Reports fields that are missing from the output of a resolver as errors.

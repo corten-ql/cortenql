@@ -34,4 +34,8 @@ Ported faithfully: `crates/engine/src/runtime/mat/parameters.rs`, `wrapped_in`.
 
 ## Effect on generation
 
-A case that hangs cannot be in the corpus, so this is not in `known.toml`. If a field would be there more than 8 times, `gen/exclusion.rs` makes no resolver selective.
+A case that hangs cannot be in the corpus, so this is not in `known.toml`. If a field would be there more than 8 times, `gen/exclusion.rs` made no resolver selective.
+
+## The code is gone
+
+A selective resolver is not called a second time any more: it is told everything that is needed of its object before the first call (`crates/engine/src/runtime/execution/needed_fields.rs`). All places that select a field share one entry there, so repeating a field adds nothing. The generator makes such cases again.

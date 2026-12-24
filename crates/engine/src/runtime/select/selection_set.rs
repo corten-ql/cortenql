@@ -5,7 +5,7 @@
 //! the `@skip` and `@include` conditions that apply to it, and fields that are certainly dropped
 //! are only remembered by their result key. The selections below a field stay as syntax until
 //! they are asked for. `Context` holds what all levels share: variables, fragments and the schema.
-//! `ExecutionSelectionSet` and `ProjectedEngineSelectionSet` reuse the helpers of this file.
+//! `ProjectedEngineSelectionSet` reuses the helpers of this file.
 use std::any::Any;
 use std::sync::Arc;
 
