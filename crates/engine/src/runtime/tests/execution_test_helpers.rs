@@ -208,6 +208,7 @@ impl Setup {
             operation_name: self.operation_name.clone(),
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
+            max_argument_bytes: usize::MAX,
             plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
             exception_handler: self.exception_handler.clone(),
         };
