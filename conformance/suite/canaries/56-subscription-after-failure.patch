@@ -1,0 +1,13 @@
+A subscription goes on after an event that is a failure.
+
+--- a/crates/engine/src/runtime/execution/subscription.rs
++++ b/crates/engine/src/runtime/execution/subscription.rs
+@@ -52,7 +52,7 @@ impl SubscriptionStep {
+     }
+     /// Whether no event may follow: this one is a failure, or the client may not see the field any more.
+     pub fn is_last(&self) -> bool {
+-        matches!(self, Self::Event { event, is_refused } if event.is_err() || is_refused.load(SeqCst))
++        matches!(self, Self::Event { event, is_refused } if event.is_err() && is_refused.load(SeqCst))
+     }
+ }
+ 

@@ -19,7 +19,7 @@ The seed is fixed unless it is set, so that a run of CI only fails because of a 
 
 | File | What | Oracle |
 | --- | --- | --- |
-| `spec.rs` | whole requests, on curated and random schemas | A: the executor of `cortenql_conformance_model` |
+| `spec.rs` | whole requests, on curated and random schemas, and subscriptions with the response to each event | A: the executor of `cortenql_conformance_model` |
 | `cortenql.rs` | required selections, nodes, batches, checkers, subqueries, references and selective resolvers; mistakes that must stop the start | A, which knows these rules too |
 | `service.rs` | one engine for many requests: at once, on several threads, given up halfway, with `@defer`, and what is left afterwards | A, and the answer of a second engine |
 | `jvm_golden.rs` | 400 requests, 147 of them invalid: the whole response, with messages, places and order | D: the Kotlin engine, see `golden/` |
@@ -65,12 +65,13 @@ Each property in `tests/spec.rs` names the features that its cases must have exe
 
 ## Every night
 
-`.github/workflows/conformance.yml` searches with a new seed, applies all canaries, fuzzes, and runs mutation testing on validation, scalars and coercion. It can also be started by hand. On 2026-12-20 the tests caught 329 of the 364 mutants that compile. Of the 35 others, 15 are in code for subscriptions, which CortenQL does not have, and most of the rest change nothing that a client can see.
+`.github/workflows/conformance.yml` searches with a new seed, applies all canaries, fuzzes, and runs mutation testing on validation, scalars and coercion. It can also be started by hand. On 2026-12-20 the tests caught 329 of the 364 mutants that compile. Of the 35 others, 15 are in code for subscriptions, which CortenQL did not have then, and most of the rest change nothing that a client can see.
 
 ## What was left out
 
 - The order in which the next field of a mutation starts after work that nobody needs (finding 012), variable names that a resolver and its checker share (013), exponential plans (020) and what is left when the runtime stops during a request (025) have no test. The findings describe how to see them.
 - Arguments of resolvers that come from `@parent` are not generated.
+- The data of a case does not change between the events of a subscription, only the value of its field. That each event loads its objects again is visible in the calls. That a checker can refuse a later event is tested in `crates/engine`.
 - Relations between rewritten documents, such as a fragment in place of its fields, have no tests of their own. Oracle A decides both documents already.
 - The public API of `cortenql` is not covered here, but in `crates/cortenql/tests`.
 - Miri, loom and the thread sanitizer do not run.
