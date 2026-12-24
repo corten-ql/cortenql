@@ -91,8 +91,10 @@ async fn a_query_can_leave_out_all_of_its_fields() {
 async fn queries_cannot_be_deferred_or_invalid() {
     for (query, expected) in [
         ("{ ... @defer { echo { int } } }", "@defer is not allowed in ctx.query or ctx.mutation operations."),
-        ("{ nothing }", "Failed to build QueryPlan for subquery execution"),
-        ("mutation { renameFilm(input: { title: \"a\" }) { title } }", ""),
+        ("{ nothing }", "(FieldUndefined@[nothing]) : Field 'nothing' in type 'Query' is undefined"),
+        ("heroes { name: id name }", "FieldsConflict"),
+        ("mutation { renameFilm(input: { title: \"a\" }) { title } }", "ctx.query cannot run a mutation"),
+        ("query ($id: ID!) { heroes { id } }", "Unused variable 'id'"),
     ] {
         let module = with_summary(move |ctx| async move {
             ctx.query::<Query>(query, Variables::new()).await?;

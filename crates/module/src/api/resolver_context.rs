@@ -5,6 +5,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use apollo_compiler::ast::{OperationDefinition, OperationType};
 use cortenql_engine::api::caller::Caller;
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
@@ -16,8 +17,10 @@ use cortenql_engine::api::resolver_metadata::ResolverType;
 use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::{handle_framework_errors, handle_framework_errors_async};
 use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
-use cortenql_graphql::selections_parser::parse_operation_selections;
+use cortenql_graphql::selections_parser::{parse_operation_selections, OperationSelections};
+use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 
 use crate::api::context::Context;
 use crate::api::global_id::GlobalID;
@@ -64,7 +67,8 @@ impl ResolverContext {
     /// with one query and any fragments, such as `query { viewer { name } }`. It can also use the named fragments
     /// of the module. Only what the operation selects can be read from the result.
     ///
-    /// Fails if the operation is invalid or uses `@defer`.
+    /// The operation is validated like that of a client, but against the full schema. Fails if it is invalid or uses
+    /// `@defer`, or if `variables` has one that it does not declare.
     ///
     /// ```ignore
     /// let query = "query ($name: String!) {
@@ -75,25 +79,27 @@ impl ResolverContext {
     /// result.search_character_or_throw()?.map(|character| summary(&character)).transpose()
     /// ```
     pub async fn query<Q: Query>(&self, operation: &str, variables: Variables) -> Result<Q, Throwable> {
-        self.execute("query", operation, variables, ResolveSelectionSetOptions::default()).await
+        self.execute(OperationType::Query, operation, variables, ResolveSelectionSetOptions::default()).await
     }
 
     /// Parses the operation, has the engine resolve its selections on the root type, and wraps the data as `T`.
     async fn execute<T: Object>(
         &self,
-        name: &str,
+        operation_type: OperationType,
         operation: &str,
         variables: Variables,
         options: ResolveSelectionSetOptions,
     ) -> Result<T, Throwable> {
+        let name = operation_type.name();
         if self.0.stream_runs.load(Ordering::Relaxed) {
             return Err(usage_error(format!(
                 "ctx.{name} only works before the resolver of a subscription returns its stream. An event can refer to \
                  nodes with ctx.node_ref, and the engine loads them for each event."
             )));
         }
-        let selections =
-            handle_framework_errors("selectionsForOperation", || self.selections(T::NAME, operation, variables))?;
+        let selections = handle_framework_errors("selectionsForOperation", || {
+            self.selections(T::NAME, operation_type, operation, variables)
+        })?;
         handle_framework_errors_async(name, async {
             let data = self.0.engine.resolve_selection_set(&selections, options).await?;
             to_object(self, EngineObjectRef::Data(data))
@@ -101,14 +107,17 @@ impl ResolverContext {
         .await
     }
 
-    /// The selections of an operation with its variables. Fails if the operation uses `@defer`.
+    /// The selections of an operation with its variables. Fails if the operation uses `@defer`, is invalid, or gets
+    /// other variables than it declares.
     fn selections(
         &self,
         type_name: &str,
-        operation: &str,
+        operation_type: OperationType,
+        text: &str,
         variables: Variables,
     ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
-        let selections = parse_operation_selections(type_name, operation, &self.0.fragments, parse_document)?;
+        let parsed = parse_operation_selections(type_name, operation_type, text, &self.0.fragments, parse_document)?;
+        let selections = &parsed.selections;
         let usages = selections.find_defer_usages();
         if !usages.is_empty() {
             let usages: Vec<_> = usages.iter().map(|usage| usage.to_string()).collect();
@@ -118,7 +127,13 @@ impl ResolverContext {
                 usages.join(", ")
             )));
         }
-        self.0.engine.engine_selection_set_factory().from_parsed(selections, variables.into_data(self)?)
+        let schema = self.0.engine.full_schema().schema();
+        check_operation(schema, operation_type, &parsed)?;
+        let variables = variables.into_data(self)?;
+        if parsed.is_operation {
+            check_variables(parsed.operation(), &variables)?;
+        }
+        self.0.engine.engine_selection_set_factory().from_parsed(parsed.selections, variables)
     }
 
     /// A reference to the node with this ID, to return from a field resolver or to put into a builder. The engine
@@ -150,6 +165,39 @@ impl ResolverContext {
             to_object(self, EngineObjectRef::RootField(field))
         })
     }
+}
+
+/// Fails if the operation is of another type or not valid.
+fn check_operation(
+    schema: &GraphQLSchema,
+    expected: OperationType,
+    parsed: &OperationSelections,
+) -> Result<(), Throwable> {
+    let actual = parsed.operation().operation_type;
+    if actual != expected {
+        return Err(usage_error(format!("ctx.{expected} cannot run a {actual}")));
+    }
+    let errors = validate_document(schema, &parsed.document);
+    // Fields without `query { .. }` around them have no place to declare variables.
+    let is_mistake =
+        |error: &&ValidationError| parsed.is_operation || error.error_type != ValidationErrorType::UndefinedVariable;
+    let messages: Vec<_> = errors.iter().filter(is_mistake).map(|error| error.message.as_str()).collect();
+    if messages.is_empty() {
+        return Ok(());
+    }
+    Err(usage_error(format!("The operation given to ctx.{expected} is not valid: {}", messages.join("; "))))
+}
+
+/// Fails if there is a value for a variable that is not declared.
+///
+/// A value that is missing is no error here, also if its type is not nullable. The argument it is for can have a
+/// default value of its own.
+fn check_variables(operation: &OperationDefinition, values: &JsonMap) -> Result<(), Throwable> {
+    let is_declared = |name: &String| operation.variables.iter().any(|variable| variable.name == name.as_str());
+    if let Some(name) = values.keys().find(|name| !is_declared(name)) {
+        return Err(usage_error(format!("There is a value for ${name}, but the operation does not declare it")));
+    }
+    Ok(())
 }
 
 /// What the resolver of the field `F` gets: the arguments of the field, the values it required, and what
@@ -250,7 +298,7 @@ impl<F: MutationField> FieldContext<F> {
     /// let result: Mutation = ctx.mutation(mutation, variables).await?;
     /// ```
     pub async fn mutation<M: Mutation>(&self, operation: &str, variables: Variables) -> Result<M, Throwable> {
-        self.execute("mutation", operation, variables, ResolveSelectionSetOptions::mutation()).await
+        self.execute(OperationType::Mutation, operation, variables, ResolveSelectionSetOptions::mutation()).await
     }
 }
 
