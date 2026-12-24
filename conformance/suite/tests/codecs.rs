@@ -6,7 +6,7 @@ use std::fs;
 use cortenql_conformance::corpus::{directory, Known};
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
-use cortenql_tenant_api::support::offset_cursor_codec as cursor;
+use cortenql_module::api::support::offset_cursor_codec as cursor;
 use proptest::prelude::*;
 use serde::Deserialize;
 

@@ -2,7 +2,7 @@
 use crate::authors::{author_ref, genre, AUTHORS};
 use crate::magazines::magazine_ref;
 use crate::support::*;
-use cortenql::tenant_api::scalars::UtcDateTime;
+use cortenql::module::api::scalars::UtcDateTime;
 use serde_json::json;
 
 pub(crate) const BOOKS: i32 = 12;
@@ -39,11 +39,11 @@ pub(crate) fn book(ctx: &ResolverContext, id: &str) -> Result<Book> {
         .published(published)
         .author(author_ref(ctx, if n == 7 { 9 } else { (n - 1) % AUTHORS + 1 })?)
         .metadata((n % 5 != 0).then_some(metadata))
-        .score(format!("{n}.50").parse::<cortenql::tenant_api::scalars::BigDecimal>()?)
+        .score(format!("{n}.50").parse::<cortenql::module::api::scalars::BigDecimal>()?)
         .sales(
             (100_000_000_000_000_000_000i128 + n as i128)
                 .to_string()
-                .parse::<cortenql::tenant_api::scalars::BigInteger>()?,
+                .parse::<cortenql::module::api::scalars::BigInteger>()?,
         )
         .matrix(vec![Some(vec![Some(n), None]), None, Some(vec![])])
         .tags((1..=n % 3).map(|it| format!("t{it}")).collect::<Vec<_>>())

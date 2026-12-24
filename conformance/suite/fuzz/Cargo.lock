@@ -174,13 +174,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortenql_codegen"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "cortenql_errors",
+ "cortenql_graphql",
+]
+
+[[package]]
 name = "cortenql_conformance_fuzz"
 version = "0.0.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_engine",
  "cortenql_graphql",
- "cortenql_tenant_api",
+ "cortenql_module",
  "libfuzzer-sys",
  "serde_json",
 ]
@@ -193,6 +202,7 @@ dependencies = [
  "base64",
  "cortenql_errors",
  "cortenql_graphql",
+ "futures-channel",
  "futures-util",
  "indexmap",
  "log",
@@ -201,6 +211,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+ "tokio-util",
  "uuid",
 ]
 
@@ -217,12 +228,24 @@ version = "0.1.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_errors",
+ "fixedbitset",
  "indexmap",
  "serde_json",
 ]
 
 [[package]]
-name = "cortenql_tenant_api"
+name = "cortenql_macros"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "cortenql_codegen",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "cortenql_module"
 version = "0.1.0"
 dependencies = [
  "apollo-compiler",
@@ -231,7 +254,10 @@ dependencies = [
  "cortenql_engine",
  "cortenql_errors",
  "cortenql_graphql",
+ "cortenql_macros",
  "futures-util",
+ "inventory",
+ "log",
  "serde_json",
 ]
 
@@ -305,6 +331,12 @@ name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
+
+[[package]]
+name = "fixedbitset"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "foldhash"
@@ -449,6 +481,15 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "inventory"
+version = "0.3.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -978,6 +1019,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "pin-project-lite",
+]
+
+[[package]]
+name = "tokio-util"
+version = "0.7.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e464cf451ba96ebfc6f9b6542f17ee8b8956e33f1e40d9690624e59d7a7f8a4b"
+dependencies = [
+ "bytes",
+ "futures-core",
+ "futures-sink",
+ "futures-util",
+ "pin-project-lite",
+ "tokio",
 ]
 
 [[package]]

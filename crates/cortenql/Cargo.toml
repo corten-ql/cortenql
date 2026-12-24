@@ -24,8 +24,7 @@ cortenql_engine.workspace = true
 cortenql_errors.workspace = true
 cortenql_graphql.workspace = true
 cortenql_service.workspace = true
-cortenql_tenant_api.workspace = true
-cortenql_tenant_runtime.workspace = true
+cortenql_module.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

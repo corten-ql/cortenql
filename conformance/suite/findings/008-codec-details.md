@@ -24,7 +24,7 @@ So the port differs from upstream. Only the first row seems worth a change.
 
 ## Probable cause
 
-`crates/tenant_api/src/support/offset_cursor_codec.rs` does not have the check for incomplete padding that `decode` in `crates/engine/src/api/global_id_codec_default.rs` has. The others are differences between the standard libraries.
+`crates/module/src/api/support/offset_cursor_codec.rs` does not have the check for incomplete padding that `decode` in `crates/engine/src/api/global_id_codec_default.rs` has. The others are differences between the standard libraries.
 
 ## Effect on generation
 

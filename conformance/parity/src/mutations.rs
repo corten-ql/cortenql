@@ -1,7 +1,7 @@
 //! Mutations and what they change within a request.
 use crate::support::*;
 use crate::values::failure;
-use cortenql::tenant_api::object::Object as _;
+use cortenql::module::api::object::Object as _;
 use std::sync::atomic::Ordering;
 
 #[resolver]
