@@ -294,6 +294,15 @@ impl EngineExecutionContextImpl {
         Self { batch: Some(Arc::new(contexts)), ..batch.with_field_scope(FieldExecutionScope::default()) }
     }
 
+    /// The same context, but what it executes goes on if the part of the request that it is from is cancelled.
+    #[must_use]
+    pub fn outside_of_part(mut self) -> Self {
+        if let Some(scope) = self.execution.as_ref().and_then(|execution| execution.scope().of_request()) {
+            self.execution = self.execution.map(|execution| execution.in_scope(scope));
+        }
+        self
+    }
+
     /// Tells which call this context was given to. What its resolver executes is for that call.
     pub(crate) fn set_call(&self, call: CallId) {
         let _ = self.call.set(call);
