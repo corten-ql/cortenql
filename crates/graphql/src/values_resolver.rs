@@ -207,11 +207,14 @@ fn input_object(
 
 /// Checks the `@oneOf` inputs in a coerced value. `literal` is what it was made from.
 fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Option<&Value>) -> Result<(), Throwable> {
-    if let (Type::List(item) | Type::NonNullList(item), JsonValue::Array(values), Some(Value::List(literals))) =
-        (ty, value, literal)
-    {
-        for (value, literal) in values.iter().zip(literals) {
-            validate_one_of(schema, item, value, Some(literal))?;
+    if let (Type::List(item) | Type::NonNullList(item), JsonValue::Array(values)) = (ty, value) {
+        for (index, value) in values.iter().enumerate() {
+            let literal = match literal {
+                Some(Value::List(literals)) => literals.get(index).map(|literal| &**literal),
+                // A single value is a list of one, so its literal is that of the item.
+                literal => literal,
+            };
+            validate_one_of(schema, item, value, literal)?;
         }
     }
     let (Type::Named(name) | Type::NonNullNamed(name), JsonValue::Object(values)) = (ty, value) else {

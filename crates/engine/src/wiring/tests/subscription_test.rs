@@ -131,6 +131,16 @@ async fn does_not_start_after_a_mistake() {
         let errors = errors(&result);
         assert!(errors[0].contains(message), "{query}: {errors:?}");
     }
+    // Nothing is left to wait for, so the request is refused, and there is no data.
+    for query in [
+        "subscription S($no: Boolean = false) { count @include(if: $no) }",
+        "subscription S($no: Boolean = false) { ... @include(if: $no) { count } }",
+        "subscription S { count @skip(if: true) }",
+    ] {
+        let result = runner.run_incrementally(query, json!({})).await;
+        assert_eq!([": Subscription operation 'S' must have exactly one root field"], errors(result.result())[..]);
+        assert!(!result.result().is_data_present && result.result().errors[0].locations.is_some(), "{query}");
+    }
     // The resolver is not called if the client may not see the field, nor if there is no place for the events.
     let result = runner.engine.execute(ExecutionInput::new("subscription { count }"), false).await.unwrap();
     assert!(errors(result.result())[0].contains("only one result"), "{result:?}");

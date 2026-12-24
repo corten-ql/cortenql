@@ -15,7 +15,7 @@ const SDL: &str = r#"
     input Choice @oneOf { a: Int b: String }
     type Query {
       f(required: Int!, withDefault: Int! = 3, list: [Int!], color: Color, point: Point,
-        choice: Choice, choices: [Choice], long: Float, id: ID): Int
+        choice: Choice, choices: [Choice], table: [[Choice]], long: Float, id: ID): Int
     }
 "#;
 
@@ -83,6 +83,8 @@ fn enums() {
 fn one_of() {
     assert_coerces("choice: {a: 1}", json!({}), json!({ "choice": { "a": 1 } }));
     assert_coerces("choice: $v", json!({ "v": { "b": "x" } }), json!({ "choice": { "b": "x" } }));
+    assert_coerces("choices: {a: 1}", json!({}), json!({ "choices": [{ "a": 1 }] }));
+    assert_coerces("table: [{a: 1}, null]", json!({}), json!({ "table": [[{ "a": 1 }], null] }));
     let exactly_one = "Exactly one key must be specified for OneOf type 'Choice'.";
     for (argument, variables, expected) in [
         (r#"choice: {a: 1, b: "x"}"#, json!({}), exactly_one),
@@ -91,6 +93,12 @@ fn one_of() {
         ("choice: {a: null}", json!({}), "OneOf type field 'Choice.a' must be non-null."),
         ("choice: {a: $v}", json!({}), "OneOf type field 'Choice.a' must be non-null."),
         ("choices: [{a: 1}, {}]", json!({}), exactly_one),
+        ("choices: {a: null}", json!({}), "OneOf type field 'Choice.a' must be non-null."),
+        ("choices: {a: $v}", json!({}), "OneOf type field 'Choice.a' must be non-null."),
+        ("choices: {a: 1, b: $v}", json!({}), exactly_one),
+        ("choices: $v", json!({ "v": [{ "a": null }] }), "OneOf type field 'Choice.a' must be non-null."),
+        ("table: {a: null}", json!({}), "OneOf type field 'Choice.a' must be non-null."),
+        ("table: [{a: 1}, {a: null}]", json!({}), "OneOf type field 'Choice.a' must be non-null."),
         ("choice: $v", json!({ "v": { "a": 1, "b": "x" } }), exactly_one),
     ] {
         let error = coerce(&format!("required: 1, {argument}"), variables).unwrap_err();
