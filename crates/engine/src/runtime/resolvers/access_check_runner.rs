@@ -17,7 +17,7 @@ use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::JsonMap;
-use crate::runtime::execution::field_helpers::{illegal_state, VariableSource};
+use crate::runtime::execution::field_helpers::{illegal_state, ResolvedVariables, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::launch_query_plan;
 use crate::runtime::execution::object_engine_result::{ObjectEngineResult, SlotValue};
@@ -50,7 +50,8 @@ pub fn field_check(
     };
     let result = &parameters.current_object_engine_result;
     let arguments = environment.shared_arguments().clone();
-    execute(parameters, environment, checker, result, arguments, CheckerType::Field)
+    let resolved = environment.resolved_variables();
+    execute(parameters, environment, checker, result, arguments, resolved, CheckerType::Field)
 }
 
 /// Starts the check of the type of `object`, which the current field or one of its items resolved to.
@@ -74,14 +75,16 @@ pub fn type_check(
         parameters =
             parameters.with_plan(PlanParameters { query_plan_index, ..PlanParameters::clone(&parameters.plan) });
     }
+    // Not those of the field, which can have a list of objects.
+    let resolved = Arc::default();
     for plan in plans.iter() {
         let target = ChildQueryPlanTarget::ResolvedFieldObjectResult {
             object_result: object.clone(),
             source: field_result.original_source.clone(),
         };
-        launch_query_plan(&parameters, plan, target, &[])?;
+        launch_query_plan(&parameters, plan, target, &resolved, &[])?;
     }
-    execute(&parameters, environment, checker, object, Arc::default(), CheckerType::Type)
+    execute(&parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type)
 }
 
 /// Adds the check of the type that the field resolves to, and returns the combined check.
@@ -147,6 +150,7 @@ fn execute(
     checker: &Arc<dyn CheckerDispatcher>,
     object: &ObjectEngineResult,
     arguments: Arc<JsonMap>,
+    resolved: &Arc<ResolvedVariables>,
     checker_type: CheckerType,
 ) -> Outcome<CheckValue> {
     let mut context = parameters.engine_execution_context();
@@ -156,6 +160,7 @@ fn execute(
         arguments: arguments.clone(),
         current_result: object.clone(),
         query_result: parameters.plan.query_engine_result.clone(),
+        resolved: resolved.clone(),
     };
     let required = checker.required_selection_sets().iter().map(|(key, required)| {
         let (source, required) = (source.clone(), required.clone());
