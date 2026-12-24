@@ -22,9 +22,8 @@ use crate::scalars::scalar_type;
 use crate::source_location::at;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
-/// Fails if a default value of an argument or input field does not fit its type, which `apollo-compiler` does
-/// not check. graphql-java: `DefaultValuesAreValid`.
-fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
+/// All arguments and input fields of the schema, each with where it is: `Type.field`, `Input.field` or `@directive`.
+pub fn input_values(schema: &Schema) -> Vec<(String, &Node<InputValueDefinition>)> {
     let mut inputs: Vec<(String, &Node<InputValueDefinition>)> = Vec::new();
     for (type_name, ty) in &schema.types {
         let fields = match ty {
@@ -44,7 +43,13 @@ fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
     for (name, directive) in &schema.directive_definitions {
         inputs.extend(directive.arguments.iter().map(|argument| (format!("@{name}"), argument)));
     }
-    for (owner, input) in inputs {
+    inputs
+}
+
+/// Fails if a default value of an argument or input field does not fit its type, which `apollo-compiler` does
+/// not check. graphql-java: `DefaultValuesAreValid`.
+fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
+    for (owner, input) in input_values(schema) {
         let Some(default) = &input.default_value else { continue };
         if !fits(schema, &input.ty, default) {
             let (default, ty, name) = (default.serialize().no_indent(), &input.ty, &input.name);
