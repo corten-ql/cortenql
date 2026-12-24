@@ -117,3 +117,26 @@ fn a_wrong_default_value_is_shown_as_it_is_in_the_schema() {
         assert!(error.contains(&expected), "{error}");
     }
 }
+
+#[test]
+fn a_default_value_that_leads_back_to_itself_is_refused() {
+    let parse = |inputs: &str| GraphQLSchema::parse(&format!("type Query {{ a(x: A): Int }} {inputs}"), "test");
+    for (inputs, fields) in [
+        ("input A { a: A = {} }", "A.a, A.a"),
+        ("input A { n: Int a: [A!] = [{n: 1}] }", "A.a, A.a"),
+        ("input A { b: B = {} } input B { a: A = {b: {}} }", "B.a, B.a"),
+        ("input A { b: B = {} } input B { c: C = {} } input C { b: [B] = {} }", "B.c, C.b, B.c"),
+    ] {
+        let error = parse(inputs).err().unwrap().to_string();
+        assert!(error.contains(&format!("leads back to itself: {fields} at test:1:")), "{error}");
+    }
+    for inputs in [
+        "input A { n: Int = 1 a: A }",
+        "input A { a: A = null }",
+        "input A { a: A = {a: null} }",
+        "input A { a: [A] = [] }",
+        "input A { b: B = {} c: B = {} } input B { a: A n: Int = 1 }",
+    ] {
+        assert!(parse(inputs).is_ok(), "{inputs}");
+    }
+}

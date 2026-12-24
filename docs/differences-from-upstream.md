@@ -79,6 +79,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A selective resolver is called once and is told everything that is needed of its object, also by other resolvers and by access checks. In upstream it only sees what is selected on its field. If the flag for materialization is on, it runs again for what is missing, and otherwise that is missing for the others.
 - A field that a selective resolver was asked for with other arguments is an error. In upstream it has the value for the other arguments, or the resolver runs again for it.
 - A field that requires other fields of its object is answered directly below a field with the same name, as in `parent { parent { name } }`, also if the data is from a selective resolver. In upstream the inner field is null with an internal error (finding 018).
+- A schema is refused if the default value of an input field leads back to itself, as in `input I { a: I = {} }`. The specification forbids it since September 2025. Here it would overflow the stack in a request, which ends the process.
 - SDL output keeps the `schema` definition and scalar extensions.
 - Float literals in a schema keep the text they were written with.
 

@@ -18,6 +18,7 @@
 - An argument or an input field with `@idOf(type: "Book")` only takes the ID of a book. Before, a client could send the ID of an author, and the resolver got its internal ID as a `GlobalID<Book>`, so it could load or change the book with the same number.
 - A selective resolver of a root field that another field refers to is told what access checks and other resolvers need of its object. Before, it was told only what the client selected. An access check that requires another field through the reference read `null` in place of its value, and could allow what it should refuse.
 - The answer to a client with a scope never has a type or an enum value that its scope hides. If a resolver returned one, through an interface, a union, `node` or an enum, the client got it, even with the name of the type. Now that place is null, with an error that names neither.
+- A schema is refused if the default value of an input field leads back to itself, as in `input Filter { not: Filter = {} }`. It has no end, so a request that used it overflowed the stack, which ends the whole process. The error names the fields, both when the schema is compiled and when the service starts.
 
 ### Added
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
