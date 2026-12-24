@@ -58,7 +58,7 @@ type Character implements Node @scope(to: ["default"]) @resolver(isBatching: tru
   edited: String
 
   """
-  Determines if the character is an adult (18 years or older) based on birth year.
+  Determines if the character is an adult (older than 21 years) based on birth year. Null if that is not known.
   """
   isAdult: Boolean @resolver
 

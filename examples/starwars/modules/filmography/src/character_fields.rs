@@ -46,10 +46,10 @@ async fn appearance_description(
 
 #[resolver(object = "birthYear")]
 async fn is_adult(ctx: FieldContext<character::IsAdult>) -> FieldResult<character::IsAdult> {
-    let Some(birth_year) = ctx.object_value().await?.birth_year_or_throw()? else { return Ok(Some(false)) };
-    // The year ends with the era, such as `19BBY`.
-    let age = birth_year.trim_end_matches(char::is_alphabetic).parse::<f64>().map_err(Throwable::from_error)?;
-    Ok(Some(age > 21.0))
+    let birth_year = ctx.object_value().await?.birth_year_or_throw()?;
+    // The year ends with the era, such as `19BBY`. It can be any text, so there may be no number.
+    let age = |year: String| year.trim_end_matches(char::is_alphabetic).trim_end().parse::<f64>().ok();
+    Ok(birth_year.and_then(age).map(|age| age > 21.0))
 }
 
 #[resolver(object = "fragment _ on Character { ...CharacterIdentityFields ...CharacterAppearanceFields }")]

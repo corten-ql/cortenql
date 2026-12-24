@@ -193,6 +193,11 @@ async fn computed_fields_of_characters() {
     });
     assert_eq!(expected, app.data(&node("Character", "1", fields)).await["node"]);
     assert_eq!(json!({ "isAdult": true }), app.data(&node("Character", "4", "isAdult")).await["node"]);
+    for (birth_year, is_adult) in [("\"41.9 BBY\"", json!(true)), ("\"unknown\"", Value::Null), ("null", Value::Null)] {
+        let create =
+            format!("mutation {{ createCharacter(input: {{ name: \"a\", birthYear: {birth_year} }}) {{ isAdult }} }}");
+        assert_eq!(is_adult, app.admin(&create).await["createCharacter"]["isAdult"], "{birth_year}");
+    }
 }
 
 #[tokio::test]
