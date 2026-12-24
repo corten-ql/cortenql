@@ -80,6 +80,10 @@ impl RequestScope {
         result
     }
 
+    /// The scope of the whole request, if this one is a part of it.
+    pub fn of_request(&self) -> Option<Self> {
+        self.0.parent.is_some().then(|| self.root().clone())
+    }
     /// The scope of the whole request.
     fn root(&self) -> &Self {
         self.lineage().last().expect("has at least this scope")
