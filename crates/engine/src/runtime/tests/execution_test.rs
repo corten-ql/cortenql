@@ -454,18 +454,28 @@ async fn data_for_a_checker_is_not_checked_itself() {
     assert_eq!(json!({"field": "shown"}), setup.data("{ field }").await);
 }
 
+/// An error of the fetcher does not let a value past the check.
 #[tokio::test]
-async fn an_error_of_a_fetcher_comes_before_one_of_the_check() {
-    let setup = Setup::new("type Query { field: String }")
-        .fetch("Query.field", |environment| {
-            let errors = vec![environment.error("by fetcher")];
-            let data = json!("partial").into();
-            Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors, ..Default::default() }.into()))
-        })
-        .field_checker("Query.field", TestChecker::denying("by check"));
-    let result = setup.run("{ field }").await;
-    assert_eq!(json!({"field": "partial"}), data(&result));
-    assert_eq!(vec!["/field: by fetcher"], errors(&result));
+async fn a_value_with_an_error_is_checked() {
+    let run = async |value: JsonValue, checker: TestChecker| {
+        let setup = Setup::new("type Query { field: String }")
+            .fetch("Query.field", move |environment| {
+                let errors = vec![environment.error("by fetcher")];
+                let data = value.clone().into();
+                Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors, ..Default::default() }.into()))
+            })
+            .field_checker("Query.field", checker);
+        let result = setup.run("{ field }").await;
+        (data(&result)["field"].clone(), errors(&result))
+    };
+    let by_fetcher = vec!["/field: by fetcher".to_owned()];
+    let by_check = vec!["/field: Exception while fetching data (/field) : by check".to_owned()];
+    let allowing = || TestChecker::new(|_, _| Ok(CheckerResult::Success));
+    let denying = || TestChecker::denying("by check");
+    assert_eq!((json!("partial"), by_fetcher.clone()), run(json!("partial"), allowing()).await);
+    assert_eq!((json!(null), by_check), run(json!("partial"), denying()).await);
+    // Without a value, there is nothing to guard.
+    assert_eq!((json!(null), by_fetcher), run(json!(null), denying()).await);
 }
 
 /// Such as a check that needs a field of the object.
