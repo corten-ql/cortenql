@@ -193,6 +193,11 @@ async fn computed_fields_of_characters() {
     });
     assert_eq!(expected, app.data(&node("Character", "1", fields)).await["node"]);
     assert_eq!(json!({ "isAdult": true }), app.data(&node("Character", "4", "isAdult")).await["node"]);
+    for (birth_year, is_adult) in [("\"41.9 BBY\"", json!(true)), ("\"unknown\"", Value::Null), ("null", Value::Null)] {
+        let create =
+            format!("mutation {{ createCharacter(input: {{ name: \"a\", birthYear: {birth_year} }}) {{ isAdult }} }}");
+        assert_eq!(is_adult, app.admin(&create).await["createCharacter"]["isAdult"], "{birth_year}");
+    }
 }
 
 #[tokio::test]
@@ -327,6 +332,10 @@ async fn pages_forwards() {
         assert_eq!((second.to_vec(), has_more, true), (names, has_next, has_previous), "{field}");
     }
     assert_eq!(5, page(&app, "allCharactersConnection", "", "name").await.0.len());
+    let [cursor, _] = page(&app, "allSpeciesConnection", "(first: 1)", "name").await.3;
+    let all = format!("(first: {}, after: \"{cursor}\")", i32::MAX);
+    let (names, has_next, ..) = page(&app, "allSpeciesConnection", &all, "name").await;
+    assert_eq!((vec!["Wookiee".to_owned()], false), (names, has_next));
     let films = app.data("{ allFilmsConnection(first: 1) { totalCount } }").await;
     assert_eq!(3, films["allFilmsConnection"]["totalCount"]);
 }
@@ -389,6 +398,20 @@ async fn admins_can_change_characters() {
     assert_eq!(expected, app.data(&count).await["node"]);
     let error = app.error(Some("admin"), &delete).await;
     assert!(error.contains("Character with ID 6 not found"), "{error}");
+    assert_eq!(id("Character", "7"), app.create("Lando").await["id"]);
+}
+
+#[tokio::test]
+async fn the_residents_of_a_planet_change_with_the_characters() {
+    let app = App::new().await;
+    let delete = format!("mutation {{ deleteCharacter(id: \"{}\") }}", id("Character", "1"));
+    app.admin(&delete).await;
+    app.create("Chewbacca").await;
+    let planet = |id| node("Planet", id, "residents { name }");
+    let residents = json!({ "residents": [{ "name": "Darth Vader" }] });
+    assert_eq!(residents, app.data(&planet("1")).await["node"]);
+    let residents = json!({ "residents": [{ "name": "Chewbacca" }] });
+    assert_eq!(residents, app.data(&planet("6")).await["node"]);
 }
 
 #[tokio::test]
@@ -439,6 +462,7 @@ async fn invalid_changes() {
         (format!("mutation {{ deleteCharacter(id: \"{unknown}\") }}"), "Character with ID 9999 not found"),
         (add("9999", "1"), "Film with ID 9999 not found"),
         (add("1", "9999"), "Character with ID 9999 not found"),
+        (add("1", "01"), "Character with ID 01 not found"),
         (add("1", "1"), "Character with ID 1 is already in film with ID 1"),
     ] {
         let error = app.error(Some("admin"), &mutation).await;

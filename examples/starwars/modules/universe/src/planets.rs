@@ -16,8 +16,6 @@ pub struct PlanetData {
     surface_water: Option<f64>,
     climates: &'static [&'static str],
     terrains: &'static [&'static str],
-    /// IDs of characters.
-    residents: &'static [&'static str],
     /// IDs of films.
     films: &'static [&'static str],
     created: String,
@@ -44,7 +42,6 @@ pub fn data() -> PlanetsById {
                 surface_water: Some(1.0),
                 climates: &["arid"],
                 terrains: &["desert"],
-                residents: &["1", "4"],
                 films: ALL_FILMS,
                 created: now(),
             },
@@ -61,7 +58,6 @@ pub fn data() -> PlanetsById {
                 surface_water: Some(40.0),
                 climates: &["temperate"],
                 terrains: &["grasslands", "mountains"],
-                residents: &["2"],
                 films: ALL_FILMS,
                 created: now(),
             },
@@ -78,7 +74,6 @@ pub fn data() -> PlanetsById {
                 surface_water: Some(70.0),
                 climates: &["temperate"],
                 terrains: &["plains", "urban", "hills", "forests"],
-                residents: &["3"],
                 films: ALL_FILMS,
                 created: now(),
             },
@@ -95,7 +90,6 @@ pub fn data() -> PlanetsById {
                 surface_water: None,
                 climates: &["temperate"],
                 terrains: &["grass"],
-                residents: &["5"],
                 films: ALL_FILMS,
                 created: now(),
             },
@@ -112,7 +106,6 @@ pub fn data() -> PlanetsById {
                 surface_water: Some(70.0),
                 climates: &["temperate"],
                 terrains: &["grass"],
-                residents: &[],
                 films: ALL_FILMS,
                 created: now(),
             },
@@ -129,7 +122,6 @@ pub fn data() -> PlanetsById {
                 surface_water: Some(60.0),
                 climates: &["tropical"],
                 terrains: &["jungle", "forest", "lakes"],
-                residents: &[],
                 films: &[],
                 created: now(),
             },
@@ -183,15 +175,6 @@ async fn all_planets_connection(
         })
         .build()
         .map(Some)
-}
-
-/// Refers to characters by their IDs. The other module resolves them.
-#[resolver(object = "id")]
-async fn residents(ctx: FieldContext<planet::Residents>, planets: &PlanetsById) -> FieldResult<planet::Residents> {
-    let id = ctx.object_value().await?.id_or_throw()?;
-    let residents = planets.get(id.internal_id()).map_or(&[][..], |planet| planet.residents);
-    let residents = residents.iter().take(page_size(ctx.arguments().limit()?)?);
-    residents.map(|id| ctx.node_ref(&ctx.global_id_for(*id))).collect::<Result<_>>().map(Some)
 }
 
 #[resolver(object = "id")]
