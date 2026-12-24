@@ -651,7 +651,9 @@ impl<'a> Reference<'a> {
         if !case.is_by_reference || case.node(&object.type_name).is_some() || self.is_selected(object, place) {
             return Ok(());
         }
-        match self.check(&object.type_name, object, place, &format!("{place}:"), &JsonMap::new(), path) {
+        // References to one object share the root field, and with it the check.
+        let own = format!("{}/{}({}):", self.query, object.type_name, object.id);
+        match self.check(&object.type_name, object, place, &own, &JsonMap::new(), path) {
             Some(denial) if !denial.is_for_clients_only => Err(denial.kind),
             _ => Ok(()),
         }
