@@ -241,6 +241,26 @@ pub trait ConnectionArguments: Arguments {
     fn to_offset_limit_with_total(&self, total_count: i32, default_page_size: i32) -> Result<OffsetLimit, Throwable> {
         offset_limit(self.paging()?, Some(total_count), default_page_size)
     }
+    /// Fails with an `IllegalArgumentException` if the client asks for a page with more than `maximum` items. Call it
+    /// before the items are loaded: without it, a client can ask for all of them at once.
+    ///
+    /// ```ignore
+    /// ctx.arguments().check_page_size(100)?;
+    /// ```
+    fn check_page_size(&self, maximum: i32) -> Result<(), Throwable> {
+        let (first, last) = match self.paging()? {
+            Paging::Forward { first, .. } => (first, None),
+            Paging::Backward { last, .. } => (None, last),
+            Paging::Multidirectional { first, last, .. } => (first, last),
+        };
+        for (name, size) in [("first", first), ("last", last)] {
+            if let Some(size) = size.filter(|size| *size > maximum) {
+                let message = format!("{name} must be at most {maximum}, got: {size}");
+                return Err(IllegalArgumentException(message).into());
+            }
+        }
+        Ok(())
+    }
     /// Fails with an `IllegalArgumentException` if a size is not positive, a cursor is not valid, or arguments of
     /// both directions are given.
     fn validate(&self) -> Result<(), Throwable> {
