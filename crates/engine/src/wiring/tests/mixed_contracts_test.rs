@@ -1,59 +1,9 @@
-// Ported from ParentManagedValueContract.kt, StandardResolutionValueContract.kt, NamespaceTypeContract.kt,
-// MutationFieldCheckerFailureContract.kt and ExecutionSelectionSetContract.kt
+// Ported from NamespaceTypeContract.kt, MutationFieldCheckerFailureContract.kt and ExecutionSelectionSetContract.kt
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::harness::*;
-use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
-
-const LEVELS: &str = "extend type Query { foo: Foo nested: Level1 list: [Foo] }
-    type Foo { bar: String }
-    type Level1 { level2: Level2 value: String }
-    type Level2 { level3: Level3 value: String }
-    type Level3 { value: String }";
-
-fn managed(value: EngineValue) -> Outcome<EngineValue> {
-    Ok(EngineValue::ParentManaged(ParentManagedValue::new(value)?))
-}
-fn skipped() -> Resolver {
-    Resolver::new(|_| async { Err::<Value, _>(failure("should be skipped")) })
-}
-
-#[tokio::test]
-async fn a_parent_can_manage_the_fields_below() {
-    let foo = Resolver::new(|call| async move { managed(call.new_object("Foo", json!({"bar": "parent"}))) });
-    let nested = Resolver::new(|call| async move {
-        let levels = json!({"value": "l1", "level2": {"value": "l2", "level3": {"value": "l3"}}});
-        managed(call.new_object("Level1", levels))
-    });
-    let list = Resolver::new(|call| async move {
-        managed(["one", "two"].map(|bar| call.new_object("Foo", json!({ "bar": bar }))).to_vec().into())
-    });
-    let runner = module(LEVELS)
-        .field("Query.foo", foo)
-        .field("Query.nested", nested)
-        .field("Query.list", list)
-        .field("Foo.bar", skipped())
-        .field("Level1.level2", skipped())
-        .field("Level2.level3", skipped())
-        .field("Level3.value", skipped())
-        .engine();
-    runner.assert_data("{ foo { bar } }", json!({"foo": {"bar": "parent"}})).await;
-    let expected = json!({"nested": {"value": "l1", "level2": {"value": "l2", "level3": {"value": "l3"}}}});
-    runner.assert_data("{ nested { value level2 { value level3 { value } } } }", expected).await;
-    runner.assert_data("{ list { bar } }", json!({"list": [{"bar": "one"}, {"bar": "two"}]})).await;
-}
-
-#[tokio::test]
-async fn standard_resolution_uses_the_resolvers_below() {
-    let foo = Resolver::new(|call| async move {
-        let value = call.new_object("Foo", json!({"bar": "parent"}));
-        Ok(EngineValue::StandardResolution(StandardResolutionValue::new(value)?))
-    });
-    let runner = module(LEVELS).field("Query.foo", foo).value("Foo.bar", json!("resolver")).engine();
-    runner.assert_data("{ foo { bar } }", json!({"foo": {"bar": "resolver"}})).await;
-}
 
 #[tokio::test]
 async fn namespaces_need_no_resolvers() {

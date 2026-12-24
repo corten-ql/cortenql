@@ -1,9 +1,7 @@
 // Ported from MatParametersTest.kt.
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cortenql_errors::throwable::IllegalStateException;
-use futures_util::future::{ready, FutureExt};
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{value, Setup};
@@ -12,15 +10,14 @@ use super::{failure, key, key_with, map, name, object_type};
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::DefaultMaterializedFieldValueReader;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{
     ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, PlanParameters,
 };
 use crate::runtime::mat::{
-    selected_key_tree, FilterResult, KeyTree, LedgerMatSource, MatLedgerImpl, MatParameters, MatPath, MatResult,
-    MatSource, NullMat, OutputFilter, Segment,
+    selected_key_tree, FilterResult, KeyTree, LedgerMatSource, MatLedgerImpl, MatParameters, MatPath, MatSource,
+    NullMat, OutputFilter, Segment,
 };
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
@@ -60,11 +57,7 @@ fn segment(type_name: &str, key: Key) -> Segment {
     Segment { object_type: name(type_name), key, indices: vec![] }
 }
 /// For an object that was reached through these fields.
-fn try_below(
-    parameters: &Arc<ExecutionParameters>,
-    segments: &[Segment],
-    shape: &str,
-) -> Outcome<Option<MatParameters>> {
+fn try_below(parameters: &Arc<ExecutionParameters>, segments: &[Segment], shape: &str) -> Outcome<MatParameters> {
     let mut current = MatSource::Ledger(source());
     let mut parent_type = name("Query");
     for segment in segments {
@@ -72,15 +65,14 @@ fn try_below(
             parent_type: object_type(&parameters.request.active_schema, &parent_type),
             parent: Arc::new(current),
             segment: segment.clone(),
-            field_resolution_policy: ResolutionPolicy::Standard,
         };
         parent_type = segment.object_type.clone();
     }
     let object = on_type(parameters, &parent_type, current);
-    MatParameters::create_if_ready(&object, &parse_tree(shape), parameters)
+    MatParameters::create(&object, &parse_tree(shape), parameters)
 }
 fn below(parameters: &Arc<ExecutionParameters>, segments: &[Segment], shape: &str) -> MatParameters {
-    try_below(parameters, segments, shape).unwrap().unwrap()
+    try_below(parameters, segments, shape).unwrap()
 }
 fn text(parameters: &ExecutionParameters) -> String {
     let selections = parameters.selection_set.to_ast(parameters.request.active_schema.schema());
@@ -98,93 +90,21 @@ async fn for_the_root_of_a_ledger() {
     let source = LedgerMatSource { mat_filter: Arc::new(only_x), root_node_id: Some("Query:1".into()), ..source() };
     let object = on_type(&parameters, "Query", MatSource::Ledger(source.clone()));
     let shape = parse_tree("Query.x Query.y");
-    let result = MatParameters::create_if_ready(&object, &shape, &parameters).unwrap().unwrap();
+    let result = MatParameters::create(&object, &shape, &parameters).unwrap();
     assert!(Arc::ptr_eq(&source.ledger, &result.ledger));
     assert_eq!(parse_tree("Query.x"), result.requested_shape);
     assert!(Arc::ptr_eq(&parameters, &result.parameters));
     assert_eq!(MatPath::root(name("Query")), result.path);
     assert_eq!(Some("Query:1"), result.root_node_id.as_deref());
-
-    // Having to wait makes no difference.
-    let later = MatParameters::create(&object, &shape, &parameters).await.unwrap();
-    assert!(Arc::ptr_eq(&result.ledger, &later.ledger) && Arc::ptr_eq(&result.parameters, &later.parameters));
-    assert_eq!((result.path, result.requested_shape), (later.path, later.requested_shape));
-    assert_eq!(result.root_node_id, later.root_node_id);
 }
 
 #[tokio::test]
 async fn without_a_source() {
     let parameters = capture(Setup::new("type Query { x: Int }"), "Query.x", "{ x }").await;
     let object = ObjectEngineResult::new(object_type(&parameters.request.active_schema, "Query"), None);
-    let result = MatParameters::create_if_ready(&object, &KeyTree::empty(), &parameters);
+    let result = MatParameters::create(&object, &KeyTree::empty(), &parameters);
     let error = failure::<IllegalStateException>(result);
     assert_eq!("MatParameters requires a ledger-backed OER, found no backing at Query", (*error).to_string());
-}
-
-/// Looking through all returned data is only necessary if the request does not cover the fields.
-#[tokio::test]
-async fn parent_managed_objects() {
-    let parameters = capture(Setup::new("type Query { x: Int y: Int }"), "Query.x", "{ x y }").await;
-    let requested = parse_tree("Query.x Query.y");
-    let managed = |ledger| {
-        let field_resolution_policy = ResolutionPolicy::ParentManaged;
-        let source = LedgerMatSource { field_resolution_policy, ..LedgerMatSource::new(Arc::new(ledger)) };
-        on_type(&parameters, "Query", MatSource::Ledger(source))
-    };
-    assert!(MatParameters::create_if_ready(&managed(ledger()), &requested, &parameters).unwrap().is_none());
-
-    for (covered, is_ready) in [("Query.x Query.y", true), ("Query.x", false)] {
-        let inspections = Arc::new(AtomicUsize::new(0));
-        let (counter, returned) = (inspections.clone(), requested.clone());
-        let data = object(&parameters, "Query", [("x", json!(1).into()), ("y", json!(2).into())]);
-        let ledger = ledger();
-        let result = MatResult {
-            returned_coverage: Some(Box::new(move || {
-                counter.fetch_add(1, Ordering::Relaxed);
-                ready(Ok(returned.clone())).boxed()
-            })),
-            ..MatResult::new(parse_tree(covered), Ok(Some(data)))
-        };
-        ledger.initialize(result).unwrap();
-        let object = managed(ledger);
-        let now = MatParameters::create_if_ready(&object, &requested, &parameters).unwrap();
-        assert_eq!(is_ready, now.is_some());
-        assert_eq!(0, inspections.load(Ordering::Relaxed));
-        let prepared = match now {
-            Some(prepared) => prepared,
-            None => MatParameters::create(&object, &requested, &parameters).await.unwrap(),
-        };
-        assert_eq!(requested, prepared.requested_shape);
-        assert_eq!(usize::from(!is_ready), inspections.load(Ordering::Relaxed));
-    }
-}
-
-/// The source itself is not responsible for the field, but the parent supplied its value.
-#[tokio::test]
-async fn parent_managed_objects_below_a_standard_source() {
-    let setup = Setup::new("type Query { child: Child } type Child { value: Int }");
-    let setup = setup.fetch_value("Query.child", json!({ "value": 7 }));
-    let parameters = capture(setup, "Child.value", "{ child { value } }").await;
-    let child = object(&parameters, "Child", [("value", json!(7).into())]);
-    let data = object(&parameters, "Query", [("child", EngineValue::Object(child))]);
-    let ledger = ledger();
-    ledger.initialize(MatResult::new(parse_tree("Query.child[Child.value]"), Ok(Some(data)))).unwrap();
-    let filter = OutputFilter::for_field(Arc::new(|type_name, field| type_name == "Child" && field == "value"));
-    let parent = LedgerMatSource { mat_filter: Arc::new(filter), ..LedgerMatSource::new(Arc::new(ledger)) };
-    let child = MatSource::Embedded {
-        parent_type: object_type(&parameters.request.active_schema, "Query"),
-        parent: Arc::new(MatSource::Ledger(parent)),
-        segment: segment("Child", key("child")),
-        field_resolution_policy: ResolutionPolicy::ParentManaged,
-    };
-    let object = on_type(&parameters, "Child", child);
-    let requested = parse_tree("Child.value");
-    assert!(MatParameters::create_if_ready(&object, &requested, &parameters).unwrap().is_none());
-    let reader = MatParameters::create(&object, &requested, &parameters).await.unwrap().reader();
-    assert!(reader.can_fetch(&key("value")));
-    let read = reader.read(&key("value")).await.unwrap();
-    assert!(!read.field_is_missing);
-    assert!(matches!(read.value, EngineValue::Scalar(value) if value == json!(7)));
 }
 
 #[tokio::test]
@@ -231,11 +151,10 @@ async fn objects_below_a_node_have_their_own_id() {
         parent_type: object_type(&parameters.request.active_schema, "Query"),
         parent: Arc::new(MatSource::Ledger(node.clone())),
         segment: segment("A", key("a")),
-        field_resolution_policy: ResolutionPolicy::Standard,
     };
     for (source, expected) in [(embedded, "Query.a[A.id]"), (MatSource::Ledger(node), "")] {
         let object = on_type(&parameters, "A", source);
-        let result = MatParameters::create_if_ready(&object, &parse_tree("A.id"), &parameters).unwrap().unwrap();
+        let result = MatParameters::create(&object, &parse_tree("A.id"), &parameters).unwrap();
         assert_eq!(parse_tree(expected), result.requested_shape);
     }
 }

@@ -21,7 +21,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::materialized_field_value_reader::ReadResult;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
@@ -189,12 +188,7 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
             };
         }
     }
-    if parameters.resolution_policy != ResolutionPolicy::ParentManaged {
-        if let Some(resolver) = resolver() {
-            return resolver;
-        }
-    }
-    PROPERTY.clone()
+    resolver().unwrap_or_else(|| PROPERTY.clone())
 }
 
 /// Reads the field from the source. Upstream: `ViaductWiringFactory.getDefaultDataFetcher`.

@@ -13,7 +13,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
 };
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::mat::{
@@ -185,7 +184,6 @@ fn embedded_sources_lead_to_the_ledger() {
             parent_type: parent_type.clone(),
             parent: parent.clone(),
             segment: Segment { object_type: name("Child"), key: key(field), indices },
-            field_resolution_policy: ResolutionPolicy::ParentManaged,
         })
     };
     let outer = embedded(&root, &source, "child", vec![]);
@@ -197,7 +195,4 @@ fn embedded_sources_lead_to_the_ledger() {
     assert_eq!(path.root_type, "Root");
     let steps: Vec<_> = path.segments.iter().map(|s| (s.key.name().as_str(), &*s.indices)).collect();
     assert_eq!(vec![("child", &[][..]), ("children", &[3][..])], steps);
-
-    assert_eq!(ResolutionPolicy::Standard, source.field_resolution_policy());
-    assert_eq!(ResolutionPolicy::ParentManaged, inner.field_resolution_policy());
 }

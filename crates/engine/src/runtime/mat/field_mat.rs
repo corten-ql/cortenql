@@ -14,7 +14,6 @@ use super::{
 };
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::execution::field_resolver::{fetch_again, prepare_plan_launch};
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -31,8 +30,6 @@ pub struct FieldMat {
     pub parameters: Arc<ExecutionParameters>,
     /// Keeps the fields that the value of the resolver is responsible for.
     pub filter: OutputFilter,
-    /// How the fields of the value are resolved.
-    pub resolution_policy: ResolutionPolicy,
     /// Which object this is for if the field gives a list, or nested lists.
     pub indices: Vec<usize>,
     /// The type of the object in the first call. A later call that gives another type fails.
@@ -48,19 +45,11 @@ impl FieldMat {
     pub fn source_for(
         parameters: &Arc<ExecutionParameters>,
         data: &ObjectData,
-        resolution_policy: ResolutionPolicy,
         indices: Vec<usize>,
     ) -> Outcome<MatSource> {
-        let filter = match resolution_policy {
-            // Such a value is responsible for everything below it.
-            ResolutionPolicy::ParentManaged => OutputFilter::unbounded(),
-            ResolutionPolicy::Standard => {
-                OutputFilter::for_field(has_resolver(&parameters.request.dispatcher_registry))
-            }
-        };
+        let filter = OutputFilter::for_field(has_resolver(&parameters.request.dispatcher_registry));
         let object_type = data.object_type().name.to_string();
-        let mat =
-            Self { parameters: parameters.clone(), filter: filter.clone(), resolution_policy, indices, object_type };
+        let mat = Self { parameters: parameters.clone(), filter: filter.clone(), indices, object_type };
         let field = parameters.field()?;
         // A field counts as covered even if the resolver left it out. It would do that again.
         let coverage = key_tree_below(parameters, field, &filter)?;
@@ -71,7 +60,6 @@ impl FieldMat {
         ledger.initialize(first)?;
         Ok(MatSource::Ledger(LedgerMatSource {
             mat_filter: Arc::new(filter),
-            field_resolution_policy: resolution_policy,
             ..LedgerMatSource::new(Arc::new(ledger))
         }))
     }
@@ -89,7 +77,6 @@ impl FieldMat {
             selections: coverage.clone(),
             filter: self.filter.clone(),
             reader: selection.request.mat.field_value_reader.clone(),
-            policy: self.resolution_policy,
         });
         let source = data.clone();
         let returned_coverage = move || {

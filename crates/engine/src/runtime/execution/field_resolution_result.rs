@@ -11,7 +11,6 @@ use cortenql_errors::throwable::CortenQLException;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::field_resolver::PlainList;
@@ -71,8 +70,6 @@ pub struct FieldResolutionResult {
     pub extensions: JsonMap,
     /// The value from the data fetcher. It is the source of the fields below.
     pub original_source: EngineValue,
-    /// How the fields below this one are resolved.
-    pub resolution_policy: ResolutionPolicy,
 }
 impl FieldResolutionResult {
     /// A null result with these errors.
@@ -80,18 +77,13 @@ impl FieldResolutionResult {
         Self { errors, ..Self::default() }
     }
     /// A result with what came along with a fetched value. The fetched value becomes the original source.
-    pub fn from_fetched_value(
-        engine_result: EngineResult,
-        fetched: FetchedValue,
-        resolution_policy: ResolutionPolicy,
-    ) -> Self {
+    pub fn from_fetched_value(engine_result: EngineResult, fetched: FetchedValue) -> Self {
         Self {
             engine_result,
             errors: fetched.errors,
             local_context: fetched.local_context,
             extensions: fetched.extensions,
             original_source: fetched.value,
-            resolution_policy,
         }
     }
 }

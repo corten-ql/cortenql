@@ -1,12 +1,10 @@
 //! The values that resolvers return and that objects hold.
 //!
-//! Besides plain values, a resolver can return references that the engine resolves later, and wrappers
-//! that change how the fields below are resolved. See `resolution_policy` for the effect of those.
+//! Besides plain values, a resolver can return references that the engine resolves later.
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::IllegalArgumentException;
 use serde_json::Value;
 
 use crate::api::engine_object_data::{EngineObjectData, NodeReference, RootFieldReference, SyncEngineObjectData};
@@ -28,17 +26,12 @@ pub enum EngineValue {
     NodeReference(Arc<dyn NodeReference>),
     /// A root field that the engine resolves when the value is needed.
     RootFieldReference(Arc<dyn RootFieldReference>),
-    /// A value that provides everything below it. See [`ParentManagedValue`].
-    ParentManaged(ParentManagedValue),
-    /// A value below a parent managed one whose fields are resolved normally again.
-    /// See [`StandardResolutionValue`].
-    StandardResolution(StandardResolutionValue),
     /// A value only its module understands. Its fields must have resolvers.
     Opaque(Arc<dyn Any + Send + Sync>),
 }
 
 impl EngineValue {
-    /// Whether this is [`EngineValue::Null`]. A wrapper around null is not null.
+    /// Whether this is [`EngineValue::Null`].
     pub fn is_null(&self) -> bool {
         matches!(self, Self::Null)
     }
@@ -92,8 +85,6 @@ impl PartialEq for EngineValue {
             (Self::Object(a), Self::Object(b)) => same(a, b),
             (Self::NodeReference(a), Self::NodeReference(b)) => same(a, b),
             (Self::RootFieldReference(a), Self::RootFieldReference(b)) => same(a, b),
-            (Self::ParentManaged(a), Self::ParentManaged(b)) => a == b,
-            (Self::StandardResolution(a), Self::StandardResolution(b)) => a == b,
             (Self::Opaque(a), Self::Opaque(b)) => same(a, b),
             _ => false,
         }
@@ -110,57 +101,7 @@ impl fmt::Debug for EngineValue {
             Self::Object(data) => write!(f, "Object({})", data.object_type().name),
             Self::NodeReference(node) => write!(f, "NodeReference({})", node.object_type().name),
             Self::RootFieldReference(root) => write!(f, "RootFieldReference({})", root.root_field_path().join(".")),
-            Self::ParentManaged(value) => value.fmt(f),
-            Self::StandardResolution(value) => value.fmt(f),
             Self::Opaque(_) => f.write_str("Opaque"),
         }
     }
-}
-
-/// Returned by a resolver that provides everything below its field. The engine skips the resolvers
-/// of the nested fields and reads their values from this one.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParentManagedValue {
-    value: Arc<EngineValue>,
-}
-
-/// Returned below a [`ParentManagedValue`] by a field whose own fields should be resolved normally
-/// again, such as a reference to a node.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StandardResolutionValue {
-    value: Arc<EngineValue>,
-}
-
-impl ParentManagedValue {
-    /// Fails for another `ParentManagedValue` or a `StandardResolutionValue`.
-    pub fn new(value: EngineValue) -> Result<Self, IllegalArgumentException> {
-        reject_nesting("ParentManagedValue", &value)?;
-        Ok(Self { value: Arc::new(value) })
-    }
-    /// The wrapped value.
-    pub fn value(&self) -> &EngineValue {
-        &self.value
-    }
-}
-
-impl StandardResolutionValue {
-    /// Fails for another `StandardResolutionValue` or a `ParentManagedValue`.
-    pub fn new(value: EngineValue) -> Result<Self, IllegalArgumentException> {
-        reject_nesting("StandardResolutionValue", &value)?;
-        Ok(Self { value: Arc::new(value) })
-    }
-    /// The wrapped value.
-    pub fn value(&self) -> &EngineValue {
-        &self.value
-    }
-}
-
-/// Fails if `value` is a wrapper, which `wrapper` cannot contain.
-fn reject_nesting(wrapper: &str, value: &EngineValue) -> Result<(), IllegalArgumentException> {
-    let inner = match value {
-        EngineValue::ParentManaged(_) => "ParentManagedValue",
-        EngineValue::StandardResolution(_) => "StandardResolutionValue",
-        _ => return Ok(()),
-    };
-    Err(IllegalArgumentException(format!("A {wrapper} cannot contain a {inner}")))
 }
