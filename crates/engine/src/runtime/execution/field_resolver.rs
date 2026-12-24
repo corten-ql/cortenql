@@ -792,7 +792,11 @@ impl ResultBuilder {
     fn item(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<FieldCell> {
         let fetched = to_fetched_value(item.clone());
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = self.build(item_type, fetched, true).unwrap_or_else(|failure| {
+        let result = match FailedItem::of(item) {
+            Some(failure) => Err(failure),
+            None => self.build(item_type, fetched, true),
+        };
+        let result = result.unwrap_or_else(|failure| {
             self.parameters.request.note_failure();
             Value::Failed(failure)
         });
@@ -816,6 +820,19 @@ impl ResultBuilder {
         // One that is for another check starts when somebody asks for it, see `start_field_check`.
         let check = if is_for_check { check } else { self.parameters.scope().drive(check) };
         Ok(FieldCell::from([raw, check]))
+    }
+}
+
+/// An item of a list that could not be made. The other items stay.
+pub(crate) struct FailedItem(Throwable);
+impl FailedItem {
+    /// The value to put into the list.
+    pub fn value(failure: Throwable) -> EngineValue {
+        EngineValue::Opaque(Arc::new(Self(failure)))
+    }
+    fn of(value: &EngineValue) -> Option<Throwable> {
+        let EngineValue::Opaque(value) = value else { return None };
+        value.downcast_ref().map(|Self(failure)| failure.clone())
     }
 }
 

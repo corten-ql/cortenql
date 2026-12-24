@@ -19,6 +19,7 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::JsonMap;
+use crate::runtime::execution::field_resolver::FailedItem;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 
 /// The built-in resolvers for the fields that the schema has. Modules can not have resolvers for the
@@ -85,7 +86,8 @@ fn namespace_fields(schema: &EngineSchema) -> Result<Vec<(Name, Name, GraphQLObj
 enum Kind {
     /// `Query.node`: a reference to the node whose global ID is the `id` argument.
     Node,
-    /// `Query.nodes`: a reference for each global ID in the `ids` argument, in the same order.
+    /// `Query.nodes`: a reference for each global ID in the `ids` argument, in the same order. An ID that is wrong
+    /// is an error at its place.
     Nodes,
     /// Namespaces have no data of their own.
     Namespace(GraphQLObjectType),
@@ -112,8 +114,9 @@ impl BuiltinResolver {
                     let message = "Expected 'ids' argument to be a list. This should never occur.";
                     return Err(IllegalArgumentException(message.into()).into());
                 };
-                let nodes = ids.iter().map(|id| node_reference(Some(id), context));
-                Ok(nodes.collect::<Result<Vec<_>, _>>()?.into())
+                // A client can have an old ID, which must not cost it the other nodes.
+                let node = |id| node_reference(Some(id), context).unwrap_or_else(FailedItem::value);
+                Ok(ids.iter().map(node).collect::<Vec<_>>().into())
             }
             Kind::Namespace(object_type) => {
                 let data = ResolvedEngineObjectData::new(object_type.clone(), Default::default());
@@ -133,14 +136,19 @@ fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionConte
         let id = id.map_or("null".to_owned(), JsonValue::to_string);
         return Err(failure(format!("Expected GlobalID \"{id}\" to be a string. This should never occur.")));
     };
-    let type_name = context.global_id_codec().deserialize(id)?.type_name;
+    let codec = context.global_id_codec();
+    let decoded = codec.deserialize(id)?;
+    let type_name = decoded.type_name;
     let found = format!("Expected GlobalId \"{id}\" with type name '{type_name}' to match a named object type");
     let object_type = context.full_schema().schema().get_object(&type_name);
     let object_type = object_type.ok_or_else(|| failure(format!("{found} in the schema")))?;
     if !object_type.implements_interfaces.iter().any(|interface| interface.name == "Node") {
         return Err(failure(format!("{found} that extends the Node interface")));
     }
-    Ok(EngineValue::NodeReference(context.create_node_reference(id, object_type)))
+    // An ID can be spelled in several ways. The node is loaded once for all of them, and clients that remember objects
+    // by ID see only one.
+    let id = codec.serialize(&type_name, &decoded.local_id);
+    Ok(EngineValue::NodeReference(context.create_node_reference(&id, object_type)))
 }
 
 impl FieldResolverExecutor for BuiltinResolver {
