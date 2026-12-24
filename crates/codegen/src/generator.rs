@@ -612,7 +612,7 @@ impl<'a> Generator<'a> {
             self.implement("resolver::SubscriptionField", marker, "");
             return Ok(());
         }
-        let is_mutation = is_root(&self.schema.schema_definition.mutation);
+        let is_mutation = self.mutation_types.contains(&object.name);
         let mut traits = vec![
             if resolver.is_batching { "BatchedField" } else { "UnbatchedField" },
             if is_mutation { "MutationField" } else { "HasObjectValue" },
