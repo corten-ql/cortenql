@@ -258,13 +258,13 @@ impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subsc
             let context = ResolverContext::new(context.clone(), executor.fragments.clone());
             let context = SubscriptionContext::<F>::new(context, selector)?;
             let events =
-                handle_tenant_errors_async(R::resolver_name(), async { self.0.subscribe(context.clone()).await })
+                handle_module_errors_async(R::resolver_name(), async { self.0.subscribe(context.clone()).await })
                     .await?;
             context.stream_runs();
             let events = stream::try_unfold((events, context), |(mut events, context)| async {
                 // The stream is code of the module too, and it can panic.
                 let next = async { events.next().await.transpose() };
-                let Some(event) = handle_tenant_errors_async(R::resolver_name(), next).await? else { return Ok(None) };
+                let Some(event) = handle_module_errors_async(R::resolver_name(), next).await? else { return Ok(None) };
                 Ok(Some((event.to_engine(&context)?, (events, context))))
             });
             Ok(EventSource::value(events.boxed()))
