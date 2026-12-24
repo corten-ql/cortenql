@@ -146,6 +146,8 @@ fn kind_of_variable(schema: &SchemaSpec, name: &str) -> &'static str {
 
 struct Reference<'a> {
     case: &'a Case,
+    /// The schema that the client sees. Resolvers see all of that of the case.
+    visible: &'a SchemaSpec,
     variables: JsonMap,
     response: Response,
     /// The fields that were fetched, by object, response key and arguments, and the calls for them.
@@ -203,18 +205,25 @@ impl Unread {
 
 /// Executes the request of the case.
 pub fn execute(case: &Case) -> Response {
+    execute_for(case, &case.schema)
+}
+/// Executes the request of a client who only sees this part of the schema. It must allow the request.
+pub fn execute_for(case: &Case, visible: &SchemaSpec) -> Response {
     let rejected = || {
         let errors = BTreeSet::from([(Path::default(), ErrorKind::Request)]);
         Response { errors, ..Response::default() }
     };
     let Some(operation) = case.operation.selected() else { return rejected() };
-    let Ok(variables) = coerce_variable_values(&case.schema, &operation.variables, &case.variables) else {
+    let coerce = |schema| coerce_variable_values(schema, &operation.variables, &case.variables);
+    // The client cannot send what it does not see, but resolvers get the defaults of that.
+    let Ok(variables) = coerce(visible).and_then(|_| coerce(&case.schema)) else {
         let mut response = rejected();
         response.features.insert("variable.rejected", 1);
         return response;
     };
     let mut reference = Reference {
         case,
+        visible,
         variables,
         response: Response::default(),
         fetched: HashMap::new(),
@@ -1021,6 +1030,14 @@ impl<'a> Reference<'a> {
                 self.saw_if(*name != object.type_name, "abstract_type");
                 let sets: Vec<_> =
                     fields.iter().map(|collected| (&collected.field.selections[..], collected.in_fragment)).collect();
+                if !self.visible.is_possible(name, &object.type_name) {
+                    self.saw("result.hidden_type");
+                    let _ = self.hidden(|this| {
+                        let _ = this.load(object, path);
+                        this.execute_selection_set(object, place, &sets, path)
+                    });
+                    return self.handle_field_error(ty, path, ErrorKind::Coercion);
+                }
                 if let Err(kind) = self.load(object, path) {
                     // Fields with resolvers do not need the node.
                     let _ = self.hidden(|this| this.execute_selection_set(object, place, &sets, path));
@@ -1031,7 +1048,7 @@ impl<'a> Reference<'a> {
                 completed
             }
             (TypeRef::Named(name), WorldValue::Scalar(value)) if !self.case.schema.is_composite(name) => {
-                let converted = match self.case.schema.get(name) {
+                let converted = match self.visible.get(name) {
                     Some(TypeKind::Enum { values }) => {
                         let is_known = value.as_str().is_some_and(|value| values.iter().any(|known| known == value));
                         is_known.then(|| value.clone())
