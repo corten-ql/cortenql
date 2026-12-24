@@ -22,6 +22,7 @@ use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
+use crate::dataloader::waits::CallId;
 use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;
@@ -148,6 +149,8 @@ pub struct PlanParameters {
     pub caller_override: Option<Caller>,
     /// What is needed of each object, if this is the plan of an operation and a selective resolver asked for it.
     pub needed_fields: Arc<OnceLock<Arc<NeededFields>>>,
+    /// The call of a resolver that executes this and waits for it, if one does.
+    pub for_call: Option<CallId>,
 }
 
 /// The state of an execution at one place: a field, a list item, an object or the root of a plan.
@@ -471,6 +474,7 @@ impl ExecutionParameters {
                 attribution: plan.attribution.clone(),
                 caller_override: self.plan.caller_override.clone(),
                 needed_fields: Arc::default(),
+                for_call: self.plan.for_call,
             }),
             selection_set: plan.selection_set.clone(),
             step_info,
