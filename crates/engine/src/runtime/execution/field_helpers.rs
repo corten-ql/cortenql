@@ -117,9 +117,12 @@ pub fn to_fetched_value(value: EngineValue) -> FetchedValue {
 ///
 /// They are made from the selections of all occurrences of the field, with the fragments
 /// and variables of the scope of `context`. A selective resolver is also told what others need of its object.
+/// `is_reference_to_root_field` says that the field gave such a reference, and that these are for the root field.
+/// Whether that one is selective only shows when it is resolved, so it is always told everything.
 pub fn engine_selection_set(
     parameters: &ExecutionParameters,
     context: &EngineExecutionContextImpl,
+    is_reference_to_root_field: bool,
 ) -> Outcome<Option<Arc<dyn EngineSelectionSet>>> {
     let type_name = parameters.step_info.ty.inner_named_type();
     if !parameters.schema().schema().types.get(type_name).is_some_and(is_composite) {
@@ -127,7 +130,8 @@ pub fn engine_selection_set(
     }
     let (field, scope) = (parameters.field()?, context.field_scope());
     let variables = if scope.variables.is_empty() { &parameters.plan.coerced_variables } else { &scope.variables };
-    let told = if is_resolved_selectively(parameters)? { Told::new(parameters)? } else { None };
+    let needs_all = is_reference_to_root_field || is_resolved_selectively(parameters)?;
+    let told = if needs_all { Told::new(parameters)? } else { None };
     let known = told.as_ref().map_or(&*parameters.constants.resolver_selections, Told::known);
     if let Some(selections) = known.get(field, &scope.fragments, variables) {
         return Ok(Some(selections));
