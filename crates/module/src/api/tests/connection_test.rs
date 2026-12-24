@@ -62,6 +62,8 @@ fn huge_pages_do_not_overflow() {
     assert_eq!(("bc".to_owned(), false), titles(arguments().first(i32::MAX).after(cursor(0))));
     assert_eq!(("abc".to_owned(), false), titles(arguments().last(i32::MAX)));
     assert_eq!((String::new(), false), titles(arguments().first(1).after(cursor(99))));
+    // There are fewer items than when the client got the cursor.
+    assert_eq!(("bc".to_owned(), false), titles(arguments().last(2).before(cursor(50))));
 }
 
 #[test]
