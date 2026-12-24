@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Security
+- A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
+
 ## 0.1.0 - 2026-12-24
 
 The first release on crates.io. It is unstable: the API will change between 0.1 versions, and it has not been used in production. The changes are those since the pre-release below.
