@@ -22,6 +22,7 @@
 - [Scopes](concepts/scopes.md)
 - [`@defer`](concepts/defer.md)
 - [Instrumentation](concepts/instrumentation.md)
+- [Limits](concepts/limits.md)
 - [Errors](concepts/errors.md)
 
 # Examples

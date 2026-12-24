@@ -10,15 +10,18 @@
 - A value that a data fetcher of the engine returns together with an error is guarded by the access check of its field. Before, the error let the value past the check. Resolvers with `#[resolver]` cannot return both.
 - The caches of parsed queries and of query plans are limited by the memory that they take, about 192 MiB together, and no longer by the number of queries. Before, 30 different queries of 0.2 MB kept 2.7 GB. `with_query_cache_bytes` on the builder changes the limit. Queries with errors are not remembered anymore.
 - The validation of a query stops after a million steps, which take a fraction of a second, and refuses the query with one error. Before, a query of 19 KB could keep a processor core busy for 27 seconds.
+- An operation can select at most 10,000 fields, where a fragment counts wherever it is spread. `with_max_query_fields` on the builder changes that, and `with_max_query_depth` sets how many fields can be nested.
+- A query about the schema can select at most 500 fields, and none of the lists of `__Type` below itself, as in `fields { type { fields { name } } }`. Before, 109 bytes could ask for 4.4 MB. The queries of GraphiQL and other tools fit.
+
+### Added
+- `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
+- `with_introspection(false)` on the builder refuses `__schema` and `__type` in the queries of clients.
 
 ### Changed
 - `cortenql_tenant_api` and `cortenql_tenant_runtime` are one package, `cortenql_module`. `cortenql::tenant_api` is now `cortenql::module::api`, and `cortenql::tenant_runtime` is `cortenql::module::runtime`. The prelude and the names at the root of `cortenql` are the same.
 - `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 - `CachedQueryPlanFactory::new` takes the maximum in bytes instead of the number of plans, and `DEFAULT_MAXIMUM_SIZE` is now `DEFAULT_MAXIMUM_BYTES`. The metric `cortenql.query_plan.cache.eviction_weight` counts bytes.
-
-### Added
-- `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 
 ## 0.1.0 - 2026-12-24
 
