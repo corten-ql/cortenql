@@ -1,9 +1,9 @@
 //! The directives, scalars and types that CortenQL adds to every schema.
 use std::sync::LazyLock;
 
-use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, Type};
+use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, OperationType, Type};
 use apollo_compiler::parser::SourceSpan;
-use apollo_compiler::{Name, Node};
+use apollo_compiler::{name, Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::source_location::at;
@@ -395,12 +395,16 @@ impl RegistryBuilder<'_> {
         })
     }
 
-    /// Adds the `extend type Query` with `node` and `nodes`. An existing field of either name, in the
-    /// definition of `Query` or an extension, is an error unless allowed.
+    /// Extends the query type with `node` and `nodes`. An existing field of either name, in its definition or an
+    /// extension, is an error unless allowed.
     fn add_node_query_fields(&mut self) -> Result<(), Throwable> {
         let registries = [&*self.building, self.extant];
-        let definition = self.get_type("Query").and_then(Definition::as_object_type_definition);
-        let extensions = registries.into_iter().flat_map(|registry| registry.object_type_extensions("Query"));
+        // The schema can have a definition that calls the query type something else.
+        let definition = registries.into_iter().find_map(TypeDefinitionRegistry::schema_definition);
+        let mut operations = definition.into_iter().flat_map(|it| &it.root_operations);
+        let query = operations.find(|it| it.0 == OperationType::Query).map_or(name!("Query"), |it| it.1.clone());
+        let definition = self.get_type(&query).and_then(Definition::as_object_type_definition);
+        let extensions = registries.into_iter().flat_map(|registry| registry.object_type_extensions(&query));
         let mut fields = definition.into_iter().flat_map(|it| &it.fields).chain(extensions.flat_map(|it| &it.fields));
         let existing = fields.find(|field| field.name == "node" || field.name == "nodes").map(|field| field.location());
         drop(fields);
@@ -413,7 +417,11 @@ impl RegistryBuilder<'_> {
                 )
             });
         }
-        self.building.add(DEFAULTS.type_extensions("Query")[0].clone())
+        let mut extension = DEFAULTS.object_type_extensions("Query").next().expect("the default schema has it").clone();
+        if extension.name != query {
+            extension.make_mut().name = query;
+        }
+        self.building.add(Definition::ObjectTypeExtension(extension))
     }
 
     /// Adds `Query`, `Mutation` and `Subscription` and a `schema` definition that wires the ones added.

@@ -137,6 +137,15 @@ fn rejects_redefined_defaults() {
 }
 
 #[test]
+fn the_node_fields_are_in_the_query_type_of_the_schema() {
+    let sdl = "schema { query: Q }  type Q { user: User }  type User implements Node { id: ID! }";
+    let registry = with_defaults(&format!("{sdl}  type Query {{ a: Int }}"));
+    assert!(query_node_fields(&registry).is_empty());
+    let schema = GraphQLSchema::make_unexecutable_schema(registry).unwrap();
+    assert!(["user", "node", "nodes"].iter().all(|field| schema.get_object("Q").unwrap().fields.contains_key(*field)));
+}
+
+#[test]
 fn rejects_manually_defined_root_types() {
     let query = "type Query { existingField: String }";
     assert_rejected(query, STRICT, &["Root type Query", "cannot be manually defined"]);
