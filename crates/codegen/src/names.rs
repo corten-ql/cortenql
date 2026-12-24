@@ -77,6 +77,23 @@ impl Scope {
         self.0.insert(name.clone());
         name
     }
+
+    /// Reserves what `convert` makes of each name, and gives the results in the order of `names`.
+    ///
+    /// If several become the same, the one that is written like that already gets it, or else the first in the
+    /// alphabet. Who gets it must not depend on the order in the schema: the code would still compile after two fields
+    /// change places, and read the other one.
+    pub fn add_all<'n>(
+        &mut self,
+        names: impl IntoIterator<Item = &'n str>,
+        convert: impl Fn(&str) -> String,
+    ) -> Vec<String> {
+        let mut names: Vec<_> = names.into_iter().enumerate().collect();
+        names.sort_by_key(|(_, name)| (convert(name) != **name, *name));
+        let mut added: Vec<_> = names.into_iter().map(|(index, name)| (index, self.add(convert(name)))).collect();
+        added.sort_by_key(|(index, _)| *index);
+        added.into_iter().map(|(_, name)| name).collect()
+    }
 }
 
 /// `filmCount` and `film_count` become `FilmCount`.

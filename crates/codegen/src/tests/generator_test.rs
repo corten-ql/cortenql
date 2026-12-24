@@ -46,12 +46,35 @@ fn types_whose_rust_names_are_the_same_get_different_ones() {
         type Film_Set { a: Int } type FilmSet { a: Int } type FilmSetBuilder { a: Int }",
     );
     for declaration in [
-        "pub struct FilmSet = \"Film_Set\", FilmSetBuilder_;",
-        "pub struct FilmSet_ = \"FilmSet\", FilmSet_Builder;",
+        "pub struct FilmSet = \"FilmSet\", FilmSetBuilder_;",
+        "pub struct FilmSet_ = \"Film_Set\", FilmSet_Builder;",
         "pub struct FilmSetBuilder = \"FilmSetBuilder\", FilmSetBuilderBuilder;",
     ] {
         assert!(code.contains(declaration), "{declaration}");
     }
+}
+
+#[test]
+fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
+    let fields = ["fooBar(a: Int): Int @resolver", "foo_bar(b: Int): Int @resolver", "film: Int", "filmOrThrow: Int"];
+    let types = ["type Film_Set { a: Int }", "type FilmSet { a: Int }", "enum E { NEW_HOPE NewHope }"];
+    let lines = |fields: &[&str], types: &[&str]| {
+        let code = generate(&format!("extend type Query {{ {} }} {}", fields.join(" "), types.join(" ")));
+        let mut lines: Vec<_> = code.lines().map(str::to_owned).collect();
+        lines.sort();
+        (code, lines)
+    };
+    let (code, sorted) = lines(&fields, &types);
+    let (_, reversed) = lines(&fields.iter().rev().copied().collect::<Vec<_>>(), &types);
+    assert_eq!(sorted, reversed);
+    let (_, reversed) = lines(&fields, &types.iter().rev().copied().collect::<Vec<_>>());
+    assert_eq!(sorted, reversed);
+    // A name that is the same in Rust stays as it is.
+    let getter = |function: &str, field: &str| {
+        code.contains(&format!("{function}(&self) -> ::cortenql_module::api::Result<Option<i32>> {{\n        self.0.read(\"{field}\", None)"))
+    };
+    assert!(getter("fn foo_bar", "foo_bar") && getter("fn foo_bar_", "fooBar"), "{code}");
+    assert!(getter("fn film_or_throw", "filmOrThrow") && code.contains("fn film_or_throw_("), "{code}");
 }
 
 #[test]
