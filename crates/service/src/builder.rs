@@ -158,7 +158,8 @@ impl CortenQLBuilder {
     /// Limits how much memory remembered queries take, in bytes. It is an estimate. By default it is 192 MiB.
     ///
     /// A third is for parsed documents, in each schema that clients use, and the rest for query plans. A query that
-    /// does not fit is parsed and planned again for each request.
+    /// does not fit is parsed and planned again for each request. Each schema can take that third, so a service with many
+    /// scopes can take more than `bytes` in total.
     pub fn with_query_cache_bytes(mut self, bytes: u64) -> Self {
         self.document_cache_bytes = bytes / 3;
         self.engine_configuration.query_plan_cache_bytes = bytes - bytes / 3;
