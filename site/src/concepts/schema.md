@@ -18,7 +18,7 @@ Three things are particular to CortenQL:
 {{#include ../../snippets/getting-started/main.rs:module}}
 ```
 
-[`module!`](api:cortenql/macro.module.html) goes into `lib.rs` or `main.rs`, once. It reads every `.graphqls` file in the folder `schema` next to the `Cargo.toml`, and puts the types into `crate::schema`. There is no list of files. Several schemas in one crate need [the parts of `module!`](tenants.md#by-hand).
+[`module!`](api:cortenql/macro.module.html) goes into `lib.rs` or `main.rs`, once. It reads every `.graphqls` file in the folder `schema` next to the `Cargo.toml`, and puts the types into `crate::schema`. There is no list of files. Several schemas in one crate need [the parts of `module!`](modules.md#by-hand).
 
 This is what the schema above becomes:
 

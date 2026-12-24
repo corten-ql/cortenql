@@ -4,10 +4,10 @@ The examples are in [`examples/`](repo:examples) of the repository. They use the
 
 | Example | Read it for |
 | --- | --- |
-| [CLI starter](cli-starter.md) | the smallest complete service: one tenant, a command line and an HTTP server with GraphiQL |
+| [CLI starter](cli-starter.md) | the smallest complete service: one module, a command line and an HTTP server with GraphiQL |
 | [Todo app](todo-app.md) | a list of tasks with a page in the browser: queries, mutations and errors, seen from the client |
-| [Blog app](blog-app.md) | a blog with a database, on axum and sqlx: two tenants, batching, pages, access checks, errors with codes |
-| [Star Wars](starwars.md) | a larger graph: two tenants whose types refer to each other, pages, mutations, private data, request context |
+| [Blog app](blog-app.md) | a blog with a database, on axum and sqlx: two modules, batching, pages, access checks, errors with codes |
+| [Star Wars](starwars.md) | a larger graph: two modules whose types refer to each other, pages, mutations, private data, request context |
 | [`tutorials`](repo:examples/tutorials) | one short file for each topic, without a server: resolvers, batching, scopes, variables. Its types come from a build script |
 
 All but the tutorials have the same layout: each crate in `modules/` has a part of the schema and its resolvers, and `src/` only has the app that runs them.

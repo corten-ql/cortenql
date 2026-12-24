@@ -1,4 +1,4 @@
-//! Parts of the tenant API that do not depend on the types of a schema. Upstream, its Kotlin and
+//! Parts of the API that do not depend on the types of a schema. Upstream, its Kotlin and
 //! Java versions share them.
 //!
 //! Variables need no normalization here, since values are converted when they are put into a map.

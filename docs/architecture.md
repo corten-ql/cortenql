@@ -6,7 +6,7 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
-| `cortenql` | what consumers import: the prelude, tenants and their composition | codegen, engine, errors, graphql, macros, module, service |
+| `cortenql` | what consumers import: the prelude, modules and their composition | codegen, engine, errors, graphql, macros, module, service |
 | `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
 | `module` | `api`: resolver traits, contexts, support for generated types. `runtime`: registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros |
 | `engine` | planning, execution, batching, wiring | errors, graphql |
@@ -32,7 +32,7 @@ These are the normal dependencies; tests may use more. `python3 .github/scripts/
 
 What follows from them:
 
-- The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
+- The engine knows nothing about services, modules or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
 - The service does not depend on the crate that modules are written with.
 - In `module`, `runtime` uses `api` and not the other way around. No tool checks this one.
 - Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time. `cortenql` depends on it only to give build scripts `cortenql::build`, so that a service needs no other framework crate.
@@ -41,17 +41,17 @@ What follows from them:
 
 ## Composing a service
 
-Each module of an app is a package in its folder `modules`, with SDL in a folder `schema` and `cortenql::module!()` in its `lib.rs`. `crates/cortenql/src/tenant.rs` documents it.
+Each module of an app is a package in its folder `modules`, with SDL in a folder `schema` and `cortenql::module!()` in its `lib.rs`. `crates/cortenql/src/compose.rs` documents it.
 
 **Types.** `module!` calls `schema!` without files, which reads the `schema` folders of all packages in `modules` and of the app itself. So every module has its own copy of the Rust types of the whole schema, and types of different modules can refer to each other without a dependency between their crates. The copies never meet: modules only exchange values through the engine, which knows types by their names. A field with `@backingData` exists only in the module that declares it. The price is that a change of any schema file rebuilds all modules of the app. `schema!` with a list of files has only the types of those.
 
-**The service.** `module()` returns a `Tenant`: the SDL of the module's own files, and where its resolvers are registered. The host calls `compose` with the modules it wants, which makes the resolvers with the services of their module. The schema of the service is the SDL of the modules in order, and a module that is left out is gone with its fields. The service then only starts if the others do not need its types.
+**The service.** `module()` returns a `Module`: the SDL of the module's own files, and where its resolvers are registered. The host calls `compose` with the modules it wants, which makes the resolvers with the services of their module. The schema of the service is the SDL of the modules in order, and a module that is left out is gone with its fields. The service then only starts if the others do not need its types.
 
 **A file with the types.** This is off by default. If the `build.rs` of a module calls `cortenql::build`, it writes the same code to `schema.rs` in `OUT_DIR`, and `module!` includes that file. It knows of it by the variable `CORTENQL_SCHEMA`, which the build script sets.
 
 **New files.** Cargo rebuilds a crate when a file that it included changes or disappears, but it does not see a new file in a folder. In debug builds `compose` compares the folder with the files that were compiled in, and fails if one is missing. A module with `cortenql::build` does not need this, because its build script tells Cargo to watch the folders.
 
-`crates/cortenql/tests/module.rs` tests `module!`, and `compose.rs` next to it tests `compose` with tenants made by hand. `.github/scripts/check_consumer.sh` builds a service that `cortenql new` creates outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
+`crates/cortenql/tests/module.rs` tests `module!`, and `compose.rs` next to it tests `compose` with modules made by hand. `.github/scripts/check_consumer.sh` builds a service that `cortenql new` creates outside of this repository, so that it only works if a project really needs nothing but `cortenql`.
 
 ## What happens to a request
 
@@ -59,7 +59,7 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 2. **Document.** The engine parses and validates the operation against the client's schema. Valid documents are cached by their text, up to an estimated number of bytes.
 3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached in the same way.
 4. **Execution.** `runtime::execution` walks the plan. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.
-5. **Resolvers.** `runtime::resolvers` calls the executors of tenant modules. Calls to the same resolver that start in the same tick are collected into one batch (`dataloader`). All of this runs in one Tokio task per request. Node references are resolved by the node resolver of their type, again in batches.
+5. **Resolvers.** `runtime::resolvers` calls the executors of modules. Calls to the same resolver that start in the same tick are collected into one batch (`dataloader`). All of this runs in one Tokio task per request. Node references are resolved by the node resolver of their type, again in batches.
 6. **Completion.** Values are checked against the schema, errors get their path and location, and nulls move up to the nearest nullable field.
 7. **Result.** Without `@defer` there is one result. With it, `runtime::incremental` delivers an initial result and then updates as deferred groups finish.
 
@@ -82,13 +82,13 @@ A subscription goes through this once to start: its resolver returns a stream of
 | `wiring` | creates an engine from a schema and modules; the built-in `node` and `nodes` fields |
 | `dataloader` | batching by tick |
 
-## Tenant modules
+## Resolvers of a module
 
-A `TenantModule` is a list of resolvers with what the engine has to know about each: the field or node type, whether it batches, whether it is selective, and its required selections. `#[resolver]` adds an entry to a list that the linker collects (`inventory`), and `module!` and `tenant_module!` take the entries of their Rust module. `load_modules` turns modules into the executors that the engine calls.
+A `Resolvers` is a list of resolvers with what the engine has to know about each: the field or node type, whether it batches, whether it is selective, and its required selections. `#[resolver]` adds an entry to a list that the linker collects (`inventory`), and `module!` and `resolvers!` take the entries of their Rust module. `load_modules` turns modules into the executors that the engine calls.
 
-Resolvers are ordinary values. What they share, such as a database, comes from the `Services` of their module by type, so two tenants can each have a service of the same type.
+Resolvers are ordinary values. What they share, such as a database, comes from the `Services` of their module by type, so two modules can each have a service of the same type.
 
-All three macros use the caller's Cargo package name, version and Rust module path. The collector selects the exact module and its descendants, so `app::films_extra` is outside `app::films`. Two versions of the same tenant can coexist. Two sources with identical package name, version and module path still share the same key. Only selected tenants contribute resolvers.
+All three macros use the caller's Cargo package name, version and Rust module path. The collector selects the exact module and its descendants, so `app::films_extra` is outside `app::films`. Two versions of the same module can coexist. Two sources with identical package name, version and module path still share the same key. Only selected modules contribute resolvers.
 
 ## Errors
 

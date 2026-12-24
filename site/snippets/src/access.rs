@@ -47,8 +47,8 @@ fn staff_only(ctx: &Context) -> Result<()> {
 
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
-    let tenant = Tenant::new(generated::SDL, tenant_module!("books")?);
+    let module = Module::new(generated::SDL, resolvers!("books")?);
     let checks = AccessChecks::new().field(book::PurchasePrice, staff_only);
-    compose([tenant])?.with_checker_executor_factory(Arc::new(checks)).build().await
+    compose([module])?.with_checker_executor_factory(Arc::new(checks)).build().await
 }
 // ANCHOR_END: checks

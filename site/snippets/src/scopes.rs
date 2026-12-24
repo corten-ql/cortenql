@@ -30,7 +30,7 @@ pub fn till() -> Result<ScopeConfig> {
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
     let schema = SchemaConfiguration::from_sdl(generated::SDL).with_scopes([website()?, till()?]);
-    let modules = load_modules([tenant_module!("shop")?])?;
+    let modules = load_modules([resolvers!("shop")?])?;
     CortenQL::builder().with_schema_configuration(schema).with_modules(modules).build().await
 }
 // ANCHOR_END: service

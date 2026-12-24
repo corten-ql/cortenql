@@ -7,7 +7,7 @@ use super::starwars::*;
 use super::*;
 
 /// `Query.search` finds as many films as its limit says.
-fn with_search() -> TenantModule {
+fn with_search() -> Resolvers {
     module()
         .field::<query::Film, _>(|ctx| async move {
             Film::builder(&ctx).id(ctx.arguments().id()?).title("A").type_("film").build().map(Some)
@@ -20,7 +20,7 @@ fn with_search() -> TenantModule {
 fn film(fields: &str) -> String {
     format!("{{ film(id: \"{}\") {{ {fields} }} }}", global_id("Film", "1"))
 }
-async fn summary(module: TenantModule) -> JsonValue {
+async fn summary(module: Resolvers) -> JsonValue {
     data(module, &film("summary")).await["film"]["summary"].take()
 }
 
