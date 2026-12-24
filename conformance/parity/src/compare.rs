@@ -1,7 +1,7 @@
 //! Compares the answers of the two apps to the same request.
 use std::collections::BTreeMap;
 
-use base64::prelude::{Engine as _, BASE64_URL_SAFE, BASE64_URL_SAFE_NO_PAD};
+use base64::prelude::{Engine as _, BASE64_STANDARD, BASE64_URL_SAFE, BASE64_URL_SAFE_NO_PAD};
 use serde_json::{json, Map, Value};
 
 /// Two answers are the same, or they differ for a known reason, or they should not differ.
@@ -17,7 +17,7 @@ pub enum Verdict {
 
 /// Compares what Viaduct answered to the request with what CortenQL answered.
 pub fn compare(request: &Value, viaduct: &Value, cortenql: &Value) -> Verdict {
-    if let Some(reason) = known(viaduct, cortenql) {
+    if let Some(reason) = known(request, viaduct, cortenql) {
         return Verdict::Known(reason);
     }
     let (expected, actual) = (whole(&by_value(viaduct)), whole(&by_value(cortenql)));
@@ -61,7 +61,11 @@ pub fn compare(request: &Value, viaduct: &Value, cortenql: &Value) -> Verdict {
     }
 }
 
-fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
+/// The reason why the answers differ, if it is a known one.
+///
+/// An error of CortenQL alone is no reason, since a mistake of CortenQL could give the same one. The request must have what
+/// the error is about.
+fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
     let failure = viaduct["failure"].as_str().unwrap_or_default();
     let errors = |answer: &Value| whole(answer)["errors"].to_string();
     let (theirs, ours) = (errors(viaduct), errors(cortenql));
@@ -78,21 +82,82 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
         Some("Viaduct gives no response for fragments that contain themselves")
     } else if theirs.contains("Parent job is Completed") {
         Some("Viaduct sometimes fails if a selective resolver runs again")
-    } else if refuses_null(&ours) {
+    } else if refuses_null(&ours) && has_null(request) {
         // Viaduct has another message for one in a list. If resolvers run again, it can lose a node without an error.
         Some("CortenQL has an error for a null in a variable, and Viaduct another one or none")
-    } else if ours.contains("has an invalid value: Expected a") && !theirs.contains("has an invalid value") {
+    } else if refuses_only(cortenql, "has an invalid value: Expected a", |error| has_other_type(request, error))
+        && !theirs.contains("has an invalid value")
+    {
         Some("Viaduct converts variables of another type, such as a number for a String")
     } else if theirs.contains("Could not parse selections _rfr_") {
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
-    } else if theirs.contains("MissingReflection")
-        || theirs.contains("cannot be cast to class")
-        || ours.contains("is an ID of the type")
-    {
+    } else if refuses_only(cortenql, "is an ID of the type", is_id_of_other_type) {
         Some("CortenQL refuses a global ID of another type, and Viaduct gives it to the resolver")
     } else {
         None
     }
+}
+
+/// Whether the answer has errors with the text, and all of them are right.
+fn refuses_only(answer: &Value, text: &str, is_right: impl Fn(&str) -> bool) -> bool {
+    let answer = whole(answer);
+    let messages = answer["errors"].as_array().into_iter().flatten().filter_map(|error| error["message"].as_str());
+    let mut errors = messages.filter(|message| message.contains(text)).peekable();
+    errors.peek().is_some() && errors.all(is_right)
+}
+
+/// Whether the ID in `"…" is an ID of the type Book and not of Author` is one of a book, and a book is not an author.
+fn is_id_of_other_type(error: &str) -> bool {
+    let parts = || {
+        let (id, types) = error.split_once("Invalid GlobalID: \"")?.1.split_once("\" is an ID of the type ")?;
+        let (actual, expected) = types.split_once(" and not of ")?;
+        Some((String::from_utf8(BASE64_STANDARD.decode(id).ok()?).ok()?, actual, expected))
+    };
+    parts().is_some_and(|(id, actual, expected)| {
+        let fits = match expected {
+            "Titled" => ["Book", "Magazine", "Pamphlet"].contains(&actual),
+            expected => actual == expected,
+        };
+        id.split(':').next() == Some(actual) && !fits
+    })
+}
+
+/// Whether the variable in `Variable 'v' has an invalid value: Expected a String input, but it was a 'Integer'` has a
+/// number, and a number is not a string.
+fn has_other_type(request: &Value, error: &str) -> bool {
+    fn has(value: &Value, is_type: &dyn Fn(&Value) -> bool) -> bool {
+        is_type(value)
+            || value.as_array().is_some_and(|items| items.iter().any(|item| has(item, is_type)))
+            || value.as_object().is_some_and(|fields| fields.values().any(|field| has(field, is_type)))
+    }
+    let parts = || {
+        let (variable, types) = error.split_once('\'')?.1.split_once('\'')?;
+        let (expected, actual) = types.split_once("Expected a ")?.1.split_once(" but it was a '")?;
+        Some((variable, expected, actual.split_once('\'')?.0))
+    };
+    parts().is_some_and(|(variable, expected, actual)| {
+        let value = &request["variables"][variable];
+        match actual {
+            "String" => !expected.starts_with("String") && has(value, &Value::is_string),
+            "Boolean" => !expected.starts_with("Boolean") && has(value, &Value::is_boolean),
+            "LinkedHashMap" => has(value, &Value::is_object),
+            "ArrayList" => has(value, &Value::is_array),
+            _ => !expected.starts_with("Number") && has(value, &Value::is_number),
+        }
+    })
+}
+
+/// Whether the request has a null: one in a variable or in the query, or a variable without a value.
+fn has_null(request: &Value) -> bool {
+    let (query, variables) = (request["query"].as_str().unwrap_or_default(), &request["variables"]);
+    // `$x: Int` with nothing in `variables`. A definition ends where the next one starts, or at the bracket.
+    let has_no_value = |part: &str| {
+        let Some((name, definition)) = part.split_once(':') else { return false };
+        let is_definition = name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let has_default = definition.split(')').next().is_some_and(|definition| definition.contains('='));
+        is_definition && !has_default && variables.get(name).is_none()
+    };
+    query.contains("null") || variables.to_string().contains("null") || query.split('$').skip(1).any(has_no_value)
 }
 
 /// Whether a variable of a `@skip` or an `@include` is null.
@@ -280,4 +345,35 @@ fn our_text(text: &str) -> String {
         _ => word.to_owned(),
     };
     our_name(&text.split(' ').map(word).collect::<Vec<_>>().join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Whether the error of CortenQL is a known difference, if Viaduct has none.
+    fn is_known(variables: Value, error: &str) -> bool {
+        let request = json!({ "query": "query($v: String) { f(v: $v) }", "variables": variables });
+        let answer = json!({ "response": { "data": { "f": null }, "errors": [{ "message": error, "path": ["f"] }] } });
+        let expected = json!({ "response": { "data": { "f": 1 } } });
+        matches!(compare(&request, &expected, &answer), Verdict::Known(_))
+    }
+
+    #[test]
+    fn an_error_is_only_a_known_difference_if_the_request_has_the_mistake() {
+        // The ID is `Author:a1`.
+        let id = |types| format!("UsageException: Invalid GlobalID: \"QXV0aG9yOmEx\" is an ID of the type {types}");
+        assert!(is_known(json!({}), &id("Author and not of Book")));
+        assert!(!is_known(json!({}), &id("Author and not of Author")));
+        assert!(!is_known(json!({}), &id("Book and not of Author")));
+
+        let converted = "Variable 'v' has an invalid value: Expected a String input, but it was a 'Integer'";
+        assert!(is_known(json!({ "v": 1 }), converted));
+        assert!(!is_known(json!({ "v": "1" }), converted));
+
+        let null = "Argument 'v' has coerced Null value for NonNull type 'String!'";
+        assert!(is_known(json!({ "v": null }), null));
+        assert!(is_known(json!({}), null));
+        assert!(!is_known(json!({ "v": "a" }), null));
+    }
 }
