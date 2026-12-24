@@ -8,7 +8,6 @@ use tokio::sync::Notify;
 
 use super::harness::*;
 use super::selective_helpers::*;
-use crate::api::coordinate::Coordinate;
 use crate::api::engine_value::EngineValue;
 use crate::api::field_resolver_executor::FieldSelector;
 
@@ -93,28 +92,6 @@ async fn runs_once_for_simple_queries() {
     let engine = module("extend type Query { foo: Foo } type Foo { x: Int }").field("Query.foo", foo).engine();
     engine.assert_data("{ foo { __typename } }", json!({ "foo": { "__typename": "Foo" } })).await;
     assert_eq!(1, calls.get());
-}
-
-#[tokio::test]
-async fn selectivity_provider() {
-    let reading = |field: &'static str, expected: &'static str, result: &'static str| {
-        Resolver::new(move |call| async move {
-            assert_eq!(expected, call.object.text(field)?);
-            Ok(json!(result))
-        })
-        .object(required("Foo", field))
-    };
-    let foo = Resolver::new(|call| ready(Ok(selected(&call, "Foo", json!({ "z": "z-value", "w": "w-value" })))));
-    let engine = module("extend type Query { foo: Foo } type Foo { x: String, y: String, z: String, w: String }")
-        .field("Query.foo", foo)
-        .field("Foo.x", reading("z", "z-value", "x-value"))
-        .field("Foo.y", reading("w", "w-value", "y-value"))
-        .config(|config| {
-            config.mat.field_selectivity =
-                Arc::new(|coordinate: &Coordinate| *coordinate == ("Query".into(), "foo".into()))
-        })
-        .engine();
-    engine.assert_data("{ foo { x y } }", json!({ "foo": { "x": "x-value", "y": "y-value" } })).await;
 }
 
 #[tokio::test]

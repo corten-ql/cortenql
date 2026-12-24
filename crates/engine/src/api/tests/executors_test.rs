@@ -10,14 +10,12 @@ use serde_json::json;
 
 use super::map;
 use super::stubs::selections;
-use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector, SyncValueGetter};
-use crate::api::field_selectivity_provider::FieldSelectivityProvider;
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
-use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
+use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 
 fn hash(value: &impl Hash) -> u64 {
@@ -107,25 +105,4 @@ fn variable_definitions_have_names() {
     assert_eq!(["variable"], *from_argument.variable_names().collect::<Vec<_>>());
     let from_field = VariableFromFieldDefinitions { variables };
     assert_eq!(["variable"], *from_field.variable_names().collect::<Vec<_>>());
-}
-
-#[test]
-fn selectivity() {
-    let is_selective = |provider: Arc<dyn FieldSelectivityProvider>| provider.is_selective(&("T".into(), "x".into()));
-    let never = <dyn FieldSelectivityProvider>::never;
-    let always = <dyn FieldSelectivityProvider>::always;
-    assert!(!is_selective(never()));
-    assert!(is_selective(always()));
-    assert!(is_selective(always().or(never())));
-    assert!(is_selective(never().or(always())));
-    assert!(is_selective(always().or(always())));
-    assert!(!is_selective(never().or(never())));
-    assert!(is_selective(never().or(Arc::new(|coordinate: &Coordinate| coordinate.1 == "x"))));
-}
-
-#[test]
-fn resolver_metadata() {
-    let modern = ResolverMetadata::for_modern("User.name", ResolverType::Field, None);
-    assert_eq!("modern:User.name", modern.to_tag_string());
-    assert_eq!("mock:test", ResolverMetadata::for_mock("test").to_tag_string());
 }

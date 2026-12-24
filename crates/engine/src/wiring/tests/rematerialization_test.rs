@@ -186,27 +186,6 @@ async fn reader_gives_the_required_fields() {
 }
 
 #[tokio::test]
-async fn a_field_can_be_excluded() {
-    let calls = Count::default();
-    let foo = |calls: Count| {
-        Resolver::new(move |call| {
-            calls.next();
-            let fields = pick(call.selections.as_ref().unwrap(), "Foo", json!({ "y": 2 }));
-            std::future::ready(Ok(call.new_object("Foo", fields)))
-        })
-    };
-    let engine = module("extend type Query { enabled: Foo, disabled: Foo } type Foo { x: Int, y: Int }")
-        .field("Query.enabled", foo(Count::default()).selective())
-        .field("Query.disabled", foo(calls.clone()).selective())
-        .field("Foo.x", times("Foo", "y", 3))
-        .config(|config| config.mat.is_field_disabled = Arc::new(|_, field| field == "disabled"))
-        .engine();
-    let expected = json!({ "enabled": { "x": 6 }, "disabled": { "x": null } });
-    assert_fails(&engine, "{ enabled { x } disabled { x } }", expected, "/disabled/x", "").await;
-    assert_eq!(1, calls.get());
-}
-
-#[tokio::test]
 async fn deep_selections_need_one_more_call() {
     const DEPTH: usize = 6;
     let nest = |inner: &str| (0..DEPTH).fold(inner.to_owned(), |inner, _| format!("next {{ {inner} }}"));

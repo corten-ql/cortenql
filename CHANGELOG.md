@@ -27,6 +27,7 @@
 - `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 - `CachedQueryPlanFactory::new` takes the maximum in bytes instead of the number of plans, and `DEFAULT_MAXIMUM_SIZE` is now `DEFAULT_MAXIMUM_BYTES`. The metric `cortenql.query_plan.cache.eviction_weight` counts bytes.
+- `MatSettings::field_selectivity` and `MatSettings::is_field_disabled` are gone. Only `@resolver(isSelective: true)` in the schema says that a field is selective.
 - `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 
 ## 0.1.0 - 2026-12-24

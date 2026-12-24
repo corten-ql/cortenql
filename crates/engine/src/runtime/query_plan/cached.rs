@@ -26,7 +26,6 @@ use super::factory::{
 use super::QueryPlan;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::runtime::cache_weight::{plan_weight, text_key, Weighed};
 
@@ -150,21 +149,20 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         parameters: &Parameters,
         selections: &ParsedSelections,
         attribution: Option<ExecutionAttribution>,
-        execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         let text = print_with_fragments(selections);
         let document_key = DocumentKey::Fragment(format!("subquery:{}", selections.type_name));
         let key = CacheKey::new(&text, &document_key, &parameters.schema);
-        // The attribution and the condition are not used to build the plan and not part of the key,
-        // so that callers can share plans. Each caller gets its own.
+        // The attribution is not used to build the plan and not part of the key, so that callers can
+        // share plans. Each caller gets its own.
         let weigh = || plan_weight(&text, [&*selections.selections], &selections.fragments);
         let cached = self.get_or_build(key, weigh, || {
-            build_selections_plan(parameters, selections, attribution.clone(), always_execute(), &self.required_plans)
+            build_selections_plan(parameters, selections, attribution.clone(), &self.required_plans)
         })?;
-        if Arc::ptr_eq(&execution_condition, &cached.execution_condition) && attribution == cached.attribution {
+        if attribution == cached.attribution {
             return Ok(cached);
         }
-        Ok(Arc::new(QueryPlan { attribution, execution_condition, ..(*cached).clone() }))
+        Ok(Arc::new(QueryPlan { attribution, ..(*cached).clone() }))
     }
 
     fn build_from_required_selection_set(

@@ -20,7 +20,6 @@ use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::extensions::is_parent_field;
 
 use crate::api::checker_result::CheckerResult;
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
@@ -469,7 +468,7 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
         } else {
             parameters.target_for_child_plan(&plan)?
         };
-        launch_query_plan(parameters, &plan, None, target, &seen)?;
+        launch_query_plan(parameters, &plan, target, &seen)?;
         seen.push(id);
     }
     Ok(())
@@ -477,18 +476,16 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
 
 /// Executes a plan in the background, after the plans that it depends on.
 ///
-/// Does nothing if the plan is in `seen` or if its execution condition says no. `condition_environment`
-/// is what that condition is asked with. The variables of the plan are resolved in the background before
+/// Does nothing if the plan is in `seen`. The variables of the plan are resolved in the background before
 /// its fields are fetched. A failure of the plan is only logged.
 pub fn launch_query_plan(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
-    condition_environment: Option<&dyn CortenQLDataFetchingEnvironment>,
     target: ChildQueryPlanTarget,
     seen: &[RequiredSelectionSetId],
 ) -> Outcome<()> {
     let is_seen = plan.required_selection_set_id.is_some_and(|id| seen.contains(&id));
-    if is_seen || !plan.execution_condition.should_execute(condition_environment) {
+    if is_seen {
         return Ok(());
     }
 
@@ -503,7 +500,7 @@ pub fn launch_query_plan(
             | ChildQueryPlanTarget::IsolatedRootResults { .. } => target.clone(),
             _ => parameters.target_for_child_plan(&child)?,
         };
-        launch_query_plan(parameters, &child, condition_environment, child_target, seen)?;
+        launch_query_plan(parameters, &child, child_target, seen)?;
         seen_here.push(child_id);
     }
 
@@ -527,8 +524,8 @@ pub fn launch_query_plan(
 
 /// Prepares to fetch the fields of a plan that were materialized for the current object.
 ///
-/// Gives a function that launches the plan on the current object, or `None` if `shape` is empty or the
-/// condition of the plan says no. Fails if the object has no ledger to read from.
+/// Gives a function that launches the plan on the current object, or `None` if `shape` is empty.
+/// Fails if the object has no ledger to read from.
 pub(crate) fn prepare_plan_launch(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
@@ -540,9 +537,6 @@ pub(crate) fn prepare_plan_launch(
     let source = parameters.current_object_engine_result.mat_source();
     if !matches!(source.map(|source| &**source), Some(MatSource::Ledger(_))) {
         return Err(illegal_state("Required value was null."));
-    }
-    if !plan.execution_condition.should_execute(None) {
-        return Ok(None);
     }
     let (parameters, plan) = (parameters.clone(), plan.clone());
     Ok(Some(Box::new(move || {
