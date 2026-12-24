@@ -165,7 +165,9 @@ impl EngineImpl {
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
         let shared = &self.0;
-        let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, input, &**instrumentation);
+        let parse = |input: &ExecutionInput| {
+            parse_and_validate(&shared.schema, &shared.config.query_limits, input, &**instrumentation)
+        };
         let prepared = shared.document_provider.document(input, &parse)?;
         let mut errors = prepared.errors.to_vec();
         let failed = |errors| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(errors)));
@@ -206,7 +208,6 @@ impl EngineImpl {
             variables: input.variables().clone(),
             root: EngineValue::Null,
             local_context: CompositeLocalContext::default(),
-            is_introspection_disabled: false,
             use_plan_cache: true,
             plan_factory: shared.query_plan_factory.clone(),
             instrumentation: instrumentation.clone(),

@@ -29,6 +29,7 @@ pub mod instrumentation;
 pub mod mat;
 pub(crate) mod object_data;
 pub mod query_plan;
+pub(crate) mod query_size;
 pub mod resolvers;
 pub mod select;
 pub mod tenant_loading;
