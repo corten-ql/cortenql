@@ -107,6 +107,10 @@
 - `cortenql new` refuses a folder that a Cargo workspace above it takes for a member. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
 - The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
 - A mutation in a type with `@namespaceType` can call `ctx.mutation`, like one that is directly in `Mutation`. It did not compile there. `#[resolver(query = "...")]` and `ctx.query_value()` compiled instead, although such a service did not start or the call failed. Now they do not compile either.
+- An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.
+- A type of the schema can be called `Cortenql`, `Std`, `Vec` or `Box`. With the first two, `use schema::*` hid the crates `cortenql` and `std`, so their modules of fields are now `cortenql_` and `std_`. With the others, `@backingData(class: "Vec<...>")` meant the type of the schema.
+- `#[provide]` works in a file with a constant called `error` or `service`.
+- `#[provide]` on a function with `impl Trait` says that the type of a service needs a name. Before, the errors were about generated code.
 
 ## 0.1.0 - 2026-12-24
 

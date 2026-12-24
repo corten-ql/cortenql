@@ -22,7 +22,8 @@ use crate::schema_rules::{
 };
 
 /// What the code uses of the standard library. A type of the schema can have the same name.
-const STANDARD_NAMES: [(&str, &str); 6] = [
+const STANDARD_NAMES: [(&str, &str); 7] = [
+    ("Box", "::std::boxed::Box"),
     ("Option", "::std::option::Option"),
     ("Vec", "::std::vec::Vec"),
     ("String", "::std::string::String"),
@@ -159,8 +160,11 @@ impl<'a> Generator<'a> {
         let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
         let types: Vec<_> = schema.types.values().filter(is_generated).collect();
         let mut scope = Scope::default();
-        // The constant with the text of the schema.
-        scope.add("SDL".into());
+        // The constant with the text of the schema, and the crates that code with `use schema::*` needs by name. The
+        // module of a type called `Std` would hide `std`.
+        for name in ["SDL", "cortenql", "std"] {
+            scope.add(name.into());
+        }
         let type_names = types.iter().map(|ty| ty.name());
         let rust_names = scope.add_all(type_names.clone().map(Name::as_str), pascal_case);
         let names: HashMap<_, _> = type_names.cloned().zip(rust_names).collect();
@@ -199,6 +203,17 @@ impl<'a> Generator<'a> {
         } else {
             short
         }
+    }
+
+    /// The Rust type that `@backingData` names. A name without a path, such as `Vec`, is the one of the standard
+    /// library, also if a type of the schema has the same name.
+    fn backing_class(&self, class: &str) -> String {
+        let ends_name = |c: char| matches!(c, '<' | '>' | '(' | ')' | ',') || c.is_whitespace();
+        let full = |name: &str| {
+            let standard = STANDARD_NAMES.iter().find(|(short, _)| *short == name.trim_end_matches(ends_name));
+            standard.map_or_else(|| name.to_owned(), |(short, _)| name.replacen(short, self.standard(short), 1))
+        };
+        class.split_inclusive(ends_name).map(full).collect()
     }
 
     /// The Rust text of a base type, as seen from `place`.
@@ -272,7 +287,7 @@ impl<'a> Generator<'a> {
                     let name = &field.name;
                     invalid(format!("Backing data field {name} must have @backingData directive defined in schema."))
                 })?;
-                return Ok(Base::Fixed(format!("{api}::scalars::BackingData<{class}>")));
+                return Ok(Base::Fixed(format!("{api}::scalars::BackingData<{}>", self.backing_class(class))));
             }
             _ => {}
         }
@@ -351,7 +366,7 @@ impl<'a> Generator<'a> {
                     fence = Some(marks);
                     if language.is_empty() {
                         text += "text";
-                    } else if language.split([',', ' ']).any(|word| word == "rust") {
+                    } else if language.split([',', ' ', '\t']).any(marks_rust) {
                         text += ",ignore";
                     }
                 }
@@ -715,6 +730,13 @@ fn code_fence(line: &str) -> Option<(&str, &str)> {
     let (marks, language) = line.split_at(line.len() - line.trim_start_matches(mark).len());
     // Marks of the same kind behind them make it code within a line.
     (marks.len() >= 3 && !language.contains('`')).then_some((marks, language.trim()))
+}
+
+/// Whether a word behind the marks of a block makes it Rust code for `rustdoc`, which would run it as a test.
+fn marks_rust(word: &str) -> bool {
+    matches!(word, "rust" | "no_run" | "should_panic" | "compile_fail" | "test_harness" | "standalone_crate")
+        || word.starts_with("edition")
+        || word.starts_with("ignore-")
 }
 
 /// Whether the character changes the direction in which the text around it is shown.
