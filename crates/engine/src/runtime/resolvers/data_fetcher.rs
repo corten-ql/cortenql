@@ -55,8 +55,6 @@ pub struct DataFetcherResult {
     pub errors: Vec<GraphQLError>,
     /// `None` keeps the context of the parent.
     pub local_context: Option<CompositeLocalContext>,
-    /// Entries to add to the extensions of the response.
-    pub extensions: JsonMap,
 }
 impl From<DataFetcherResult> for EngineValue {
     fn from(result: DataFetcherResult) -> Self {
