@@ -12,6 +12,7 @@
 - The validation of a query stops after a million steps, which take a fraction of a second, and refuses the query with one error. Before, a query of 19 KB could keep a processor core busy for 27 seconds.
 - An operation can select at most 10,000 fields, where a fragment counts wherever it is spread. `with_max_query_fields` on the builder changes that, and `with_max_query_depth` sets how many fields can be nested.
 - A query about the schema can select at most 500 fields, and none of the lists of `__Type` below itself, as in `fields { type { fields { name } } }`. Before, 109 bytes could ask for 4.4 MB. The queries of GraphiQL and other tools fit.
+- `with_checker_executor_factory` on the builder adds access checks, as `with_modules` adds modules. Before, a second call replaced the checks of the first without a word, so its fields were open to everybody. If several have a check for the same field or type, all of them must allow access.
 
 ### Added
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
@@ -37,6 +38,7 @@
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
 
 ### Fixed
+- A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
 - `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
