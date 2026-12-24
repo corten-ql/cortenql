@@ -87,7 +87,7 @@ impl DocumentKey {
 pub trait QueryPlanFactory: Send + Sync {
     /// The plan for one definition of the document, by default the first operation, or the first
     /// fragment if there is none.
-    /// Pass `use_cache: false` if the document is not what the text in the parameters says.
+    /// The text in the parameters must be that of the document, since it identifies a cached plan.
     ///
     /// Fails if the definition is not in the document, if the schema has no root type for the
     /// operation, or if a type, field or fragment in the selections does not exist.
@@ -97,7 +97,6 @@ pub trait QueryPlanFactory: Send + Sync {
         document: &Document,
         document_key: Option<DocumentKey>,
         attribution: Option<ExecutionAttribution>,
-        use_cache: bool,
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
     /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
@@ -152,7 +151,6 @@ impl QueryPlanFactory for DefaultQueryPlanFactory {
         document: &Document,
         document_key: Option<DocumentKey>,
         attribution: Option<ExecutionAttribution>,
-        _use_cache: bool,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         let key = document_key.map_or_else(|| DocumentKey::first_of(document), Ok)?;
         build_document_plan(parameters, document, &key, attribution, &Arc::default())
@@ -178,7 +176,7 @@ impl QueryPlanFactory for DefaultQueryPlanFactory {
 ///
 /// For an operation the plan is on the root type of its kind, for a fragment on its type
 /// condition. Required plans are looked up in and added to `required_plans`.
-pub(super) fn build_document_plan(
+pub(crate) fn build_document_plan(
     parameters: &Parameters,
     document: &Document,
     key: &DocumentKey,
@@ -260,7 +258,7 @@ fn composite_type(schema: &EngineSchema, name: &str) -> Result<Name, Throwable> 
 /// plans below it go into an inner set of its own. They may be incomplete, because a required
 /// selection set that depends on itself is not built again, so no other plan may use them.
 #[derive(Default)]
-pub(super) struct RequiredPlans(Mutex<HashMap<RequiredPlanKey, RequiredPlan>>);
+pub(crate) struct RequiredPlans(Mutex<HashMap<RequiredPlanKey, RequiredPlan>>);
 
 /// A required selection set on one schema. An engine can plan the same set on several schemas.
 #[derive(PartialEq, Eq)]

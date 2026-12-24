@@ -32,7 +32,7 @@ fn plan_for(schema: &EngineSchema, type_name: &str, selections: &str) -> QueryPl
     let document = parse_selections(type_name, selections).unwrap().to_document();
     let parameters = Parameters::new(selections, schema.clone(), Arc::new(MockRegistry::default()));
     let key = Some(DocumentKey::Fragment("Main".into()));
-    QueryPlan::clone(&DefaultQueryPlanFactory.build(&parameters, &document, key, None, false).unwrap())
+    QueryPlan::clone(&DefaultQueryPlanFactory.build(&parameters, &document, key, None).unwrap())
 }
 fn select_from_plan(schema: &EngineSchema, plan: QueryPlan, variables: JsonValue) -> Result<Set, Throwable> {
     let collect = CollectContext {

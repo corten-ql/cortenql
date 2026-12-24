@@ -35,7 +35,7 @@ impl Fixture {
         let schema = plain_schema(sdl);
         let parameters = Parameters::new(query, schema.clone(), Arc::new(registry));
         let document = parse_document(query).unwrap();
-        let plan = DefaultQueryPlanFactory.build(&parameters, &document, None, None, false).unwrap();
+        let plan = DefaultQueryPlanFactory.build(&parameters, &document, None, None).unwrap();
         Self { schema, plan: QueryPlan::clone(&plan), variables: json!({}), incremental: false }
     }
     fn context(&self, plan: &QueryPlan, variables: JsonValue) -> PlanContext {
