@@ -2,7 +2,7 @@
 use crate::api::context::Context;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
 };
 use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
@@ -20,7 +20,6 @@ impl CortenQLResolverInstrumentation for Recorder {
         &'a self,
         resolver: ResolverFunction<'a>,
         _: &'a InstrumentExecuteResolverParameters,
-        _: Option<&'a Arc<dyn InstrumentationState>>,
     ) -> ResolverFunction<'a> {
         Box::new(move || {
             let resolve = async move { resolver().await.inspect_err(|error| self.errors.add(error.clone())) };

@@ -1,54 +1,26 @@
 //! Combines resolver instrumentations.
 //!
-//! [`ChainedResolverInstrumentation`] implements `CortenQLResolverInstrumentation` over a list. Its state is the
-//! list of the states of its parts. The first instrumentation is the outermost wrapper.
-use std::any::Any;
+//! [`ChainedResolverInstrumentation`] implements `CortenQLResolverInstrumentation` over a list. The first
+//! instrumentation is the outermost wrapper.
 use std::sync::Arc;
 
 use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
 };
 
-/// Calls several instrumentations. Each has its own state, and wraps what the next ones make of a function.
+/// Calls several instrumentations. Each wraps what the next ones make of a function.
 pub struct ChainedResolverInstrumentation {
     /// The parts, outermost first.
     pub instrumentations: Vec<Arc<dyn CortenQLResolverInstrumentation>>,
 }
 
-/// The states, in the order of the instrumentations.
-struct ChainedState(Vec<Arc<dyn InstrumentationState>>);
-impl InstrumentationState for ChainedState {}
-
-/// The state that the engine passes to a hook.
-type State<'a> = Option<&'a Arc<dyn InstrumentationState>>;
-
-impl ChainedResolverInstrumentation {
-    /// Pairs each instrumentation with its own state.
-    ///
-    /// Panics if the state is not from `create_instrumentation_state` of this chain.
-    fn with_states<'a>(
-        &'a self,
-        state: State<'a>,
-    ) -> impl DoubleEndedIterator<Item = (&'a Arc<dyn CortenQLResolverInstrumentation>, State<'a>)> {
-        let state = state.and_then(|state| (&**state as &dyn Any).downcast_ref::<ChainedState>());
-        let states = &state.expect("expected the state of this chain").0;
-        self.instrumentations.iter().zip(states.iter().map(Some))
-    }
-}
-
 impl CortenQLResolverInstrumentation for ChainedResolverInstrumentation {
-    fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
-        let states = self.instrumentations.iter().map(|each| each.create_instrumentation_state());
-        Arc::new(ChainedState(states.collect()))
-    }
     fn instrument_resolver_execution<'a>(
         &'a self,
         resolver: ResolverFunction<'a>,
         parameters: &'a InstrumentExecuteResolverParameters,
-        state: State<'a>,
     ) -> ResolverFunction<'a> {
-        self.with_states(state).rev().fold(resolver, |next, (instrumentation, state)| {
-            instrumentation.instrument_resolver_execution(next, parameters, state)
-        })
+        let innermost_first = self.instrumentations.iter().rev();
+        innermost_first.fold(resolver, |next, each| each.instrument_resolver_execution(next, parameters))
     }
 }
