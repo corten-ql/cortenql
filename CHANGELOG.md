@@ -9,6 +9,7 @@
 - A service does not start if its own `CheckerExecutorFactory` has a check for an interface, a field of one, a union or a root type such as `Query`. The engine never runs such a check, so it had no effect either.
 - A value that a data fetcher of the engine returns together with an error is guarded by the access check of its field. Before, the error let the value past the check. Resolvers with `#[resolver]` cannot return both.
 - The caches of parsed queries and of query plans are limited by the memory that they take, about 192 MiB together, and no longer by the number of queries. Before, 30 different queries of 0.2 MB kept 2.7 GB. `with_query_cache_bytes` on the builder changes the limit. Queries with errors are not remembered anymore.
+- The validation of a query stops after a million steps, which take a fraction of a second, and refuses the query with one error. Before, a query of 19 KB could keep a processor core busy for 27 seconds.
 
 ### Changed
 - `cortenql_tenant_api` and `cortenql_tenant_runtime` are one package, `cortenql_module`. `cortenql::tenant_api` is now `cortenql::module::api`, and `cortenql::tenant_runtime` is `cortenql::module::runtime`. The prelude and the names at the root of `cortenql` are the same.
