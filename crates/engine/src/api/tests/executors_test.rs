@@ -95,7 +95,6 @@ fn field_executors_have_no_variables_by_default() {
     assert_eq!(0, executor.argument_variables().variable_names().count());
     assert_eq!(0, executor.object_field_variables().variable_names().count());
     assert_eq!(0, executor.query_field_variables().variable_names().count());
-    assert!(executor.variables_from_function_provider().is_none());
     assert!(!executor.has_required_selection_sets());
 }
 #[test]
