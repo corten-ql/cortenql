@@ -20,13 +20,14 @@ use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::{argument_values, coerce_variable_values};
 
+use crate::api::engine_object_data::{EngineObject, RootFieldReference};
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{is_conditional_directive, Ctx};
 use crate::runtime::execution::field_helpers::ResolverSelections;
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
 use crate::runtime::execution::variable_inliner::VariableInliner;
-use crate::runtime::object_data::lazy::as_node;
+use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
 use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
@@ -239,10 +240,8 @@ fn is_from_selective_resolver(field: &ExecutionParameters) -> Outcome<bool> {
     let registry = &field.request.dispatcher_registry;
     let mut place = field;
     loop {
-        if let Some(node) = as_node(&place.source) {
-            return Ok(registry
-                .node_resolver(&node.object_type().name)
-                .is_some_and(|resolver| resolver.is_selective()));
+        if let Some(reference) = as_object_data(&place.source).as_ref().and_then(LazyEngineObjectData::of) {
+            return Ok(leads_to_selective_resolver(field, reference));
         }
         // To the field that leads to the object, over the plans that are executed on it.
         place = loop {
@@ -261,6 +260,33 @@ fn is_from_selective_resolver(field: &ExecutionParameters) -> Outcome<bool> {
         if let Some(resolver) = resolver {
             return Ok(resolver.is_selective());
         }
+    }
+}
+
+/// Whether a selective resolver gave the object that a resolved reference stands for. A root field can give a reference
+/// too, so this goes to the last one.
+fn leads_to_selective_resolver(field: &ExecutionParameters, mut reference: LazyEngineObjectData) -> bool {
+    let registry = &field.request.dispatcher_registry;
+    loop {
+        let root_field = match reference {
+            LazyEngineObjectData::Node(node) => {
+                let resolver = registry.node_resolver(&node.object_type().name);
+                return resolver.is_some_and(|resolver| resolver.is_selective());
+            }
+            LazyEngineObjectData::RootField(root_field) => root_field,
+        };
+        if let Some(next) = root_field.resolved().as_ref().and_then(LazyEngineObjectData::of) {
+            reference = next;
+            continue;
+        }
+        let schema = field.request.full_schema.schema();
+        let mut on = schema.schema_definition.query.as_ref().map(|query| &query.name);
+        let Some((name, namespaces)) = root_field.root_field_path().split_last() else { return false };
+        for namespace in namespaces {
+            on = on.and_then(|on| Some(schema.type_field(on, namespace).ok()?.ty.inner_named_type()));
+        }
+        let resolver = on.and_then(|on| registry.field_resolver(on, name));
+        return resolver.is_some_and(|resolver| resolver.is_selective());
     }
 }
 
