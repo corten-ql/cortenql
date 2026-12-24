@@ -8,7 +8,7 @@ use std::any::Any;
 use apollo_compiler::schema::ObjectType;
 use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
@@ -24,8 +24,9 @@ pub trait EngineObject: Any + Send + Sync {
 
 /// A resolved GraphQL object, whose fields may still be resolving in the background.
 ///
-/// Fields are looked up by selection: the alias, or the field name if there is none. Objects passed
-/// to resolvers can have aliases. Objects returned by resolvers must use field names.
+/// Module code looks up fields by selection: the alias, or the field name if there is none. Objects passed to
+/// resolvers can have aliases. A resolver can return such an object, so the engine reads the objects that resolvers
+/// return by field, with [`fetch_field`](Self::fetch_field).
 ///
 /// Objects can be partial, so even non-nullable fields may be unset. Reading one with
 /// [`fetch`](Self::fetch) fails, which finds mistakes in application code early. The engine itself
@@ -40,6 +41,30 @@ pub trait EngineObjectData: EngineObject {
     fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>>;
     /// The selections that this object has.
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>>;
+    /// The value of a field of the schema with these arguments, whatever its alias is. `None` if the object does not
+    /// have it. Fails if the object knows that the field was left out by mistake.
+    fn fetch_field<'a>(
+        &'a self,
+        field_name: &'a str,
+        arguments: &'a JsonMap,
+    ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
+        async move {
+            if let Some(sync) = self.as_sync() {
+                return sync.get_field(field_name, arguments);
+            }
+            let value = self.fetch_or_null(field_name).await?;
+            if !value.is_null() {
+                return Ok(Some(value));
+            }
+            match self.fetch_selections().await {
+                Ok(selections) => Ok(selections.iter().any(|selection| selection == field_name).then_some(value)),
+                Err(failure) if failure.is_cancellation() => Err(failure),
+                // Nobody can say whether the field is missing.
+                Err(_) => Ok(Some(value)),
+            }
+        }
+        .boxed()
+    }
     /// This object if it can be read without waiting. Every [`SyncEngineObjectData`] must return itself.
     fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
         None
@@ -55,6 +80,12 @@ pub trait SyncEngineObjectData: EngineObjectData {
     /// Whether the selection is set, without reading its value. A set selection can still be null
     /// or fail with a field error.
     fn is_present(&self, selection: &str) -> bool;
+    /// See [`fetch_field`](EngineObjectData::fetch_field). An object without aliases has one value for a field, which
+    /// is for all arguments.
+    fn get_field(&self, field_name: &str, _arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
+        let value = self.get_or_null(field_name)?;
+        Ok((!value.is_null() || self.is_present(field_name)).then_some(value))
+    }
     /// The selections that this object has.
     fn get_selections(&self) -> Result<Vec<String>, Throwable>;
 }

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
 
@@ -301,6 +302,29 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
         }
         .boxed()
     }
+    /// Reads the first resolution that has the field.
+    fn fetch_field<'a>(
+        &'a self,
+        field_name: &'a str,
+        arguments: &'a JsonMap,
+    ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
+        if field_name == "id" {
+            return ready(Ok(Some(EngineValue::Scalar(self.id.as_str().into())))).boxed();
+        }
+        async move {
+            let mut unset = None;
+            for data in self.materialized().await? {
+                match data.fetch_field(field_name, arguments).await {
+                    Ok(None) => {}
+                    // The next one can have it.
+                    Err(failure) if failure.is::<UnsetFieldException>() => unset = unset.or(Some(failure)),
+                    found => return found,
+                }
+            }
+            unset.map_or(Ok(None), Err)
+        }
+        .boxed()
+    }
     /// The selections of all resolutions so far, without duplicates. Waits until the node is resolved.
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
         async move {
@@ -442,6 +466,19 @@ impl EngineObjectData for ObjectRootFieldReference {
             match self.object().await? {
                 Some(data) => data.fetch_or_null(selection).await,
                 None => Ok(EngineValue::Null),
+            }
+        }
+        .boxed()
+    }
+    fn fetch_field<'a>(
+        &'a self,
+        field_name: &'a str,
+        arguments: &'a JsonMap,
+    ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
+        async move {
+            match self.object().await? {
+                Some(data) => data.fetch_field(field_name, arguments).await,
+                None => Ok(Some(EngineValue::Null)),
             }
         }
         .boxed()
