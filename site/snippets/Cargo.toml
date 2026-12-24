@@ -7,6 +7,8 @@ publish = false
 description = "The code that the documentation site shows, compiled and tested"
 
 [dependencies]
+# Only for the server of the page on @defer.
+axum = { version = "0.8", default-features = false, features = ["json"] }
 # Only for the streams of the page on @defer.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 cortenql.workspace = true
