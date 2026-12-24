@@ -23,6 +23,7 @@ use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
+use crate::runtime::execution::check_waits::Awaited;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
@@ -860,6 +861,10 @@ fn resolve_lazy_object(
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().launch(async move {
         let data = resolve_lazy_data(&parameters, &lazy).await;
+        if !matches!(pending.resolution(), Value::Pending(_)) {
+            // It failed because an access check waited for itself through this object.
+            return Ok(());
+        }
         if !matches!(data, Ok(Some(_))) {
             parameters.request.note_failure();
         }
@@ -938,6 +943,36 @@ pub(crate) fn fetch_plain_list(
     Ok(())
 }
 
+/// Notes that access checks wait for the object of a field, if they require the field and the object comes from a
+/// reference to a root field. If the reference waits for one of these checks, the object fails.
+fn note_waiting_checks(
+    parameters: &Arc<ExecutionParameters>,
+    object: &ObjectEngineResult,
+    source: &EngineValue,
+) -> Outcome<()> {
+    let resolution = object.resolution();
+    if !matches!(resolution, Value::Pending(_)) {
+        return Ok(());
+    }
+    let reference = as_object_data(source).as_ref().and_then(LazyEngineObjectData::of);
+    let checks = match reference {
+        Some(LazyEngineObjectData::RootField(_)) => Awaited::checks_around(parameters)?,
+        _ => return Ok(()),
+    };
+    if checks.is_empty() {
+        return Ok(());
+    }
+    match parameters.request.caches.check_waits.wait(checks, Awaited::value(parameters)?) {
+        Ok(waiting) => parameters.scope().launch(async move {
+            let _ = resolution.wait().await;
+            drop(waiting);
+            Ok(())
+        }),
+        Err(failure) => object.resolve_exceptionally(failure)?,
+    }
+    Ok(())
+}
+
 /// Fetches the fields of the object, or of the objects in the list, that a field resolved to.
 ///
 /// Leaves, nulls and lists that are in memory have nothing below them that has to be fetched.
@@ -968,6 +1003,7 @@ fn fetch_nested_object(
             } else {
                 parameters.for_object_traversal(field, object, source)?
             };
+            note_waiting_checks(parameters, object, source)?;
             let mode = mode_for(parameters, object.object_type());
             if !needs_new_stack(parameters) {
                 return dispatch_object(&object_parameters, mode);
