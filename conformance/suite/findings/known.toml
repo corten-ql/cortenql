@@ -109,9 +109,8 @@ excludes = ["different_arguments_in_selective_result"]
 
 [[finding]]
 id = "034-check-within-a-check"
-title = "A check whose result does not matter can run without the fields of a selective resolver that it requires"
-cases = ["034-check-within-a-check.json"]
-excludes = ["check_within_a_check"]
+title = "A check within a check only runs if somebody asks for it, while the Kotlin engine always runs it"
+examples = ["jvm: viaduct-35", "jvm: selective-35"]
 
 [[finding]]
 id = "035-variable-in-list-of-json"
