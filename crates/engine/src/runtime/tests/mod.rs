@@ -19,7 +19,6 @@ mod index_test;
 mod instrumented_engine_object_data_test;
 mod key_tree_test;
 mod ledger_reader_test;
-mod legacy_input_interceptor_test;
 mod mat_helpers_test;
 mod mat_ledger_impl_test;
 mod mat_parameters_test;
