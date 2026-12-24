@@ -117,6 +117,16 @@ fn mutations_can_neither_be_batched_nor_selective() {
 }
 
 #[test]
+fn a_field_of_a_namespace_in_the_mutation_type_is_a_mutation() {
+    let code = generate(
+        "extend type Query { a: Int } extend type Mutation { films: Films }
+        type Films @namespaceType { publish: Int @resolver }",
+    );
+    assert!(code.contains("MutationField for films::Publish"), "{code}");
+    assert!(!code.contains("HasObjectValue"), "{code}");
+}
+
+#[test]
 fn subscriptions_have_a_kind_of_resolver_of_their_own() {
     let sdl = "extend type Query { a: Int } extend type Subscription { a: Int @resolver }";
     let code = generate(sdl);
