@@ -1,6 +1,8 @@
 //! Rules about types and the directives on them.
 use std::collections::BTreeSet;
 
+use apollo_compiler::Name;
+
 use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef, TypeDefKind};
 
@@ -56,7 +58,7 @@ impl ValidationRule for NoCustomScalarsRule {
 }
 
 /// The scalar `BackingData` and `@backingData` need each other, and only go on a field of an object
-/// that is not from an interface.
+/// that is not from an interface. The class in the directive is a type of Rust with its path.
 pub struct BackingDataFieldsRule;
 impl ValidationRule for BackingDataFieldsRule {
     fn id(&self) -> &'static str {
@@ -107,11 +109,40 @@ impl ValidationRule for BackingDataFieldsRule {
                      fields with a BackingData base type."
                 ),
             )
+        } else if let Some(class) = backing_class(field).filter(|class| !is_rust_type(class)) {
+            (
+                "BACKING_DATA_CLASS_NOT_RUST_TYPE",
+                format!(
+                    "Field {name} has @backingData(class: \"{class}\"), which is not a Rust type with its path, such \
+                     as \"crate::films::Cast\"."
+                ),
+            )
         } else {
             return;
         };
         context.report_error(code, message, SchemaLocation::of_field(field));
     }
+}
+
+/// The Rust type that `@backingData` names.
+fn backing_class(field: Field<'_>) -> Option<&str> {
+    field.applied_directive("backingData")?.arguments.get("class")?.as_str()
+}
+/// Whether the text can be a type in generated code: names with a path, which can have others in `<>`. The generated
+/// code is in a module of its own, so only the types of Rust itself need no path.
+fn is_rust_type(class: &str) -> bool {
+    let is_name = |name: &str| Name::is_valid_syntax(name.strip_prefix("r#").unwrap_or(name));
+    let is_path = |path: &str| {
+        let needs_no_path = path.starts_with(char::is_lowercase) || ["Box", "Option", "String", "Vec"].contains(&path);
+        path.trim_start_matches("::").split("::").all(is_name) && (path.contains("::") || needs_no_path)
+    };
+    let mut depth = 0;
+    let is_balanced = class.chars().all(|c| {
+        depth += i32::from(matches!(c, '<' | '(')) - i32::from(matches!(c, '>' | ')'));
+        depth >= 0
+    });
+    let mut paths = class.split(['<', '>', '(', ')', ',']).map(str::trim).filter(|path| !path.is_empty()).peekable();
+    is_balanced && depth == 0 && paths.peek().is_some() && paths.all(is_path)
 }
 
 /// The type that `@idOf` names, if the part has the directive.

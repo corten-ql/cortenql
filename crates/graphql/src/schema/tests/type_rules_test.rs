@@ -41,7 +41,7 @@ fn only_allowed_scalars_are_defined() {
 
 #[test]
 fn backing_data_goes_with_its_directive_on_objects() {
-    let directive = "@backingData(class: \"MyData\")";
+    let directive = "@backingData(class: \"crate::MyData\")";
     let on_interface: Expected = ("BACKING_DATA_ON_INTERFACE_FIELD", &[]);
     for (sdl, expected) in [
         (format!("type Query {{ plain: String data: BackingData {directive} }}"), vec![]),
@@ -79,6 +79,30 @@ fn backing_data_goes_with_its_directive_on_objects() {
         let preamble = "scalar BackingData
             directive @backingData(class: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION";
         check(BackingDataFieldsRule, &format!("{preamble} {sdl}"), &expected);
+    }
+}
+
+#[test]
+fn the_class_of_backing_data_is_a_rust_type() {
+    let code = "BACKING_DATA_CLASS_NOT_RUST_TYPE";
+    for (class, is_valid) in [
+        ("crate::films::Cast", true),
+        ("::std::collections::HashMap<String, Vec<crate::r#type::Cast>>", true),
+        ("(i32, crate::Cast)", true),
+        ("", false),
+        ("Cast", false),
+        ("Vec<Cast>", false),
+        ("crate::Cast>", false),
+        ("crate::", false),
+        ("crate.films.Cast", false),
+    ] {
+        let sdl = format!(
+            "scalar BackingData  directive @backingData(class: String!) on FIELD_DEFINITION
+             type Query {{ data: BackingData @backingData(class: \"{class}\") }}"
+        );
+        let parts = ["Query.data", class];
+        let expected: &[Expected] = if is_valid { &[] } else { &[(code, &parts)] };
+        check(BackingDataFieldsRule, &sdl, expected);
     }
 }
 
