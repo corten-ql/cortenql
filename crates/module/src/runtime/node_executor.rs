@@ -13,6 +13,7 @@ use cortenql_engine::api::engine_object_data::EngineObjectData;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
+use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::{handle_module_errors_async, FrameworkException, ResolverException, UsageException};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
@@ -101,7 +102,7 @@ fn with_requested_id(
     codec: &dyn GlobalIDCodec,
 ) -> NodeResult {
     // Without an ID, there is nothing to compare.
-    let id = node.as_sync().and_then(|data| data.get_or_null("id").ok()).and_then(|id| id.to_json());
+    let id = node.as_sync().and_then(|data| data.get_field("id", &JsonMap::new()).ok()?).and_then(|id| id.to_json());
     let Some(id) = id.as_ref().and_then(|id| id.as_str()).filter(|id| *id != requested) else { return Ok(node) };
     // One ID can be written in several ways.
     let is_same = match (codec.deserialize(id), codec.deserialize(requested)) {
