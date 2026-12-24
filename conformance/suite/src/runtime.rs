@@ -233,6 +233,48 @@ impl Service {
         released(&journal).await?;
         Ok((Observed { journal: journal.events(), ..client.observed }, count))
     }
+    /// Sends the subscription of the case and takes at most `count` results. Then nothing of it may be left.
+    pub async fn subscribe(&self, case: &Case, count: usize) -> Result<Subscription, NoAnswer> {
+        let journal = Journal::default();
+        let hangs = |why: &str| NoAnswer::Hangs(format!("{why}, after {:?}", journal.events()));
+        let fails = |error: Throwable| NoAnswer::Failed(format!("{error:?}"));
+        let document = case.operation.to_document();
+        let result = within_bounds(self.request(case, &document, &journal, true)).await.map_err(hangs)?;
+        let subscription = match result.map_err(fails)? {
+            EngineExecutionResult::Subscription(results) => {
+                let mut results = results.take(count);
+                let (start, mut responses) = (journal.events(), Vec::new());
+                let mut seen = start.len();
+                while let Some(result) = within_bounds(results.next()).await.map_err(hangs)? {
+                    // What nobody waits for belongs to this event too.
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    let mut response = observed(&result.map_err(fails)?, &journal);
+                    let before = std::mem::replace(&mut seen, response.journal.len());
+                    response.journal.drain(..before);
+                    responses.push(response);
+                }
+                Subscription::Started { start, responses }
+            }
+            EngineExecutionResult::Complete(result) => Subscription::Refused(observed(&result, &journal)),
+            EngineExecutionResult::Incremental(_) => return wrong("a subscription has parts".into()),
+        };
+        released(&journal).await?;
+        Ok(subscription)
+    }
+}
+
+/// What a client gets for a subscription.
+#[derive(Debug)]
+pub enum Subscription {
+    /// An ordinary response, since it did not start.
+    Refused(Observed),
+    /// It started.
+    Started {
+        /// What was called before the first event.
+        start: Vec<Event>,
+        /// The response to each event, with its own calls.
+        responses: Vec<Observed>,
+    },
 }
 
 /// Waits until everything that had the journal is gone. What was cancelled may need a moment.
