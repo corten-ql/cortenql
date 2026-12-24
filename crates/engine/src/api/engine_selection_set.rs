@@ -11,7 +11,6 @@ use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::fragment::Fragment;
 use crate::api::JsonMap;
@@ -142,12 +141,6 @@ pub trait EngineSelectionSetFactory: Send + Sync {
         selections: ParsedSelections,
         variables: JsonMap,
     ) -> Result<Arc<dyn EngineSelectionSet>, Throwable>;
-    /// The selections on the value of the field that is being fetched, or `None` if the type of the
-    /// field cannot have selections.
-    fn from_environment(
-        &self,
-        environment: &dyn CortenQLDataFetchingEnvironment,
-    ) -> Result<Option<Arc<dyn EngineSelectionSet>>, Throwable>;
 }
 
 /// The directives on a selected field.
