@@ -12,7 +12,7 @@ use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::handle_framework_errors;
+use cortenql_errors::exceptions::{handle_framework_errors, UsageException};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::scalars::scalar_type;
 use serde_json::Value;
@@ -22,6 +22,7 @@ use crate::api::input::{from_data, InputObject};
 use crate::api::output_value::{null_for_non_null, usage_error, OutputValue};
 use crate::api::reflect::{CompositeOutput, GraphQLType};
 use crate::api::selection_set::SelectionSet;
+use crate::api::support::input_data_validator::validate_fields;
 
 const TYPENAME: &str = "__typename";
 
@@ -82,7 +83,7 @@ fn write_object<T: CompositeOutput + OutputValue>(
     })
 }
 
-/// Missing fields with a default value stay missing. Fails if another required field is missing.
+/// Missing fields with a default value stay missing. Fails if another required field is missing, also in nested inputs.
 pub fn input_from_json<T: InputObject>(context: &Context, json: &Value) -> Result<T, Throwable> {
     handle_framework_errors("Error in input_from_json", || {
         let input_type = T::input_type(context.schema())?;
@@ -264,7 +265,12 @@ impl Mapper<'_> {
             ExtendedType::Scalar(_) => scalar_type(name).parse_value(value),
             ExtendedType::Enum(definition) => check_enum(definition, value).map(|()| value.clone()),
             ExtendedType::InputObject(input) if is_writing => self.input_json(input, as_object(name, value)?),
-            ExtendedType::InputObject(input) => self.input_data(input, value).map(Value::Object),
+            ExtendedType::InputObject(input) => {
+                let data = self.input_data(input, value)?;
+                validate_fields(input, &data)
+                    .map_err(|e| UsageException::new(format!("Got an invalid {name} ({e})"), Some(e)))?;
+                Ok(Value::Object(data))
+            }
             _ => Err(wrong_value(ty, value)),
         }
     }
