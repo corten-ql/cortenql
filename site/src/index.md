@@ -25,7 +25,7 @@
 </div>
 
 > [!WARNING]
-> CortenQL is at an early stage. It has not been used in production, and its API can still change between 0.1 versions.
+> CortenQL is at an early stage. It has not been used in production, and its API can still change before 1.0.
 
 ## How it works
 
