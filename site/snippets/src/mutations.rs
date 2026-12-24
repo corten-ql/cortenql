@@ -53,6 +53,6 @@ async fn add_review_and_average(
 
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
-    let module = tenant_module!("reviews", Services::default().with(Arc::new(Reviews::default())))?;
-    compose([Tenant::new(generated::SDL, module)])?.build().await
+    let module = resolvers!("reviews", Services::default().with(Arc::new(Reviews::default())))?;
+    compose([Module::new(generated::SDL, module)])?.build().await
 }

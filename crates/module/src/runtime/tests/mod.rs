@@ -28,7 +28,7 @@ use cortenql_service::cortenql::CortenQL;
 use cortenql_service::schema_configuration::SchemaConfiguration;
 use serde_json::{json, Value as JsonValue};
 
-use crate::runtime::tenant_module::{load_modules, TenantModule};
+use crate::runtime::resolvers::{load_modules, Resolvers};
 
 pub use crate::tests::Notes;
 
@@ -133,7 +133,7 @@ trait ModuleFns: Sized {
     where
         O: Future<Output = Result<NodeResults<T>>> + Send + 'static;
 }
-impl ModuleFns for TenantModule {
+impl ModuleFns for Resolvers {
     fn field_with<F: UnbatchedField, O>(
         self,
         requires: impl Fn() -> Requirements<F::Arguments> + Send + Sync + 'static,
@@ -168,16 +168,16 @@ impl ModuleFns for TenantModule {
     }
 }
 
-fn module() -> TenantModule {
-    TenantModule::new("test")
+fn module() -> Resolvers {
+    Resolvers::new("test")
 }
-async fn service(modules: impl IntoIterator<Item = TenantModule>) -> Result<CortenQL> {
+async fn service(modules: impl IntoIterator<Item = Resolvers>) -> Result<CortenQL> {
     builder(modules)?.build().await
 }
-fn builder(modules: impl IntoIterator<Item = TenantModule>) -> Result<CortenQLBuilder> {
+fn builder(modules: impl IntoIterator<Item = Resolvers>) -> Result<CortenQLBuilder> {
     builder_for(STARWARS, modules)
 }
-fn builder_for(sdl: &str, modules: impl IntoIterator<Item = TenantModule>) -> Result<CortenQLBuilder> {
+fn builder_for(sdl: &str, modules: impl IntoIterator<Item = Resolvers>) -> Result<CortenQLBuilder> {
     let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
     // Each test only has the resolvers that it needs.
     Ok(builder.with_modules(load_modules(modules)?).with_lenient_resolver_validation(true))
@@ -196,10 +196,10 @@ impl Response {
         self.data
     }
 }
-async fn execute(modules: impl IntoIterator<Item = TenantModule>, input: ExecutionInput) -> Response {
+async fn execute(modules: impl IntoIterator<Item = Resolvers>, input: ExecutionInput) -> Response {
     run_with(STARWARS, modules, input).await
 }
-async fn run_with(sdl: &str, modules: impl IntoIterator<Item = TenantModule>, input: ExecutionInput) -> Response {
+async fn run_with(sdl: &str, modules: impl IntoIterator<Item = Resolvers>, input: ExecutionInput) -> Response {
     let service = builder_for(sdl, modules).unwrap().build().await.unwrap_or_else(|error| panic!("{error}"));
     let result = service.execute(input, &SchemaId::Base).await.unwrap().to_specification();
     let error = |error: &JsonValue| {
@@ -210,11 +210,11 @@ async fn run_with(sdl: &str, modules: impl IntoIterator<Item = TenantModule>, in
     let errors = result.get("errors").and_then(JsonValue::as_array).into_iter().flatten().map(error).collect();
     Response { data: result.get("data").cloned().unwrap_or_default(), errors }
 }
-async fn run(module: TenantModule, query: &str) -> Response {
+async fn run(module: Resolvers, query: &str) -> Response {
     execute([module], ExecutionInput::new(query)).await
 }
 /// For requests without errors.
-async fn data(module: TenantModule, query: &str) -> JsonValue {
+async fn data(module: Resolvers, query: &str) -> JsonValue {
     run(module, query).await.into_data()
 }
 

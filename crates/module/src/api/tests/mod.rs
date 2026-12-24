@@ -39,7 +39,7 @@ fn assert_error<T>(expected: &str, result: Result<T, Throwable>) {
     let error = result.err().expect("should fail").to_string();
     assert!(error.contains(expected), "{error}");
 }
-/// A mistake of the tenant, and not of the framework.
+/// A mistake of the module, and not of the framework.
 #[track_caller]
 fn assert_usage_error<T>(expected: &str, result: Result<T, Throwable>) {
     let error = result.err().expect("should fail");

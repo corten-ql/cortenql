@@ -20,7 +20,7 @@ This is the only code that knows how to load a book.
 {{#include ../../snippets/src/nodes.rs:reference}}
 ```
 
-`node_ref` does not load anything. It says "the book with this ID", and the engine calls the node resolver of `Book` when somebody selects more than the ID. A resolver of another tenant can do the same, and needs neither the database nor the code of the team that owns books.
+`node_ref` does not load anything. It says "the book with this ID", and the engine calls the node resolver of `Book` when somebody selects more than the ID. A resolver of another module can do the same, and needs neither the database nor the code of the team that owns books.
 
 ```graphql
 {{#include ../../snippets/requests/nodes.graphql}}

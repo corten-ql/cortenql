@@ -1,4 +1,4 @@
-//! Finds the input types behind the inputs and arguments of the tenant API.
+//! Finds the input types behind the inputs and arguments.
 use apollo_compiler::ast::DirectiveLocation;
 use apollo_compiler::schema::{Component, ExtendedType, InputObjectType};
 use apollo_compiler::{Name, Node};

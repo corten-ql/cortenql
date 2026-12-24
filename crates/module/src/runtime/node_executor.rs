@@ -1,4 +1,4 @@
-//! Adapts node resolvers of the tenant API to the executors that the engine calls.
+//! Adapts node resolvers of [`api`](crate::api) to the executors that the engine calls.
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -54,8 +54,8 @@ pub(crate) struct NodeExecutor<T, I> {
 }
 impl<T: ResolverNode, I: NodeInvoker<T>> NodeExecutor<T, I> {
     /// An executor that calls the resolver through `invoker`.
-    pub fn new(invoker: I, fragments: Arc<FragmentDefinitions>, tenant: TenantModuleMetadata) -> Self {
-        let metadata = ResolverMetadata::for_modern(I::resolver_name(), ResolverType::Node, Some(tenant));
+    pub fn new(invoker: I, fragments: Arc<FragmentDefinitions>, module: TenantModuleMetadata) -> Self {
+        let metadata = ResolverMetadata::for_modern(I::resolver_name(), ResolverType::Node, Some(module));
         Self { invoker, metadata, fragments, marker: PhantomData }
     }
     /// The context that the resolver gets for one selector. Fails if the ID of the selector is not a global ID.

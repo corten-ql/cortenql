@@ -16,9 +16,9 @@ use cortenql_errors::exceptions::handle_tenant_errors_async;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 
-/// Computes variables with a function of the tenant.
+/// Computes variables with a function of the module.
 pub(crate) struct VariablesProviderExecutor<A> {
-    /// The function of the tenant with the types of its variables.
+    /// The function of the module with the types of its variables.
     provider: VariablesProvider<A>,
     /// The names of the variables that the provider declares.
     names: IndexSet<String>,

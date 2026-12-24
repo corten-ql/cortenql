@@ -22,14 +22,14 @@ async fn price(ctx: FieldContext<query::Price>, prices: &Prices) -> FieldResult<
 // ANCHOR_END: resolver
 
 // ANCHOR: module
-fn tenant(prices: Prices) -> Result<Tenant> {
+fn module(prices: Prices) -> Result<Module> {
     let services = Services::default().with(Arc::new(prices));
-    Ok(Tenant::new(generated::SDL, tenant_module!("prices", services)?))
+    Ok(Module::new(generated::SDL, resolvers!("prices", services)?))
 }
 // ANCHOR_END: module
 
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
     let prices = Prices(HashMap::from([("111".to_owned(), 2400), ("222".to_owned(), 1150)]));
-    compose([tenant(prices)?])?.build().await
+    compose([module(prices)?])?.build().await
 }

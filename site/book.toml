@@ -22,6 +22,9 @@ default-theme = "light"
 preferred-dark-theme = "coal"
 no-section-label = true
 
+[output.html.redirect]
+"/concepts/tenants.html" = "modules.html"
+
 [output.html.playground]
 runnable = false
 
