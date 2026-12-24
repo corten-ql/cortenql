@@ -3,16 +3,13 @@ use serde_json::json;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, DefaultResolverInstrumentation, InstrumentExecuteResolverParameters, NoState,
+    CortenQLResolverInstrumentation, DefaultResolverInstrumentation, InstrumentExecuteResolverParameters,
 };
 use crate::api::resolver_metadata::ResolverMetadata;
 
 #[tokio::test]
 async fn the_default_changes_nothing() {
     let instrumentation = DefaultResolverInstrumentation;
-    let state = instrumentation.create_instrumentation_state();
-    assert!((&*state as &dyn std::any::Any).is::<NoState>());
-
     let expected = EngineValue::from(json!("test result"));
     let parameters = InstrumentExecuteResolverParameters {
         resolver_metadata: ResolverMetadata::for_mock("TestResolver"),
@@ -21,6 +18,6 @@ async fn the_default_changes_nothing() {
     };
     let value = expected.clone();
     let resolver = Box::new(move || ready(Ok(value)).boxed());
-    let resolver = instrumentation.instrument_resolver_execution(resolver, &parameters, None);
+    let resolver = instrumentation.instrument_resolver_execution(resolver, &parameters);
     assert_eq!(Ok(expected), resolver().await);
 }

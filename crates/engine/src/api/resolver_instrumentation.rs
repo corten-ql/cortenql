@@ -1,9 +1,6 @@
 //! Instrumentation of resolvers: hooks around the execution of a resolver.
 //!
 //! The hooks around operations and fields are in `runtime::instrumentation`.
-use std::any::Any;
-use std::sync::Arc;
-
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
@@ -14,14 +11,6 @@ use crate::api::result_path::ResultPath;
 
 /// Runs a resolver.
 pub type ResolverFunction<'a> = Box<dyn FnOnce() -> BoxFuture<'a, Result<EngineValue, Throwable>> + Send + 'a>;
-/// Whatever an instrumentation wants to keep for a request.
-pub trait InstrumentationState: Any + Send + Sync {}
-
-/// The state of instrumentations that have none.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoState;
-impl InstrumentationState for NoState {}
-
 /// Describes the resolver call that [`CortenQLResolverInstrumentation::instrument_resolver_execution`] wraps.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InstrumentExecuteResolverParameters {
@@ -35,16 +24,11 @@ pub struct InstrumentExecuteResolverParameters {
 
 /// Observes resolvers, for example for metrics, tracing or logs. The defaults do nothing.
 pub trait CortenQLResolverInstrumentation: Send + Sync {
-    /// Called once per request.
-    fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
-        Arc::new(NoState)
-    }
     /// Wraps the execution of a resolver.
     fn instrument_resolver_execution<'a>(
         &'a self,
         resolver: ResolverFunction<'a>,
         _parameters: &'a InstrumentExecuteResolverParameters,
-        _state: Option<&'a Arc<dyn InstrumentationState>>,
     ) -> ResolverFunction<'a> {
         resolver
     }

@@ -1,8 +1,8 @@
 //! Dispatchers that tell the resolver instrumentation what happens.
 //!
 //! Each wrapper holds a dispatcher from `resolvers` and a `CortenQLResolverInstrumentation`. For every call it
-//! creates a fresh instrumentation state and lets the instrumentation wrap the call. Resolvers also get an
-//! execution context that attributes what they execute to them.
+//! lets the instrumentation wrap the call. Resolvers also get an execution context that attributes what they
+//! execute to them.
 use std::sync::Arc;
 
 use cortenql_errors::throwable::Throwable;
@@ -69,7 +69,6 @@ impl FieldResolverDispatcher for InstrumentedFieldResolverDispatcher {
         context: &'a Arc<dyn EngineExecutionContext>,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            let state = self.instrumentation.create_instrumentation_state();
             let metadata = self.resolver_metadata();
             let context = resolver_context(context, metadata)?;
             let parameters = InstrumentExecuteResolverParameters {
@@ -79,8 +78,7 @@ impl FieldResolverDispatcher for InstrumentedFieldResolverDispatcher {
             };
             let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
             let resolver = || self.dispatcher.resolve(arguments, object_value, query_value, selections, &context);
-            let resolver =
-                self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, Some(&state));
+            let resolver = self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters);
             resolver().await
         }
         .boxed()
@@ -113,7 +111,6 @@ impl NodeResolverDispatcher for InstrumentedNodeResolverDispatcher {
         context: &'a Arc<dyn EngineExecutionContext>,
     ) -> BoxFuture<'a, Result<Arc<dyn EngineObjectData>, Throwable>> {
         async move {
-            let state = self.instrumentation.create_instrumentation_state();
             let metadata = self.resolver_metadata();
             let context: Arc<dyn EngineExecutionContext> = Arc::new(resolver_context(context, metadata)?);
             let parameters = InstrumentExecuteResolverParameters {
@@ -123,8 +120,7 @@ impl NodeResolverDispatcher for InstrumentedNodeResolverDispatcher {
             };
             let resolver =
                 || async { self.dispatcher.resolve(id, selections, &context).await.map(EngineValue::Object) }.boxed();
-            let resolver =
-                self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters, Some(&state));
+            let resolver = self.instrumentation.instrument_resolver_execution(Box::new(resolver), &parameters);
             match resolver().await? {
                 EngineValue::Object(data) => Ok(data),
                 other => Err(illegal_state(format!("Expected the instrumentation to return an object, got {other:?}"))),
