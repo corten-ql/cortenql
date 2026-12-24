@@ -44,13 +44,20 @@ type ObjectData = Arc<dyn EngineObjectData>;
 ///
 /// It is the context of the first key. For more than one key, it is a copy that also knows the context of each key;
 /// `batch_contexts` puts them into the right map. Fails if the batch is empty.
+///
+/// If the resolver is batching, others can wait for the call as well, so nothing that it executes may end when the
+/// caller of one key is cancelled. Otherwise the call itself ends with its caller.
 fn batch_context<K: Clone + Eq + Hash>(
-    batch: IndexMap<K, Context>,
+    mut batch: IndexMap<K, Context>,
     call: CallId,
+    is_batching: bool,
     batch_contexts: impl FnOnce(HashMap<K, Context>) -> BatchContexts,
 ) -> Result<(Vec<K>, Context), Throwable> {
     let keys: Vec<_> = batch.keys().cloned().collect();
-    for context in batch.values() {
+    for context in batch.values_mut() {
+        if is_batching {
+            *context = Arc::new(EngineExecutionContextImpl::of(context)?.clone().outside_of_part());
+        }
         EngineExecutionContextImpl::of(context)?.set_call(call);
     }
     let first = batch.values().next().cloned();
@@ -86,7 +93,7 @@ impl BatchLoader for FieldBatchLoader {
     ) -> BoxFuture<'_, Loaded<Arc<FieldSelector>, Self::Value>> {
         async move {
             let contexts = |fields| BatchContexts { fields, ..BatchContexts::default() };
-            let (selectors, context) = batch_context(batch, call, contexts)?;
+            let (selectors, context) = batch_context(batch, call, self.0.is_batching(), contexts)?;
             Ok(self.0.batch_resolve(&selectors, &context).await?.into_iter().collect())
         }
         .boxed()
@@ -146,7 +153,7 @@ impl BatchLoader for NodeBatchLoader {
     ) -> BoxFuture<'_, Loaded<NodeSelector, Self::Value>> {
         async move {
             let contexts = |nodes| BatchContexts { nodes, ..BatchContexts::default() };
-            let (selectors, context) = batch_context(batch, call, contexts)?;
+            let (selectors, context) = batch_context(batch, call, self.0.is_batching(), contexts)?;
             Ok(self.0.resolve(&selectors, &context).await?.into_iter().collect())
         }
         .boxed()
