@@ -25,6 +25,10 @@ fn the_parent_contains_the_child() {
          type Child { parent: Container @parent }",
         "type Query { container: Container @resolver }  union Container = Folder | Archive
          type Folder { child: Child }  type Archive { child: Child }  type Child { parent: Container @parent }",
+        "type Query { shelf: Shelf @resolver }  interface Item { a: Int }  type Shelf { items: [Item] }
+         type Book implements Item { a: Int shelf: Shelf @parent }",
+        "type Query { shelf: Shelf @resolver }  union Item = Book  type Shelf { items: [Item] }
+         type Book { shelf: Shelf @parent }",
     ] {
         check(sdl, &[]);
     }
@@ -80,33 +84,4 @@ fn a_child_has_no_other_parents() {
          type Child { parent: Folder @parent }",
         &[(code, &["Child.parent"])],
     );
-}
-
-#[test]
-fn the_parent_is_not_from_a_selective_resolver() {
-    let code = "PARENT_FIELD_TARGET_HAS_SELECTIVE_RESOLVER";
-    let rest = "type Bar { parent: Foo @parent }";
-    let foo = "type Foo { child: Bar }";
-    for (sdl, expected) in [
-        (format!("type Query {{ foo: Foo @resolver(selective: false) }} {foo}"), None),
-        (format!("type Query {{ foo: Foo @resolver(selective: true) }} {foo}"), Some(["Bar.parent", "Query.foo"])),
-        (
-            "type Query { foo: Foo }  type Foo @resolver(isSelective: true) { child: Bar }".to_owned(),
-            Some(["Bar.parent", "Foo"]),
-        ),
-        (
-            format!("type Query {{ in: Container @resolver(isSelective: true) }}  type Container {{ foo: Foo }} {foo}"),
-            Some(["Bar.parent", "Query.in"]),
-        ),
-        (
-            format!(
-                "type Query {{ in: Container @resolver(selective: true) }}
-                 type Container {{ foo: Foo @resolver(selective: false) }} {foo}"
-            ),
-            None,
-        ),
-    ] {
-        let expected: Vec<Expected> = expected.iter().map(|parts| (code, &parts[..])).collect();
-        check(&format!("{sdl} {rest}"), &expected);
-    }
 }

@@ -1,7 +1,7 @@
 use super::{assert_errors, schema, validate, Expected};
 use crate::schema::validation::connection_rules::{
-    ConnectionArgumentsNullabilityRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule,
-    ConnectionTypeStructureRule, StrictConnectionPageInfoRule,
+    ConnectionArgumentsRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule, ConnectionTypeStructureRule,
+    StrictConnectionPageInfoRule,
 };
 use crate::schema::validation::ValidationRule;
 
@@ -26,6 +26,10 @@ fn connections_have_edges_and_page_info() {
             "@connection { edges: [PlainEdge] pageInfo: PageInfo! }",
             vec![("CONNECTION_EDGES_TYPE_NOT_EDGE", &["MyConnection", "PlainEdge"][..])],
         ),
+        (
+            "@connection { edges: MyEdge pageInfo: PageInfo! }",
+            vec![("CONNECTION_EDGES_NOT_A_LIST", &["MyConnection", "edges: [MyEdge]"])],
+        ),
         ("@connection { edges: [MyEdge] }", vec![no_page_info]),
         (
             "@connection { edges: [MyEdge] pageInfo: PageInfo }",
@@ -43,11 +47,15 @@ fn connections_have_edges_and_page_info() {
 }
 
 #[test]
-fn edges_have_a_node() {
-    let sdl = "type Good @edge { node: String }  type Plain { cursor: String }
-        type EdgeA @edge { cursor: String }  type EdgeB @edge { cursor: String }";
-    let expected: [Expected; 2] =
-        [("EDGE_MISSING_NODE_FIELD", &["EdgeA", "node"]), ("EDGE_MISSING_NODE_FIELD", &["EdgeB", "node"])];
+fn edges_have_a_node_and_a_cursor() {
+    let sdl = "type Good @edge { node: String cursor: String! }  type Plain { cursor: Int }
+        type AlsoGood @edge { node: String cursor: ID }  type EdgeA @edge { cursor: String }
+        type EdgeB @edge { node: String }  type EdgeC @edge { node: String cursor: Int! }";
+    let expected: [Expected; 3] = [
+        ("EDGE_MISSING_NODE_FIELD", &["EdgeA", "node"]),
+        ("EDGE_MISSING_CURSOR_FIELD", &["EdgeB", "cursor"]),
+        ("EDGE_CURSOR_NOT_A_STRING", &["EdgeC", "cursor"]),
+    ];
     check(ConnectionEdgeStructureRule, sdl, &expected);
 }
 
@@ -108,8 +116,9 @@ fn strictly_page_info_is_in_no_interface_or_union() {
 }
 
 #[test]
-fn pagination_arguments_are_nullable() {
+fn pagination_arguments_are_nullable_and_have_the_usual_types() {
     let code = "CONNECTION_ARG_MUST_BE_NULLABLE";
+    let wrong_type = "CONNECTION_ARG_HAS_WRONG_TYPE";
     for (field, expected) in [
         ("items(first: Int, after: String, last: Int, before: String): MyConnection", vec![]),
         ("items(first: Int!): MyConnection", vec![(code, &["first", "Query.items"][..])]),
@@ -118,10 +127,20 @@ fn pagination_arguments_are_nullable() {
             "items(first: Int!, after: String!, last: Int!, before: String!): MyConnection",
             vec![(code, &["first"]), (code, &["after"]), (code, &["last"]), (code, &["before"])],
         ),
+        (
+            "items(first: String, last: Long, after: Int, before: [String]): MyConnection",
+            vec![
+                (wrong_type, &["first", "Query.items", "type Int"][..]),
+                (wrong_type, &["last"]),
+                (wrong_type, &["after", "type String"]),
+                (wrong_type, &["before"]),
+            ],
+        ),
+        ("items(after: ID): MyConnection", vec![]),
         ("search(first: Int!): String", vec![]),
         ("items(filter: String!): MyConnection", vec![]),
     ] {
-        let sdl = format!("{PAGE_INFO} {CONNECTION} type Query {{ {field} }}");
-        check(ConnectionArgumentsNullabilityRule, &sdl, &expected);
+        let sdl = format!("{PAGE_INFO} {CONNECTION} scalar Long  type Query {{ {field} }}");
+        check(ConnectionArgumentsRule, &sdl, &expected);
     }
 }
