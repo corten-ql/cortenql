@@ -2,8 +2,8 @@
 use crate::books::{book_ref, tip};
 use crate::magazines::{magazine_ref, pamphlet_ref};
 use crate::support::*;
-use cortenql::tenant_api::object::Object as _;
-use cortenql::tenant_api::scalars::NaiveDate;
+use cortenql::module::api::object::Object as _;
+use cortenql::module::api::scalars::NaiveDate;
 
 pub(crate) const AUTHORS: i32 = 6;
 

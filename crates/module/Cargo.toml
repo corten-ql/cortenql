@@ -1,0 +1,34 @@
+[package]
+name = "cortenql_module"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/cortenql_module"
+readme.workspace = true
+exclude.workspace = true
+rust-version.workspace = true
+description = "What the modules of a CortenQL service are written with, and what runs their resolvers on the engine"
+keywords = ["graphql", "resolver"]
+categories = ["web-programming"]
+
+[dependencies]
+apollo-compiler.workspace = true
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+serde_json.workspace = true
+cortenql_engine.workspace = true
+cortenql_errors.workspace = true
+cortenql_graphql.workspace = true
+cortenql_macros.workspace = true
+inventory = "0.3"
+log = "0.4"
+
+[dev-dependencies]
+cortenql_service.workspace = true
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[lints]
+workspace = true

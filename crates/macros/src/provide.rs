@@ -71,9 +71,9 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
         _ => return Err(Error::new(Span::call_site(), usage)),
     };
     Ok(quote! {
-        ::cortenql::tenant_runtime::registration::inventory::submit! {
-            ::cortenql::tenant_runtime::registration::Provider::new(
-                ::cortenql::tenant_runtime::__cortenql_registration_path!(),
+        ::cortenql::module::runtime::registration::inventory::submit! {
+            ::cortenql::module::runtime::registration::Provider::new(
+                ::cortenql::module::runtime::__cortenql_registration_path!(),
                 || ::core::any::TypeId::of::<#service>(),
                 |injector| {
                     // Not used by a struct or a function without parameters.

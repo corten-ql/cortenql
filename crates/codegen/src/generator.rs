@@ -1,6 +1,6 @@
 //! Writes the Rust code for a schema.
 //!
-//! For each type the code is a call of a macro of `cortenql_tenant_api` (`graphql_object!`, `graphql_input!`,
+//! For each type the code is a call of a macro of `cortenql_module` (`graphql_object!`, `graphql_input!`,
 //! `graphql_enum!`, `graphql_abstract!`), which has what all types of that kind share, followed by what depends
 //! on the fields: getters, setters of the builder, a module of field markers (`graphql_fields!`), and the trait
 //! implementations that say which fields and nodes have resolvers and of which kind.
@@ -27,21 +27,21 @@ const STANDARD_TYPES: [(&str, &str); 3] =
 /// Where the generated code finds the API of CortenQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ApiPath {
-    /// `::cortenql::tenant_api`: for services, which depend on the `cortenql` crate alone.
+    /// `::cortenql::module::api`: for services, which depend on the `cortenql` crate alone.
     Facade,
-    /// `::cortenql_tenant_api`: for the tests of the framework crates, which cannot depend on `cortenql`.
+    /// `::cortenql_module`: for the tests of the framework crates, which cannot depend on `cortenql`.
     Internal,
 }
 impl ApiPath {
     fn text(self) -> &'static str {
         match self {
-            Self::Facade => "::cortenql::tenant_api",
-            Self::Internal => "::cortenql_tenant_api",
+            Self::Facade => "::cortenql::module::api",
+            Self::Internal => "::cortenql_module::api",
         }
     }
 }
 
-/// Generates the code for all types of a schema, as one string that refers to `cortenql_tenant_api` directly.
+/// Generates the code for all types of a schema, as one string that refers to `cortenql_module` directly.
 ///
 /// The schema must already include CortenQL's defaults. For application code, use
 /// [`generate_from_sources`](crate::generate_from_sources) or [`generate_from_files`](crate::generate_from_files).
@@ -399,7 +399,7 @@ impl<'a> Generator<'a> {
         (module, markers)
     }
 
-    /// An implementation of a trait of `cortenql_tenant_api` with this body.
+    /// An implementation of a trait of `cortenql_module` with this body.
     fn implement(&mut self, trait_name: &str, name: &str, body: &str) {
         let api = self.api;
         let body = if body.is_empty() { "{}".to_owned() } else { format!("{{\n{body}\n}}") };

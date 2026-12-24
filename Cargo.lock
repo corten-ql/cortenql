@@ -332,9 +332,8 @@ dependencies = [
  "cortenql_errors",
  "cortenql_graphql",
  "cortenql_macros",
+ "cortenql_module",
  "cortenql_service",
- "cortenql_tenant_api",
- "cortenql_tenant_runtime",
  "futures-util",
  "serde_json",
  "tokio",
@@ -367,7 +366,7 @@ dependencies = [
  "cortenql_engine",
  "cortenql_errors",
  "cortenql_graphql",
- "cortenql_tenant_api",
+ "cortenql_module",
  "futures-util",
  "proptest",
  "serde",
@@ -439,6 +438,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortenql_module"
+version = "0.1.0"
+dependencies = [
+ "apollo-compiler",
+ "base64",
+ "chrono",
+ "cortenql_engine",
+ "cortenql_errors",
+ "cortenql_graphql",
+ "cortenql_macros",
+ "cortenql_service",
+ "futures-util",
+ "inventory",
+ "log",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "cortenql_parity"
 version = "0.1.0"
 dependencies = [
@@ -463,39 +481,6 @@ dependencies = [
  "futures-util",
  "log",
  "moka",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "cortenql_tenant_api"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "base64",
- "chrono",
- "cortenql_engine",
- "cortenql_errors",
- "cortenql_graphql",
- "futures-util",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "cortenql_tenant_runtime"
-version = "0.1.0"
-dependencies = [
- "apollo-compiler",
- "cortenql_engine",
- "cortenql_errors",
- "cortenql_graphql",
- "cortenql_macros",
- "cortenql_service",
- "cortenql_tenant_api",
- "futures-util",
- "inventory",
- "log",
  "serde_json",
  "tokio",
 ]

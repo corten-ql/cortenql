@@ -129,7 +129,7 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
         #function
         const _: () = {
             struct __Resolver(#(#types),*);
-            impl ::cortenql::tenant_api::resolver::#resolver_trait<#target> for __Resolver {
+            impl ::cortenql::module::api::resolver::#resolver_trait<#target> for __Resolver {
                 fn resolver_name() -> &'static str {
                     ::core::concat!(::core::module_path!(), "::", #text)
                 }
@@ -138,9 +138,9 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
                     #name(context, #(#values),*).await
                 }
             }
-            ::cortenql::tenant_runtime::registration::inventory::submit! {
-                ::cortenql::tenant_runtime::registration::Registration::new(
-                    ::cortenql::tenant_runtime::__cortenql_registration_path!(),
+            ::cortenql::module::runtime::registration::inventory::submit! {
+                ::cortenql::module::runtime::registration::Registration::new(
+                    ::cortenql::module::runtime::__cortenql_registration_path!(),
                     |module, #services| Ok(module.#register::<#target, _>(
                         __Resolver { #(#members: services.require(#text)?),* }
                     )),
@@ -164,7 +164,7 @@ mod tests {
             async fn books(_: FieldContext<query::Books>, all: &Books, names: Arc<dyn Names>) -> Result<i32> { Ok(1) }
         };
         let code = expand(quote!(object = "id"), quote!(#function)).to_string();
-        let api = quote!(::cortenql::tenant_api::resolver);
+        let api = quote!(::cortenql::module::api::resolver);
         let block = quote! {
             struct __Resolver(::std::sync::Arc<Books>, Arc<dyn Names>);
             impl #api::FieldResolver<query::Books> for __Resolver {

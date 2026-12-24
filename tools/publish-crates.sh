@@ -10,7 +10,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # `cortenql` and the command come last, so that nobody finds a release that is not complete.
 packages=(
   cortenql_errors cortenql_graphql cortenql_engine cortenql_codegen cortenql_macros
-  cortenql_service cortenql_tenant_api cortenql_tenant_runtime cortenql cortenql-cli
+  cortenql_service cortenql_module cortenql cortenql-cli
 )
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 log=$(mktemp)
