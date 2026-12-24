@@ -299,3 +299,19 @@ async fn a_root_field_behind_a_reference() {
     assert_fails(&engine, "{ mine { name } isOpen }", expected, "/isOpen", "hidden").await;
     assert_told(&told, &["name level hidden"]);
 }
+
+#[tokio::test]
+async fn different_arguments_behind_a_reference_to_a_root_field() {
+    let sdl = format!("{PRODUCT} extend type Query {{ best: Product, first: Product }}");
+    let refer = |path| Resolver::new(move |call| std::future::ready(Ok(call.root_field("Product", path, json!({})))));
+    let engine = module(&sdl)
+        .field("Query.product", product())
+        .field("Query.first", refer("product"))
+        .field("Query.best", refer("first"))
+        .engine();
+    let query = r#"{ best { usd: price(currency: "USD") } }"#;
+    engine.assert_data(query, json!({ "best": { "usd": 100 } })).await;
+    let query = r#"{ best { usd: price(currency: "USD") eur: price(currency: "EUR") } }"#;
+    let expected = json!({ "best": { "usd": 100, "eur": null } });
+    assert_fails(&engine, query, expected, "/best/eur", "different arguments").await;
+}
