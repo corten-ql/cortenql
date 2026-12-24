@@ -38,6 +38,7 @@
 
 ### Fixed
 - `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
+- A module has only the resolvers, services and fragments of its own crate. Before, it also took those of another crate with the same name: of `src/main.rs` next to `src/lib.rs`, of a test file with the name of the package, and of the module itself if one of its test helpers depends on it. The service then did not start, with "more than one resolver", or used a service of the wrong crate without a word. If `src/main.rs` has a `#[provide]` that the library needs, give the service with `with_service`.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
 
 ## 0.1.0 - 2026-12-24
