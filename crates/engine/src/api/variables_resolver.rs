@@ -139,17 +139,19 @@ impl VariablesResolver for Validated {
     }
 }
 
-/// Wraps the resolver in [`Validated`], except for [`Empty`], which is always valid.
+/// Wraps the resolver in [`Validated`], except for [`Empty`] and [`FromArgument`]. They are always valid, and the second
+/// can have no value.
 pub fn validated(resolver: Arc<dyn VariablesResolver>) -> Arc<dyn VariablesResolver> {
     let any: &dyn Any = &*resolver;
-    if any.is::<Empty>() {
+    if any.is::<Empty>() || any.is::<FromArgument>() {
         resolver
     } else {
         Arc::new(Validated { delegate: resolver })
     }
 }
 
-/// Reads one variable from the arguments of the field.
+/// Reads one variable from the arguments of the field. If the field did not get the argument, the variable has no value
+/// either, so that default values apply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FromArgument {
     name: String,
@@ -173,20 +175,24 @@ impl FromArgument {
         self.reader.path()
     }
 }
+impl FromArgument {
+    fn read(&self, arguments: &JsonMap) -> Result<JsonMap, IllegalStateException> {
+        Ok(self.reader.read(arguments)?.into_iter().map(|value| (self.name.clone(), value)).collect())
+    }
+}
 impl VariablesResolver for FromArgument {
     fn variable_names(&self) -> IndexSet<String> {
         IndexSet::from_iter([self.name.clone()])
     }
     fn known_values(&self, arguments: &JsonMap) -> Option<JsonMap> {
-        Some(JsonMap::from_iter([(self.name.clone(), self.reader.read(arguments).ok()?)]))
+        self.read(arguments).ok()
     }
     fn resolve<'a>(
         &'a self,
         resolve_context: &'a ResolveContext,
         _: &'a Arc<dyn EngineExecutionContext>,
     ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
-        let value = self.reader.read(&resolve_context.arguments);
-        ready(value.map(|value| JsonMap::from_iter([(self.name.clone(), value)])).map_err(Throwable::from)).boxed()
+        ready(self.read(&resolve_context.arguments).map_err(Throwable::from)).boxed()
     }
 }
 

@@ -777,7 +777,9 @@ impl<'a> Reference<'a> {
                 }
             };
             let (name, ty) = (variable.name.clone(), variable.ty.clone());
-            variables.insert(name.clone(), value.unwrap_or_default());
+            // Without the argument, the variable has no value either. Upstream: null
+            let value = value.or_else(|| matches!(variable.from, VariableSource::Object(_)).then(JsonValue::default));
+            variables.extend(value.map(|value| (name.clone(), value)));
             definitions.push(InputSpec { name, ty, default: None });
         }
         if let Some(kind) = failure {

@@ -287,10 +287,10 @@ impl Resolver {
         }
         if let Some((selections, variables)) = &self.subquery {
             let value = |variable: &RequiredVariable| match &variable.from {
-                VariableSource::Argument(name) => arguments.get(name).cloned().unwrap_or_default(),
+                VariableSource::Argument(name) => Some((variable.name.clone(), arguments.get(name)?.clone())),
                 VariableSource::Object(_) => unreachable!("a mutation requires nothing of its object"),
             };
-            let variables = variables.iter().map(|variable| (variable.name.clone(), value(variable))).collect();
+            let variables = variables.iter().filter_map(value).collect();
             let selections = context.engine_selection_set_factory().from_text(QUERY, selections, variables)?;
             let data = context.resolve_selection_set(&selections, ResolveSelectionSetOptions::default()).await?;
             read.insert("query".into(), read_all(&*data)?);

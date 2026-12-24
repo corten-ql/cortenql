@@ -25,7 +25,7 @@ fn read_child(field: &'static str, key: &'static str) -> Resolver {
 }
 
 const SDL: &str = "extend type Query {
-        x(a: Int, inp: Inp): JSON y(b: Int, c: Int): JSON z(c: Int = 2): Int w: Int sum(values: [Int]): JSON
+        x(a: Int, inp: Inp): JSON y(b: Int, c: Int): JSON z(c: Int! = 2): Int w: Int sum(values: [Int]): JSON
         list: [Int] obj: Obj nothing: Obj
     }
     type Obj { w: Int x: JSON y(b: Int, c: Int): JSON z: Int }
@@ -80,16 +80,21 @@ async fn variables_have_the_values_of_fields() {
 #[tokio::test]
 async fn variables_have_the_values_of_arguments() {
     for (path, operation, expected) in [
-        ("a", "{ x(a: 2) }", json!(2)),
-        ("a", "{ x(a: null) }", json!(null)),
-        ("a", "{ x }", json!(null)),
-        ("inp.x", "{ x(inp: {x: 3}) }", json!(3)),
-        ("inp.x", "{ x(inp: {}) }", json!(2)),
-        ("inp.x", "{ x(inp: null) }", json!(null)),
-        ("inp.x", "{ x }", json!(null)),
+        ("a", "{ x(a: 2) }", json!({"b": 2})),
+        ("a", "{ x(a: null) }", json!({"b": null})),
+        ("a", "{ x }", json!({})),
+        ("inp.x", "{ x(inp: {x: 3}) }", json!({"b": 3})),
+        ("inp.x", "{ x(inp: {}) }", json!({"b": 2})),
+        ("inp.x", "{ x(inp: null) }", json!({"b": null})),
+        ("inp.x", "{ x }", json!({})),
     ] {
         let result = arguments_of_y("y(b: $v)", "", &[argument("v", path)], operation).await;
-        assert_eq!(json!({"x": {"b": expected}}), result, "{path} of {operation}");
+        assert_eq!(json!({"x": expected}), result, "{path} of {operation}");
+    }
+    // `z` has a default value for its argument.
+    for (operation, expected) in [("{ x(a: 5) }", 15), ("{ x }", 6)] {
+        let result = arguments_of_y("y: z(c: $v)", "", &[argument("v", "a")], operation).await;
+        assert_eq!(json!({"x": expected}), result, "{operation}");
     }
 }
 
