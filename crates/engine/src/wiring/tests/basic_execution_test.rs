@@ -77,7 +77,9 @@ fn diamonds(guard: &str) -> String {
 async fn shared_fragments_are_used_after_an_excluded_spread() {
     let query = format!("query {{ ...Part0 @skip(if: true) ...Part0 }}\n{}", diamonds(""));
     let expected = json!({"alias": "world", "withArgs": "Hello, Alice!"});
-    resolver_module().engine().assert_data(&query, expected).await;
+    // Written out, these are 16,384 fields.
+    let module = resolver_module().config(|config| config.query_limits.max_fields = usize::MAX);
+    module.engine().assert_data(&query, expected).await;
 }
 
 #[tokio::test]

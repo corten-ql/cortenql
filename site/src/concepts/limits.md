@@ -1,0 +1,22 @@
+# Limits
+
+A client decides what a query asks for, and a small query can ask for a lot. The engine refuses such a query with an error before any resolver runs.
+
+| What is limited | Default | Method of the builder |
+| --- | --- | --- |
+| fields of an operation | 10,000 | `with_max_query_fields` |
+| fields nested in each other | about 600 | `with_max_query_depth` |
+| questions about the schema | allowed, up to 500 fields | `with_introspection(false)` refuses them |
+| work to check a query | a fraction of a second | none |
+| memory for remembered queries | about 192 MiB | `with_query_cache_bytes` |
+
+A fragment counts wherever it is used, since that is how often its fields can be in the response. The items of a list do not count, because nobody knows how many there are before the resolver ran.
+
+If your clients are not all your own, set the first two to a bit more than what your largest real query needs.
+
+## What you still have to do
+
+- **Limit your lists.** A query for the friends of friends of friends is small, and it multiplies the lengths of three lists. Give long lists a largest page, as in [Connections and pages](connections.md).
+- **Limit the size of a request** in the HTTP server. A query is rarely larger than 32 KB.
+- **Set a timeout.** Cancelling a request means dropping the future of `execute`, which stops its resolvers.
+- **Decide who may ask.** Turning introspection off does not hide anything, since error messages name types and fields. Use [scopes](scopes.md) and [access checks](access-checks.md).

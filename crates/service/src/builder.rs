@@ -136,6 +136,25 @@ impl CortenQLBuilder {
         self.document_provider_factory = Some(factory);
         self
     }
+    /// How many fields an operation can select, by default 10,000. Every fragment counts wherever it is spread, and the
+    /// items of a list count once. A query with more is refused with an error.
+    pub fn with_max_query_fields(mut self, fields: usize) -> Self {
+        self.engine_configuration.query_limits.max_fields = fields;
+        self
+    }
+    /// How many fields a query can nest in each other. By default, only the engine's own limit applies: about 600,
+    /// where fragments count as well.
+    pub fn with_max_query_depth(mut self, depth: usize) -> Self {
+        self.engine_configuration.query_limits.max_depth = depth;
+        self
+    }
+    /// Whether clients can ask about the schema with `__schema` and `__type`, as GraphiQL does. They can by default.
+    ///
+    /// Turning it off does not make a schema secret, since error messages name types and fields.
+    pub fn with_introspection(mut self, is_allowed: bool) -> Self {
+        self.engine_configuration.query_limits.allows_introspection = is_allowed;
+        self
+    }
     /// Limits how much memory remembered queries take, in bytes. It is an estimate. By default it is 192 MiB.
     ///
     /// A third is for parsed documents, in each schema that clients use, and the rest for query plans. A query that
