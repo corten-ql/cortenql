@@ -16,9 +16,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
-use crate::api::variable_definitions::{
-    VariableFromArgumentDefinitions, VariableFromFieldDefinitions, VariableFromFunctionDefinitions,
-};
+use crate::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 use crate::api::JsonMap;
 
 /// Gives an object once all its fields are resolved.
@@ -83,10 +81,6 @@ pub trait FieldResolverExecutor: Send + Sync {
     fn query_field_variables(&self) -> &VariableFromFieldDefinitions {
         static EMPTY: LazyLock<VariableFromFieldDefinitions> = LazyLock::new(Default::default);
         &EMPTY
-    }
-    /// The function of the module that computes variables, if the resolver has one.
-    fn variables_from_function_provider(&self) -> Option<&Arc<dyn VariableFromFunctionDefinitions>> {
-        None
     }
     /// Whether the result depends on what is selected on the field.
     fn is_selective(&self) -> bool;
