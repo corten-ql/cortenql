@@ -290,6 +290,11 @@ async fn builtin_resolvers_find_nodes_by_global_id() {
         let result = runner.run(&format!(r#"{{ node(id: "{}") {{ id }} }}"#, id(type_name))).await;
         assert_eq!(json!({"node": null}), data(&result));
         assert!(errors(&result)[0].contains(message), "{:?}", errors(&result));
+
+        let query = format!(r#"{{ nodes(ids: ["{}", "{baz}", "junk"]) {{ id }} }}"#, id(type_name));
+        let result = runner.run(&query).await;
+        assert_eq!(json!({"nodes": [null, {"id": baz}, null]}), data(&result));
+        assert_eq!(2, errors(&result).len(), "{:?}", errors(&result));
     }
 }
 
