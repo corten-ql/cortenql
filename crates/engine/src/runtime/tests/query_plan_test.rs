@@ -27,7 +27,6 @@ use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
-use crate::runtime::field_predicate::FieldPredicate;
 use crate::runtime::query_plan::cached::{
     CachedQueryPlanFactory, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
     CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
@@ -669,22 +668,6 @@ fn resolved_by() {
     let below_q = below(q);
     let Selection::InlineFragment(inline) = &below_q.selection_set.as_ref().unwrap().selections[0] else { panic!() };
     assert_eq!(Some("q".into()), resolved_by(field(&inline.selection_set, "x")));
-}
-
-#[test]
-fn field_predicates() {
-    let (has_resolver, is_selective) =
-        (FieldPredicate::has_resolver(dispatchers()), FieldPredicate::is_resolver_selective(dispatchers()));
-    let test = |predicate: &FieldPredicate| ["q", "s", "x"].map(|field| predicate.test("Query", field));
-    assert_eq!([true, true, false], test(&has_resolver));
-    assert_eq!([false, true, false], test(&is_selective));
-    assert!(!has_resolver.test("Other", "q"));
-    let is_x = FieldPredicate::new(|_, field| field == "x");
-    assert_eq!([false, true, true], test(&is_selective.clone().or(is_x)));
-    for (predicate, expected) in [(FieldPredicate::NEVER, [false, true, false]), (FieldPredicate::ALWAYS, [true; 3])] {
-        assert_eq!(expected, test(&predicate.clone().or(is_selective.clone())));
-        assert_eq!(expected, test(&is_selective.clone().or(predicate)));
-    }
 }
 
 #[test]

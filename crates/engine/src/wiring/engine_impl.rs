@@ -448,9 +448,6 @@ impl Engine for EngineImpl {
     fn schema(&self) -> &EngineSchema {
         &self.0.schema
     }
-    fn supports_incremental_execution(&self) -> bool {
-        true
-    }
     fn execute(
         &self,
         execution_input: ExecutionInput,

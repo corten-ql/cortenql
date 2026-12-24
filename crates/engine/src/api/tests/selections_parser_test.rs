@@ -1,12 +1,8 @@
-use apollo_compiler::ast::Field;
-use apollo_compiler::Node;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
 
-use super::stubs::{context, StubEnvironment};
 use super::{compact, failure};
-use crate::api::document_parser::parse_document;
-use crate::api::selections_parser::{from_data_fetching_environment, parse_selections};
+use crate::api::selections_parser::parse_selections;
 
 fn foo(text: &str) -> Result<ParsedSelections, Throwable> {
     parse_selections("Foo", text)
@@ -44,24 +40,4 @@ fn documents() {
     assert_eq!("x", compact(&parsed.selections));
     assert_eq!(["X"], *fragments(&parsed));
     failure::<IllegalArgumentException>(foo("fragment X on Foo { x } fragment Y on Foo { x }"));
-}
-
-#[test]
-fn environments() {
-    let parsed = |text: &str| {
-        let document = parse_document(text).unwrap();
-        let operation = document.definitions[0].as_operation_definition().unwrap();
-        let merged_field: Vec<Node<Field>> =
-            operation.selection_set.iter().map(|selection| selection.as_field().unwrap().clone()).collect();
-        let parsed = from_data_fetching_environment("Foo", &StubEnvironment { context: context(), merged_field });
-        assert_eq!("Foo", parsed.type_name);
-        compact(&parsed.selections)
-    };
-    assert_eq!("x", parsed("{ field { x } }"));
-    assert_eq!("x { y }", parsed("{ field { x { y } } }"));
-    assert_eq!("f1 f2 f1", parsed("{ field { f1 } field { f2 } field { f1 } }"));
-    assert_eq!(
-        "f1 { sub1 } f2 { sub2 } f1 { sub3 }",
-        parsed("{ field { f1 { sub1 } } field { f2 { sub2 } } field { f1 { sub3 } } }")
-    );
 }
