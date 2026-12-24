@@ -1,6 +1,6 @@
 # CortenQL CLI starter
 
-A small service: the four resolvers of the upstream starter, and ten more that say hello. Run these commands from the root of the repository.
+A small service: the four resolvers of the upstream starter, and ten more that say hello. Run these commands from the folder `examples` of the repository.
 
 Run a query and print the result:
 

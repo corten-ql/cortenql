@@ -1,6 +1,6 @@
 # Blog app
 
-A blog with authors, posts and comments, on the stack of a typical Rust backend: axum, tokio, sqlx with SQLite, and tracing. Two modules contribute to one schema. Run it from the root of the repository:
+A blog with authors, posts and comments, on the stack of a typical Rust backend: axum, tokio, sqlx with SQLite, and tracing. Two modules contribute to one schema. Run it from the folder `examples` of the repository:
 
 ```sh
 cargo run -p blog_app
