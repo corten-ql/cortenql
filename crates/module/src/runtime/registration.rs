@@ -18,20 +18,43 @@ use crate::runtime::resolvers::Resolvers;
 #[doc(hidden)]
 pub use inventory;
 
+/// Where the code of a registration is, made by `__cortenql_registration_path!`.
+///
+/// Two crates of one program can have the same `path`: `src/main.rs` and `src/lib.rs` of one package, a test file with
+/// the name of its package, or a library and the build of it that has its unit tests. The other fields keep them apart.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RustModule {
+    /// The package with its version, and the path of the Rust module, such as `films@0.1.0::films::nodes`.
+    pub path: &'static str,
+    /// The name of the binary that the code is compiled into directly. `None` in a library.
+    pub binary: Option<&'static str>,
+    /// Whether the crate is compiled as a test.
+    pub is_test: bool,
+}
+impl RustModule {
+    /// Whether this is `parent` or below it, in the same crate. `app::films_extra` is not inside `app::films`.
+    pub(crate) fn is_inside(&self, parent: &Self) -> bool {
+        let below = self.path.strip_prefix(parent.path);
+        below.is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+            && (self.binary, self.is_test) == (parent.binary, parent.is_test)
+    }
+}
+
 /// Adds one resolver to a module, taking its fields from the injector.
 type Register = fn(Resolvers, &Injector<'_>) -> Result<Resolvers, Throwable>;
 
 /// Made by `#[resolver]`.
 #[doc(hidden)]
 pub struct Registration {
-    /// The path of the Rust module that has the `impl`.
-    rust_module: &'static str,
+    /// The Rust module that has the function.
+    rust_module: RustModule,
     /// Makes the resolver and adds it to a module.
     register: Register,
 }
 impl Registration {
     /// Called by the code that `#[resolver]` generates.
-    pub const fn new(rust_module: &'static str, register: Register) -> Self {
+    pub const fn new(rust_module: RustModule, register: Register) -> Self {
         Self { rust_module, register }
     }
 }
@@ -40,14 +63,14 @@ inventory::collect!(Registration);
 /// Made by `#[fragment]`: a document of named fragments.
 #[doc(hidden)]
 pub struct Fragments {
-    /// The path of the Rust module that has the constant.
-    rust_module: &'static str,
+    /// The Rust module that has the constant.
+    rust_module: RustModule,
     /// The value of the constant.
     document: &'static str,
 }
 impl Fragments {
     /// Called by the code that `#[fragment]` generates.
-    pub const fn new(rust_module: &'static str, document: &'static str) -> Self {
+    pub const fn new(rust_module: RustModule, document: &'static str) -> Self {
         Self { rust_module, document }
     }
 }
@@ -59,8 +82,8 @@ type Service = Box<dyn Any + Send + Sync>;
 /// Made by `#[provide]`: how a module makes the service of one type.
 #[doc(hidden)]
 pub struct Provider {
-    /// The path of the Rust module that has the struct or the function.
-    rust_module: &'static str,
+    /// The Rust module that has the struct or the function.
+    rust_module: RustModule,
     /// The `T` of the `Arc<T>` that resolvers ask for.
     type_id: fn() -> TypeId,
     /// Makes the service. What it needs itself, it takes from the injector.
@@ -69,7 +92,7 @@ pub struct Provider {
 impl Provider {
     /// Called by the code that `#[provide]` generates. `provide` must return an `Arc` of the type of `type_id`.
     pub const fn new(
-        rust_module: &'static str,
+        rust_module: RustModule,
         type_id: fn() -> TypeId,
         provide: fn(&Injector<'_>) -> Result<Service, Throwable>,
     ) -> Self {
@@ -85,7 +108,7 @@ inventory::collect!(Provider);
 /// not made.
 #[doc(hidden)]
 pub struct Injector<'a> {
-    rust_module: &'a str,
+    rust_module: RustModule,
     given: &'a Services,
     made: RefCell<HashMap<TypeId, Service>>,
     /// The types that are being made, outermost first. Finds services that need each other in a circle.
@@ -111,7 +134,7 @@ impl Injector<'_> {
             return Ok(made);
         }
         let error = |message: String| Err(IllegalArgumentException(message).into());
-        let is_for_type = |it: &&Provider| is_inside(self.rust_module, it.rust_module) && (it.type_id)() == id;
+        let is_for_type = |it: &&Provider| it.rust_module.is_inside(&self.rust_module) && (it.type_id)() == id;
         let mut providers = inventory::iter::<Provider>().filter(is_for_type);
         let Some(provider) = providers.next() else {
             return error(format!(
@@ -193,9 +216,9 @@ impl Services {
 /// Rust modules are left out, so one crate can have several modules. That every field
 /// with `@resolver` has a resolver is checked later, when the service is built.
 ///
-/// Registration is scoped to the calling Cargo package, version and Rust module. For example,
+/// Registration is scoped to the calling Cargo package, version, crate and Rust module. For example,
 /// `app::films_extra` is outside `app::films`, and linking two versions of a module keeps their
-/// resolvers separate.
+/// resolvers separate. What `src/main.rs` or a file in `tests` registers is not part of the library of the package.
 ///
 /// ```ignore
 /// // Without services:
@@ -227,28 +250,27 @@ macro_rules! resolvers {
 #[macro_export]
 macro_rules! __cortenql_registration_path {
     () => {
-        ::core::concat!(
-            ::core::env!("CARGO_PKG_NAME"),
-            "@",
-            ::core::env!("CARGO_PKG_VERSION"),
-            "::",
-            ::core::module_path!()
-        )
+        $crate::runtime::registration::RustModule {
+            path: ::core::concat!(
+                ::core::env!("CARGO_PKG_NAME"),
+                "@",
+                ::core::env!("CARGO_PKG_VERSION"),
+                "::",
+                ::core::module_path!()
+            ),
+            binary: ::core::option_env!("CARGO_BIN_NAME"),
+            is_test: ::core::cfg!(test),
+        }
     };
-}
-
-/// Whether the Rust module `path` is `rust_module` or below it. `app::films_extra` is not inside `app::films`.
-pub(crate) fn is_inside(rust_module: &str, path: &str) -> bool {
-    path.strip_prefix(rust_module).is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
 }
 
 /// Adds the fragments and the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
 /// [`resolvers!`] and `cortenql::module!`.
 #[doc(hidden)]
-pub fn register(module: Resolvers, rust_module: &str, services: &Services) -> Result<Resolvers, Throwable> {
-    let fragments = inventory::iter::<Fragments>().filter(|it| is_inside(rust_module, it.rust_module));
+pub fn register(module: Resolvers, rust_module: RustModule, services: &Services) -> Result<Resolvers, Throwable> {
+    let fragments = inventory::iter::<Fragments>().filter(|it| it.rust_module.is_inside(&rust_module));
     let module = fragments.fold(module, |module, it| module.with_named_fragments(it.document));
     let injector = Injector { rust_module, given: services, made: RefCell::default(), making: RefCell::default() };
-    let registrations = inventory::iter::<Registration>().filter(|it| is_inside(rust_module, it.rust_module));
+    let registrations = inventory::iter::<Registration>().filter(|it| it.rust_module.is_inside(&rust_module));
     registrations.into_iter().try_fold(module, |module, it| (it.register)(module, &injector))
 }

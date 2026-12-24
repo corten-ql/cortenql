@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_graphql::schema_files::schema_files;
-use cortenql_module::runtime::registration::register;
+use cortenql_module::runtime::registration::{register, RustModule};
 use cortenql_service::builder::CortenQLBuilder;
 
 use crate::{load_modules, CortenQL, Resolvers, Result, SchemaConfiguration, Services};
@@ -100,8 +100,8 @@ pub struct Module {
 struct Package {
     /// The folder of its `Cargo.toml` on the computer that built it.
     directory: &'static str,
-    /// The path that its resolvers are registered with.
-    rust_module: &'static str,
+    /// The Rust module that its resolvers are registered with.
+    rust_module: RustModule,
     /// The schema files that were there when it was built, relative to `directory`.
     schema_files: &'static [&'static str],
 }
@@ -135,7 +135,7 @@ impl Module {
     pub fn __of_package(
         name: &str,
         directory: &'static str,
-        rust_module: &'static str,
+        rust_module: RustModule,
         sdl: &'static str,
         schema_files: &'static [&'static str],
     ) -> Self {
@@ -265,9 +265,12 @@ mod tests {
     #[test]
     fn a_schema_file_that_is_newer_than_the_program_is_noticed() {
         let directory = concat!(env!("CARGO_MANIFEST_DIR"), "/tests");
-        let films = |files| Module::__of_package("films", directory, "films", "", files);
+        let films = |directory, files| {
+            let rust_module = cortenql_module::runtime::__cortenql_registration_path!();
+            Module::__of_package("films", directory, rust_module, "", files)
+        };
         let without = &["schema/books.graphqls", "schema/characters.graphqls", "schema/clash.graphqls"];
-        let error = combine([films(without)]).err().unwrap();
+        let error = combine([films(directory, without)]).err().unwrap();
         assert!(error.to_string().contains("built without its schema file schema/functions.graphqls"), "{error}");
         let all = &[
             "schema/books.graphqls",
@@ -279,8 +282,8 @@ mod tests {
             "schema/requirements.graphqls",
             "schema/types.graphqls",
         ];
-        assert!(combine([films(all)]).is_ok());
+        assert!(combine([films(directory, all)]).is_ok());
         // Where the program was not built, there are no sources.
-        assert!(combine([Module::__of_package("films", "/missing", "films", "", &[])]).is_ok());
+        assert!(combine([films("/missing", &[])]).is_ok());
     }
 }
