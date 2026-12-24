@@ -77,6 +77,8 @@ async fn dropping_the_stream_cancels_the_deferred_part() {
         async move { Ok(EngineExecutionResult::Incremental(result)) }
     });
     let mut results = cortenql.reactive_execute(ExecutionInput::new("{ test }"), &SchemaId::Base);
+    // The results do not need it anymore, like the body of a response after its handler has returned.
+    drop(cortenql);
     assert!(matches!(results.next().await, Some(Ok(ExecutionResult::Initial(_)))));
     starts(&mut results.next()).await;
     assert_eq!(0, cancelled.load(SeqCst));
