@@ -14,7 +14,7 @@ use crate::api::resolver::{
     UnbatchedField, VariablesProvider,
 };
 use crate::api::resolver_context::{FieldContext, ResolverContext, SubscriptionContext};
-use apollo_compiler::ast::Definition;
+use apollo_compiler::ast::{Definition, Document};
 use cortenql_engine::api::batch_execution_context::invocation_context_for;
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
@@ -34,7 +34,8 @@ use cortenql_errors::exceptions::{
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::selections_parser::{
-    find_entry_point_fragment, inline_reachable_fragments, normalize_to_fragment_document, ENTRY_POINT_FRAGMENT_NAME,
+    classify_requirement, find_entry_point_fragment, inline_reachable_fragments, normalize_to_fragment_document,
+    ENTRY_POINT_FRAGMENT_NAME,
 };
 use futures_util::future::{BoxFuture, FutureExt};
 use futures_util::stream::{self, StreamExt};
@@ -85,7 +86,8 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
     ) -> Result<Self, Throwable> {
         let name = I::resolver_name();
         let parse = |type_name: &str, fragment: Option<&str>| {
-            fragment.map(|fragment| parse_requirement(type_name, fragment, &fragments)).transpose()
+            let is_query = type_name == <F::Query as GraphQLType>::NAME;
+            fragment.map(|fragment| parse_requirement(type_name, is_query, fragment, &fragments)).transpose()
         };
         let object_selections = parse(<F::Parent as GraphQLType>::NAME, object_fragment)?;
         let query_selections = parse(<F::Query as GraphQLType>::NAME, query_fragment)?;
@@ -138,10 +140,16 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
 /// Parses the required selections on `type_name`. They can use the named fragments of the module.
 fn parse_requirement(
     type_name: &str,
+    is_query: bool,
     selections: &str,
     fragments: &FragmentDefinitions,
 ) -> Result<ParsedSelections, Throwable> {
-    let mut document = normalize_to_fragment_document(selections, type_name, parse_document)?;
+    let form = classify_requirement(selections, is_query);
+    let mut document = normalize_to_fragment_document(selections, form, type_name, |text| {
+        let document = parse_document(text)?;
+        refuse_default_values(&document)?;
+        Ok(document)
+    })?;
     // Among several fragments, the one called `Main` counts. The fragments of the module come later, so
     // the own one gets this name. Upstream does it when it assembles the config of the module.
     let own = find_entry_point_fragment(document.definitions.iter().filter_map(Definition::as_fragment_definition))?;
@@ -154,6 +162,21 @@ fn parse_requirement(
         }
     }
     ParsedSelections::from_document(type_name, &inline_reachable_fragments(document, fragments))
+}
+
+/// Fails if an operation declares a default value for a variable. The variables of required selections get their values
+/// from the resolver, so it would be ignored.
+fn refuse_default_values(document: &Document) -> Result<(), Throwable> {
+    let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+    match operations.flat_map(|it| &it.variables).find(|variable| variable.default_value.is_some()) {
+        Some(variable) => Err(IllegalArgumentException(format!(
+            "${} of the required selections cannot have a default value. Give one to the argument that the value comes \
+             from, or compute the value",
+            variable.name
+        ))
+        .into()),
+        None => Ok(()),
+    }
 }
 
 impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecutor<F, I> {

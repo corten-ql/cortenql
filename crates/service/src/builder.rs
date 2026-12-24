@@ -8,6 +8,9 @@ use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
 use cortenql_engine::runtime::instrumentation::Instrumentation;
+use cortenql_engine::runtime::module_loading::default_id_validator::{
+    validate_default_ids, InvalidDefaultGlobalIDException,
+};
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::{
     MissingResolverValidator, MissingResolversException,
@@ -237,6 +240,7 @@ impl CortenQLBuilder {
     /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
     async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
         let full_schema = schemas.full_schema().clone();
+        validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let checkers = self.checker_executor_factory_creators.iter().map(|create| create(&full_schema));
         let mut factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(CombinedCheckers(checkers.collect::<Result<_, _>>()?)),
@@ -285,6 +289,8 @@ fn to_build_error(cause: Throwable) -> Throwable {
     } else if let Some(invalid) = cause.downcast_ref::<RequiredSelectionsAreInvalid>() {
         let errors: Vec<_> = invalid.errors.iter().map(|error| error.message.as_str()).collect();
         format!("Found GraphQL validation errors: [{}]", errors.join(", "))
+    } else if cause.is::<InvalidDefaultGlobalIDException>() {
+        (*cause).to_string()
     } else if cause.is::<IllegalArgumentException>() {
         format!("Illegal Argument found : {}", &*cause)
     } else {
