@@ -112,7 +112,7 @@
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
 - The install script names the file that the shell reads, which is `~/.zshrc` on a Mac. It fails if the program does not run, and says so if another `cortenql` comes first in the `PATH`.
 - A service made with `cortenql new` says which port it cannot use, and why. The program `cortenql` for Windows needs no library of Visual C++ anymore.
-- `cortenql new` refuses a folder that a Cargo workspace above it takes for a member. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
+- `cortenql new` refuses a folder that a Cargo workspace above it takes for a member, also with a pattern such as `app?` or `**`. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
 - The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
 - A mutation in a type with `@namespaceType` can call `ctx.mutation`, like one that is directly in `Mutation`. It did not compile there. `#[resolver(query = "...")]` and `ctx.query_value()` compiled instead, although such a service did not start or the call failed. Now they do not compile either.
 - An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.
