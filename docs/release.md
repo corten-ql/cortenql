@@ -61,6 +61,10 @@ crates.io accepts five new packages at once and then one every ten minutes, so t
 
 `tools/publish-crates.sh` also works from a clean checkout of `main` after `cargo login`.
 
+## The examples
+
+`examples/` has its own workspace, which takes CortenQL from crates.io. After a release, change the versions of `cortenql` and `cortenql_codegen` in `examples/Cargo.toml`, run `cargo update -p cortenql -p cortenql_codegen` there, and make the changes that the new version needs, in a pull request of its own. Until then the examples stay on the version before.
+
 ## Yanking
 
 A yanked version stays on crates.io and keeps working for projects that have it in their `Cargo.lock`. It is not chosen for new projects.
