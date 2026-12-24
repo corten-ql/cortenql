@@ -55,6 +55,7 @@
 - A node resolver that gives an object with another ID than the requested one is an error for that node. Before, the client got the data of the other object with the ID that it asked for, for example if a batch mixed up two rows.
 - A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said `hasNextPage: true` without a cursor, so the client could not reach the items after it.
 - `last: 3` with a `before` cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.
+- A batch resolver waits for an object from a reference before the object goes into a batch. Before, a request waited forever if the access check of that object, or the resolver of the node, needed another item of the same batch.
 - A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
 - If `ctx.query` or `ctx.mutation` fails, the message has the reason, such as "Field Person.nope not found in schema." Before, it was only "Failed to build QueryPlan for subquery execution" or "Failed to resolve fields during subquery execution".
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as for a client. Before, the resolver failed with "Failed to build QueryPlan for subquery execution".
