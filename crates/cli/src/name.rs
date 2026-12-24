@@ -62,6 +62,12 @@ const RESERVED: &[&str] = &[
     "yield",
 ];
 
+/// Names of files that Windows does not allow, with any ending. Those with a digit come on top, such as `com1`.
+const DEVICES: &[&str] = &["aux", "con", "nul", "prn"];
+
+/// Names of folders that Cargo makes next to a program, so that no program can have them.
+const BUILD_FOLDERS: &[&str] = &["build", "deps", "examples", "incremental"];
+
 /// Refuses a name that cannot be the name of a crate.
 pub fn check(name: &str) -> Result<()> {
     let valid = name.starts_with(|first: char| first.is_ascii_lowercase())
@@ -72,6 +78,22 @@ pub fn check(name: &str) -> Result<()> {
     }
     if RESERVED.contains(&in_code(name).as_str()) {
         return Err(format!("`{name}` cannot be a name, because it has a meaning in Rust or CortenQL").into());
+    }
+    let port = name.strip_prefix("com").or(name.strip_prefix("lpt"));
+    if DEVICES.contains(&name) || port.is_some_and(|digit| matches!(digit.as_bytes(), [b'1'..=b'9'])) {
+        return Err(format!("`{name}` cannot be a name, because Windows has no folders with it").into());
+    }
+    Ok(())
+}
+
+/// Refuses a name that cannot be the name of a service.
+pub fn check_service(name: &str) -> Result<()> {
+    check(name)?;
+    if BUILD_FOLDERS.contains(&name) {
+        return Err(format!("`{name}` cannot be the name of a service, because Cargo needs a folder with it").into());
+    }
+    if name == "greetings" {
+        return Err("a new service has a module `greetings`, so it needs another name itself".into());
     }
     Ok(())
 }
