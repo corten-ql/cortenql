@@ -129,6 +129,9 @@ async fn errors_of_other_fields() {
     assert_eq!(["plain", "located"], [&*errors[0].message, &*errors[1].message]);
     assert_eq!(["/alias", "/list[1]"], paths(&errors)[..]);
     assert_eq!(Some(extensions), errors[1].extensions);
+
+    let (errors, ..) = fail(&ErroneousFieldException::new(Vec::new()).into(), Arc::new(NoopResolverErrorBuilder)).await;
+    assert_eq!("ErroneousFieldException: The field failed without saying why", errors[0].message);
 }
 
 #[tokio::test]
