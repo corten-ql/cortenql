@@ -1,6 +1,8 @@
 //! An object that is a changed copy of another one, for builders that start from an object.
+use std::any::Any;
 use std::sync::Arc;
 
+use apollo_compiler::collections::IndexSet;
 use cortenql_engine::api::engine_object_data::{
     EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData,
 };
@@ -10,26 +12,38 @@ use cortenql_errors::throwable::Throwable;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
 /// An object with some fields replaced. The other fields are only read when they are needed.
+///
+/// A copy of a copy does not keep the first one. Otherwise, copies made in a loop would be a chain, and whatever follows
+/// it to its end overflows the stack.
 pub struct OverlayEngineObjectData {
-    overlay: Arc<dyn SyncEngineObjectData>,
+    /// The replaced fields. The first one that has a selection counts.
+    overlays: Vec<Arc<dyn SyncEngineObjectData>>,
+    /// Is never a copy itself.
     base: Arc<dyn EngineObjectData>,
 }
 impl OverlayEngineObjectData {
     /// Panics if `base` still has to be resolved.
-    pub fn new(overlay: Arc<dyn SyncEngineObjectData>, base: Arc<dyn EngineObjectData>) -> Self {
+    pub fn new(overlay: Arc<dyn SyncEngineObjectData>, base: Arc<dyn EngineObjectData>) -> Result<Self, Throwable> {
         assert!(base.as_sync().is_some(), "the base of an overlay must be resolved");
-        Self { overlay, base }
+        let any: &dyn Any = &*base;
+        let Some(copy) = any.downcast_ref::<Self>() else { return Ok(Self { overlays: vec![overlay], base }) };
+        let mut overlays = vec![overlay];
+        for earlier in &copy.overlays {
+            // Without those that are replaced completely, there are at most as many as the type has fields.
+            let is_replaced = |selection: &String| overlays.iter().any(|overlay| overlay.is_present(selection));
+            if !earlier.get_selections()?.iter().all(is_replaced) {
+                overlays.push(earlier.clone());
+            }
+        }
+        Ok(Self { overlays, base: copy.base.clone() })
     }
     fn base(&self) -> &dyn SyncEngineObjectData {
         self.base.as_sync().expect("checked in `new`")
     }
-    /// Where the selection is read from: the overlay if it has the selection, and otherwise the base.
+    /// Where the selection is read from: an overlay if one has the selection, and otherwise the base.
     fn source(&self, selection: &str) -> &dyn SyncEngineObjectData {
-        if self.overlay.is_present(selection) {
-            &*self.overlay
-        } else {
-            self.base()
-        }
+        let overlay = self.overlays.iter().find(|overlay| overlay.is_present(selection));
+        overlay.map_or_else(|| self.base(), |overlay| &**overlay)
     }
 }
 impl EngineObject for OverlayEngineObjectData {
@@ -59,21 +73,22 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
         self.source(selection).get_or_null(selection)
     }
     fn is_present(&self, selection: &str) -> bool {
-        self.overlay.is_present(selection) || self.base().is_present(selection)
+        self.source(selection).is_present(selection)
     }
     fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
-        match self.overlay.get_field(field_name, arguments)? {
-            Some(value) => Ok(Some(value)),
-            None => self.base().get_field(field_name, arguments),
-        }
-    }
-    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
-        let mut selections = self.overlay.get_selections()?;
-        for selection in self.base().get_selections()? {
-            if !selections.contains(&selection) {
-                selections.push(selection);
+        for overlay in &self.overlays {
+            if let Some(value) = overlay.get_field(field_name, arguments)? {
+                return Ok(Some(value));
             }
         }
-        Ok(selections)
+        self.base().get_field(field_name, arguments)
+    }
+    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+        let mut selections = IndexSet::default();
+        for overlay in &self.overlays {
+            selections.extend(overlay.get_selections()?);
+        }
+        selections.extend(self.base().get_selections()?);
+        Ok(selections.into_iter().collect())
     }
 }
