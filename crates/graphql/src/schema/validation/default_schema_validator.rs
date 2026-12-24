@@ -2,16 +2,16 @@
 use std::sync::LazyLock;
 
 use super::connection_rules::{
-    ConnectionArgumentsNullabilityRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule,
-    ConnectionTypeStructureRule, StrictConnectionPageInfoRule,
+    ConnectionArgumentsRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule, ConnectionTypeStructureRule,
+    StrictConnectionPageInfoRule,
 };
 use super::namespace_type_constraints_rule::NamespaceTypeConstraintsRule;
 use super::parent_field_constraints_rule::ParentFieldConstraintsRule;
 use super::scope_directives_rule::ScopeDirectivesRule;
 use super::type_rules::{
-    BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfTypeValidationRule, NoCustomScalarsRule,
-    NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule,
-    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
+    NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
+    NodeInterfaceIdConsistencyRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use super::{SchemaValidationError, SchemaValidator, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
@@ -33,6 +33,7 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
         Box::new(allowed_scalars()),
         Box::new(BackingDataFieldsRule),
         Box::new(IdOfTypeValidationRule),
+        Box::new(IdOfConsistencyRule),
         Box::new(NamespaceTypeConstraintsRule::default()),
         Box::new(ParentFieldConstraintsRule::default()),
         Box::new(FieldArgumentsRequireResolverRule),
@@ -44,7 +45,7 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
         rules.push(Box::new(StrictConnectionPageInfoRule));
     }
     let more: [Box<dyn ValidationRule>; 6] = [
-        Box::new(ConnectionArgumentsNullabilityRule),
+        Box::new(ConnectionArgumentsRule),
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
@@ -62,16 +63,19 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(allowed_scalars()),
         Box::new(BackingDataFieldsRule),
         Box::new(IdOfTypeValidationRule),
+        Box::new(IdOfConsistencyRule),
         Box::new(NamespaceTypeConstraintsRule::default()),
+        Box::new(ParentFieldConstraintsRule::default()),
         Box::new(FieldArgumentsRequireResolverRule),
         Box::new(ConnectionTypeStructureRule),
         Box::new(ConnectionEdgeStructureRule),
         Box::new(ConnectionPageInfoRule),
         Box::new(StrictConnectionPageInfoRule),
-        Box::new(ConnectionArgumentsNullabilityRule),
+        Box::new(ConnectionArgumentsRule),
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
+        Box::new(ScopeDirectivesRule { validate_scope_consistency: false }),
         Box::new(NodeInterfaceIdConsistencyRule),
     ]])
 });
