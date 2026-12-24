@@ -23,7 +23,7 @@ pub type Log = Arc<Mutex<Vec<String>>>;
 
 // ANCHOR: instrumentation
 use cortenql::engine::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
 };
 
 /// Writes a line for every call of a resolver.
@@ -34,7 +34,6 @@ impl CortenQLResolverInstrumentation for LogResolvers {
         &'a self,
         resolver: ResolverFunction<'a>,
         parameters: &'a InstrumentExecuteResolverParameters,
-        _state: Option<&'a Arc<dyn InstrumentationState>>,
     ) -> ResolverFunction<'a> {
         Box::new(move || {
             Box::pin(async move {

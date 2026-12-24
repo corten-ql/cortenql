@@ -24,7 +24,6 @@ use cortenql_engine::api::execution_attribution::ExecutionAttribution;
 use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use cortenql_engine::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
 use cortenql_engine::api::required_selection_set_support::{build_required_selection_sets, AssemblyInput};
-use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
@@ -42,9 +41,6 @@ use futures_util::stream::{self, StreamExt};
 
 use crate::runtime::variables_provider_executor::VariablesProviderExecutor;
 
-/// The resolver instrumentation of the request and its state, if there is one.
-type Instrumentation<'a> = Option<&'a ResolverInstrumentationContext>;
-
 /// How to call a field resolver: one object at a time or as a batch.
 pub(crate) trait FieldInvoker<F: ResolverField>: Send + Sync + 'static {
     /// Whether the engine may pass several selectors at once.
@@ -57,7 +53,6 @@ pub(crate) trait FieldInvoker<F: ResolverField>: Send + Sync + 'static {
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-        instrumentation: Instrumentation<'_>,
     ) -> impl Future<Output = Result<FieldResults, Throwable>> + Send
     where
         Self: Sized;
@@ -193,9 +188,8 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecut
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation: Instrumentation<'a>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
-        self.invoker.invoke(self, selectors, context, instrumentation).boxed()
+        self.invoker.invoke(self, selectors, context).boxed()
     }
 }
 
@@ -213,7 +207,6 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-        _: Instrumentation<'_>,
     ) -> Result<FieldResults, Throwable> {
         let selector = single(selectors)?;
         let resolve = async {
@@ -244,7 +237,6 @@ impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subsc
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-        _: Instrumentation<'_>,
     ) -> Result<FieldResults, Throwable> {
         let selector = single(selectors)?;
         let start = async {
@@ -295,23 +287,15 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
         executor: &FieldExecutor<F, Self>,
         selectors: &[Arc<FieldSelector>],
         context: &Arc<dyn EngineExecutionContext>,
-        instrumentation: Instrumentation<'_>,
     ) -> Result<FieldResults, Throwable> {
-        let (id, metadata, count) = (&executor.id, &executor.metadata, selectors.len());
-        if let Some(it) = instrumentation {
-            it.instrumentation.on_batch_resolver_dispatch(metadata, count, Some(&it.state));
-        }
+        let (id, count) = (&executor.id, selectors.len());
         let contexts: Result<Vec<_>, Throwable> = selectors
             .iter()
             .map(|selector| executor.context(&invocation_context_for(context, &**selector)?, selector))
             .collect();
         let contexts = contexts?;
-        let results = handle_module_errors_async(R::resolver_name(), async {
-            if let Some(it) = instrumentation {
-                it.instrumentation.on_batch_resolver_invocation(metadata, count, Some(&it.state));
-            }
-            self.0.batch_resolve(contexts.clone()).await
-        });
+        let results =
+            handle_module_errors_async(R::resolver_name(), async { self.0.batch_resolve(contexts.clone()).await });
         let results = results.await?;
         if results.len() != count {
             let message = format!(

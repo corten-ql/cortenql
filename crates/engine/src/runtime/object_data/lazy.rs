@@ -213,7 +213,7 @@ impl NodeEngineObjectDataImpl {
             field_name: None,
         });
         let shared: Arc<dyn EngineExecutionContext> = Arc::new(context.clone());
-        let mut current = resolver.resolve(&self.id, selections.clone(), &shared, None).await?;
+        let mut current = resolver.resolve(&self.id, selections.clone(), &shared).await?;
 
         // The resolver may have returned another reference.
         let this: ObjectData = self.clone();

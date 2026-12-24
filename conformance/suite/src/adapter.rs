@@ -30,7 +30,6 @@ use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeRes
 use cortenql_engine::api::options::ResolveSelectionSetOptions;
 use cortenql_engine::api::required_selection_set::RequiredSelectionSet;
 use cortenql_engine::api::resolver_error::PathSegment;
-use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::api::selections_parser::parse_selections;
@@ -253,7 +252,6 @@ impl FieldResolverExecutor for Referred {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Context,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
         let resolve = |selector: &Arc<FieldSelector>| {
             let id = ObjectId::new(&self.type_name, selector.arguments["id"].as_str().expect("it is a text"));
@@ -346,7 +344,6 @@ impl FieldResolverExecutor for Resolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Context,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>> {
         assert!(self.is_batching || selectors.len() == 1, "{} does not accept batches", self.coordinate);
         let resolve = |selector: &'a Arc<FieldSelector>| async move {
@@ -430,7 +427,6 @@ impl NodeResolverExecutor for NodeResolver {
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Context,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
         assert!(self.spec.is_batching || selectors.len() == 1, "{} does not accept batches", self.spec.type_name);
         let load = |selector: &'a NodeSelector| async move {

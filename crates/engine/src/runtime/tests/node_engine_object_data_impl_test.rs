@@ -15,7 +15,6 @@ use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
@@ -42,7 +41,6 @@ impl NodeResolverDispatcher for Resolver {
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,
         _: &'a Arc<dyn EngineExecutionContext>,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<ObjectData>> {
         assert_eq!("testID", id);
         (self.1)(selections.selections()[0].field_name.to_string())

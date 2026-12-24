@@ -4,21 +4,18 @@
 //! `SyncProxyEngineObjectData`, object by object. The copy needs no more waiting. A field that failed,
 //! or whose access check failed, is kept as an error and only fails when it is read.
 use std::fmt;
-use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
-use futures_util::future::{join, join_all, ready, BoxFuture, FutureExt};
+use futures_util::future::{ready, BoxFuture, FutureExt};
 
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::TypeInfo;
-use crate::api::resolver_instrumentation::{InstrumentFetchSelectionParameters, ResolverInstrumentationContext};
-use crate::api::result_path::ResultPath;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
 use crate::runtime::execution::object_engine_result::{
     resolver_checker_failure, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -107,16 +104,12 @@ pub struct Reader<'a> {
     pub error_message: &'a str,
     /// Whether the results of access checks are left out, so that a field without access still reads.
     pub skip_access_check: bool,
-    /// Is told when each selection starts to be read and when its value is there.
-    pub instrumentation: Option<&'a ResolverInstrumentationContext>,
 }
 
 /// One selection of an object that is being read.
 struct SelectionState {
     /// The response key of the selection.
     name: String,
-    /// The path of the selection, if the reader was given the path of the object.
-    path: Option<ResultPath>,
     /// The cell of the field in the engine result.
     cell: FieldCell,
     /// The selections below this one, if its type has fields.
@@ -130,15 +123,13 @@ impl Reader<'_> {
     ///
     /// Waits for all selections. Fails only if a selection does not fit the schema. Failures of
     /// fields are kept for the one who reads them. Without selections the object is empty.
-    /// `parent_path` is the path of the object, and is only used for the instrumentation.
     pub async fn read(
         &self,
         result: &ObjectEngineResult,
         selections: Option<&Arc<dyn EngineSelectionSet>>,
-        parent_path: Option<&ResultPath>,
     ) -> Result<SyncProxyEngineObjectData, Throwable> {
         match selections {
-            Some(selections) => self.read_object(result, selections, parent_path).await,
+            Some(selections) => self.read_object(result, selections).await,
             None => Ok(SyncProxyEngineObjectData::empty(result.object_type().clone(), self.error_message)),
         }
     }
@@ -149,62 +140,39 @@ impl Reader<'_> {
         &self,
         result: &ObjectEngineResult,
         selections: &Arc<dyn EngineSelectionSet>,
-        parent_path: Option<&ResultPath>,
     ) -> Result<SyncProxyEngineObjectData, Throwable> {
         let object_type = result.object_type();
         let type_name = object_type.name.as_str();
         let projected = selections.selection_set_for_type(type_name)?;
-        let (mut states, mut all_slots, mut observations) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut states, mut all_slots) = (Vec::new(), Vec::new());
         for selection in projected.selections() {
             let name = selection.selection_name;
             let resolved = selections.resolve_selection(type_name, &name)?;
             let arguments = selections.arguments_of_selection(&resolved.type_condition, &name)?.unwrap_or_default();
             let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
             let state = SelectionState {
-                path: parent_path.map(|path| path.segment(name.as_str())),
                 cell: result.cell_optimistically(&key),
                 subselections: subselections(object_type, &resolved.field_name, &name, selections)?,
                 directives: selections.field_directives_of_selection(type_name, &name)?,
                 name,
             };
-            let mut slots = vec![state.cell.get_value(RAW_VALUE_SLOT)];
+            all_slots.push(state.cell.get_value(RAW_VALUE_SLOT));
             if !self.skip_access_check {
-                slots.push(state.cell.get_value(ACCESS_CHECK_SLOT));
+                all_slots.push(state.cell.get_value(ACCESS_CHECK_SLOT));
             }
-            observations.extend(self.observe(type_name, &state, &slots));
-            all_slots.extend(slots);
             states.push(state);
         }
 
         // Waiting for everything at once is cheaper. Failures stay in the cells.
-        let _ = join(Value::wait_all(&all_slots).wait(), join_all(observations)).await;
+        let _ = Value::wait_all(&all_slots).wait().await;
 
         let mut data = IndexMap::default();
         for state in states {
-            let value = self.read_cell(&state.cell, &state, state.path.clone()).await?;
+            let value = self.read_cell(&state.cell, &state).await?;
             data.insert(state.name, value);
         }
         let excluded = projected.conditionally_excluded_result_keys();
         Ok(SyncProxyEngineObjectData::new(object_type.clone(), data, Some(self.error_message.to_owned()), excluded))
-    }
-
-    /// Tells the instrumentation, if there is one, that a selection is read. The returned future waits for the
-    /// slots and tells it how that ended.
-    fn observe(
-        &self,
-        type_name: &str,
-        state: &SelectionState,
-        slots: &[Value<SlotValue>],
-    ) -> Option<impl Future<Output = ()> + Send + 'static> {
-        let ResolverInstrumentationContext { instrumentation, state: instrumentation_state } = self.instrumentation?;
-        let parameters = InstrumentFetchSelectionParameters {
-            selection: state.name.clone(),
-            parent_type_name: Some(type_name.to_owned()),
-            result_path: state.path.clone(),
-        };
-        let finish = instrumentation.begin_fetch_selection(&parameters, Some(instrumentation_state));
-        let all = Value::wait_all(slots);
-        Some(async move { finish(all.wait().await.as_ref().err()) })
     }
 
     /// The value in the cell of a field or of a list item, with what is below it.
@@ -216,7 +184,6 @@ impl Reader<'_> {
         &'a self,
         cell: &'a FieldCell,
         state: &'a SelectionState,
-        path: Option<ResultPath>,
     ) -> BoxFuture<'a, Result<Result<EngineValue, Throwable>, Throwable>> {
         async move {
             // A failed field can fail the check too. The field's own failure comes first.
@@ -240,8 +207,8 @@ impl Reader<'_> {
             match &raw.engine_result {
                 EngineResult::Null => Ok(Ok(EngineValue::Null)),
                 EngineResult::Leaf(value) => Ok(Ok(value.clone())),
-                EngineResult::List(cells) => self.read_items(cells, state, path).await,
-                EngineResult::PlainList(list) => self.read_items(&list.cells()?, state, path).await,
+                EngineResult::List(cells) => self.read_items(cells, state).await,
+                EngineResult::PlainList(list) => self.read_items(&list.cells()?, state).await,
                 EngineResult::Object(object) => {
                     if let Some(failure) = object.resolved_exception().await {
                         return Ok(Err(failure));
@@ -253,7 +220,7 @@ impl Reader<'_> {
                         let message = "Expected subselections for nested ObjectEngineResultImpl";
                         Throwable::from(IllegalArgumentException(message.into()))
                     })?;
-                    let data = self.read_object(object, selections, path.as_ref()).await?;
+                    let data = self.read_object(object, selections).await?;
                     Ok(Ok(EngineValue::Object(Arc::new(data))))
                 }
             }
@@ -266,12 +233,10 @@ impl Reader<'_> {
         &self,
         cells: &[FieldCell],
         state: &SelectionState,
-        path: Option<ResultPath>,
     ) -> Result<Result<EngineValue, Throwable>, Throwable> {
         let mut items = Vec::with_capacity(cells.len());
-        for (index, cell) in cells.iter().enumerate() {
-            let path = path.as_ref().map(|path| path.segment(index));
-            match self.read_cell(cell, state, path).await? {
+        for cell in cells {
+            match self.read_cell(cell, state).await? {
                 Ok(item) => items.push(item),
                 // One bad item spoils the list.
                 Err(failure) => return Ok(Err(failure)),

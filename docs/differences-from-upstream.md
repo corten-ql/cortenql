@@ -74,6 +74,8 @@ Builders of generated types collect the first error and report it from `build()`
 
 One `Instrumentation` with per-request state from `for_request` replaces the chain of graphql-java instrumentations. The hooks for transforming the schema, the document or the execution context are not there.
 
+An instrumentation of resolvers has one hook, around the call of a resolver. The state for each call and the hooks for the size of a batch and for reads of required fields are not there.
+
 If no instrumentation observes fields, the engine writes fields that it only reads from memory straight into the response, without a result, parameters or hooks for each of them. The items of a list from a resolver only get theirs if somebody needs them, such as a resolver that requires the list. Upstream always creates these. The response is the same.
 
 In that case it also completes the response after fetching, unless something fails or the operation has a `@defer`. Upstream always completes while it fetches.

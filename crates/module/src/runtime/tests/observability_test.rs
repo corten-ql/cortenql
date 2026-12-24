@@ -2,61 +2,24 @@
 use crate::api::context::Context;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
 };
-use cortenql_engine::api::resolver_metadata::ResolverMetadata;
 use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
 
 use super::starwars::*;
 use super::*;
 
-/// Records the sizes of batches, and the errors of resolvers.
+/// Records the errors of resolvers.
 #[derive(Default)]
 struct Recorder {
-    batches: Log<String>,
     errors: Log<Throwable>,
 }
-struct SomeState;
-impl InstrumentationState for SomeState {}
-impl Recorder {
-    fn add(
-        &self,
-        event: &str,
-        metadata: &ResolverMetadata,
-        size: usize,
-        state: Option<&Arc<dyn InstrumentationState>>,
-    ) {
-        let state: &dyn std::any::Any = &**state.unwrap();
-        assert!(state.is::<SomeState>());
-        self.batches.add(format!("{event} {:?} {size}", metadata.resolver_type));
-    }
-}
 impl CortenQLResolverInstrumentation for Recorder {
-    fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
-        Arc::new(SomeState)
-    }
-    fn on_batch_resolver_dispatch(
-        &self,
-        metadata: &ResolverMetadata,
-        size: usize,
-        state: Option<&Arc<dyn InstrumentationState>>,
-    ) {
-        self.add("dispatch", metadata, size, state);
-    }
-    fn on_batch_resolver_invocation(
-        &self,
-        metadata: &ResolverMetadata,
-        size: usize,
-        state: Option<&Arc<dyn InstrumentationState>>,
-    ) {
-        self.add("invocation", metadata, size, state);
-    }
     fn instrument_resolver_execution<'a>(
         &'a self,
         resolver: ResolverFunction<'a>,
         _: &'a InstrumentExecuteResolverParameters,
-        _: Option<&'a Arc<dyn InstrumentationState>>,
     ) -> ResolverFunction<'a> {
         Box::new(move || {
             let resolve = async move { resolver().await.inspect_err(|error| self.errors.add(error.clone())) };
@@ -68,7 +31,6 @@ impl CortenQLResolverInstrumentation for Recorder {
 struct Observed {
     /// The resolvers of each error, whether the framework is at fault, and the error.
     reports: Vec<String>,
-    batches: Vec<String>,
     /// As the resolvers gave them, before the engine adds where they occurred.
     errors: Vec<Throwable>,
 }
@@ -80,11 +42,11 @@ async fn observe(module: Resolvers, query: &str) -> Observed {
         seen.add(format!("[{resolvers}] {:?} {}", metadata.is_framework_error, &**error));
     };
     let recorder = Recorder::default();
-    let (batches, errors) = (recorder.batches.clone(), recorder.errors.clone());
+    let errors = recorder.errors.clone();
     let builder = builder([module]).unwrap().with_resolver_error_reporter(Arc::new(reporter));
     let service = builder.with_resolver_instrumentation(Arc::new(recorder)).build().await.unwrap();
     service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
-    Observed { reports: reports.take(), batches: batches.take(), errors: errors.take() }
+    Observed { reports: reports.take(), errors: errors.take() }
 }
 
 fn film(context: &Context) -> Result<SearchResult> {
@@ -107,17 +69,7 @@ fn node(type_name: &str, id: &str, selections: &str) -> String {
 }
 
 #[tokio::test]
-async fn field_batches_are_counted() {
-    let rate = |contexts: Vec<_>| async move { Ok(contexts.iter().map(|_| Ok(Some(1.0))).collect()) };
-    assert_eq!(["dispatch Field 3", "invocation Field 3"], observe(with_ratings(rate), &search(3)).await.batches[..]);
-    assert_eq!(["dispatch Field 1", "invocation Field 1"], observe(with_ratings(rate), &search(1)).await.batches[..]);
-    let failing = with_ratings(|_| async { Err(failure("no ratings")) });
-    assert_eq!(["dispatch Field 2", "invocation Field 2"], observe(failing, &search(2)).await.batches[..]);
-}
-
-/// Equal IDs with different selections are in separate calls.
-#[tokio::test]
-async fn node_batches_are_counted_for_each_call() {
+async fn equal_ids_with_different_selections_are_in_separate_calls() {
     let calls = Log::default();
     let seen = calls.clone();
     let module = module().batch_node::<Human, _>(move |contexts| {
@@ -126,16 +78,14 @@ async fn node_batches_are_counted_for_each_call() {
     });
     let [a, b, again] = [("a", "name"), ("b", "name"), ("a", "homeworld")].map(|(id, it)| node("Human", id, it));
     let observed = observe(module, &format!("{{ a: {a} b: {b} again: {again} }}")).await;
-    assert_eq!(["dispatch Node 3", "invocation Node 2", "invocation Node 1"], observed.batches[..]);
     assert_eq!(["[Human] Some(false) unknown"; 3], observed.reports[..]);
     assert_eq!(["ab", "a"], calls.take()[..]);
 }
 
 #[tokio::test]
-async fn resolvers_without_batches_are_not_counted() {
+async fn a_reference_is_no_result_of_a_node_resolver() {
     let module = module().node::<Film, _>(|ctx| async move { ctx.node_ref(ctx.id()) });
     let observed = observe(module, &format!("{{ {} }}", node("Film", "1", "title"))).await;
-    assert!(observed.batches.is_empty());
     assert_eq!(1, observed.reports.len());
     let expected = "[Film] Some(false) NodeReference returned from node resolver.";
     assert!(observed.reports[0].starts_with(expected), "{:?}", observed.reports);

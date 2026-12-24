@@ -18,7 +18,9 @@ use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, Chec
 use crate::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::EngineExecutionContext;
-use crate::api::engine_object_data::{EngineObjectData, RootFieldReference, SyncEngineObjectData};
+use crate::api::engine_object_data::{
+    EngineObject, EngineObjectData, GraphQLObjectType, RootFieldReference, SyncEngineObjectData,
+};
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
@@ -30,14 +32,12 @@ use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, Node
 use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ModuleMetadata, ResolverMetadata};
 use crate::api::result_path::ResultPath;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
 use crate::api::{ExecutionInput, JsonMap};
-use crate::runtime::instrumentation::engine_object_data::SharedSync;
 use crate::runtime::mat::MatSettings;
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
@@ -129,7 +129,51 @@ pub fn child(data: &SyncData, name: &str) -> Outcome<SyncData> {
 }
 /// The object, if it can be read without waiting.
 pub fn sync(data: &Arc<dyn EngineObjectData>) -> Option<SyncData> {
-    Some(Arc::new(SharedSync::new(data.clone())?))
+    data.as_sync().is_some().then(|| Arc::new(SharedSync(data.clone())) as SyncData)
+}
+/// Data that is known to be synchronous, although its type does not say so.
+///
+/// It lets an `Arc` of `EngineObjectData` be used where `SyncEngineObjectData` is needed. Reading panics if the
+/// data is not synchronous, so it must be checked with `as_sync` before wrapping.
+struct SharedSync(Arc<dyn EngineObjectData>);
+impl SharedSync {
+    /// The synchronous view of the data. Panics if there is none.
+    fn sync(&self) -> &dyn SyncEngineObjectData {
+        self.0.as_sync().expect("checked before wrapping")
+    }
+}
+impl EngineObject for SharedSync {
+    fn object_type(&self) -> &GraphQLObjectType {
+        self.0.object_type()
+    }
+}
+impl EngineObjectData for SharedSync {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        self.0.fetch(selection)
+    }
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
+        self.0.fetch_or_null(selection)
+    }
+    fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
+        self.0.fetch_selections()
+    }
+    fn as_sync(&self) -> Option<&dyn SyncEngineObjectData> {
+        Some(self)
+    }
+}
+impl SyncEngineObjectData for SharedSync {
+    fn get(&self, selection: &str) -> Result<EngineValue, Throwable> {
+        self.sync().get(selection)
+    }
+    fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
+        self.sync().get_or_null(selection)
+    }
+    fn is_present(&self, selection: &str) -> bool {
+        self.sync().is_present(selection)
+    }
+    fn get_selections(&self) -> Result<Vec<String>, Throwable> {
+        self.sync().get_selections()
+    }
 }
 
 /// The results of a batch, from the result for each item.
@@ -291,12 +335,6 @@ impl Required {
     }
 }
 
-/// Executors have to tell the instrumentation about the calls to their module.
-fn report_batch(context: Option<&ResolverInstrumentationContext>, metadata: &ResolverMetadata, size: usize) {
-    let context = context.expect("the engine gives every executor an instrumentation context");
-    context.instrumentation.on_batch_resolver_invocation(metadata, size, Some(&context.state));
-}
-
 type ResolveFields =
     Arc<dyn Fn(Vec<Arc<FieldSelector>>, Context) -> BoxFuture<'static, Outcome<FieldResults>> + Send + Sync>;
 pub struct Resolver {
@@ -438,9 +476,7 @@ impl FieldResolverExecutor for Resolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Context,
-        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<FieldResults>> {
-        report_batch(instrumentation_context, &self.metadata, selectors.len());
         (self.resolve)(selectors.to_vec(), context.clone())
     }
 }
@@ -507,9 +543,7 @@ impl NodeResolverExecutor for NodeResolver {
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Context,
-        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<NodeResults>> {
-        report_batch(instrumentation_context, &self.metadata, selectors.len());
         (self.resolve)(selectors.to_vec(), context.clone())
     }
 }

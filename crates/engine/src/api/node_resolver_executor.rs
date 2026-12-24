@@ -11,7 +11,6 @@ use futures_util::future::BoxFuture;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 
 /// One input of a node resolver. Kotlin: `NodeResolverExecutor.Selector`.
@@ -55,6 +54,5 @@ pub trait NodeResolverExecutor: Send + Sync {
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<NodeResults, Throwable>>;
 }
