@@ -39,6 +39,7 @@
 
 ### Fixed
 - A type with `@namespaceType` that contains itself, as in `type Films @namespaceType { films: Films }`, is an error that names the fields. Before, the compiler never finished.
+- `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
 - A schema without a query field compiles, as in an app whose first module only has types. The query type gets the field `_` then, for which the generated code was not valid. A schema can use the name `_` itself too: in Rust it is `__`.
 - Types can be called `Ok`, `Err`, `Some`, `None`, `From` and `SDL`, as in `union Result = Ok | Err`. In Rust, `SDL` is `SDL_`, because the text of the schema has that name.
