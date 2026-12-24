@@ -6,7 +6,7 @@
 //! resolved, null or failed. Module code that reads a field from a reference waits for that.
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
@@ -21,6 +21,7 @@ use crate::api::engine_object_data::{
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
+use crate::runtime::execution::check_waits::Awaited;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::value::cancellation;
@@ -356,6 +357,8 @@ pub struct ObjectRootFieldReference {
     caller: Option<Caller>,
     /// Whether `resolve_data` was called. Only the first call resolves the field.
     resolution_started: AtomicBool,
+    /// The field that the first call was for, and that the others wait for.
+    first: OnceLock<Awaited>,
     /// What the field was resolved to. Fails as cancelled if the resolution was dropped. `None` as long as the
     /// field is not resolved.
     result: Mutex<Option<RootFieldResult>>,
@@ -378,6 +381,7 @@ impl ObjectRootFieldReference {
             args,
             caller,
             resolution_started: AtomicBool::new(false),
+            first: OnceLock::new(),
             result: Mutex::default(),
             ready: SetOnce::new(),
         }
@@ -423,7 +427,19 @@ impl ObjectRootFieldReference {
         selections: &Arc<dyn EngineSelectionSet>,
         context: &EngineExecutionContextImpl,
     ) -> Result<Option<ObjectData>, Throwable> {
-        if !self.resolution_started.swap(true, Ordering::AcqRel) {
+        let field = context.execution.as_ref().filter(|place| place.field.is_some());
+        let field = field.map(|place| Awaited::value(place)).transpose()?;
+        let mut _waiting = None;
+        if self.resolution_started.swap(true, Ordering::AcqRel) {
+            if let (Some(field), Some(first)) = (field, self.first.get()) {
+                if field != *first {
+                    _waiting = Some(context.request.caches.check_waits.wait(vec![field], first.clone())?);
+                }
+            }
+        } else {
+            if let Some(field) = field {
+                let _ = self.first.set(field);
+            }
             context.request.add_reference(LazyEngineObjectData::RootField(self.clone()));
             let _fail_if_dropped = OnDrop(|| {
                 // Has no effect on a result.
