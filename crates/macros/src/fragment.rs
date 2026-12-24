@@ -34,9 +34,9 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
     }
     let name = &item.ident;
     Ok(quote! {
-        ::cortenql::tenant_runtime::registration::inventory::submit! {
-            ::cortenql::tenant_runtime::registration::Fragments::new(
-                ::cortenql::tenant_runtime::__cortenql_registration_path!(),
+        ::cortenql::module::runtime::registration::inventory::submit! {
+            ::cortenql::module::runtime::registration::Fragments::new(
+                ::cortenql::module::runtime::__cortenql_registration_path!(),
                 #name,
             )
         }
