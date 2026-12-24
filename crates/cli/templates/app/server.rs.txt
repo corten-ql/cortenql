@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 /// The body of a GraphQL request over HTTP.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Request {
+pub struct Request {
     query: String,
     operation_name: Option<String>,
     variables: Option<Map<String, Value>>,
