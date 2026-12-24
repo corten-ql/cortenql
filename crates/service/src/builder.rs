@@ -27,7 +27,7 @@ use cortenql_engine::wiring::engine_factory::EngineFactory;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::cortenql::CortenQL;
-use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory};
+use crate::document_provider::{CachingPreparsedDocumentProvider, DocumentProviderFactory, DEFAULT_MAXIMUM_BYTES};
 use crate::engine_registry::EngineRegistry;
 use crate::schema_configuration::{SchemaConfiguration, ScopeConfig};
 use crate::schema_registry::SchemaRegistry;
@@ -61,7 +61,9 @@ pub struct CortenQLBuilder {
     schema_configuration: Option<SchemaConfiguration>,
     /// Replaces the scopes of the schema configuration.
     scopes: Option<Vec<ScopeConfig>>,
-    document_provider_factory: DocumentProviderFactory,
+    /// Without it, each engine caches documents up to `document_cache_bytes`.
+    document_provider_factory: Option<DocumentProviderFactory>,
+    document_cache_bytes: u64,
     modules: Vec<ModuleResolvers>,
     has_builtin_resolvers: bool,
     checker_executor_factory_creator: CheckerExecutorFactoryCreator,
@@ -76,7 +78,8 @@ impl Default for CortenQLBuilder {
             allow_subscriptions: false,
             schema_configuration: None,
             scopes: None,
-            document_provider_factory: Arc::new(|_, _| Arc::new(CachingPreparsedDocumentProvider::default())),
+            document_provider_factory: None,
+            document_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             modules: Vec::new(),
             has_builtin_resolvers: true,
             checker_executor_factory_creator: Arc::new(|_| Ok(Arc::new(NoOpCheckerExecutorFactory))),
@@ -130,7 +133,16 @@ impl CortenQLBuilder {
     /// Sets how the engine of each schema gets parsed and validated documents. By default each engine caches
     /// documents by their text.
     pub fn with_document_provider_factory(mut self, factory: DocumentProviderFactory) -> Self {
-        self.document_provider_factory = factory;
+        self.document_provider_factory = Some(factory);
+        self
+    }
+    /// Limits how much memory remembered queries take, in bytes. It is an estimate. By default it is 192 MiB.
+    ///
+    /// A third is for parsed documents, in each schema that clients use, and the rest for query plans. A query that
+    /// does not fit is parsed and planned again for each request.
+    pub fn with_query_cache_bytes(mut self, bytes: u64) -> Self {
+        self.document_cache_bytes = bytes / 3;
+        self.engine_configuration.query_plan_cache_bytes = bytes - bytes / 3;
         self
     }
     /// Told about failed resolvers, unless the service has its own exception handler.
@@ -239,7 +251,10 @@ impl CortenQLBuilder {
             })
         });
         let engine_factory = EngineFactory::new(full_schema, configuration, dispatcher_registry);
-        let create_provider = self.document_provider_factory;
+        let document_cache_bytes = self.document_cache_bytes;
+        let create_provider = self.document_provider_factory.unwrap_or_else(|| {
+            Arc::new(move |_, _| Arc::new(CachingPreparsedDocumentProvider::new(document_cache_bytes)))
+        });
         let engines = EngineRegistry::new(schemas.clone(), move |id, schema| {
             let provider = create_provider(id, &schema);
             engine_factory.create_with_document_provider(schema, provider)
