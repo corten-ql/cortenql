@@ -92,7 +92,8 @@ pub fn forward_offset_limit(
     Ok(OffsetLimit { offset, limit: first.unwrap_or(default_page_size) })
 }
 
-/// Without `before`, the offset can only be known if the total count is.
+/// Without `before`, the offset can only be known if the total count is. A `before` beyond the end stands for the end, if
+/// the total count is known: items can be gone since the client got the cursor.
 pub fn backward_offset_limit(
     last: Option<i32>,
     before: Option<&str>,
@@ -102,7 +103,8 @@ pub fn backward_offset_limit(
     validate_backward(last, before)?;
     validate_total_count(total_count)?;
     let limit = last.unwrap_or(default_page_size);
-    Ok(match before.map(decode).transpose()?.or(total_count) {
+    let before = before.map(decode).transpose()?;
+    Ok(match before.into_iter().chain(total_count).min() {
         Some(end) => OffsetLimit { offset: (end - limit).max(0), limit: limit.min(end) },
         None => OffsetLimit { offset: -limit, limit },
     })
