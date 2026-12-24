@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 - 2026-12-24
+
+The first release on crates.io. It is unstable: the API will change between 0.1 versions, and it has not been used in production. The changes are those since the pre-release below.
 
 ### Added
-- The command `cortenql`. `cortenql new my-app` creates a service that runs right away, and `cortenql add module films` adds a module to it. Install it with `cargo install --git https://github.com/corten-ql/cortenql cortenql-cli`. Releases have it as a program for Linux, macOS and Windows, with an install script and a Homebrew formula.
+- The command `cortenql`. `cortenql new my-app` creates a service that runs right away, and `cortenql add module films` adds a module to it. Install it with `cargo install cortenql-cli`. Releases have it as a program for Linux, macOS and Windows, with an install script and a Homebrew formula.
 - `cortenql::module!()`, which makes a crate a module of the service with one line. The schema is every file in its folder `schema`, and it finds the resolvers. It replaces `mod schema`, `tenant_module!` and `pub fn module()`.
 - `Tenant::with_service`, `Tenant::with_named_fragments` and `CortenQLBuilder::with_scopes`.
 - `schema!()` without files takes every file in the folder `schema` of the package. In a package in a folder `modules` it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.
@@ -67,9 +69,9 @@
 - A `DateTime` in a variable keeps all digits of its seconds, so a resolver gets `10:00:00.123456Z` and not `10:00:00.123Z`. A `DateTime` written into the query already kept them.
 - If a resolver gives up on loading a node, for example after a timeout, others that wait for the same node load it again. They failed with a `CancellationException`.
 
-## 0.1.0 - 2026-12-20
+## Pre-release of 0.1.0 - 2026-12-20
 
-The first public release. It is unstable: the API will change between 0.1 versions, and it has not been used in production. It is a tag and a pre-release on GitHub and is not on crates.io yet.
+The first public release. It is unstable: the API will change between 0.1 versions, and it has not been used in production. It was only on GitHub, under the tag `v0.1.0` that the release above has now.
 
 The port of the current engine of Airbnb Viaduct: schema handling, planning, execution, batching, selective resolvers, incremental delivery, scopes, the tenant API and code generation, with the tests of upstream.
 
