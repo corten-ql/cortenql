@@ -38,4 +38,5 @@ curl http://localhost:8080/graphql -H 'Content-Type: application/json' -H 'secur
 - `limit` also works on the lists of films and planets, and planets have their climates and terrains. Upstream ignores the one and leaves out the other.
 - A character is only added to a film if both exist, and deleting a character removes it from all films.
 - The residents of a planet are the characters with this homeworld, also new ones. Upstream has a fixed list, which breaks when one of them is deleted.
+- `isAdult` is null if the birth year is missing or not a number with an era. Upstream says `false` for the one and fails for the other.
 - Fields without a value are `null` in responses. Upstream leaves them out.
