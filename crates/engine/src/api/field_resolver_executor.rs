@@ -1,6 +1,6 @@
-//! The executor of a field resolver: the engine's view of a resolver function written by a tenant.
+//! The executor of a field resolver: the engine's view of a resolver function written by a module.
 //!
-//! The tenant runtime implements [`FieldResolverExecutor`]. The engine plans its required selections,
+//! The module runtime implements [`FieldResolverExecutor`]. The engine plans its required selections,
 //! collects calls into batches and passes each one as a [`FieldSelector`].
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
@@ -62,7 +62,7 @@ impl Hash for FieldSelector {
 /// The result of a batch: one entry for every selector.
 pub type FieldResults = IndexMap<Arc<FieldSelector>, Result<EngineValue, Throwable>>;
 
-/// Runs a resolver function written by a tenant.
+/// Runs a resolver function written by a module.
 pub trait FieldResolverExecutor: Send + Sync {
     /// The selections that the resolver requires on its parent object.
     fn object_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
@@ -84,7 +84,7 @@ pub trait FieldResolverExecutor: Send + Sync {
         static EMPTY: LazyLock<VariableFromFieldDefinitions> = LazyLock::new(Default::default);
         &EMPTY
     }
-    /// The function of the tenant that computes variables, if the resolver has one.
+    /// The function of the module that computes variables, if the resolver has one.
     fn variables_from_function_provider(&self) -> Option<&Arc<dyn VariableFromFunctionDefinitions>> {
         None
     }

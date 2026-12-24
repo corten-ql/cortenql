@@ -222,7 +222,7 @@ impl ObjectEngineResult {
         if let Some(source) = self.mat_source() {
             source.clear();
         }
-        // Dropping the fields can run code of tenants, so not under the lock.
+        // Dropping the fields can run code of modules, so not under the lock.
         let cells = std::mem::take(&mut *self.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
         let data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner).take();
         drop((cells, data));

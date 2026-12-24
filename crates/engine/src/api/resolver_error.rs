@@ -1,4 +1,4 @@
-//! The GraphQL error that tenant code builds, and the segments of a response path.
+//! The GraphQL error that module code builds, and the segments of a response path.
 //!
 //! The engine keeps errors as `graphql_error::GraphQLError`, which adds a classification.
 use std::fmt;

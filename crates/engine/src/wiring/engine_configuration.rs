@@ -37,7 +37,7 @@ pub struct EngineConfiguration {
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Observes resolvers. The default does nothing.
     pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
-    /// Shared by all tenant APIs, so they can read each other's IDs. The default is the standard format.
+    /// Shared by all module APIs, so they can read each other's IDs. The default is the standard format.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
 }
 impl Default for EngineConfiguration {

@@ -1,7 +1,7 @@
 //! [`Throwable`], the error value of CortenQL, and [`CortenQLException`], the trait of the errors behind it.
 //!
 //! The framework decides what to do with a failure from its class: whether it was already attributed
-//! (passthrough), whether tenant code is to blame, whether it is a failure of data, or a cancellation.
+//! (passthrough), whether module code is to blame, whether it is a failure of data, or a cancellation.
 //! [`CortenQLException`] carries this classification as `is_*` methods, and errors form chains through
 //! [`CortenQLException::throwable_cause`]. [`Throwable`] is the cheaply clonable value stored in results, cells
 //! and error lists.
@@ -13,7 +13,7 @@ use std::sync::Arc;
 /// An error type that can be held by a [`Throwable`].
 ///
 /// The `is_*` methods classify the error, and all default to `false`. Implement the trait for your own error
-/// types to give them a class name in messages; most tenant errors need no overrides.
+/// types to give them a class name in messages; most module errors need no overrides.
 ///
 /// ```ignore
 /// #[derive(Debug)]
@@ -33,16 +33,16 @@ pub trait CortenQLException: Error + Any + Send + Sync {
     fn is_passthrough(&self) -> bool {
         false
     }
-    /// Whether the error is attributed to tenant code.
-    fn is_tenant(&self) -> bool {
+    /// Whether the error is attributed to module code.
+    fn is_module_error(&self) -> bool {
         false
     }
     /// Whether the error was produced while resolving the data of a field, as opposed to a bug.
     fn is_data_failure(&self) -> bool {
         false
     }
-    /// Whether tenant code used the tenant API in an invalid way. Such an error is never turned into a null.
-    fn is_tenant_usage(&self) -> bool {
+    /// Whether module code used the module API in an invalid way. Such an error is never turned into a null.
+    fn is_usage_error(&self) -> bool {
         false
     }
     /// Whether the error means that the work was cancelled.
@@ -179,7 +179,7 @@ impl fmt::Display for MessageException {
 impl Error for MessageException {}
 impl CortenQLException for MessageException {}
 
-/// A panic in tenant code, caught by the wrappers for tenant calls. Holds the message of the panic.
+/// A panic in module code, caught by the wrappers for module calls. Holds the message of the panic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanicException(pub String);
 impl PanicException {

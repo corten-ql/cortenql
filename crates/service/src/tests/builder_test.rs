@@ -11,7 +11,7 @@ use cortenql_engine::api::materialized_field_value_reader::{
 };
 use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use cortenql_engine::runtime::mat::MatSettings;
-use cortenql_engine::runtime::tenant_loading::missing_resolver_validator::MissingResolversException;
+use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use cortenql_errors::throwable::IllegalArgumentException;
 use futures_util::future::ready;

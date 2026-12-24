@@ -42,7 +42,7 @@ pub struct Metadata {
     pub parent_type: Option<String>,
     /// The name of the operation, if it has one.
     pub operation_name: Option<String>,
-    /// Whether the framework caused the error, rather than a tenant.
+    /// Whether the framework caused the error, rather than a module.
     pub is_framework_error: Option<bool>,
     /// The names of the resolvers involved.
     pub resolvers: Option<Vec<String>>,

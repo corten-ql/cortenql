@@ -1,7 +1,7 @@
 // Ported from UtilsTest.kt
 use apollo_compiler::ast::Type;
 
-use crate::runtime::tenant_loading::type_compatibility::{are_types_compatible, TypeInfo};
+use crate::runtime::module_loading::type_compatibility::{are_types_compatible, TypeInfo};
 
 fn ty(text: &str) -> TypeInfo {
     TypeInfo::new(Type::parse(text, "type.graphql").unwrap())
