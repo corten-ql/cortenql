@@ -223,19 +223,16 @@ const ROOTS: &str = "type Query { a: Int }  type Mutation { a: Int }  type Subsc
     type Foo { a: Int }  type Bar { a: Int }  type Baz { a: Int }";
 
 #[test]
-fn root_types_come_from_the_schema_definition_or_their_usual_names() {
+fn root_types_come_from_the_schema_definition_or_without_one_their_usual_names() {
     for (definition, expected) in [
-        ("", ["Query", "Mutation", "Subscription"]),
-        ("schema { query: Foo }", ["Foo", "Mutation", "Subscription"]),
-        ("schema { query: Foo mutation: Bar subscription: Baz }", ["Foo", "Bar", "Baz"]),
-        (
-            "schema { query: Query mutation: Mutation subscription: Subscription }",
-            ["Query", "Mutation", "Subscription"],
-        ),
+        ("", [Some("Query"), Some("Mutation"), Some("Subscription")]),
+        ("schema { query: Foo }", [Some("Foo"), None, None]),
+        ("schema { query: Foo }  extend schema { mutation: Bar }", [Some("Foo"), Some("Bar"), None]),
+        ("schema { query: Foo mutation: Bar subscription: Baz }", [Some("Foo"), Some("Bar"), Some("Baz")]),
     ] {
         let schema = schema(&format!("{definition} {ROOTS}"));
         let roots = [schema.query_type(), schema.mutation_type(), schema.subscription_type()];
-        assert_eq!(roots.map(|it| it.unwrap().name()), expected, "{definition}");
+        assert_eq!(roots.map(|it| it.map(Definition::name)), expected, "{definition}");
     }
     let without = schema("type Foo { a: Int }");
     assert_eq!([without.query_type(), without.mutation_type(), without.subscription_type()], [None; 3]);

@@ -56,9 +56,13 @@ impl Decoder<'_> {
         let directives = directives.map(|it| Ok((it.name.to_string(), self.directive(it)?)));
         let directives = directives.collect::<Result<IndexMap<_, _>, Throwable>>()?;
         let root = |operation, usual: &str| {
-            let mut operations = self.registry.schema_definition().into_iter().flat_map(|it| &it.root_operations);
-            let declared = operations.find(|it| it.0 == operation).map(|it| it.1.to_string());
-            declared.or_else(|| types.contains_key(usual).then(|| usual.to_owned()))
+            // Without a definition of the schema, the types with the usual names are the root types.
+            let Some(definition) = self.registry.schema_definition() else {
+                return types.contains_key(usual).then(|| usual.to_owned());
+            };
+            let extensions = self.registry.schema_extensions().iter().flat_map(|it| &it.root_operations);
+            let mut operations = definition.root_operations.iter().chain(extensions);
+            operations.find(|it| it.0 == operation).map(|it| it.1.to_string())
         };
         CortenQLSchema::new(SchemaData {
             query_type: root(OperationType::Query, "Query"),
