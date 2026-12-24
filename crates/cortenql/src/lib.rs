@@ -7,7 +7,8 @@
 //!
 //! - [`CortenQL`]: the service. [`CortenQL::builder`] gives a [`CortenQLBuilder`], which takes a
 //!   [`SchemaConfiguration`] and the modules, and `build()` validates both. It executes requests with `execute` and
-//!   `reactive_execute`. A request is an [`ExecutionInput`] and the [`SchemaId`] of the schema it runs against.
+//!   `reactive_execute`, and `respond` makes the [`HttpResponse`] for a web server. A request is an
+//!   [`ExecutionInput`] and the [`SchemaId`] of the schema it runs against.
 //! - [`ScopeConfig`]: a schema for clients that has only some scopes of the full schema.
 //! - [`module!`]: makes a crate a module of the service, with the schema in its folder `schema` and all its
 //!   resolvers.
@@ -64,6 +65,7 @@ pub use cortenql_service::api::schema_id::SchemaId;
 pub use cortenql_service::builder::CortenQLBuilder;
 pub use cortenql_service::cortenql::CortenQL;
 pub use cortenql_service::graphiql_html::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
+pub use cortenql_service::http_response::HttpResponse;
 pub use cortenql_service::schema_configuration::{SchemaConfiguration, ScopeConfig};
 pub use cortenql_tenant_api::{batching, Result, Throwable};
 pub use cortenql_tenant_runtime::access_checks::AccessChecks;
