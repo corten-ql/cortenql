@@ -40,6 +40,9 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
         }
     }
     let name = &item.ident;
+    if name == "_" {
+        return Err(Error::new_spanned(name, usage));
+    }
     Ok(quote! {
         ::cortenql::module::runtime::registration::inventory::submit! {
             ::cortenql::module::runtime::registration::Fragments::new(
