@@ -9,9 +9,9 @@ use super::{at, registry, Variables};
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables, validated, FromArgument};
-use crate::runtime::tenant_loading::executor_validator::RequiredSelectionsValidationCtx;
-use crate::runtime::tenant_loading::validator::Validator;
-use crate::runtime::tenant_loading::variable_validators::{
+use crate::runtime::module_loading::executor_validator::RequiredSelectionsValidationCtx;
+use crate::runtime::module_loading::validator::Validator;
+use crate::runtime::module_loading::variable_validators::{
     FromArgumentVariablesHaveValidPaths, FromFieldVariablesAreNotConditions, FromFieldVariablesHaveValidPaths,
     InvalidVariableException,
 };

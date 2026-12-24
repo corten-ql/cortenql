@@ -20,7 +20,7 @@ use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::JsonMap;
-use crate::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
+use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 
 /// The built-in resolvers for the fields that the schema has. Tenants can not have resolvers for the
 /// same fields.

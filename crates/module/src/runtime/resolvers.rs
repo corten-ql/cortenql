@@ -12,7 +12,7 @@ use cortenql_engine::api::field_resolver_executor::FieldResolverExecutor;
 use cortenql_engine::api::node_resolver_executor::NodeResolverExecutor;
 use cortenql_engine::api::resolver_metadata::ModuleMetadata;
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
-use cortenql_engine::runtime::tenant_loading::module_resolvers::{CreateExecutor, ModuleResolvers};
+use cortenql_engine::runtime::module_loading::module_resolvers::{CreateExecutor, ModuleResolvers};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use log::info;

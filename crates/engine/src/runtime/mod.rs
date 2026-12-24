@@ -11,7 +11,7 @@
 //! - `mat` lets a selective resolver run again when more of its fields are needed.
 //! - `incremental` and `work_graph` deliver `@defer` groups after the initial result.
 //! - `instrumentation` has the hooks around operations, fields and resolvers.
-//! - `tenant_loading` checks resolvers and their required selections at startup.
+//! - `module_loading` checks resolvers and their required selections at startup.
 //!
 //! The small modules are shared by the others: `value` (a result that is ready, pending or failed),
 //! `cell` (write-once slots that can be awaited), `constraints` (`@skip`, `@include` and type conditions),
@@ -27,12 +27,12 @@ pub(crate) mod incremental;
 pub(crate) mod index;
 pub mod instrumentation;
 pub mod mat;
+pub mod module_loading;
 pub(crate) mod object_data;
 pub mod query_plan;
 pub(crate) mod query_size;
 pub mod resolvers;
 pub mod select;
-pub mod tenant_loading;
 pub(crate) mod value;
 pub(crate) mod work_graph;
 
