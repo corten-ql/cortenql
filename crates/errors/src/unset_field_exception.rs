@@ -14,7 +14,7 @@ pub trait ObjectTypeInfo {
     fn has_field(&self, field_name: &str) -> bool;
 }
 
-/// Raised when tenant code reads a field that was not set. A `TenantUsageException`
+/// Raised when tenant code reads a field that was not set. A `UsageException`
 /// upstream, so it carries the same classification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsetFieldException {

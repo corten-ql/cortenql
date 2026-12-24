@@ -40,7 +40,7 @@ exception_with_cause! {
     /// A selection that a resolver asked for could not be planned or resolved.
     SubqueryExecutionException,
     /// One tenant module could not be loaded. The engine logs it and loads the others.
-    TenantModuleException,
+    ModuleException,
 }
 
 impl SubqueryExecutionException {

@@ -17,7 +17,7 @@ use super::validator::{Unvalidated, Validator};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, NoOpCheckerExecutorFactory};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::TenantModuleException;
+use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::resolver_instrumentation::CortenQLResolverInstrumentation;
@@ -60,7 +60,7 @@ impl DispatcherRegistryFactory {
 
     /// Creates the executors of the modules and the checkers of the schema, and validates the result.
     ///
-    /// `builtin_modules` come after `modules`. Modules that fail with a [`TenantModuleException`] are skipped with a
+    /// `builtin_modules` come after `modules`. Modules that fail with a [`ModuleException`] are skipped with a
     /// warning. Two resolvers for the same field or node are an error, also across modules, and so is every failure
     /// of a validator. Field resolvers are registered without instrumentation, which is added for each request.
     pub fn create(
@@ -117,7 +117,7 @@ impl DispatcherRegistryFactory {
 
     /// Creates the executors of one module and adds them to `resolvers`.
     ///
-    /// A module that fails with a `TenantModuleException` adds nothing. Fails if a field or node has a resolver
+    /// A module that fails with a `ModuleException` adds nothing. Fails if a field or node has a resolver
     /// already.
     fn add_module(
         &self,
@@ -129,7 +129,7 @@ impl DispatcherRegistryFactory {
         let fields = module.field_resolver_executors(schema);
         let executors = fields.and_then(|fields| Ok((fields, module.node_resolver_executors(schema)?)));
         let (fields, nodes) = match executors {
-            Err(error) if error.is::<TenantModuleException>() => {
+            Err(error) if error.is::<ModuleException>() => {
                 warn!("Could not bootstrap {module}: {error:?}");
                 return Ok(());
             }

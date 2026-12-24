@@ -234,7 +234,10 @@ fn cursor(text: &str) -> Option<String> {
     Some(BASE64_URL_SAFE_NO_PAD.encode(format!("__cortenql:idx:{offset}")))
 }
 fn our_name(text: &str) -> String {
-    text.replace("VIADUCT", "CORTENQL").replace("viaduct", "cortenql").replace("Viaduct", "CortenQL")
+    text.replace("VIADUCT", "CORTENQL")
+        .replace("viaduct", "cortenql")
+        .replace("Viaduct", "CortenQL")
+        .replace("TenantUsageException", "UsageException")
 }
 fn our_text(text: &str) -> String {
     let is_package = |word: &str| word.contains('.') && word.split('.').all(|part| !part.is_empty());

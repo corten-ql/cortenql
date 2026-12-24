@@ -5,7 +5,7 @@ use std::future::Future;
 use std::hash::Hash;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::{handle_tenant_errors_result_async, TenantResolverException, TenantUsageException};
+use cortenql_errors::exceptions::{handle_tenant_errors_result_async, ResolverException, UsageException};
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::join_all;
 
@@ -64,7 +64,7 @@ fn check_contexts<C: Eq + Hash + Debug, V>(
 ) -> Result<Vec<V>, Throwable> {
     let invalid = |problem: String| {
         let message = format!("The batchResolve function in the Node resolver for {type_name} {problem}");
-        Throwable::from(TenantResolverException::new(TenantUsageException::new(message, None).into(), type_name))
+        Throwable::from(ResolverException::new(UsageException::new(message, None).into(), type_name))
     };
     if contexts.len() != values.len() {
         let (given, returned) = (contexts.len(), values.len());

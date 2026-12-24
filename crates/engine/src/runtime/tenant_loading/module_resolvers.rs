@@ -12,7 +12,7 @@ use log::warn;
 
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::TenantModuleException;
+use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 
@@ -28,7 +28,7 @@ pub type CreateExecutor<E> = Arc<dyn Fn() -> Result<Arc<E>, Throwable> + Send + 
 ///
 /// Resolvers for types and fields that the schema does not have are left out, since a module may be
 /// written for a larger schema. Two resolvers for the same field or node are a
-/// [`TenantModuleException`], and so is any failure of that kind while creating them.
+/// [`ModuleException`], and so is any failure of that kind while creating them.
 #[derive(Clone)]
 pub struct ModuleResolvers {
     /// For messages.
@@ -72,7 +72,7 @@ impl ModuleResolvers {
     /// Creates the executors of the fields that `schema` has, in the order in which they were added.
     ///
     /// Unknown fields are left out with a warning. Fails if an executor cannot be created, or with a
-    /// `TenantModuleException` if two are for the same field.
+    /// `ModuleException` if two are for the same field.
     pub fn field_resolver_executors(&self, schema: &EngineSchema) -> Result<FieldExecutors, Throwable> {
         let is_known = |((type_name, field_name), _): &&(Coordinate, _)| is_known_field(schema, type_name, field_name);
         let known = self.fields.iter().filter(is_known);
@@ -92,7 +92,7 @@ impl ModuleResolvers {
     /// Creates the executors of the node types that `schema` has, in the order in which they were added.
     ///
     /// Types that are unknown, not objects, or do not implement `Node` are left out with a warning. Fails if an
-    /// executor cannot be created, or with a `TenantModuleException` if two are for the same type.
+    /// executor cannot be created, or with a `ModuleException` if two are for the same type.
     pub fn node_resolver_executors(&self, schema: &EngineSchema) -> Result<NodeExecutors, Throwable> {
         let known = self.nodes.iter().filter(|(type_name, _)| is_known_node(schema, type_name));
         let executors = known.map(|(type_name, create)| Ok((type_name.clone(), create()?)));
@@ -158,7 +158,7 @@ pub(super) fn is_known_node(schema: &EngineSchema, type_name: &str) -> bool {
     }
 }
 
-/// Fails with a `TenantModuleException` if two items have the same key. `message` gets the first and the second.
+/// Fails with a `ModuleException` if two items have the same key. `message` gets the first and the second.
 fn check_duplicates<K: Hash + Eq, T>(
     items: &[(K, T)],
     message: impl Fn(&(K, T), &(K, T)) -> String,
@@ -166,7 +166,7 @@ fn check_duplicates<K: Hash + Eq, T>(
     let mut seen = IndexMap::default();
     for item in items {
         if let Some(first) = seen.insert(&item.0, item) {
-            return Err(TenantModuleException::new(message(first, item), None).into());
+            return Err(ModuleException::new(message(first, item), None).into());
         }
     }
     Ok(())

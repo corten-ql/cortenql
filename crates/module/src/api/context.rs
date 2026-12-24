@@ -6,7 +6,7 @@ use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::GraphQLObjectType;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
-use cortenql_errors::exceptions::TenantUsageException;
+use cortenql_errors::exceptions::UsageException;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
 use crate::api::global_id::GlobalID;
@@ -74,12 +74,12 @@ impl Context {
     }
     /// Reads the text of a global ID.
     ///
-    /// Fails with a `TenantUsageException` if the text is not a global ID, and with an `IllegalArgumentException`
+    /// Fails with a `UsageException` if the text is not a global ID, and with an `IllegalArgumentException`
     /// if its type is not an object type that implements `Node`. Does not check that the type is `T`, as upstream.
     pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalID<T>, Throwable> {
         let decoded = self.0.codec.deserialize(text).map_err(|e| {
             if e.is::<IllegalArgumentException>() {
-                TenantUsageException::new(format!("Invalid GlobalID: \"{text}\""), Some(e)).into()
+                UsageException::new(format!("Invalid GlobalID: \"{text}\""), Some(e)).into()
             } else {
                 e
             }

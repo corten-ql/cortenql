@@ -30,7 +30,7 @@ use cortenql_engine::api::variable_definitions::{
 };
 use cortenql_engine::api::variables_resolver::VariablesResolver;
 use cortenql_errors::exceptions::{
-    handle_tenant_errors_async, ErroneousFieldException, TenantResolverException, TenantUsageException,
+    handle_tenant_errors_async, ErroneousFieldException, ResolverException, UsageException,
 };
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
@@ -282,7 +282,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
                  returned {} elements",
                 results.len()
             );
-            return Err(TenantResolverException::new(TenantUsageException::new(message, None).into(), id).into());
+            return Err(ResolverException::new(UsageException::new(message, None).into(), id).into());
         }
         let results = results.into_iter().zip(&contexts).map(|(value, context)| -> Result<EngineValue, Throwable> {
             value.and_then(|value| value.to_engine(context)).map_err(|error| attributed_to_resolver(error, id))
@@ -303,6 +303,6 @@ pub(crate) fn attributed_to_resolver(error: Throwable, resolver: &str) -> Throwa
     if error.is_passthrough() || error.is::<ErroneousFieldException>() {
         error
     } else {
-        TenantResolverException::new(error, resolver).into()
+        ResolverException::new(error, resolver).into()
     }
 }
