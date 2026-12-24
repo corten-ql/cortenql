@@ -10,9 +10,11 @@ import tempfile
 import tomllib
 
 
+# The only package that nothing depends on: it has a program and no library.
+COMMAND = "cortenql-cli"
 ROOT = Path(__file__).resolve().parents[2]
 # The crates.io categories that the packages use, from https://crates.io/category_slugs. Others are ignored there.
-CATEGORIES = {"asynchronous", "development-tools::build-utils", "web-programming"}
+CATEGORIES = {"asynchronous", "development-tools::build-utils", "command-line-utilities", "web-programming"}
 
 
 def published():
@@ -30,7 +32,7 @@ def check_manifests():
     workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]
     version = workspace["package"]["version"]
     names = published()
-    for name in names:
+    for name in names.keys() - {COMMAND}:
         if workspace["dependencies"][name]["version"] != f"={version}":
             raise ValueError(f"{name}: the workspace must require ={version}")
     metadata = ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"]
@@ -137,7 +139,9 @@ def main():
     if args.allow_dirty:
         command.append("--allow-dirty")
     subprocess.run(command, cwd=ROOT, check=True)
-    run_consumer(check_archives(target / "package"), args.consumer_toolchain)
+    packages = check_archives(target / "package")
+    del packages[COMMAND]
+    run_consumer(packages, args.consumer_toolchain)
 
 
 if __name__ == "__main__":
