@@ -31,7 +31,10 @@ use crate::runtime::query_plan::cached::{
     CachedQueryPlanFactory, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
     CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
 };
-use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
+use crate::runtime::query_plan::factory::{
+    build_document_plan, build_top_level_required_plan, DefaultQueryPlanFactory, DocumentKey, Parameters,
+    QueryPlanFactory,
+};
 use crate::runtime::query_plan::{
     flatten_index, Field, FragmentSpread, InlineFragment, NoChildPlans, QueryPlan, QueryPlanIndex, Selection,
     SelectionSet, SelectionVariableReference, VariableUse,
@@ -130,7 +133,7 @@ impl Fixture {
     /// Uses the query as the key of the cache.
     fn build(&self, factory: &dyn QueryPlanFactory, query: &str) -> Arc<QueryPlan> {
         let attribution = Some(ExecutionAttribution::default());
-        factory.build(&self.with(query), &document(query), None, attribution, true).unwrap()
+        factory.build(&self.with(query), &document(query), None, attribution).unwrap()
     }
     fn plan(&self, query: &str) -> Arc<QueryPlan> {
         self.build(&DefaultQueryPlanFactory, query)
@@ -338,7 +341,7 @@ fn invalid_documents() {
     let fixture = Fixture::new("type Query { x: Int }", MockRegistry::default());
     let build = |query: &str, key| {
         let parameters = fixture.with(query);
-        failure::<IllegalStateException>(DefaultQueryPlanFactory.build(&parameters, &document(query), key, None, true))
+        failure::<IllegalStateException>(DefaultQueryPlanFactory.build(&parameters, &document(query), key, None))
     };
     let operation = |name: &str| Some(DocumentKey::Operation(Some(name.into())));
     for (query, key, message) in [
@@ -353,7 +356,7 @@ fn invalid_documents() {
         assert_eq!(message, (*build(query, key)).to_string());
     }
     let query = "query A { x } query B { b: x }";
-    let plan = DefaultQueryPlanFactory.build(&fixture.with(query), &document(query), operation("B"), None, true);
+    let plan = DefaultQueryPlanFactory.build(&fixture.with(query), &document(query), operation("B"), None);
     assert_eq!("Query{b}", describe(&plan.unwrap(), &fixture.parameters.schema));
 }
 
@@ -484,11 +487,9 @@ fn impossible_fragments_are_left_out() {
                type Bar implements Shared { x: Int, y: Int, z: Int }";
     let fixture = Fixture::new(sdl, registry);
     let required = fixture.parameters.registry.for_field("Foo", "x").remove(0);
-    for factory in [&DefaultQueryPlanFactory as &dyn QueryPlanFactory, &CachedQueryPlanFactory::default()] {
-        let plan = factory.build_from_required_selection_set(&fixture.parameters, &required).unwrap();
-        assert_eq!(Some(required.id()), plan.required_selection_set_id);
-        assert_eq!("Foo{on Shared{}}", describe(&plan, &fixture.parameters.schema));
-    }
+    let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
+    assert_eq!(Some(required.id()), plan.required_selection_set_id);
+    assert_eq!("Foo{on Shared{}}", describe(&plan, &fixture.parameters.schema));
 }
 
 struct CountingResolver {
@@ -681,18 +682,10 @@ fn cache() {
     assert!(!Arc::ptr_eq(&plan, &other.build(&factory, "{ x y }")));
     assert_eq!((3, 1), (factory.stats().request_count(), factory.stats().hit_count()));
 
-    // A document that is not what the text says neither uses nor fills the cache.
-    let factory = CachedQueryPlanFactory::default();
-    let rewritten = || factory.build(&fixture.with("{ x y }"), &document("{ x }"), None, None, false).unwrap();
-    assert_eq!(1, rewritten().selection_set.selections.len());
-    assert_eq!(2, fixture.build(&factory, "{ x y }").selection_set.selections.len());
-    assert_eq!(1, rewritten().selection_set.selections.len());
-    assert_eq!(1, factory.stats().request_count());
-
     // Failures are not kept.
     let parameters = fixture.with("{ x }");
-    failure::<IllegalStateException>(factory.build(&parameters, &document("{ z }"), None, None, true));
-    factory.build(&parameters, &document("{ x }"), None, None, true).unwrap();
+    failure::<IllegalStateException>(factory.build(&parameters, &document("{ z }"), None, None));
+    factory.build(&parameters, &document("{ x }"), None, None).unwrap();
 }
 
 #[test]
@@ -773,23 +766,21 @@ fn incomplete_plans_are_not_shared() {
 fn plans_are_freed() {
     let registry = || MockRegistry::default().type_checker("X", "y { z }", vec![]).field_checker("X.z", "z", vec![]);
     let sdl = "type Query { x: X } type X { y: X, z: Int }";
-    let observe = |factory: Box<dyn QueryPlanFactory>| -> Vec<Weak<QueryPlan>> {
+    // Without a factory, because the cache of one frees its entries with a delay.
+    let observe = || -> Vec<Weak<QueryPlan>> {
         let fixture = Fixture::new(sdl, registry());
-        // The cache frees its entries with a delay, so this plan stays out of it.
-        let plan = factory.build(&fixture.parameters, &document("{ x { z } }"), None, None, false).unwrap();
+        let key = DocumentKey::Operation(None);
+        let plan = build_document_plan(&fixture.parameters, &document("{ x { z } }"), &key, None, &Arc::default());
+        let plan = plan.unwrap();
         let checker = field(&plan.selection_set, "x").field_type_child_plans.plans_for("X").unwrap().remove(0);
         let nested = field(&checker.selection_set, "y").field_type_child_plans.plans_for("X").unwrap().remove(0);
         vec![Arc::downgrade(&plan), Arc::downgrade(&checker), Arc::downgrade(&nested)]
     };
-    for factory in
-        [Box::new(DefaultQueryPlanFactory) as Box<dyn QueryPlanFactory>, Box::<CachedQueryPlanFactory>::default()]
-    {
-        assert!(observe(factory).iter().all(|plan| plan.upgrade().is_none()));
-    }
+    assert!(observe().iter().all(|plan| plan.upgrade().is_none()));
     // A plan that outlives the set it was built in builds what it needs again.
     let fixture = Fixture::new(sdl, registry());
     let required = fixture.parameters.registry.for_type_checker("X").remove(0);
-    let plan = DefaultQueryPlanFactory.build_from_required_selection_set(&fixture.parameters, &required).unwrap();
+    let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
     let again = field(&plan.selection_set, "y").field_type_child_plans.plans_for("X").unwrap();
     assert_eq!(Some(required.id()), again[0].required_selection_set_id);
 }
