@@ -217,3 +217,55 @@ async fn resolvers_with_equal_selections_get_their_variables() {
         .engine();
     runner.assert_data("{ foo1 foo2 }", json!({"foo1": 7, "foo2": 7})).await;
 }
+
+/// The provider gives another value each time, and fails when it is called the second time.
+fn unsteady(type_name: &str, selections: &str, calls: &Arc<AtomicUsize>) -> Required {
+    let calls = calls.clone();
+    required(type_name, selections).variables(&["v"], move |_| match calls.fetch_add(1, Ordering::SeqCst) {
+        1 => Err(failure("called twice")),
+        call => Ok(json!({ "v": call })),
+    })
+}
+
+#[tokio::test]
+async fn a_provider_runs_once_for_a_field() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sdl = "extend type Query { foo: Int other: Int bar(x: Int): Int }";
+    let engine = module(sdl)
+        .value("Query.other", json!(1))
+        .field("Query.bar", Resolver::new(|call| async move { call.args.json("x") }))
+        .field(
+            "Query.foo",
+            Resolver::new(|call| async move { call.object.json("bar") }).object(unsteady(
+                "Query",
+                "bar(x: $v)",
+                &calls,
+            )),
+        )
+        .engine();
+    engine.assert_data("{ foo other }", json!({"foo": 0, "other": 1})).await;
+    assert_eq!(1, calls.load(Ordering::SeqCst));
+}
+
+#[tokio::test]
+async fn a_provider_runs_once_for_a_check() {
+    let sdl = "extend type Query { users: [User] } type User { name: String level(x: Int): Int }";
+    let users = |call: Call| async move { Ok(vec![call.new_object("User", json!({"name": "Ada"})); 2]) };
+    let check = || Checker::new(|_, data| data["user"].json("level").map(|_| ()));
+    let run = |change: &dyn Fn(Module, Required) -> Module| {
+        let calls = Arc::new(AtomicUsize::new(2));
+        let runner = module(sdl)
+            .field("Query.users", Resolver::new(users))
+            .field("User.level", Resolver::new(|call| async move { call.args.json("x") }));
+        (change(runner, unsteady("User", "level(x: $v)", &calls)).engine(), calls)
+    };
+    for (engine, calls) in [
+        run(&|module, needed| module.checker("User.name", check().requiring("user", needed))),
+        run(&|module, needed| module.type_checker("User", check().requiring("user", needed))),
+    ] {
+        let expected = json!({"users": [{"name": "Ada"}, {"name": "Ada"}]});
+        engine.assert_data("{ users { name } }", expected).await;
+        // Once for each user.
+        assert_eq!(4, calls.load(Ordering::SeqCst));
+    }
+}
