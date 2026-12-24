@@ -74,7 +74,6 @@ use crate::runtime::execution::field_completer::{complete_object, CompletedValue
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
 use crate::runtime::execution::group::{ExecutionGroupResult, Work};
-use crate::runtime::execution::introspection::check_introspection;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{
     Constants, ExecutionOrigin, ExecutionParameters, OperationContext, PlanParameters,
@@ -105,8 +104,6 @@ pub struct OperationRequest {
     pub root: EngineValue,
     /// The local context that the root fields start with.
     pub local_context: CompositeLocalContext,
-    /// Whether `__schema` and `__type` at the root are refused with an error.
-    pub is_introspection_disabled: bool,
     /// Whether the plan may come from, and go into, the cache of the plan factory.
     pub use_plan_cache: bool,
     /// Builds the plan of the operation.
@@ -183,17 +180,11 @@ async fn execute_in(
     delivery: Delivery,
     observing: &Observing,
 ) -> Outcome<Option<ExecutionResult>> {
-    let is_introspection_disabled = operation.is_introspection_disabled;
     let parameters = root_parameters(scope, operation, definition, Arc::new(variables))?;
     if parameters.request.incremental_execution_enabled {
         // Results are delivered even if they cannot be observed.
         let observer = parameters.constants.instrumentation.begin_incremental_execution(&parameters);
         observing.start(observer.unwrap_or_default());
-    }
-    if let Some(error) = check_introspection(&parameters, is_introspection_disabled)? {
-        let result = ExecutionResult::from_errors(vec![error]);
-        observing.initial_result(&result, &[]);
-        return Ok(Some(result));
     }
     let mode = match definition.operation_type {
         OperationType::Query => ExecutionMode::Normal,
