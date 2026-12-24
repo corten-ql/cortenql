@@ -115,7 +115,7 @@ async fn all_species_connection(
     } else {
         arguments.to_offset_limit(DEFAULT_PAGE_SIZE)?
     };
-    let has_next_page = all.len() as i32 > page.offset + page.limit;
+    let has_next_page = all.len() as i32 > page.offset.saturating_add(page.limit);
     let mut edges = vec![];
     for (position, (id, data)) in (0..).zip(all.iter()).skip(page.offset as usize).take(page.limit as usize) {
         let cursor = OffsetCursor::from_offset(position)?.0;
