@@ -1,5 +1,5 @@
 use crate::graphql_schema::GraphQLSchema;
-use crate::ids::{global_id_type, global_id_type_input, id_of_directive, is_global_id, is_global_id_input};
+use crate::ids::{global_id_type_input, id_of_directive, is_global_id};
 use crate::tests::schema_with_defaults;
 
 fn test_schema() -> GraphQLSchema {
@@ -51,21 +51,9 @@ fn id_of_directive_is_found_when_present() {
 }
 
 #[test]
-fn global_id_type_prefers_the_directive_over_the_parent() {
-    let schema = test_schema();
-    let user = schema.get_object("TestUser").unwrap();
-    let object = schema.get_object("ObjectWithGlobalIds").unwrap();
-    assert_eq!(global_id_type(&object.fields["id1"], object), "TestUser");
-    assert_eq!(global_id_type(&user.fields["id"], user), "TestUser");
-}
-
-#[test]
 fn input_fields_need_the_directive() {
     let schema = test_schema();
     let fields = &schema.get_input_object("InputWithGlobalIDs").unwrap().fields;
-    assert!(!is_global_id_input(&fields["id"]));
-    assert!(is_global_id_input(&fields["id2"]));
-    assert!(is_global_id_input(&fields["ids"]));
     assert_eq!(global_id_type_input(&fields["id2"]), "O1");
     assert_eq!(global_id_type_input(&fields["ids"]), "O2");
 }

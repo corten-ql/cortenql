@@ -96,9 +96,4 @@ impl<'s> CortenQLReverseSchema<'s> {
     pub fn inbound_type_defs(&self, target: impl Into<Def<'s>>) -> Checked<Vec<TypeDef<'s>>> {
         self.inbound(target, |def| if let Def::Type(def) = def { Some(def) } else { None })
     }
-    /// The types and directives with a part that directly refers to the target, each once.
-    pub fn referencing_top_level_defs(&self, target: impl Into<Def<'s>>) -> Checked<Vec<Def<'s>>> {
-        let all: IndexSet<_> = self.inbound_defs(target)?.into_iter().map(Def::top_level).collect();
-        Ok(all.into_iter().collect())
-    }
 }

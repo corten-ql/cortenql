@@ -16,12 +16,6 @@ fn inbound(schema: &CortenQLSchema, target: &str) -> Vec<String> {
     all.sort();
     all
 }
-fn top_level(schema: &CortenQLSchema, target: &str) -> Vec<String> {
-    let reverse = CortenQLReverseSchema::new(schema);
-    let mut all = names(reverse.referencing_top_level_defs(find(schema, target)).unwrap());
-    all.sort_unstable();
-    all.into_iter().map(Into::into).collect()
-}
 fn find<'s>(schema: &'s CortenQLSchema, target: &str) -> Def<'s> {
     match target.strip_prefix('@') {
         Some(directive) => schema.get_directive(directive).unwrap().into(),
@@ -37,19 +31,18 @@ fn fields_and_arguments_refer_to_their_base_type() {
          directive @d(config: Config, status: E) on FIELD_DEFINITION
          type Query { s: Custom e: E! i: [I] o: [Obj!]! u: U f(input: In): String }",
     );
-    for (target, expected, expected_top_level) in [
-        ("Custom", vec!["Query.s"], vec!["Query"]),
-        ("E", vec!["Query.e", "d(status:)"], vec!["Query", "d"]),
-        ("I", vec!["Obj", "Query.i"], vec!["Obj", "Query"]),
-        ("Obj", vec!["Query.o", "U"], vec!["Query", "U"]),
-        ("U", vec!["Query.u"], vec!["Query"]),
-        ("In", vec!["Query(input:)"], vec!["Query"]),
-        ("Config", vec!["d(config:)"], vec!["d"]),
-        ("Query", vec![], vec![]),
-        ("@d", vec![], vec![]),
+    for (target, expected) in [
+        ("Custom", vec!["Query.s"]),
+        ("E", vec!["Query.e", "d(status:)"]),
+        ("I", vec!["Obj", "Query.i"]),
+        ("Obj", vec!["Query.o", "U"]),
+        ("U", vec!["Query.u"]),
+        ("In", vec!["Query(input:)"]),
+        ("Config", vec!["d(config:)"]),
+        ("Query", vec![]),
+        ("@d", vec![]),
     ] {
         assert_eq!(inbound(&schema, target), expected, "{target}");
-        assert_eq!(top_level(&schema, target), expected_top_level, "{target}");
     }
 }
 
@@ -101,7 +94,6 @@ fn applied_directives_refer_to_their_definition() {
     );
     assert_eq!(inbound(&schema, "@d"), ["E", "I", "Iface", "Obj", "S", "U"]);
     assert_eq!(inbound(&schema, "@part"), ["E.V1", "Query(a:)", "Query.f", "tag(name:)"]);
-    assert_eq!(top_level(&schema, "@part"), ["E", "Query", "tag"]);
     assert_eq!(inbound(&schema, "@tag"), ["Query.g"]);
 }
 
@@ -109,7 +101,6 @@ fn applied_directives_refer_to_their_definition() {
 fn a_definition_with_many_references_is_listed_once() {
     let schema = schema("type T { a: T b: T c: [T] }  type Query { t: Int }");
     assert_eq!(inbound(&schema, "T"), ["T.a", "T.b", "T.c"]);
-    assert_eq!(top_level(&schema, "T"), ["T"]);
 }
 
 #[test]
@@ -120,7 +111,6 @@ fn definitions_of_other_schemas_are_rejected() {
     let foreign = get(&other, "Query");
     assert!(reverse.inbound_defs(foreign).is_err());
     assert!(reverse.inbound_fields(foreign).is_err());
-    assert!(reverse.referencing_top_level_defs(foreign).is_err());
     let empty = CortenQLSchema::empty();
     assert!(CortenQLReverseSchema::new(&empty).schema().is_same(&empty));
 }

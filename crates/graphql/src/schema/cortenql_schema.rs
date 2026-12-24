@@ -41,10 +41,6 @@ impl TypeDefKind {
     pub fn is_output(self) -> bool {
         self != Self::Input
     }
-    /// Objects, interfaces and inputs, which have fields.
-    pub fn is_record(self) -> bool {
-        matches!(self, Self::Object | Self::Interface | Self::Input)
-    }
     /// Objects and interfaces.
     pub fn is_output_record(self) -> bool {
         matches!(self, Self::Object | Self::Interface)
@@ -73,10 +69,6 @@ impl TypeExpr {
     /// Whether the type as a whole is nullable: its outermost list, or the base type when there is no list.
     pub fn is_nullable(&self) -> bool {
         self.list_nullable.first().copied().unwrap_or(self.base_type_nullable)
-    }
-    /// The number of lists around the base type.
-    pub fn list_depth(&self) -> usize {
-        self.list_nullable.len()
     }
     /// One character for each list, from the outermost, and one for the base type: `?` if nullable,
     /// `!` if not.
@@ -547,10 +539,6 @@ impl<'s> Extension<'s> {
     pub fn def(self) -> TypeDef<'s> {
         self.def
     }
-    /// Whether this is the definition of the type.
-    pub fn is_base(self) -> bool {
-        self == self.def.base()
-    }
     /// The directives applied to this definition or extension only.
     pub fn applied_directives(self) -> &'s [AppliedDirective] {
         &self.data.applied_directives
@@ -617,11 +605,6 @@ impl<'s> Field<'s> {
     /// Whether the field declares arguments.
     pub fn has_args(self) -> bool {
         !self.data.args.is_empty()
-    }
-    /// Whether this has no arguments, and no type that implements it adds some either.
-    pub fn never_has_args(self) -> bool {
-        let mut subtypes = self.containing_def().subtypes();
-        !self.has_args() && !subtypes.any(|it| it.field(self.name()).is_some_and(Field::has_args))
     }
     /// Whether an interface of the type has this field too.
     pub fn is_override(self) -> bool {
