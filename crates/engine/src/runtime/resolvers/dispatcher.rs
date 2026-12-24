@@ -11,7 +11,6 @@ use cortenql_errors::throwable::Throwable;
 use futures_util::future::{try_join_all, BoxFuture, FutureExt};
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerSelectionSets, CheckerType};
-use crate::api::checker_metadata::CheckerMetadata;
 use crate::api::checker_result::CheckerResult;
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_execution_context::EngineExecutionContext;
@@ -89,10 +88,6 @@ pub trait CheckerDispatcher: Send + Sync {
     /// The selections that the checker requires, by the key that it reads them under.
     fn required_selection_sets(&self) -> &CheckerSelectionSets {
         self.executor().required_selection_sets()
-    }
-    /// Describes the checker for instrumentation, if it provides that.
-    fn checker_metadata(&self) -> Option<&CheckerMetadata> {
-        self.executor().checker_metadata()
     }
     /// Runs the check. `Err` is a failure to run it, not a denial: a denial is in the `CheckerResult`.
     ///

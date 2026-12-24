@@ -26,7 +26,6 @@ use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
 
 use crate::api::checker_executor::CheckerType;
-use crate::api::checker_metadata::CheckerMetadata;
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
@@ -82,8 +81,6 @@ pub struct AccessCheckParameters {
     pub environment: Arc<DataFetchingEnvironment>,
     /// Whether the check is of the field or of the type of its value.
     pub checker_type: CheckerType,
-    /// Describes the checker, if it provides that.
-    pub metadata: Option<CheckerMetadata>,
 }
 
 /// What a node is fetched for.

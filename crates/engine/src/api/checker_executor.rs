@@ -8,7 +8,6 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
-use crate::api::checker_metadata::CheckerMetadata;
 use crate::api::checker_result::CheckerResult;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
@@ -34,10 +33,6 @@ pub trait CheckerExecutor: Send + Sync {
     fn required_selection_sets(&self) -> &CheckerSelectionSets {
         static EMPTY: LazyLock<CheckerSelectionSets> = LazyLock::new(Default::default);
         &EMPTY
-    }
-    /// Describes the checker to instrumentation. `None` unless overridden.
-    fn checker_metadata(&self) -> Option<&CheckerMetadata> {
-        None
     }
     /// Runs the check. `object_data` has the data for the required selections, by the same keys.
     ///
