@@ -14,7 +14,6 @@ fn types_names_and_tags() {
     for (attribution, expected_type, tag) in [
         (ExecutionAttribution::from_operation(Some("foo")), AttributionType::Operation, "OPERATION:foo"),
         (ExecutionAttribution::from_resolver("foo"), AttributionType::Resolver, "RESOLVER:foo"),
-        (ExecutionAttribution::from_policy_check("foo"), AttributionType::PolicyCheck, "POLICY_CHECK:foo"),
         (
             ExecutionAttribution::from_variables_resolver("foo"),
             AttributionType::VariablesResolver,

@@ -20,11 +20,6 @@ pub trait Engine: Send + Sync {
     /// The schema that clients of this engine see. Operations are validated against it.
     fn schema(&self) -> &EngineSchema;
 
-    /// Whether [`execute`](Self::execute) can return an incremental result.
-    fn supports_incremental_execution(&self) -> bool {
-        false
-    }
-
     /// Executes an operation. With `incremental_execution`, there can be several results: parts marked with `@defer`
     /// can arrive later, and a subscription gives a result for each event.
     ///
