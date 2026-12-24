@@ -142,10 +142,11 @@ async fn failures_are_kept_for_the_one_who_reads_the_field() {
     let failed = error("field failed");
     let error = || GraphQLError::new("item failed");
     let raw = Value::Failed(failed.clone());
-    // The failure of the field comes before that of its check.
-    for check in [allowed(), denied(), Value::Failed(super::execution_test_helpers::error("checker failed"))] {
-        assert!(failed.same(&read_x(&READER, raw.clone(), check).await.unwrap_err()));
-    }
+    assert!(failed.same(&read_x(&READER, raw.clone(), allowed()).await.unwrap_err()));
+    // The failure of the check hides that of the field.
+    failure::<TestException>(read_x(&READER, raw.clone(), denied()).await);
+    let of_check = super::execution_test_helpers::error("checker failed");
+    assert!(of_check.same(&read_x(&READER, raw.clone(), Value::Failed(of_check.clone())).await.unwrap_err()));
     failure::<TestException>(read_x(&READER, leaf(json!(1)), denied()).await);
 
     let schema = schema(SDL);

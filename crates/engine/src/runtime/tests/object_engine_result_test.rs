@@ -206,10 +206,12 @@ async fn fetch_for_resolver() {
     let bypassed = with(&value, denied()).fetch_for_resolver(&test, Some(Arc::new(Bypass))).await;
     assert!(Arc::ptr_eq(&value, &bypassed.unwrap()));
 
-    // The errors of the field come first.
+    // Without access, nobody sees the errors of the field.
     let errors = vec![GraphQLError::new("field error")];
     let result = Arc::new(FieldResolutionResult::from_errors(errors.clone()));
-    let error = failure::<FieldErrorsException>(with(&result, denied()).fetch_for_resolver(&test, None).await);
+    failure::<TestException>(with(&result, denied()).fetch_for_resolver(&test, None).await);
+    let allowed = SlotValue::Checker(CheckerResult::Success);
+    let error = failure::<FieldErrorsException>(with(&result, allowed).fetch_for_resolver(&test, None).await);
     assert_eq!(errors, error.downcast_ref::<FieldErrorsException>().unwrap().errors);
 
     let swapped = with(&value, SlotValue::Raw(value.clone())).fetch_for_resolver(&test, None).await;
