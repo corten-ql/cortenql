@@ -87,9 +87,11 @@ pub mod prelude {
     pub use cortenql_module::api::input::{ConnectionArguments, NoArguments};
     pub use cortenql_module::api::resolver::{
         Batch, BatchFieldContext, BatchFieldResult, BatchNodeContext, BatchNodeResult, BatchObjectValues, FieldResult,
-        NodeResult, NodeResults,
+        NodeResult, NodeResults, SubscriptionResult,
     };
-    pub use cortenql_module::api::resolver_context::{FieldContext, NodeContext, ResolverContext, VariablesContext};
+    pub use cortenql_module::api::resolver_context::{
+        FieldContext, NodeContext, ResolverContext, SubscriptionContext, VariablesContext,
+    };
     pub use cortenql_module::api::scalars::BackingData;
     pub use cortenql_module::api::variables::Variables;
 

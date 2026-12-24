@@ -38,6 +38,8 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 | the resolver name in errors, logs and metrics is the class name | the path of the function, such as `books::price` |
 | values of generated enums `NEW_HOPE` | `NewHope` |
 
+Subscriptions are not in upstream. Here a field of the subscription type has `@resolver`, and its function gets a `SubscriptionContext` and returns a stream. There is no batching and no selective resolver for them, they cannot require fields, and `ctx.query` only works before the resolver returns its stream.
+
 Builders of generated types collect the first error and report it from `build()`.
 
 ## Behaviour

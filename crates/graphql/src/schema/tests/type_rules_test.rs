@@ -3,8 +3,8 @@ use crate::default_schema_factory::DEFAULT_SCALARS;
 use crate::schema::schema_provenance::SchemaProvenance;
 use crate::schema::validation::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfTypeValidationRule, NoCustomScalarsRule,
-    NoResolverOnInterfaceFieldsRule, NoSubscriptionsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, PluginScalarReferencesRule, StructuralDirectivesOnBaseTypeRule,
+    NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule,
+    PluginScalarReferencesRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use crate::schema::validation::{SchemaValidator, ValidationRule};
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
@@ -14,17 +14,17 @@ fn check(rule: impl ValidationRule + 'static, sdl: &str, expected: &[Expected<'_
 }
 
 #[test]
-fn subscriptions_are_not_allowed() {
-    let code = "SUBSCRIPTION_NOT_ALLOWED";
-    check(NoSubscriptionsRule, "type Query { a: Int }  type Mutation { b(value: String): String }", &[]);
-    check(NoSubscriptionsRule, "type Subscription { _: String }", &[]);
-    check(NoSubscriptionsRule, "type Subscription { _: String onFoo: String }", &[(code, &["Subscription"])]);
-    let renamed = "schema { query: Query subscription: Events }  type Query { a: Int }
-        type Events { onFoo: String onBar: String }";
-    check(NoSubscriptionsRule, renamed, &[(code, &["Events"]), (code, &["Events"])]);
-    let errors = validate(NoSubscriptionsRule, &schema(renamed));
-    let paths: Vec<_> = errors.into_iter().map(|error| error.location.path).collect();
-    assert_eq!(paths, [["Events", "onFoo"], ["Events", "onBar"]]);
+fn subscription_fields_have_resolvers() {
+    let code = "SUBSCRIPTION_FIELD_MISSING_RESOLVER";
+    let resolver = "directive @resolver on FIELD_DEFINITION ";
+    check(SubscriptionFieldsRule, "type Query { a: Int }  type Mutation { b(value: String): String }", &[]);
+    check(SubscriptionFieldsRule, "type Subscription { _: String }", &[]);
+    check(SubscriptionFieldsRule, &format!("{resolver} type Subscription {{ onFoo: String @resolver }}"), &[]);
+    let renamed = format!(
+        "{resolver} schema {{ query: Query subscription: Events }}  type Query {{ a: Int }}
+        type Events {{ onFoo: String onBar: String @resolver onBaz: String }}"
+    );
+    check(SubscriptionFieldsRule, &renamed, &[(code, &["Events.onFoo"]), (code, &["Events.onBaz"])]);
 }
 
 #[test]
