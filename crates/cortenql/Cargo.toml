@@ -28,8 +28,9 @@ cortenql_tenant_api.workspace = true
 cortenql_tenant_runtime.workspace = true
 
 [dev-dependencies]
+futures-util = "0.3"
 serde_json.workspace = true
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { version = "1", features = ["macros", "rt", "sync"] }
 
 [lints]
 workspace = true

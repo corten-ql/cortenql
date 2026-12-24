@@ -275,6 +275,7 @@ mod tests {
             "schema/functions.graphqls",
             "schema/planets.graphqls",
             "schema/requirements.graphqls",
+            "schema/subscriptions.graphqls",
         ];
         assert!(combine([films(all)]).is_ok());
         // Where the program was not built, there are no sources.

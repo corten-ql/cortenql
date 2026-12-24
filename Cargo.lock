@@ -335,6 +335,7 @@ dependencies = [
  "cortenql_service",
  "cortenql_tenant_api",
  "cortenql_tenant_runtime",
+ "futures-util",
  "serde_json",
  "tokio",
 ]
