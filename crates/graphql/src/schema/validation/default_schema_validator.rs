@@ -11,7 +11,7 @@ use super::scope_directives_rule::ScopeDirectivesRule;
 use super::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfTypeValidationRule, NoCustomScalarsRule,
     NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule,
-    PluginScalarReferencesRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use super::{SchemaValidationError, SchemaValidator, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
@@ -31,7 +31,6 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
     let mut rules: Vec<Box<dyn ValidationRule>> = vec![
         Box::new(SubscriptionFieldsRule),
         Box::new(allowed_scalars()),
-        Box::new(PluginScalarReferencesRule),
         Box::new(BackingDataFieldsRule),
         Box::new(IdOfTypeValidationRule),
         Box::new(NamespaceTypeConstraintsRule::default()),
@@ -61,7 +60,6 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
     SchemaValidator::new(vec![vec![
         Box::new(SubscriptionFieldsRule),
         Box::new(allowed_scalars()),
-        Box::new(PluginScalarReferencesRule),
         Box::new(BackingDataFieldsRule),
         Box::new(IdOfTypeValidationRule),
         Box::new(NamespaceTypeConstraintsRule::default()),
