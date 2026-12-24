@@ -20,7 +20,7 @@ enum Command {
     New {
         /// The name of the service, such as my-app
         name: String,
-        /// Use the crate `cortenql` in this folder and not the one on GitHub
+        /// Use the crate `cortenql` in this folder and not the one on crates.io
         #[arg(long, value_name = "FOLDER")]
         cortenql_path: Option<PathBuf>,
     },
