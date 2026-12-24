@@ -89,10 +89,12 @@ fn types_come_before_scalars() {
 #[test]
 fn redefinitions_and_queries_are_rejected() {
     let error = |sdl: &str| TypeDefinitionRegistry::parse(sdl, "test").err().unwrap().to_string();
-    assert!(error("type A { x: Int } type A { y: Int }").contains("tried to redefine existing 'A' type"));
+    let twice = "tried to redefine existing 'A' type at test:2:1, which is already defined at test:1:1";
+    assert!(error("type A { x: Int }\ntype A { y: Int }").contains(twice));
     assert!(error("directive @d on OBJECT directive @d on OBJECT").contains("directive 'd'"));
-    assert!(error("type Int { a: String }").contains("Int is a scalar of GraphQL"));
+    assert!(error("type Int { a: String }")
+        .contains("Int is a scalar of GraphQL, so no other type can have this name at test:1:1"));
     assert!(error("extend enum String { A }").contains("String is a scalar of GraphQL"));
-    assert!(error("query { x }").contains("non schema definition language"));
+    assert!(error("query { x }").contains("non schema definition language (SDL) element at test:1:1"));
     assert!(!error("type A {").is_empty());
 }
