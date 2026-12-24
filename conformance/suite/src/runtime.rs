@@ -150,8 +150,8 @@ impl Service {
             Err(why) => return Err(NoAnswer::Hangs(format!("{why}, after {:?}", journal.events()))),
             Ok(Err(error)) => return Err(NoAnswer::Failed(format!("{error:?}"))),
             Ok(Ok(EngineExecutionResult::Complete(result))) => observed(&result, &journal),
-            Ok(Ok(EngineExecutionResult::Incremental(_))) => {
-                return Err(NoAnswer::Failed("an incremental result was not asked for".into()));
+            Ok(Ok(_)) => {
+                return Err(NoAnswer::Failed("several results were not asked for".into()));
             }
         };
         released(&journal).await?;

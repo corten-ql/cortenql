@@ -2,6 +2,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 
+use cortenql_engine::api::event_source::EventSource;
 use cortenql_engine::api::execution_result::{
     CompletedEntry, IncrementalEntry, IncrementalExecutionResult, IncrementalUpdate, PendingEntry,
 };
@@ -192,4 +193,21 @@ async fn variables_and_failures_of_resolvers() {
     assert_eq!(Some(&map(json!({"broken": null}))), result.data());
     let [error] = result.errors() else { panic!("{:?}", result.errors()) };
     assert!(error.message.ends_with("resolver error"), "{}", error.message);
+}
+
+#[tokio::test]
+async fn a_subscription_gives_a_result_for_each_event() {
+    let sdl = "extend type Query { field: String }  extend type Subscription { count: Int! }";
+    let module = Module::new("test/counts").field("Subscription.count", |_, _| async {
+        let events = [json!(1), json!(null), json!(2)].map(|event| Ok(event.into()));
+        Ok(EventSource::value(stream::iter(events).boxed()))
+    });
+    let cortenql = module.builder(sdl).allow_subscriptions(true).build().await.unwrap();
+    let results = stream(&cortenql, "subscription { count }").await;
+    let [Ok(first), Ok(second), Ok(third)] = &results[..] else { panic!("{results:?}") };
+    assert_eq!([&data(json!({"count": 1})), &data(json!({"count": 2}))], [first, third]);
+    assert_eq!((&json!(null), &json!(["count"])), (&second["data"], &second["errors"][0]["path"]));
+
+    let errors = messages(&cortenql, &SchemaId::Base, "subscription { count }").await;
+    assert_eq!(["This is a subscription, and only one result can be returned here"], errors[..]);
 }

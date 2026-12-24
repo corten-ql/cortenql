@@ -40,6 +40,7 @@ use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::engine_object_data::InstrumentedEngineObjectData;
 use crate::runtime::mat::MatSettings;
 use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeEngineObjectDataImpl, ObjectRootFieldReference};
@@ -70,6 +71,8 @@ pub struct RequestState {
     pub missing_field_errors_enabled: bool,
     /// Whether the client accepts parts of the result later. `Constants::can_deliver_in_parts` tells if there can be any.
     pub incremental_execution_enabled: bool,
+    /// What to do with the subscription field, if this executes a subscription.
+    pub subscription: Option<Arc<SubscriptionStep>>,
     /// Which resolvers can be run again when more of their fields are needed.
     pub mat: MatSettings,
     /// The engine that executes this request, for operations within the operation.
