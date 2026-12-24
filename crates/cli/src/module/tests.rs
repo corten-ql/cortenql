@@ -69,6 +69,30 @@ rustix = \"1\"
 }
 
 #[test]
+fn a_service_can_be_a_part_of_a_workspace() {
+    let (folder, app) = service();
+    let manifest = read(&app, "Cargo.toml");
+    let (package, rest) = manifest.split_once("[workspace]").unwrap();
+    let dependencies = rest.split_once("[dependencies]").unwrap().1;
+    fs::write(app.join("Cargo.toml"), format!("{package}[dependencies]{dependencies}")).unwrap();
+    let root = folder.path().join("Cargo.toml");
+    assert!(add(&app, "films").unwrap_err().to_string().contains("my-app"));
+    fs::write(&root, "[workspace]\nmembers = [\"my-app\"]\n").unwrap();
+    let error = add(&app, "films").unwrap_err().to_string();
+    assert!(error.contains(&root.display().to_string()), "{error}");
+    fs::write(&root, "[workspace]\nmembers = [\"my-app\"]\n[workspace.dependencies]\ncortenql = \"0.1\"\n").unwrap();
+    add(&app, "films").unwrap();
+}
+
+#[test]
+fn a_module_that_is_a_program_is_not_the_service() {
+    let (_folder, app) = service();
+    fs::write(app.join("modules/greetings/src/main.rs"), "fn main() {}").unwrap();
+    add(&app.join("modules/greetings/src"), "films").unwrap();
+    assert!(read(&app, "Cargo.toml").contains("films"));
+}
+
+#[test]
 fn compose_can_be_written_in_several_ways() {
     for (source, expected) in [
         ("compose([])", Some("compose([films::module()])")),

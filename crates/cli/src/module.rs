@@ -1,4 +1,5 @@
 //! `cortenql add module`: a new crate in `modules`, which the app depends on and composes.
+use std::error::Error;
 use std::fs;
 use std::path::Path;
 
@@ -15,14 +16,13 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     if crate_name == "module" {
         return Err("a module cannot have the name `module`".into());
     }
-    let app = folder
-        .ancestors()
-        .find(|folder| folder.join("Cargo.toml").is_file() && folder.join("src/main.rs").is_file())
+    let app = find_app(folder)
         .ok_or("there is no service here. Go to its folder, or create one with `cortenql new my-app`")?;
 
     // Everything that can be refused is checked before the first file is written.
     let manifest_path = app.join("Cargo.toml");
     let manifest = add_dependency(&fs::read_to_string(&manifest_path)?, name)?;
+    check_workspace(app)?;
     if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
         return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
     }
@@ -61,16 +61,40 @@ Run `cargo run` and try {{ {field} }}."
     ))
 }
 
+/// The service that a folder is in. A program with a folder `modules` goes first, because a module or a tool of the
+/// service can be a program too.
+fn find_app(folder: &Path) -> Option<&Path> {
+    let programs = || {
+        folder.ancestors().filter(|folder| folder.join("Cargo.toml").is_file() && folder.join("src/main.rs").is_file())
+    };
+    programs().find(|folder| folder.join("modules").is_dir()).or_else(|| programs().next())
+}
+
+/// Checks that a module can take the framework from the workspace, so that all crates of the service use the same
+/// one. As for Cargo, the workspace is in the folder of the app or in one above it.
+fn check_workspace(app: &Path) -> Result<()> {
+    for folder in app.ancestors() {
+        let path = folder.join("Cargo.toml");
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let manifest: DocumentMut = text.parse().map_err(|error| format!("{}: {error}", path.display()))?;
+        let Some(workspace) = manifest.get("workspace") else { continue };
+        if workspace.get("dependencies").and_then(|shared| shared.get("cortenql")).is_none() {
+            return Err(missing_framework(&path));
+        }
+        return Ok(());
+    }
+    Err(missing_framework(&app.join("Cargo.toml")))
+}
+
+fn missing_framework(manifest: &Path) -> Box<dyn Error> {
+    let manifest = manifest.display();
+    format!("{manifest} has no `cortenql` under [workspace.dependencies]. Add it there, so that the modules can use it")
+        .into()
+}
+
 /// The manifest of the app with a dependency on the module.
 fn add_dependency(manifest: &str, name: &str) -> Result<String> {
     let mut manifest: DocumentMut = manifest.parse().map_err(|error| format!("Cargo.toml: {error}"))?;
-    // The module takes the framework from here, so that all crates of the service use the same one.
-    let shared = manifest.get("workspace").and_then(|workspace| workspace.get("dependencies")?.get("cortenql"));
-    if shared.is_none() {
-        return Err("the Cargo.toml of the app has no `cortenql` under [workspace.dependencies]. \
-                    Add it there, so that the modules can use it"
-            .into());
-    }
     let taken = |other: &str| name::in_code(other) == name::in_code(name);
     let package = manifest.get("package").and_then(|package| package.get("name")?.as_str());
     if package.is_some_and(taken) {
