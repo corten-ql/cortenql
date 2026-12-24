@@ -1,5 +1,6 @@
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
+use cortenql_engine::api::event_source::EventSource;
 use cortenql_engine::api::execution_result::{IncrementalExecutionResult, PendingEntry};
 use cortenql_engine::api::result_path::ResultPath;
 use futures_util::stream::{self, StreamExt};
@@ -106,4 +107,25 @@ async fn a_failure_of_the_engine_comes_after_the_first_part() {
     assert!(payloads.next().await.unwrap().is_ok());
     assert_eq!("the engine is broken", (*payloads.next().await.unwrap().unwrap_err()).to_string());
     assert!(payloads.next().await.is_none());
+}
+
+#[tokio::test]
+async fn a_subscription_gives_a_complete_result_for_each_event() {
+    let module = Module::new("test/counts").field("Subscription.count", |_, _| async {
+        Ok(EventSource::value(stream::iter([1, 2].map(|event| Ok(json!(event).into()))).boxed()))
+    });
+    let sdl = "extend type Query { field: String }  extend type Subscription { count: Int! @resolver }";
+    let cortenql = module.builder(sdl).build().await.unwrap();
+
+    let result = execute(&cortenql, "subscription { count }", true).await;
+    assert_eq!((true, false), (result.is_subscription(), result.is_partial()));
+    // What a server sends that does not know subscriptions.
+    assert!(result.errors()[0].message.contains("only sends one result"), "{result:?}");
+    let payloads = result.into_payloads().map(|payload| JsonValue::from(payload.unwrap().to_specification()));
+    assert_eq!([data(json!({"count": 1})), data(json!({"count": 2}))], payloads.collect::<Vec<_>>().await[..]);
+
+    for (query, partial_response) in [("subscription { count }", false), ("subscription { missing }", true)] {
+        let result = execute(&cortenql, query, partial_response).await;
+        assert_eq!((false, 1), (result.is_subscription(), result.errors().len()), "{query}");
+    }
 }
