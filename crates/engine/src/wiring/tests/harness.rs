@@ -32,7 +32,7 @@ use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
-use crate::api::resolver_metadata::{ResolverMetadata, TenantModuleMetadata};
+use crate::api::resolver_metadata::{ModuleMetadata, ResolverMetadata};
 use crate::api::result_path::ResultPath;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
@@ -399,8 +399,8 @@ impl Resolver {
         self.metadata = ResolverMetadata::for_mock(name);
         self
     }
-    pub fn of_tenant(mut self, name: &str) -> Self {
-        self.metadata.tenant_metadata = Some(TenantModuleMetadata { name: Some(name.into()) });
+    pub fn of_module(mut self, name: &str) -> Self {
+        self.metadata.module_metadata = Some(ModuleMetadata { name: Some(name.into()) });
         self
     }
     fn attribution(&self) -> Option<ExecutionAttribution> {

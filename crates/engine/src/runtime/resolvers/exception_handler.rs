@@ -120,7 +120,7 @@ fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Met
     let resolver_failure = exception.downcast_ref::<ResolverException>();
     let is_framework_error = if exception.is::<FrameworkException>() {
         Some(true)
-    } else if resolver_failure.is_some() || exception.is_tenant() || exception.is::<ModuleException>() {
+    } else if resolver_failure.is_some() || exception.is_module_error() || exception.is::<ModuleException>() {
         Some(false)
     } else {
         None

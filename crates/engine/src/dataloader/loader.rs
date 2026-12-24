@@ -9,7 +9,7 @@ use std::hash::Hash;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::result_of_tenant_call_async;
+use cortenql_errors::exceptions::result_of_module_call_async;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::{join_all, BoxFuture};
 use tokio::sync::SetOnce;
@@ -163,7 +163,7 @@ impl<L: BatchLoader> Inner<L> {
         let mut loading = Loading { inner: self, results };
         let batch = entries.into_iter().map(|entry| (entry.key, entry.context)).collect();
         // The inner block also covers a loader that panics before it returns its future.
-        match result_of_tenant_call_async(async { self.loader.load_batch(batch).await }).await {
+        match result_of_module_call_async(async { self.loader.load_batch(batch).await }).await {
             Ok(values) => {
                 for (key, result) in std::mem::take(&mut loading.results) {
                     let _ = result.set(Some(Ok(values.get(&key).cloned())));

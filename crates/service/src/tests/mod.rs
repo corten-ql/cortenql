@@ -50,12 +50,12 @@ type Resolve = Arc<dyn Fn(JsonMap, Context) -> BoxFuture<'static, Outcome<Engine
 /// The resolvers of a module, by coordinates like `Query.field`.
 #[derive(Clone, Default)]
 struct Module {
-    tenant_name: String,
+    module_name: String,
     fields: Vec<(String, bool, Resolve)>,
 }
 impl Module {
-    fn new(tenant_name: &str) -> Self {
-        Self { tenant_name: tenant_name.into(), fields: vec![] }
+    fn new(module_name: &str) -> Self {
+        Self { module_name: module_name.into(), fields: vec![] }
     }
     fn field<F>(self, coordinate: &str, resolve: impl Fn(JsonMap, Context) -> F + Send + Sync + 'static) -> Self
     where
@@ -96,7 +96,7 @@ impl Module {
     /// The resolvers, as the service gets them.
     fn resolvers(&self) -> ModuleResolvers {
         self.fields.iter().fold(
-            ModuleResolvers::new(&self.tenant_name),
+            ModuleResolvers::new(&self.module_name),
             |module, (coordinate, is_selective, resolve)| {
                 let (type_name, field_name) = coordinate.split_once('.').unwrap();
                 let id = coordinate.clone();

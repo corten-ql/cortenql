@@ -35,7 +35,7 @@ pub struct ResolverDataFetcher {
     /// The field that the resolver is for.
     field_name: Name,
     /// The tenant module that the resolver belongs to, if its metadata says so.
-    tenant_name: Option<String>,
+    module_name: Option<String>,
     /// The dispatcher of the resolver, wrapped with the resolver instrumentation of the request.
     dispatcher: Arc<InstrumentedFieldResolverDispatcher>,
 }
@@ -47,11 +47,11 @@ impl ResolverDataFetcher {
         dispatcher: Arc<dyn FieldResolverDispatcher>,
         parameters: &ExecutionParameters,
     ) -> Self {
-        let tenant = dispatcher.resolver_metadata().tenant_metadata.as_ref();
+        let module = dispatcher.resolver_metadata().module_metadata.as_ref();
         Self {
             type_name: type_name.clone(),
             field_name: field_name.clone(),
-            tenant_name: tenant.and_then(|tenant| tenant.name.clone()),
+            module_name: module.and_then(|module| module.name.clone()),
             dispatcher: Arc::new(InstrumentedFieldResolverDispatcher {
                 dispatcher,
                 instrumentation: parameters.request.resolver_instrumentation.clone(),
@@ -64,7 +64,7 @@ impl ResolverDataFetcher {
 impl DataFetcher for ResolverDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
         let resolver = Caller {
-            tenant_name: self.tenant_name.clone(),
+            module_name: self.module_name.clone(),
             type_name: self.type_name.to_string(),
             field_name: Some(self.field_name.to_string()),
         };

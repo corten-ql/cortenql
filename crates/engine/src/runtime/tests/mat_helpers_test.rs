@@ -212,8 +212,8 @@ async fn failed_results() {
     assert_eq!(tenant, result(&ResolverException::new(tenant.clone(), "Foo").into()));
 
     let broken: Throwable = IllegalStateException("broken".into()).into();
-    let by_tenant: Throwable = ResolverException::new(broken.clone(), "Query.x").into();
-    assert_eq!(by_tenant, result(&by_tenant));
+    let by_module: Throwable = ResolverException::new(broken.clone(), "Query.x").into();
+    assert_eq!(by_module, result(&by_module));
     let by_field = FieldFetchingException::wrap(broken.clone(), parameters.path().clone(), None);
     assert_eq!(by_field, result(&by_field));
     assert!(result(&cancellation("stopped")).is::<InternalEngineException>());

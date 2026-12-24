@@ -47,10 +47,10 @@ impl fmt::Display for UnsetFieldException {
 }
 impl std::error::Error for UnsetFieldException {}
 impl CortenQLException for UnsetFieldException {
-    fn is_tenant(&self) -> bool {
+    fn is_module_error(&self) -> bool {
         true
     }
-    fn is_tenant_usage(&self) -> bool {
+    fn is_usage_error(&self) -> bool {
         true
     }
 }

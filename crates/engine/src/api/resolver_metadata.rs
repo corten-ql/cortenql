@@ -20,20 +20,20 @@ pub struct ResolverMetadata {
     /// What the resolver resolves.
     pub resolver_type: ResolverType,
     /// From the tenant module this resolver belongs to, if available.
-    pub tenant_metadata: Option<TenantModuleMetadata>,
+    pub module_metadata: Option<ModuleMetadata>,
 }
 impl ResolverMetadata {
     /// The metadata of a resolver of the tenant API.
     pub fn for_modern(
         name: impl Into<String>,
         resolver_type: ResolverType,
-        tenant_metadata: Option<TenantModuleMetadata>,
+        module_metadata: Option<ModuleMetadata>,
     ) -> Self {
-        Self { flavor: "modern".into(), name: name.into(), resolver_type, tenant_metadata }
+        Self { flavor: "modern".into(), name: name.into(), resolver_type, module_metadata }
     }
     /// The metadata of a mock resolver in tests.
     pub fn for_mock(name: impl Into<String>) -> Self {
-        Self { flavor: "mock".into(), name: name.into(), resolver_type: ResolverType::Mock, tenant_metadata: None }
+        Self { flavor: "mock".into(), name: name.into(), resolver_type: ResolverType::Mock, module_metadata: None }
     }
     /// `flavor:name`. Used as a tag in metrics.
     pub fn to_tag_string(&self) -> String {
@@ -43,7 +43,7 @@ impl ResolverMetadata {
 
 /// Describes a tenant module.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
-pub struct TenantModuleMetadata {
+pub struct ModuleMetadata {
     /// The name of the tenant project, such as "catalog".
     pub name: Option<String>,
 }

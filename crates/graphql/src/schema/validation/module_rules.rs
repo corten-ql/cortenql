@@ -24,7 +24,7 @@ pub(crate) fn is_in_module(source_name: Option<&str>, module_path_prefix: &str) 
 pub(crate) fn module_of(source_name: Option<&str>, module_path_prefix: &str) -> Option<String> {
     let source_name = with_slashes(source_name)?;
     if let Some(provenance) = SchemaProvenance::parse(Some(&source_name)) {
-        return provenance.tenant_module();
+        return provenance.module();
     }
     let (_, rest) = source_name.split_once(module_path_prefix)?;
     Some(rest.split('/').next().unwrap_or_default().to_owned())
