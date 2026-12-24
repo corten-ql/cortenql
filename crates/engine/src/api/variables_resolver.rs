@@ -33,6 +33,12 @@ pub trait VariablesResolver: Any + Send + Sync {
         None
     }
 
+    /// The values, if the arguments of the field are enough to know them. Then the engine knows what is needed before
+    /// it calls the resolver of the object.
+    fn known_values(&self, _arguments: &JsonMap) -> Option<JsonMap> {
+        None
+    }
+
     /// Must return exactly the variables in [`variable_names`](Self::variable_names).
     fn resolve<'a>(
         &'a self,
@@ -72,6 +78,9 @@ impl VariablesResolver for Const {
     fn variable_names(&self) -> IndexSet<String> {
         self.0.keys().cloned().collect()
     }
+    fn known_values(&self, _: &JsonMap) -> Option<JsonMap> {
+        Some(self.0.clone())
+    }
     fn resolve<'a>(
         &'a self,
         _: &'a ResolveContext,
@@ -101,6 +110,9 @@ impl VariablesResolver for Validated {
     }
     fn required_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
         self.delegate.required_selection_set()
+    }
+    fn known_values(&self, arguments: &JsonMap) -> Option<JsonMap> {
+        self.delegate.known_values(arguments)
     }
     fn resolve<'a>(
         &'a self,
@@ -164,6 +176,9 @@ impl FromArgument {
 impl VariablesResolver for FromArgument {
     fn variable_names(&self) -> IndexSet<String> {
         IndexSet::from_iter([self.name.clone()])
+    }
+    fn known_values(&self, arguments: &JsonMap) -> Option<JsonMap> {
+        Some(JsonMap::from_iter([(self.name.clone(), self.reader.read(arguments).ok()?)]))
     }
     fn resolve<'a>(
         &'a self,
