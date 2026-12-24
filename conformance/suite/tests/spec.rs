@@ -149,6 +149,7 @@ fn results() {
             ("result.impossible_type", 1),
             ("result.other_kind", 4),
             ("mutation.serial", 8),
+            ("mutation.stops", 1),
             ("timing.later", 30),
         ],
     );
