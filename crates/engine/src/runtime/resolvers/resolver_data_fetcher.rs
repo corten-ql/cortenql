@@ -77,6 +77,7 @@ async fn resolve(
         arguments: environment.shared_arguments().clone(),
         current_result: parameters.current_object_engine_result.clone(),
         query_result: parameters.plan.query_engine_result.clone(),
+        resolved: environment.resolved_variables().clone(),
     };
     let object_value = Arc::new(RequiredData {
         result: source.current_result.clone(),
