@@ -3,8 +3,10 @@ mod files;
 mod module;
 mod name;
 mod project;
+mod schema;
 
 use std::error::Error;
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -49,7 +51,8 @@ fn run(command: Command) -> Result<String> {
 fn main() -> ExitCode {
     match run(Command::parse()) {
         Ok(message) => {
-            println!("{message}");
+            // What was asked for is done, also if nobody can read this.
+            let _ = writeln!(std::io::stdout(), "{message}");
             ExitCode::SUCCESS
         }
         Err(error) => {
