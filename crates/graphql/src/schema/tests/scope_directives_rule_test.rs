@@ -8,7 +8,7 @@ fn check(sdl: &str, expected: &[(&str, &str)]) {
         "scalar BackingData  directive @backingData(class: String!) on FIELD_DEFINITION
          directive @namespaceType on OBJECT  directive @parent on FIELD_DEFINITION
          directive @scope(to: [String!]!) repeatable on OBJECT | INPUT_OBJECT | ENUM | INTERFACE | UNION
-         directive @tenantLocal on FIELD_DEFINITION {sdl}"
+         directive @inaccessible on FIELD_DEFINITION {sdl}"
     );
     let sdl = sdl.replace("class: \"MyData\"])", "class: \"MyData\")");
     let schema = super::try_schema(&sdl).unwrap();
@@ -36,7 +36,7 @@ fn consistent_scopes_are_valid() {
            type Guest implements User & Node @s("v") { id: ID name: String more: String }"#,
         // These fields are not for clients, so an extension with only them needs no scope.
         r#"type Parent @s("v") { value: String }  type O1 @s("v") { value: String }
-           extend type O1 { parent: Parent @parent }  extend type O1 { local: ID @tenantLocal }
+           extend type O1 { parent: Parent @parent }  extend type O1 { local: ID @inaccessible }
            extend type O1 { data: [BackingData!]! @backingData(class: "MyData") }"#,
     ] {
         check(sdl, &[]);
@@ -44,22 +44,22 @@ fn consistent_scopes_are_valid() {
 }
 
 #[test]
-fn tenant_local_fields_are_scalars() {
+fn inaccessible_fields_are_scalars() {
     check(
-        r#"type Query @s("v") { visible: String a: String @tenantLocal b: Int! @tenantLocal
-           c: [Boolean!]! @tenantLocal  d: BackingData @backingData(class: "MyData") @tenantLocal }"#,
+        r#"type Query @s("v") { visible: String a: String @inaccessible b: Int! @inaccessible
+           c: [Boolean!]! @inaccessible  d: BackingData @backingData(class: "MyData") @inaccessible }"#,
         &[],
     );
-    let code = "TENANT_LOCAL_FIELD_TYPE_NOT_SCALAR";
+    let code = "INACCESSIBLE_FIELD_TYPE_NOT_SCALAR";
     let message = |field: &str, ty: &str| {
         format!(
-            "Field Query.{field} has @tenantLocal but returns non-scalar type {ty}. \
-             @tenantLocal fields may only return scalar or BackingData types."
+            "Field Query.{field} has @inaccessible but returns non-scalar type {ty}. \
+             @inaccessible fields may only return scalar or BackingData types."
         )
     };
     check(
-        r#"type Query @s("v") { visible: String o: O @tenantLocal i: I @tenantLocal
-           u: U @tenantLocal e: E @tenantLocal }
+        r#"type Query @s("v") { visible: String o: O @inaccessible i: I @inaccessible
+           u: U @inaccessible e: E @inaccessible }
            type O { value: String }  interface I { value: String }  union U = O  enum E { VALUE }"#,
         &[
             (code, &message("o", "O")),
@@ -71,40 +71,40 @@ fn tenant_local_fields_are_scalars() {
 }
 
 #[test]
-fn tenant_local_fields_are_not_in_interfaces() {
-    let on_interface = "TENANT_LOCAL_INTERFACE_FIELD";
-    let inherited = "TENANT_LOCAL_IMPLEMENTED_INTERFACE_FIELD";
+fn inaccessible_fields_are_not_in_interfaces() {
+    let on_interface = "INACCESSIBLE_INTERFACE_FIELD";
+    let inherited = "INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD";
     let on_interface_message = |field: &str| {
         format!(
-            "Field {field} has @tenantLocal but is declared on an interface. \
-             @tenantLocal is not allowed on interface fields."
+            "Field {field} has @inaccessible but is declared on an interface. \
+             @inaccessible is not allowed on interface fields."
         )
     };
     let inherited_message = |field: &str| {
         format!(
-            "Field {field} has @tenantLocal but implements an interface field. \
-             @tenantLocal is not allowed on fields inherited from interfaces."
+            "Field {field} has @inaccessible but implements an interface field. \
+             @inaccessible is not allowed on fields inherited from interfaces."
         )
     };
     check(
-        r#"interface Named @s("v") { name: String @tenantLocal description: String }
+        r#"interface Named @s("v") { name: String @inaccessible description: String }
            type User implements Named @s("v") { id: ID name: String description: String }"#,
         &[(on_interface, &on_interface_message("Named.name"))],
     );
     check(
         r#"interface Named @s("v") { name: String }
-           type User implements Named @s("v") { id: ID name: String @tenantLocal }"#,
+           type User implements Named @s("v") { id: ID name: String @inaccessible }"#,
         &[(inherited, &inherited_message("User.name"))],
     );
     check(
         r#"interface Node @s("v") { id: ID }
-           interface Resource implements Node @s("v") { id: ID @tenantLocal name: String }
+           interface Resource implements Node @s("v") { id: ID @inaccessible name: String }
            type Image implements Resource & Node @s("v") { id: ID name: String }"#,
         &[(on_interface, &on_interface_message("Resource.id")), (inherited, &inherited_message("Resource.id"))],
     );
     check(
-        r#"interface User @s("v") { name: String }  extend interface User { internal: String @tenantLocal }
-           type Guest implements User @s("v") { name: String internal: String @tenantLocal }"#,
+        r#"interface User @s("v") { name: String }  extend interface User { internal: String @inaccessible }
+           type Guest implements User @s("v") { name: String internal: String @inaccessible }"#,
         &[(on_interface, &on_interface_message("User.internal")), (inherited, &inherited_message("Guest.internal"))],
     );
 }
@@ -132,7 +132,7 @@ fn every_scope_has_a_field() {
     );
     for fields in [
         "",
-        "{ internal: String @tenantLocal }",
+        "{ internal: String @inaccessible }",
         "{ parent: Parent @parent }",
         "{ data: BackingData @backingData(class: \"MyData\") }",
     ] {
@@ -195,22 +195,22 @@ fn extensions_declare_their_scopes() {
     let code = "OBJECT_OR_INTERFACE_EXTENSION_SCOPE_DIRECTIVE_MISSING";
     for (sdl, message) in [
         (
-            r#"type User @s("v") { name: String }  extend type User { displayName: String local: ID @tenantLocal }"#,
-            "type User must declare @scope because it adds non-tenant-local field(s): [displayName].",
+            r#"type User @s("v") { name: String }  extend type User { displayName: String local: ID @inaccessible }"#,
+            "type User must declare @scope because it adds accessible field(s): [displayName].",
         ),
         (
             r#"interface User @s("v") { name: String }  extend interface User { displayName: String }"#,
-            "interface User must declare @scope because it adds non-tenant-local field(s): [displayName].",
+            "interface User must declare @scope because it adds accessible field(s): [displayName].",
         ),
         (
             r#"interface Node @s("v") { id: ID }  interface User @s("v") { name: String }
                extend interface User implements Node { id: ID }"#,
-            "interface User must declare @scope because it adds non-tenant-local field(s): [id] and implemented \
+            "interface User must declare @scope because it adds accessible field(s): [id] and implemented \
              interface(s): [Node].",
         ),
         (
             r#"type Factory @namespaceType @s("v") { create: String }  extend type Factory { find: String }"#,
-            "type Factory must declare @scope because it adds non-tenant-local field(s): [find].",
+            "type Factory must declare @scope because it adds accessible field(s): [find].",
         ),
     ] {
         check(sdl, &[(code, &format!("Extension definition on {message}"))]);

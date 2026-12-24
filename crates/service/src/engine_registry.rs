@@ -55,7 +55,7 @@ impl EngineRegistry {
 
     /// The engine of the full schema, created at the first call.
     ///
-    /// For requests of the service itself, which can use tenant-local fields.
+    /// For requests of the service itself, which can use inaccessible fields.
     pub fn full_schema_engine(&self) -> Result<Arc<dyn Engine>, Throwable> {
         self.full_schema_engine.get_or_create(|| {
             info!("Initializing full-schema engine");

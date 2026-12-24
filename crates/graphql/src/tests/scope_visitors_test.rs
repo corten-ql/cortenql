@@ -58,7 +58,7 @@ fn visits_types_in_the_order_of_graphql_java() {
 
 type Members<'a> = &'a [(&'a str, &'a [&'a str])];
 
-fn metadata(type_name: &str, members: Members, tenant_local: Members) -> ElementScopeMetadata {
+fn metadata(type_name: &str, members: Members, inaccessible: Members) -> ElementScopeMetadata {
     let convert = |members: Members| -> BTreeMap<String, Vec<ChildKey>> {
         let key = |name: &&str| match name.strip_prefix("Type__") {
             Some(name) => ChildKey::Type(Name::new_unchecked(name)),
@@ -69,19 +69,19 @@ fn metadata(type_name: &str, members: Members, tenant_local: Members) -> Element
     ElementScopeMetadata {
         type_name: type_name.to_owned(),
         elements_for_scopes: convert(members),
-        tenant_local_elements_for_scopes: convert(tenant_local),
+        inaccessible_elements_for_scopes: convert(inaccessible),
     }
 }
 
 /// Filters to "test-scope" with the given members in scope, and returns what each type keeps.
-fn filter(sdl: &str, include_tenant_local: bool, types: &[ElementScopeMetadata]) -> HashMap<String, Vec<String>> {
+fn filter(sdl: &str, include_inaccessible: bool, types: &[ElementScopeMetadata]) -> HashMap<String, Vec<String>> {
     let schema = schema(sdl);
     let lookup = |name: &str| Ok(types.iter().find(|m| m.type_name == name).cloned().map(Rc::new));
     let applied_scopes = set(&["test-scope"]);
     let mut visitor = FilterChildrenVisitor {
         applied_scopes: &applied_scopes,
         metadata: &lookup,
-        include_tenant_local_fields: include_tenant_local,
+        include_inaccessible_fields: include_inaccessible,
     };
     let mut result = SchemaTransformations::unchanged(&schema);
     traverse(&schema, &mut result, &mut [&mut visitor]).unwrap();
@@ -105,17 +105,17 @@ fn an_object_type_without_fields_in_scope_becomes_empty() {
 }
 
 #[test]
-fn scoped_full_view_only_retains_tenant_local_fields_in_applied_scopes() {
+fn scoped_full_view_only_retains_inaccessible_fields_in_applied_scopes() {
     let sdl = "
-        directive @tenantLocal on FIELD_DEFINITION
-        type Query { publicTenantField: String @tenantLocal internalTenantField: String @tenantLocal }
+        directive @inaccessible on FIELD_DEFINITION
+        type Query { publicHiddenField: String @inaccessible internalHiddenField: String @inaccessible }
     ";
     let query = metadata(
         "Query",
         &[("test-scope", &[])],
-        &[("test-scope", &["publicTenantField"]), ("other-scope", &["internalTenantField"])],
+        &[("test-scope", &["publicHiddenField"]), ("other-scope", &["internalHiddenField"])],
     );
-    assert_eq!(filter(sdl, true, std::slice::from_ref(&query))["Query"], ["publicTenantField"]);
+    assert_eq!(filter(sdl, true, std::slice::from_ref(&query))["Query"], ["publicHiddenField"]);
     assert!(filter(sdl, false, &[query])["Query"].is_empty());
 }
 
