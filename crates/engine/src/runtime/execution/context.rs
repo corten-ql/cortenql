@@ -78,6 +78,9 @@ pub struct RequestState {
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
     /// The data loaders and results of this request.
     pub caches: RequestCaches,
+    /// What a test wants to see or change.
+    #[cfg(test)]
+    pub probe: crate::runtime::execution::probe::Probe,
 }
 
 /// What a request remembers: its data loaders and its results. The default is empty.

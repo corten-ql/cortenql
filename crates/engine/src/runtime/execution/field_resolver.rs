@@ -34,6 +34,8 @@ use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedVa
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
 use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
+#[cfg(test)]
+use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
@@ -108,6 +110,8 @@ fn mode_for(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -
 /// Calls `set_fields_resolved` on the object when its own fields are fetched. The instrumentation is told that
 /// the object is complete when everything below it is fetched too.
 fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
+    #[cfg(test)]
+    parameters.request.probe.step(Step::FetchObject, parameters)?;
     let observation = parameters.constants.instrumentation.begin_fetch_object(parameters)?;
     dispatched(&observation)?;
     let dispatch = prepare_reader(parameters).and_then(|reader| {
@@ -341,6 +345,10 @@ fn resolve_field(
     let key = result_key(parameters, field)?;
     let is_parent = is_parent_field(parameters.step_info.field_definition()?);
     let instrumentation = &parameters.constants.instrumentation;
+    #[cfg(test)]
+    if !is_parent {
+        parameters.request.probe.step(Step::ExecuteField, parameters)?;
+    }
     let observation = if is_parent { None } else { instrumentation.begin_field_execution(parameters)? };
     dispatched(&observation)?;
 
@@ -615,10 +623,14 @@ fn fetch_raw_value(
     fetcher: Arc<dyn DataFetcher>,
     gate: Option<CheckValue>,
 ) -> Outcome<RawFetch> {
+    #[cfg(test)]
+    parameters.request.probe.step(Step::FetchField, parameters)?;
     let instrumentation = &parameters.constants.instrumentation;
     let observation = instrumentation.begin_field_fetching(environment)?;
     dispatched(&observation)?;
     let fetcher = instrumentation.instrument_data_fetcher(fetcher, environment)?;
+    #[cfg(test)]
+    let fetcher = parameters.request.probe.fetcher(fetcher, environment);
     let fetch = {
         let (environment, observation) = (environment.clone(), observation.clone());
         move || {

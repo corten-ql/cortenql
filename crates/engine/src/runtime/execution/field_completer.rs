@@ -37,6 +37,8 @@ use crate::runtime::execution::object_engine_result::{
 };
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters, ParentFieldValue};
 use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
+#[cfg(test)]
+use crate::runtime::execution::probe::Step;
 use crate::runtime::incremental::defer::{new_defer_map, ExecutionPlan};
 use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
 use crate::runtime::instrumentation::{completed, dispatched};
@@ -75,6 +77,8 @@ fn completed_null() -> Completed {
 /// of it is null, or if a subscription uses an enabled `@defer`; the errors are then in the accumulator.
 /// An `Err` is a mistake in the engine or a failure of the instrumentation.
 pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Completed> {
+    #[cfg(test)]
+    parameters.request.probe.step(Step::CompleteObject, parameters)?;
     let observation = parameters.constants.instrumentation.begin_complete_object(parameters)?;
     let object = parameters.current_object_engine_result.clone();
     let collected = collect_fields(object.object_type(), parameters)?;
@@ -292,6 +296,8 @@ fn complete_field(
         Err(failure) => return Ok(Value::Failed(failure)),
     };
     handle_failures(result, &parameters)?.and_then(move |(result, fetch_failure)| {
+        #[cfg(test)]
+        parameters.request.probe.step(Step::CompleteField, &parameters)?;
         dispatched(&observation)?;
         let value = complete_value(&field, &parameters, &result)?;
         if observation.is_none() {
