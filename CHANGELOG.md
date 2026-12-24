@@ -45,6 +45,7 @@
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
+- No mutation runs after one that makes the answer null. With `mutation { pay ship }`, where `pay` is `Receipt!` and fails or is denied, `ship` still ran, and the client got `data: null` as if nothing had happened. If `pay` can be null, `ship` runs as before.
 - Everything after a mutation sees what it changed. Nodes and required fields were loaded once in a request, so with `mutation { a: rename(name: "A") { name } b: rename(name: "B") { name } }`, `b` had the name `A`. A resolver that read a node with `ctx.query` before it changed it returned the old one too. What was saved was correct. An access check that reads fields also sees them as they are when its mutation starts.
 - Nodes that wait for each other are an error. If the resolver of a node read its own node with `ctx.query`, or two nodes read each other, the request waited forever. Now the read fails and names the node.
 - Resolvers can start at most 100 operations within each other, with `ctx.query`, `ctx.mutation` or references to fields, and one more is an error. Before, a resolver that led to itself overflowed the stack, which ends the whole process. That could happen at 50 operations already, and 100 always fit now.
@@ -54,6 +55,7 @@
 - A node resolver that gives an object with another ID than the requested one is an error for that node. Before, the client got the data of the other object with the ID that it asked for, for example if a batch mixed up two rows.
 - A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said `hasNextPage: true` without a cursor, so the client could not reach the items after it.
 - `last: 3` with a `before` cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.
+- A batch resolver waits for an object from a reference before the object goes into a batch. Before, a request waited forever if the access check of that object, or the resolver of the node, needed another item of the same batch.
 - A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
 - `ctx.query` and `ctx.mutation` use the default values of variables, as in `query ($count: Int = 5) { .. }`. They were ignored, so the field got its own default value, and `@skip(if: $flag)` failed.
 - `ctx.query` and `ctx.mutation` check their operation like that of a client, and the error says what is wrong. Before, two fields with one name and different arguments ran with the first arguments, variables that were not declared or not used went unnoticed, `mutation { .. }` ran as a query, and an unknown field was only "Failed to build QueryPlan for subquery execution". A value for a variable that the operation does not declare is an error as well.
@@ -94,6 +96,7 @@
 - A service made with `cortenql new` says which port it cannot use, and why. The program `cortenql` for Windows needs no library of Visual C++ anymore.
 - `cortenql new` refuses a folder that a Cargo workspace above it takes for a member. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
 - The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
+- A mutation in a type with `@namespaceType` can call `ctx.mutation`, like one that is directly in `Mutation`. It did not compile there. `#[resolver(query = "...")]` and `ctx.query_value()` compiled instead, although such a service did not start or the call failed. Now they do not compile either.
 
 ## 0.1.0 - 2026-12-24
 

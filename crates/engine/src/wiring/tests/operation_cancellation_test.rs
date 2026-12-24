@@ -248,7 +248,7 @@ async fn cancelling_one_operation_leaves_another_running() {
 #[tokio::test]
 async fn cancels_a_mutation_after_a_field_has_failed() {
     let work = Arc::new(Work::default());
-    let module = module("extend type Mutation { failed: Int! later: Int! }")
+    let module = module("extend type Mutation { failed: Int later: Int! }")
         .field("Mutation.failed", Resolver::new(|_| async { Err::<Value, _>(failure("failed")) }))
         .field("Mutation.later", waiting(&work));
     assert_cancels(module, "mutation { failed later }", &work).await;
