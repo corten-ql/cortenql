@@ -28,12 +28,10 @@
 //! # Other parts
 //!
 //! - `context` has the state of a request and the `EngineExecutionContextImpl` that module code sees.
-//! - `composite_local_context` carries context from a field to the fields below it.
 //! - `field_helpers` has steps that fetching and completing share, and the variables of child plans.
 //! - `subscription` starts a subscription, and gives each of its events to an execution of its own.
 //! - `introspection` answers `__schema`, `__type` and `__typename`.
 pub(crate) mod collect_fields;
-pub(crate) mod composite_local_context;
 pub(crate) mod context;
 pub(crate) mod error_accumulator;
 pub(crate) mod field_completer;
@@ -67,7 +65,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::JsonMap;
-use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
 use crate::runtime::execution::field_helpers::illegal_state;
@@ -101,8 +98,6 @@ pub struct OperationRequest {
     pub variables: JsonMap,
     /// What the fields of the root type are read from if they have no resolver.
     pub root: EngineValue,
-    /// The local context that the root fields start with.
-    pub local_context: CompositeLocalContext,
     /// Builds the plan of the operation.
     pub plan_factory: Arc<dyn QueryPlanFactory>,
     /// Observes the operation, its fields and its incremental results.
@@ -291,7 +286,6 @@ fn root_parameters(
                 operation_name,
                 coerced_variables: coerced_variables.clone(),
                 propagates_nulls: !definition.directives.has("experimental_disableErrorPropagation"),
-                local_context: operation.local_context.clone(),
                 root: operation.root.clone(),
             }),
             root_engine_result: root_result.clone(),
@@ -318,7 +312,7 @@ fn root_parameters(
             caller_override: None,
             query_plan,
         }),
-        local_context: operation.local_context,
+        is_from_resolver: false,
         source: operation.root,
         origin: ExecutionOrigin::Root,
         field: None,

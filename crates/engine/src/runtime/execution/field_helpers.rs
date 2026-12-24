@@ -110,17 +110,12 @@ pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> O
     Ok(Key::new(field.field_name().clone(), field.alias().cloned(), parameters.step_info.arguments()?))
 }
 
-/// Unpacks what a data fetcher returned. A `DataFetcherResult` gives its data, errors and
-/// local context. Any other value is the data itself. Without a local context of its own, the value gets
-/// the one of the parameters.
-pub fn to_fetched_value(parameters: &ExecutionParameters, value: EngineValue) -> FetchedValue {
+/// Unpacks what a data fetcher returned. A `DataFetcherResult` gives its data and errors. Any other value is the
+/// data itself.
+pub fn to_fetched_value(value: EngineValue) -> FetchedValue {
     match as_fetcher_result(&value) {
-        Some(result) => FetchedValue {
-            value: result.data.clone(),
-            errors: result.errors.clone(),
-            local_context: result.local_context.clone().unwrap_or_else(|| parameters.local_context.clone()),
-        },
-        None => FetchedValue { value, local_context: parameters.local_context.clone(), ..FetchedValue::default() },
+        Some(result) => FetchedValue { value: result.data.clone(), errors: result.errors.clone() },
+        None => FetchedValue { value, errors: Vec::new() },
     }
 }
 

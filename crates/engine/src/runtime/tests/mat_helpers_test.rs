@@ -62,7 +62,6 @@ async fn errors_of_materialized_items_are_kept() {
     let item = DataFetcherResult {
         data: EngineValue::Object(object(&parameters, "Foo", [])),
         errors: vec![GraphQLError::new("warning")],
-        ..DataFetcherResult::default()
     };
     let value = EngineValue::List([EngineValue::Null, item.into()].into());
     let messages =

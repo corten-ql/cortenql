@@ -15,7 +15,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
 use crate::runtime::cell::CellComputeException;
-use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
     AlreadyResolvedException, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -215,19 +214,4 @@ async fn fetch_for_resolver() {
 
     let swapped = with(&value, SlotValue::Raw(value.clone())).fetch_for_resolver(&test, None).await;
     failure::<IllegalStateException>(swapped);
-}
-
-/// Ported from CompositeLocalContextTest.kt.
-#[test]
-fn composite_local_context() {
-    #[derive(Debug, PartialEq)]
-    struct One(i32);
-    #[derive(Debug, PartialEq)]
-    struct Other(i32);
-    let empty = CompositeLocalContext::default();
-    let both = empty.with(One(1)).with(Other(2));
-    let updated = both.with(One(3));
-    assert_eq!((One(1), Other(2)), (One(both.get::<One>().unwrap().0), Other(both.get::<Other>().unwrap().0)));
-    assert_eq!((3, 2), (updated.find::<One>().unwrap().0, updated.find::<Other>().unwrap().0));
-    assert!(empty.get::<One>().is_none() && empty.find::<One>().is_err());
 }
