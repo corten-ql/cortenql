@@ -327,6 +327,10 @@ async fn pages_forwards() {
         assert_eq!((second.to_vec(), has_more, true), (names, has_next, has_previous), "{field}");
     }
     assert_eq!(5, page(&app, "allCharactersConnection", "", "name").await.0.len());
+    let [cursor, _] = page(&app, "allSpeciesConnection", "(first: 1)", "name").await.3;
+    let all = format!("(first: {}, after: \"{cursor}\")", i32::MAX);
+    let (names, has_next, ..) = page(&app, "allSpeciesConnection", &all, "name").await;
+    assert_eq!((vec!["Wookiee".to_owned()], false), (names, has_next));
     let films = app.data("{ allFilmsConnection(first: 1) { totalCount } }").await;
     assert_eq!(3, films["allFilmsConnection"]["totalCount"]);
 }
