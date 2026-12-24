@@ -5,7 +5,6 @@
 //! and [`default_schema_validator`] puts the standard set together.
 pub mod connection_rules;
 pub mod default_schema_validator;
-pub mod module_rules;
 pub mod namespace_type_constraints_rule;
 pub mod parent_field_constraints_rule;
 pub mod scope_directives_rule;
