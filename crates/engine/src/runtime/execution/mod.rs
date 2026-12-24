@@ -300,6 +300,7 @@ fn root_parameters(
             attribution: query_plan.attribution.clone(),
             caller_override: None,
             needed_fields: Arc::default(),
+            for_call: None,
             query_plan,
         }),
         is_from_resolver: false,

@@ -34,7 +34,7 @@ impl BatchLoader for Tens {
     /// The key without its sign.
     type CacheKey = i32;
 
-    fn load_batch(&self, batch: IndexMap<i32, &'static str>) -> BoxFuture<'_, Loaded<i32, i32>> {
+    fn load_batch(&self, batch: IndexMap<i32, &'static str>, _: CallId) -> BoxFuture<'_, Loaded<i32, i32>> {
         let show = |(key, context): (&i32, &&str)| format!("{key}{context}");
         lock(&self.batches).push(batch.iter().map(show).collect());
         async move {
@@ -45,6 +45,9 @@ impl BatchLoader for Tens {
             Ok(batch.into_keys().filter(|key| *key != 0).map(|key| (key, key * 10)).collect())
         }
         .boxed()
+    }
+    fn describe(&self, key: &i32) -> String {
+        key.to_string()
     }
     fn is_batching(&self) -> bool {
         !self.is_immediate
@@ -60,7 +63,7 @@ impl BatchLoader for Tens {
 #[tokio::test]
 async fn loads_of_one_tick_are_a_batch() {
     let tens = Tens::default();
-    let loader = DataLoader::new(tens.clone());
+    let loader = DataLoader::new(tens.clone(), Arc::default());
     let results = run(async move {
         let first = join_all([(1, "@a"), (0, "@b"), (1, "@c")].map(|(key, context)| loader.load(key, context))).await;
         // A cached key is not loaded again, whether it has a value or not.
@@ -74,7 +77,7 @@ async fn loads_of_one_tick_are_a_batch() {
 #[tokio::test]
 async fn large_batches_are_split() {
     let tens = Tens::default();
-    let loader = DataLoader::new(tens.clone());
+    let loader = DataLoader::new(tens.clone(), Arc::default());
     let count = 2 * MAX_BATCH_SIZE as i32 + 1;
     let results = run(async move { join_all((1..=count).map(|key| loader.load(key, ""))).await });
     assert!(results.await.into_iter().zip(1..).all(|(result, key)| result.unwrap() == Some(key * 10)));
@@ -85,7 +88,7 @@ async fn large_batches_are_split() {
 #[tokio::test]
 async fn failures_are_for_the_whole_batch_and_not_cached() {
     let tens = Tens::default();
-    let loader = DataLoader::new(tens.clone());
+    let loader = DataLoader::new(tens.clone(), Arc::default());
     run(async move {
         for result in join_all([1, -1].map(|key| loader.load(key, ""))).await {
             assert!(result.unwrap_err().is::<IllegalStateException>());
@@ -98,14 +101,14 @@ async fn failures_are_for_the_whole_batch_and_not_cached() {
 
 #[tokio::test]
 async fn a_batch_that_cannot_be_scheduled_fails_instead_of_hanging() {
-    let loader = DataLoader::new(Tens::default());
+    let loader = DataLoader::new(Tens::default(), Arc::default());
     assert!(loader.load(1, "").await.unwrap_err().is::<IllegalStateException>());
 }
 
 #[tokio::test]
 async fn immediate_loads_are_only_cached() {
     let tens = Tens { is_immediate: true, ..Tens::default() };
-    let loader = DataLoader::new(tens.clone());
+    let loader = DataLoader::new(tens.clone(), Arc::default());
     let results = join_all([1, 2, 1].map(|key| loader.load(key, ""))).await;
     assert_eq!(vec![Some(10), Some(20), Some(10)], results.into_iter().map(Result::unwrap).collect::<Vec<_>>());
     assert_eq!(vec![vec!["1"], vec!["2"]], tens.batches());
@@ -115,7 +118,7 @@ async fn immediate_loads_are_only_cached() {
 #[tokio::test]
 async fn a_dropped_load_is_made_again_for_those_who_share_it() {
     let tens = Tens { is_immediate: true, ..Tens::default() };
-    let loader = DataLoader::new(tens.clone());
+    let loader = DataLoader::new(tens.clone(), Arc::default());
     let mut first = Box::pin(loader.load(1, "@first"));
     assert!((&mut first).now_or_never().is_none());
     let mut second = Box::pin(loader.load(1, "@second"));
@@ -137,7 +140,7 @@ impl BatchLoader for Nested {
     type Context = ();
     type CacheKey = i32;
 
-    fn load_batch(&self, batch: IndexMap<i32, ()>) -> BoxFuture<'_, Loaded<i32, i32>> {
+    fn load_batch(&self, batch: IndexMap<i32, ()>, _: CallId) -> BoxFuture<'_, Loaded<i32, i32>> {
         async move {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.before.notified().await;
@@ -146,6 +149,9 @@ impl BatchLoader for Nested {
             join_all(loads).await.into_iter().collect()
         }
         .boxed()
+    }
+    fn describe(&self, key: &i32) -> String {
+        key.to_string()
     }
     fn is_batching(&self) -> bool {
         true
@@ -159,8 +165,9 @@ impl BatchLoader for Nested {
 async fn loads_from_and_during_a_batch() {
     let tens = Tens::default();
     let (before, calls) = (Arc::new(Notify::new()), Arc::new(AtomicUsize::new(0)));
-    let nested = Nested { inner: DataLoader::new(tens.clone()), before: before.clone(), calls: calls.clone() };
-    let loader = DataLoader::new(nested);
+    let nested =
+        Nested { inner: DataLoader::new(tens.clone(), Arc::default()), before: before.clone(), calls: calls.clone() };
+    let loader = DataLoader::new(nested, Arc::default());
     let results = run(async move {
         let mut first = Box::pin(async { join(loader.load(1, ()), loader.load(2, ())).await });
         while calls.load(Ordering::SeqCst) == 0 {
@@ -183,7 +190,7 @@ async fn loads_from_and_during_a_batch() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_loads_load_each_key_once() {
     let tens = Tens::default();
-    let loader = DataLoader::new(tens.clone());
+    let loader = DataLoader::new(tens.clone(), Arc::default());
     let loads = (0..400).map(|index| {
         let loader = loader.clone();
         async move { assert_eq!(Some(index % 40 * 10 + 10), loader.load(index % 40 + 1, "").await.unwrap()) }
