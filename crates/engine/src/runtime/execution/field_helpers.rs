@@ -21,6 +21,7 @@ use crate::runtime::execution::collect_fields::{
 };
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_resolution_result::FetchedValue;
+use crate::runtime::execution::needed_fields::Told;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::runtime::mat::{MatSource, PlanContext};
@@ -122,7 +123,7 @@ pub fn to_fetched_value(value: EngineValue) -> FetchedValue {
 ///
 /// For selective resolvers the selections know the plan, so that the resolver can find out which of them it
 /// owns. Otherwise they are made from the selections of all occurrences of the field, with the fragments
-/// and variables of the scope of `context`.
+/// and variables of the scope of `context`. A selective resolver is also told what others need of its object.
 pub fn engine_selection_set(
     parameters: &ExecutionParameters,
     context: &EngineExecutionContextImpl,
@@ -142,19 +143,35 @@ pub fn engine_selection_set(
     }
     let (field, scope) = (parameters.field()?, context.field_scope());
     let variables = if scope.variables.is_empty() { &parameters.plan.coerced_variables } else { &scope.variables };
-    let known = &parameters.constants.resolver_selections;
+    let told = if is_resolved_selectively(parameters)? { Told::new(parameters)? } else { None };
+    let known = told.as_ref().map_or(&*parameters.constants.resolver_selections, Told::known);
     if let Some(selections) = known.get(field, &scope.fragments, variables) {
         return Ok(Some(selections));
     }
-    let selections = field.occurrences().iter().flat_map(|occurrence| &occurrence.field.field.selection_set);
-    let selections = ParsedSelections {
-        type_name: type_name.to_string(),
-        selections: selections.cloned().collect(),
-        fragments: (*scope.fragments).clone(),
+    let needed = told.as_ref().and_then(|told| told.selections(parameters, type_name));
+    let (selections, fragments, values) = match needed {
+        Some(selections) => (selections, FragmentDefinitions::default(), JsonMap::new()),
+        None => {
+            let own = field.occurrences().iter().flat_map(|occurrence| &occurrence.field.field.selection_set);
+            (own.cloned().collect(), (*scope.fragments).clone(), (**variables).clone())
+        }
     };
-    let selections = context.engine_selection_set_factory().from_parsed(selections, (**variables).clone())?;
+    let selections = ParsedSelections { type_name: type_name.to_string(), selections, fragments };
+    let selections = context.engine_selection_set_factory().from_parsed(selections, values)?;
     known.insert(field, &scope.fragments, variables, &selections);
     Ok(Some(selections))
+}
+
+/// Whether the field has a selective resolver, or can lead to a node that has one.
+fn is_resolved_selectively(parameters: &ExecutionParameters) -> Outcome<bool> {
+    let registry = &parameters.request.dispatcher_registry;
+    let resolver = registry.field_resolver(&parameters.step_info.object_type()?.name, parameters.field()?.field_name());
+    if resolver.is_some_and(|resolver| resolver.is_selective()) {
+        return Ok(true);
+    }
+    let types = parameters.schema().rels().possible_object_types(parameters.step_info.ty.inner_named_type())?;
+    let is_selective = |name| registry.node_resolver(name).is_some_and(|resolver| resolver.is_selective());
+    Ok(types.iter().any(|name| is_selective(name)))
 }
 
 /// The selections that resolvers got in this operation, so that all nodes of a list share theirs. By the address of
