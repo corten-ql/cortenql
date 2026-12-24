@@ -99,26 +99,14 @@ pub(crate) fn failed_result(
     MatResult::new(requested.clone(), Err(failure))
 }
 
-/// Whether the value that the current object came from supplies this field, although it has a resolver.
-fn parent_supplies(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
-    let source = parameters.current_object_engine_result.mat_source();
-    let parent_type = parameters.step_info.object_type()?;
-    Ok(source.is_some_and(|source| source.supplies_field(parent_type, field.field_name())))
-}
-
 /// Whether the resolver of the field can be run again for more fields of its value.
 ///
-/// It can if materialization is enabled, the current object is not parent managed, the object does not get the
-/// field from the value it came with, and the settings make the field eligible.
+/// It can if materialization is enabled, the current object is not parent managed, and the resolver is selective.
 pub fn is_field_mat_backed(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
     let request = &parameters.request;
     let source = parameters.current_object_engine_result.mat_source();
     let parent_policy = source.map_or(parameters.resolution_policy, |source| source.field_resolution_policy());
-    if !request.mat.is_enabled
-        || parent_policy == ResolutionPolicy::ParentManaged
-        // A supplied field is covered by the ledger of the value that supplies it.
-        || parent_supplies(parameters, field)?
-    {
+    if !request.mat.is_enabled || parent_policy == ResolutionPolicy::ParentManaged {
         return Ok(false);
     }
     let parent_type = &parameters.step_info.object_type()?.name;
@@ -137,7 +125,7 @@ pub fn is_node_mat_backed(parameters: &ExecutionParameters, object_type: &str) -
 /// The source of an object that came with its parent. `None` if it did not.
 ///
 /// The object is embedded if the current object has a source and the field has no resolver, or the parent is
-/// parent managed, or the parent supplies the field. A standard object below a parent-managed one is not.
+/// parent managed. A standard object below a parent-managed one is not.
 /// `indices` are the positions of the object in the value of the field.
 pub fn embedded_mat_source(
     parameters: &ExecutionParameters,
@@ -155,7 +143,7 @@ pub fn embedded_mat_source(
     }
     let parent_type = &parameters.step_info.object_type()?.name;
     let has_resolver = request.dispatcher_registry.field_resolver(parent_type, field.field_name()).is_some();
-    if has_resolver && !is_parent_managed && !parent_supplies(parameters, field)? {
+    if has_resolver && !is_parent_managed {
         return Ok(None);
     }
     Ok(Some(Arc::new(MatSource::Embedded {

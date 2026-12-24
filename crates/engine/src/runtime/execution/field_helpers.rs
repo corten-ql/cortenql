@@ -132,7 +132,6 @@ pub fn unwrap_resolution_value(value: &EngineValue, inherited: ResolutionPolicy)
     match value {
         EngineValue::ParentManaged(wrapper) => (wrapper.value(), ResolutionPolicy::ParentManaged),
         EngineValue::StandardResolution(wrapper) => (wrapper.value(), ResolutionPolicy::Standard),
-        EngineValue::ParentSupplied(wrapper) => (wrapper.value(), ResolutionPolicy::Standard),
         value => (value, inherited),
     }
 }

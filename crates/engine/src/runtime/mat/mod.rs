@@ -59,5 +59,5 @@ pub use plan_filter::filter_plan;
 pub(crate) use plan_filter::typename_syntax;
 pub use returned_coverage::CoverageFinder;
 pub use settings::MatSettings;
-pub use source::{LedgerMatSource, MatSource, SuppliedFields};
+pub use source::{LedgerMatSource, MatSource};
 pub use variable_inliner::VariableInliner;

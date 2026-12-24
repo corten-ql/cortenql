@@ -40,7 +40,7 @@ use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
 use crate::runtime::mat::{
     embedded_mat_source, is_field_mat_backed, is_node_mat_backed, node_initial_resolution_filter, selected_key_tree,
-    FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat, SuppliedFields,
+    FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat,
 };
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData, NodeEngineObjectDataImpl};
 use crate::runtime::query_plan::QueryPlan;
@@ -930,14 +930,7 @@ impl ResultBuilder {
             None => match &data {
                 Some(data) if !parameters.request.mat.field_value_reader.supports_materialization(&**data) => None,
                 Some(data) if is_field_mat_backed(parameters, field)? => {
-                    let supplied: Option<SuppliedFields> = match &fetched.value {
-                        EngineValue::ParentSupplied(supplied) => {
-                            let supplied = supplied.clone();
-                            Some(Arc::new(move |object_type, name| supplied.is_supplied(object_type, name)))
-                        }
-                        _ => None,
-                    };
-                    let source = FieldMat::source_for(parameters, data, policy, indices.to_vec(), supplied)?;
+                    let source = FieldMat::source_for(parameters, data, policy, indices.to_vec())?;
                     Some(Arc::new(source))
                 }
                 _ => embedded_mat_source(parameters, field, &object_type, indices, policy)?,
@@ -995,7 +988,6 @@ pub(crate) fn kind_of(value: &EngineValue) -> &'static str {
         EngineValue::RootFieldReference(_) => "a root field reference",
         EngineValue::ParentManaged(_) => "a ParentManagedValue",
         EngineValue::StandardResolution(_) => "a StandardResolutionValue",
-        EngineValue::ParentSupplied(_) => "a ParentSuppliedValue",
         EngineValue::Opaque(_) => "an opaque value",
     }
 }

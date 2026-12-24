@@ -179,9 +179,7 @@ fn ledgers_do_not_claim_coverage_by_default() {
 fn embedded_sources_lead_to_the_ledger() {
     let schema = plain_schema("type Query { x: Int } type Root { child: Child } type Child { children: [Child] }");
     let (root, child) = (object_type(&schema, "Root"), object_type(&schema, "Child"));
-    let mut source = LedgerMatSource::new(ledger(|_, _| unreachable!()));
-    source.supplied_fields = Some(Arc::new(|ty: &GraphQLObjectType, field: &str| ty.name == "Child" && field == "x"));
-    let source = Arc::new(MatSource::Ledger(source));
+    let source = Arc::new(MatSource::Ledger(LedgerMatSource::new(ledger(|_, _| unreachable!()))));
     let embedded = |parent_type: &GraphQLObjectType, parent: &Arc<MatSource>, field, indices| {
         Arc::new(MatSource::Embedded {
             parent_type: parent_type.clone(),
@@ -200,7 +198,6 @@ fn embedded_sources_lead_to_the_ledger() {
     let steps: Vec<_> = path.segments.iter().map(|s| (s.key.name().as_str(), &*s.indices)).collect();
     assert_eq!(vec![("child", &[][..]), ("children", &[3][..])], steps);
 
-    assert!(inner.supplies_field(&child, "x") && !inner.supplies_field(&root, "x"));
     assert_eq!(ResolutionPolicy::Standard, source.field_resolution_policy());
     assert_eq!(ResolutionPolicy::ParentManaged, inner.field_resolution_policy());
 }
