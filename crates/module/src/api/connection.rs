@@ -183,8 +183,9 @@ pub trait ConnectionBuilder: Sized {
         default_page_size: i32,
         build_node: impl FnMut(I) -> Result<Option<Node<Self::Connection>>, Throwable>,
     ) -> Self {
+        let count = i32::try_from(items.len()).unwrap_or(i32::MAX);
         let offset_limit = if default_page_size > 0 {
-            arguments.to_offset_limit(default_page_size)
+            arguments.to_offset_limit_with_total(count, default_page_size)
         } else {
             Err(invalid(format!("defaultPageSize must be positive, got: {default_page_size}")))
         };
@@ -195,10 +196,7 @@ pub trait ConnectionBuilder: Sized {
                 return self;
             }
         };
-        let count = items.len() as i64;
-        // A negative offset counts from the end.
-        let offset = if offset < 0 { (count + i64::from(offset)).max(0) as i32 } else { offset };
-        let has_next_page = i64::from(offset) + i64::from(limit) < count;
+        let has_next_page = i64::from(offset) + i64::from(limit) < i64::from(count);
         let items = items.into_iter().skip(offset as usize);
         self.from_slice_at(OffsetLimit { offset, limit }, items, has_next_page, build_node)
     }
