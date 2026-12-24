@@ -5,6 +5,7 @@
 ### Security
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
+- `AccessChecks::field` with a field of an interface, such as `character::Name`, guards the field in every type that implements the interface. Before, this compiled, but it had no effect.
 
 ## 0.1.0 - 2026-12-24
 
