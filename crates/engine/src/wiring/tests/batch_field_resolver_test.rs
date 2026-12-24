@@ -83,3 +83,47 @@ async fn a_batch_does_not_have_the_fragments_and_variables_of_one_item() {
     assert_eq!(Vec::<String>::new(), errors(&result));
     assert_eq!(vec![(0, 0, 3)], *scopes.lock().unwrap());
 }
+
+/// Gives `role` for a batch of users, whose names it needs.
+fn roles() -> Resolver {
+    Resolver::batch(|selectors, _| async move {
+        let mut roles = Vec::new();
+        for selector in selectors {
+            let name = (selector.sync_object_value_getter)().await?.text("name")?;
+            roles.push((selector, Ok(json!(format!("role of {name}")).into())));
+        }
+        Ok(roles.into_iter().collect())
+    })
+    .object(required("User", "name"))
+}
+
+#[tokio::test]
+async fn the_check_of_a_referenced_object_needs_the_same_batch() {
+    let engine = module("extend type Query { me: User user: User } type User { name: String role: String }")
+        .field("Query.me", Resolver::new(|call| async move { Ok(call.root_field("User", "user", json!({}))) }))
+        .object("Query.user", json!({"name": "Ada"}))
+        .field("User.role", roles())
+        .type_checker("User", Checker::allowing().requiring("user", required("User", "role")))
+        .engine();
+    engine.assert_data("{ me { role } }", json!({"me": {"role": "role of Ada"}})).await;
+}
+
+#[tokio::test]
+async fn the_resolver_of_a_node_needs_the_same_batch() {
+    let sdl = "extend type Query { me: User first: User }
+        type User implements Node { id: ID! name: String role: String }";
+    let engine = module(sdl)
+        .object("Query.first", json!({"name": "Ada"}))
+        .field("Query.me", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+        .node(
+            "User",
+            NodeResolver::new(|_, context| async move {
+                let first = execute_selections(&context, "Query", "first { role }", json!({})).await?;
+                let name = child(&first, "first")?.text("role")?;
+                Ok(object(context.full_schema(), "User", json!({ "name": name })) as _)
+            }),
+        )
+        .field("User.role", roles())
+        .engine();
+    engine.assert_data("{ me { role } }", json!({"me": {"role": "role of role of Ada"}})).await;
+}
