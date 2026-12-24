@@ -52,8 +52,8 @@ impl Validator<FieldResolverExecutorValidationCtx> for ResolverSelectionSetsAreP
     }
 }
 
-/// A selective resolver may run again when more fields are requested, which for a mutation would
-/// repeat its side effects. Code generation rejects this too, but not every executor is generated.
+/// A mutation changes something, whatever is selected on its result. So its resolver should not depend on the
+/// selections. Code generation rejects this too, but not every executor is generated.
 pub struct SelectiveResolverNotAllowedOnMutations {
     schema: EngineSchema,
 }

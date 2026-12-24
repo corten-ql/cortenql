@@ -45,7 +45,7 @@ fn list(items: Vec<FieldCell>) -> Slot {
     result(EngineResult::List(items.into()))
 }
 fn object(schema: &EngineSchema, type_name: &str, fields: Vec<(Key, Slot, Slot)>) -> ObjectEngineResult {
-    let object = ObjectEngineResult::new(object_type(schema, type_name), None);
+    let object = ObjectEngineResult::new(object_type(schema, type_name));
     for (key, raw, check) in fields {
         object.compute_if_absent(&key, || Ok([raw, check])).unwrap();
     }

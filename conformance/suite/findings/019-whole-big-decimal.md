@@ -26,3 +26,7 @@ Oracle: A, the specification executor. Found by `selective` in `tests/cortenql.r
 ## Fixed
 
 The cause was the probable one. `ScalarType::value_to_literal` now gives an int literal for a whole `BigDecimal`, which prints and coerces like the `FloatValue` of `VariableInliner`. Only `Float` still gets `.0`. Nothing is excluded any more.
+
+## The code is gone
+
+A selective resolver is not called a second time any more: it is told everything that is needed of its object before the first call (`crates/engine/src/runtime/execution/needed_fields.rs`). So the arguments of two calls are not compared any more. The literal still matters, since it is what the resolver sees.

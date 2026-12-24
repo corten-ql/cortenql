@@ -170,14 +170,12 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
         checkers.0.insert(spec.on.clone(), Arc::new(Checker { spec, requires }));
     }
     let module = ModuleResolvers::of_executors("conformance", resolvers, nodes);
-    let mut config = EngineConfiguration::default();
-    config.mat.is_enabled = case.is_selective();
     let factory = DispatcherRegistryFactory {
         checker_executor_factory: Arc::new(checkers),
         ..DispatcherRegistryFactory::new(&schema)
     };
     let registry = factory.create(&schema, &[module], &[])?;
-    Ok(EngineFactory::new(FullSchema::from(schema.clone()), config, registry).create(visible))
+    Ok(EngineFactory::new(FullSchema::from(schema.clone()), EngineConfiguration::default(), registry).create(visible))
 }
 
 async fn wait(timing: Timing) {

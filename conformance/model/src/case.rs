@@ -424,7 +424,7 @@ pub struct ResolverSpec {
     /// Whether it accepts several calls at once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_batching: bool,
-    /// Whether it gives only what is selected. The engine can run it again for more.
+    /// Whether it gives only what is selected. It is told everything that is needed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_selective: bool,
 }
@@ -501,7 +501,7 @@ pub struct NodeSpec {
     /// Whether it accepts several ids at once.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_batching: bool,
-    /// Whether it gives only what is selected. The engine can run it again for more.
+    /// Whether it gives only what is selected. It is told everything that is needed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_selective: bool,
 }
@@ -770,7 +770,8 @@ impl fmt::Display for InputValue {
         }
     }
 }
-fn print_arguments(arguments: &[(String, InputValue)]) -> String {
+/// Arguments as they are in a document.
+pub(crate) fn print_arguments(arguments: &[(String, InputValue)]) -> String {
     arguments.iter().map(|(name, value)| format!("{name}: {value}")).collect::<Vec<_>>().join(", ")
 }
 

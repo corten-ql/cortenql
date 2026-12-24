@@ -4,20 +4,15 @@ use std::any::Any;
 use std::sync::Arc;
 
 use apollo_compiler::ast::{InlineFragment, Selection};
-use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
-use super::execution_selection_set::ExecutionSelectionSet;
 use super::extensions::typename_syntax;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
-use super::selection_set::{is_composite, EngineSelectionSetImpl, FieldSelection};
+use super::selection_set::{EngineSelectionSetImpl, FieldSelection};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::resolver_metadata::ResolverType;
-use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::mat::{filter_plan, Fields, KeyTree, KeyTreeBuilder, PlanContext};
-use crate::runtime::query_plan::{QueryPlan, SelectionSet};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
 /// The selections that the current resolver is responsible for.
@@ -31,9 +26,6 @@ pub fn project_owned_selections(
     resolver_type: ResolverType,
 ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
     let any: &dyn Any = &**selection_set;
-    if let Some(selections) = any.downcast_ref::<ExecutionSelectionSet>() {
-        return Ok(Arc::new(selections.project_owned(registry, resolver_type)?));
-    }
     let selections = any.downcast_ref::<EngineSelectionSetImpl>();
     let selections = selections.or_else(|| any.downcast_ref::<ProjectedEngineSelectionSet>().map(|set| set.source()));
     let Some(selections) = selections else {
@@ -41,23 +33,6 @@ pub fn project_owned_selections(
     };
     let owner = Owner { schema: selections.schema(), registry, resolver_type };
     Ok(Arc::new(owner.project(selections, true)?))
-}
-
-/// The plan for the selections that a resolver is responsible for.
-///
-/// `source` are selections of `plan`, and `object_type` is the type they are narrowed to, if it is
-/// an object type. The result is `plan` filtered to the keys that the resolver owns.
-pub(super) fn project_owned_plan(
-    plan: &Arc<QueryPlan>,
-    context: &PlanContext,
-    source: &Arc<SelectionSet>,
-    object_type: Option<&Name>,
-    registry: &DispatcherRegistry,
-    resolver_type: ResolverType,
-) -> Result<QueryPlan, Throwable> {
-    let shape = KeyTreeBuilder::new(plan, context.clone()).build(source, object_type)?;
-    let shape = Owner { schema: &context.collect.schema, registry, resolver_type }.owned_shape(&shape, true)?;
-    filter_plan(plan, &shape, context, source, object_type)
 }
 
 /// The resolver that the selections are for.
@@ -88,65 +63,6 @@ impl Owner<'_> {
             || top_level && self.resolver_type == ResolverType::Node && field_name == "id"
             || self.registry.field_resolver(object_type, field_name).is_some()
     }
-
-    // ---- For selections of a plan ----
-
-    /// The keys of `tree` that the resolver owns. Types whose objects another resolver resolves are
-    /// left out, and at the top also types of which no key is left.
-    fn owned_shape(&self, tree: &KeyTree, top_level: bool) -> Result<KeyTree, Throwable> {
-        let mut by_type: IndexMap<Name, Fields> = IndexMap::default();
-        for (object_type, fields) in tree.keys_by_type() {
-            if self.ends_at(object_type, top_level) {
-                continue;
-            }
-            let mut owned = Fields::default();
-            for (key, below) in &**fields {
-                if let Some(below) = self.owned_below(object_type, key, below, top_level)? {
-                    owned.insert(key.clone(), below);
-                }
-            }
-            if !owned.is_empty() || !top_level {
-                by_type.insert(object_type.clone(), owned);
-            }
-        }
-        Ok(KeyTree::new(by_type))
-    }
-
-    /// The owned keys below a field. `None` if the resolver is not responsible for the field, also
-    /// if every object the field can give is resolved by a node resolver.
-    fn owned_below(
-        &self,
-        object_type: &Name,
-        key: &Key,
-        below: &KeyTree,
-        top_level: bool,
-    ) -> Result<Option<KeyTree>, Throwable> {
-        if self.omits(object_type, key.name(), top_level) {
-            return Ok(None);
-        }
-        let schema = self.schema.schema();
-        let output_type = schema.type_field(object_type, key.name()).ok().map(|field| field.ty.inner_named_type());
-        let Some(output_type) = output_type.filter(|name| schema.types.get(*name).is_some_and(is_composite)) else {
-            return Ok(Some(below.clone()));
-        };
-        let possible = self.schema.rels().possible_object_types(output_type)?;
-        let is_boundary = if self.is_object(output_type) || below.is_empty() {
-            possible.iter().all(|name| self.is_node(name))
-        } else {
-            below.keys_by_type().keys().all(|name| self.is_node(name))
-        };
-        if is_boundary {
-            return Ok(None);
-        }
-        if below.is_empty() {
-            // Types without fields, which keep the field valid.
-            let own = possible.iter().filter(|name| !self.is_node(name));
-            return Ok(Some(KeyTree::new(own.map(|name| (name.clone(), Fields::default())))));
-        }
-        self.owned_shape(below, false).map(Some)
-    }
-
-    // ---- For selections that were made from text ----
 
     /// The owned part of `set`. Empty if `set` is on an object type that another resolver resolves.
     fn project(&self, set: &EngineSelectionSetImpl, top_level: bool) -> Result<EngineSelectionSetImpl, Throwable> {

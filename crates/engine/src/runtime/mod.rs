@@ -8,7 +8,6 @@
 //! - `resolvers` calls the field and node resolvers of modules, in batches, and runs access checks.
 //! - `object_data` stores the results of one object, so that a field is resolved once.
 //! - `select` holds selection sets in the form that resolvers see.
-//! - `mat` lets a selective resolver run again when more of its fields are needed.
 //! - `incremental` and `work_graph` deliver `@defer` groups after the initial result.
 //! - `instrumentation` has the hooks around operations, fields and resolvers.
 //! - `module_loading` checks resolvers and their required selections at startup.
@@ -24,7 +23,6 @@ pub(crate) mod execution;
 pub(crate) mod incremental;
 pub(crate) mod index;
 pub mod instrumentation;
-pub mod mat;
 pub mod module_loading;
 pub(crate) mod object_data;
 pub mod query_plan;

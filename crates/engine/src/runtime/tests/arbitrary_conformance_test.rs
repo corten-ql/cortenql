@@ -9,8 +9,8 @@ use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Node;
 use serde_json::{json, Map, Value as JsonValue};
 
-use super::execution_selection_set_test::Generator;
 use super::execution_test_helpers::{data, error, Setup, Signal};
+use super::owned_selections_test::Generator;
 use super::{object_type, plain_schema};
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_schema::EngineSchema;

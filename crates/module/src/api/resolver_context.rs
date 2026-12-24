@@ -255,8 +255,8 @@ impl<F: MutationField> FieldContext<F> {
 }
 
 impl<F: SelectiveField + CompositeField> FieldContext<F> {
-    /// What is needed of the field: what the client selects, and what resolvers and access checks require. If the
-    /// service enables `MatSettings`, this has only what one place selects, and the resolver runs again for others.
+    /// What is needed of the field: what the client selects, and what resolvers and access checks require. The
+    /// resolver is called once for all of it.
     pub fn selections(&self) -> SelectionSet<F::Type> {
         SelectionSet::of(self.0.selections.iter().cloned().collect())
     }
@@ -382,7 +382,7 @@ impl<T: NodeObject> NodeContext<T> {
 }
 /// For types with `@resolver(isSelective: true)`.
 impl<T: SelectiveNode> NodeContext<T> {
-    /// What is selected on the node. Its resolver runs again for other selections.
+    /// Everything that is needed of the node: by the client, by other resolvers and by access checks.
     pub fn selections(&self) -> SelectionSet<T> {
         SelectionSet::of(vec![self.0.selections.clone()])
     }

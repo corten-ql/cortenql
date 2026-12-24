@@ -214,7 +214,6 @@ impl<'a> PlainObject<'a> {
     pub fn new(parameters: &'a ExecutionParameters) -> Option<Self> {
         let is_usual = needs_results(parameters)
             || !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_))
-            || parameters.current_object_engine_result.mat_source().is_some()
             || parameters.current_object_engine_result.object_type().name.starts_with("__");
         if is_usual {
             return None;

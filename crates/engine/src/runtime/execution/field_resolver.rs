@@ -19,7 +19,6 @@ use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::extensions::is_parent_field;
 
 use crate::api::checker_result::CheckerResult;
-use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
@@ -30,23 +29,17 @@ use crate::runtime::execution::field_helpers::{
     to_fetched_value, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
-use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
+use crate::runtime::execution::object_engine_result::{FieldCell, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
 use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
 #[cfg(test)]
 use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::incremental::defer::ExecutionPlan;
-use crate::runtime::mat::{
-    embedded_mat_source, is_field_mat_backed, is_node_mat_backed, node_initial_resolution_filter, selected_key_tree,
-    FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat,
-};
-use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData, NodeEngineObjectDataImpl};
+use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
-use crate::runtime::resolvers::data_fetcher::{
-    data_fetcher_for, field_location, DataFetcher, DataFetchingEnvironment, LedgerDataFetcher,
-};
+use crate::runtime::resolvers::data_fetcher::{data_fetcher_for, field_location, DataFetchingEnvironment};
 use crate::runtime::value::{Outcome, Value};
 
 /// Whether the fields of an object wait for each other. Mutations do.
@@ -108,10 +101,7 @@ fn mode_for(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -
 fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
     #[cfg(test)]
     parameters.request.probe.step(Step::FetchObject, parameters)?;
-    let dispatch = {
-        let (reader, parameters) = (prepare_reader(parameters)?, parameters.clone());
-        Dispatch::flatten(reader.map(move |reader| dispatch_fields(&parameters, mode, reader.as_ref()))?)?
-    };
+    let dispatch = dispatch_fields(parameters, mode)?;
     let object = parameters.current_object_engine_result.clone();
     let resolved = dispatch.shallow.clone().then(move |_| {
         object.set_fields_resolved();
@@ -121,55 +111,20 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
     Ok(Dispatch { deep, ..dispatch })
 }
 
-/// Materializes the selected fields of an object that was materialized. Gives a reader for them, or
-/// `None` for other objects. A failure is reported by the fields that use the reader.
-fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option<LedgerReader>>> {
-    let object = &parameters.current_object_engine_result;
-    if object.mat_source().is_none() {
-        return Ok(Value::Ready(None));
-    }
-    let or_failed = |reader: Outcome<LedgerReader>| match reader {
-        Err(failure) if !failure.is_cancellation() => Ok(LedgerReader::failed(failure)),
-        reader => reader,
-    };
-    // Most fields came with the object, so that there is nothing to wait for.
-    let prepared = selected_key_tree(parameters).and_then(|shape| MatParameters::create(object, &shape, parameters));
-    let prepared = match prepared {
-        Ok(prepared) => prepared,
-        Err(failure) => return Ok(Value::from_outcome(or_failed(Err(failure)).map(Some))),
-    };
-    if prepared.ledger.covers(&prepared.requested_shape) {
-        return Ok(Value::Ready(Some(prepared.reader())));
-    }
-    Ok(parameters.scope().start(async move {
-        let materialize = async {
-            let handle: Arc<dyn ExecutionHandle> = prepared.parameters.clone();
-            prepared.ledger.ensure_coverage(&prepared.requested_shape, &handle).await?;
-            Ok(prepared.reader())
-        };
-        or_failed(materialize.await).map(Some)
-    }))
-}
-
 /// Collects the fields of the current object and starts them, together or one after another.
 ///
-/// `reader` gives the fields that were materialized with the object. With `@defer`, `non_deferred` only
-/// waits for the fields that belong to the current result.
-fn dispatch_fields(
-    parameters: &Arc<ExecutionParameters>,
-    mode: ExecutionMode,
-    reader: Option<&LedgerReader>,
-) -> Outcome<Dispatch<()>> {
+/// With `@defer`, `non_deferred` only waits for the fields that belong to the current result.
+fn dispatch_fields(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
     let object_type = parameters.current_object_engine_result.object_type().clone();
     let collected = collect_fields(&object_type, parameters)?;
     if mode == ExecutionMode::Serial {
         let fields = collected.fields.values().cloned().collect();
-        return dispatch_serially(parameters.clone(), object_type, reader.cloned(), fields);
+        return dispatch_serially(parameters.clone(), object_type, fields);
     }
     if !collected.requires_execution_plan(&parameters.defer_usages) {
-        return dispatch_together(parameters, &object_type, reader, collected.fields.values());
+        return dispatch_together(parameters, &object_type, collected.fields.values());
     }
-    let dispatches = start_fields(parameters, &object_type, reader, collected.fields.values())?;
+    let dispatches = start_fields(parameters, &object_type, collected.fields.values())?;
     let all = wait_for_all(parameters.scope(), &dispatches);
     let plan = ExecutionPlan::new(&collected.fields, &parameters.defer_usages);
     let dispatches = collected.fields.keys().zip(&dispatches).filter(|(name, _)| plan.fields.contains_key(*name));
@@ -181,32 +136,31 @@ fn dispatch_fields(
 fn dispatch_together<'a>(
     parameters: &Arc<ExecutionParameters>,
     object_type: &GraphQLObjectType,
-    reader: Option<&LedgerReader>,
     fields: impl Iterator<Item = &'a Arc<CollectedField>>,
 ) -> Outcome<Dispatch<()>> {
     let scope = parameters.scope();
     let resolution = parameters.current_object_engine_result.resolution();
     if !matches!(resolution, Value::Pending(_)) {
         let fields = without_plain_fields(parameters, fields);
-        return Ok(wait_for_all(scope, &start_fields(parameters, object_type, reader, fields)?));
+        return Ok(wait_for_all(scope, &start_fields(parameters, object_type, fields)?));
     }
     let (waiting, others): (Vec<_>, Vec<_>) = fields.partition(|field| is_only_read(parameters, object_type, field));
     if waiting.is_empty() {
-        return Ok(wait_for_all(scope, &start_fields(parameters, object_type, reader, others)?));
+        return Ok(wait_for_all(scope, &start_fields(parameters, object_type, others)?));
     }
     // A task of its own, because the resolvers of other fields can wait for these ones.
     let waiting = scope.start({
-        let (parameters, object_type, reader) = (parameters.clone(), object_type.clone(), reader.cloned());
+        let (parameters, object_type) = (parameters.clone(), object_type.clone());
         let waiting: Vec<_> = waiting.into_iter().cloned().collect();
         async move {
             // If this failed, the fields find that out themselves.
             let _ = resolution.wait().await;
             let waiting = without_plain_fields(&parameters, waiting.iter());
-            let dispatches = start_fields(&parameters, &object_type, reader.as_ref(), waiting)?;
+            let dispatches = start_fields(&parameters, &object_type, waiting)?;
             Ok(wait_for_all(parameters.scope(), &dispatches))
         }
     });
-    let others = wait_for_all(scope, &start_fields(parameters, object_type, reader, others)?);
+    let others = wait_for_all(scope, &start_fields(parameters, object_type, others)?);
     Ok(wait_for_all(scope, &[Dispatch::flatten(waiting)?, others]))
 }
 
@@ -237,14 +191,13 @@ fn is_only_read(parameters: &ExecutionParameters, object_type: &GraphQLObjectTyp
 fn start_fields<'a>(
     parameters: &Arc<ExecutionParameters>,
     object_type: &GraphQLObjectType,
-    reader: Option<&LedgerReader>,
     fields: impl IntoIterator<Item = &'a Arc<CollectedField>>,
 ) -> Outcome<Vec<Dispatch<SlotValue>>> {
     let fields = fields.into_iter();
     let mut dispatches = Vec::with_capacity(fields.size_hint().0);
     for field in fields {
         let field_parameters = parameters.for_field(object_type, field)?;
-        match resolve_field(&field_parameters, field, reader, true) {
+        match resolve_field(&field_parameters, field, true) {
             Ok(dispatch) => dispatches.push(dispatch),
             Err(failure) => {
                 // Others may wait for the fields that have started.
@@ -270,10 +223,9 @@ fn wait_for_all<T: Clone + Send + Sync + 'static>(scope: &RequestScope, dispatch
 fn dispatch_serially(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
-    reader: Option<LedgerReader>,
     fields: VecDeque<Arc<CollectedField>>,
 ) -> Outcome<Dispatch<()>> {
-    let all = serial_step(parameters, object_type, reader, fields, Vec::new())?;
+    let all = serial_step(parameters, object_type, fields, Vec::new())?;
     Dispatch::flatten(all)
 }
 /// Starts fields from the front of `fields` until one has to wait, then goes on when that one is done.
@@ -281,12 +233,11 @@ fn dispatch_serially(
 fn serial_step(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
-    reader: Option<LedgerReader>,
     mut fields: VecDeque<Arc<CollectedField>>,
     mut dispatches: Vec<Dispatch<SlotValue>>,
 ) -> Outcome<Value<Dispatch<()>>> {
     while let Some(field) = fields.pop_front() {
-        let mut dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
+        let mut dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, true)?;
         // What is deferred goes on while the next field runs.
         dispatch.deep = parameters.scope().drive(dispatch.deep);
         let non_deferred = dispatch.non_deferred.clone();
@@ -294,9 +245,7 @@ fn serial_step(
         match non_deferred {
             Value::Ready(()) => {}
             Value::Failed(failure) => return Ok(Value::Failed(failure)),
-            pending => {
-                return pending.and_then(move |()| serial_step(parameters, object_type, reader, fields, dispatches))
-            }
+            pending => return pending.and_then(move |()| serial_step(parameters, object_type, fields, dispatches)),
         }
     }
     Ok(Value::Ready(wait_for_all(parameters.scope(), &dispatches)))
@@ -304,15 +253,13 @@ fn serial_step(
 
 /// Fetches a field, unless that was done before. The parameters are those of the field.
 ///
-/// `reader` reads the field from a materialization of the object, if it is in one. With `resolve_nested`
-/// the objects below the field are fetched too.
+/// With `resolve_nested` the objects below the field are fetched too.
 ///
 /// Does nothing if the arguments of the field are invalid, such as a null variable for a non-null one. That only
 /// concerns this field, and `field_completer` reports it.
 fn resolve_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
-    reader: Option<&LedgerReader>,
     resolve_nested: bool,
 ) -> Outcome<Dispatch<SlotValue>> {
     if parameters.step_info.arguments().is_err() {
@@ -332,7 +279,7 @@ fn resolve_field(
         launch_field_child_plans(parameters, field)?;
         let (result, check) = match is_parent {
             true => fetch_parent_field(parameters, field, &environment)?,
-            false => fetch_field(parameters, field, &environment, ledger_fetcher(reader, &key)),
+            false => fetch_field(parameters, field, &environment),
         };
         Ok([result.map(|result| Ok(SlotValue::Raw(result)))?, check])
     })?;
@@ -355,7 +302,7 @@ fn resolve_field(
 /// it has a result like any other field, and `field_completer` can report what is wrong.
 pub(crate) fn fetch_plain_field(parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<()> {
     let object_type = parameters.current_object_engine_result.object_type();
-    let dispatch = resolve_field(&parameters.for_field(object_type, field)?, field, None, true)?;
+    let dispatch = resolve_field(&parameters.for_field(object_type, field)?, field, true)?;
     parameters.scope().drive(dispatch.deep);
     Ok(())
 }
@@ -378,7 +325,7 @@ pub async fn resolve_shallow_field_result(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
 ) -> Outcome<Arc<FieldResolutionResult>> {
-    resolve_field(parameters, field, None, false)?.deep.wait().await?;
+    resolve_field(parameters, field, false)?.deep.wait().await?;
     let object = &parameters.current_object_engine_result;
     let type_name = object.object_type().name.as_str();
     let selections = cortenql_graphql::parsed_selections::ParsedSelections {
@@ -473,51 +420,17 @@ pub fn launch_query_plan(
     Ok(())
 }
 
-/// Prepares to fetch the fields of a plan that were materialized for the current object.
-///
-/// Gives a function that launches the plan on the current object, or `None` if `shape` is empty.
-/// Fails if the object has no ledger to read from.
-pub(crate) fn prepare_plan_launch(
-    parameters: &Arc<ExecutionParameters>,
-    plan: &Arc<QueryPlan>,
-    shape: &KeyTree,
-) -> Outcome<Option<Box<dyn FnOnce() + Send + Sync>>> {
-    if shape.is_empty() {
-        return Ok(None);
-    }
-    let source = parameters.current_object_engine_result.mat_source();
-    if !matches!(source.map(|source| &**source), Some(MatSource::Ledger(_))) {
-        return Err(illegal_state("Required value was null."));
-    }
-    let (parameters, plan) = (parameters.clone(), plan.clone());
-    Ok(Some(Box::new(move || {
-        parameters.scope().clone().launch(async move {
-            let variables = parameters.plan.coerced_variables.clone();
-            let child = parameters.for_child_plan(&plan, variables, ChildQueryPlanTarget::CurrentObjectResult)?;
-            let mode = mode_for(&child, child.current_object_engine_result.object_type());
-            fetch_object(&child, mode)?.wait().await
-        });
-    })))
-}
-
 /// Gives the result and the access check. A failure of the engine is in both.
 fn fetch_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
-    ledger: Option<LedgerDataFetcher>,
 ) -> (FieldResult, CheckValue) {
-    try_fetch_field(parameters, field, environment, ledger).unwrap_or_else(|failure| {
+    try_fetch_field(parameters, field, environment).unwrap_or_else(|failure| {
         let location = field_location(parameters, field);
         let failure = InternalEngineException::wrap(failure, parameters.path().clone(), location);
         (Value::Failed(failure.clone()), Value::Failed(failure))
     })
-}
-
-/// Reads the field from a materialization, if it is in one. Fields with a resolver are not.
-fn ledger_fetcher(reader: Option<&LedgerReader>, key: &Key) -> Option<LedgerDataFetcher> {
-    let reader = reader.filter(|reader| !key.name().starts_with("__") && reader.can_fetch(key))?;
-    Some(LedgerDataFetcher { reader: reader.clone(), key: key.clone() })
 }
 
 /// Starts the access check and the data fetcher of a field, and builds the result of the fetched value.
@@ -528,17 +441,12 @@ fn try_fetch_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
-    ledger: Option<LedgerDataFetcher>,
 ) -> Outcome<(FieldResult, CheckValue)> {
     let field_check = field_check(parameters, environment)?;
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let is_gated = is_mutation_or_subscription_field(parameters)?;
     let gate = is_gated.then(|| field_check.clone());
-    let fetcher = match ledger {
-        Some(ledger) => Arc::new(ledger),
-        None => data_fetcher_for(parameters, field.field_name()),
-    };
-    let (_, fetched) = fetch_raw_value(parameters, field, environment, fetcher, gate)?;
+    let fetched = fetch_value(parameters, field, environment, gate)?;
 
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = resolution_result(parameters, field, &field_type, fetched)?;
@@ -557,29 +465,18 @@ pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters
     Ok(is_root || mode_for(parameters, object_type) == ExecutionMode::Serial)
 }
 
-/// Runs the resolver of a field again. Gives its value before and after the engine looked at it.
-pub(crate) fn fetch_again(
-    parameters: &Arc<ExecutionParameters>,
-    field: &Arc<CollectedField>,
-) -> Outcome<(Value<EngineValue>, Value<FetchedValue>)> {
-    let environment = DataFetchingEnvironment::new(parameters)?;
-    let fetcher = data_fetcher_for(parameters, field.field_name());
-    fetch_raw_value(parameters, field, &environment, fetcher, None)
-}
-
 /// Runs the data fetcher. With a gate, only if that check succeeds, and otherwise gives null.
 ///
-/// Gives the value as the data fetcher returned it, and with its errors taken out of it or its failure wrapped in a
-/// `FieldFetchingException`.
-fn fetch_raw_value(
+/// The errors are taken out of the value, and a failure is wrapped in a `FieldFetchingException`.
+fn fetch_value(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
-    fetcher: Arc<dyn DataFetcher>,
     gate: Option<CheckValue>,
-) -> Outcome<(Value<EngineValue>, Value<FetchedValue>)> {
+) -> Outcome<Value<FetchedValue>> {
     #[cfg(test)]
     parameters.request.probe.step(Step::FetchField, parameters)?;
+    let fetcher = data_fetcher_for(parameters, field.field_name());
     #[cfg(test)]
     let fetcher = parameters.request.probe.fetcher(fetcher, environment);
     let environment = environment.clone();
@@ -597,8 +494,7 @@ fn fetch_raw_value(
             None => Ok(fetch()),
         })?,
     };
-    let fetched = raw.clone().then(to_fetched(parameters, field))?;
-    Ok((raw, fetched))
+    raw.then(to_fetched(parameters, field))
 }
 
 /// Gives a function that unwraps a fetched value, or wraps the failure of the data fetcher with the
@@ -666,7 +562,7 @@ fn resolution_result(
     let builder = ResultBuilder { parameters: parameters.clone() };
     let field_type = field_type.clone();
     fetched
-        .and_then(move |fetched| builder.build(&field_type, fetched, &[]))?
+        .and_then(move |fetched| builder.build(&field_type, fetched, false))?
         .or_else(move |failure| Ok(Value::Failed(locate(failure))))
 }
 
@@ -681,15 +577,13 @@ pub struct PlainList {
     item_type: Type,
     /// The items as the resolver returned them.
     items: Arc<[EngineValue]>,
-    /// The positions of the list in the value of the field, if it is in another list.
-    indices: Vec<usize>,
     /// The cells, once somebody asked for them.
     cells: OnceLock<Outcome<Arc<[FieldCell]>>>,
 }
 impl PlainList {
     /// One cell per item. Everybody gets the same ones.
     pub fn cells(&self) -> Outcome<Arc<[FieldCell]>> {
-        self.cells.get_or_init(|| self.builder.cells(&self.item_type, &self.items, &self.indices)).clone()
+        self.cells.get_or_init(|| self.builder.cells(&self.item_type, &self.items)).clone()
     }
     /// The number of items.
     pub fn len(&self) -> usize {
@@ -704,28 +598,28 @@ struct ResultBuilder {
     parameters: Arc<ExecutionParameters>,
 }
 impl ResultBuilder {
-    /// Builds the result for a value of type `ty`. `indices` tell where the value is, if it is in a list.
-    fn build(&self, ty: &Type, fetched: FetchedValue, indices: &[usize]) -> Outcome<FieldResult> {
-        self.engine_result(ty, &fetched, indices)?
-            .map(move |engine_result| Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched))))
+    /// Builds the result for a value of type `ty`. `is_item` tells whether the value is in a list.
+    fn build(&self, ty: &Type, fetched: FetchedValue, is_item: bool) -> Outcome<FieldResult> {
+        let engine_result = self.engine_result(ty, &fetched, is_item)?;
+        Ok(Value::Ready(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched))))
     }
 
     /// Chooses the kind of result by the type and the value: null, a leaf, a list of cells or an object.
     ///
     /// Fails if a list type has a value that is not a list, if the value of an abstract type is not an
     /// object, or if that object's type is not a possible type of the abstract type.
-    fn engine_result(&self, ty: &Type, fetched: &FetchedValue, indices: &[usize]) -> Outcome<Value<EngineResult>> {
+    fn engine_result(&self, ty: &Type, fetched: &FetchedValue, is_item: bool) -> Outcome<EngineResult> {
         let value = &fetched.value;
         if value.is_null() {
             // The type of a field comes without its non-null.
-            if ty.is_non_null() || (indices.is_empty() && self.parameters.step_info.ty.is_non_null()) {
+            if ty.is_non_null() || (!is_item && self.parameters.step_info.ty.is_non_null()) {
                 self.parameters.request.note_failure();
             }
-            return Ok(Value::Ready(EngineResult::Null));
+            return Ok(EngineResult::Null);
         }
         if let Some(parent) = ParentFieldValue::of(value) {
             let object = parent.parameters.current_object_engine_result.clone();
-            return Ok(Value::Ready(EngineResult::Object(object)));
+            return Ok(EngineResult::Object(object));
         }
         let name = match ty {
             Type::Named(name) | Type::NonNullNamed(name) => name,
@@ -733,23 +627,20 @@ impl ResultBuilder {
                 let EngineValue::List(items) = value else {
                     return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
                 };
-                return Ok(Value::Ready(match self.can_be_plain()? {
+                return Ok(match PlainValue::new(&self.parameters, self.parameters.field()?).is_some() {
                     true => EngineResult::PlainList(Arc::new(PlainList {
                         builder: self.clone(),
                         item_type: (**item_type).clone(),
                         items: items.clone(),
-                        indices: indices.to_vec(),
                         cells: OnceLock::new(),
                     })),
-                    false => EngineResult::List(self.cells(item_type, items, indices)?),
-                }));
+                    false => EngineResult::List(self.cells(item_type, items)?),
+                });
             }
         };
         let schema = self.parameters.schema().schema();
         let object_type = match schema.types.get(name) {
-            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => {
-                return Ok(Value::Ready(EngineResult::Leaf(value.clone())))
-            }
+            Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_)) => return Ok(EngineResult::Leaf(value.clone())),
             Some(ExtendedType::Object(object_type)) => object_type.clone(),
             Some(definition @ (ExtendedType::Interface(_) | ExtendedType::Union(_))) => {
                 let data = as_object_data(value).ok_or_else(|| {
@@ -772,73 +663,38 @@ impl ResultBuilder {
             }
             _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
         };
-        self.object(object_type, fetched, indices)?.map(|object| Ok(EngineResult::Object(object)))
-    }
-
-    /// Whether the items of a list in the value may be written without cells. They may not if the objects could be
-    /// asked for more fields later, which `object` finds out for each of them.
-    fn can_be_plain(&self) -> Outcome<bool> {
-        let (parameters, field) = (&*self.parameters, self.parameters.field()?);
-        Ok(parameters.current_object_engine_result.mat_source().is_none()
-            && PlainValue::new(parameters, field).is_some()
-            && !is_field_mat_backed(parameters, field)?)
+        Ok(EngineResult::Object(self.object(object_type, fetched)))
     }
 
     /// The cells of the items of a list, in their order.
-    fn cells(&self, item_type: &Type, items: &[EngineValue], indices: &[usize]) -> Outcome<Arc<[FieldCell]>> {
-        let cells = items.iter().enumerate().map(|(index, item)| {
-            let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
-            self.item(item_type, item, &indices)
-        });
-        cells.collect()
+    fn cells(&self, item_type: &Type, items: &[EngineValue]) -> Outcome<Arc<[FieldCell]>> {
+        items.iter().enumerate().map(|(index, item)| self.item(item_type, item, index)).collect()
     }
 
     /// The result store for an object value.
     ///
-    /// A reference that still has to be resolved gives a pending store. A node with a selective
-    /// resolver is resolved for the selected fields first. Other objects get a source to fetch missing
-    /// fields from, if the resolver of the field can be run again for more fields, or if the object
-    /// came with a parent that has such a source.
-    fn object(
-        &self,
-        object_type: GraphQLObjectType,
-        fetched: &FetchedValue,
-        indices: &[usize],
-    ) -> Outcome<Value<ObjectEngineResult>> {
-        let parameters = &self.parameters;
-        let field = parameters.field()?;
-        let data = as_object_data(&fetched.value);
-        let mat_source = match data.as_ref().and_then(LazyEngineObjectData::of) {
-            Some(LazyEngineObjectData::Node(node)) if is_node_mat_backed(parameters, &object_type.name) => {
-                return Ok(resolve_selective_node(parameters, object_type, node, fetched));
-            }
-            Some(lazy) => return Ok(Value::Ready(resolve_lazy_object(parameters, object_type, lazy))),
-            None => match &data {
-                Some(data) if is_field_mat_backed(parameters, field)? => {
-                    let source = FieldMat::source_for(parameters, data, indices.to_vec())?;
-                    Some(Arc::new(source))
-                }
-                _ => embedded_mat_source(parameters, field, &object_type, indices)?,
-            },
-        };
-        let result = ObjectEngineResult::new(object_type, mat_source);
-        parameters.request.add_result(&result);
-        Ok(Value::Ready(result))
+    /// A reference that still has to be resolved gives a pending store.
+    fn object(&self, object_type: GraphQLObjectType, fetched: &FetchedValue) -> ObjectEngineResult {
+        if let Some(lazy) = as_object_data(&fetched.value).as_ref().and_then(LazyEngineObjectData::of) {
+            return resolve_lazy_object(&self.parameters, object_type, lazy);
+        }
+        let result = ObjectEngineResult::new(object_type);
+        self.parameters.request.add_result(&result);
+        result
     }
 
     /// The cell of a list item, with its result and the access check of its type. If the item does not fit
     /// the type, the cell has the failure.
     /// The access check only starts when the item is known.
-    fn item(&self, item_type: &Type, item: &EngineValue, indices: &[usize]) -> Outcome<FieldCell> {
+    fn item(&self, item_type: &Type, item: &EngineValue, index: usize) -> Outcome<FieldCell> {
         let fetched = to_fetched_value(item.clone());
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = self.build(item_type, fetched, indices).unwrap_or_else(|failure| {
+        let result = self.build(item_type, fetched, true).unwrap_or_else(|failure| {
             self.parameters.request.note_failure();
             Value::Failed(failure)
         });
         let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
         let parameters = self.parameters.clone();
-        let index = indices.last().copied().unwrap_or_default();
         let check = result.then(move |result| {
             let Ok(result) = result else { return Ok(Value::Ready(SlotValue::Null)) };
             let EngineResult::Object(object) = &result.engine_result else {
@@ -875,7 +731,7 @@ fn resolve_lazy_object(
     object_type: GraphQLObjectType,
     lazy: LazyEngineObjectData,
 ) -> ObjectEngineResult {
-    let result = ObjectEngineResult::new_pending(object_type.clone(), None);
+    let result = ObjectEngineResult::new_pending(object_type.clone());
     parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().launch(async move {
@@ -890,47 +746,6 @@ fn resolve_lazy_object(
         }
     });
     result
-}
-
-/// A node whose resolver is called for the fields that are asked for. The result can be used when the
-/// first of them are there. If that fails, the result has the failure.
-fn resolve_selective_node(
-    parameters: &Arc<ExecutionParameters>,
-    object_type: GraphQLObjectType,
-    node: Arc<NodeEngineObjectDataImpl>,
-    fetched: &FetchedValue,
-) -> Value<ObjectEngineResult> {
-    let (source, ledger) = NodeMat::source_for(parameters, &node);
-    let result = ObjectEngineResult::new_pending(object_type.clone(), Some(Arc::new(source)));
-    parameters.request.add_result(&result);
-    let (parameters, value) = (parameters.clone(), fetched.value.clone());
-    parameters.scope().clone().start(async move {
-        let resolve = async {
-            let field = parameters.field()?;
-            let traversal = parameters.for_object_traversal(field, &result, &value)?;
-            let shape = selected_key_tree(&traversal)?.filter(&node_initial_resolution_filter);
-            let shape = shape.without_empty_type_branches();
-            if shape.is_empty() {
-                // Others may read from the reference itself, and wait until it is resolved.
-                resolve_lazy_data(&parameters, &LazyEngineObjectData::Node(node)).await?;
-            } else {
-                let handle: Arc<dyn ExecutionHandle> = traversal;
-                ledger.materialize_initial(&shape, &handle).await?;
-            }
-            Outcome::Ok(())
-        };
-        match resolve.await {
-            Ok(()) => result.resolve_to_value()?,
-            Err(failure) => {
-                parameters.request.note_failure();
-                result.resolve_exceptionally(failure.clone())?;
-                if failure.is_cancellation() {
-                    return Err(failure);
-                }
-            }
-        }
-        Ok(result)
-    })
 }
 
 /// Resolves a reference with the selections on the current field. Gives `None` if the object turns out to be null.

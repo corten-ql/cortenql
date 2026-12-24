@@ -221,7 +221,7 @@ pub enum ToldArguments {
 impl ToldArguments {
     /// For the current field with its coerced arguments.
     pub fn of(field: &ExecutionParameters, arguments: &JsonMap) -> Outcome<Self> {
-        if arguments.is_empty() || field.request.mat.is_enabled || !is_from_selective_resolver(field)? {
+        if arguments.is_empty() || !is_from_selective_resolver(field)? {
             return Ok(Self::These);
         }
         let Some((needed, object)) = NeededFields::at(field)? else { return Ok(Self::These) };
