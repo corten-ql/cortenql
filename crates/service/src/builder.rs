@@ -148,6 +148,12 @@ impl CortenQLBuilder {
         self.engine_configuration.query_limits.max_depth = depth;
         self
     }
+    /// How many bytes the arguments of an operation can take together, by default 32 MiB. Every field gets a copy of its
+    /// arguments, so a variable counts wherever it is used. An operation with more is refused with an error.
+    pub fn with_max_argument_bytes(mut self, bytes: usize) -> Self {
+        self.engine_configuration.query_limits.max_argument_bytes = bytes;
+        self
+    }
     /// Whether clients can ask about the schema with `__schema` and `__type`, as GraphiQL does. They can by default.
     ///
     /// Turning it off does not make a schema secret, since error messages name types and fields.

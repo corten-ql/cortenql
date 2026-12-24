@@ -69,6 +69,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::JsonMap;
+use crate::runtime::argument_size::ArgumentSize;
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
 use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
@@ -100,6 +101,8 @@ pub struct OperationRequest {
     pub operation_name: Option<String>,
     /// The variables as the client sent them, not coerced yet.
     pub variables: JsonMap,
+    /// How many bytes the arguments can take together, where a variable counts for each use.
+    pub max_argument_bytes: usize,
     /// What the fields of the root type are read from if they have no resolver.
     pub root: EngineValue,
     /// Builds the plan of the operation.
@@ -128,6 +131,9 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
             return failed(variable_error(&failure, &operation.document, &definition).ok_or(failure)?);
         }
     };
+    if let Some(error) = excessive_arguments(&operation, &definition, &variables) {
+        return failed(error);
+    }
     let (delivery, delivered) = delivery();
     let request = async move {
         // The request goes on after the first result if parts are deferred.
@@ -136,6 +142,24 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
             .await
     };
     delivered.from_request(request.boxed()).await
+}
+
+/// The error for an operation whose arguments take too much memory.
+fn excessive_arguments(
+    operation: &OperationRequest,
+    definition: &OperationDefinition,
+    variables: &JsonMap,
+) -> Option<GraphQLError> {
+    let maximum = operation.max_argument_bytes;
+    let fragments = FragmentDefinitions::of_document(&operation.document);
+    let bytes = ArgumentSize::new(&fragments, variables).selections(&definition.selection_set);
+    (bytes > maximum).then(|| GraphQLError {
+        error_type: ErrorClassification::VALIDATION_ERROR,
+        ..GraphQLError::new(format!(
+            "The arguments of the query take {bytes} bytes, and only {maximum} are allowed. A variable counts wherever \
+             it is used"
+        ))
+    })
 }
 
 /// The variables of the operation, checked and with the default values of input fields filled in.
