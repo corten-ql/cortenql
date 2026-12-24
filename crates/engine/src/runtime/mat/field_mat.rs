@@ -56,7 +56,7 @@ impl FieldMat {
         let first = mat.result(Some(data.clone()), coverage, parameters);
 
         let name = mat.name()?;
-        let ledger = MatLedgerImpl::new(name, Box::new(mat), parameters.request.mat.field_value_reader.clone());
+        let ledger = MatLedgerImpl::new(name, Box::new(mat));
         ledger.initialize(first)?;
         Ok(MatSource::Ledger(LedgerMatSource {
             mat_filter: Arc::new(filter),
@@ -76,7 +76,6 @@ impl FieldMat {
             schema: selection.schema().clone(),
             selections: coverage.clone(),
             filter: self.filter.clone(),
-            reader: selection.request.mat.field_value_reader.clone(),
         });
         let source = data.clone();
         let returned_coverage = move || {
