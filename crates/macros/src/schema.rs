@@ -102,6 +102,7 @@ mod tests {
     fn a_module_has_the_types_of_all_modules_and_only_its_own_text() {
         let films = "type Film { planet: Planet cast: BackingData @backingData(class: \"crate::Cast\") }";
         let files = [
+            ("app/Cargo.toml", ""),
             ("app/modules/films/Cargo.toml", ""),
             ("app/modules/films/schema/film.graphqls", films),
             ("app/modules/films/schema/query.graphqls", "extend type Query { films: [Film] @resolver }"),
