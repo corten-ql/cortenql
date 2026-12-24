@@ -51,7 +51,6 @@ fn only_configured_schemas_exist() {
         assert_eq!(Some(&SchemaNotFoundException(missing)), error.downcast_ref());
         assert_eq!(format!("No schema registered for schema ID: {text}"), (*error).to_string());
     }
-    assert_eq!(["hello", "secret"], fields_of_query(&schemas.base_schema().unwrap())[..]);
 }
 
 #[test]

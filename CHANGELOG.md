@@ -16,6 +16,7 @@
 ### Added
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 - `with_introspection(false)` on the builder refuses `__schema` and `__type` in the queries of clients.
+- Subscriptions. A field of `extend type Subscription` has `@resolver`, and its resolver gets a `SubscriptionContext` and returns a stream, as in `Ok(news.changes(id).map(move |id| ctx.node_ref(&id)).boxed())`. `reactive_execute` gives a result for each event. Each one sees new data, and the access checks run again.
 
 ### Changed
 - A variable has to be of the type that it is declared with, as the GraphQL specification says. A request with `"true"` for a `Boolean`, `"5"` for an `Int`, `"1.5"` for a `Float` or `5` for a `String` is now an error. Before, such values were converted, as old versions of graphql-java did. Variables that a resolver gives to its required selections follow the same rule. An `ID` can still be a number, and a `Long` or a `BigDecimal` text.
@@ -25,6 +26,7 @@
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 - `CachedQueryPlanFactory::new` takes the maximum in bytes instead of the number of plans, and `DEFAULT_MAXIMUM_SIZE` is now `DEFAULT_MAXIMUM_BYTES`. The metric `cortenql.query_plan.cache.eviction_weight` counts bytes.
 - `MatSettings::field_selectivity` and `MatSettings::is_field_disabled` are gone. Only `@resolver(isSelective: true)` in the schema says that a field is selective.
+- `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 
 ## 0.1.0 - 2026-12-24
 

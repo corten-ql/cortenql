@@ -16,6 +16,14 @@ const PROPERTIES: [(&str, &str); 4] = [
     ("provider", "provider = function"),
 ];
 
+/// Whether a kind of resolver can require fields.
+#[derive(Clone, Copy)]
+pub(crate) enum Requires {
+    Fields,
+    /// It cannot, and this is what the error message calls what it is for.
+    Nothing(&'static str),
+}
+
 /// What is in the parentheses of `#[resolver]`.
 #[derive(Default)]
 pub(crate) struct ResolverArguments {
@@ -139,12 +147,12 @@ impl ResolverArguments {
         Ok(())
     }
 
-    /// The method `requires` of a resolver for `target`: the marker of a field, or the type of a node, which requires
-    /// nothing. Empty if there are no properties.
-    pub(crate) fn requires(&self, target: &Type, is_node: bool) -> Result<Tokens> {
+    /// The method `requires` of a resolver for `target`: the marker of a field, or the type of a node. Empty if there are
+    /// no properties.
+    pub(crate) fn requires(&self, target: &Type, requires: Requires) -> Result<Tokens> {
         let Some(property) = self.properties.first() else { return Ok(quote!()) };
-        if is_node {
-            let message = format!("the resolver of a node cannot require fields, so it has no `{property}`");
+        if let Requires::Nothing(kind) = requires {
+            let message = format!("the resolver of {kind} cannot require fields, so it has no `{property}`");
             return Err(Error::new_spanned(property, message));
         }
         let (object, query) = (self.object.iter(), self.query.iter());
@@ -173,9 +181,9 @@ impl ResolverArguments {
 mod tests {
     use super::*;
 
-    fn requires(arguments: Tokens, is_node: bool) -> String {
+    fn requires(arguments: Tokens, requires: Requires) -> String {
         let requires = syn::parse2::<ResolverArguments>(arguments)
-            .and_then(|arguments| arguments.requires(&syn::parse_quote!(character::Profile), is_node));
+            .and_then(|arguments| arguments.requires(&syn::parse_quote!(character::Profile), requires));
         requires.map_or_else(|error| error.to_string(), |tokens| tokens.to_string())
     }
     #[test]
@@ -197,8 +205,8 @@ mod tests {
                     .with_variables_provider(#api::VariablesProvider::new(&["max: Int!"], Self::variables))
             }
         };
-        assert_eq!(expected.to_string(), requires(arguments, false));
-        assert_eq!("", requires(quote!(), true));
+        assert_eq!(expected.to_string(), requires(arguments, Requires::Fields));
+        assert_eq!("", requires(quote!(), Requires::Nothing("a node")));
     }
     #[test]
     fn mistakes_with_properties() {
@@ -217,9 +225,12 @@ mod tests {
             (quote!(query = "b", provider = "variables"), "takes the name of an async function"),
             (quote!(query = "b", provider = variables), "that are `computed`, and there are none"),
         ] {
-            let error = requires(arguments, false);
+            let error = requires(arguments, Requires::Fields);
             assert!(error.contains(message), "{error}");
         }
-        assert!(requires(quote!(query = "books"), true).contains("a node cannot require fields"));
+        for kind in ["a node", "a subscription"] {
+            let error = requires(quote!(query = "books"), Requires::Nothing(kind));
+            assert!(error.contains(&format!("{kind} cannot require fields")), "{error}");
+        }
     }
 }

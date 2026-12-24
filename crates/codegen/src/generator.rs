@@ -9,7 +9,7 @@ use std::fmt::Write;
 
 use apollo_compiler::ast::{FieldDefinition, InputValueDefinition, Type};
 use apollo_compiler::parser::FileId;
-use apollo_compiler::schema::{EnumType, ExtendedType, InputObjectType, ObjectType};
+use apollo_compiler::schema::{ComponentName, EnumType, ExtendedType, InputObjectType, ObjectType};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::graphql_schema::GraphQLSchema;
@@ -495,9 +495,7 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-        let is_root = |root: &Option<apollo_compiler::schema::ComponentName>| {
-            root.as_ref().is_some_and(|root| root.name == object.name)
-        };
+        let is_root = |root: &Option<ComponentName>| root.as_ref().is_some_and(|root| root.name == object.name);
         let (is_query, is_mutation) =
             (is_root(&self.schema.schema_definition.query), is_root(&self.schema.schema_definition.mutation));
         if is_query {
@@ -540,11 +538,15 @@ impl<'a> Generator<'a> {
         resolver: ResolverConfig,
     ) -> Result<(), Throwable> {
         let coordinate = format!("{}.{}", object.name, field.name);
-        if self.mutation_types.contains(&object.name) {
-            // Running such a resolver again would repeat its side effects.
+        let is_root = |root: &Option<ComponentName>| root.as_ref().is_some_and(|root| root.name == object.name);
+        let is_subscription = is_root(&self.schema.schema_definition.subscription);
+        if is_subscription || self.mutation_types.contains(&object.name) {
+            // Running the resolver of a mutation again would repeat its side effects. That of a subscription runs once
+            // for each client, before there is anything to select from.
+            let kind = if is_subscription { "subscription" } else { "mutation" };
             for (name, is_set) in [("isSelective", resolver.is_selective), ("isBatching", resolver.is_batching)] {
                 if is_set {
-                    let message = format!("@resolver({name}: true) is not supported on mutation field {coordinate}");
+                    let message = format!("@resolver({name}: true) is not supported on {kind} field {coordinate}");
                     return Err(invalid(message));
                 }
             }
@@ -556,7 +558,11 @@ impl<'a> Generator<'a> {
             self.names[&query.name], resolver.is_selective
         );
         self.implement("resolver::ResolverField", marker, &body);
-        let is_mutation = self.schema.schema_definition.mutation.as_ref().is_some_and(|root| root.name == object.name);
+        if is_subscription {
+            self.implement("resolver::SubscriptionField", marker, "");
+            return Ok(());
+        }
+        let is_mutation = is_root(&self.schema.schema_definition.mutation);
         let mut traits = vec![
             if resolver.is_batching { "BatchedField" } else { "UnbatchedField" },
             if is_mutation { "MutationField" } else { "HasObjectValue" },
