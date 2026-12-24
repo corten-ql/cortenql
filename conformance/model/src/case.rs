@@ -221,6 +221,10 @@ pub struct InputSpec {
 pub const QUERY: &str = "Query";
 /// The name of the mutation type.
 pub const MUTATION: &str = "Mutation";
+/// Whether it is one of the types that operations begin with. Each of their fields has a resolver.
+pub fn is_root(type_name: &str) -> bool {
+    [QUERY, MUTATION].contains(&type_name)
+}
 
 impl SchemaSpec {
     /// The type with this name.

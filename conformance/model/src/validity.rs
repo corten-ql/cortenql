@@ -10,9 +10,9 @@ use apollo_compiler::diagnostic::Diagnostic;
 use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{ExecutableDocument, Schema};
 
+use crate::case::{is_root, ObjectId, OperationDefinition, OperationSpec, MUTATION, QUERY};
 use crate::case::{Behaviour, Case, InputSpec, InputValue, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue};
 use crate::case::{DataSpec, FieldSpec, RequiredVariable, Requirement, VariableSource};
-use crate::case::{ObjectId, OperationDefinition, OperationSpec, MUTATION, QUERY};
 use crate::gen::exclusion::{NULL_FOR_ONE_OF, SHAPE_OF_TYPENAME};
 use crate::scalars;
 
@@ -225,7 +225,7 @@ fn check_world(case: &Case) -> Result<(), String> {
             }
         }
     }
-    let roots = [QUERY, MUTATION].into_iter().filter(|root| case.schema.get(root).is_some());
+    let roots = case.schema.objects().filter(|name| is_root(name));
     match roots.map(ObjectId::root).find(|root| !ids.contains(root)) {
         Some(missing) => Err(format!("there is no {missing}")),
         None => Ok(()),

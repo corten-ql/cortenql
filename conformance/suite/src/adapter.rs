@@ -6,7 +6,7 @@ use std::time::Duration;
 use apollo_compiler::collections::IndexMap;
 use cortenql_conformance_model::behaviour::Produced;
 use cortenql_conformance_model::case::{
-    Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, RequiredVariable, Requirement, SchemaSpec,
+    is_root, Case, CheckerSpec, JsonMap, NodeSpec, ObjectId, OperationSpec, RequiredVariable, Requirement, SchemaSpec,
     Selection, Timing, TypeKind, VariableSource, WorldValue, MUTATION, QUERY,
 };
 use cortenql_conformance_model::reference::{ErrorKind, Path, Segment};
@@ -124,7 +124,7 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
     let mut resolvers: FieldExecutors = Vec::new();
     for ty in &case.schema.types {
         let TypeKind::Object { fields, .. } = &ty.kind else { continue };
-        let is_root = ty.name == QUERY || ty.name == MUTATION;
+        let is_root = is_root(&ty.name);
         for field in fields.iter().filter(|field| is_root || case.has_resolver(&ty.name, &field.name)) {
             let spec = case.resolver(&ty.name, &field.name);
             let mut requires = spec.map(|spec| spec.requires.clone()).unwrap_or_default();
