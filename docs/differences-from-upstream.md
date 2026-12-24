@@ -72,12 +72,10 @@ Builders of generated types collect the first error and report it from `build()`
 
 ## Instrumentation
 
-One `Instrumentation` with per-request state from `for_request` replaces the chain of graphql-java instrumentations. The hooks for transforming the schema, the document or the execution context are not there.
+One trait, `Instrumentation`, replaces the instrumentations of graphql-java and those of resolvers. It has three hooks: around the request, around its operation and around each call of a resolver. State for a request comes from `for_request`. An instrumentation cannot watch or change what is inside these steps, such as parsing, validation, a field without a resolver, a list or an access check.
 
-An instrumentation of resolvers has one hook, around the call of a resolver. The state for each call and the hooks for the size of a batch and for reads of required fields are not there.
+The engine writes fields that it only reads from memory straight into the response, without a result or parameters for each of them. The items of a list from a resolver only get theirs if somebody needs them, such as a resolver that requires the list. Upstream always creates these. The response is the same.
 
-If no instrumentation observes fields, the engine writes fields that it only reads from memory straight into the response, without a result, parameters or hooks for each of them. The items of a list from a resolver only get theirs if somebody needs them, such as a resolver that requires the list. Upstream always creates these. The response is the same.
+It also completes the response after fetching, unless something fails or the operation has a `@defer`. Upstream always completes while it fetches.
 
-In that case it also completes the response after fetching, unless something fails or the operation has a `@defer`. Upstream always completes while it fetches.
-
-The histogram `cortenql.field` only has the fields with a resolver, so that metrics do not make the engine observe every field. Upstream times all fields. `with_metrics_for_every_field(true)` does too.
+The histogram `cortenql.field` has the calls of the resolvers of fields, without the access checks and the fields that they wait for. Upstream times the fetch of every field.

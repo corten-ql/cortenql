@@ -7,12 +7,8 @@ use serde_json::{json, Value as JsonValue};
 use super::harness::*;
 use super::selective_helpers::*;
 use crate::api::engine_value::EngineValue;
-use crate::api::execution_attribution::AttributionType;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
-use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
-};
 
 /// `Foo` nodes with those of the fields that are selected.
 fn giving(fields: JsonValue) -> NodeResolver {
@@ -320,25 +316,10 @@ async fn skipped_selections_do_not_hide_required_ones() {
     engine.assert_data("{ b }", json!({ "b": 60 })).await;
 }
 
-/// Counts the node resolvers that run.
-struct CountNodes(Count);
-impl CortenQLResolverInstrumentation for CountNodes {
-    fn instrument_resolver_execution<'a>(
-        &'a self,
-        resolver: ResolverFunction<'a>,
-        parameters: &'a InstrumentExecuteResolverParameters,
-    ) -> ResolverFunction<'a> {
-        if parameters.resolver_metadata.name == "Node:Foo" {
-            self.0.next();
-        }
-        resolver
-    }
-}
-
 #[tokio::test]
 async fn a_node_is_resolved_once() {
-    let (calls, instrumented) = (Count::default(), Count::default());
-    let (count, instrumentation) = (calls.clone(), CountNodes(instrumented.clone()));
+    let (calls, recording) = (Count::default(), Arc::new(Recording::default()));
+    let (count, instrumentation) = (calls.clone(), recording.clone());
     let foo = selective_node("Foo", move |_, _| {
         count.next();
         Ok(json!({ "x": 1 }))
@@ -346,10 +327,10 @@ async fn a_node_is_resolved_once() {
     let engine = module(FOO)
         .field("Query.foo", refer("Foo", "foo"))
         .node("Foo", foo)
-        .config(|config| config.resolver_instrumentation = Arc::new(instrumentation))
+        .config(|config| config.instrumentation = instrumentation)
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 1 } })).await;
-    assert_eq!((1, 1), (calls.get(), instrumented.get()));
+    assert_eq!((1, 1), (calls.get(), recording.calls("Node:Foo").len()));
 
     // With the selections of all occurrences.
     let seen = Arc::new(Mutex::new(vec![]));
@@ -576,17 +557,13 @@ async fn instrumentation() {
         .config(|config| config.instrumentation = instrumentation)
         .engine();
     engine.assert_data("query FetchFoo { foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    let nodes = recording.nodes("Foo");
-    assert_eq!(vec![None, None], nodes.iter().map(|node| node.failure()).collect::<Vec<_>>());
-    let required_by = |index: usize| nodes[index].subject.required_by.as_ref().unwrap().attribution_type();
-    let types = [required_by(0), required_by(1)];
-    assert!(types.contains(&Some(AttributionType::Operation)), "{types:?}");
-    assert!(types.contains(&Some(AttributionType::Resolver)), "{types:?}");
+    assert_eq!(vec![None, None], recording.calls("Node:Foo"));
 
     // The reference is the source of the fields.
-    let recording = Arc::new(Recording::default());
+    let (sources, probe) = sources("/foo/x");
+    let probe = Probe { every_field_has_a_result: true, ..probe };
     let returned = Arc::new(Mutex::new(None));
-    let (instrumentation, keep) = (recording.clone(), returned.clone());
+    let keep = returned.clone();
     let foo = Resolver::new(move |call| {
         let node = call.node("Foo", "foo");
         *keep.lock().unwrap() = Some(node.clone());
@@ -595,15 +572,15 @@ async fn instrumentation() {
     let engine = module(FOO)
         .field("Query.foo", foo)
         .node("Foo", giving(json!({ "x": 2 })))
-        .config(|config| config.instrumentation = instrumentation)
+        .config(|config| config.probe = probe)
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    let x = recording.fields("/foo/x");
-    assert_eq!(1, x.len());
+    let sources = sources.lock().unwrap().clone();
+    assert_eq!(1, sources.len());
     let returned = returned.lock().unwrap().take();
-    let (EngineValue::NodeReference(source), Some(EngineValue::NodeReference(returned))) = (&x[0].subject.1, returned)
+    let (EngineValue::NodeReference(source), Some(EngineValue::NodeReference(returned))) = (&sources[0], returned)
     else {
-        panic!("not references: {:?}", x[0].subject.1);
+        panic!("not references: {:?}", sources[0]);
     };
     assert!(std::ptr::addr_eq(Arc::as_ptr(source), Arc::as_ptr(&returned)));
 }

@@ -30,7 +30,6 @@ use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::{DeferMap, DeferUsageSet, GroupIds};
-use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::mat::KeyTreeBuilders;
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
@@ -101,8 +100,6 @@ pub struct Constants {
     pub resolver_selections: Arc<ResolverSelections>,
     /// Turns the failure of a data fetcher into GraphQL errors.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
-    /// The hooks around the operation, its fields and its resolvers.
-    pub instrumentation: Arc<dyn Instrumentation>,
 }
 
 /// The operation of the client. Upstream: graphql-java's `ExecutionContext`.

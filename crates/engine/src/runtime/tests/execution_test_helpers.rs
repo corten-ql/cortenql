@@ -1,6 +1,5 @@
 //! Executes operations with data fetchers, resolvers and checkers made of closures.
 //! Kotlin: `ExecutionTestHelpers`.
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,18 +29,17 @@ use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
-use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::probe::{Probe, Step};
 use crate::runtime::execution::{execute, OperationRequest};
-use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation, Observation};
+use crate::runtime::instrumentation::NoInstrumentation;
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::QueryPlan;
-use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
+use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
@@ -49,7 +47,6 @@ use crate::runtime::select::EngineSelectionSetFactoryImpl;
 use crate::runtime::value::{Outcome, Value};
 
 pub type Fetched = Outcome<Value<EngineValue>>;
-type Fetcher = Arc<dyn Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync>;
 
 pub fn value(value: JsonValue) -> Fetched {
     Ok(Value::Ready(value.into()))
@@ -83,11 +80,11 @@ pub fn error(message: &str) -> Throwable {
 /// Everything that an execution needs. The fields can be changed directly.
 pub struct Setup {
     sdl: String,
-    fetchers: HashMap<(String, String), Fetcher>,
+    /// Every field has a result, so that tests of the usual way can have simple fields.
+    pub probe: Probe,
     pub registry: DispatcherRegistry,
     /// Replaces the required selections of the registry.
     pub required: Option<Arc<MockRegistry>>,
-    pub instrumentation: Arc<dyn Instrumentation>,
     pub variables: JsonValue,
     pub operation_name: Option<String>,
     pub root: JsonValue,
@@ -102,10 +99,9 @@ impl Setup {
     pub fn new(sdl: &str) -> Self {
         Self {
             sdl: sdl.into(),
-            fetchers: HashMap::new(),
+            probe: Probe { every_field_has_a_result: true, ..Default::default() },
             registry: DispatcherRegistry::default(),
             required: None,
-            instrumentation: Arc::new(NoInstrumentation),
             variables: json!({}),
             operation_name: None,
             root: json!({}),
@@ -121,7 +117,15 @@ impl Setup {
         coordinate: &str,
         fetcher: impl Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync + 'static,
     ) -> Self {
-        self.fetchers.insert(split(coordinate), Arc::new(fetcher));
+        self.probe.fetchers.insert(split(coordinate), Arc::new(fetcher));
+        self
+    }
+    /// Calls `on_step` before each step of the execution.
+    pub fn on_step(
+        mut self,
+        on_step: impl Fn(Step, &Arc<ExecutionParameters>) -> Outcome<()> + Send + Sync + 'static,
+    ) -> Self {
+        self.probe.on_step = Some(Arc::new(on_step));
         self
     }
     pub fn fetch_value(self, coordinate: &str, json: JsonValue) -> Self {
@@ -183,7 +187,7 @@ impl Setup {
                 field_checkers: self.registry.field_checkers.clone(),
                 type_checkers: self.registry.type_checkers.clone(),
             }),
-            resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
+            instrumentation: Arc::new(NoInstrumentation),
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             subscription: None,
@@ -192,6 +196,7 @@ impl Setup {
             engine: Arc::new(TestEngine(engine)),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
             caches: Default::default(),
+            probe: self.probe.clone(),
         })
     }
     pub async fn try_run(&self, query: &str) -> Outcome<ExecutionResult> {
@@ -205,10 +210,6 @@ impl Setup {
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
             plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
-            instrumentation: Arc::new(WithFetchers {
-                fetchers: self.fetchers.clone(),
-                inner: self.instrumentation.clone(),
-            }),
             exception_handler: self.exception_handler.clone(),
         };
         let result = tokio::time::timeout(Duration::from_secs(10), execute(operation)).await;
@@ -428,49 +429,6 @@ impl NodeResolverExecutor for TestNodeResolver {
     ) -> BoxFuture<'a, Outcome<NodeResults>> {
         let values = (self.resolve)(selectors);
         futures_util::future::ready(Ok(selectors.iter().cloned().zip(values).collect())).boxed()
-    }
-}
-
-/// Upstream, the data fetchers of tests are part of the schema.
-struct WithFetchers {
-    fetchers: HashMap<(String, String), Fetcher>,
-    inner: Arc<dyn Instrumentation>,
-}
-struct TestFetcher(Fetcher);
-impl DataFetcher for TestFetcher {
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Fetched {
-        (self.0)(environment)
-    }
-}
-impl Instrumentation for WithFetchers {
-    fn begin_fetch_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<()>> {
-        self.inner.begin_fetch_object(parameters)
-    }
-    fn begin_complete_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
-        self.inner.begin_complete_object(parameters)
-    }
-    fn begin_field_execution(
-        &self,
-        parameters: &ExecutionParameters,
-    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
-        self.inner.begin_field_execution(parameters)
-    }
-    fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
-        self.inner.begin_field_fetching(environment)
-    }
-    fn begin_field_completion(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
-        self.inner.begin_field_completion(parameters)
-    }
-    fn instrument_data_fetcher(
-        &self,
-        fetcher: Arc<dyn DataFetcher>,
-        environment: &Arc<DataFetchingEnvironment>,
-    ) -> Outcome<Arc<dyn DataFetcher>> {
-        let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
-        let coordinate = (object_type, environment.field.field_name().to_string());
-        let own = self.fetchers.get(&coordinate).cloned();
-        let fetcher = own.map_or(fetcher, |own| Arc::new(TestFetcher(own)) as Arc<dyn DataFetcher>);
-        self.inner.instrument_data_fetcher(fetcher, environment)
     }
 }
 

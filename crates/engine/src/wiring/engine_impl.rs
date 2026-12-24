@@ -3,7 +3,6 @@
 //!
 //! The work itself is in `runtime`. This module prepares the state of a request and the parameters of
 //! each execution, and implements the `Engine` trait of `api` on top of that.
-use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Document, OperationType as RootType};
@@ -35,7 +34,7 @@ use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::execution::{execute, find_operation, OperationRequest};
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
 use crate::runtime::instrumentation::tagged_metric::TaggedMetricInstrumentation;
-use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
+use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::object_data::lazy::as_object_data;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::factory::{Parameters, QueryPlanFactory};
@@ -67,32 +66,8 @@ struct Shared {
     query_plan_factory: Arc<dyn QueryPlanFactory>,
     /// Creates selection sets on the full schema.
     selection_set_factory: Arc<dyn EngineSelectionSetFactory>,
-    /// The configured instrumentation, after the one for metrics if there is a meter registry.
+    /// The configured instrumentation, and in it the one for metrics if there is a meter registry.
     instrumentation: Arc<dyn Instrumentation>,
-}
-
-/// Runs `execution` between the hooks of the instrumentation for a whole request.
-pub(super) async fn instrumented(
-    input: &ExecutionInput,
-    instrumentation: &Arc<dyn Instrumentation>,
-    execution: impl Future<Output = Outcome<EngineExecutionResult>>,
-) -> Outcome<EngineExecutionResult> {
-    let observation = instrumentation.begin_execution(input)?;
-    dispatched(&observation)?;
-    let result = execution.await;
-    completed(&observation, result.as_ref().map(EngineExecutionResult::result))?;
-    Ok(match result? {
-        EngineExecutionResult::Complete(result) => {
-            EngineExecutionResult::Complete(instrumentation.instrument_execution_result(result, input).await?)
-        }
-        EngineExecutionResult::Incremental(mut result) => {
-            let initial = std::mem::take(&mut result.initial_result);
-            result.initial_result = instrumentation.instrument_execution_result(initial, input).await?;
-            EngineExecutionResult::Incremental(result)
-        }
-        // The result of each event goes through the instrumentation on its own.
-        subscription @ EngineExecutionResult::Subscription(_) => subscription,
-    })
 }
 
 /// A valid document of a client, ready to be executed.
@@ -103,8 +78,8 @@ pub(super) struct Operation {
 }
 
 impl EngineImpl {
-    /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for
-    /// metrics runs before the configured one.
+    /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for metrics runs within
+    /// the configured one, so it does not measure that.
     pub(crate) fn new(
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
@@ -115,12 +90,10 @@ impl EngineImpl {
     ) -> Self {
         let selection_set_factory = Arc::new(EngineSelectionSetFactoryImpl::new((*full_schema).clone()));
         let metrics = config.meter_registry.clone().map(|meter_registry| {
-            let times_every_field = config.metrics_for_every_field;
-            let metrics: Arc<dyn Instrumentation> =
-                Arc::new(TaggedMetricInstrumentation { meter_registry, times_every_field });
+            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation { meter_registry });
             metrics
         });
-        let instrumentations = metrics.into_iter().chain([config.instrumentation.clone()]);
+        let instrumentations = [config.instrumentation.clone()].into_iter().chain(metrics);
         let instrumentation = ChainedInstrumentation::of(instrumentations.collect());
         Self(Arc::new(Shared {
             instrumentation,
@@ -134,12 +107,14 @@ impl EngineImpl {
         }))
     }
 
-    /// Executes an operation inside the instrumentation, which can replace the input and the result.
-    /// Of an incremental result, only the initial part goes through the instrumentation here.
+    /// Executes a request within the instrumentation.
     async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
         let instrumentation = self.instrumentation_for(&input)?;
-        let input = instrumentation.instrument_execution_input(input)?;
-        instrumented(&input, &instrumentation, self.execute_operation(&input, &instrumentation, is_incremental)).await
+        let execute = |input: ExecutionInput| {
+            let instrumentation = &instrumentation;
+            async move { self.execute_operation(&input, instrumentation, is_incremental).await }.boxed()
+        };
+        instrumentation.around_request(input, Box::new(execute)).await
     }
 
     /// The instrumentation for one execution of `input`.
@@ -158,10 +133,8 @@ impl EngineImpl {
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
         let shared = &self.0;
-        let parse = |input: &ExecutionInput| {
-            parse_and_validate(&shared.schema, &shared.config.query_limits, input, &**instrumentation)
-        };
-        let prepared = shared.document_provider.document(input, &parse)?;
+        let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, &shared.config.query_limits, input);
+        let prepared = shared.document_provider.document(input, &parse);
         let mut errors = prepared.errors.to_vec();
         let failed = |errors| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(errors)));
         let Some(document) = prepared.document else { return failed(errors) };
@@ -194,14 +167,19 @@ impl EngineImpl {
     ) -> Outcome<EngineExecutionResult> {
         let shared = &self.0;
         execute(OperationRequest {
-            request: self.request_state(input, operation.is_introspective, is_incremental, subscription),
+            request: self.request_state(
+                input,
+                instrumentation,
+                operation.is_introspective,
+                is_incremental,
+                subscription,
+            ),
             query: input.operation_text().into(),
             document: operation.document.clone(),
             operation_name: input.operation_name().map(str::to_owned),
             variables: input.variables().clone(),
             root: EngineValue::Null,
             plan_factory: shared.query_plan_factory.clone(),
-            instrumentation: instrumentation.clone(),
             exception_handler: shared.config.data_fetcher_exception_handler.clone(),
         })
         .await
@@ -212,6 +190,7 @@ impl EngineImpl {
     fn request_state(
         &self,
         input: &ExecutionInput,
+        instrumentation: &Arc<dyn Instrumentation>,
         is_introspective: bool,
         incremental_execution_enabled: bool,
         subscription: Option<Arc<SubscriptionStep>>,
@@ -225,7 +204,7 @@ impl EngineImpl {
             request_context: input.request_context().cloned(),
             selection_set_factory: selection_set_factory.clone(),
             dispatcher_registry: dispatcher_registry.clone(),
-            resolver_instrumentation: config.resolver_instrumentation.clone(),
+            instrumentation: instrumentation.clone(),
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,
             incremental_execution_enabled,
@@ -234,6 +213,8 @@ impl EngineImpl {
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             global_id_codec: config.global_id_codec.clone(),
             caches: Default::default(),
+            #[cfg(test)]
+            probe: config.probe.clone(),
         })
     }
 

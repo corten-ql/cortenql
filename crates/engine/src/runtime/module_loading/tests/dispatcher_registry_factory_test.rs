@@ -8,7 +8,6 @@ use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::ModuleException;
-use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
 use crate::runtime::module_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
 };
@@ -93,7 +92,7 @@ const SCHEMA: &str = "type Foo implements Node { id: ID!, a: Int, b: Int }
     extend type Query { foo: Foo }";
 
 fn factory(schema: &EngineSchema) -> DispatcherRegistryFactory {
-    DispatcherRegistryFactory::new(schema, Arc::new(DefaultResolverInstrumentation))
+    DispatcherRegistryFactory::new(schema)
 }
 fn create(modules: &[ModuleResolvers]) -> Result<Arc<DispatcherRegistry>, Throwable> {
     let schema = schema(SCHEMA);

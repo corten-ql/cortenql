@@ -20,8 +20,6 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
-use crate::api::resolver_instrumentation::CortenQLResolverInstrumentation;
-use crate::runtime::instrumentation::dispatchers::InstrumentedNodeResolverDispatcher;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 
@@ -42,19 +40,16 @@ pub struct DispatcherRegistryFactory {
     pub missing_resolver_validator: Arc<dyn Validator<MissingResolverValidationCtx>>,
     /// Asked for the checker of every field and every object type of the schema.
     pub checker_executor_factory: Arc<dyn CheckerExecutorFactory>,
-    /// Wrapped around the node resolvers of the registry.
-    pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
 }
 impl DispatcherRegistryFactory {
     /// A factory with all validations, except that resolvers may be missing.
     ///
     /// It creates no checkers.
-    pub fn new(schema: &EngineSchema, resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>) -> Self {
+    pub fn new(schema: &EngineSchema) -> Self {
         Self {
             validator: Arc::new(ExecutorValidator::new(schema)),
             missing_resolver_validator: Arc::new(Unvalidated),
             checker_executor_factory: Arc::new(NoOpCheckerExecutorFactory),
-            resolver_instrumentation,
         }
     }
 
@@ -62,7 +57,7 @@ impl DispatcherRegistryFactory {
     ///
     /// `builtin_modules` come after `modules`. Modules that fail with a [`ModuleException`] are skipped with a
     /// warning. Two resolvers for the same field or node are an error, also across modules, and so is every failure
-    /// of a validator. Field resolvers are registered without instrumentation, which is added for each request.
+    /// of a validator.
     pub fn create(
         &self,
         schema: &EngineSchema,
@@ -83,10 +78,7 @@ impl DispatcherRegistryFactory {
             registry.field_resolvers.insert(coordinate.clone(), dispatcher);
         }
         for (type_name, executor) in &nodes {
-            let dispatcher = InstrumentedNodeResolverDispatcher {
-                dispatcher: Arc::new(NodeResolverDispatcherImpl::new(executor.clone())),
-                instrumentation: self.resolver_instrumentation.clone(),
-            };
+            let dispatcher = NodeResolverDispatcherImpl::new(executor.clone());
             registry.node_resolvers.insert(type_name.clone(), Arc::new(dispatcher));
         }
         let checker = |executor: &Arc<dyn CheckerExecutor>| -> Arc<dyn CheckerDispatcher> {

@@ -1,6 +1,5 @@
 //! Fields that are only read from memory are written straight into the response (`plain_fields`). The response has to
-//! be the same as on the usual way, which an instrumentation that observes fields asks for.
-use std::sync::{Arc, Mutex};
+//! be the same as on the usual way, which a probe asks for.
 use std::time::Duration;
 
 use futures_util::future::FutureExt;
@@ -11,9 +10,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::instrumentation::{Instrumentation, Observation};
 
 const SDL: &str = "extend type Query { threads: [Thread] page: Page }
     type Thread { id: ID! quote: String kind: Kind size: Int! tags: [[String!]] author: Person comments: [Comment!]
@@ -25,28 +21,13 @@ const SDL: &str = "extend type Query { threads: [Thread] page: Page }
     enum Kind { OPEN CLOSED }
     union Owner = Person | Page";
 
-/// Does not observe anything, but is asked about each field.
-struct EveryField;
-impl Instrumentation for EveryField {}
-
-/// Writes down the fields that take the usual way.
-#[derive(Clone, Default)]
-struct UsualWay(Arc<Mutex<Vec<String>>>);
-impl Instrumentation for UsualWay {
-    fn observes_fields(&self) -> bool {
-        false
-    }
-    fn begin_field_execution(
-        &self,
-        parameters: &ExecutionParameters,
-    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
-        self.0.lock().unwrap().push(parameters.path().to_string());
-        Ok(None)
-    }
+/// Sends every field the usual way.
+fn usual_way() -> Probe {
+    Probe { every_field_has_a_result: true, ..Probe::default() }
 }
 
 /// An engine whose field `threads` gives these objects.
-fn engine(threads: Value, instrumentation: impl Instrumentation + 'static) -> Runner {
+fn engine(threads: Value, probe: Probe) -> Runner {
     let schema = schema(SDL);
     let to_object = |fields: &Value| object(&schema, "Thread", fields.clone()).into();
     let threads: Vec<EngineValue> = threads.as_array().unwrap().iter().map(to_object).collect();
@@ -63,13 +44,13 @@ fn engine(threads: Value, instrumentation: impl Instrumentation + 'static) -> Ru
         .checker("Thread.guarded", Checker::denying("denied"))
         .type_checker("Secret", Checker::denying("denied"))
         .node("Page", NodeResolver::new(load_page))
-        .config(|config| config.instrumentation = Arc::new(instrumentation))
+        .config(|config| config.probe = probe)
         .engine()
 }
 
 /// Runs the query on both ways, which must give the same, and returns the result.
 async fn run(threads: Value, query: &str, variables: Value) -> ExecutionResult {
-    let (usual, plain) = (engine(threads.clone(), EveryField), engine(threads, UsualWay::default()));
+    let (usual, plain) = (engine(threads.clone(), usual_way()), engine(threads, Probe::default()));
     let (usual, plain) = (usual.run_with(query, variables.clone()).await, plain.run_with(query, variables).await);
     assert_eq!(usual.to_specification(), plain.to_specification(), "for {query}");
     plain
@@ -96,12 +77,12 @@ fn thread_with(changes: Value) -> Value {
 
 #[tokio::test]
 async fn only_fields_with_something_to_do_take_the_usual_way() {
-    let usual_way = UsualWay::default();
+    let steps = Steps::default();
     let query = "{ threads { __typename id tags author { name } comments { body author { name } } page { id title author { name } }
         secret { value } guarded owner { ... on Person { name } } } }";
-    let result = engine(json!([thread()]), usual_way.clone()).run(query).await;
+    let result = engine(json!([thread()]), steps.paths(Step::ExecuteField)).run(query).await;
     assert_eq!(["/threads[0]/guarded", "/threads[0]/secret"], error_paths(&result)[..]);
-    let mut fields = usual_way.0.lock().unwrap().clone();
+    let mut fields = steps.get();
     fields.sort();
     let below = ["guarded", "owner", "page", "page/id", "secret"];
     let expected: Vec<_> = below.iter().map(|field| format!("/threads[0]/{field}")).collect();
@@ -111,10 +92,10 @@ async fn only_fields_with_something_to_do_take_the_usual_way() {
 
 #[tokio::test]
 async fn an_object_with_a_resolver_below_takes_the_usual_way_only_down_to_it() {
-    let usual_way = UsualWay::default();
+    let steps = Steps::default();
     let query = "{ threads { quote comments { body summary author { name } } } }";
-    engine(json!([thread()]), usual_way.clone()).run(query).await;
-    let fields = usual_way.0.lock().unwrap().clone();
+    engine(json!([thread()]), steps.paths(Step::ExecuteField)).run(query).await;
+    let fields = steps.get();
     assert!(fields.contains(&"/threads[0]/comments[1]/summary".into()));
     // The resolver requires the `body` and the author, and reads the results of the usual way.
     assert!(!fields.contains(&"/threads[0]/quote".into()));
@@ -199,12 +180,12 @@ async fn deep_queries_give_the_same_response() {
 #[tokio::test]
 async fn accepting_parts_changes_nothing_without_a_defer() {
     let query = "{ threads { quote author { name } comments { body } } }";
-    let usual_way = UsualWay::default();
-    let engine = engine(json!([thread()]), usual_way.clone());
+    let steps = Steps::default();
+    let engine = engine(json!([thread()]), steps.paths(Step::ExecuteField));
     let EngineExecutionResult::Complete(result) = engine.run_incrementally(query, json!({})).await else {
         panic!("there is no `@defer`")
     };
-    assert_eq!(["/threads".to_owned()], usual_way.0.lock().unwrap()[..]);
+    assert_eq!(["/threads".to_owned()], steps.get()[..]);
     assert_eq!(engine.run(query).await.to_specification(), result.to_specification());
 
     let deferred = "{ threads { quote ... @defer { author { name } } } }";
@@ -219,7 +200,7 @@ async fn later_requests_get_the_same_response() {
         thread_with(json!({"owner": {"__typename": "Person", "name": "Ada"}})),
         thread_with(json!({"owner": {"__typename": "Page", "id": "1", "title": "Home"}})),
     ]);
-    let engine = engine(people, UsualWay::default());
+    let engine = engine(people, Probe::default());
     let fixed = "{ threads { quote owner { __typename ... on Person { name } ... on Page { title } } } }";
     let first = engine.run(fixed).await.to_specification();
     assert_eq!(json!({"__typename": "Page", "title": "Home"}), first["data"]["threads"][1]["owner"]);
@@ -253,21 +234,8 @@ async fn a_node_that_refers_to_itself_does_not_keep_the_response_waiting() {
     engine.assert_data("{ page { views next { title next { title } } } }", expected).await;
 }
 
-/// Writes down the objects that are completed on their own, and not as a part of a list.
-#[derive(Clone, Default)]
-struct Objects(Arc<Mutex<Vec<String>>>);
-impl Instrumentation for Objects {
-    fn observes_fields(&self) -> bool {
-        false
-    }
-    fn begin_complete_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<Value>> {
-        self.0.lock().unwrap().push(parameters.path().to_string());
-        Ok(None)
-    }
-}
-
 /// An engine whose resolvers return lists, some with wrong items.
-fn engine_with_lists(instrumentation: impl Instrumentation + 'static) -> Runner {
+fn engine_with_lists(probe: Probe) -> Runner {
     let schema = schema(
         "extend type Query { people: [Person] wrong: [Person] strict: [Person!] rows: [[Person!]] words: [String!]
             kinds: [Kind] notList: [Person] names: String }
@@ -294,17 +262,17 @@ fn engine_with_lists(instrumentation: impl Instrumentation + 'static) -> Runner 
         .field("Query.notList", Resolver::value(ada()))
         .field("Query.names", names.query(required("Query", "people { name }")))
         .field("Person.shout", shout.object(required("Person", "name")))
-        .config(|config| config.instrumentation = Arc::new(instrumentation))
+        .config(|config| config.probe = probe)
         .engine()
 }
 
 #[tokio::test]
 async fn the_list_of_a_resolver_is_written_in_one_go() {
-    let objects = Objects::default();
-    let result = engine_with_lists(objects.clone()).run("{ people { name friends { name } } }").await;
+    let steps = Steps::default();
+    let result = engine_with_lists(steps.paths(Step::CompleteObject)).run("{ people { name friends { name } } }").await;
     let ada = json!({"name": "Ada", "friends": [{"name": "Bob"}]});
     assert_eq!(json!({"people": [ada, null, ada]}), data(&result));
-    assert_eq!(1, objects.0.lock().unwrap().len(), "only the root is completed");
+    assert_eq!(1, steps.get().len(), "only the root is completed");
 }
 
 #[tokio::test]
@@ -326,7 +294,7 @@ async fn the_list_of_a_resolver_gives_the_same_response_as_on_the_usual_way() {
         ("{ notList { name } people { name } }", 1),
     ];
     for (query, count) in queries {
-        let (usual, plain) = (engine_with_lists(EveryField), engine_with_lists(UsualWay::default()));
+        let (usual, plain) = (engine_with_lists(usual_way()), engine_with_lists(Probe::default()));
         let (usual, plain) = (usual.run(query).await, plain.run(query).await);
         assert_eq!(usual.to_specification(), plain.to_specification(), "for {query}");
         assert_eq!(count, plain.errors.len(), "for {query}: {:?}", errors(&plain));

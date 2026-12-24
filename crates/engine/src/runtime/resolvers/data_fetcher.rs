@@ -162,7 +162,7 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
         return INTROSPECTION.clone();
     }
     let resolver = |resolver: &Arc<dyn FieldResolverDispatcher>| -> Arc<dyn DataFetcher> {
-        Arc::new(ResolverDataFetcher::new(&object_type.name, field_name, resolver.clone(), parameters))
+        Arc::new(ResolverDataFetcher::new(&object_type.name, field_name, resolver.clone()))
     };
     let resolver =
         || parameters.request.dispatcher_registry.field_resolver(&object_type.name, field_name).map(resolver);

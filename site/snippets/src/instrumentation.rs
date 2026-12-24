@@ -22,26 +22,19 @@ async fn next_reading(_: FieldContext<query::NextReading>) -> FieldResult<query:
 pub type Log = Arc<Mutex<Vec<String>>>;
 
 // ANCHOR: instrumentation
-use cortenql::engine::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
-};
+use cortenql::engine::api::engine_value::EngineValue;
+use cortenql::engine::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
 
 /// Writes a line for every call of a resolver.
 struct LogResolvers(Log);
 
-impl CortenQLResolverInstrumentation for LogResolvers {
-    fn instrument_resolver_execution<'a>(
-        &'a self,
-        resolver: ResolverFunction<'a>,
-        parameters: &'a InstrumentExecuteResolverParameters,
-    ) -> ResolverFunction<'a> {
-        Box::new(move || {
-            Box::pin(async move {
-                let result = resolver().await;
-                let outcome = if result.is_ok() { "ok" } else { "failed" };
-                self.0.lock().unwrap().push(format!("{} {outcome}", parameters.resolver_metadata.name));
-                result
-            })
+impl Instrumentation for LogResolvers {
+    fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
+        Box::pin(async move {
+            let result = call.await;
+            let outcome = if result.is_ok() { "ok" } else { "failed" };
+            self.0.lock().unwrap().push(format!("{} {outcome}", resolver.metadata.name));
+            result
         })
     }
 }
@@ -58,7 +51,7 @@ pub async fn service(log: Log) -> Result<CortenQL> {
         errors.lock().unwrap().push(format!("error in {field}: {error}"));
     };
     compose([Module::new(generated::SDL, resolvers!("shop")?)])?
-        .with_resolver_instrumentation(Arc::new(LogResolvers(log)))
+        .with_instrumentation(Arc::new(LogResolvers(log)))
         .with_resolver_error_reporter(Arc::new(report))
         .build()
         .await

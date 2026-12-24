@@ -4,12 +4,6 @@ use std::sync::{Arc, Mutex};
 use serde_json::json;
 
 use super::harness::*;
-use crate::api::engine_value::EngineValue;
-use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::execution::step_info::ExecutionStepInfo;
-use crate::runtime::instrumentation::{Instrumentation, Observation};
-use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 /// Reads a field through the objects at the path.
 fn read(selections: &str, path: &'static str) -> Resolver {
@@ -103,45 +97,27 @@ async fn checks_below_a_parent_can_fail() {
     assert!(error.contains("no access to the name"), "{error}");
 }
 
-#[derive(Default)]
-struct Fields {
-    executed: Mutex<Vec<String>>,
-    fetched: Mutex<Vec<String>>,
-}
-fn coordinate(step: &ExecutionStepInfo) -> Outcome<String> {
-    Ok(format!("{}.{}", step.object_type()?.name, step.field_definition()?.name))
-}
-impl Instrumentation for Fields {
-    fn begin_field_execution(
-        &self,
-        parameters: &ExecutionParameters,
-    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
-        self.executed.lock().unwrap().push(coordinate(&parameters.step_info)?);
-        Ok(None)
-    }
-    fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
-        self.fetched.lock().unwrap().push(coordinate(&environment.parameters.step_info)?);
-        Ok(None)
-    }
-}
-
 #[tokio::test]
-async fn parent_fields_are_not_instrumented() {
-    let (fields, checks) = (Arc::new(Fields::default()), Arc::new(Mutex::new(0)));
-    let (instrumentation, checked) = (fields.clone(), checks.clone());
-    let checker = Checker::new(move |_, _| {
-        *checked.lock().unwrap() += 1;
-        Ok(())
-    });
-    let runner = company("Company", read("parent { name }", "parent.name"))
-        .checker("Company.name", checker)
-        .config(|config| config.instrumentation = instrumentation)
-        .engine();
-    runner.assert_data("{ company { user { read } } }", json!({"company": {"user": {"read": "Acme"}}})).await;
-    assert_eq!(1, *checks.lock().unwrap());
-    for names in [&fields.executed, &fields.fetched] {
-        let names = names.lock().unwrap();
-        assert!(names.iter().any(|name| name == "Company.name"), "{names:?}");
-        assert!(!names.iter().any(|name| name == "User.parent"), "{names:?}");
+async fn parent_fields_are_not_fetched() {
+    for step in [Step::ExecuteField, Step::FetchField] {
+        let (steps, checks) = (Steps::default(), Arc::new(Mutex::new(0)));
+        let checked = checks.clone();
+        let checker = Checker::new(move |_, _| {
+            *checked.lock().unwrap() += 1;
+            Ok(())
+        });
+        let probe = steps.probe(step, |parameters| {
+            let step = &parameters.step_info;
+            Ok(format!("{}.{}", step.object_type()?.name, step.field_definition()?.name))
+        });
+        let runner = company("Company", read("parent { name }", "parent.name"))
+            .checker("Company.name", checker)
+            .config(|config| config.probe = probe)
+            .engine();
+        runner.assert_data("{ company { user { read } } }", json!({"company": {"user": {"read": "Acme"}}})).await;
+        assert_eq!(1, *checks.lock().unwrap());
+        let names = steps.get();
+        assert!(names.contains(&"Company.name".to_owned()), "{names:?}");
+        assert!(!names.contains(&"User.parent".to_owned()), "{names:?}");
     }
 }

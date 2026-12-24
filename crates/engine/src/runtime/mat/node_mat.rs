@@ -15,7 +15,7 @@ use super::{
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObject, NodeReference};
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::runtime::execution::field_resolver::{prepare_plan_launch, with_node_observation};
+use crate::runtime::execution::field_resolver::prepare_plan_launch;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
 use crate::runtime::select::ExecutionSelectionSet;
@@ -66,8 +66,7 @@ impl NodeMat {
             ExecutionSelectionSet::create(&context, type_name, plan.selection_set.clone(), Some(plan.clone()))?;
         let selections: Arc<dyn EngineSelectionSet> = Arc::new(selections);
         let context = selection.engine_execution_context();
-        let resolve = self.reference.resolve_data(&selections, &context);
-        let data = with_node_observation(selection, type_name, resolve).await?;
+        let data = self.reference.resolve_data(&selections, &context).await?;
 
         let finder = CoverageFinder {
             schema: selection.schema().clone(),

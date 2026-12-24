@@ -5,7 +5,6 @@ use crate::api::error_reporter::{ErrorReporter, NoopErrorReporter};
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
-use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, DefaultResolverInstrumentation};
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::mat::MatSettings;
 use crate::runtime::query_plan::cached::{MeterRegistry, DEFAULT_MAXIMUM_BYTES};
@@ -31,14 +30,13 @@ pub struct EngineConfiguration {
     pub query_plan_cache_bytes: u64,
     /// What the queries of clients may ask for.
     pub query_limits: QueryLimits,
-    /// Whether `meter_registry` also gets the time of fields without a resolver. This is slow for large responses.
-    pub metrics_for_every_field: bool,
     /// Several can be combined with `ChainedInstrumentation`.
     pub instrumentation: Arc<dyn Instrumentation>,
-    /// Observes resolvers. The default does nothing.
-    pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
     /// Shared by all module APIs, so they can read each other's IDs. The default is the standard format.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
+    /// What a test wants to see or change.
+    #[cfg(test)]
+    pub probe: crate::runtime::execution::probe::Probe,
 }
 impl Default for EngineConfiguration {
     fn default() -> Self {
@@ -53,10 +51,10 @@ impl Default for EngineConfiguration {
             meter_registry: None,
             query_plan_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             query_limits: QueryLimits::default(),
-            metrics_for_every_field: false,
             instrumentation: Arc::new(NoInstrumentation),
-            resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
+            #[cfg(test)]
+            probe: Default::default(),
         }
     }
 }

@@ -9,9 +9,8 @@
 //! second case keeps the request running in the background while the client reads the updates.
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use cortenql_errors::throwable::Throwable;
 use futures_util::future::{abortable, select, BoxFuture, Either, FutureExt};
 use futures_util::stream::{self, FuturesUnordered, StreamExt};
 use tokio::sync::{mpsc, oneshot};
@@ -25,7 +24,6 @@ use crate::api::result_path::ResultPath;
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::group::Work;
 use crate::runtime::incremental::defer::{DeliveryGroup, GroupIds};
-use crate::runtime::instrumentation::IncrementalObserver;
 use crate::runtime::value::cancellation;
 use crate::runtime::value::Outcome;
 use crate::runtime::work_graph::{GroupValue, WorkEvent, WorkGraph};
@@ -136,54 +134,6 @@ fn incremental_entry(ids: &GroupIds, group: &Arc<DeliveryGroup>, value: GroupVal
     IncrementalEntry::Object { id: ids.ensure(group), data: value.data, errors: value.errors, sub_path }
 }
 
-/// Tells the observer of a request about everything that the client gets, and about the end.
-#[derive(Default, Clone)]
-pub(crate) struct Observing(Arc<Mutex<OnEnd>>);
-/// The observer, until the end has been reported.
-///
-/// If it is dropped while it still has the observer, the request was dropped, and the observer is told about a
-/// cancellation.
-#[derive(Default)]
-struct OnEnd(Option<Arc<dyn IncrementalObserver>>);
-
-impl Observing {
-    /// Sets the observer of the request. `None` observes nothing.
-    pub fn start(&self, observer: Option<Arc<dyn IncrementalObserver>>) {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).0 = observer;
-    }
-    /// The observer, unless the end has been reported already.
-    fn observer(&self) -> Option<Arc<dyn IncrementalObserver>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).0.clone()
-    }
-    /// Reports the first result. `pending` is empty if the result is complete.
-    pub fn initial_result(&self, result: &ExecutionResult, pending: &[PendingEntry]) {
-        if let Some(observer) = self.observer() {
-            observer.on_initial_result(result, pending);
-        }
-    }
-    /// Reports a later payload.
-    fn update(&self, update: &IncrementalUpdate) {
-        if let Some(observer) = self.observer() {
-            observer.on_update(update);
-        }
-    }
-    /// Reports the end, once: later calls and the drop do nothing.
-    pub fn completed(&self, failure: Option<&Throwable>) {
-        let observer = self.0.lock().unwrap_or_else(PoisonError::into_inner).0.take();
-        if let Some(observer) = observer {
-            observer.on_completed(failure);
-        }
-    }
-}
-/// Without a result, the request was dropped.
-impl Drop for OnEnd {
-    fn drop(&mut self) {
-        if let Some(observer) = self.0.take() {
-            observer.on_completed(Some(&cancellation("Incremental execution cancelled")));
-        }
-    }
-}
-
 /// The first result, with the groups that are still to come.
 type InitialResult = (ExecutionResult, Vec<PendingEntry>);
 
@@ -210,24 +160,15 @@ pub(crate) fn delivery() -> (Delivery, Delivered) {
 impl Delivery {
     /// Delivers the first result, and then everything that is left.
     ///
-    /// The observer sees each part before it is sent. Parts are still produced if nobody receives them; the caller
-    /// stops the work by dropping this future. `Err` is a mistake in the engine.
-    pub async fn deliver(
-        self,
-        result: ExecutionResult,
-        work: Work,
-        ids: &GroupIds,
-        observing: &Observing,
-    ) -> Outcome<()> {
+    /// Parts are still produced if nobody receives them; the caller stops the work by dropping this
+    /// future. `Err` is a mistake in the engine.
+    pub async fn deliver(self, result: ExecutionResult, work: Work, ids: &GroupIds) -> Outcome<()> {
         let queue = WorkQueue::new(work);
         let pending = pending_entries(ids, &queue.initial_groups);
-        observing.initial_result(&result, &pending);
         // If nobody receives the results, the request is being cancelled.
         let _ = self.initial.send((result, pending));
         let on_events = |events| {
-            let update = to_update(ids, events);
-            observing.update(&update);
-            let _ = self.updates.send(update);
+            let _ = self.updates.send(to_update(ids, events));
         };
         queue.run(on_events).await
     }

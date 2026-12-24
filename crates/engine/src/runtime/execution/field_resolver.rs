@@ -11,7 +11,6 @@
 //! makes progress while something waits for it. What fetches an object waits for everything below it, and so
 //! keeps all of it going.
 use std::collections::VecDeque;
-use std::future::Future;
 use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::Type;
@@ -34,9 +33,10 @@ use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedVa
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
 use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
+#[cfg(test)]
+use crate::runtime::execution::probe::Step;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::incremental::defer::ExecutionPlan;
-use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
 use crate::runtime::mat::{
     embedded_mat_source, is_field_mat_backed, is_node_mat_backed, node_initial_resolution_filter, selected_key_tree,
     FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat,
@@ -89,8 +89,7 @@ impl Dispatch<()> {
 /// Fetches the selected fields of the current object, and everything below them.
 ///
 /// The returned value is done when all of it is fetched, including deferred fields. Failures of single
-/// fields are stored with the fields and do not fail it. `Err` means that fetching could not start, for
-/// example because an instrumentation failed.
+/// fields are stored with the fields and do not fail it. `Err` means that fetching could not start.
 pub fn fetch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Value<()>> {
     Ok(dispatch_object(parameters, mode)?.deep)
 }
@@ -103,23 +102,15 @@ fn mode_for(parameters: &ExecutionParameters, object_type: &GraphQLObjectType) -
     }
 }
 
-/// Starts the fields of the current object, between the `begin_fetch_object` hooks of the instrumentation.
+/// Starts the fields of the current object.
 ///
-/// Calls `set_fields_resolved` on the object when its own fields are fetched. The instrumentation is told that
-/// the object is complete when everything below it is fetched too.
+/// Calls `set_fields_resolved` on the object when its own fields are fetched.
 fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<Dispatch<()>> {
-    let observation = parameters.constants.instrumentation.begin_fetch_object(parameters)?;
-    dispatched(&observation)?;
-    let dispatch = prepare_reader(parameters).and_then(|reader| {
-        let parameters = parameters.clone();
-        Dispatch::flatten(reader.map(move |reader| dispatch_fields(&parameters, mode, reader.as_ref()))?)
-    });
-    let dispatch = match dispatch {
-        Ok(dispatch) => dispatch,
-        Err(failure) => {
-            completed(&observation, Err(&failure))?;
-            return Err(failure);
-        }
+    #[cfg(test)]
+    parameters.request.probe.step(Step::FetchObject, parameters)?;
+    let dispatch = {
+        let (reader, parameters) = (prepare_reader(parameters)?, parameters.clone());
+        Dispatch::flatten(reader.map(move |reader| dispatch_fields(&parameters, mode, reader.as_ref()))?)?
     };
     let object = parameters.current_object_engine_result.clone();
     let resolved = dispatch.shallow.clone().then(move |_| {
@@ -127,13 +118,6 @@ fn dispatch_object(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
         Ok(Value::Ready(()))
     })?;
     let deep = parameters.scope().wait_all([&resolved, &dispatch.deep]);
-    if observation.is_none() {
-        return Ok(Dispatch { deep, ..dispatch });
-    }
-    let deep = deep.then(move |outcome| {
-        completed(&observation, outcome.as_ref())?;
-        Ok(Value::from_outcome(outcome))
-    })?;
     Ok(Dispatch { deep, ..dispatch })
 }
 
@@ -321,8 +305,7 @@ fn serial_step(
 /// Fetches a field, unless that was done before. The parameters are those of the field.
 ///
 /// `reader` reads the field from a materialization of the object, if it is in one. With `resolve_nested`
-/// the objects below the field are fetched too. A `@parent` field is not reported to the
-/// instrumentation as a field execution.
+/// the objects below the field are fetched too.
 ///
 /// Does nothing if the arguments of the field are invalid, such as a null variable for a non-null one. That only
 /// concerns this field, and `field_completer` reports it.
@@ -340,9 +323,10 @@ fn resolve_field(
     let environment = DataFetchingEnvironment::new(parameters)?;
     let key = result_key(parameters, field)?;
     let is_parent = is_parent_field(parameters.step_info.field_definition()?);
-    let instrumentation = &parameters.constants.instrumentation;
-    let observation = if is_parent { None } else { instrumentation.begin_field_execution(parameters)? };
-    dispatched(&observation)?;
+    #[cfg(test)]
+    if !is_parent {
+        parameters.request.probe.step(Step::ExecuteField, parameters)?;
+    }
 
     let result = parameters.current_object_engine_result.compute_if_absent(&key, || {
         launch_field_child_plans(parameters, field)?;
@@ -355,16 +339,12 @@ fn resolve_field(
 
     let nested = {
         let (parameters, field) = (parameters.clone(), field.clone());
-        result.clone().then(move |outcome| {
-            let outcome = outcome.and_then(raw_result);
-            completed(&observation, outcome.as_ref())?;
-            match outcome {
-                Ok(result) if resolve_nested => {
-                    let ty = parameters.step_info.ty.clone();
-                    fetch_nested_object(&result, &ty, &field, &parameters).map(Value::Ready)
-                }
-                _ => Ok(Value::Ready(Dispatch::done())),
+        result.clone().then(move |outcome| match outcome.and_then(raw_result) {
+            Ok(result) if resolve_nested => {
+                let ty = parameters.step_info.ty.clone();
+                fetch_nested_object(&result, &ty, &field, &parameters).map(Value::Ready)
             }
+            _ => Ok(Value::Ready(Dispatch::done())),
         })?
     };
     let nested = Dispatch::flatten(nested)?;
@@ -398,7 +378,6 @@ pub async fn resolve_shallow_field_result(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
 ) -> Outcome<Arc<FieldResolutionResult>> {
-    // This one first, because an instrumentation can fail it.
     resolve_field(parameters, field, None, false)?.deep.wait().await?;
     let object = &parameters.current_object_engine_result;
     let type_name = object.object_type().name.as_str();
@@ -559,15 +538,12 @@ fn try_fetch_field(
         Some(ledger) => Arc::new(ledger),
         None => data_fetcher_for(parameters, field.field_name()),
     };
-    let RawFetch { fetched, raw, is_observed } = fetch_raw_value(parameters, field, environment, fetcher, gate)?;
+    let (_, fetched) = fetch_raw_value(parameters, field, environment, fetcher, gate)?;
 
     let field_type = parameters.step_info.unwrapped_non_null_type();
     let result = resolution_result(parameters, field, &field_type, fetched)?;
     let check = combine_with_type_check(parameters, environment, field_check.clone(), &field_type, result.clone())?;
-    if !is_observed {
-        return Ok((result, check));
-    }
-    Ok((result, parameters.scope().drive(observe_check(raw, check)?)))
+    Ok((result, check))
 }
 
 /// Whether the current field belongs to the mutation or subscription type, or to an object that only
@@ -581,20 +557,6 @@ pub(crate) fn is_mutation_or_subscription_field(parameters: &ExecutionParameters
     Ok(is_root || mode_for(parameters, object_type) == ExecutionMode::Serial)
 }
 
-/// A fetched value, with the observation of `begin_field_fetching` that the caller has to complete. It is `None`
-/// if nobody observes, or if it is completed already.
-type Observed = (EngineValue, Observation<EngineValue>);
-
-/// What `fetch_raw_value` gives.
-struct RawFetch {
-    /// The value with its errors, or the failure wrapped in a `FieldFetchingException`.
-    fetched: Value<FetchedValue>,
-    /// The value as the data fetcher returned it.
-    raw: Value<Observed>,
-    /// Whether there was an observation at all.
-    is_observed: bool,
-}
-
 /// Runs the resolver of a field again. Gives its value before and after the engine looked at it.
 pub(crate) fn fetch_again(
     parameters: &Arc<ExecutionParameters>,
@@ -602,54 +564,41 @@ pub(crate) fn fetch_again(
 ) -> Outcome<(Value<EngineValue>, Value<FetchedValue>)> {
     let environment = DataFetchingEnvironment::new(parameters)?;
     let fetcher = data_fetcher_for(parameters, field.field_name());
-    let RawFetch { fetched, raw, .. } = fetch_raw_value(parameters, field, &environment, fetcher, None)?;
-    let observed = observe_check(raw.clone(), Value::Ready(SlotValue::Null))?;
-    Ok((raw.map(|(value, _)| Ok(value))?, observed.and_then(move |_| Ok(fetched))?))
+    fetch_raw_value(parameters, field, &environment, fetcher, None)
 }
 
 /// Runs the data fetcher. With a gate, only if that check succeeds, and otherwise gives null.
+///
+/// Gives the value as the data fetcher returned it, and with its errors taken out of it or its failure wrapped in a
+/// `FieldFetchingException`.
 fn fetch_raw_value(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
     fetcher: Arc<dyn DataFetcher>,
     gate: Option<CheckValue>,
-) -> Outcome<RawFetch> {
-    let instrumentation = &parameters.constants.instrumentation;
-    let observation = instrumentation.begin_field_fetching(environment)?;
-    dispatched(&observation)?;
-    let fetcher = instrumentation.instrument_data_fetcher(fetcher, environment)?;
-    let fetch = {
-        let (environment, observation) = (environment.clone(), observation.clone());
-        move || {
-            fetcher.get(&environment).unwrap_or_else(Value::Failed).then(move |value| {
-                Ok(match value {
-                    Ok(value) => Value::Ready((value, observation)),
-                    Err(failure) => {
-                        complete_or_log(&observation, Err(&failure));
-                        Value::Failed(failure)
-                    }
-                })
-            })
-        }
-    };
-    let is_observed = observation.is_some();
+) -> Outcome<(Value<EngineValue>, Value<FetchedValue>)> {
+    #[cfg(test)]
+    parameters.request.probe.step(Step::FetchField, parameters)?;
+    #[cfg(test)]
+    let fetcher = parameters.request.probe.fetcher(fetcher, environment);
+    let environment = environment.clone();
+    let fetch = move || fetcher.get(&environment).unwrap_or_else(Value::Failed);
     let subscription = parameters.request.subscription.clone();
     let raw = match gate {
-        None => fetch()?,
+        None => fetch(),
         Some(check) => check.then(move |check| match check_failure(check) {
-            Some(failure) => {
+            Some(_) => {
                 if let Some(step) = subscription {
                     step.refuse();
                 }
-                complete_or_log(&observation, Err(&failure));
-                Ok(Value::Ready((EngineValue::Null, None)))
+                Ok(Value::Ready(EngineValue::Null))
             }
-            None => fetch(),
+            None => Ok(fetch()),
         })?,
     };
     let fetched = raw.clone().then(to_fetched(parameters, field))?;
-    Ok(RawFetch { fetched, raw, is_observed })
+    Ok((raw, fetched))
 }
 
 /// Gives a function that unwraps a fetched value, or wraps the failure of the data fetcher with the
@@ -657,11 +606,11 @@ fn fetch_raw_value(
 fn to_fetched(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
-) -> impl FnOnce(Outcome<Observed>) -> Outcome<Value<FetchedValue>> + Send + 'static {
+) -> impl FnOnce(Outcome<EngineValue>) -> Outcome<Value<FetchedValue>> + Send + 'static {
     let (parameters, field) = (parameters.clone(), field.clone());
     move |value| {
         Ok(match value {
-            Ok((value, _)) => Value::Ready(to_fetched_value(value)),
+            Ok(value) => Value::Ready(to_fetched_value(value)),
             Err(failure) => {
                 let location = field_location(&parameters, &field);
                 Value::Failed(FieldFetchingException::wrap(failure, parameters.path().clone(), location))
@@ -670,33 +619,12 @@ fn to_fetched(
     }
 }
 
-/// Completes the observation of a field that was fetched when its access check is done. Gives the check.
-///
-/// If fetching fails, the observation is completed by then: that failure comes before one of the check.
-fn observe_check(raw: Value<Observed>, check: CheckValue) -> Outcome<CheckValue> {
-    raw.then(move |raw| match raw {
-        Ok((value, observation)) if observation.is_some() => check.then(move |check| {
-            match check_failure(check.clone()) {
-                Some(failure) => complete_or_log(&observation, Err(&failure)),
-                None => complete_or_log(&observation, Ok(&value)),
-            }
-            Ok(Value::from_outcome(check))
-        }),
-        _ => Ok(check),
-    })
-}
 /// Why an access check does not allow access, if so.
 fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
     match check {
         Ok(SlotValue::Checker(CheckerResult::Error(error))) => Some(error.error()),
         Ok(_) => None,
         Err(failure) => Some(failure),
-    }
-}
-/// The field is fetched by now, so the failure of an instrumentation can only be logged.
-fn complete_or_log(observation: &Observation<EngineValue>, result: Result<&EngineValue, &Throwable>) {
-    if let Err(failure) = completed(observation, result) {
-        log::error!("An instrumentation failed after a field was fetched: {failure}");
     }
 }
 
@@ -951,7 +879,7 @@ fn resolve_lazy_object(
     parameters.request.add_result(&result);
     let (parameters, pending) = (parameters.clone(), result.clone());
     parameters.scope().clone().launch(async move {
-        let data = resolve_lazy_data(&parameters, &object_type, &lazy).await;
+        let data = resolve_lazy_data(&parameters, &lazy).await;
         if !matches!(data, Ok(Some(_))) {
             parameters.request.note_failure();
         }
@@ -984,7 +912,7 @@ fn resolve_selective_node(
             let shape = shape.without_empty_type_branches();
             if shape.is_empty() {
                 // Others may read from the reference itself, and wait until it is resolved.
-                resolve_lazy_data(&parameters, &object_type, &LazyEngineObjectData::Node(node)).await?;
+                resolve_lazy_data(&parameters, &LazyEngineObjectData::Node(node)).await?;
             } else {
                 let handle: Arc<dyn ExecutionHandle> = traversal;
                 ledger.materialize_initial(&shape, &handle).await?;
@@ -1005,38 +933,15 @@ fn resolve_selective_node(
     })
 }
 
-/// Resolves a reference with the selections on the current field, observed as a node fetch.
-/// Gives `None` if the object turns out to be null.
+/// Resolves a reference with the selections on the current field. Gives `None` if the object turns out to be null.
 async fn resolve_lazy_data(
     parameters: &Arc<ExecutionParameters>,
-    object_type: &GraphQLObjectType,
     lazy: &LazyEngineObjectData,
 ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
     let context = parameters.engine_execution_context();
-    let resolve = async {
-        let selections = engine_selection_set(parameters, &context)?;
-        let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
-        lazy.resolve_data(&selections, &context).await
-    };
-    with_node_observation(parameters, &object_type.name, resolve).await
-}
-
-/// Lets the instrumentation observe how an object of this type is resolved. Gives the outcome of
-/// `resolve`, or the failure of the instrumentation.
-pub(crate) async fn with_node_observation<T>(
-    parameters: &ExecutionParameters,
-    type_name: &str,
-    resolve: impl Future<Output = Outcome<T>>,
-) -> Outcome<T> {
-    let resolver = parameters.request.dispatcher_registry.node_resolver(type_name);
-    let observation = parameters.constants.instrumentation.begin_node_fetching(&NodeFetchingParameters {
-        required_by: parameters.plan.query_plan.attribution.clone(),
-        resolver_metadata: resolver.map(|resolver| resolver.resolver_metadata().clone()),
-    })?;
-    dispatched(&observation)?;
-    let data = resolve.await;
-    completed(&observation, data.as_ref().map(|_| &()))?;
-    data
+    let selections = engine_selection_set(parameters, &context)?;
+    let selections = selections.ok_or_else(|| illegal_state("Expected selections for an object"))?;
+    lazy.resolve_data(&selections, &context).await
 }
 
 /// Fetches the fields of the objects in a list, or in lists in it.
