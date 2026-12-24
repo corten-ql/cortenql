@@ -79,8 +79,8 @@ impl CortenQL {
     ///
     /// Invalid operations and failed resolvers are not an `Err`: they are errors in the result, and a failed
     /// field is null in its data. The same holds for a `schema_id` that the service does not have. `Err` means
-    /// that the engine itself failed. `@defer` has no effect here; use
-    /// [`reactive_execute`](Self::reactive_execute) for incremental results.
+    /// that the engine itself failed. `@defer` has no effect here, and a subscription is an error, since there is
+    /// only one result; use [`reactive_execute`](Self::reactive_execute) for these.
     ///
     /// The future does nothing until it is polled, and runs wherever the caller polls it. To run it on another
     /// task or runtime, spawn the future there.
@@ -108,15 +108,20 @@ impl CortenQL {
             EngineExecutionResult::Complete(result) => {
                 Ok(standard_result(EngineResult { is_data_present: true, ..result }))
             }
-            EngineExecutionResult::Incremental(_) => {
+            EngineExecutionResult::Incremental(_) | EngineExecutionResult::Subscription(_) => {
                 Err(IllegalStateException("Expected a standard execution result".into()).into())
             }
         }
     }
 
     /// Yields either one standard result, or an initial result followed by its updates in
-    /// delivery order. Nothing runs until the stream is polled, and dropping it cancels the
-    /// execution.
+    /// delivery order, or a standard result for each event of a subscription. Nothing runs until the
+    /// stream is polled, and dropping it cancels the execution.
+    ///
+    /// A subscription that cannot start gives one result with the errors. The next event is only taken when the
+    /// result of the one before it was, and each is executed like a new request: it sees new data, and the access
+    /// checks run again. The stream ends with the events, with the first of them that is an `Err`, or when the check
+    /// of the subscription field refuses one.
     pub fn reactive_execute<'a>(
         &'a self,
         execution_input: ExecutionInput,
@@ -133,8 +138,8 @@ impl CortenQL {
         Ok(scopes_of(&self.schema(schema_id)?))
     }
 
-    /// Runs an operation with incremental delivery enabled. The stream has one standard result, or the initial
-    /// result and then each update.
+    /// Runs an operation with incremental delivery enabled. The stream has one standard result, the initial
+    /// result and then each update, or the result of each event.
     async fn execute_incrementally(
         &self,
         input: ExecutionInput,
@@ -152,6 +157,9 @@ impl CortenQL {
                 let (initial, updates) = initial_result(result);
                 let updates = updates.map(|update| Ok(ExecutionResult::Update(update_result(update?))));
                 only(ExecutionResult::Initial(initial)).chain(updates).boxed()
+            }
+            EngineExecutionResult::Subscription(results) => {
+                results.map(|result| Ok(ExecutionResult::Standard(standard_result(result?)))).boxed()
             }
         })
     }
