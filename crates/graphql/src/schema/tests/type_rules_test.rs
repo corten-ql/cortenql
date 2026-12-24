@@ -30,7 +30,7 @@ fn only_allowed_scalars_are_defined() {
     let rule = || NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS);
     let code = "CUSTOM_SCALAR_NOT_ALLOWED";
     check(rule(), "type Query { a: String b: Int c: Float d: Boolean e: ID }", &[]);
-    check(rule(), "scalar string  scalar BOOLEAN", &[]);
+    check(rule(), "scalar string  scalar BOOLEAN", &[(code, &["'string'"]), (code, &["'BOOLEAN'"])]);
     let allowed = ["DateTime", "Boolean", "Float", "ID", "Int", "String"];
     check(rule(), "scalar DateTime  scalar URL", &[(code, &allowed), (code, &["URL"])]);
     let more = NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS.into_iter().chain(["DateTime"]));

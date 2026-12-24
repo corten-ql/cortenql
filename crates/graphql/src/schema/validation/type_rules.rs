@@ -24,7 +24,7 @@ impl ValidationRule for SubscriptionFieldsRule {
     }
 }
 
-/// A schema may only define the scalars that are built in. Case does not matter.
+/// A schema may only define the scalars that are built in.
 pub struct NoCustomScalarsRule {
     /// The allowed scalar names, as given.
     built_in_scalars: BTreeSet<String>,
@@ -43,8 +43,7 @@ impl ValidationRule for NoCustomScalarsRule {
         "Only built-in GraphQL scalars are allowed"
     }
     fn visit_scalar<'s>(&self, context: &mut ValidationContext<'s>, scalar: TypeDef<'s>) {
-        let is_built_in = self.built_in_scalars.iter().any(|it| it.to_lowercase() == scalar.name().to_lowercase());
-        if !is_built_in {
+        if !self.built_in_scalars.contains(scalar.name()) {
             let allowed: Vec<_> = self.built_in_scalars.iter().map(String::as_str).collect();
             let message = format!(
                 "Custom scalar '{}' is not allowed. Use one of the built-in scalars: {}",

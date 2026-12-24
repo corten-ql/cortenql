@@ -52,6 +52,7 @@
 - A connection of the wrong shape is an error that names the field: `first` or `last` that is not an `Int`, `after` or `before` that is not a `String`, `edges` without a list, and an edge without a `cursor` of type `String`. Before, the error was in generated code, or every request failed.
 - `@idOf` on something other than an `ID` is an error, and so is one on the `id` of a node that names another type. Before, both had no effect. A field also needs the same `@idOf` as in the interfaces of its type, or one for a narrower type. Before, a resolver that read the field through the interface got an error or the encoded text.
 - With `schema { query: Q }`, a type that happens to be called `Subscription` or `Mutation` is an ordinary type while compiling, as it is when the service starts.
+- A type called `Int`, `Float`, `String`, `Boolean` or `ID` is an error. Before, it was left out without a message. A scalar whose name differs from a built-in one only in upper and lower case, such as `scalar date`, is an error while compiling and not only when the service starts.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
