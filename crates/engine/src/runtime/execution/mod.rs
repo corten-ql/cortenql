@@ -301,6 +301,7 @@ fn root_parameters(
             caller_override: None,
             needed_fields: Arc::default(),
             for_call: None,
+            operation_depth: 0,
             query_plan,
         }),
         is_from_resolver: false,

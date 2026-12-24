@@ -255,6 +255,7 @@ impl EngineImpl {
                 root_type.name
             )));
         }
+        let parameters = &parameters.for_operation()?;
         let new_result = |object_type: &GraphQLObjectType| {
             let result = ObjectEngineResult::new(object_type.clone());
             parameters.request.add_result(&result);
@@ -276,16 +277,20 @@ impl EngineImpl {
         };
         let target = ChildQueryPlanTarget::IsolatedRootResults { root_result: root_result.clone(), query_result };
         let child = self.parameters_for(parameters, selection_set, options.attribution, target)?;
-        let fetch = |child: Arc<ExecutionParameters>| async move { fetch_object(&child, mode)?.wait().await };
+        // Operations can be within each other, and all of them together may need more than one stack.
+        let fetch = |child: Arc<ExecutionParameters>| {
+            let scope = child.scope().clone();
+            scope.start_on_new_stack(async move { fetch_object(&child, mode)?.wait().await })
+        };
         let fetched = if is_shared {
             // Others may wait for the same fields.
-            fetch(child).await
+            fetch(child).wait().await
         } else {
             if operation_type == OperationType::Mutation {
                 child.scope().wait_for_cancelled_parts().await;
             }
             let scope = child.scope().clone();
-            scope.run_part(|part| fetch(child.in_scope(part))).await
+            scope.run_part(|part| fetch(child.in_scope(part)).wait()).await
         };
         fetched.map_err(SubqueryExecutionException::field_resolution_failed)?;
 
@@ -341,6 +346,7 @@ impl EngineImpl {
             return Err(IllegalArgumentException("rootFieldPath must not be empty".into()).into());
         };
         let caller_override = options.caller.or_else(|| parent.plan.caller_override.clone());
+        let parent = parent.for_operation()?;
         let parent = parent.with_plan(PlanParameters { caller_override, ..PlanParameters::clone(&parent.plan) });
         // In the query result of the request, so that other references in the namespace share it.
         let owner = self.resolve_namespaces(&parent, namespaces, &options.attribution).await?;
@@ -380,7 +386,10 @@ impl EngineImpl {
             return Err(IllegalArgumentException(message).into());
         };
         let field_parameters = object_parameters.for_field(&owner_type, field)?;
-        let result = resolve_shallow_field_result(&field_parameters, field).await?;
+        // The value can be another reference, so this needs a new stack as well.
+        let (scope, field) = (field_parameters.scope().clone(), field.clone());
+        let resolved = async move { resolve_shallow_field_result(&field_parameters, &field).await };
+        let result = scope.start_on_new_stack(resolved).wait().await?;
         let source = &result.original_source;
         if source.is_null() {
             return Ok(None);
