@@ -24,6 +24,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
     collect_fields, engine_selection_set, find_required_plan, illegal_state, needs_new_stack, result_key,
     to_fetched_value, ResolvedVariables, VariableSource,
@@ -118,6 +119,7 @@ fn dispatch_fields(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -
     let object_type = parameters.current_object_engine_result.object_type().clone();
     let collected = collect_fields(&object_type, parameters)?;
     if mode == ExecutionMode::Serial {
+        // Validation does not allow a `@defer` here, so all fields belong to one result.
         let fields = collected.fields.values().cloned().collect();
         return dispatch_serially(parameters.clone(), object_type, fields);
     }
@@ -219,8 +221,8 @@ fn wait_for_all<T: Clone + Send + Sync + 'static>(scope: &RequestScope, dispatch
 }
 
 /// Each field starts when the one before it is done, with everything below it that is not deferred.
-/// If one fails, the fields after it are not executed. Each has a query result of its own, because the field before it
-/// can have changed what is in there.
+/// If one fails or makes the object null, the fields after it are not executed. Each has a query result of its own,
+/// because the field before it can have changed what is in there.
 fn dispatch_serially(
     parameters: Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
@@ -244,13 +246,47 @@ fn serial_step(
         dispatch.deep = parameters.scope().drive(dispatch.deep);
         let non_deferred = dispatch.non_deferred.clone();
         dispatches.push(dispatch);
-        match non_deferred {
-            Value::Ready(()) => {}
+        // A resolver that runs a mutation reads each field on its own, so there is no object that becomes null.
+        let decides = !fields.is_empty() && !parameters.is_child_plan;
+        let object_is_null = {
+            let parameters = parameters.clone();
+            non_deferred.and_then(move |()| match decides {
+                true => makes_object_null(&parameters, &field),
+                false => Ok(Value::Ready(false)),
+            })?
+        };
+        match object_is_null {
+            Value::Ready(false) => {}
+            Value::Ready(true) => skip_fields(&parameters, &object_type, &mut fields)?,
             Value::Failed(failure) => return Ok(Value::Failed(failure)),
-            pending => return pending.and_then(move |()| serial_step(parameters, object_type, fields, dispatches)),
+            pending => {
+                return pending.and_then(move |object_is_null| {
+                    if object_is_null {
+                        skip_fields(&parameters, &object_type, &mut fields)?;
+                    }
+                    serial_step(parameters, object_type, fields, dispatches)
+                })
+            }
         }
     }
     Ok(Value::Ready(wait_for_all(parameters.scope(), &dispatches)))
+}
+/// Leaves out the fields of the current object that are left, because the object is null without them. Completion may
+/// wait for them already, so each gets a value.
+fn skip_fields(
+    parameters: &Arc<ExecutionParameters>,
+    object_type: &GraphQLObjectType,
+    fields: &mut VecDeque<Arc<CollectedField>>,
+) -> Outcome<()> {
+    for field in fields.drain(..) {
+        let field_parameters = parameters.for_field(object_type, &field)?;
+        // A field with invalid arguments has no cell.
+        if let Ok(key) = result_key(&field_parameters, &field) {
+            let skipped = || Ok([Value::Ready(SlotValue::Skipped), Value::Ready(SlotValue::Null)]);
+            parameters.current_object_engine_result.compute_if_absent(&key, skipped)?;
+        }
+    }
+    Ok(())
 }
 
 /// Fetches a field, unless that was done before. The parameters are those of the field.
@@ -315,12 +351,13 @@ pub(crate) fn fetch_plain_field(parameters: &Arc<ExecutionParameters>, field: &A
     Ok(())
 }
 
-/// The field result in a raw value slot. A null slot gives an empty result; a checker result is an
-/// illegal state.
+/// The field result in a raw value slot. A null slot gives an empty result; a checker result or a field that was
+/// skipped is an illegal state.
 pub(crate) fn raw_result(slot: SlotValue) -> Outcome<Arc<FieldResolutionResult>> {
     match slot {
         SlotValue::Raw(result) => Ok(result),
         SlotValue::Null => Ok(Arc::default()),
+        SlotValue::Skipped => Err(illegal_state("The field was not executed, because a field before it failed")),
         SlotValue::Checker(_) => Err(illegal_state("Expected raw slot to contain a FieldResolutionResult")),
     }
 }
