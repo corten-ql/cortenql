@@ -7,12 +7,10 @@ use std::future::Future;
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Document, OperationType as RootType};
-use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use futures_util::future::{BoxFuture, FutureExt};
-use serde_json::Value as JsonValue;
 
 use crate::api::engine::{Engine, OperationType};
 use crate::api::engine_execution_context::ExecutionHandle;
@@ -24,15 +22,13 @@ use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
-use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
-use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
-use crate::runtime::execution::field_helpers::{collect_fields, VariableSource};
+use crate::runtime::execution::field_helpers::collect_fields;
 use crate::runtime::execution::field_resolution_result::EngineResult;
 use crate::runtime::execution::field_resolver::{fetch_object, resolve_shallow_field_result, ExecutionMode};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
@@ -441,81 +437,6 @@ impl EngineImpl {
         }
         Ok(current)
     }
-
-    /// Completes required selections into a result, on `target` if there is one.
-    ///
-    /// Fails with a `SubqueryExecutionException` if the type of the selections does not fit the type
-    /// of `target`, or if the plan cannot be built. If completion itself fails, the result has no
-    /// data, only the errors collected so far.
-    async fn complete_selections(
-        &self,
-        parent: &Arc<ExecutionParameters>,
-        selection_set: &RequiredSelectionSet,
-        target: Option<ObjectEngineResult>,
-        arguments: &JsonMap,
-        options: CompleteSelectionSetOptions,
-    ) -> Outcome<ExecutionResult> {
-        if let Some(target) = &target {
-            let type_name = selection_set.selections().type_name.as_str();
-            let target_type = &target.object_type().name;
-            let schema = self.0.full_schema.schema();
-            let is_compatible = match schema.types.get(type_name) {
-                Some(ExtendedType::Object(_)) => target_type == type_name,
-                Some(ExtendedType::Interface(_) | ExtendedType::Union(_)) => schema.is_subtype(type_name, target_type),
-                _ => true,
-            };
-            if !is_compatible {
-                return Err(subquery_failure(format!(
-                    "Selection set type '{type_name}' is not compatible with target result type '{target_type}'"
-                )));
-            }
-        }
-        let child = self.completion_parameters(parent, selection_set, target, arguments, options).await;
-        let child = child.map_err(SubqueryExecutionException::query_plan_build_failed)?;
-
-        let complete = async { complete_object(&child)?.wait().await };
-        let data = match complete.await {
-            Ok(CompletedValue { json: JsonValue::Object(data), .. }) => Some(data),
-            _ => None,
-        };
-        Ok(ExecutionResult::new(data, child.plan.error_accumulator.to_vec()))
-    }
-
-    /// The parameters to complete a required selection set: its plan, the values of its variables and
-    /// the object to complete. A field type plan needs `target`.
-    async fn completion_parameters(
-        &self,
-        parent: &Arc<ExecutionParameters>,
-        selection_set: &RequiredSelectionSet,
-        target: Option<ObjectEngineResult>,
-        arguments: &JsonMap,
-        options: CompleteSelectionSetOptions,
-    ) -> Outcome<Arc<ExecutionParameters>> {
-        let plan_parameters = self.plan_parameters();
-        let plan = self.0.query_plan_factory.build_from_required_selection_set(&plan_parameters, selection_set)?;
-        let query_plan_index = parent.plan.query_plan_index.merge(&plan.index());
-        let parent = parent.with_plan(PlanParameters { query_plan_index, ..PlanParameters::clone(&parent.plan) });
-        let source = VariableSource {
-            context: parent.engine_execution_context(),
-            arguments: Arc::new(arguments.clone()),
-            current_result: parent.current_object_engine_result.clone(),
-            query_result: parent.plan.query_engine_result.clone(),
-            instrumentation: None,
-        };
-        let variables = source.resolve(&plan).await?;
-        let target = match (options.is_field_type_plan, target) {
-            (true, Some(object_result)) => {
-                ChildQueryPlanTarget::ResolvedFieldObjectResult { object_result, source: parent.source.clone() }
-            }
-            (true, None) => {
-                let message = "targetResult is required when isFieldTypePlan is true";
-                return Err(IllegalStateException(message.into()).into());
-            }
-            (false, Some(target)) => ChildQueryPlanTarget::ExplicitObjectResult(target),
-            (false, None) => parent.target_for_child_plan(&plan)?,
-        };
-        parent.for_child_plan(&plan, variables, target)
-    }
 }
 
 /// A `SubqueryExecutionException` without a cause.
@@ -594,15 +515,5 @@ impl RuntimeEngine for RequestEngine {
         options: ResolveRootFieldReferenceOptions,
     ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
         self.engine.resolve_reference(parameters, root_field_path, arguments, selection_set, options).boxed()
-    }
-    fn complete_selection_set<'a>(
-        &'a self,
-        parameters: &'a Arc<ExecutionParameters>,
-        selection_set: &'a Arc<RequiredSelectionSet>,
-        target: Option<ObjectEngineResult>,
-        arguments: &'a JsonMap,
-        options: CompleteSelectionSetOptions,
-    ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
-        self.engine.complete_selections(parameters, selection_set, target, arguments, options).boxed()
     }
 }

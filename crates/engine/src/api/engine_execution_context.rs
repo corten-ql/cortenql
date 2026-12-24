@@ -16,10 +16,8 @@ use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
-use crate::api::execution_result::ExecutionResult;
 use crate::api::global_id_codec::GlobalIDCodec;
-use crate::api::options::{CompleteSelectionSetOptions, ResolveSelectionSetOptions};
-use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::JsonMap;
@@ -68,18 +66,6 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         let message = "Owned selection projection is not available in this engine context";
         Err(MessageException(message.into()).into())
     }
-
-    /// Completes selections on the parent object whose fields are already being resolved, for
-    /// example because a resolver requires them. Does not start resolvers itself.
-    ///
-    /// `arguments` are those of the field, for the variables of the selections. Fails with a
-    /// `SubqueryExecutionException` before execution starts.
-    fn complete_selection_set<'a>(
-        &'a self,
-        selection_set: &'a Arc<RequiredSelectionSet>,
-        arguments: &'a JsonMap,
-        options: CompleteSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<ExecutionResult, Throwable>>;
 
     /// A reference to the node with this serialized global ID. Its fields are resolved by the node
     /// resolver of the type when the engine needs them.

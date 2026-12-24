@@ -28,7 +28,7 @@ use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
-use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
+use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};
 use crate::api::resolver_metadata::ResolverMetadata;
@@ -36,7 +36,6 @@ use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
-use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::{execute, OperationRequest};
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation, Observation};
@@ -578,15 +577,5 @@ impl RuntimeEngine for TestEngine {
         _options: ResolveRootFieldReferenceOptions,
     ) -> BoxFuture<'a, Outcome<Option<Arc<dyn EngineObjectData>>>> {
         futures_util::future::ready(Ok(None)).boxed()
-    }
-    fn complete_selection_set<'a>(
-        &'a self,
-        _parameters: &'a Arc<ExecutionParameters>,
-        _selection_set: &'a Arc<RequiredSelectionSet>,
-        _target: Option<ObjectEngineResult>,
-        _arguments: &'a JsonMap,
-        _options: CompleteSelectionSetOptions,
-    ) -> BoxFuture<'a, Outcome<ExecutionResult>> {
-        unimplemented!()
     }
 }

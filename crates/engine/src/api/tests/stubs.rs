@@ -13,11 +13,9 @@ use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootField
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
 use crate::api::execution_input::RequestContext;
-use crate::api::execution_result::ExecutionResult;
 use crate::api::fragment::Fragment;
 use crate::api::global_id_codec::GlobalIDCodec;
-use crate::api::options::{CompleteSelectionSetOptions, ResolveSelectionSetOptions};
-use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 
@@ -66,14 +64,6 @@ impl EngineExecutionContext for StubContext {
         _: &'a Arc<dyn EngineSelectionSet>,
         _: ResolveSelectionSetOptions,
     ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
-        unimplemented!()
-    }
-    fn complete_selection_set<'a>(
-        &'a self,
-        _: &'a Arc<RequiredSelectionSet>,
-        _: &'a JsonMap,
-        _: CompleteSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<ExecutionResult, Throwable>> {
         unimplemented!()
     }
     fn create_node_reference(&self, _: &str, _: &GraphQLObjectType) -> Arc<dyn NodeReference> {

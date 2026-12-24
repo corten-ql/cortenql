@@ -28,12 +28,10 @@ use crate::api::error_reporter::ErrorReporter;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
-use crate::api::execution_result::ExecutionResult;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
-use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, ResolverInstrumentationContext};
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
@@ -209,17 +207,6 @@ pub trait RuntimeEngine: Send + Sync {
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveRootFieldReferenceOptions,
     ) -> BoxFuture<'a, Result<Option<Arc<dyn EngineObjectData>>, Throwable>>;
-
-    /// Completes selections that are being resolved already, on `target` or on the current object if there
-    /// is none. `arguments` are those of the field, for the variables of the selections.
-    fn complete_selection_set<'a>(
-        &'a self,
-        parameters: &'a Arc<ExecutionParameters>,
-        selection_set: &'a Arc<RequiredSelectionSet>,
-        target: Option<ObjectEngineResult>,
-        arguments: &'a JsonMap,
-        options: CompleteSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<ExecutionResult, Throwable>>;
 }
 
 /// The `EngineExecutionContext` of this engine.
@@ -407,19 +394,6 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         resolver_type: ResolverType,
     ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
         project_owned_selections(selection_set, &self.request.dispatcher_registry, resolver_type)
-    }
-
-    fn complete_selection_set<'a>(
-        &'a self,
-        selection_set: &'a Arc<RequiredSelectionSet>,
-        arguments: &'a JsonMap,
-        options: CompleteSelectionSetOptions,
-    ) -> BoxFuture<'a, Result<ExecutionResult, Throwable>> {
-        async move {
-            let parameters = self.require_execution()?;
-            self.request.engine.complete_selection_set(parameters, selection_set, None, arguments, options).await
-        }
-        .boxed()
     }
 
     fn create_node_reference(&self, id: &str, object_type: &GraphQLObjectType) -> Arc<dyn NodeReference> {
