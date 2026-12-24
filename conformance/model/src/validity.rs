@@ -409,6 +409,16 @@ fn check_literals(
                 }
                 (_, InputValue::Null | InputValue::Variable(_)) => Ok(()),
                 (ty, value) if scalars::is_scalar(ty.name()) => {
+                    // `apollo-compiler` does not look for variables in the objects and lists of a scalar.
+                    let mut missing = None;
+                    value.variables(&mut |name| {
+                        if !self.operation.variables.iter().any(|variable| variable.name == name) {
+                            missing = Some(name.to_owned());
+                        }
+                    });
+                    if let Some(name) = missing {
+                        return Err(format!("the variable {name} is not defined"));
+                    }
                     let literal = scalars::from_literal(ty.name(), value, &Default::default());
                     literal.map(|_| ()).ok_or_else(|| format!("{value} is not a {ty}"))
                 }
