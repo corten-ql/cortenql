@@ -16,7 +16,6 @@ use crate::api::checker_result::CheckerResult;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::JsonMap;
 use crate::runtime::execution::field_helpers::{illegal_state, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
@@ -159,7 +158,6 @@ fn execute(
         arguments: arguments.clone(),
         current_result: object.clone(),
         query_result: parameters.plan.query_engine_result.clone(),
-        instrumentation: None,
     };
     let required = checker.required_selection_sets().iter().map(|(key, required)| {
         let (source, required) = (source.clone(), required.clone());
@@ -193,13 +191,9 @@ struct CheckerData {
     required: Option<Arc<RequiredSelectionSet>>,
 }
 impl EngineObjectDataFactory for CheckerData {
-    fn create<'a>(
-        &'a self,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
         async move {
-            let source = VariableSource { instrumentation: instrumentation.cloned(), ..self.source.clone() };
-            let required = self.required.as_ref();
+            let (source, required) = (&self.source, self.required.as_ref());
             let selections = match required {
                 Some(required) => Some(source.selections(required).await?),
                 None => None,
@@ -208,8 +202,8 @@ impl EngineObjectDataFactory for CheckerData {
                 Some(required) => source.result_for(&required.selections().type_name),
                 None => &source.current_result,
             };
-            let reader = Reader { error_message: "missing from checker RSS", skip_access_check: true, instrumentation };
-            Ok(Arc::new(reader.read(result, selections.as_ref(), None).await?) as Arc<dyn SyncEngineObjectData>)
+            let reader = Reader { error_message: "missing from checker RSS", skip_access_check: true };
+            Ok(Arc::new(reader.read(result, selections.as_ref()).await?) as Arc<dyn SyncEngineObjectData>)
         }
         .boxed()
     }

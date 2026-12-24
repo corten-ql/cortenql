@@ -18,19 +18,13 @@ use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::JsonMap;
 
 /// Creates the object that a resolver or a checker reads its required selections from.
 pub trait EngineObjectDataFactory: Send + Sync {
     /// Waits for the required selections and returns them as an object that can be read synchronously.
-    ///
-    /// The context is there if the reads should be instrumented.
-    fn create<'a>(
-        &'a self,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
-    ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
+    fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>>;
 }
 
 /// Runs the resolver of a field.
@@ -59,7 +53,6 @@ pub trait FieldResolverDispatcher: Send + Sync {
         query_value: Arc<dyn EngineObjectDataFactory>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>>;
 }
 
@@ -77,7 +70,6 @@ pub trait NodeResolverDispatcher: Send + Sync {
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<Arc<dyn EngineObjectData>, Throwable>>;
 }
 
@@ -125,7 +117,7 @@ impl CheckerDispatcher for CheckerDispatcherImpl {
         async move {
             let create = object_data
                 .iter()
-                .map(|(key, factory)| async move { Ok::<_, Throwable>((key.clone(), factory.create(None).await?)) });
+                .map(|(key, factory)| async move { Ok::<_, Throwable>((key.clone(), factory.create().await?)) });
             let object_data = try_join_all(create).await?.into_iter().collect();
             self.executor.execute(arguments, &object_data, context, checker_type).await
         }

@@ -30,7 +30,7 @@ use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::{DefaultResolverInstrumentation, ResolverInstrumentationContext};
+use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
@@ -388,7 +388,6 @@ impl FieldResolverExecutor for TestResolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Arc<dyn EngineExecutionContext>,
-        _instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<FieldResults>> {
         (self.resolve)(selectors.to_vec(), context.clone())
     }
@@ -426,7 +425,6 @@ impl NodeResolverExecutor for TestNodeResolver {
         &'a self,
         selectors: &'a [NodeSelector],
         _context: &'a Arc<dyn EngineExecutionContext>,
-        _instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<NodeResults>> {
         let values = (self.resolve)(selectors);
         futures_util::future::ready(Ok(selectors.iter().cloned().zip(values).collect())).boxed()
@@ -554,7 +552,6 @@ impl RuntimeEngine for TestEngine {
         _parameters: &'a Arc<ExecutionParameters>,
         _selection_set: &'a Arc<dyn EngineSelectionSet>,
         _options: ResolveSelectionSetOptions,
-        _instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
         unimplemented!()
     }

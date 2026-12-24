@@ -23,7 +23,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
@@ -263,7 +262,6 @@ impl EngineImpl {
         parameters: &Arc<ExecutionParameters>,
         selection_set: &Arc<dyn EngineSelectionSet>,
         options: ResolveSelectionSetOptions,
-        instrumentation: Option<&ResolverInstrumentationContext>,
         target: Option<&ObjectEngineResult>,
     ) -> Outcome<Arc<dyn SyncEngineObjectData>> {
         let operation_type = options.operation_type;
@@ -307,8 +305,8 @@ impl EngineImpl {
 
         let error_message =
             format!("add it to the selection set provided to Context.{name}() in order to access it from the result");
-        let reader = Reader { error_message: &error_message, skip_access_check: false, instrumentation };
-        Ok(Arc::new(reader.read(&root_result, Some(selection_set), None).await?))
+        let reader = Reader { error_message: &error_message, skip_access_check: false };
+        Ok(Arc::new(reader.read(&root_result, Some(selection_set)).await?))
     }
 
     /// The parameters to execute selections for a resolver.
@@ -422,7 +420,7 @@ impl EngineImpl {
         let query_type = &self.root_type(OperationType::Query)?.name;
         let selections = self.0.selection_set_factory.from_text(query_type, &selections, JsonMap::new())?;
         let options = ResolveSelectionSetOptions { attribution: attribution.clone(), ..Default::default() };
-        self.resolve_selections(parameters, &selections, options, None, Some(&current)).await?;
+        self.resolve_selections(parameters, &selections, options, Some(&current)).await?;
         for name in path {
             let key = Name::new(name).map_err(|e| IllegalArgumentException(e.to_string()))?;
             let result = current.fetch_for_resolver(&Key::new(key, None, JsonMap::new()), None).await?;
@@ -460,7 +458,7 @@ impl Engine for EngineImpl {
     ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
         async move {
             let parameters = ExecutionParameters::from_handle(execution_handle)?;
-            self.resolve_selections(&parameters, selection_set, options, None, None).await
+            self.resolve_selections(&parameters, selection_set, options, None).await
         }
         .boxed()
     }
@@ -496,9 +494,8 @@ impl RuntimeEngine for RequestEngine {
         parameters: &'a Arc<ExecutionParameters>,
         selection_set: &'a Arc<dyn EngineSelectionSet>,
         options: ResolveSelectionSetOptions,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
-        self.engine.resolve_selections(parameters, selection_set, options, instrumentation, None).boxed()
+        self.engine.resolve_selections(parameters, selection_set, options, None).boxed()
     }
     fn resolve_root_field_reference<'a>(
         &'a self,
