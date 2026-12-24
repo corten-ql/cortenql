@@ -2,8 +2,7 @@
 use std::collections::BTreeSet;
 
 use super::{SchemaLocation, ValidationContext, ValidationRule};
-use crate::schema::cortenql_schema::{Arg, Definition, Directive, Field, TypeDef, TypeDefKind};
-use crate::schema::schema_provenance::SchemaProvenance;
+use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef, TypeDefKind};
 
 /// The fields of the subscription type get their events from a resolver, which is called once for each client.
 pub struct SubscriptionFieldsRule;
@@ -25,13 +24,13 @@ impl ValidationRule for SubscriptionFieldsRule {
     }
 }
 
-/// Only plugins may bring along scalars that are not built in. Case does not matter.
+/// A schema may only define the scalars that are built in. Case does not matter.
 pub struct NoCustomScalarsRule {
     /// The allowed scalar names, as given.
     built_in_scalars: BTreeSet<String>,
 }
 impl NoCustomScalarsRule {
-    /// A rule that allows the scalars with these names, and those that plugins supply.
+    /// A rule that allows the scalars with these names.
     pub fn new<'a>(built_in_scalars: impl IntoIterator<Item = &'a str>) -> Self {
         Self { built_in_scalars: built_in_scalars.into_iter().map(Into::into).collect() }
     }
@@ -45,57 +44,15 @@ impl ValidationRule for NoCustomScalarsRule {
     }
     fn visit_scalar<'s>(&self, context: &mut ValidationContext<'s>, scalar: TypeDef<'s>) {
         let is_built_in = self.built_in_scalars.iter().any(|it| it.to_lowercase() == scalar.name().to_lowercase());
-        if !is_built_in && !SchemaProvenance::is_plugin_scalar(scalar) {
+        if !is_built_in {
             let allowed: Vec<_> = self.built_in_scalars.iter().map(String::as_str).collect();
             let message = format!(
-                "Custom scalar '{}' is not allowed. Define plugin scalars in plugin-supplied SDL or use built-in \
-                 scalars: {}",
+                "Custom scalar '{}' is not allowed. Use one of the built-in scalars: {}",
                 scalar.name(),
                 allowed.join(", ")
             );
             context.report_error("CUSTOM_SCALAR_NOT_ALLOWED", message, SchemaLocation::of_type(scalar));
         }
-    }
-}
-
-/// The scalar of a plugin may only be the type of arguments that the same plugin declares.
-pub struct PluginScalarReferencesRule;
-impl PluginScalarReferencesRule {
-    /// Reports a field or argument whose type is the scalar of a plugin, unless it is an argument in a file
-    /// of the same plugin.
-    fn check(context: &mut ValidationContext<'_>, scalar: TypeDef<'_>, is_arg: bool, location: SchemaLocation) {
-        if !SchemaProvenance::is_plugin_scalar(scalar) {
-            return;
-        }
-        let owner = SchemaProvenance::supplying_plugin_of(scalar.source_name());
-        let supplier = SchemaProvenance::supplying_plugin_of(location.source_name.as_deref());
-        if !is_arg || supplier != owner {
-            let message = format!(
-                "Plugin scalar '{}' from {} may only type arguments declared by plugin '{}'; this declaration is \
-                 supplied by {}.",
-                scalar.name(),
-                scalar.source_name().unwrap_or("null"),
-                owner.as_deref().unwrap_or("null"),
-                location.source_name.as_deref().unwrap_or("null")
-            );
-            context.report_error("PLUGIN_SCALAR_REFERENCE_NOT_ALLOWED", message, location);
-        }
-    }
-}
-impl ValidationRule for PluginScalarReferencesRule {
-    fn id(&self) -> &'static str {
-        "PluginScalarReferences"
-    }
-    fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        Self::check(context, field.base_type(), false, SchemaLocation::of_field(field));
-    }
-    fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
-        Self::check(context, arg.base_type(), true, SchemaLocation::of_field_arg(field, arg));
-    }
-    fn visit_directive_arg<'s>(&self, context: &mut ValidationContext<'s>, directive: Directive<'s>, arg: Arg<'s>) {
-        let mut location = SchemaLocation::of_directive(directive);
-        location.path.push(arg.name().into());
-        Self::check(context, arg.base_type(), true, location);
     }
 }
 
