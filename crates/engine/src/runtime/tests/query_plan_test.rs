@@ -32,7 +32,7 @@ use crate::runtime::constraints::Constraints;
 use crate::runtime::field_predicate::FieldPredicate;
 use crate::runtime::query_plan::cached::{
     CachedQueryPlanFactory, CACHE_LOADS_METRIC_NAME, CACHE_LOAD_DURATION_METRIC_NAME, CACHE_REQUESTS_METRIC_NAME,
-    CACHE_SIZE_METRIC_NAME,
+    CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
 };
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::{
@@ -724,11 +724,21 @@ fn cache() {
     let parameters = fixture.with("{ x }");
     failure::<IllegalStateException>(factory.build(&parameters, &document("{ z }"), None, None, true));
     factory.build(&parameters, &document("{ x }"), None, None, true).unwrap();
+}
 
-    let factory = CachedQueryPlanFactory::new(None, 1);
-    fixture.build(&factory, "{ a: x }");
-    fixture.build(&factory, "{ b: x }");
-    assert_eq!(1, factory.stats().eviction_count());
+#[test]
+fn the_cache_is_limited_by_memory() {
+    let fixture = Fixture::new("type Query { x: Int, y: Int }", MockRegistry::default());
+    let kept = |texts: &[String]| {
+        let factory = CachedQueryPlanFactory::new(None, 100_000);
+        texts.iter().for_each(|text| drop(fixture.build(&factory, text)));
+        texts.len() as u64 - factory.stats().eviction_count()
+    };
+    let queries = |fields: &str| Vec::from_iter((0..50).map(|i| format!("{{ a{i}: x {fields} }}")));
+    let (small, large, too_large) =
+        (kept(&queries("")), kept(&queries(&"y ".repeat(10))), kept(&queries(&"y ".repeat(100))));
+    assert!(small > large && large > 0, "{small} {large}");
+    assert_eq!(0, too_large);
 }
 
 #[test]
@@ -855,7 +865,7 @@ fn metrics() {
     for is_document in [true, false] {
         let recorder = DebuggingRecorder::new();
         let snapshotter = recorder.snapshotter();
-        let factory = CachedQueryPlanFactory::new(Some(Arc::new(recorder)), 10);
+        let factory = CachedQueryPlanFactory::new(Some(Arc::new(recorder)), DEFAULT_MAXIMUM_BYTES);
         for _ in 0..2 {
             if is_document {
                 fixture.build(&factory, "{ x }");
