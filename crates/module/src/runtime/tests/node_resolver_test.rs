@@ -91,6 +91,21 @@ async fn one_failed_node_does_not_affect_the_others() {
 }
 
 #[tokio::test]
+async fn an_object_with_the_id_of_another_one_is_refused() {
+    let module = with_humans(|contexts| async move {
+        // The rows came in another order than the IDs.
+        let rows: Vec<_> = contexts.iter().rev().map(human).collect();
+        Ok(contexts.into_iter().zip(rows).collect())
+    });
+    let Response { data, errors } = run(module, &nodes("Human", &["a", "b", "c"], "id ... on Human { name }")).await;
+    assert_eq!(json!({ "nodes": [null, { "id": global_id("Human", "b"), "name": "b" }, null] }), data);
+    assert_eq!(2, errors.len());
+    let expected =
+        format!("was asked for the ID {} and gave the object {}", global_id("Human", "a"), global_id("Human", "c"));
+    assert!(errors[0].contains(&expected), "{errors:?}");
+}
+
+#[tokio::test]
 async fn a_batch_needs_a_result_for_each_node() {
     let module = with_humans(|contexts| async move {
         Ok(contexts.into_iter().skip(1).map(|ctx| (ctx.clone(), human(&ctx))).collect())
