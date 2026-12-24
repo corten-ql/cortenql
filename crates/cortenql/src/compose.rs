@@ -51,7 +51,7 @@ macro_rules! module {
     () => {
         /// The Rust types of the schema. The compiler makes them, so there is no file to open. For one, call
         /// `cortenql::build` in a `build.rs`.
-        #[allow(dead_code, missing_docs)]
+        #[allow(dead_code, missing_docs, nonstandard_style, unreachable_code, clippy::all)]
         pub mod schema {
             $crate::__module_types!();
         }
