@@ -131,7 +131,7 @@ const DESCRIBED: &str = r#"
     type Circle implements Shape { size(unit: Unit = CM): Float, name: String }
     union Any = Circle | Query
     enum Unit { CM "Old" INCH @deprecated }
-    input Box { a: [Int!]! = [1, 2], b: Box = {a: 3}, s: String = "q\"é", old: Int @deprecated(reason: "gone") }
+    input Box { a: [Int!]! = [1, 2], b: Box = {a: 3, b: null}, s: String = "q\"é", old: Int @deprecated(reason: "gone") }
     """
     Many
     lines
