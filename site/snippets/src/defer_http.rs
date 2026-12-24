@@ -1,12 +1,13 @@
 //! The part about HTTP of the page about `@defer`: the server of `cortenql new`, with `@defer` turned on.
 use std::sync::Arc;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use cortenql::prelude::*;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 // ANCHOR: imports
 use axum::body::Body;
@@ -26,13 +27,23 @@ pub struct Request {
     pub variables: Option<Map<String, Value>>,
 }
 
+/// The function of the server for a body that is not a GraphQL request.
+pub fn refuse(error: JsonRejection) -> Response {
+    let errors = json!({ "errors": [{ "message": error.body_text() }] });
+    (error.status(), Json(errors)).into_response()
+}
+
 // ANCHOR: execute
 /// Executes the operation of a request.
 pub async fn graphql(
     State(cortenql): State<Arc<CortenQL>>,
     headers: HeaderMap, // new
-    Json(request): Json<Request>,
+    request: Result<Json<Request>, JsonRejection>,
 ) -> Response {
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => return refuse(error),
+    };
     let mut input = ExecutionInput::builder()
         .operation_text(request.query)
         .variables(request.variables.unwrap_or_default())

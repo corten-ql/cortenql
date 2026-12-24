@@ -1,6 +1,7 @@
 //! The part about HTTP of the page about subscriptions: the server of `cortenql new`, with events turned on.
 use std::sync::Arc;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -8,7 +9,7 @@ use axum::Json;
 use cortenql::prelude::*;
 use serde_json::Value;
 
-use crate::defer_http::Request;
+use crate::defer_http::{refuse, Request};
 
 // ANCHOR: imports
 use axum::http::HeaderMap;
@@ -23,8 +24,12 @@ use std::io;
 pub async fn graphql(
     State(cortenql): State<Arc<CortenQL>>,
     headers: HeaderMap, // new
-    Json(request): Json<Request>,
+    request: Result<Json<Request>, JsonRejection>,
 ) -> Response {
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => return refuse(error),
+    };
     let accept = headers.get(header::ACCEPT).and_then(|accept| accept.to_str().ok()).unwrap_or(""); // new
     let reads_events = accept.contains("text/event-stream"); // new
     let reads_only_events = reads_events && !accept.contains("json"); // new
