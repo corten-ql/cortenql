@@ -20,6 +20,7 @@
 - The answer to a client with a scope never has a type or an enum value that its scope hides. If a resolver returned one, through an interface, a union, `node` or an enum, the client got it, even with the name of the type. Now that place is null, with an error that names neither.
 - A schema is refused if the default value of an input field leads back to itself, as in `input Filter { not: Filter = {} }`. It has no end, so a request that used it overflowed the stack, which ends the whole process. The error names the fields, both when the schema is compiled and when the service starts.
 - With `with_meter_registry`, only the first 500 names of operations have metrics of their own, and all others share the name `(other)`. Clients choose these names, so one that sent a new name with each request could fill the memory of the process.
+- A query of a kilobyte can no longer keep the server busy for minutes. If it selected a field on an interface and on a type that implements it, the engine wrote everything below twice for a selective resolver, at each level again. Now it is written once, and a resolver that would be told about more than 50,000 fields gives an error.
 
 - The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB.
 
@@ -68,6 +69,10 @@
 - A resolver that passes on the failure of its own `ctx.query` keeps the reason, also if a field of that query has the same path as its own. Before, the error was `FieldFetchingException should not be recursively applied for the same field`.
 - A function that gives the variables of required fields runs once for each field. It ran once to load the required fields and again to read them. If it gave something else the second time, or failed, such as one that reads the clock or a database, the request waited forever.
 - A node resolver that gives an object with another ID than the requested one is an error for that node. Before, the client got the data of the other object with the ID that it asked for, for example if a batch mixed up two rows.
+- `input_from_json` checks nested inputs too: a missing required field or a wrong `@oneOf` was only found when the value was read.
+- `object_from_json` reads what `object_to_json` wrote if the type has a required field with backing data. It refused the `null` that stands for it.
+- `"10:15+01:99".parse::<OffsetTime>()` is an error, and a very large offset no longer panics in a debug build. The times of clients were always checked.
+- An object that is copied with `to_builder()` tens of thousands of times in a row no longer overflows the stack, which stopped the process.
 - A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said `hasNextPage: true` without a cursor, so the client could not reach the items after it.
 - `last: 3` with a `before` cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.
 - A batch goes on if the resolver that asked for its first item gives up, for example with a timeout around `ctx.query`. Before, a batch resolver that uses `ctx.query` itself failed for all of its items then, with "The request was cancelled".

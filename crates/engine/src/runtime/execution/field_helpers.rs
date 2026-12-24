@@ -137,7 +137,10 @@ pub fn engine_selection_set(
     if let Some(selections) = known.get(field, &scope.fragments, variables) {
         return Ok(Some(selections));
     }
-    let needed = told.as_ref().and_then(|told| told.selections(parameters, type_name));
+    let needed = match &told {
+        Some(told) => told.selections(parameters, type_name)?,
+        None => None,
+    };
     let (selections, fragments, values) = match needed {
         Some(selections) => (selections, FragmentDefinitions::default(), JsonMap::new()),
         None => {
