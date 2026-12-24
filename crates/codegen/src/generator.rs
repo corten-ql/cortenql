@@ -334,14 +334,28 @@ impl<'a> Generator<'a> {
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
     fn docs(&mut self, indent: &str, description: Option<&str>, fallback: &str) {
-        let mut is_code = false;
         let description = description.filter(|text| !text.trim().is_empty()).unwrap_or(fallback);
+        // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
+        let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
+        // What the block of code that a line is in started with.
+        let mut fence: Option<&str> = None;
         for line in description.lines() {
             // Without this, indented lines and code would be run as tests of the documentation.
             let line = line.trim();
-            let language = if line == "```" && !is_code { "text" } else { "" };
-            is_code ^= line.starts_with("```");
-            let text = format!("{indent}/// {line}{language}");
+            let (marks, language) = code_fence(line).unwrap_or_default();
+            let mut text = format!("{indent}/// {line}");
+            match fence {
+                Some(open) if marks.starts_with(open) && language.is_empty() => fence = None,
+                None if !marks.is_empty() => {
+                    fence = Some(marks);
+                    if language.is_empty() {
+                        text += "text";
+                    } else if language.split([',', ' ']).any(|word| word == "rust") {
+                        text += ",ignore";
+                    }
+                }
+                _ => {}
+            }
             emit!(self, "{}", text.trim_end());
         }
     }
@@ -689,6 +703,20 @@ impl<'a> Generator<'a> {
         );
         self.implement("input::ConnectionArguments", name, &body);
     }
+}
+
+/// The marks that a block of code starts or ends with, and what follows them. The block can be in a quote or a list.
+fn code_fence(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim_start_matches(['>', '-', '*', '+', ' ']);
+    let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let (marks, language) = line.split_at(line.len() - line.trim_start_matches(mark).len());
+    // Marks of the same kind behind them make it code within a line.
+    (marks.len() >= 3 && !language.contains('`')).then_some((marks, language.trim()))
+}
+
+/// Whether the character changes the direction in which the text around it is shown.
+fn is_direction(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// As upstream names the arguments of fields.

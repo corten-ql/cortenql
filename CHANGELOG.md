@@ -43,6 +43,7 @@
 - A schema without a query field compiles, as in an app whose first module only has types. The query type gets the field `_` then, for which the generated code was not valid. A schema can use the name `_` itself too: in Rust it is `__`.
 - Types can be called `Ok`, `Err`, `Some`, `None`, `From` and `SDL`, as in `union Result = Ok | Err`. In Rust, `SDL` is `SDL_`, because the text of the schema has that name.
 - A field called `clone` is `clone_` in Rust, so that the types still have the `clone` of Rust.
+- `cargo test` does not run code in the descriptions of a schema anymore if it is in `~~~`, in more than three backticks, in a quote or a list, or marked as `rust`. A description with a single `\r`, or with a character that changes the direction of text, compiles.
 
 ## 0.1.0 - 2026-12-24
 
