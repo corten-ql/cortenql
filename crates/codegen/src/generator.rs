@@ -20,9 +20,15 @@ use crate::schema_rules::{
     path_from_query_root, ResolverConfig,
 };
 
-/// Types of the standard library that the code uses. A type of the schema can have the same name.
-const STANDARD_TYPES: [(&str, &str); 3] =
-    [("Option", "::std::option::Option"), ("Vec", "::std::vec::Vec"), ("String", "::std::string::String")];
+/// What the code uses of the standard library. A type of the schema can have the same name.
+const STANDARD_NAMES: [(&str, &str); 6] = [
+    ("Option", "::std::option::Option"),
+    ("Vec", "::std::vec::Vec"),
+    ("String", "::std::string::String"),
+    ("Some", "::std::option::Option::Some"),
+    ("None", "::std::option::Option::None"),
+    ("Ok", "::std::result::Result::Ok"),
+];
 
 /// Where the generated code finds the API of CortenQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +101,7 @@ struct Generator<'a> {
     names: HashMap<Name, String>,
     /// All names at the top level of the code.
     scope: Scope,
-    /// The standard types that need their full path.
+    /// The standard names that need their full path.
     shadowed: HashSet<&'static str>,
     /// The types whose fields run as mutations.
     mutation_types: HashSet<Name>,
@@ -150,11 +156,13 @@ impl<'a> Generator<'a> {
         let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
         let types: Vec<_> = schema.types.values().filter(is_generated).collect();
         let mut scope = Scope::default();
+        // The constant with the text of the schema.
+        scope.add("SDL".into());
         let names: HashMap<_, _> =
             types.iter().map(|ty| (ty.name().clone(), scope.add(pascal_case(ty.name())))).collect();
         let field_names = types.iter().flat_map(|ty| field_names(ty)).map(|name| pascal_case(name));
         let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
-        let shadowed = STANDARD_TYPES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
+        let shadowed = STANDARD_NAMES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
         Self { schema, types, names, scope, shadowed, mutation_types: mutation_types(schema), foreign, api, code }
     }
@@ -165,9 +173,9 @@ impl<'a> Generator<'a> {
         field.ty.inner_named_type() != "BackingData" || !is_foreign()
     }
 
-    /// The name of a standard type, with its path if a type of the schema hides it.
+    /// A name of the standard library, with its path if a type of the schema hides it.
     fn standard(&self, name: &'static str) -> &'static str {
-        let (short, full) = STANDARD_TYPES.iter().find(|(short, _)| *short == name).expect("a known standard type");
+        let (short, full) = STANDARD_NAMES.iter().find(|(short, _)| *short == name).expect("a known standard name");
         if self.shadowed.contains(short) {
             full
         } else {
@@ -344,7 +352,7 @@ impl<'a> Generator<'a> {
 
     /// Two getters for each field: one that gives `None` for a failed field, and one that gives the failure.
     fn output_getters(&mut self, name: &str, base: &str, accessors: &[Accessor]) {
-        let api = self.api;
+        let (api, none) = (self.api, self.standard("None"));
         emit!(self, "impl {name} {{");
         for Accessor { name, description, function, strict_function, ty, base: base_type } in accessors {
             self.docs("    ", *description, &format!("The field `{name}`."));
@@ -353,10 +361,10 @@ impl<'a> Generator<'a> {
             let soft = format!("{}<{}>", self.standard("Option"), self.non_null_text(ty, base_type, Place::TopLevel));
             let strict = self.type_text(ty, base_type, Place::TopLevel);
             emit!(self, "    pub fn {function}(&self) -> {api}::Result<{soft}> {{");
-            emit!(self, "        {base}.read(\"{name}\", None)\n    }}");
+            emit!(self, "        {base}.read(\"{name}\", {none})\n    }}");
             emit!(self, "    /// Like [`{function}`](Self::{function}), but gives the failure if there was one.");
             emit!(self, "    pub fn {strict_function}(&self) -> {api}::Result<{strict}> {{");
-            emit!(self, "        {base}.read_or_throw(\"{name}\", None)\n    }}");
+            emit!(self, "        {base}.read_or_throw(\"{name}\", {none})\n    }}");
         }
         emit!(self, "}}");
     }
@@ -640,6 +648,7 @@ impl<'a> Generator<'a> {
     /// Only if the field has arguments for pages.
     fn connection_arguments(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
+        let (some, none, ok) = (self.standard("Some"), self.standard("None"), self.standard("Ok"));
         let find = |argument: &str| accessors.iter().find(|accessor| accessor.name == argument);
         let is_forward = find("first").or(find("after")).is_some();
         let is_backward = find("last").or(find("before")).is_some();
@@ -650,13 +659,13 @@ impl<'a> Generator<'a> {
             (false, false) => return,
         };
         let arguments = arguments.iter().map(|argument| match find(argument) {
-            Some(it) if it.ty.is_non_null() => format!("            {argument}: Some(self.{}()?),\n", it.function),
+            Some(it) if it.ty.is_non_null() => format!("            {argument}: {some}(self.{}()?),\n", it.function),
             Some(it) => format!("            {argument}: self.{}()?,\n", it.function),
-            None => format!("            {argument}: None,\n"),
+            None => format!("            {argument}: {none},\n"),
         });
         let body = format!(
             "    fn paging(&self) -> {api}::Result<{api}::input::Paging> {{\n        \
-             Ok({api}::input::Paging::{kind} {{\n{}        }})\n    }}",
+             {ok}({api}::input::Paging::{kind} {{\n{}        }})\n    }}",
             arguments.collect::<String>()
         );
         self.implement("input::ConnectionArguments", name, &body);
@@ -669,7 +678,7 @@ fn capitalized(name: &str) -> String {
     first.to_uppercase() + rest
 }
 
-/// All names of fields and arguments of a type, to see which standard types they hide.
+/// All names of fields and arguments of a type, to see which standard names they hide.
 fn field_names(ty: &ExtendedType) -> Vec<&Name> {
     match ty {
         ExtendedType::Object(object) => {
