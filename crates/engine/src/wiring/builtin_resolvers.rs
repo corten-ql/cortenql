@@ -133,14 +133,19 @@ fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionConte
         let id = id.map_or("null".to_owned(), JsonValue::to_string);
         return Err(failure(format!("Expected GlobalID \"{id}\" to be a string. This should never occur.")));
     };
-    let type_name = context.global_id_codec().deserialize(id)?.type_name;
+    let codec = context.global_id_codec();
+    let decoded = codec.deserialize(id)?;
+    let type_name = decoded.type_name;
     let found = format!("Expected GlobalId \"{id}\" with type name '{type_name}' to match a named object type");
     let object_type = context.full_schema().schema().get_object(&type_name);
     let object_type = object_type.ok_or_else(|| failure(format!("{found} in the schema")))?;
     if !object_type.implements_interfaces.iter().any(|interface| interface.name == "Node") {
         return Err(failure(format!("{found} that extends the Node interface")));
     }
-    Ok(EngineValue::NodeReference(context.create_node_reference(id, object_type)))
+    // An ID can be spelled in several ways. The node is loaded once for all of them, and clients that remember objects
+    // by ID see only one.
+    let id = codec.serialize(&type_name, &decoded.local_id);
+    Ok(EngineValue::NodeReference(context.create_node_reference(&id, object_type)))
 }
 
 impl FieldResolverExecutor for BuiltinResolver {
