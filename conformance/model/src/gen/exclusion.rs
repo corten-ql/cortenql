@@ -30,6 +30,8 @@ pub const FAILING_FIELD_IN_SELECTIVE_RESULT: &str = "failing_field_in_selective_
 /// There is a selective resolver, and an object from it can be asked for one field with several arguments, or with some
 /// that depend on data.
 pub const DIFFERENT_ARGUMENTS_IN_SELECTIVE_RESULT: &str = "different_arguments_in_selective_result";
+/// There is a selective resolver, and a checker requires a field that is guarded by a checker with requirements.
+pub const CHECK_WITHIN_A_CHECK: &str = "check_within_a_check";
 /// There is a selective resolver, and a field requires something whose object can come from a field with the same name.
 pub const REQUIREMENT_OF_FIELD_IN_ITSELF: &str = "requirement_of_field_in_itself";
 /// Resolvers give references, and an object can be without any selection.
@@ -48,6 +50,7 @@ pub const EXCLUDABLE: &[&str] = &[
     SAME_KEY,
     FAILING_FIELD_IN_SELECTIVE_RESULT,
     DIFFERENT_ARGUMENTS_IN_SELECTIVE_RESULT,
+    CHECK_WITHIN_A_CHECK,
     REQUIREMENT_OF_FIELD_IN_ITSELF,
     REFERENCE_WITHOUT_SELECTIONS,
     SUBQUERY_WITH_EMPTY_OBJECT,
@@ -60,6 +63,7 @@ pub const CORRECTIONS: &[(&str, Correction)] = &[
     (FAILING_FIELD_IN_SELECTIVE_RESULT, correct_failures),
     (REQUIREMENT_OF_FIELD_IN_ITSELF, correct_recursion),
     (DIFFERENT_ARGUMENTS_IN_SELECTIVE_RESULT, correct_arguments),
+    (CHECK_WITHIN_A_CHECK, correct_inner_checks),
     (SAME_KEY, correct_keys),
     (WRONG_ITEM, correct_items),
     (REFERENCE_WITHOUT_SELECTIONS, correct_references),
@@ -247,6 +251,34 @@ fn has_different_arguments(case: &Case) -> bool {
         let is_known = |text: &String| !text.rsplit_once(" in ").is_some_and(|(_, document)| is_open(document));
         types().any(is_data) && (arguments.len() > 1 || !arguments.iter().all(is_known))
     })
+}
+/// Makes no resolver selective in such a case. Says whether there was one.
+fn correct_inner_checks(case: &mut Case) -> bool {
+    let is_changed = is_selective(case) && has_inner_checks(case);
+    if is_changed {
+        make_unselective(case);
+    }
+    is_changed
+}
+/// Whether a checker requires a field that is guarded by a checker with requirements. This only looks at the names of
+/// fields.
+fn has_inner_checks(case: &Case) -> bool {
+    fn selects(selections: &[Selection], is_guarded: &impl Fn(&str) -> bool) -> bool {
+        selections.iter().any(|selection| match selection {
+            Selection::Field(field) => is_guarded(&field.name) || selects(&field.selections, is_guarded),
+            Selection::Inline { selections, .. } => selects(selections, is_guarded),
+            Selection::Spread { .. } => false,
+        })
+    }
+    let checkers = || case.checkers.iter().filter(|checker| !checker.requires.is_empty());
+    let is_guarded = |name: &str| {
+        let leads_to = |ty: &str| {
+            let mut fields = case.schema.types.iter().filter_map(|parent| case.schema.field(&parent.name, name));
+            fields.any(|field| case.schema.is_possible(field.ty.name(), ty))
+        };
+        checkers().any(|checker| checker.on.split_once('.').map_or_else(|| leads_to(&checker.on), |on| on.1 == name))
+    };
+    checkers().any(|it| selects(&it.requires.object, &is_guarded) || selects(&it.requires.query, &is_guarded))
 }
 fn make_unselective(case: &mut Case) {
     case.resolvers.iter_mut().for_each(|resolver| resolver.is_selective = false);
