@@ -132,8 +132,14 @@ fn compose_can_be_written_in_several_ways() {
         ("decompose([a])", None),
         ("compose(modules)", None),
         ("compose([", None),
+        ("compose([a]); compose([a, b])", None),
+        ("compose([a]); compose(modules)", None),
     ] {
         let in_function = |code: &str| format!("fn main() {{ {code}; }}");
         assert_eq!(expected.map(in_function), add_to_compose(&in_function(source), "films"), "{source}");
     }
+    let with_test = |modules| {
+        format!("#[cfg(test)]\nmod tests {{ fn f() {{ compose([a]); }} }}\nfn main() {{ compose([{modules}]); }}")
+    };
+    assert_eq!(Some(with_test("films::module(), a")), add_to_compose(&with_test("a"), "films"));
 }
