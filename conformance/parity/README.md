@@ -61,6 +61,8 @@ about it:
   the specification says.
 - **Fragments that contain themselves**: Viaduct gives no response, since its stack overflows. CortenQL answers with the
   validation error.
+- **A wrong ID in `nodes`**: CortenQL gives null and an error at its place in the list. Viaduct fails the whole list, and
+  with it the answer. This counts only if both have the same error, at the list and at an item of it.
 - **A global ID of another type**, where the field expects an author: CortenQL refuses it. Viaduct gives it to the
   resolver, which fails in some other way or answers with the wrong object.
 - **A node that is read again after a mutation**: CortenQL loads it again in the same request, since the mutation can have
