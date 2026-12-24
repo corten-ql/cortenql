@@ -38,6 +38,7 @@
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
 
 ### Fixed
+- A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
 
 ## 0.1.0 - 2026-12-24
