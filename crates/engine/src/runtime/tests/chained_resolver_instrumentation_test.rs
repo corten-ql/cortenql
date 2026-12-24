@@ -33,12 +33,6 @@ impl CortenQLResolverInstrumentation for Recording {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(Numbered(self.number))
     }
-    fn on_batch_resolver_dispatch(&self, metadata: &ResolverMetadata, batch_size: usize, state: State<'_>) {
-        self.record(&format!("dispatch {} {batch_size}", metadata.name), state);
-    }
-    fn on_batch_resolver_invocation(&self, metadata: &ResolverMetadata, batch_size: usize, state: State<'_>) {
-        self.record(&format!("invocation {} {batch_size}", metadata.name), state);
-    }
     fn instrument_resolver_execution<'a>(
         &'a self,
         resolver: ResolverFunction<'a>,
@@ -66,40 +60,32 @@ fn chain(numbers: &[usize]) -> (Events, ChainedResolverInstrumentation) {
     let instrumentations = numbers.iter().map(recording).collect();
     (events, ChainedResolverInstrumentation { instrumentations })
 }
-fn take(events: &Events) -> Vec<String> {
-    std::mem::take(&mut *events.lock().unwrap())
-}
 
-#[tokio::test]
-async fn every_instrumentation_is_called_with_its_own_state() {
-    let (events, chain) = chain(&[1, 2]);
+/// Calls a resolver through the chain, and gives what the instrumentations wrote.
+async fn call(chain: &dyn CortenQLResolverInstrumentation, events: &Events) -> Vec<String> {
     let state = chain.create_instrumentation_state();
-    let state = Some(&state);
-    let metadata = ResolverMetadata::for_mock("Batch");
-    chain.on_batch_resolver_dispatch(&metadata, 3, state);
-    chain.on_batch_resolver_invocation(&metadata, 2, state);
-    assert_eq!(
-        ["dispatch Batch 3 1", "dispatch Batch 3 2", "invocation Batch 2 1", "invocation Batch 2 2"],
-        take(&events)[..]
-    );
-
     let parameters = InstrumentExecuteResolverParameters {
-        resolver_metadata: metadata,
+        resolver_metadata: ResolverMetadata::for_mock("Chained"),
         field_coordinate: None,
         execution_path: None,
     };
     let resolver: ResolverFunction = Box::new(|| async { Ok(json!("result").into()) }.boxed());
-    let result = chain.instrument_resolver_execution(resolver, &parameters, state)().await;
+    let result = chain.instrument_resolver_execution(resolver, &parameters, Some(&state))().await;
     assert_eq!(json!("result"), result.unwrap().to_json().unwrap());
-    assert_eq!(["start 1", "start 2", "end 2", "end 1"], take(&events)[..]);
+    std::mem::take(&mut *events.lock().unwrap())
 }
 
-#[test]
-fn chains_can_be_nested() {
+#[tokio::test]
+async fn the_first_instrumentation_is_the_outermost() {
+    let (events, chain) = chain(&[1, 2]);
+    assert_eq!(["start 1", "start 2", "end 2", "end 1"], call(&chain, &events).await[..]);
+}
+
+#[tokio::test]
+async fn chains_can_be_nested() {
     let (inner_events, inner) = chain(&[1, 2]);
-    let (outer_events, mut outer) = chain(&[3]);
+    let (events, mut outer) = chain(&[3]);
     outer.instrumentations.push(Arc::new(inner));
-    let state = outer.create_instrumentation_state();
-    outer.on_batch_resolver_dispatch(&ResolverMetadata::for_mock("Batch"), 1, Some(&state));
-    assert_eq!((1, 2), (take(&outer_events).len(), take(&inner_events).len()));
+    assert_eq!(["start 3", "end 3"], call(&outer, &events).await[..]);
+    assert_eq!(["start 1", "start 2", "end 2", "end 1"], inner_events.lock().unwrap()[..]);
 }

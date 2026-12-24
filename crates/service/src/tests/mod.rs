@@ -22,7 +22,6 @@ use cortenql_engine::api::execution_result::{EngineExecutionResult, ExecutionRes
 use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
 use cortenql_engine::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use cortenql_engine::api::required_selection_set::RequiredSelectionSet;
-use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::api::JsonMap;
@@ -125,7 +124,6 @@ impl FieldResolverExecutor for TestResolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Context,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<FieldResults>> {
         async move {
             let mut results = FieldResults::default();

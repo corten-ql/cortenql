@@ -102,7 +102,7 @@ async fn resolve(
     let selected = engine_selection_set(parameters, &context)?;
     let arguments = environment.arguments().clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
-    dispatcher.resolve(arguments, object_value, query_value, selected, &context, None).await
+    dispatcher.resolve(arguments, object_value, query_value, selected, &context).await
 }
 
 /// The required selections with the values of their variables, or `None` if nothing is required.

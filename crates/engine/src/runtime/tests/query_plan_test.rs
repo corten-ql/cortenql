@@ -20,7 +20,6 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
@@ -641,7 +640,6 @@ impl FieldResolverDispatcher for MockResolver {
         _: Arc<dyn EngineObjectDataFactory>,
         _: Option<Arc<dyn EngineSelectionSet>>,
         _: &'a Arc<dyn EngineExecutionContext>,
-        _: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         unreachable!()
     }

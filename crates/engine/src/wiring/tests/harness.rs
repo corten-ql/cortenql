@@ -32,7 +32,6 @@ use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, Node
 use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::{ModuleMetadata, ResolverMetadata};
 use crate::api::result_path::ResultPath;
 use crate::api::selection_set_variable::SelectionSetVariable;
@@ -336,12 +335,6 @@ impl Required {
     }
 }
 
-/// Executors have to tell the instrumentation about the calls to their module.
-fn report_batch(context: Option<&ResolverInstrumentationContext>, metadata: &ResolverMetadata, size: usize) {
-    let context = context.expect("the engine gives every executor an instrumentation context");
-    context.instrumentation.on_batch_resolver_invocation(metadata, size, Some(&context.state));
-}
-
 type ResolveFields =
     Arc<dyn Fn(Vec<Arc<FieldSelector>>, Context) -> BoxFuture<'static, Outcome<FieldResults>> + Send + Sync>;
 pub struct Resolver {
@@ -483,9 +476,7 @@ impl FieldResolverExecutor for Resolver {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Context,
-        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<FieldResults>> {
-        report_batch(instrumentation_context, &self.metadata, selectors.len());
         (self.resolve)(selectors.to_vec(), context.clone())
     }
 }
@@ -552,9 +543,7 @@ impl NodeResolverExecutor for NodeResolver {
         &'a self,
         selectors: &'a [NodeSelector],
         context: &'a Context,
-        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<NodeResults>> {
-        report_batch(instrumentation_context, &self.metadata, selectors.len());
         (self.resolve)(selectors.to_vec(), context.clone())
     }
 }

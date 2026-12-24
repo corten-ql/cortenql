@@ -7,8 +7,8 @@
 //!   the step has dispatched its work and when it is complete. An `instrument_*` method replaces a value, such
 //!   as the input, the result or a data fetcher. [`chained::ChainedInstrumentation`] combines several, and
 //!   `tagged_metric` is one that records timings.
-//! - `CortenQLResolverInstrumentation` (in `api`) follows resolvers: their execution and batches. The wrappers in
-//!   `dispatchers` call it, and [`chained_resolver::ChainedResolverInstrumentation`] combines several.
+//! - `CortenQLResolverInstrumentation` (in `api`) follows the calls of resolvers. The wrappers in `dispatchers` call
+//!   it, and [`chained_resolver::ChainedResolverInstrumentation`] combines several.
 //!
 //! Every hook has a default that does nothing, and a hook that returns `Err` fails the step that it observes.
 pub mod chained;

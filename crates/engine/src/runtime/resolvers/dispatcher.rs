@@ -18,7 +18,6 @@ use crate::api::engine_object_data::{EngineObjectData, SyncEngineObjectData};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::JsonMap;
 
@@ -54,7 +53,6 @@ pub trait FieldResolverDispatcher: Send + Sync {
         query_value: Arc<dyn EngineObjectDataFactory>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>>;
 }
 
@@ -72,7 +70,6 @@ pub trait NodeResolverDispatcher: Send + Sync {
         id: &'a str,
         selections: Arc<dyn EngineSelectionSet>,
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<Arc<dyn EngineObjectData>, Throwable>>;
 }
 
