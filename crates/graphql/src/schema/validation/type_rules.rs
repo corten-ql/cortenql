@@ -1,6 +1,8 @@
 //! Rules about types and the directives on them.
 use std::collections::BTreeSet;
 
+use apollo_compiler::Name;
+
 use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef, TypeDefKind};
 
@@ -24,7 +26,7 @@ impl ValidationRule for SubscriptionFieldsRule {
     }
 }
 
-/// A schema may only define the scalars that are built in. Case does not matter.
+/// A schema may only define the scalars that are built in.
 pub struct NoCustomScalarsRule {
     /// The allowed scalar names, as given.
     built_in_scalars: BTreeSet<String>,
@@ -43,8 +45,7 @@ impl ValidationRule for NoCustomScalarsRule {
         "Only built-in GraphQL scalars are allowed"
     }
     fn visit_scalar<'s>(&self, context: &mut ValidationContext<'s>, scalar: TypeDef<'s>) {
-        let is_built_in = self.built_in_scalars.iter().any(|it| it.to_lowercase() == scalar.name().to_lowercase());
-        if !is_built_in {
+        if !self.built_in_scalars.contains(scalar.name()) {
             let allowed: Vec<_> = self.built_in_scalars.iter().map(String::as_str).collect();
             let message = format!(
                 "Custom scalar '{}' is not allowed. Use one of the built-in scalars: {}",
@@ -57,7 +58,7 @@ impl ValidationRule for NoCustomScalarsRule {
 }
 
 /// The scalar `BackingData` and `@backingData` need each other, and only go on a field of an object
-/// that is not from an interface.
+/// that is not from an interface. The class in the directive is a type of Rust with its path.
 pub struct BackingDataFieldsRule;
 impl ValidationRule for BackingDataFieldsRule {
     fn id(&self) -> &'static str {
@@ -108,6 +109,14 @@ impl ValidationRule for BackingDataFieldsRule {
                      fields with a BackingData base type."
                 ),
             )
+        } else if let Some(class) = backing_class(field).filter(|class| !is_rust_type(class)) {
+            (
+                "BACKING_DATA_CLASS_NOT_RUST_TYPE",
+                format!(
+                    "Field {name} has @backingData(class: \"{class}\"), which is not a Rust type with its path, such \
+                     as \"crate::films::Cast\"."
+                ),
+            )
         } else {
             return;
         };
@@ -115,12 +124,47 @@ impl ValidationRule for BackingDataFieldsRule {
     }
 }
 
-/// The type in `@idOf` exists and is a `Node`.
+/// The Rust type that `@backingData` names.
+fn backing_class(field: Field<'_>) -> Option<&str> {
+    field.applied_directive("backingData")?.arguments.get("class")?.as_str()
+}
+/// Whether the text can be a type in generated code: names with a path, which can have others in `<>`. The generated
+/// code is in a module of its own, so only the types of Rust itself need no path.
+fn is_rust_type(class: &str) -> bool {
+    let is_name = |name: &str| Name::is_valid_syntax(name.strip_prefix("r#").unwrap_or(name));
+    let is_path = |path: &str| {
+        let needs_no_path = path.starts_with(char::is_lowercase) || ["Box", "Option", "String", "Vec"].contains(&path);
+        path.trim_start_matches("::").split("::").all(is_name) && (path.contains("::") || needs_no_path)
+    };
+    let mut depth = 0;
+    let is_balanced = class.chars().all(|c| {
+        depth += i32::from(matches!(c, '<' | '(')) - i32::from(matches!(c, '>' | ')'));
+        depth >= 0
+    });
+    let mut paths = class.split(['<', '>', '(', ')', ',']).map(str::trim).filter(|path| !path.is_empty()).peekable();
+    is_balanced && depth == 0 && paths.peek().is_some() && paths.all(is_path)
+}
+
+/// The type that `@idOf` names, if the part has the directive.
+fn id_of<'s>(part: impl Definition<'s>) -> Option<&'s str> {
+    part.applied_directive("idOf")?.arguments.get("type")?.as_str()
+}
+
+/// `@idOf` is on an `ID`, and its type exists and is a `Node`.
 pub struct IdOfTypeValidationRule;
 impl IdOfTypeValidationRule {
-    fn check<'s>(context: &mut ValidationContext<'s>, part: impl Definition<'s>, location: SchemaLocation) {
-        let applied = part.applied_directive("idOf");
-        let Some(name) = applied.and_then(|it| it.arguments.get("type")?.as_str()) else { return };
+    fn check<'s>(
+        context: &mut ValidationContext<'s>,
+        part: impl Definition<'s>,
+        base_type: &str,
+        location: SchemaLocation,
+    ) {
+        let Some(name) = id_of(part) else { return };
+        if base_type != "ID" {
+            let message = format!("@idOf(type: \"{name}\") is only for the type ID, not for {base_type}");
+            context.report_error("ID_OF_ON_OTHER_TYPE", message, location);
+            return;
+        }
         match context.schema().get_type(name) {
             None => {
                 let message = format!("@idOf(type: \"{name}\") references undefined type `{name}`");
@@ -139,13 +183,65 @@ impl ValidationRule for IdOfTypeValidationRule {
         "IdOfType"
     }
     fn description(&self) -> &'static str {
-        "@idOf type parameter must reference an existing Node type"
+        "@idOf must be on an ID, and its type parameter must reference an existing Node type"
     }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        Self::check(context, field, SchemaLocation::of_field(field));
+        Self::check(context, field, &field.ty().base_type, SchemaLocation::of_field(field));
     }
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
-        Self::check(context, arg, SchemaLocation::of_field_arg(field, arg));
+        Self::check(context, arg, &arg.ty().base_type, SchemaLocation::of_field_arg(field, arg));
+    }
+}
+
+/// All types that have a field agree on whose ID it is: the `id` of a node is its own, and `@idOf` is the same
+/// in an interface and in what implements it. A type may name a node that is narrower than that of its interface.
+pub struct IdOfConsistencyRule;
+impl ValidationRule for IdOfConsistencyRule {
+    fn id(&self) -> &'static str {
+        "IdOfConsistency"
+    }
+    fn description(&self) -> &'static str {
+        "@idOf must fit the id of a Node and the same field of the interfaces"
+    }
+    fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
+        let def = field.containing_def();
+        if !def.kind().is_output_record() {
+            return;
+        }
+        let target = id_of(field);
+        if def.is_node() && field.name() == "id" {
+            if let Some(name) = target.filter(|name| *name != def.name()) {
+                let message = format!(
+                    "{} is the ID of the node itself, so it cannot have @idOf(type: \"{name}\")",
+                    field.coordinate()
+                );
+                context.report_error("ID_OF_ON_NODE_ID", message, SchemaLocation::of_field(field));
+            }
+            return;
+        }
+        let schema = context.schema();
+        let objects = |name: &str| schema.get_type(name).map(TypeDef::possible_object_types).unwrap_or_default();
+        let show = |target: Option<&str>| target.map_or("no @idOf".into(), |name| format!("@idOf(type: \"{name}\")"));
+        for inherited in def.supers().filter_map(|parent| parent.field(field.name())) {
+            let expected = id_of(inherited);
+            let fits = match (target, expected) {
+                (Some(name), Some(wider)) if name != wider => {
+                    let wider = objects(wider);
+                    objects(name).iter().all(|object| wider.contains(object))
+                }
+                (target, expected) => target == expected,
+            };
+            if !fits {
+                let message = format!(
+                    "{} has {}, but {} has {}. Both must be the same.",
+                    field.coordinate(),
+                    show(target),
+                    inherited.coordinate(),
+                    show(expected)
+                );
+                context.report_error("ID_OF_DIFFERS_FROM_INTERFACE", message, SchemaLocation::of_field(field));
+            }
+        }
     }
 }
 

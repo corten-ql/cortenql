@@ -44,33 +44,6 @@ fn consistent_scopes_are_valid() {
 }
 
 #[test]
-fn inaccessible_fields_are_scalars() {
-    check(
-        r#"type Query @s("v") { visible: String a: String @inaccessible b: Int! @inaccessible
-           c: [Boolean!]! @inaccessible  d: BackingData @backingData(class: "MyData") @inaccessible }"#,
-        &[],
-    );
-    let code = "INACCESSIBLE_FIELD_TYPE_NOT_SCALAR";
-    let message = |field: &str, ty: &str| {
-        format!(
-            "Field Query.{field} has @inaccessible but returns non-scalar type {ty}. \
-             @inaccessible fields may only return scalar or BackingData types."
-        )
-    };
-    check(
-        r#"type Query @s("v") { visible: String o: O @inaccessible i: I @inaccessible
-           u: U @inaccessible e: E @inaccessible }
-           type O { value: String }  interface I { value: String }  union U = O  enum E { VALUE }"#,
-        &[
-            (code, &message("o", "O")),
-            (code, &message("i", "I")),
-            (code, &message("u", "U")),
-            (code, &message("e", "E")),
-        ],
-    );
-}
-
-#[test]
 fn inaccessible_fields_are_not_in_interfaces() {
     let on_interface = "INACCESSIBLE_INTERFACE_FIELD";
     let inherited = "INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD";

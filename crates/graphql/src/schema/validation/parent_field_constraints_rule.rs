@@ -7,8 +7,7 @@ use crate::schema::cortenql_reverse_schema::CortenQLReverseSchema;
 use crate::schema::cortenql_schema::{Definition, Field, TypeDef};
 
 /// The field is in an object, not from an interface, and returns a composite type without a list. It
-/// has neither arguments nor a resolver. All fields that lead to the object have to be in types that
-/// fit, and a selective resolver must not make the parent, since it may leave out fields of it.
+/// has neither arguments nor a resolver. All fields that lead to the object have to be in types that fit.
 pub struct ParentFieldConstraintsRule {
     /// The directives that would give the field another resolver than that of the engine.
     pub conflicting_field_directives: Vec<String>,
@@ -24,7 +23,7 @@ impl ValidationRule for ParentFieldConstraintsRule {
     }
     fn description(&self) -> &'static str {
         "@parent fields must be declared on object types and be no-arg, non-list composite fields without resolver \
-         directives, selective parent producers, or incompatible parent producers"
+         directives or incompatible parent producers"
     }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         if !field.has_applied_directive("parent") {
@@ -71,13 +70,6 @@ impl ValidationRule for ParentFieldConstraintsRule {
             );
             report("PARENT_FIELD_HAS_CONFLICTING_RESOLVER", &rest);
         }
-        if let Some(resolver) = nearest_selective_resolver(&reverse, target) {
-            let rest = format!(
-                " and returns '{target_name}', but the nearest resolver that can produce that parent type is \
-                 selective: {resolver}. @parent fields cannot target parent objects produced by selective resolvers."
-            );
-            report("PARENT_FIELD_TARGET_HAS_SELECTIVE_RESOLVER", &rest);
-        }
         if !child.kind().is_output_record() || !target.kind().is_composite() {
             return;
         }
@@ -88,6 +80,11 @@ impl ValidationRule for ParentFieldConstraintsRule {
             .collect();
         let targets = target.possible_object_types();
         let fits = |def: TypeDef<'_>| def.possible_object_types().iter().all(|it| targets.contains(it));
+        // A field can also lead to the object through an interface or a union, and then to other objects too.
+        let mut abstract_types = child.supers().chain(child.unions());
+        if producers.is_empty() && abstract_types.any(|def| !producers_of(&reverse, def).is_empty()) {
+            return;
+        }
         if producers.is_empty() || !producers.values().all(|producer| fits(producer.containing_def())) {
             let names = match producers.is_empty() {
                 true => "<none>".to_owned(),
@@ -114,42 +111,4 @@ fn producers_of<'s>(reverse: &CortenQLReverseSchema<'s>, def: TypeDef<'s>) -> Ve
     let mut fields = reverse.inbound_fields(def).expect("the type is in this schema");
     fields.retain(|it| !it.has_applied_directive("parent") && it.containing_def().kind().is_output_record());
     fields
-}
-
-/// The type or field whose selective resolver makes the type, if there is one.
-fn nearest_selective_resolver<'s>(reverse: &CortenQLReverseSchema<'s>, target: TypeDef<'s>) -> Option<String> {
-    if !target.kind().is_composite() {
-        return None;
-    }
-    with_possible_objects(target).into_iter().find_map(|def| {
-        if is_selective(def) {
-            return Some(def.name().to_owned());
-        }
-        nearest_selective_field(reverse, def, &mut vec![def])
-    })
-}
-/// `visited` has the types that were seen before. Going through one of them again finds nothing new.
-fn nearest_selective_field<'s>(
-    reverse: &CortenQLReverseSchema<'s>,
-    def: TypeDef<'s>,
-    visited: &mut Vec<TypeDef<'s>>,
-) -> Option<String> {
-    producers_of(reverse, def).into_iter().find_map(|field| {
-        if field.has_applied_directive("resolver") {
-            return is_selective(field).then(|| field.coordinate());
-        }
-        let parent = field.containing_def();
-        if visited.contains(&parent) {
-            return None;
-        }
-        visited.push(parent);
-        nearest_selective_field(reverse, parent, visited)
-    })
-}
-/// Whether the part has `@resolver(isSelective: true)`.
-fn is_selective<'s>(part: impl Definition<'s>) -> bool {
-    part.applied_directive("resolver").is_some_and(|resolver| {
-        let is_true = |name| resolver.arguments.get(name).and_then(|value| value.as_bool()) == Some(true);
-        ["isSelective", "selective"].into_iter().any(is_true)
-    })
 }

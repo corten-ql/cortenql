@@ -1,8 +1,8 @@
 use super::{assert_errors, schema, schema_of_files, validate, Expected};
 use crate::schema::validation::type_rules::{
-    BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfTypeValidationRule, NoCustomScalarsRule,
-    NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule,
-    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
+    NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
+    NodeInterfaceIdConsistencyRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use crate::schema::validation::ValidationRule;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
@@ -30,7 +30,7 @@ fn only_allowed_scalars_are_defined() {
     let rule = || NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS);
     let code = "CUSTOM_SCALAR_NOT_ALLOWED";
     check(rule(), "type Query { a: String b: Int c: Float d: Boolean e: ID }", &[]);
-    check(rule(), "scalar string  scalar BOOLEAN", &[]);
+    check(rule(), "scalar string  scalar BOOLEAN", &[(code, &["'string'"]), (code, &["'BOOLEAN'"])]);
     let allowed = ["DateTime", "Boolean", "Float", "ID", "Int", "String"];
     check(rule(), "scalar DateTime  scalar URL", &[(code, &allowed), (code, &["URL"])]);
     let more = NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS.into_iter().chain(["DateTime"]));
@@ -41,7 +41,7 @@ fn only_allowed_scalars_are_defined() {
 
 #[test]
 fn backing_data_goes_with_its_directive_on_objects() {
-    let directive = "@backingData(class: \"MyData\")";
+    let directive = "@backingData(class: \"crate::MyData\")";
     let on_interface: Expected = ("BACKING_DATA_ON_INTERFACE_FIELD", &[]);
     for (sdl, expected) in [
         (format!("type Query {{ plain: String data: BackingData {directive} }}"), vec![]),
@@ -83,6 +83,30 @@ fn backing_data_goes_with_its_directive_on_objects() {
 }
 
 #[test]
+fn the_class_of_backing_data_is_a_rust_type() {
+    let code = "BACKING_DATA_CLASS_NOT_RUST_TYPE";
+    for (class, is_valid) in [
+        ("crate::films::Cast", true),
+        ("::std::collections::HashMap<String, Vec<crate::r#type::Cast>>", true),
+        ("(i32, crate::Cast)", true),
+        ("", false),
+        ("Cast", false),
+        ("Vec<Cast>", false),
+        ("crate::Cast>", false),
+        ("crate::", false),
+        ("crate.films.Cast", false),
+    ] {
+        let sdl = format!(
+            "scalar BackingData  directive @backingData(class: String!) on FIELD_DEFINITION
+             type Query {{ data: BackingData @backingData(class: \"{class}\") }}"
+        );
+        let parts = ["Query.data", class];
+        let expected: &[Expected] = if is_valid { &[] } else { &[(code, &parts)] };
+        check(BackingDataFieldsRule, &sdl, expected);
+    }
+}
+
+#[test]
 fn id_of_names_a_node() {
     let not_found = "ID_OF_TYPE_NOT_FOUND";
     let not_node = "ID_OF_TYPE_NOT_NODE";
@@ -103,6 +127,44 @@ fn id_of_names_a_node() {
         );
         check(IdOfTypeValidationRule, &sdl, &[expected; 3].into_iter().flatten().collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn id_of_is_on_an_id() {
+    let sdl = "directive @idOf(type: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
+        interface Node { id: ID! }  type Query { a: [String] @idOf(type: \"Node\") b(c: Int @idOf(type: \"Node\")): ID }
+        input I { ids: [ID!] @idOf(type: \"Node\") }";
+    let code = "ID_OF_ON_OTHER_TYPE";
+    check(IdOfTypeValidationRule, sdl, &[(code, &["not for String"]), (code, &["not for Int"])]);
+}
+
+#[test]
+fn types_agree_with_their_interfaces_on_whose_id_it_is() {
+    let differs = "ID_OF_DIFFERS_FROM_INTERFACE";
+    let (f, g, media) = ("@idOf(type: \"F\")", "@idOf(type: \"G\")", "@idOf(type: \"Media\")");
+    for (interface, object, expected) in [
+        ("", "", None),
+        (f, f, None),
+        (media, f, None),
+        (f, "", Some((differs, &["T.x has no @idOf", "H.x has @idOf(type: \"F\")"][..]))),
+        ("", f, Some((differs, &["T.x has @idOf(type: \"F\")", "H.x has no @idOf"]))),
+        (f, g, Some((differs, &["T.x", "H.x"]))),
+        (media, g, Some((differs, &["T.x", "H.x"]))),
+        (f, media, Some((differs, &["T.x", "H.x"]))),
+    ] {
+        let sdl = format!(
+            "directive @idOf(type: String!) on FIELD_DEFINITION  interface Node {{ id: ID! }}
+             interface Media implements Node {{ id: ID! }}  type F implements Node & Media {{ id: ID! {f} }}
+             type Other implements Node & Media {{ id: ID! }}  type G implements Node {{ id: ID! }}
+             interface H {{ x: ID {interface} }}  type T implements H {{ x: ID {object} }}"
+        );
+        check(IdOfConsistencyRule, &sdl, expected.as_slice());
+    }
+    let sdl = format!(
+        "directive @idOf(type: String!) on FIELD_DEFINITION  interface Node {{ id: ID! }}
+         type F implements Node {{ id: ID! {g} }}  type G implements Node {{ id: ID! }}"
+    );
+    check(IdOfConsistencyRule, &sdl, &[("ID_OF_ON_NODE_ID", &["F.id"])]);
 }
 
 #[test]
