@@ -28,7 +28,7 @@ A check in a resolver only protects that resolver. Fields like `purchasePrice` h
 {{#include ../../snippets/src/access.rs:checks}}
 ```
 
-A check on a field of an interface guards the field in every type that implements the interface.
+A check on a field of an interface guards the field in every type that implements the interface. `with_checker_executor_factory` can be called several times, for example once for each module. A field with several checks needs all of them to allow access.
 
 The same request, from a customer and from staff:
 

@@ -1,3 +1,4 @@
+mod access_checks_test;
 mod builder_test;
 mod cancellation_test;
 mod cortenql_test;

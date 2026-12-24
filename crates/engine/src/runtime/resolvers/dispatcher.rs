@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::exceptions::result_of_module_call_async;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::{try_join_all, BoxFuture, FutureExt};
 
@@ -93,7 +94,8 @@ pub trait CheckerDispatcher: Send + Sync {
     ) -> BoxFuture<'a, Result<CheckerResult, Throwable>>;
 }
 
-/// Runs a checker directly: it creates all required data at once, and then calls the executor.
+/// Runs a checker directly: it creates all required data at once, and then calls the executor. A panic of the executor
+/// is a failed check, so it denies access to what it guards and not the whole request.
 pub struct CheckerDispatcherImpl {
     executor: Arc<dyn CheckerExecutor>,
 }
@@ -119,7 +121,11 @@ impl CheckerDispatcher for CheckerDispatcherImpl {
                 .iter()
                 .map(|(key, factory)| async move { Ok::<_, Throwable>((key.clone(), factory.create().await?)) });
             let object_data = try_join_all(create).await?.into_iter().collect();
-            self.executor.execute(arguments, &object_data, context, checker_type).await
+            // The inner block also covers a checker that panics before it returns its future.
+            result_of_module_call_async(async {
+                self.executor.execute(arguments, &object_data, context, checker_type).await
+            })
+            .await
         }
         .boxed()
     }
