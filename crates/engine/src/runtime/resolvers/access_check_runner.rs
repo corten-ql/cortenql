@@ -118,6 +118,10 @@ pub fn combine_with_type_check(
     }
     let (parameters, environment) = (parameters.clone(), environment.clone());
     let scope = parameters.scope().clone();
+    // What is read for another check is not checked for that one, so this waits until somebody else asks. Otherwise
+    // a check that reads its own type would never end.
+    let is_for_check = parameters.plan.query_plan.is_for_checker;
+    let field_result = if is_for_check { field_result.when_asked() } else { field_result };
     let check = field_result.then(move |result| {
         let Ok(result) = result else { return Ok(field_check) };
         let object = match &result.engine_result {
@@ -145,7 +149,7 @@ pub fn combine_with_type_check(
         })
     })?;
     // The check starts when the object is there, also if nobody asks for the check yet.
-    Ok(scope.drive(check))
+    Ok(if is_for_check { check } else { scope.drive(check) })
 }
 
 /// Builds the data factories for the required selections of `checker`, and starts it in the request scope.

@@ -30,7 +30,9 @@ use crate::runtime::execution::field_helpers::{
     to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
-use crate::runtime::execution::object_engine_result::{FieldCell, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
+use crate::runtime::execution::object_engine_result::{
+    FieldCell, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, ParentFieldValue};
 use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
 #[cfg(test)]
@@ -319,21 +321,30 @@ fn resolve_field(
         false => parameters.clone(),
     };
 
+    let is_for_check = parameters.plan.query_plan.is_for_checker;
+    let mut is_new = false;
     let result = parameters.current_object_engine_result.compute_if_absent(&key, || {
-        launch_field_child_plans(parameters, field, &environment)?;
+        is_new = true;
+        launch_field_child_plans(parameters, field, &environment, |plan| !(is_for_check && plan.is_for_checker))?;
         let (result, check) = match is_parent {
             true => fetch_parent_field(parameters, field, &environment)?,
             false => fetch_field(parameters, &after, field, &environment),
         };
         Ok([result.map(|result| Ok(SlotValue::Raw(result)))?, check])
     })?;
+    // Otherwise the checks run already, if there are any.
+    let start_checks = !is_new && !is_for_check;
+    if start_checks {
+        let check = parameters.current_object_engine_result.get_value(&key, ACCESS_CHECK_SLOT);
+        parameters.scope().drive(check);
+    }
 
     let nested = {
         let (parameters, field) = (after, field.clone());
         result.clone().then(move |outcome| match outcome.and_then(raw_result) {
             Ok(result) if resolve_nested => {
                 let ty = parameters.step_info.ty.clone();
-                fetch_nested_object(&result, &ty, &field, &parameters).map(Value::Ready)
+                fetch_nested_object(&result, &ty, &field, &parameters, start_checks).map(Value::Ready)
             }
             _ => Ok(Value::Ready(Dispatch::done())),
         })?
@@ -388,11 +399,12 @@ pub async fn resolve_shallow_field_result(
 ///
 /// Each required selection set is launched once. The object selections of the resolver go to the
 /// current object and its query selections to the query result; other plans go where their parent type
-/// says. `collect_fields` has already left out the plans of other types and fields.
+/// says. `collect_fields` has already left out the plans of other types and fields. `is_wanted` can leave out more.
 fn launch_field_child_plans(
     parameters: &Arc<ExecutionParameters>,
     field: &CollectedField,
     environment: &DataFetchingEnvironment,
+    is_wanted: impl Fn(&QueryPlan) -> bool,
 ) -> Outcome<()> {
     if field.child_plans().is_empty() {
         return Ok(());
@@ -409,6 +421,9 @@ fn launch_field_child_plans(
             continue;
         }
         let plan = find_required_plan(id, parameters)?;
+        if !is_wanted(&plan) {
+            continue;
+        }
         let target = if Some(id) == object_selections {
             ChildQueryPlanTarget::CurrentObjectResult
         } else if Some(id) == query_selections {
@@ -489,6 +504,29 @@ fn fetch_field(
     })
 }
 
+/// Starts the access check of a field.
+///
+/// If the field is read for another check, that one does not look at the result. So this check, and what it requires,
+/// only start if somebody else asks for the field. Otherwise a check that reads its own type would never end.
+fn start_field_check(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+    environment: &Arc<DataFetchingEnvironment>,
+) -> Outcome<CheckValue> {
+    let is_checked = {
+        let object_type = &parameters.step_info.object_type()?.name;
+        parameters.request.dispatcher_registry.field_checker(object_type, field.field_name()).is_some()
+    };
+    if !is_checked || !parameters.plan.query_plan.is_for_checker {
+        return field_check(parameters, environment);
+    }
+    let (parameters, field, environment) = (parameters.clone(), field.clone(), environment.clone());
+    Ok(Value::pending(async move {
+        launch_field_child_plans(&parameters, &field, &environment, |plan| plan.is_for_checker)?;
+        field_check(&parameters, &environment)?.wait().await
+    }))
+}
+
 /// Starts the access check and the data fetcher of a field, and builds the result of the fetched value.
 ///
 /// The returned check combines the check of the field with that of the type it resolved to. Fields of
@@ -500,7 +538,7 @@ fn try_fetch_field(
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<(FieldResult, CheckValue)> {
-    let field_check = field_check(parameters, environment)?;
+    let field_check = start_field_check(parameters, field, environment)?;
     // A mutation must not run without access. Other fields are fetched while the check runs.
     let is_gated = is_mutation_or_subscription_field(parameters)?;
     let gate = is_gated.then(|| field_check.clone());
@@ -598,7 +636,7 @@ fn fetch_parent_field(
     field: &Arc<CollectedField>,
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<(FieldResult, CheckValue)> {
-    let check = field_check(parameters, environment)?;
+    let check = start_field_check(parameters, field, environment)?;
     let value = match parameters.nearest_object_ancestor()? {
         None => EngineValue::Null,
         Some(ancestor) => EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor })),
@@ -760,7 +798,9 @@ impl ResultBuilder {
         });
         let raw = result.clone().map(|result| Ok(SlotValue::Raw(result)))?;
         let parameters = self.parameters.clone();
-        let check = result.then(move |result| {
+        let is_for_check = parameters.plan.query_plan.is_for_checker;
+        let check = if is_for_check { result.when_asked() } else { result };
+        let check = check.then(move |result| {
             let Ok(result) = result else { return Ok(Value::Ready(SlotValue::Null)) };
             let EngineResult::Object(object) = &result.engine_result else {
                 return Ok(Value::Ready(SlotValue::Null));
@@ -773,7 +813,9 @@ impl ResultBuilder {
             let environment = DataFetchingEnvironment::new(&parameters)?;
             type_check(&parameters, &environment, object, &result)
         })?;
-        Ok(FieldCell::from([raw, self.parameters.scope().drive(check)]))
+        // One that is for another check starts when somebody asks for it, see `start_field_check`.
+        let check = if is_for_check { check } else { self.parameters.scope().drive(check) };
+        Ok(FieldCell::from([raw, check]))
     }
 }
 
@@ -827,12 +869,14 @@ async fn resolve_lazy_data(
 
 /// Fetches the fields of the objects in a list, or in lists in it.
 ///
-/// They are started in a task of their own. The failure of an item does not fail the dispatch.
+/// They are started in a task of their own. The failure of an item does not fail the dispatch. With `start_checks`,
+/// the access checks of the items start too, if they did not yet.
 fn fetch_list_items(
     cells: Arc<[FieldCell]>,
     item_type: &Type,
     field: &Arc<CollectedField>,
     parameters: &Arc<ExecutionParameters>,
+    start_checks: bool,
 ) -> Outcome<Dispatch<()>> {
     let definition = parameters.schema().schema().types.get(item_type.inner_named_type());
     if matches!(definition, Some(ExtendedType::Scalar(_) | ExtendedType::Enum(_))) {
@@ -846,9 +890,12 @@ fn fetch_list_items(
         for (index, cell) in cells.iter().enumerate() {
             let item_parameters = parameters.for_list_item(index)?;
             let (item_type, field) = (item_type.clone(), field.clone());
-            let item = cell
-                .get_value(RAW_VALUE_SLOT)
-                .map(move |raw| fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters))?;
+            if start_checks {
+                parameters.scope().drive(cell.get_value(ACCESS_CHECK_SLOT));
+            }
+            let item = cell.get_value(RAW_VALUE_SLOT).map(move |raw| {
+                fetch_nested_object(&*raw_result(raw)?, &item_type, &field, &item_parameters, start_checks)
+            })?;
             // The failure of an item is reported when it is completed.
             let item = Dispatch::flatten(item.or_else(|_| Ok(Value::Ready(Dispatch::done())))?)?;
             dispatches.push(Dispatch {
@@ -869,7 +916,7 @@ pub(crate) fn fetch_plain_list(
     field: &Arc<CollectedField>,
     list: &PlainList,
 ) -> Outcome<()> {
-    let dispatch = fetch_list_items(list.cells()?, &list.item_type, field, parameters)?;
+    let dispatch = fetch_list_items(list.cells()?, &list.item_type, field, parameters, true)?;
     parameters.scope().drive(dispatch.deep);
     Ok(())
 }
@@ -882,16 +929,17 @@ fn fetch_nested_object(
     ty: &Type,
     field: &Arc<CollectedField>,
     parameters: &Arc<ExecutionParameters>,
+    start_checks: bool,
 ) -> Outcome<Dispatch<()>> {
     match (&result.engine_result, ty) {
         (EngineResult::List(cells), Type::List(item_type) | Type::NonNullList(item_type)) => {
-            fetch_list_items(cells.clone(), item_type, field, parameters)
+            fetch_list_items(cells.clone(), item_type, field, parameters, start_checks)
         }
         (EngineResult::PlainList(list), Type::List(item_type) | Type::NonNullList(item_type)) => {
             let plain = PlainValue::new(parameters, field);
             match plain.is_some_and(|plain| plain.is_in_memory(&result.original_source)) {
                 true => Ok(Dispatch::done()),
-                false => fetch_list_items(list.cells()?, item_type, field, parameters),
+                false => fetch_list_items(list.cells()?, item_type, field, parameters, start_checks),
             }
         }
         (EngineResult::Object(object), _) => {
