@@ -5,8 +5,7 @@
 //! # Flow
 //!
 //! 1. `execute` takes an `OperationRequest`, picks the operation of the document and coerces its
-//!    variables (`legacy_input_interceptor` accepts the looser values of older clients). It then opens a
-//!    `RequestScope` (`request_scope`), which owns all background work of the request.
+//!    variables. It then opens a `RequestScope` (`request_scope`), which owns all background work of the request.
 //! 2. The plan of the operation comes from the `QueryPlanFactory`. Together with the request state
 //!    (`context::RequestState`) it makes the root `ExecutionParameters` (`parameters`): an immutable value that
 //!    says where the execution is. Going to a field, a list item or an object makes new parameters, and
@@ -42,7 +41,6 @@ pub(crate) mod field_resolution_result;
 pub(crate) mod field_resolver;
 pub(crate) mod group;
 pub(crate) mod introspection;
-pub(crate) mod legacy_input_interceptor;
 pub(crate) mod object_engine_result;
 pub(crate) mod parameters;
 pub(crate) mod plain_fields;
@@ -75,7 +73,6 @@ use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
 use crate::runtime::execution::group::{ExecutionGroupResult, Work};
 use crate::runtime::execution::introspection::check_introspection;
-use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{
     Constants, ExecutionOrigin, ExecutionParameters, OperationContext, PlanParameters,
@@ -163,7 +160,7 @@ fn coerce_variables(operation: &OperationRequest, definition: &OperationDefiniti
     let RequestState { scoped_schema, active_schema, .. } = &*operation.request;
     let coerce = |schema: &EngineSchema| {
         let definitions = definition.variables.iter().map(|variable| &**variable);
-        coerce_variable_values(schema.schema(), definitions, &operation.variables, Some(legacy_input_interceptor))
+        coerce_variable_values(schema.schema(), definitions, &operation.variables, None)
     };
     let variables = coerce(scoped_schema)?;
     if scoped_schema == active_schema {

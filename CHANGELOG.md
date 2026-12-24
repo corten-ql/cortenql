@@ -13,6 +13,7 @@
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 
 ### Changed
+- A variable has to be of the type that it is declared with, as the GraphQL specification says. A request with `"true"` for a `Boolean`, `"5"` for an `Int`, `"1.5"` for a `Float` or `5` for a `String` is now an error. Before, such values were converted, as old versions of graphql-java did. Variables that a resolver gives to its required selections follow the same rule. An `ID` can still be a number, and a `Long` or a `BigDecimal` text.
 - `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
 - A service made with `cortenql new` sends the parts with `@defer` when they are ready, to clients that accept them.
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.

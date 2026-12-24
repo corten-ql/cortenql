@@ -223,31 +223,6 @@ impl ScalarType {
         }
     }
 
-    /// Old versions of graphql-java accepted more than [`parse_value`](Self::parse_value) does, such as `"true"`
-    /// for a boolean. This converts such values to ones that are accepted, and leaves all others alone.
-    /// graphql-java: `LegacyCoercingInputInterceptor.migratesValues`.
-    pub fn migrate_legacy_value(&self, input: &JsonValue) -> JsonValue {
-        let migrated = match (self.kind, input) {
-            (Kind::Boolean, JsonValue::String(text)) => match text.to_lowercase().as_str() {
-                "true" => Some(true.into()),
-                "false" => Some(false.into()),
-                _ => None,
-            },
-            (Kind::Boolean, JsonValue::Number(number)) => Some(is_nonzero(&number.to_string()).into()),
-            (Kind::Float, JsonValue::String(text)) => {
-                let double = decimal(text).and_then(|text| text.parse().ok()).and_then(Number::from_f64);
-                double.map(JsonValue::Number)
-            }
-            (Kind::Int, JsonValue::String(text)) => {
-                let integer = exact_integer(text).and_then(|text| text.parse::<i32>().ok());
-                integer.map(JsonValue::from)
-            }
-            (Kind::String, _) => Some(java_string(input).into()),
-            _ => None,
-        };
-        migrated.unwrap_or_else(|| input.clone())
-    }
-
     /// Converts a literal in a document to its internal form. Only `JSON` may contain variables.
     ///
     /// `variables` is used for the variables inside a `JSON` literal, where an unset one becomes null. Fails
