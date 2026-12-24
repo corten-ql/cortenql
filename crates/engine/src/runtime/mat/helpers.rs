@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::TenantResolverException;
+use cortenql_errors::exceptions::ResolverException;
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
 use super::{filter_plan, key_tree, KeyTree, MatResult, MatSource, PlanContext, Segment};
@@ -78,7 +78,7 @@ pub fn materialization_exception(
 
 /// Records a failure, which is reported by the fields that read the result.
 ///
-/// A failure of a tenant is kept as it is, so that it is reported like any resolver failure. Everything else
+/// A failure of a module is kept as it is, so that it is reported like any resolver failure. Everything else
 /// becomes an engine exception that names the mat and what was requested.
 pub(crate) fn failed_result(
     mat_name: &str,
@@ -88,9 +88,9 @@ pub(crate) fn failed_result(
 ) -> MatResult {
     let attributed = unwrap_concurrency_wrappers(&failure);
     let original = unwrap_exception_for_error(attributed);
-    let failure = if original.is_tenant() {
+    let failure = if original.is_module_error() {
         original.clone()
-    } else if attributed.is::<TenantResolverException>() || attributed.is::<FieldFetchingException>() {
+    } else if attributed.is::<ResolverException>() || attributed.is::<FieldFetchingException>() {
         attributed.clone()
     } else {
         let message = format!("mat {mat_name} failed when materialized for {requested:?}: {}", &*failure);

@@ -10,7 +10,7 @@ pub const MODULE_PATH_PREFIX: &str = "partition/";
 fn with_slashes(source_name: Option<&str>) -> Option<String> {
     Some(source_name?.replace('\\', "/"))
 }
-/// Whether a file belongs to a tenant module: its canonical path has the owner `module`, or, for any other
+/// Whether a file belongs to a module: its canonical path has the owner `module`, or, for any other
 /// name, it contains `module_path_prefix`.
 pub(crate) fn is_in_module(source_name: Option<&str>, module_path_prefix: &str) -> bool {
     let Some(source_name) = with_slashes(source_name) else { return false };
@@ -24,7 +24,7 @@ pub(crate) fn is_in_module(source_name: Option<&str>, module_path_prefix: &str) 
 pub(crate) fn module_of(source_name: Option<&str>, module_path_prefix: &str) -> Option<String> {
     let source_name = with_slashes(source_name)?;
     if let Some(provenance) = SchemaProvenance::parse(Some(&source_name)) {
-        return provenance.tenant_module();
+        return provenance.module();
     }
     let (_, rest) = source_name.split_once(module_path_prefix)?;
     Some(rest.split('/').next().unwrap_or_default().to_owned())
@@ -125,7 +125,7 @@ impl NoCrossModuleInputExtensionsRule {
                 None => {
                     let message = format!(
                         "{start} the application schemabase. Input types defined in schemabase are closed and may \
-                         not be extended by tenant modules."
+                         not be extended by modules."
                     );
                     context.report_error("APPBASE_INPUT_EXTENSION", message, location);
                 }

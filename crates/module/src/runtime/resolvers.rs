@@ -11,9 +11,9 @@ use crate::api::resolver::{
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::field_resolver_executor::FieldResolverExecutor;
 use cortenql_engine::api::node_resolver_executor::NodeResolverExecutor;
-use cortenql_engine::api::resolver_metadata::TenantModuleMetadata;
+use cortenql_engine::api::resolver_metadata::ModuleMetadata;
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
-use cortenql_engine::runtime::tenant_loading::module_resolvers::{CreateExecutor, ModuleResolvers};
+use cortenql_engine::runtime::module_loading::module_resolvers::{CreateExecutor, ModuleResolvers};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use log::info;
@@ -25,7 +25,7 @@ use crate::runtime::node_executor::{NodeExecutor, NodeInvoker};
 #[derive(Clone)]
 struct ModuleInfo {
     fragments: Arc<FragmentDefinitions>,
-    metadata: TenantModuleMetadata,
+    metadata: ModuleMetadata,
 }
 
 /// Creates the executor of a field resolver. Fails if its required selections do not parse.
@@ -159,7 +159,7 @@ impl Resolvers {
         }
         let module = Arc::new(ModuleInfo {
             fragments: Arc::new(fragments),
-            metadata: TenantModuleMetadata { name: Some(self.name.clone()) },
+            metadata: ModuleMetadata { name: Some(self.name.clone()) },
         });
         let duplicate = |what: String| {
             IllegalArgumentException(format!("Module '{}' has more than one resolver for {what}", self.name))

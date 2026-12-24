@@ -1,4 +1,4 @@
-//! A fragment with the values of its variables: the form in which selections go back to tenant code
+//! A fragment with the values of its variables: the form in which selections go back to module code
 //! as text.
 use std::sync::{Arc, OnceLock};
 

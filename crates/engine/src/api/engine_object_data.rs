@@ -1,4 +1,4 @@
-//! The traits for GraphQL objects that pass between the engine and tenant APIs.
+//! The traits for GraphQL objects that pass between the engine and module APIs.
 //!
 //! [`EngineObjectData`] is an object whose fields may still be resolving, [`SyncEngineObjectData`] one
 //! that is resolved, and [`NodeReference`] and [`RootFieldReference`] stand for objects that the engine
@@ -32,7 +32,7 @@ pub trait EngineObject: Any + Send + Sync {
 /// mostly uses [`fetch_or_null`](Self::fetch_or_null), since a schema may change under it.
 ///
 /// Nothing here checks values against the schema. The engine guarantees that for objects it passes
-/// in, and a tenant API must guarantee it for objects it returns.
+/// in, and a module API must guarantee it for objects it returns.
 pub trait EngineObjectData: EngineObject {
     /// Fails with an `UnsetFieldException` if the selection is unset.
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>>;

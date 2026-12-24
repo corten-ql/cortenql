@@ -32,7 +32,7 @@ use crate::api::options::ResolveSelectionSetOptions;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
-use crate::api::resolver_metadata::{ResolverMetadata, TenantModuleMetadata};
+use crate::api::resolver_metadata::{ModuleMetadata, ResolverMetadata};
 use crate::api::result_path::ResultPath;
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
@@ -40,8 +40,8 @@ use crate::api::variables_resolver::{from_selection_set_variables, ResolveContex
 use crate::api::{ExecutionInput, JsonMap};
 use crate::runtime::instrumentation::engine_object_data::SharedSync;
 use crate::runtime::mat::MatSettings;
-use crate::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use crate::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
+use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use crate::wiring::builtin_resolvers::builtin_modules;
 use crate::wiring::engine_configuration::EngineConfiguration;
 use crate::wiring::engine_factory::EngineFactory;
@@ -308,7 +308,7 @@ impl Required {
     }
 }
 
-/// Executors have to tell the instrumentation about the calls to their tenant.
+/// Executors have to tell the instrumentation about the calls to their module.
 fn report_batch(context: Option<&ResolverInstrumentationContext>, metadata: &ResolverMetadata, size: usize) {
     let context = context.expect("the engine gives every executor an instrumentation context");
     context.instrumentation.on_batch_resolver_invocation(metadata, size, Some(&context.state));
@@ -399,8 +399,8 @@ impl Resolver {
         self.metadata = ResolverMetadata::for_mock(name);
         self
     }
-    pub fn of_tenant(mut self, name: &str) -> Self {
-        self.metadata.tenant_metadata = Some(TenantModuleMetadata { name: Some(name.into()) });
+    pub fn of_module(mut self, name: &str) -> Self {
+        self.metadata.module_metadata = Some(ModuleMetadata { name: Some(name.into()) });
         self
     }
     fn attribution(&self) -> Option<ExecutionAttribution> {
@@ -687,7 +687,7 @@ impl Module {
     }
     fn try_engine_for(self, schema: EngineSchema) -> Outcome<Runner> {
         let builtin = if self.has_builtin_resolvers { builtin_modules(&self.schema)? } else { vec![] };
-        let module = ModuleResolvers::of_executors("test/tenant", self.fields, self.nodes);
+        let module = ModuleResolvers::of_executors("test/module", self.fields, self.nodes);
         let instrumentation = self.config.resolver_instrumentation.clone();
         let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(self.checkers),

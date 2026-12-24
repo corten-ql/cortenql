@@ -3,7 +3,7 @@
 //! A resolver can return a reference to a node (by id) or to a root field instead of an object. The
 //! values here stand for such references. `field_resolver` finds them with `LazyEngineObjectData::of`,
 //! resolves them with the selections of the field, and marks the `ObjectEngineResult` of the object as
-//! resolved, null or failed. Tenant code that reads a field from a reference waits for that.
+//! resolved, null or failed. Module code that reads a field from a reference waits for that.
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -66,7 +66,7 @@ impl LazyEngineObjectData {
                 let mut state = node.state.lock().unwrap_or_else(PoisonError::into_inner);
                 let data = std::mem::replace(&mut *state, State::Failed(cancelled()));
                 drop(state);
-                // Dropping it can run code of tenants, so not under the lock.
+                // Dropping it can run code of modules, so not under the lock.
                 drop(data);
             }
             Self::RootField(reference) => {
@@ -206,9 +206,9 @@ impl NodeEngineObjectDataImpl {
         let resolver = self.registry.node_resolver(type_name);
         let resolver = resolver.ok_or_else(|| illegal_state(format!("No node resolver found for type {type_name}")))?;
         let field_scope = FieldExecutionScope { caller: self.caller.clone(), ..context.field_scope().clone() };
-        let tenant = resolver.resolver_metadata().tenant_metadata.as_ref();
+        let module = resolver.resolver_metadata().module_metadata.as_ref();
         let context = context.clone().with_field_scope(field_scope).with_resolver(Caller {
-            tenant_name: tenant.and_then(|tenant| tenant.name.clone()),
+            module_name: module.and_then(|module| module.name.clone()),
             type_name: type_name.to_string(),
             field_name: None,
         });

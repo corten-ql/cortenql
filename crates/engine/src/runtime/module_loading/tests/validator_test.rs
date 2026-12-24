@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use cortenql_errors::throwable::IllegalArgumentException;
 
-use crate::runtime::tenant_loading::validator::{Invalid, Unvalidated, Validator};
+use crate::runtime::module_loading::validator::{Invalid, Unvalidated, Validator};
 use crate::runtime::tests::failure;
 
 #[test]

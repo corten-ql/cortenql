@@ -2,7 +2,7 @@
 // with the whole engine, in `engine/wiring`.
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::{TenantResolverException, TenantUsageException};
+use cortenql_errors::exceptions::{ResolverException, UsageException};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use serde_json::{json, Value as JsonValue};
 
@@ -207,13 +207,13 @@ async fn failed_results() {
         assert_eq!(shape, result.coverage);
         result.source.err().unwrap()
     };
-    let tenant: Throwable = TenantUsageException::new("not found", None).into();
-    assert_eq!(tenant, result(&tenant));
-    assert_eq!(tenant, result(&TenantResolverException::new(tenant.clone(), "Foo").into()));
+    let usage: Throwable = UsageException::new("not found", None).into();
+    assert_eq!(usage, result(&usage));
+    assert_eq!(usage, result(&ResolverException::new(usage.clone(), "Foo").into()));
 
     let broken: Throwable = IllegalStateException("broken".into()).into();
-    let by_tenant: Throwable = TenantResolverException::new(broken.clone(), "Query.x").into();
-    assert_eq!(by_tenant, result(&by_tenant));
+    let by_module: Throwable = ResolverException::new(broken.clone(), "Query.x").into();
+    assert_eq!(by_module, result(&by_module));
     let by_field = FieldFetchingException::wrap(broken.clone(), parameters.path().clone(), None);
     assert_eq!(by_field, result(&by_field));
     assert!(result(&cancellation("stopped")).is::<InternalEngineException>());
