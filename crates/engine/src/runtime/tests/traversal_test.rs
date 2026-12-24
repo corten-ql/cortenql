@@ -1,53 +1,17 @@
-// Ported from LocalContextFeatureTest.kt, ViaductFieldResolutionFatalExceptionTest.kt,
-// ListItemCompletionOverlapTest.kt and NestedTraversalSchedulingTest.kt. A local context always has the
-// right type in Rust.
+// Ported from ViaductFieldResolutionFatalExceptionTest.kt,
+// ListItemCompletionOverlapTest.kt and NestedTraversalSchedulingTest.kt.
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
 
-use super::execution_test_helpers::{data, error, value, Fetched, Setup, Signal};
+use super::execution_test_helpers::{data, error, Setup, Signal};
 use crate::api::engine_value::EngineValue;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
-use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
 use crate::runtime::value::Outcome;
-use crate::runtime::value::Value;
-
-struct Place(&'static str);
-
-/// An empty object, with a context for the fields below it.
-fn at(place: &'static str) -> impl Fn(&Arc<DataFetchingEnvironment>) -> Fetched + Send + Sync {
-    move |environment| {
-        let local_context = Some(environment.parameters.local_context.with::<Place>(Place(place)));
-        Ok(Value::Ready(DataFetcherResult { data: json!({}).into(), local_context, ..Default::default() }.into()))
-    }
-}
-fn place(environment: &Arc<DataFetchingEnvironment>) -> Fetched {
-    value(json!(environment.parameters.local_context.find::<Place>()?.0))
-}
-
-#[tokio::test]
-async fn fields_get_the_context_of_the_object_around() {
-    let setup = Setup::new("type Query { a: Foo b: Foo } type Foo { x: String }")
-        .fetch("Query.a", at("a"))
-        .fetch("Query.b", at("b"))
-        .fetch("Foo.x", place);
-    assert_eq!(json!({ "a": { "x": "a" }, "b": { "x": "b" } }), setup.data("{ a { x } b { x } }").await);
-
-    // The fields of a parent get the context that it has itself.
-    let sdl = "directive @parent on FIELD_DEFINITION type Query { company: Company }
-        type Company { place: String user: User } type User { place: String parent: Company @parent }";
-    let setup = Setup::new(sdl)
-        .fetch("Query.company", at("company"))
-        .fetch("Company.user", at("user"))
-        .fetch("Company.place", place)
-        .fetch("User.place", place);
-    let expected = json!({ "company": { "user": { "place": "user", "parent": { "place": "company" } } } });
-    assert_eq!(expected, setup.data("{ company { user { place parent { place } } } }").await);
-}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Step {

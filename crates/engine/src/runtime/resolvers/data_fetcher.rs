@@ -25,11 +25,10 @@ use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
-use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::introspection;
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::execution::parameters::{ExecutionParameters, ResolverOutputContext};
+use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::mat::LedgerReader;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
@@ -46,17 +45,13 @@ pub trait DataFetcher: Send + Sync {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>>;
 }
 
-/// A value with errors and context. Items of a list can be such results too.
+/// A value with errors. Items of a list can be such results too.
 #[derive(Debug, Clone, Default)]
 pub struct DataFetcherResult {
     /// The value of the field.
     pub data: EngineValue,
     /// Errors to add to the response for this field.
     pub errors: Vec<GraphQLError>,
-    /// `None` keeps the context of the parent.
-    pub local_context: Option<CompositeLocalContext>,
-    /// Entries to add to the extensions of the response.
-    pub extensions: JsonMap,
 }
 impl From<DataFetcherResult> for EngineValue {
     fn from(result: DataFetcherResult) -> Self {
@@ -251,7 +246,7 @@ impl DataFetcher for LedgerDataFetcher {
 /// `false` if this cannot be found out: the object is not the output of a resolver, or its selections cannot be
 /// read. A cancellation is passed on as `Err`.
 async fn is_missing(data: &Arc<dyn EngineObjectData>, environment: &DataFetchingEnvironment) -> Outcome<bool> {
-    if environment.parameters.local_context.get::<ResolverOutputContext>().is_none() {
+    if !environment.parameters.is_from_resolver {
         return Ok(false);
     }
     match data.fetch_selections().await {
@@ -284,7 +279,10 @@ impl CortenQLException for ResolverOutputMissingFieldException {}
 /// Reports the field if a resolver is responsible for the object. Gives a value that has an error, if
 /// the request wants that.
 fn report_missing_field(environment: &DataFetchingEnvironment, object_type: &Name) -> Option<EngineValue> {
-    let output = environment.parameters.local_context.get::<ResolverOutputContext>()?;
+    if !environment.parameters.is_from_resolver {
+        return None;
+    }
+    let request = &environment.parameters.request;
     let field_name = environment.field.field_name().to_string();
     let exception: Throwable =
         ResolverOutputMissingFieldException { object_type: object_type.to_string(), field_name: field_name.clone() }
@@ -294,11 +292,11 @@ fn report_missing_field(environment: &DataFetchingEnvironment, object_type: &Nam
         field_name: Some(field_name),
         parent_type: Some(object_type.to_string()),
         is_framework_error: Some(false),
-        request_context: environment.parameters.request.request_context.clone(),
+        request_context: request.request_context.clone(),
         ..Metadata::default()
     };
-    output.error_reporter.report_resolver_error(&exception, &message, &metadata);
-    output.missing_field_errors_enabled.then(|| {
+    request.missing_field_reporter.report_resolver_error(&exception, &message, &metadata);
+    request.missing_field_errors_enabled.then(|| {
         let code = JsonValue::from(ResolverOutputMissingFieldException::GRAPHQL_ERROR_CODE);
         let extensions = Some(JsonMap::from_iter([("code".to_owned(), code)]));
         let error = GraphQLError { extensions, ..environment.error(message) };
