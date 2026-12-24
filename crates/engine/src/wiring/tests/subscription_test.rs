@@ -2,8 +2,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cortenql_errors::throwable::Throwable;
 use futures_channel::mpsc;
+use futures_util::future::FutureExt;
 use futures_util::stream::StreamExt;
 use serde_json::{json, Value};
 
@@ -12,7 +12,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::event_source::EventSource;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult, SubscriptionResults};
 use crate::api::ExecutionInput;
-use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
+use crate::runtime::instrumentation::{Call, ExecuteRequest, Instrumentation};
 
 const SDL: &str = "extend type Query { empty: Int }
     type Book implements Node { id: ID! title: String }
@@ -171,19 +171,21 @@ async fn a_failure_of_the_events_is_the_last_result() {
 #[derive(Default)]
 struct Counting {
     executed: AtomicUsize,
-    failed: Arc<AtomicUsize>,
-}
-struct CountErrors(Arc<AtomicUsize>);
-impl Observer<ExecutionResult> for CountErrors {
-    fn on_completed(&self, result: Result<&ExecutionResult, &Throwable>) -> Outcome<()> {
-        self.0.fetch_add(result.is_ok_and(|result| !result.errors.is_empty()) as usize, SeqCst);
-        Ok(())
-    }
+    failed: AtomicUsize,
 }
 impl Instrumentation for Counting {
-    fn begin_execution(&self, _: &ExecutionInput) -> Outcome<Observation<ExecutionResult>> {
-        self.executed.fetch_add(1, SeqCst);
-        Ok(Some(Arc::new(CountErrors(self.failed.clone()))))
+    fn around_request<'a>(
+        &'a self,
+        input: ExecutionInput,
+        execute: ExecuteRequest<'a>,
+    ) -> Call<'a, EngineExecutionResult> {
+        async move {
+            self.executed.fetch_add(1, SeqCst);
+            let result = execute(input).await?;
+            self.failed.fetch_add(!result.result().errors.is_empty() as usize, SeqCst);
+            Ok(result)
+        }
+        .boxed()
     }
 }
 
@@ -191,7 +193,7 @@ impl Instrumentation for Counting {
 async fn the_start_and_each_event_are_measured() {
     let (books, counting) = (Books::default(), Arc::new(Counting::default()));
     let runner = books.runner(|module| module.config(|config| config.instrumentation = counting.clone()));
-    let counts = || [&counting.executed, &*counting.failed].map(|count| count.load(SeqCst));
+    let counts = || [&counting.executed, &counting.failed].map(|count| count.load(SeqCst));
     let mut results = start(&runner, "subscription { count }").await;
     assert_eq!([1, 0], counts());
     books.send(Ok(json!(1)));

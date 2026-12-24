@@ -1,6 +1,6 @@
 # Instrumentation
 
-Metrics, traces and logs do not belong into resolvers. The engine calls hooks around its work, and the service decides what to do with them.
+Metrics, traces and logs do not belong into resolvers. The engine calls code of the service around its work, in places that are called hooks.
 
 ## Follow resolvers
 
@@ -24,17 +24,23 @@ This is the log after a request for both fields, one of which fails, sorted by t
 {{#include ../../snippets/requests/instrumentation-log.json}}
 ```
 
-## Other hooks
+## Follow requests and operations
 
-| To do this | Method of the builder |
+[`Instrumentation`](api:cortenql_engine/runtime/instrumentation/trait.Instrumentation.html) has three hooks, which work the same way:
+
+| Hook | What it can do |
 | --- | --- |
-| follow a request and its operation | `with_instrumentation`, with the trait [`Instrumentation`](api:cortenql_engine/runtime/instrumentation/trait.Instrumentation.html) |
-| count and time what the engine does, with the crate `metrics` | `with_meter_registry` |
-| write log lines of the framework | nothing: it uses the crate `log`, so any logger works |
+| `around_request` | follow a request from its text to its result, and change the input or the result |
+| `around_operation` | follow the query, mutation or subscription, with its name. Not called if the request is invalid |
+| `around_resolver` | follow each call of a resolver, and change what it returns |
 
-An `Instrumentation` with data for each request makes a new value in `for_request`.
+To keep data for each request, return a new value from `for_request`. To use several instrumentations, combine them with `ChainedInstrumentation`.
 
 Fields without a resolver have no hook. The engine writes them straight into the response, and a hook for each of them would make large responses several times slower.
+
+## Metrics and logs
+
+`with_meter_registry` counts and times what the engine does, with the crate `metrics`: each request, each operation, and the resolver of each field. For the log lines of the framework there is nothing to set up. It uses the crate `log`, so any logger works.
 
 > [!NOTE]
 > This trait is in `cortenql::engine` and not in the prelude. It follows the engine closely, so expect it to change.

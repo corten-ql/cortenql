@@ -1,20 +1,20 @@
-// Ported from OptimizedChainedInstrumentationTest.kt, ConditionallyEnabledInstrumentationTest.kt,
-// TaggedMetricInstrumentationTest.kt, ExecutionInstrumentationContract.kt,
-// FetchObjectInstrumentationFeatureTest.kt, FieldExecutionObservabilityFeatureTest.kt and
-// ResolverInstrumentationFeatureContract.kt
+// Ported from OptimizedChainedInstrumentationTest.kt, TaggedMetricInstrumentationTest.kt,
+// FieldExecutionObservabilityFeatureTest.kt and ResolverInstrumentationFeatureContract.kt
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::FutureExt;
+use futures_util::stream::StreamExt;
 use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
 use crate::api::engine_value::EngineValue;
+use crate::api::execution_result::{EngineExecutionResult, ExecutionResult, IncrementalExecutionResult};
 use crate::api::ExecutionInput;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
-use crate::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
+use crate::runtime::instrumentation::{Call, ExecuteRequest, Instrumentation, OperationCall, ResolverCall};
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
 
 type Log = Arc<Mutex<Vec<String>>>;
@@ -195,92 +195,204 @@ async fn fields_know_whose_resolver_gave_them() {
     assert_eq!(expected, *attributions.resolved_by.lock().unwrap());
 }
 
-/// Writes down when a resolver is called and when it is done, and can replace what it gives with 2.
+/// Writes down when something starts and how it ends.
 struct Around {
     name: &'static str,
     log: Log,
-    /// The start of the name of the resolvers whose values it replaces.
-    replaces: Option<&'static str>,
+}
+impl Around {
+    fn log<'a, T: 'a>(&'a self, what: String, call: Call<'a, T>) -> Call<'a, T> {
+        async move {
+            self.log.lock().unwrap().push(format!("{} starts {what}", self.name));
+            let result = call.await;
+            let outcome = if result.is_ok() { "completes" } else { "fails" };
+            self.log.lock().unwrap().push(format!("{} {outcome} {what}", self.name));
+            result
+        }
+        .boxed()
+    }
 }
 impl Instrumentation for Around {
+    fn around_request<'a>(
+        &'a self,
+        input: ExecutionInput,
+        execute: ExecuteRequest<'a>,
+    ) -> Call<'a, EngineExecutionResult> {
+        self.log("a request".into(), execute(input))
+    }
+    fn around_operation<'a>(
+        &'a self,
+        operation: OperationCall<'a>,
+        call: Call<'a, ExecutionResult>,
+    ) -> Call<'a, ExecutionResult> {
+        self.log(format!("the {} {}", operation.operation_type, operation.name.unwrap_or("without a name")), call)
+    }
     fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
         let ResolverCall { metadata, coordinate, path, operation_name } = resolver;
         let what = match (coordinate, path) {
             (Some((type_name, field_name)), Some(path)) => format!("{type_name}.{field_name} at {path}"),
             _ => metadata.name.clone(),
         };
-        let what = format!("{what} in {}", operation_name.unwrap_or("no name"));
-        async move {
-            self.log.lock().unwrap().push(format!("{} starts {what}", self.name));
-            let result = call.await;
-            let outcome = if result.is_ok() { "completes" } else { "fails" };
-            self.log.lock().unwrap().push(format!("{} {outcome} {what}", self.name));
-            match self.replaces.is_some_and(|name| what.starts_with(name)) {
-                true => Ok(EngineValue::from(json!(2))),
-                false => result,
-            }
-        }
-        .boxed()
+        self.log(format!("{what} in {}", operation_name.unwrap_or("no name")), call)
     }
 }
 
-fn ada() -> NodeResolver {
-    NodeResolver::new(|selector, context| async move {
+/// `number` is 1, `failing` fails, and `user` is a node with a name.
+fn with_instrumentation(instrumentation: Arc<dyn Instrumentation>) -> Runner {
+    let user = NodeResolver::new(|selector, context| async move {
         Ok(object(context.full_schema(), "User", json!({"id": selector.id, "name": "Ada"})))
-    })
-}
-
-#[tokio::test]
-async fn resolvers_are_called_within_the_hooks() {
-    let log = Log::default();
-    let around = |name| Arc::new(Around { name, log: log.clone(), replaces: None }) as Arc<dyn Instrumentation>;
-    let instrumentation = ChainedInstrumentation::of(vec![around("outer"), around("inner")]);
-    let sdl =
-        "extend type Query { number: Int user: User failing: Int } type User implements Node { id: ID! name: String }";
-    let runner = module(sdl)
+    });
+    let sdl = "extend type Query { number: Int user: User failing: Int }
+        type User implements Node { id: ID! name: String }";
+    module(sdl)
         .value("Query.number", json!(1))
         .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
         .field("Query.failing", Resolver::new(|_| async move { Err::<JsonValue, _>(failure("broken")) }))
-        .node("User", ada())
+        .node("User", user)
         .config(|config| config.instrumentation = instrumentation)
-        .engine();
-    for (query, what, outcome) in [
-        ("query Named { one: number }", "Query.number at /one in Named", "completes"),
-        ("{ failing }", "Query.failing at /failing in no name", "fails"),
-    ] {
+        .engine()
+}
+
+#[tokio::test]
+async fn the_first_instrumentation_is_around_the_others() {
+    let log = Log::default();
+    let around = |name| Arc::new(Around { name, log: log.clone() }) as Arc<dyn Instrumentation>;
+    let runner = with_instrumentation(ChainedInstrumentation::of(vec![around("outer"), around("inner")]));
+    // Each step is within the one before it.
+    let cases: [(&str, &[(&str, &str)]); 4] = [
+        (
+            "query Named { one: number }",
+            &[
+                ("a request", "completes"),
+                ("the query Named", "completes"),
+                ("Query.number at /one in Named", "completes"),
+            ],
+        ),
+        (
+            "{ failing }",
+            &[
+                ("a request", "completes"),
+                ("the query without a name", "completes"),
+                ("Query.failing at /failing in no name", "fails"),
+            ],
+        ),
+        ("{ unknown }", &[("a request", "completes")]),
+        ("{", &[("a request", "completes")]),
+    ];
+    for (query, steps) in cases {
         log.lock().unwrap().clear();
         runner.run(query).await;
-        let expected = [
-            format!("outer starts {what}"),
-            format!("inner starts {what}"),
-            format!("inner {outcome} {what}"),
-            format!("outer {outcome} {what}"),
-        ];
-        assert_eq!(expected.as_slice(), *log.lock().unwrap());
+        let starts = steps.iter().flat_map(|(what, _)| ["outer", "inner"].map(|name| format!("{name} starts {what}")));
+        let ends = steps.iter().rev();
+        let ends = ends.flat_map(|(what, end)| ["inner", "outer"].map(|name| format!("{name} {end} {what}")));
+        assert_eq!(starts.chain(ends).collect::<Vec<_>>(), *log.lock().unwrap(), "{query}");
     }
     log.lock().unwrap().clear();
     runner.assert_data("{ user { name } }", json!({"user": {"name": "Ada"}})).await;
     assert!(log.lock().unwrap().contains(&"outer completes Node:User in no name".to_owned()));
 }
 
+type AroundRequest = for<'a> fn(ExecutionInput, ExecuteRequest<'a>) -> Call<'a, EngineExecutionResult>;
+struct ChangeRequest(AroundRequest);
+impl Instrumentation for ChangeRequest {
+    fn around_request<'a>(
+        &'a self,
+        input: ExecutionInput,
+        execute: ExecuteRequest<'a>,
+    ) -> Call<'a, EngineExecutionResult> {
+        self.0(input, execute)
+    }
+}
+
 #[tokio::test]
-async fn a_hook_can_replace_what_a_resolver_gives() {
-    let sdl = "extend type Query { number: Int user: User } type User implements Node { id: ID! name: String }";
-    for (replaces, query, expected) in [
-        ("Query.number", "{ number }", Ok(json!({"number": 2}))),
-        ("Node:User", "{ user { name } }", Err("Expected the instrumentation to return an object")),
-    ] {
-        let around = Around { name: "a", log: Log::default(), replaces: Some(replaces) };
-        let runner = module(sdl)
-            .value("Query.number", json!(1))
-            .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
-            .node("User", ada())
-            .config(|config| config.instrumentation = Arc::new(around))
-            .engine();
-        let result = runner.run(query).await;
-        match expected {
-            Ok(data) => assert_eq!(json!(data), json!(result.data)),
-            Err(message) => assert!(errors(&result)[0].contains(message), "{:?}", result.errors),
+async fn a_request_can_be_changed_or_refused() {
+    let other_input = Arc::new(ChangeRequest(|_, execute| execute(ExecutionInput::new("{ other: number }"))));
+    with_instrumentation(other_input).assert_data("{ number }", json!({"other": 1})).await;
+
+    let other_result = Arc::new(ChangeRequest(|input, execute| {
+        async move {
+            let mut result = execute(input).await?.result().clone();
+            result.data.as_mut().unwrap().insert("more".into(), json!(2));
+            Ok(EngineExecutionResult::Complete(result))
+        }
+        .boxed()
+    }));
+    with_instrumentation(other_result).assert_data("{ number }", json!({"number": 1, "more": 2})).await;
+
+    let refused = with_instrumentation(Arc::new(ChangeRequest(|_, _| async { Err(failure("refused")) }.boxed())));
+    let refusal = refused.engine.execute(ExecutionInput::new("{ number }"), false).await;
+    assert!(refusal.unwrap_err().to_string().contains("refused"));
+}
+
+/// Answers without the operation, and gives 2 instead of what the resolvers of this name give.
+struct Replace(Option<&'static str>);
+impl Instrumentation for Replace {
+    fn around_operation<'a>(
+        &'a self,
+        _: OperationCall<'a>,
+        call: Call<'a, ExecutionResult>,
+    ) -> Call<'a, ExecutionResult> {
+        match self.0 {
+            Some(_) => call,
+            None => async { Ok(ExecutionResult::new(Some(Default::default()), vec![])) }.boxed(),
         }
     }
+    fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
+        let name = resolver.coordinate.map_or(&*resolver.metadata.name, |(_, field_name)| field_name);
+        match self.0 == Some(name) {
+            true => async { Ok(EngineValue::from(json!(2))) }.boxed(),
+            false => call,
+        }
+    }
+}
+
+#[tokio::test]
+async fn operations_and_values_can_be_replaced() {
+    let with = |replaced| with_instrumentation(Arc::new(Replace(replaced)));
+    with(None).assert_data("{ number }", json!({})).await;
+    with(Some("number")).assert_data("{ number }", json!({"number": 2})).await;
+    let result = with(Some("Node:User")).run("{ user { name } }").await;
+    assert!(errors(&result)[0].contains("Expected the instrumentation to return an object"), "{:?}", result.errors);
+}
+
+/// The updates are a stream, which an instrumentation can follow or change.
+#[tokio::test]
+async fn deferred_parts_can_be_followed() {
+    static SEEN: Mutex<Vec<bool>> = Mutex::new(Vec::new());
+    let runner = with_instrumentation(Arc::new(ChangeRequest(|input, execute| {
+        async move {
+            let EngineExecutionResult::Incremental(mut result) = execute(input).await? else { panic!("not deferred") };
+            let (initial, pending) = (std::mem::take(&mut result.initial_result), std::mem::take(&mut result.pending));
+            let updates = result.into_updates();
+            let updates = updates.inspect(|update| SEEN.lock().unwrap().push(update.as_ref().unwrap().has_next));
+            let result = IncrementalExecutionResult::new(initial, pending, true, updates.boxed());
+            Ok(EngineExecutionResult::Incremental(result))
+        }
+        .boxed()
+    })));
+    let result = runner.run_incrementally("{ number ... @defer { user { name } } }", json!({})).await;
+    let EngineExecutionResult::Incremental(result) = result else { panic!("not deferred") };
+    assert_eq!(1, result.into_updates().count().await);
+    assert_eq!([false], SEEN.lock().unwrap()[..]);
+}
+
+/// Gives each request an instrumentation of its own, if it has an operation name.
+struct OnlyNamed(Log);
+impl Instrumentation for OnlyNamed {
+    fn for_request(&self, input: &ExecutionInput) -> Outcome<Option<Arc<dyn Instrumentation>>> {
+        Ok(input.operation_name().map(|_| Arc::new(Around { name: "own", log: self.0.clone() }) as _))
+    }
+}
+
+#[tokio::test]
+async fn a_request_can_have_an_instrumentation_of_its_own() {
+    let log = Log::default();
+    let shared = Arc::new(Around { name: "shared", log: log.clone() });
+    let runner = with_instrumentation(ChainedInstrumentation::of(vec![Arc::new(OnlyNamed(log.clone())), shared]));
+    runner.run("{ __typename }").await;
+    assert_eq!("shared starts a request", log.lock().unwrap()[0]);
+    log.lock().unwrap().clear();
+    let named = ExecutionInput::builder().operation_text("query Named { __typename }").operation_name("Named");
+    runner.run_input(named.build().unwrap()).await;
+    assert_eq!(["own starts a request", "shared starts a request"], log.lock().unwrap()[..2]);
 }

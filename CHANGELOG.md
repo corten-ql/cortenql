@@ -30,6 +30,8 @@
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 - `CachedQueryPlanFactory::new` takes the maximum in bytes instead of the number of plans, and `DEFAULT_MAXIMUM_SIZE` is now `DEFAULT_MAXIMUM_BYTES`. The metric `cortenql.query_plan.cache.eviction_weight` counts bytes.
 - `MatSettings::field_selectivity` and `MatSettings::is_field_disabled` are gone. Only `@resolver(isSelective: true)` in the schema says that a field is selective.
+- `Instrumentation` has three hooks: `around_request`, `around_operation` and `around_resolver`. Each gets the call that the engine is about to make as a future, and returns the one that is made instead. They replace `CortenQLResolverInstrumentation`, `with_resolver_instrumentation`, the `begin_*` and `instrument_*` methods with their observers, and `observes_fields`. Parsing, validation, access checks and fields without a resolver have no hook anymore, so large responses are always written the fast way.
+- The metric `cortenql.field` is the time of the resolver itself, without the access checks and required fields that it waits for, and the label `field` is always like `Film.title`. `with_metrics_for_every_field` is gone, so fields without a resolver are not timed.
 - `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 
 ## 0.1.0 - 2026-12-24
