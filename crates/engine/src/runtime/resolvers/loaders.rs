@@ -272,6 +272,9 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
             let context = resolver_context(context, self.resolver_metadata())?;
+            if self.resolver.is_batching() && self.object_selection_set.is_some() {
+                wait_for_object(&context).await;
+            }
             let resolver = ResolverCall {
                 metadata: self.resolver_metadata(),
                 coordinate: context.current_resolver.as_ref().and_then(Caller::coordinate),
@@ -291,6 +294,16 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
             context.request.instrumentation.around_resolver(resolver, load.boxed()).await
         }
         .boxed()
+    }
+}
+/// Waits until the object of the field is there, if it comes from a reference.
+///
+/// The batch waits for the required data of all its items. If an item of an object that is not there yet were in it,
+/// the batch would hang when that object needs another item of the same batch, for its access check for example.
+async fn wait_for_object(context: &EngineExecutionContextImpl) {
+    if let Some(parameters) = &context.execution {
+        // The resolver gets a failure when it reads the object.
+        let _ = parameters.current_object_engine_result.resolution().wait().await;
     }
 }
 /// Wraps a factory as the getter that a selector carries.
