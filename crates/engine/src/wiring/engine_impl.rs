@@ -231,7 +231,7 @@ impl EngineImpl {
             missing_field_errors_enabled: config.missing_field_errors_enabled,
             incremental_execution_enabled,
             subscription,
-            mat: config.mat.clone(),
+            mat: config.mat,
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             global_id_codec: config.global_id_codec.clone(),
             caches: Default::default(),

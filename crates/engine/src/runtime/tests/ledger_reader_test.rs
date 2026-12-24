@@ -10,13 +10,10 @@ use super::{key, key_with, map, name, object_type, plain_schema};
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::{
-    DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
-};
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::mat::{
-    KeyTree, LedgerMatSource, LedgerReader, LedgerSource, MatLedger, MatPath, MatSource, Segment,
+    KeyTree, LedgerMatSource, LedgerReader, LedgerSource, MatLedger, MatPath, MatSource, ReadResult, Segment,
 };
 use crate::runtime::value::Outcome;
 
@@ -53,8 +50,7 @@ fn resolved(data: JsonValue) -> LedgerSource {
     LedgerSource::Resolved(Some(object))
 }
 fn reader(ledger: Arc<MockLedger>, path: MatPath, shape: KeyTree, root_node_id: Option<&str>) -> LedgerReader {
-    let values = Arc::new(DefaultMaterializedFieldValueReader);
-    LedgerReader::new(ledger, path, &shape, values, root_node_id.map(str::to_owned))
+    LedgerReader::new(ledger, path, &shape, root_node_id.map(str::to_owned))
 }
 fn result(value: JsonValue, field_is_missing: bool) -> ReadResult {
     ReadResult { value: value.into(), field_is_missing }
@@ -119,25 +115,6 @@ async fn read_selects_the_materialization_by_key() {
     assert_eq!(EngineValue::from(json!("Root:1")), reader.fetch_or_null(&key("id")).await.unwrap());
     let argument = key_with("value", Some("selected"), json!({ "x": 2 }));
     assert_eq!(EngineValue::from(json!(2)), reader.fetch_or_null(&argument).await.unwrap());
-}
-
-#[tokio::test]
-async fn custom_value_readers_get_both_names() {
-    struct Names;
-    impl MaterializedFieldValueReader for Names {
-        fn read<'a>(
-            &'a self,
-            _: &'a dyn EngineObjectData,
-            field_name: &'a str,
-            response_key: &'a str,
-        ) -> BoxFuture<'a, Result<ReadResult, Throwable>> {
-            ready(Ok(result(json!(format!("{field_name}:{response_key}")), false))).boxed()
-        }
-    }
-    let ledger = ledger(|_, _| resolved(json!({})));
-    let reader = LedgerReader::new(ledger, root_path(), &KeyTree::empty(), Arc::new(Names), None);
-    let selected = key_with("value", Some("selected"), json!({}));
-    assert_eq!(result(json!("value:selected"), false), reader.read(&selected).await.unwrap());
 }
 
 #[tokio::test]

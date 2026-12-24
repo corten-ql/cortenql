@@ -89,14 +89,7 @@ impl MatParameters {
 
     /// A reader for the fields of the object. It is used once the ledger covers `requested_shape`.
     pub fn reader(&self) -> LedgerReader {
-        let reader = self.parameters.request.mat.field_value_reader.clone();
-        LedgerReader::new(
-            self.ledger.clone(),
-            self.path.clone(),
-            &self.requested_shape,
-            reader,
-            self.root_node_id.clone(),
-        )
+        LedgerReader::new(self.ledger.clone(), self.path.clone(), &self.requested_shape, self.root_node_id.clone())
     }
 }
 

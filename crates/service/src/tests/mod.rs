@@ -51,39 +51,18 @@ type Resolve = Arc<dyn Fn(JsonMap, Context) -> BoxFuture<'static, Outcome<Engine
 #[derive(Clone, Default)]
 struct Module {
     module_name: String,
-    fields: Vec<(String, bool, Resolve)>,
+    fields: Vec<(String, Resolve)>,
 }
 impl Module {
     fn new(module_name: &str) -> Self {
         Self { module_name: module_name.into(), fields: vec![] }
     }
-    fn field<F>(self, coordinate: &str, resolve: impl Fn(JsonMap, Context) -> F + Send + Sync + 'static) -> Self
-    where
-        F: Future<Output = Outcome<EngineValue>> + Send + 'static,
-    {
-        self.add(coordinate, false, resolve)
-    }
-    fn selective_field<F>(
-        self,
-        coordinate: &str,
-        resolve: impl Fn(JsonMap, Context) -> F + Send + Sync + 'static,
-    ) -> Self
-    where
-        F: Future<Output = Outcome<EngineValue>> + Send + 'static,
-    {
-        self.add(coordinate, true, resolve)
-    }
-    fn add<F>(
-        mut self,
-        coordinate: &str,
-        is_selective: bool,
-        resolve: impl Fn(JsonMap, Context) -> F + Send + Sync + 'static,
-    ) -> Self
+    fn field<F>(mut self, coordinate: &str, resolve: impl Fn(JsonMap, Context) -> F + Send + Sync + 'static) -> Self
     where
         F: Future<Output = Outcome<EngineValue>> + Send + 'static,
     {
         let resolve: Resolve = Arc::new(move |arguments, context| resolve(arguments, context).boxed());
-        self.fields.push((coordinate.into(), is_selective, resolve));
+        self.fields.push((coordinate.into(), resolve));
         self
     }
     fn value(self, coordinate: &str, value: JsonValue) -> Self {
@@ -95,23 +74,20 @@ impl Module {
 
     /// The resolvers, as the service gets them.
     fn resolvers(&self) -> ModuleResolvers {
-        self.fields.iter().fold(
-            ModuleResolvers::new(&self.module_name),
-            |module, (coordinate, is_selective, resolve)| {
-                let (type_name, field_name) = coordinate.split_once('.').unwrap();
-                let id = coordinate.clone();
-                let (is_selective, resolve) = (*is_selective, resolve.clone());
-                module.with_field(
-                    type_name,
-                    field_name,
-                    Arc::new(move || {
-                        let (id, resolve) = (id.clone(), resolve.clone());
-                        let metadata = ResolverMetadata::new("test-resolver", ResolverType::Field, None);
-                        Ok(Arc::new(TestResolver { id, metadata, is_selective, resolve }) as _)
-                    }),
-                )
-            },
-        )
+        self.fields.iter().fold(ModuleResolvers::new(&self.module_name), |module, (coordinate, resolve)| {
+            let (type_name, field_name) = coordinate.split_once('.').unwrap();
+            let id = coordinate.clone();
+            let resolve = resolve.clone();
+            module.with_field(
+                type_name,
+                field_name,
+                Arc::new(move || {
+                    let (id, resolve) = (id.clone(), resolve.clone());
+                    let metadata = ResolverMetadata::new("test-resolver", ResolverType::Field, None);
+                    Ok(Arc::new(TestResolver { id, metadata, resolve }) as _)
+                }),
+            )
+        })
     }
     /// A service with only this module and only the base schema.
     fn builder(&self, sdl: &str) -> CortenQLBuilder {
@@ -124,7 +100,6 @@ impl Module {
 struct TestResolver {
     id: String,
     metadata: ResolverMetadata,
-    is_selective: bool,
     resolve: Resolve,
 }
 impl FieldResolverExecutor for TestResolver {
@@ -138,7 +113,7 @@ impl FieldResolverExecutor for TestResolver {
         false
     }
     fn is_selective(&self) -> bool {
-        self.is_selective
+        false
     }
     fn resolver_id(&self) -> &str {
         &self.id

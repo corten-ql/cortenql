@@ -1,20 +1,12 @@
 // Ported from StandardViaductTest.kt
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Mutex;
 
-use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::error_builder::ErrorBuilder;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::api::exceptions::GraphQLBuildError;
-use cortenql_engine::api::materialized_field_value_reader::{
-    DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
-};
-use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
-use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use cortenql_errors::throwable::IllegalArgumentException;
-use futures_util::future::ready;
 
 use super::*;
 use crate::engine_registry::INTERNAL_FULL_SCHEMA;
@@ -137,60 +129,6 @@ async fn queries_do_not_need_a_cache() {
     for _ in 0..2 {
         assert_eq!(data(json!({"a": 1})), run(&cortenql, "{ a }").await);
     }
-}
-
-struct AddsResponseKey;
-impl MaterializedFieldValueReader for AddsResponseKey {
-    fn read<'a>(
-        &'a self,
-        source: &'a dyn EngineObjectData,
-        field_name: &'a str,
-        response_key: &'a str,
-    ) -> BoxFuture<'a, Outcome<ReadResult>> {
-        async move {
-            let mut read = DefaultMaterializedFieldValueReader.read(source, field_name, response_key).await?;
-            if field_name == "name" {
-                let value = read.value.to_json().unwrap();
-                read.value = json!(format!("{}:{response_key}", value.as_str().unwrap())).into();
-            }
-            Ok(read)
-        }
-        .boxed()
-    }
-}
-
-#[tokio::test]
-async fn settings_for_selective_resolvers_reach_the_engine() {
-    let sdl = "extend type Query { outer: Outer @resolver }
-        type Outer { inner: Inner  inners: [Inner] }
-        type Inner { name: String  nullableName: String }";
-    let calls = Arc::new(AtomicUsize::new(0));
-    let add = calls.clone();
-    let module = Module::new("test").selective_field("Query.outer", move |_, context| {
-        add.fetch_add(1, SeqCst);
-        let builder = |name: &str| {
-            EngineObjectDataBuilder::from(context.full_schema().schema().get_object(name).unwrap().clone())
-        };
-        let mut inner = builder("Inner");
-        inner.put("name", json!("value"));
-        inner.put("nullableName", json!(null));
-        let inner: EngineValue = inner.build().into();
-        let mut outer = builder("Outer");
-        outer.put("inner", inner.clone());
-        outer.put("inners", vec![inner]);
-        ready(Ok(outer.build().into()))
-    });
-    let settings = MatSettings { is_enabled: true, ..MatSettings::default() };
-    let custom = MatSettings { field_value_reader: Arc::new(AddsResponseKey), ..settings.clone() };
-    for (settings, selected, other) in [(settings, "value", "value"), (custom, "value:selected", "value:other")] {
-        let cortenql = module.builder(sdl).with_mat_settings(settings).build().await.unwrap();
-        let query = "{ outer { inner { selected: name nullableName } inners { other: name } } }";
-        let expected = json!({
-            "outer": {"inner": {"selected": selected, "nullableName": null}, "inners": [{ "other": other }]},
-        });
-        assert_eq!(data(expected), run(&cortenql, query).await);
-    }
-    assert_eq!(2, calls.load(SeqCst));
 }
 
 #[tokio::test]
