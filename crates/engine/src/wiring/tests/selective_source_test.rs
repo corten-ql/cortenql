@@ -241,9 +241,9 @@ async fn second_result_is_a_failure() {
         assert_fails(&engine, "{ foo { x } }", expected, "/foo/x", "second call failed").await;
         assert_eq!(2, calls.get());
         if source == Source::Node {
-            let failures: Vec<_> = recording.nodes("Foo").iter().filter_map(|node| node.failure()).collect();
-            assert!(failures.len() == 1 && failures[0].contains("second call failed"), "{failures:?}");
-            assert_eq!(2, recording.nodes("Foo").len());
+            let calls = recording.calls("Node:Foo");
+            let [None, Some(failure)] = &calls[..] else { panic!("{calls:?}") };
+            assert!(failure.contains("second call failed"), "{failure}");
         }
     }
 }

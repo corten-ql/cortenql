@@ -1,15 +1,14 @@
 //! What the tests of selective resolvers share.
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::throwable::Throwable;
+use futures_util::future::FutureExt;
 use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
-use crate::runtime::instrumentation::{Instrumentation, NodeFetchingParameters, Observation, Observer};
-use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
+use crate::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
 
 pub type Selections = Arc<dyn EngineSelectionSet>;
 
@@ -113,65 +112,25 @@ pub fn assert_fails<'a>(
     }
 }
 
-/// Something that was observed, and how it ended.
-pub struct Observed<T> {
-    pub subject: T,
-    is_dispatched: AtomicBool,
-    result: Mutex<Option<Result<(), String>>>,
-}
-impl<T> Observed<T> {
-    /// The message of the failure, if any. It has to be dispatched and completed.
-    pub fn failure(&self) -> Option<String> {
-        assert!(self.is_dispatched.load(Ordering::SeqCst), "not dispatched");
-        self.result.lock().unwrap().clone().expect("not completed").err()
-    }
-}
-impl<T: Send + Sync, V> Observer<V> for Observed<T> {
-    fn on_dispatched(&self) -> Outcome<()> {
-        self.is_dispatched.store(true, Ordering::SeqCst);
-        Ok(())
-    }
-    fn on_completed(&self, result: Result<&V, &Throwable>) -> Outcome<()> {
-        let result = result.map(|_| ()).map_err(|failure| failure.to_string());
-        assert!(self.result.lock().unwrap().replace(result).is_none(), "completed twice");
-        Ok(())
-    }
-}
-
-type Log<T> = Mutex<Vec<Arc<Observed<T>>>>;
-/// Records the fetching of fields and nodes.
+/// Records the calls of resolvers, and the messages of those that failed.
 #[derive(Default)]
-pub struct Recording {
-    fields: Log<(String, EngineValue)>,
-    nodes: Log<NodeFetchingParameters>,
-}
-fn record<T>(log: &Log<T>, subject: T) -> Arc<Observed<T>> {
-    let observed = Arc::new(Observed { subject, is_dispatched: AtomicBool::new(false), result: Mutex::new(None) });
-    log.lock().unwrap().push(observed.clone());
-    observed
-}
+pub struct Recording(Mutex<Vec<(String, Option<String>)>>);
 impl Recording {
-    /// The fetches of a field, with the path and the source.
-    pub fn fields(&self, path: &str) -> Vec<Arc<Observed<(String, EngineValue)>>> {
-        self.fields.lock().unwrap().iter().filter(|field| field.subject.0 == path).cloned().collect()
-    }
-    pub fn nodes(&self, type_name: &str) -> Vec<Arc<Observed<NodeFetchingParameters>>> {
-        let is_wanted = |node: &&Arc<Observed<NodeFetchingParameters>>| {
-            node.subject.resolver_metadata.as_ref().is_some_and(|data| data.name == format!("Node:{type_name}"))
-        };
-        self.nodes.lock().unwrap().iter().filter(is_wanted).cloned().collect()
+    /// How the calls of a resolver ended. `resolver` is like `Type.field` or `Node:Type`.
+    pub fn calls(&self, resolver: &str) -> Vec<Option<String>> {
+        let calls = self.0.lock().unwrap();
+        calls.iter().filter(|(name, _)| name == resolver).map(|(_, failure)| failure.clone()).collect()
     }
 }
 impl Instrumentation for Recording {
-    fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
-        let parameters = &environment.parameters;
-        let subject = (parameters.step_info.path.to_string(), parameters.source.clone());
-        Ok(Some(record(&self.fields, subject)))
-    }
-    fn begin_node_fetching(&self, parameters: &NodeFetchingParameters) -> Outcome<Observation<()>> {
-        let NodeFetchingParameters { required_by, resolver_metadata } = parameters;
-        let subject =
-            NodeFetchingParameters { required_by: required_by.clone(), resolver_metadata: resolver_metadata.clone() };
-        Ok(Some(record(&self.nodes, subject)))
+    fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
+        async move {
+            let result = call.await;
+            let name = resolver.coordinate.map(|(type_name, field_name)| format!("{type_name}.{field_name}"));
+            let name = name.unwrap_or_else(|| resolver.metadata.name.clone());
+            self.0.lock().unwrap().push((name, result.as_ref().err().map(ToString::to_string)));
+            result
+        }
+        .boxed()
     }
 }

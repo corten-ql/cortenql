@@ -174,7 +174,7 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
     config.mat.is_enabled = case.is_selective();
     let factory = DispatcherRegistryFactory {
         checker_executor_factory: Arc::new(checkers),
-        ..DispatcherRegistryFactory::new(&schema, config.resolver_instrumentation.clone())
+        ..DispatcherRegistryFactory::new(&schema)
     };
     let registry = factory.create(&schema, &[module], &[])?;
     Ok(EngineFactory::new(FullSchema::from(schema.clone()), config, registry).create(visible))

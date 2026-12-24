@@ -18,7 +18,6 @@ mod required_selection_set_test;
 mod resolved_engine_object_data_test;
 mod resolver_error_builder_test;
 mod resolver_error_test;
-mod resolver_instrumentation_test;
 mod schema_id_test;
 mod selections_parser_test;
 mod stubs;
