@@ -2,6 +2,7 @@
 use super::*;
 use crate::schema_configuration::ScopeConfig;
 use crate::schema_registry::SchemaNotFoundException;
+use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use cortenql_graphql::schema_scope_validation_error::SchemaScopeValidationError;
 
 const SDL: &str = r#"
@@ -76,6 +77,32 @@ async fn variables_cannot_have_what_is_out_of_scope() {
     // The resolver gets the default of a field that the client cannot see.
     let expected = json!({"filter": {"text": "a", "deleted": false}});
     assert_eq!(Some(expected), search(&public, json!({"filter": {"text": "a"}})).await);
+}
+
+#[tokio::test]
+async fn introspection_below_the_root_shows_only_what_is_in_scope() {
+    let sdl = r#"
+        extend type Query @scope(to: ["PUBLIC"]) { viewer: Viewer }
+        type Viewer @scope(to: ["PUBLIC"]) { query: Query }
+        type Hidden @scope(to: ["ADMIN"]) { value: Int }"#;
+    let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes([scoped("PUBLIC")]);
+    let module = Module::new("test").field("Query.viewer", |_, context| async move {
+        let object =
+            |name| EngineObjectDataBuilder::from(context.full_schema().schema().get_object(name).unwrap().clone());
+        let mut viewer = object("Viewer");
+        viewer.put("query", EngineValue::Object(object("Query").build()));
+        Ok(EngineValue::Object(viewer.build()))
+    });
+    let cortenql = module.builder("").with_schema_configuration(configuration).build().await.unwrap();
+    let query = r#"{ viewer { query {
+        hidden: __type(name: "Hidden") { name }
+        visible: __type(name: "Viewer") { name }
+        __schema { types { name } }
+    } } }"#;
+    let result = run_for(&cortenql, &scoped("PUBLIC").schema_id(), query).await;
+    let answers = &result["data"]["viewer"]["query"];
+    assert_eq!((&json!(null), &json!({"name": "Viewer"})), (&answers["hidden"], &answers["visible"]));
+    assert!(!answers["__schema"]["types"].as_array().unwrap().contains(&json!({"name": "Hidden"})), "{answers}");
 }
 
 #[tokio::test]
