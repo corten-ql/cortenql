@@ -1,0 +1,103 @@
+# Builds the command `cortenql` for every system. For a tag, it puts the files into a draft of a release.
+name: Release the command
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/release.yml", "crates/cli/**", "tools/install.sh", "tools/homebrew-formula.sh"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          # `target` is for the processor of the machine itself, `other` for another one.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          # Both in one job, because GitHub has few Macs.
+          - { os: macos-latest, target: aarch64-apple-darwin, other: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }},${{ matrix.other }}
+      - name: The tag is the version of the packages
+        if: github.ref_type == 'tag'
+        run: |
+          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+          # Services that the released command creates use the framework of the same release.
+          echo "CORTENQL_TAG=$GITHUB_REF_NAME" >>"$GITHUB_ENV"
+      - name: Build
+        run: |
+          for target in ${{ matrix.target }} ${{ matrix.other }}; do
+            cargo build --release --locked -p cortenql-cli --target "$target"
+          done
+      - name: Create a service
+        run: |
+          program=$PWD/target/${{ matrix.target }}/release/cortenql
+          cd "$RUNNER_TEMP"
+          "$program" new my-app
+          cd my-app
+          "$program" add module films
+      - name: Pack
+        run: |
+          for target in ${{ matrix.target }} ${{ matrix.other }}; do
+            mkdir "packed-$target"
+            cp LICENSE NOTICE "target/$target/release/cortenql"* "packed-$target/"
+            rm -f "packed-$target"/*.d "packed-$target"/*.pdb
+            cd "packed-$target"
+            if [[ $RUNNER_OS == Windows ]]; then
+              7z a "../cortenql-$target.zip" .
+            else
+              tar -czf "../cortenql-$target.tar.gz" ./*
+            fi
+            cd ..
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: cortenql-*.*
+          if-no-files-found: error
+
+  release:
+    name: Install and release
+    needs: build
+    # A Mac, because it has Homebrew.
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - run: cd files && shasum -a 256 cortenql-* | tee SHA256SUMS
+      - name: The install script works
+        run: |
+          CORTENQL_DOWNLOADS="file://$PWD/files" CORTENQL_BIN="$RUNNER_TEMP/bin" sh tools/install.sh
+          "$RUNNER_TEMP/bin/cortenql" --version
+      - name: The Homebrew formula works
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          brew tap-new --no-git corten-ql/check
+          tools/homebrew-formula.sh "$version" files "file://$PWD/files" >"$(brew --repository corten-ql/check)/Formula/cortenql.rb"
+          brew install corten-ql/check/cortenql
+          brew test corten-ql/check/cortenql
+          tools/homebrew-formula.sh "$version" files >files/cortenql.rb
+          cat files/cortenql.rb
+      - name: Draft the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
