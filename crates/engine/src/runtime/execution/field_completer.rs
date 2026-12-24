@@ -479,10 +479,9 @@ fn complete_nested_object(
     object: &ObjectEngineResult,
     result: &FieldResolutionResult,
 ) -> Outcome<Completed> {
-    let context = &result.local_context;
     let object_parameters = match ParentFieldValue::of(&result.original_source) {
-        Some(parent) => parameters.for_parent_field_traversal(field, &parent.parameters, context)?,
-        None => parameters.for_object_traversal(field, object, context, &result.original_source)?,
+        Some(parent) => parameters.for_parent_field_traversal(field, &parent.parameters)?,
+        None => parameters.for_object_traversal(field, object, &result.original_source)?,
     };
     if !needs_new_stack(parameters) {
         return complete_object(&object_parameters);

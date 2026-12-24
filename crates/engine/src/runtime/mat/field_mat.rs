@@ -97,7 +97,7 @@ impl FieldMat {
         let parameters = self.parameters.for_field_materialization(&field, &plan, selection)?;
         let (raw, fetched) = fetch_again(&parameters, &field)?;
         if raw.wait().await.is_ok_and(|value| as_fetcher_result(&value).is_some()) {
-            // It is not clear what its local context would be for.
+            // It is not clear which of the reads its errors would belong to.
             let message = "DataFetcherResult is not supported during selective field materialization; return data \
                            directly or throw an exception";
             return Err(materialization_exception(message.into(), Some(&parameters), None));

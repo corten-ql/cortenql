@@ -175,7 +175,7 @@ pub(crate) fn materialized_object(
         let Some(item) = items.get(index) else {
             return fail(format!("{} items, expected index {index}", items.len()));
         };
-        let item = to_fetched_value(parameters, item.clone());
+        let item = to_fetched_value(item.clone());
         parameters.plan.error_accumulator.add_all(item.errors);
         current = item.value;
     }

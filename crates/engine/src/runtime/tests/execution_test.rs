@@ -447,7 +447,7 @@ async fn a_value_with_an_error_is_checked() {
             .fetch("Query.field", move |environment| {
                 let errors = vec![environment.error("by fetcher")];
                 let data = value.clone().into();
-                Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors, ..Default::default() }.into()))
+                Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors }.into()))
             })
             .field_checker("Query.field", checker);
         let result = setup.run("{ field }").await;
@@ -511,6 +511,34 @@ async fn fields_that_a_resolver_left_out_are_reported() {
             assert_eq!("CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD", extensions["code"]);
         }
     }
+}
+
+/// The user comes from a resolver and the company does not, also if it is reached from the user.
+#[tokio::test]
+async fn only_what_came_from_a_resolver_can_miss_fields() {
+    let sdl = "directive @parent on FIELD_DEFINITION type Query { company: Company }
+        type Company { name: String user: User } type Address { street: String }
+        type User { name: String address: Address company: Company @parent }";
+    let objects = plain_schema(sdl);
+    let resolver = TestResolver::new(move |_, _| {
+        let address = ResolvedEngineObjectData::builder(object_type(&objects, "Address")).build();
+        let mut user = ResolvedEngineObjectData::builder(object_type(&objects, "User"));
+        user.put("address", EngineValue::from(address));
+        let user = user.build();
+        async move { Ok(EngineValue::from(user)) }
+    });
+    let objects = plain_schema(sdl);
+    let company = ResolvedEngineObjectData::builder(object_type(&objects, "Company")).build();
+    let reports = Arc::new(Reports::default());
+    let mut setup = Setup::new(sdl)
+        .fetch("Query.company", move |_| Ok(crate::runtime::value::Value::Ready(company.clone().into())))
+        .resolver("Company.user", resolver);
+    setup.missing_field_reporter = reports.clone();
+    let user = json!({ "name": null, "address": { "street": null }, "company": { "name": null } });
+    let query = "{ company { user { name address { street } company { name } } } }";
+    assert_eq!(json!({ "company": { "user": user } }), setup.data(query).await);
+    let expected = [("User", "name"), ("Address", "street")].map(|(parent, field)| (parent.into(), field.into()));
+    assert_eq!(expected.to_vec(), *reports.0.lock().unwrap());
 }
 
 #[tokio::test]

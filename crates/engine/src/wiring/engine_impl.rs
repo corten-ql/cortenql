@@ -26,7 +26,6 @@ use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetO
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
-use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_helpers::collect_fields;
 use crate::runtime::execution::field_resolution_result::EngineResult;
@@ -202,7 +201,6 @@ impl EngineImpl {
             operation_name: input.operation_name().map(str::to_owned),
             variables: input.variables().clone(),
             root: EngineValue::Null,
-            local_context: CompositeLocalContext::default(),
             plan_factory: shared.query_plan_factory.clone(),
             instrumentation: instrumentation.clone(),
             exception_handler: shared.config.data_fetcher_exception_handler.clone(),
