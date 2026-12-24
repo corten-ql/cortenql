@@ -88,7 +88,7 @@ async fn resolve(
         selections: selections(&source, dispatcher.query_selection_set()).await?,
         error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
     });
-    let selected = engine_selection_set(parameters, &context)?;
+    let selected = engine_selection_set(parameters, &context, false)?;
     let arguments = environment.arguments().clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
     dispatcher.resolve(arguments, object_value, query_value, selected, &context).await
