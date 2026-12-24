@@ -61,6 +61,7 @@ use cortenql_graphql::values_resolver::{
 use futures_util::future::{select, FutureExt};
 use serde_json::Value as JsonValue;
 
+use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
@@ -131,11 +132,7 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
         Ok(definition) => definition.clone(),
         Err(error) => return failed(error),
     };
-    let schema = operation.request.active_schema.schema();
-    let variable_definitions = definition.variables.iter().map(|variable| &**variable);
-    let variables =
-        coerce_variable_values(schema, variable_definitions, &operation.variables, Some(legacy_input_interceptor));
-    let variables = match variables {
+    let variables = match coerce_variables(&operation, &definition) {
         Ok(variables) => variables,
         Err(failure) => {
             return failed(variable_error(&failure, &operation.document, &definition).ok_or(failure)?);
@@ -155,6 +152,24 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
         result
     };
     delivered.from_request(request.boxed()).await
+}
+
+/// The variables of the operation, checked and with the default values of input fields filled in.
+///
+/// They have to fit the schema of the client, as the document does: it must not send an input field or an enum
+/// value that it cannot see. The values are then made with the active schema, so that a resolver also gets the
+/// default values of the fields that the client cannot see.
+fn coerce_variables(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<JsonMap> {
+    let RequestState { scoped_schema, active_schema, .. } = &*operation.request;
+    let coerce = |schema: &EngineSchema| {
+        let definitions = definition.variables.iter().map(|variable| &**variable);
+        coerce_variable_values(schema.schema(), definitions, &operation.variables, Some(legacy_input_interceptor))
+    };
+    let variables = coerce(scoped_schema)?;
+    if scoped_schema == active_schema {
+        return Ok(variables);
+    }
+    coerce(active_schema)
 }
 
 /// Executes the operation in `scope`. Gives the complete result, or `None` if parts of it are deferred:
