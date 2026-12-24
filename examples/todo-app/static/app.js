@@ -24,6 +24,9 @@ function showError(message) {
   element("error").hidden = !message;
 }
 
+// The text of each title field that the server has or is getting. A field with another text is being edited.
+const saved = new WeakMap();
+
 // Changes the items that are there instead of making new ones, so that the keyboard focus stays where it is.
 async function load() {
   const { progress, tasks } = await graphql(TASKS);
@@ -33,7 +36,11 @@ async function load() {
     const [done, name] = (list.children[index] ?? list.appendChild(taskItem(id))).children;
     done.checked = isDone;
     done.setAttribute("aria-label", `${title} is done`);
-    name.value = title;
+    // Not while somebody is typing in it: the text is only theirs until they press Enter or leave the field.
+    if (name.value === saved.get(name)) {
+      name.value = title;
+      saved.set(name, title);
+    }
   });
   // The server has started again with fewer tasks.
   while (list.children.length > tasks.length) list.lastElementChild.remove();
@@ -64,7 +71,11 @@ function taskItem(id) {
   // The event comes when the person presses Enter or leaves the field.
   const name = document.createElement("input");
   name.setAttribute("aria-label", "Title");
-  name.addEventListener("change", () => change(UPDATE_TASK, { id, title: name.value }));
+  saved.set(name, name.value);
+  name.addEventListener("change", () => {
+    saved.set(name, name.value);
+    change(UPDATE_TASK, { id, title: name.value });
+  });
 
   const item = document.createElement("li");
   item.append(done, name);
@@ -73,8 +84,13 @@ function taskItem(id) {
 
 element("add").addEventListener("submit", async (event) => {
   event.preventDefault();
-  // The server decides what a valid title is.
-  if (await change(ADD_TASK, { title: element("title").value })) element("title").value = "";
+  const field = element("title");
+  const title = field.value;
+  // A form whose button is disabled cannot be sent, so a second Enter does not add the task twice.
+  event.submitter.disabled = true;
+  // The server decides what a valid title is. The field can have the start of the next one by the time it answers.
+  if ((await change(ADD_TASK, { title })) && field.value === title) field.value = "";
+  event.submitter.disabled = false;
 });
 
 load().catch((error) => showError(error.message));
