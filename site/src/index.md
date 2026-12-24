@@ -25,7 +25,7 @@
 </div>
 
 > [!WARNING]
-> CortenQL is at an early stage. It is **not yet on crates.io**, it has not been used in production, and its API can still change. For now Cargo takes it from GitHub, as [Getting started](getting-started.md) shows.
+> CortenQL is at an early stage. It has not been used in production, and its API can still change between 0.1 versions.
 
 ## How it works
 
