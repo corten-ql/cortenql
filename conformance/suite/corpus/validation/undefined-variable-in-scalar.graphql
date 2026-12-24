@@ -1,0 +1,7 @@
+type Query {
+  a(x: JSON): Int
+}
+# document
+{
+  a(x: {b: [$undefined]})
+}
