@@ -34,7 +34,7 @@ async fn cortenql_answers_like_viaduct() {
     for line in lines.lines() {
         let line: Value = serde_json::from_str(line).expect("a line is JSON");
         let answer = app.answer(&line).await.expect("the request can be sent");
-        match compare(&line["answer"], &answer) {
+        match compare(&line, &line["answer"], &answer) {
             Verdict::Same => same += 1,
             Verdict::Known(reason) => *known.entry(reason).or_default() += 1,
             Verdict::Different(what) => {
