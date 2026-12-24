@@ -72,6 +72,22 @@ rustix = \"1\"
 }
 
 #[test]
+fn modules_that_are_added_at_the_same_time_are_all_there() {
+    let (_folder, app) = service();
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    std::thread::scope(|scope| {
+        for name in names {
+            let app = &app;
+            scope.spawn(move || add(app, name).unwrap());
+        }
+    });
+    for name in names {
+        assert!(text(&app, "Cargo.toml").contains(&format!("modules/{name}\"")), "{name}");
+        assert!(text(&app, "src/main.rs").contains(&format!(" {name}::module(),")), "{name}");
+    }
+}
+
+#[test]
 fn a_manifest_keeps_its_line_endings() {
     let (_folder, app) = service();
     fs::write(app.join("Cargo.toml"), text(&app, "Cargo.toml").replace('\n', "\r\n")).unwrap();

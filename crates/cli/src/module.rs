@@ -8,7 +8,7 @@ use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
-use crate::files::{fill, read, write, write_new};
+use crate::files::{fill, open, read, replace, write, write_new};
 use crate::{name, schema, Result};
 
 /// Adds a module to the app that `folder` is in, and says what to do next.
@@ -24,9 +24,10 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
 
     // Everything that can be refused is checked before the first file is written.
     let manifest_path = app.join("Cargo.toml");
-    let old_manifest = read(&manifest_path)?;
+    // The file stays open, so that a second `cortenql add module` starts when this one is done.
+    let (manifest_file, old_manifest) = open(&manifest_path)?;
     let manifest = add_dependency(&old_manifest, name)?;
-    check_workspace(app)?;
+    check_workspace(app, &old_manifest)?;
     if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
         return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
     }
@@ -48,13 +49,15 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     ];
     let module = app.join("modules").join(name);
     write_new(&module, &files.map(|(path, text)| (path, fill(text, &values))))?;
-    let written = write(&manifest_path, &manifest).and_then(|()| match &main {
+    let written = replace(&manifest_file, &manifest_path, &manifest).and_then(|()| match &main {
         Some(main) => write(&main_path, main),
         None => Ok(()),
     });
     if let Err(error) = written {
         // Half a module would be in the way of the next try. What cannot be written now was not changed before either.
-        let _ = (write(&main_path, &old_main), write(&manifest_path, &old_manifest), fs::remove_dir_all(module));
+        let _ = write(&main_path, &old_main);
+        let _ = replace(&manifest_file, &manifest_path, &old_manifest);
+        let _ = fs::remove_dir_all(module);
         return Err(error);
     }
 
@@ -83,10 +86,13 @@ fn find_app(folder: &Path) -> Option<&Path> {
 
 /// Checks that a module can take the framework from the workspace, so that all crates of the service use the same
 /// one. As for Cargo, the workspace is in the folder of the app or in one above it.
-fn check_workspace(app: &Path) -> Result<()> {
+///
+/// The manifest of the app is given as text, because Windows does not let anybody read a locked file again.
+fn check_workspace(app: &Path, manifest: &str) -> Result<()> {
     for folder in app.ancestors() {
         let path = folder.join("Cargo.toml");
-        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let text = if folder == app { Ok(manifest.to_owned()) } else { fs::read_to_string(&path) };
+        let Ok(text) = text else { continue };
         let manifest: DocumentMut = text.parse().map_err(|error| format!("{}: {error}", path.display()))?;
         let Some(workspace) = manifest.get("workspace") else { continue };
         if workspace.get("dependencies").and_then(|shared| shared.get("cortenql")).is_none() {
