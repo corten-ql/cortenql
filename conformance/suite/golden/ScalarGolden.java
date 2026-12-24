@@ -1,7 +1,6 @@
 import graphql.GraphQLContext;
 import graphql.Scalars;
 import graphql.execution.CoercedVariables;
-import graphql.execution.values.legacycoercing.LegacyCoercingInputInterceptor;
 import graphql.parser.Parser;
 import graphql.scalars.ExtendedScalars;
 import graphql.schema.GraphQLScalarType;
@@ -85,20 +84,9 @@ public class ScalarGolden {
             + input + "," + result + "}");
     }
 
-    /**
-     * The part of Viaduct's `LegacyInputInterceptor` for these scalars. It comes before the variables are parsed. It also
-     * has a rule for `DateTime`, but not for the one of a schema that is read from SDL, which is another object.
-     */
-    static Object intercepted(GraphQLScalarType scalar, Object value) {
-        return LegacyCoercingInputInterceptor.migratesValues()
-            .intercept(value, scalar, GraphQLContext.getDefault(), Locale.ROOT);
-    }
-
     static void values(GraphQLScalarType scalar, String input, Object value) {
         var context = GraphQLContext.getDefault();
         write(scalar, "parseValue", input, () -> scalar.getCoercing().parseValue(value, context, Locale.ROOT));
-        write(scalar, "variable", input,
-            () -> scalar.getCoercing().parseValue(intercepted(scalar, value), context, Locale.ROOT));
         write(scalar, "serialize", input, () -> scalar.getCoercing().serialize(value, context, Locale.ROOT));
     }
 

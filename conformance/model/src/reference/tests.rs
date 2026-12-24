@@ -156,8 +156,7 @@ fn coerces_arguments() {
     // A missing or wrong variable rejects the request.
     assert_eq!(" Request", arguments("a", variable(), Some(("Int!", None))));
     assert_eq!(" Request", arguments("a", variable(), Some(("Int", Some(json!("one"))))));
-    // Upstream is more lenient than the specification.
-    assert_eq!(r#"{"a":1,"d":5,"n":6}"#, arguments("a", variable(), Some(("Int", Some(json!("1"))))));
+    assert_eq!(" Request", arguments("a", variable(), Some(("Int", Some(json!("1"))))));
 }
 
 #[test]
