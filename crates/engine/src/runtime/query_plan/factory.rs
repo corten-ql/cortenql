@@ -323,7 +323,7 @@ fn build_required_plan(
         &selections.selections,
         parent_type,
         required.attribution().cloned(),
-        Some(id),
+        Some(required),
     );
     building.pop();
     // A type checker can select a field of the type it checks. Then its plan is looked up in here.
@@ -443,7 +443,7 @@ impl<'a> QueryPlanBuilder<'a> {
         selections: &[ast::Selection],
         parent_type: Name,
         attribution: Option<ExecutionAttribution>,
-        required_selection_set_id: Option<RequiredSelectionSetId>,
+        required: Option<&RequiredSelectionSet>,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         let mut dependencies = Dependencies::default();
         let scope = self.root_scope(parent_type)?;
@@ -469,7 +469,8 @@ impl<'a> QueryPlanBuilder<'a> {
             base_index: dependencies.index,
             attribution,
             variable_definitions,
-            required_selection_set_id,
+            required_selection_set_id: required.map(RequiredSelectionSet::id),
+            is_for_checker: required.is_some_and(RequiredSelectionSet::for_checker),
             contains_defer: OnceLock::new(),
             has_fixed_fields: OnceLock::new(),
             root_fields: Arc::default(),
