@@ -10,7 +10,7 @@ const FILMS: [&str; 5] = ["a", "b", "c", "d", "e"];
 fn build(ctx: &FieldContext<query::Films>, title: &str) -> Result<Option<Film>> {
     Film::builder(ctx).title(title).build().map(Some)
 }
-fn from_list() -> TenantModule {
+fn from_list() -> Resolvers {
     module().field::<query::Films, _>(|ctx| async move {
         let connection = FilmConnection::builder(&ctx);
         connection.from_list(ctx.arguments(), FILMS.into(), 2, |title| build(&ctx, title)).build().map(Some)
@@ -20,7 +20,7 @@ fn cursor(offset: i32) -> String {
     OffsetCursor::from_offset(offset).unwrap().0
 }
 /// The titles of the page, and whether there are a next and a previous page.
-async fn page(module: TenantModule, arguments: &str) -> (String, bool, bool) {
+async fn page(module: Resolvers, arguments: &str) -> (String, bool, bool) {
     let query = format!(
         "{{ films{arguments} {{ edges {{ node {{ title }} cursor }}
             pageInfo {{ hasNextPage hasPreviousPage startCursor endCursor }} }} }}"
@@ -67,7 +67,7 @@ async fn invalid_arguments() {
 }
 
 /// A backend that gets one item more than needed, to know if there are more.
-fn from_slice() -> TenantModule {
+fn from_slice() -> Resolvers {
     module().field::<query::Films, _>(|ctx| async move {
         let connection = FilmConnection::builder(&ctx);
         let arguments = ctx.arguments();

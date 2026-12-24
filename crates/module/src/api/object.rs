@@ -60,7 +60,7 @@ impl From<EngineObjectRef> for EngineValue {
 ///
 /// There are two ways to read a field. The soft one gives `None` if the field is null or failed to
 /// resolve. The strict one, whose methods end in `_or_throw`, gives that failure. Both fail for a
-/// mistake in the tenant's code, such as reading a field that was not selected.
+/// mistake in the module's code, such as reading a field that was not selected.
 #[derive(Clone)]
 pub struct ObjectBase {
     context: Context,
@@ -91,7 +91,7 @@ impl ObjectBase {
     /// Reads a field softly: `None` if the field is null or failed to resolve. `T` is the type of the field
     /// without `Option`. With an `alias`, reads the selection with that name.
     ///
-    /// Still fails for a mistake of the tenant's code, such as a field that was not set or selected, and for
+    /// Still fails for a mistake of the module's code, such as a field that was not set or selected, and for
     /// cancellation.
     pub fn read<T: OutputValue>(&self, field_name: &str, alias: Option<&str>) -> Result<Option<T>, Throwable> {
         Ok(null_on_data_failure(|| self.read_or_throw::<Option<T>>(field_name, alias))?.flatten())

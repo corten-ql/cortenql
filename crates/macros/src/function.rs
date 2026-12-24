@@ -25,7 +25,7 @@ struct Kind<'a> {
     /// The trait that the function stands for, without its type argument, and the method of the trait.
     resolver_trait: Tokens,
     method: Tokens,
-    /// The method of `TenantModule` that takes the resolver.
+    /// The method of `Resolvers` that takes the resolver.
     register: Tokens,
     /// The type argument: the marker of a field, or the type of a node.
     target: &'a Type,
@@ -88,7 +88,7 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
         return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
     }
     if !signature.generics.params.is_empty() {
-        let message = "a generic function cannot be registered by #[resolver], use TenantModule instead";
+        let message = "a generic function cannot be registered by #[resolver], use Resolvers instead";
         return Err(Error::new_spanned(&signature.generics, message));
     }
     let mut parameters = signature.inputs.iter().map(|parameter| match parameter {

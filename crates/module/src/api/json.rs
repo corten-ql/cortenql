@@ -154,7 +154,7 @@ impl Mapper<'_> {
         }
         let name = ty.inner_named_type();
         match self.type_named(name)? {
-            // Only its tenant understands the value.
+            // Only its module understands the value.
             ExtendedType::Scalar(_) if name == "BackingData" => Ok(EngineValue::Null),
             ExtendedType::Scalar(_) => Ok(scalar_type(name).parse_value(json)?.into()),
             ExtendedType::Enum(definition) => check_enum(definition, json).map(|()| json.clone().into()),

@@ -9,7 +9,7 @@
 #      and after the fix the new field must be served
 #   3. checks the compiler's message for an empty schema folder, an unreadable file, SDL that is not valid, a marker
 #      of a field that does not exist, a resolver with the wrong result type, and an unknown property of #[resolver]
-#   4. links two versions of one tenant crate, which must keep their own resolvers. One generates its types in a
+#   4. links two versions of one module, which must keep their own resolvers. One generates its types in a
 #      build script
 #
 # Nothing in the checkout is changed. Usage: bash .github/scripts/check_consumer.sh
@@ -155,23 +155,23 @@ restore
 sed -i '0,/#\[resolver\]/s//#[resolver(objct = "id")]/' $module/src/lib.rs
 must_fail "a property that #[resolver] does not have" "unknown property \`objct\`"
 
-echo "== two versions of one tenant crate"
+echo "== two versions of one module"
 restore
 # Cargo aliases change the import name, but module_path! starts with the original crate name in both
 # libraries. Registration must distinguish the two versions. One workspace cannot have both.
 for version in 1.0.0 2.0.0; do
-  tenant="$work/tenant-$version"
-  mkdir -p "$tenant/src" "$tenant/schema"
-  printf 'extend type Query {\n  release: String! @resolver\n}\n' >"$tenant/schema/release.graphqls"
-  cat >"$tenant/Cargo.toml" <<TOML
+  release="$work/release-$version"
+  mkdir -p "$release/src" "$release/schema"
+  printf 'extend type Query {\n  release: String! @resolver\n}\n' >"$release/schema/release.graphqls"
+  cat >"$release/Cargo.toml" <<TOML
 [package]
-name = "tenant"
+name = "release"
 version = "$version"
 edition = "2021"
 [dependencies]
 cortenql = { path = "$root/crates/cortenql" }
 TOML
-  cat >"$tenant/src/lib.rs" <<RUST
+  cat >"$release/src/lib.rs" <<RUST
 use cortenql::prelude::*;
 cortenql::module!();
 #[resolver]
@@ -181,16 +181,16 @@ async fn release(_: FieldContext<schema::query::Release>) -> FieldResult<schema:
 RUST
 done
 # The second one generates its types in a build script, so both ways of module! are there.
-printf '[build-dependencies]\ncortenql = { path = "%s/crates/cortenql" }\n' "$root" >>"$work/tenant-2.0.0/Cargo.toml"
-printf 'fn main() {\n    cortenql::build();\n}\n' >"$work/tenant-2.0.0/build.rs"
-sed -i '/^\[dependencies\]$/a old = { package = "tenant", path = "../tenant-1.0.0" }\nnew = { package = "tenant", path = "../tenant-2.0.0" }' Cargo.toml
+printf '[build-dependencies]\ncortenql = { path = "%s/crates/cortenql" }\n' "$root" >>"$work/release-2.0.0/Cargo.toml"
+printf 'fn main() {\n    cortenql::build();\n}\n' >"$work/release-2.0.0/build.rs"
+sed -i '/^\[dependencies\]$/a old = { package = "release", path = "../release-1.0.0" }\nnew = { package = "release", path = "../release-2.0.0" }' Cargo.toml
 cat >src/bin/versions.rs <<'RUST'
 use cortenql::prelude::*;
 
 #[tokio::main]
 async fn main() {
-    for tenant in [old::module(), new::module()] {
-        let cortenql = compose([tenant]).unwrap().build().await.unwrap();
+    for module in [old::module(), new::module()] {
+        let cortenql = compose([module]).unwrap().build().await.unwrap();
         let result = cortenql.execute(ExecutionInput::new("{ release }"), &SchemaId::Base).await.unwrap();
         println!("{}", serde_json::to_string(&result.to_specification()).unwrap());
     }
@@ -199,7 +199,7 @@ RUST
 answer=$(cargo run --offline --bin versions 2>"$work/out.log") || { tail -30 "$work/out.log"; echo "FAIL: two versions"; exit 1; }
 [[ $answer == $'{"data":{"release":"1.0.0"}}\n{"data":{"release":"2.0.0"}}' ]] ||
   { echo "FAIL: the two versions answered: $answer"; exit 1; }
-echo "ok: two versions of a tenant keep their own resolvers"
+echo "ok: two versions of a module keep their own resolvers"
 # Found by its text, because the folder of a build script has another name in newer versions of Cargo.
 find "$CARGO_TARGET_DIR" -path '*/out/schema.rs' -exec grep -l '"schema/release.graphqls"' {} + | grep -q . ||
   { echo "FAIL: cortenql::build wrote no file"; exit 1; }
