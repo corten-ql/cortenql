@@ -47,6 +47,11 @@ impl<T: Clone + Send + Sync + 'static> Value<T> {
         outcome.map_or_else(Failed, Ready)
     }
 
+    /// The same value, but pending until something waits for it. Callbacks on it do not run before that.
+    pub fn when_asked(self) -> Self {
+        Self::pending(self.wait())
+    }
+
     /// The same value, but ready if the work of a pending one is done.
     fn settled(self) -> Self {
         match &self {
