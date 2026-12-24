@@ -1,0 +1,388 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "In2",
+        "kind": {
+          "Input": {
+            "fields": [
+              {
+                "name": "a",
+                "ty": "Int"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face2"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "arguments": [
+                  {
+                    "name": "a0",
+                    "ty": "[[[Boolean]]]!"
+                  },
+                  {
+                    "name": "a1",
+                    "ty": "[[[In2]]!]"
+                  }
+                ],
+                "ty": "Face2"
+              },
+              {
+                "name": "i01",
+                "ty": "Float"
+              },
+              {
+                "name": "i02",
+                "ty": "String"
+              },
+              {
+                "name": "i20",
+                "ty": "[Face2]"
+              },
+              {
+                "name": "o00",
+                "ty": "JSON"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj1",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face2"
+            ],
+            "fields": [
+              {
+                "name": "i00",
+                "arguments": [
+                  {
+                    "name": "a0",
+                    "ty": "[[[Boolean]]]!"
+                  }
+                ],
+                "ty": "Face2"
+              },
+              {
+                "name": "i01",
+                "ty": "Float"
+              },
+              {
+                "name": "i02",
+                "ty": "String"
+              },
+              {
+                "name": "i20",
+                "ty": "[Face2]"
+              },
+              {
+                "name": "i21",
+                "ty": "[[Face2]]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face2",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i00",
+                "arguments": [
+                  {
+                    "name": "a0",
+                    "ty": "[[[Boolean]]]!"
+                  }
+                ],
+                "ty": "Face2"
+              },
+              {
+                "name": "i01",
+                "ty": "Float"
+              },
+              {
+                "name": "i02",
+                "ty": "String"
+              },
+              {
+                "name": "i20",
+                "ty": "[Face2]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "root",
+                "ty": "Obj0"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj0",
+          "id": "1"
+        },
+        "fields": {
+          "i00": {
+            "Object": {
+              "type": "Obj1",
+              "id": "1"
+            }
+          },
+          "i01": "Null",
+          "i02": "Null",
+          "i20": "Null",
+          "o00": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Obj0",
+          "id": "2"
+        },
+        "fields": {
+          "i00": "Null",
+          "i01": "Null",
+          "i02": "Null",
+          "i20": "Null",
+          "o00": {
+            "Scalar": "a"
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Obj0",
+          "id": "3"
+        },
+        "fields": {
+          "i00": {
+            "Object": {
+              "type": "Obj0",
+              "id": "3"
+            }
+          },
+          "i01": "Null",
+          "i02": "Null",
+          "i20": "Null",
+          "o00": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Obj1",
+          "id": "1"
+        },
+        "fields": {
+          "i00": "Null",
+          "i01": "Null",
+          "i02": "Null",
+          "i20": "Null",
+          "i21": {
+            "List": [
+              {
+                "List": [
+                  {
+                    "Object": {
+                      "type": "Obj0",
+                      "id": "2"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "root": {
+            "Object": {
+              "type": "Obj0",
+              "id": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Obj0.i00",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "o00"
+            }
+          },
+          {
+            "Field": {
+              "alias": "r6_1",
+              "name": "o00"
+            }
+          }
+        ]
+      },
+      "is_selective": true
+    },
+    {
+      "coordinate": "Obj1.i00",
+      "result": "World"
+    }
+  ],
+  "checkers": [
+    {
+      "on": "Obj0",
+      "denies": "Some"
+    },
+    {
+      "on": "Obj0.i20",
+      "denies": "Some",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i00",
+              "arguments": [
+                [
+                  "a0",
+                  {
+                    "Boolean": false
+                  }
+                ],
+                [
+                  "a1",
+                  {
+                    "List": []
+                  }
+                ]
+              ],
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i01"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "on": "Obj1.i00",
+      "denies": "Some",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i21",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i20",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "i01"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "root",
+              "selections": [
+                {
+                  "Inline": {
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "i00",
+                          "arguments": [
+                            [
+                              "a0",
+                              {
+                                "Boolean": false
+                              }
+                            ]
+                          ],
+                          "selections": [
+                            {
+                              "Field": {
+                                "name": "i00",
+                                "arguments": [
+                                  [
+                                    "a0",
+                                    {
+                                      "Boolean": false
+                                    }
+                                  ]
+                                ],
+                                "selections": [
+                                  {
+                                    "Field": {
+                                      "name": "i02"
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
