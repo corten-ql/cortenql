@@ -419,8 +419,12 @@ impl<'a> Builder<'a> {
         let Ok(definition) = schema.schema().type_field(on, &field.field.name) else { return Ok(()) };
         let mut syntax = field.field.clone();
         syntax.make_mut().directives.retain(|directive| !is_conditional_directive(directive));
-        // Without variables, it does not matter that they are not known.
-        let has_variables = !collect_variable_references(AstNode::Field(&syntax)).is_empty();
+        // Without variables, it does not matter that they are not known. Those of the fields below only matter there.
+        let has_variables = {
+            let mut own = syntax.clone();
+            own.make_mut().selection_set.clear();
+            !collect_variable_references(AstNode::Field(&own)).is_empty()
+        };
         let variables = todo.variables.clone().or_else(|| (!has_variables).then(|| self.no_variables.clone()));
         let known = variables.and_then(|variables| with_values(self.root, on, &syntax, &variables));
         let (syntax, arguments) = match known {
