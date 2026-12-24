@@ -27,7 +27,9 @@ use crate::hashing::sha256_hash;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_helpers::collect_fields;
 use crate::runtime::execution::field_resolution_result::EngineResult;
-use crate::runtime::execution::field_resolver::{fetch_object, resolve_shallow_field_result, ExecutionMode};
+use crate::runtime::execution::field_resolver::{
+    fetch_object, is_mutation_or_subscription_field, resolve_shallow_field_result, ExecutionMode,
+};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
@@ -259,6 +261,10 @@ impl EngineImpl {
             result
         };
         let is_shared = target.is_some();
+        // The resolver of a mutation can read, change something and read again.
+        if !is_shared && operation_type == OperationType::Query && is_in_mutation(parameters) {
+            parameters.request.forget_loaded();
+        }
         let root_result = target.cloned().unwrap_or_else(|| new_result(root_type));
         // What the fields of a mutation require of the query type is not shared with the request,
         // nor with other mutations.
@@ -412,6 +418,11 @@ impl EngineImpl {
         }
         Ok(current)
     }
+}
+
+/// Whether the resolver that is at this place is that of a mutation.
+fn is_in_mutation(parameters: &ExecutionParameters) -> bool {
+    parameters.field.is_some() && is_mutation_or_subscription_field(parameters).unwrap_or(false)
 }
 
 /// A `SubqueryExecutionException` without a cause.

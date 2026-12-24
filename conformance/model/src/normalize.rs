@@ -106,10 +106,20 @@ fn compare_calls(expected: &Response, observed: &Observed) -> Result<(), String>
     // How many calls are required, and how many are allowed.
     let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let is_kept = |path: &Path| !expected.nulled.iter().any(|nulled| path.is_below(nulled));
-    for Call { paths, coordinate, arguments, is_optional, is_repeatable, .. } in &expected.calls {
+    for Call { paths, coordinate, arguments, is_optional, is_repeatable, generation, .. } in &expected.calls {
         let count = counts.entry(key(coordinate, arguments)).or_default();
-        count.0 += usize::from(!is_optional && paths.iter().any(is_kept));
-        count.1 = if *is_repeatable { usize::MAX } else { count.1.saturating_add(1) };
+        let required = usize::from(!is_optional && paths.iter().any(is_kept));
+        let is_node = !coordinate.contains('.') && !coordinate.starts_with("check ");
+        if is_node {
+            // A node is loaded at most once until a mutation makes the engine forget it. What nothing waits for can go
+            // on during later mutations, so it is open in which of these times it is loaded.
+            *count = (count.0.max(required), count.1.max(expected.generation - generation + 1));
+        } else {
+            *count = (count.0 + required, count.1.saturating_add(1));
+        }
+        if *is_repeatable {
+            count.1 = usize::MAX;
+        }
     }
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
     for event in &observed.journal {

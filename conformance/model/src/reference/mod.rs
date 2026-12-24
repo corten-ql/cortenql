@@ -89,6 +89,8 @@ pub struct Call {
     pub is_detached: bool,
     /// Whether it can be called again: a selective resolver, or the check of a type that something refers to.
     pub is_repeatable: bool,
+    /// How often the nodes were forgotten before it.
+    pub generation: usize,
 }
 
 /// The response that the specification describes, and what led to it.
@@ -102,6 +104,8 @@ pub struct Response {
     pub nulled: BTreeSet<Path>,
     /// The calls of resolvers. Those for the fields of a mutation are in their order.
     pub calls: Vec<Call>,
+    /// How often the nodes were forgotten, because a mutation can have changed them.
+    pub generation: usize,
     /// The features that had a part in the response. See `coverage`.
     pub features: BTreeMap<&'static str, usize>,
 }
@@ -453,14 +457,24 @@ impl<'a> Reference<'a> {
         // access.
         let mut denial = None;
         let is_checked_first = object.type_name == MUTATION || object.type_name == SUBSCRIPTION;
+        if object.type_name == MUTATION {
+            self.query = format!("{own}?before");
+        }
         if is_checked_first {
             denial = check(self);
             if let Some(denial) = denial {
                 self.saw(if object.type_name == MUTATION { "checker.mutation" } else { "checker.subscription" });
+                self.forget_nodes();
                 return self.handle_field_error(&definition.ty, path, denial.kind);
             }
         }
-        let value = match self.fetch(object, place, &own, &field.name, &arguments, path) {
+        let value = self.fetch(object, place, &own, &field.name, &arguments, path);
+        if object.type_name == MUTATION {
+            // It can have changed everything, so nothing that was read before is used again.
+            self.query = format!("{own}?after");
+            self.forget_nodes();
+        }
+        let value = match value {
             Ok(value) => value,
             Err(kind) => {
                 self.saw("failure");
@@ -531,8 +545,14 @@ impl<'a> Reference<'a> {
             is_optional,
             is_detached,
             is_repeatable,
+            generation: self.response.generation,
         });
         self.response.calls.len() - 1
+    }
+    /// Nodes are loaded again from here on.
+    fn forget_nodes(&mut self) {
+        self.nodes.clear();
+        self.response.generation += 1;
     }
     fn call_again(&mut self, call: usize, path: &Path) {
         let call = &mut self.response.calls[call];
@@ -570,6 +590,7 @@ impl<'a> Reference<'a> {
                 // Upstream: `EngineImpl.resolveSelectionSet`
                 Some(requires) if is_mutation && !requires.is_empty() => {
                     self.saw("subquery");
+                    self.forget_nodes();
                     let outer = std::mem::replace(&mut self.query, format!("{own}?"));
                     let read = self.read_requirement(requires, object, place, arguments, true, path);
                     self.query = outer;
