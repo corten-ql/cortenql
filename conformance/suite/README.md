@@ -69,7 +69,7 @@ Each property in `tests/spec.rs` names the features that its cases must have exe
 
 ## What was left out
 
-- The order in which the next field of a mutation starts after work that nobody needs (finding 012), variable names that a resolver and its checker share (013), exponential plans (020) and what is left when the runtime stops during a request (025) have no test. The findings describe how to see them.
+- The order in which the next field of a mutation starts after work that nobody needs (finding 012), variable names that a resolver and its checker share (013) and what is left when the runtime stops during a request (025) have no test. The findings describe how to see them.
 - Arguments of resolvers that come from `@parent` are not generated.
 - The data of a case does not change between the events of a subscription, only the value of its field. That each event loads its objects again is visible in the calls. That a checker can refuse a later event is tested in `crates/engine`.
 - Relations between rewritten documents, such as a fragment in place of its fields, have no tests of their own. Oracle A decides both documents already.

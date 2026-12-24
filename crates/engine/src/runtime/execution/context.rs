@@ -39,7 +39,6 @@ use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::Instrumentation;
-use crate::runtime::mat::MatSettings;
 use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeEngineObjectDataImpl, ObjectRootFieldReference};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::resolvers::loaders::{FieldDataLoader, NodeDataLoader};
@@ -70,8 +69,6 @@ pub struct RequestState {
     pub incremental_execution_enabled: bool,
     /// What to do with the subscription field, if this executes a subscription.
     pub subscription: Option<Arc<SubscriptionStep>>,
-    /// Which resolvers can be run again when more of their fields are needed.
-    pub mat: MatSettings,
     /// The engine that executes this request, for operations within the operation.
     pub engine: Arc<dyn RuntimeEngine>,
     /// Encodes and decodes global IDs.
@@ -86,8 +83,8 @@ pub struct RequestState {
 /// What a request remembers: its data loaders and its results. The default is empty.
 #[derive(Default)]
 pub struct RequestCaches {
-    /// By resolver ID and by how deep the resolver is in runs that repeat it.
-    field_loaders: Mutex<HashMap<(String, usize), Arc<FieldDataLoader>>>,
+    /// By the ID of the resolver.
+    field_loaders: Mutex<HashMap<String, Arc<FieldDataLoader>>>,
     /// By the name of the node type.
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
     /// All objects that fields are fetched into.
@@ -100,17 +97,11 @@ pub struct RequestCaches {
 }
 
 impl RequestState {
-    /// The loader that batches the calls of a field resolver in this request, created on first use.
-    ///
-    /// There is one per resolver and `mat_batch_depth`. A resolver that is run again needs another loader,
-    /// since the first may be waiting for it.
-    pub fn field_data_loader(
-        &self,
-        resolver: &Arc<dyn FieldResolverExecutor>,
-        mat_batch_depth: usize,
-    ) -> Arc<FieldDataLoader> {
+    /// The loader that batches the calls of a field resolver in this request, created on first use. There is
+    /// one per resolver.
+    pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
         let mut loaders = lock(&self.caches.field_loaders);
-        let loader = loaders.entry((resolver.resolver_id().to_owned(), mat_batch_depth));
+        let loader = loaders.entry(resolver.resolver_id().to_owned());
         loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone()))).clone()
     }
     /// The loader that batches the calls of a node resolver in this request, created on first use. There is
@@ -289,13 +280,6 @@ impl EngineExecutionContextImpl {
     pub fn for_batch(&self, contexts: BatchContexts) -> Self {
         let batch = Self { execution: self.execution.clone(), ..Self::new(self.request.clone()) };
         Self { batch: Some(Arc::new(contexts)), ..batch.with_field_scope(FieldExecutionScope::default()) }
-    }
-
-    /// The loader of a field resolver for the place that this context is at. See
-    /// `RequestState::field_data_loader`.
-    pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
-        let depth = self.execution.as_ref().map_or(0, |parameters| parameters.mat_batch_depth);
-        self.request.field_data_loader(resolver, depth)
     }
 
     /// The name of the operation of the client, if it has one. `None` before execution starts.

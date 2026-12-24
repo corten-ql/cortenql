@@ -22,7 +22,7 @@ Add a line to a file in `golden/`, with a `name` and a `query`, `variables` and 
 |---|---|
 | `operationName` | which operation of the document |
 | `schema` | `PUBLIC` for the schema with only the public scope |
-| `runs_again` | whether selective resolvers give only what is selected, and run again if something needs more |
+| `runs_again` | whether selective resolvers give only what they are asked for. Viaduct then runs them again if something needs more, and CortenQL asks for everything at once |
 | `defer` | whether `@defer` sends its parts later |
 
 Then let Viaduct answer. This needs Java 17 or later, and Viaduct in `.port/upstream` or `$UPSTREAM`, at the commit that
@@ -62,8 +62,8 @@ and `1.5`), the names of packages and of the product. A few differences are know
 - **A global ID of another type**, where the field expects an author: both refuse it, with other words.
 - **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
 - **A null of a variable where the schema has no nulls**: CortenQL has an error for the field. Viaduct has other words for
-  one in a list, and if selective resolvers run again, it can give null for a whole node without any error.
-- **Selective resolvers that run again**: Viaduct sometimes fails with "Parent job is Completed". The same request can
+  one in a list, and if selective resolvers run again there, it can give null for a whole node without any error.
+- **Selective resolvers that run again in Viaduct**: it sometimes fails with "Parent job is Completed". The same request can
   succeed the next time.
 
 These requests are not made, since the answer of Viaduct depends on time or is known to be wrong: two renaming mutations in

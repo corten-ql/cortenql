@@ -75,7 +75,6 @@ A subscription goes through this once to start: its resolver returns a stream of
 | `runtime::execution` | walking the plan, completing values, collecting errors |
 | `runtime::resolvers` | calling field and node resolvers, access checks |
 | `runtime::object_data` | results of one object, resolved lazily and once |
-| `runtime::mat` | selective resolvers: running a resolver again when more of its fields are needed |
 | `runtime::incremental` | `@defer`: groups, the order of updates, validation |
 | `runtime::instrumentation` | hooks around requests, operations and resolvers |
 | `runtime::module_loading` | checks at startup: missing resolvers, invalid required selections, variables |

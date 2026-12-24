@@ -28,3 +28,7 @@ Nothing is left out any more.
 ## Fixed, as a difference on purpose
 
 `route_to` only takes a field that led to an object, so it skips the field that requires something. The Kotlin engine still loses the data, so `known.toml` lists the recorded answer as different. `docs/differences-from-upstream.md` has it too.
+
+## The code is gone
+
+A selective resolver is not called a second time any more: it is told everything that is needed of its object before the first call (`crates/engine/src/runtime/execution/needed_fields.rs`). So there is no way up to the field that led to the object, and `route_to` is gone with the rest of `runtime/mat`.

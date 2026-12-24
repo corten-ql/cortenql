@@ -35,7 +35,7 @@ const AUTHOR_FRAGMENTS: &str = "
 /// What belongs to one request.
 struct Request {
     viewer: Option<String>,
-    /// Whether selective resolvers run again if something needs more. If not, they give everything at once.
+    /// Whether selective resolvers give only what they are asked for. Viaduct runs them again if something needs more.
     runs_again: bool,
     counter: AtomicI32,
     /// The names that `Mutation.rename` changed.
@@ -44,23 +44,19 @@ struct Request {
     log: Mutex<Vec<String>>,
 }
 
-/// The app, once for each setting of selective resolvers.
-pub struct App {
-    once: CortenQL,
-    again: CortenQL,
-}
+/// The app.
+pub struct App(CortenQL);
 impl App {
     /// Builds the app.
     pub async fn new() -> Result<Self> {
-        Ok(Self { once: service(false).await?, again: service(true).await? })
+        Ok(Self(service().await?))
     }
     /// Answers one line of a file with requests. The answer has the `response` or the `payloads`, or the `failure` if
     /// there is none, and the `log` of the resolvers.
     pub async fn answer(&self, line: &Value) -> Result<Value> {
-        let runs_again = line["runs_again"] == true;
         let request = Arc::new(Request {
             viewer: line["viewer"].as_str().map(str::to_owned),
-            runs_again,
+            runs_again: line["runs_again"] == true,
             counter: AtomicI32::new(0),
             names: Default::default(),
             log: Default::default(),
@@ -76,7 +72,7 @@ impl App {
             input = input.operation_name(name);
         }
         let schema = if line["schema"] == "PUBLIC" { public()? } else { SchemaId::Base };
-        let service = if runs_again { &self.again } else { &self.once };
+        let Self(service) = self;
         let answer = async {
             if line["defer"] == true {
                 let payloads = service.reactive_execute(input.build()?, &schema).collect::<Vec<_>>().await;
@@ -100,11 +96,10 @@ fn public() -> Result<SchemaId> {
     SchemaId::scoped("PUBLIC", ["public".to_owned()])
 }
 
-async fn service(runs_again: bool) -> Result<CortenQL> {
+async fn service() -> Result<CortenQL> {
     compose([module()])?
         .with_scopes([ScopeConfig::Base, ScopeConfig::scoped("PUBLIC", ["public".to_owned()])?])
         .with_checker_executor_factory(Arc::new(checks::Checks))
-        .with_mat_settings(MatSettings { is_enabled: runs_again })
         .build()
         .await
 }

@@ -4,8 +4,7 @@
 //!
 //! - `resolver_data_fetcher::ResolverDataFetcher`, if the field has a resolver. It prepares the object and
 //!   query data that the resolver requires and calls its `dispatcher::FieldResolverDispatcher`.
-//! - a fetcher that reads the field from the value that the parent resolver returned, or from a
-//!   materialization of a selective resolver.
+//! - a fetcher that reads the field from the value that the parent resolver returned.
 //! - the introspection fetcher, for `__` fields and types.
 //!
 //! The dispatchers of a schema are kept in a `dispatcher::DispatcherRegistry`, which also tells the planner what

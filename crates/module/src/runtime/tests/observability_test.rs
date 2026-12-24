@@ -3,7 +3,6 @@ use crate::api::context::Context;
 use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
-use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException, UsageException};
 
 use super::starwars::*;
@@ -130,24 +129,22 @@ async fn each_item_of_a_batch_has_its_own_caller() {
 }
 
 #[tokio::test]
-async fn selective_fields_are_resolved_again_for_other_selections_if_enabled() {
-    for (is_enabled, expected) in [(false, 1), (true, 2)] {
-        let calls = Log::default();
-        let seen = calls.clone();
-        let module = module()
-            .field::<query::Search, _>(|ctx| async move { Ok(vec![film(&ctx)?]) })
-            .field_with::<film::Summary, _>(
-                || Requirements::object("characters { id }"),
-                |ctx| async move { Ok(ctx.object_value().await?.characters()?.map(|it| it.len().to_string())) },
-            )
-            .field::<film::Characters, _>(move |ctx| {
-                seen.add(ctx.selections().contains(character::Name).unwrap());
-                async move { Ok(Some(vec![Droid::builder(&ctx).name("R2").build()?.into()])) }
-            });
-        let settings = MatSettings { is_enabled };
-        let service = builder([module]).unwrap().with_mat_settings(settings).build().await.unwrap();
-        let query = "{ search(filter: {}) { ... on Film { summary characters { name } } } }";
-        service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
-        assert_eq!(expected, calls.take().len(), "{is_enabled}");
-    }
+async fn selective_fields_are_told_what_other_resolvers_need() {
+    let calls = Log::default();
+    let seen = calls.clone();
+    let module = module()
+        .field::<query::Search, _>(|ctx| async move { Ok(vec![film(&ctx)?]) })
+        .field_with::<film::Summary, _>(
+            || Requirements::object("characters { id }"),
+            |ctx| async move { Ok(ctx.object_value().await?.characters()?.map(|it| it.len().to_string())) },
+        )
+        .field::<film::Characters, _>(move |ctx| {
+            let selections = ctx.selections();
+            seen.add([selections.contains(character::Name).unwrap(), selections.contains(character::Id).unwrap()]);
+            async move { Ok(Some(vec![Droid::builder(&ctx).name("R2").build()?.into()])) }
+        });
+    let service = builder([module]).unwrap().build().await.unwrap();
+    let query = "{ search(filter: {}) { ... on Film { summary characters { name } } } }";
+    service.execute(ExecutionInput::new(query), &SchemaId::Base).await.unwrap();
+    assert_eq!(vec![[true, true]], calls.take());
 }

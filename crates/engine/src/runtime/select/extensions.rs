@@ -1,9 +1,9 @@
 //! More operations on selection sets.
 //!
 //! These work on any `EngineSelectionSet`, through the trait only.
-use apollo_compiler::ast::{Definition, Document, FragmentDefinition};
+use apollo_compiler::ast::{Definition, Document, Field, FragmentDefinition};
 use apollo_compiler::collections::IndexSet;
-use apollo_compiler::{Name, Node};
+use apollo_compiler::{name, Name, Node};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
@@ -58,4 +58,15 @@ pub fn relation(
     selection: &EngineSelection,
 ) -> Result<GraphQLTypeRelation, Throwable> {
     schema.rels().relation(selections.type_name(), &selection.type_condition)
+}
+
+/// The syntax of a `__typename` field, for selections that would be empty otherwise.
+pub(crate) fn typename_syntax() -> Node<Field> {
+    Node::new(Field {
+        alias: None,
+        name: name!("__typename"),
+        arguments: Vec::new(),
+        directives: Default::default(),
+        selection_set: Vec::new(),
+    })
 }

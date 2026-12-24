@@ -27,10 +27,8 @@ use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::introspection;
 use crate::runtime::execution::needed_fields::ToldArguments;
-use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
-use crate::runtime::mat::{LedgerReader, ReadResult};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::resolvers::dispatcher::FieldResolverDispatcher;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
@@ -223,28 +221,6 @@ impl DataFetcher for PropertyDataFetcher {
             }
             Ok(report_missing_field(&environment, &data.object_type().name, told).unwrap_or(value))
         }))
-    }
-}
-
-/// Reads the field from a materialization.
-pub(crate) struct LedgerDataFetcher {
-    /// Reads values out of the materialization that the parent object came from.
-    pub reader: LedgerReader,
-    /// The key of the field in that materialization.
-    pub key: Key,
-}
-impl DataFetcher for LedgerDataFetcher {
-    fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        let to_value = |read: ReadResult, environment: &DataFetchingEnvironment| {
-            let report = || report_missing_field(environment, &environment.parent_type().name, ToldArguments::These);
-            read.field_is_missing.then(report).flatten().unwrap_or(read.value)
-        };
-        if let Some(read) = self.reader.read_if_ready(&self.key)? {
-            return Ok(Value::Ready(to_value(read, environment)));
-        }
-        let (reader, key, environment) = (self.reader.clone(), self.key.clone(), environment.clone());
-        let scope = environment.parameters.scope().clone();
-        Ok(scope.start(async move { Ok(to_value(reader.read(&key).await?, &environment)) }))
     }
 }
 

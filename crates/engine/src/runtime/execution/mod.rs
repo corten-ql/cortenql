@@ -49,6 +49,7 @@ pub mod probe;
 pub(crate) mod request_scope;
 pub(crate) mod step_info;
 pub(crate) mod subscription;
+pub(crate) mod variable_inliner;
 
 use std::sync::Arc;
 
@@ -246,7 +247,7 @@ fn root_parameters(
         let object_type = schema.root_operation(operation_type).and_then(|root| schema.get_object(root)).cloned();
         let object_type =
             object_type.ok_or_else(|| illegal_state(format!("Schema does not have a {operation_type} type")))?;
-        Ok::<_, Throwable>(ObjectEngineResult::new(object_type, None))
+        Ok::<_, Throwable>(ObjectEngineResult::new(object_type))
     };
     let root_result = new_result(definition.operation_type)?;
     let query_result = match definition.operation_type {
@@ -284,7 +285,6 @@ fn root_parameters(
             collect_subfields: Arc::default(),
             group_ids: Arc::default(),
             can_deliver_in_parts: request.incremental_execution_enabled && query_plan.contains_defer_directive(),
-            key_tree_builders: Arc::default(),
             resolver_selections: Arc::default(),
             exception_handler: operation.exception_handler,
         }),
@@ -306,7 +306,6 @@ fn root_parameters(
         source: operation.root,
         origin: ExecutionOrigin::Root,
         field: None,
-        mat_batch_depth: 0,
         defer_usages: Arc::default(),
         defer_map: DeferMap::default(),
         is_child_plan: false,

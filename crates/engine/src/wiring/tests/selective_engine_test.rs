@@ -24,7 +24,7 @@ use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHa
 const XY: &str = "extend type Query { foo: Foo } type Foo { x: Int, y: Int }";
 
 #[tokio::test]
-async fn checkers_make_the_source_run_again() {
+async fn checkers_need_fields_of_the_source() {
     for source in SOURCES {
         let run = |query: &'static str, change: fn(Module) -> Module| async move {
             let calls = Count::default();
@@ -40,12 +40,12 @@ async fn checkers_make_the_source_run_again() {
             let checker = Checker::allowing().requiring("fields", required("Query", "foo { y }"));
             module.checker("Query.foo", checker)
         };
-        assert_eq!((0, 2), run("{ foo { __typename } }", field_checker).await, "{source:?}");
+        assert_eq!((0, 1), run("{ foo { __typename } }", field_checker).await, "{source:?}");
         let type_checker = |module: Module| {
             let checker = Checker::allowing().requiring("fields", required("Foo", "x y"));
             module.type_checker("Foo", checker)
         };
-        assert_eq!((0, 2), run("{ foo { y } }", type_checker).await, "{source:?}");
+        assert_eq!((0, 1), run("{ foo { y } }", type_checker).await, "{source:?}");
     }
 }
 
@@ -74,34 +74,11 @@ async fn failures_are_classified_by_the_embedder() {
     // Runtimes of modules say which resolver failed.
     let not_found = || Throwable::from(ResolverException::new(failure("not found"), "Foo"));
     for source in SOURCES {
-        // The second call fails.
-        let (reported, handler) = classifying("not found");
-        let engine = source
-            .module(XY, move |selections| match selections.contains_field("Foo", "y")? {
-                true => Err(not_found()),
-                false => Ok(json!({})),
-            })
-            .field("Foo.x", times("Foo", "y", 3))
-            .config(|config| config.data_fetcher_exception_handler = Arc::new(handler))
-            .engine();
-        let result = engine.run("{ foo { x } }").await;
-        assert_eq!((json!({ "foo": { "x": null } }), vec!["/foo/x".to_owned()]), (data(&result), error_paths(&result)));
-        assert_classified(&result, &reported.lock().unwrap());
-
-        // The first call fails.
-        for (is_enabled, query) in [
-            (false, "{ foo { x } }"),
-            (true, "{ foo { x } }"),
-            (false, "{ foo { __typename } }"),
-            (true, "{ foo { __typename } }"),
-        ] {
+        for query in ["{ foo { x } }", "{ foo { __typename } }"] {
             let (reported, handler) = classifying("not found");
             let engine = source
                 .module(XY, move |_| Err(not_found()))
-                .config(|config| {
-                    config.data_fetcher_exception_handler = Arc::new(handler);
-                    config.mat.is_enabled = is_enabled;
-                })
+                .config(|config| config.data_fetcher_exception_handler = Arc::new(handler))
                 .engine();
             let result = engine.run(query).await;
             assert_eq!((json!({ "foo": null }), vec!["/foo".to_owned()]), (data(&result), error_paths(&result)));
@@ -152,7 +129,7 @@ async fn a_field_that_cannot_be_read_fails_alone() {
 }
 
 #[tokio::test]
-async fn deep_selections_need_one_more_call() {
+async fn deep_selections() {
     const DEPTH: usize = 6;
     let nest = |inner: &str| (0..DEPTH).fold(inner.to_owned(), |inner, _| format!("next {{ {inner} }}"));
     for source in SOURCES {
@@ -177,7 +154,7 @@ async fn deep_selections_need_one_more_call() {
             .field("Foo.summary", summary.object(required("Foo", &nest("value"))))
             .engine();
         engine.assert_data("{ foo { summary } foo { summary } }", json!({ "foo": { "summary": 42 } })).await;
-        assert_eq!(2, calls.get());
+        assert_eq!(1, calls.get());
     }
 }
 
@@ -185,7 +162,7 @@ fn with_errors(data: EngineValue) -> EngineValue {
     EngineValue::Opaque(Arc::new(DataFetcherResult { data, ..Default::default() }))
 }
 
-/// The results can have errors of their own, but not at the top of one that is fetched again.
+/// The results can have errors of their own, at the top and in the items of a list.
 #[tokio::test]
 async fn results_with_errors() {
     let calls = Count::default();
@@ -196,9 +173,8 @@ async fn results_with_errors() {
         std::future::ready(Ok(with_errors(call.new_object("Foo", fields))))
     });
     let engine = module(XY).field("Query.foo", foo.selective()).field("Foo.x", times("Foo", "y", 3)).engine();
-    let message = "DataFetcherResult is not supported during selective field materialization";
-    assert_fails(&engine, "{ foo { x } }", json!({ "foo": { "x": null } }), "/foo/x", message).await;
-    assert_eq!(2, calls.get());
+    engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 6 } })).await;
+    assert_eq!(1, calls.get());
 
     let foo = Resolver::new(|call| {
         let fields = pick(call.selections.as_ref().unwrap(), "Foo", json!({ "x": 2 }));
@@ -211,10 +187,10 @@ async fn results_with_errors() {
     engine.assert_data("{ foo { y } }", json!({ "foo": [{ "y": 10 }] })).await;
 }
 
-/// `Query.foo` gives `bar` with the selected ones of two fields. The checker of `visible` needs `missing`, for
-/// which `foo` has to run again.
+/// `Query.foo` gives `bar` with the selected ones of two fields. The checker of `visible` needs `missing`, which the
+/// client did not select.
 #[tokio::test]
-async fn parents_run_again_for_fields_they_give() {
+async fn checkers_need_fields_of_a_parent() {
     let asked = Arc::new(Mutex::new(vec![]));
     let checked = Arc::new(Mutex::new(vec![]));
     let (log, checks) = (asked.clone(), checked.clone());
@@ -237,7 +213,7 @@ async fn parents_run_again_for_fields_they_give() {
         .engine();
     let expected = json!({ "foo": { "bar": { "visible": "parent-visible" } } });
     engine.assert_data("{ foo { bar { visible } } }", expected).await;
-    assert_eq!(vec![vec!["visible".to_owned()], vec!["missing".to_owned()]], *asked.lock().unwrap());
+    assert_eq!(vec![vec!["visible", "missing"]], *asked.lock().unwrap());
     assert_eq!(vec!["parent-missing"], *checked.lock().unwrap());
 }
 
@@ -253,13 +229,11 @@ async fn items_of_different_types() {
                 json!({ "id": type_name, "index": "search", "dataAttachment": "data", "summary": "summary" });
             json!({ "node": { "id": type_name, "metadata": metadata, "contentObject": item } })
         };
-        let mut edges = vec![
+        let edges = vec![
             content("A", json!({ "id": "a", "chunk": "chunk" })),
             content("B", json!({ "article": "article", "reference": "reference" })),
         ];
-        if count.next() > 0 {
-            edges.reverse();
-        }
+        count.next();
         std::future::ready(Ok(call.new_object("Connection", json!({ "edges": edges }))))
     });
     let expecting = |field: &'static str, value: &'static str| {
@@ -290,26 +264,9 @@ async fn items_of_different_types() {
     assert_eq!(1, calls.get());
 }
 
+/// Which fields a resolver has to give depends on the place of the object.
 #[tokio::test]
-async fn second_call_has_the_same_inputs() {
-    let foo = Resolver::new(|call| async move {
-        assert_eq!(Some(&"me"), call.context.request_context().and_then(|context| context.downcast_ref()));
-        let y = call.object.int("x")? * call.args.int("y")?;
-        let fields = pick(call.selections.as_ref().unwrap(), "Foo", json!({ "y": y }));
-        Ok(call.new_object("Foo", fields))
-    });
-    let engine = module("extend type Query { x: Int, foo(y: Int!): Foo } type Foo { x: Int, y: Int }")
-        .value("Query.x", json!(2))
-        .field("Query.foo", foo.object(required("Query", "x")).selective())
-        .field("Foo.x", times("Foo", "y", 5))
-        .engine();
-    let result = engine.run_for("{ foo(y: 3) { x } }", "me").await;
-    assert_eq!((json!({ "foo": { "x": 30 } }), vec![]), (data(&result), errors(&result)));
-}
-
-/// Which fields a resolver has to give depends on the type and on the place of the object.
-#[tokio::test]
-async fn selections_depend_on_the_type_at_each_place() {
+async fn selections_depend_on_the_place() {
     for source in SOURCES {
         let seen = Arc::new(Mutex::new(vec![]));
         let log = seen.clone();
@@ -342,7 +299,7 @@ async fn selections_depend_on_the_type_at_each_place() {
             let (type_condition, field_name) = (type_name.to_owned(), field.to_owned());
             vec![EngineSelection { type_condition, selection_name: field_name.clone(), field_name }]
         };
-        assert_eq!(vec![selection("QuxA", "x"), selection("QuxB", "y")], *seen.lock().unwrap(), "{source:?}");
+        assert_eq!(vec![selection("Qux", "x"), selection("Qux", "y")], *seen.lock().unwrap(), "{source:?}");
     }
 }
 
@@ -371,9 +328,6 @@ async fn required_selections_of_the_actual_type() {
         .node("Bar", node("Bar"))
         .field("Foo.id", Resolver::value(json!("foo")).query(required("Query", "__typename")))
         .field("Bar.id", Resolver::value(json!("bar")).query(with_variable))
-        .config(|config| {
-            config.mat.is_enabled = false;
-        })
         .engine();
     engine
         .assert_data(&format!(r#"{{ node(id: "{}") {{ id }} }}"#, id("Foo")), json!({ "node": { "id": "foo" } }))
@@ -405,7 +359,7 @@ async fn node_is_resolved_for_fields_of_the_engine() {
 }
 
 #[tokio::test]
-async fn second_batch_of_nodes() {
+async fn one_batch_of_nodes() {
     type Shape = (String, Vec<String>);
     let batches = Arc::new(Mutex::new(Vec::<Vec<Shape>>::new()));
     let callers = Arc::new(Mutex::new(vec![]));
@@ -437,12 +391,12 @@ async fn second_batch_of_nodes() {
         .node("Foo", foo.selective())
         .engine();
     engine.assert_data("{ foo { x } bar { y } }", json!({ "foo": { "x": 110 }, "bar": { "y": 273 } })).await;
-    let batch = |a: &str, b: &str| vec![("2".to_owned(), vec![a.to_owned()]), ("3".to_owned(), vec![b.to_owned()])];
-    assert_eq!(vec![batch("x", "y"), batch("z", "w")], *batches.lock().unwrap());
+    let shape = |id: &str, fields: [&str; 2]| (id.to_owned(), fields.map(str::to_owned).to_vec());
+    assert_eq!(vec![vec![shape("2", ["x", "z"]), shape("3", ["y", "w"])]], *batches.lock().unwrap());
     let mut callers = callers.lock().unwrap().clone();
     callers.sort();
     let caller = |id: &str, field: &str| (id.to_owned(), "Query".to_owned(), Some(field.to_owned()));
-    assert_eq!(vec![caller("2", "foo"), caller("2", "foo"), caller("3", "bar"), caller("3", "bar")], callers);
+    assert_eq!(vec![caller("2", "foo"), caller("3", "bar")], callers);
 }
 
 /// The same node with different arguments is two items of a batch, and only one of them fails.
@@ -468,8 +422,8 @@ async fn failure_for_one_shape_of_a_node() {
     .field("Foo.x", x.object(required("Foo", "y(a: $a)").argument("a", "a")))
     .node("Foo", foo.selective())
     .engine();
-    let expected = json!({ "a": { "x": 10 }, "b": { "x": null } });
-    assert_fails(&engine, "{ a { x(a: 1) } b { x(a: 2) } }", expected, "/b/x", "selector 2 failed").await;
+    let expected = json!({ "a": { "x": 10 }, "b": null });
+    assert_fails(&engine, "{ a { x(a: 1) } b { x(a: 2) } }", expected, "/b", "selector 2 failed").await;
 }
 
 /// A field that was selected but not returned counts as fetched.

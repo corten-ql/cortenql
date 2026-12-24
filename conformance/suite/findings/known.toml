@@ -65,10 +65,8 @@ examples = ["jvm: 016-failing-field-in-selective-result"]
 
 [[finding]]
 id = "017-selective-list-of-several-types"
-title = "After a selective resolver runs again, resolvers of sibling items run that nothing needs"
-cases = ["017-selective-list-of-several-types.json"]
+title = "A list of several types from a selective resolver is answered, while the Kotlin engine does not answer in time"
 examples = ["jvm: 017-selective-list-of-several-types"]
-excludes = ["mixed_list_in_selective_result"]
 
 [[finding]]
 id = "018-selective-field-in-itself"
@@ -103,3 +101,9 @@ id = "029-shape-of-typename"
 title = "`__typename` can have the key of an object field of another type"
 examples = ["validation: 029-typename-and-object.graphql"]
 excludes = ["shape_of_typename"]
+
+[[finding]]
+id = "033-different-arguments-in-selective-result"
+title = "An object from a selective resolver has one value for a field, so another one for other arguments is an error"
+cases = ["033-different-arguments-in-selective-result.json"]
+excludes = ["different_arguments_in_selective_result"]
