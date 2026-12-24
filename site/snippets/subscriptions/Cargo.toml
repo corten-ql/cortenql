@@ -1,0 +1,15 @@
+[package]
+name = "docs_snippets_subscriptions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The module that the page about subscriptions shows. The tests of docs_snippets run it"
+
+[dependencies]
+cortenql.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["sync"] }
+
+[lints]
+workspace = true

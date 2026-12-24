@@ -1,0 +1,18 @@
+[
+  {
+    "data": {
+      "stockChanged": {
+        "title": "Tides",
+        "copies": 2
+      }
+    }
+  },
+  {
+    "data": {
+      "stockChanged": {
+        "title": "Tides",
+        "copies": 1
+      }
+    }
+  }
+]

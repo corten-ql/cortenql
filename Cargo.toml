@@ -1,7 +1,7 @@
 # The examples are a workspace of their own, which uses the released CortenQL.
 [workspace]
 resolver = "2"
-members = ["crates/*", "crates/cortenql/tests/subscriptions", "conformance/*", "site/snippets"]
+members = ["crates/*", "crates/cortenql/tests/subscriptions", "conformance/*", "site/snippets", "site/snippets/subscriptions"]
 
 [workspace.package]
 version = "0.1.0"

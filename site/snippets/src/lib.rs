@@ -19,3 +19,4 @@ pub mod provided;
 pub mod requirements;
 pub mod schema;
 pub mod scopes;
+pub mod subscriptions_http;
