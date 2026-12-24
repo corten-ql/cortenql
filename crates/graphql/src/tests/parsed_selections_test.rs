@@ -7,8 +7,8 @@ use crate::defer_usage::find_defer_usages;
 use crate::extensions::add_type_name;
 use crate::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use crate::selections_parser::{
-    classify, find_entry_point_fragment, inline_reachable_fragments, is_shorthand_form, normalize_to_fragment_document,
-    parse_operation_selections, wrap_shorthand_as_fragment, SelectionsForm,
+    classify, classify_requirement, find_entry_point_fragment, inline_reachable_fragments, is_shorthand_form,
+    normalize_to_fragment_document, parse_operation_selections, wrap_shorthand_as_fragment, SelectionsForm,
 };
 
 fn try_parse(type_name: &str, document: &str) -> Result<ParsedSelections, Throwable> {
@@ -221,9 +221,17 @@ fn normalizes_every_form_to_fragments() {
         ),
     ];
     for (selections, expected) in cases {
-        assert_same_document(&normalize_to_fragment_document(selections, "Query", parse_document).unwrap(), expected);
+        let form = classify(selections);
+        let document = normalize_to_fragment_document(selections, form, "Query", parse_document).unwrap();
+        assert_same_document(&document, expected);
     }
-    let error = normalize_to_fragment_document("query A { x } query B { y }", "Query", parse_document).unwrap_err();
+    let error = normalize_to_fragment_document(
+        "query A { x } query B { y }",
+        SelectionsForm::Operation,
+        "Query",
+        parse_document,
+    )
+    .unwrap_err();
     assert!(error.to_string().contains("exactly one operation"), "{error}");
 }
 
@@ -261,6 +269,7 @@ fn classifies_selections() {
         ("# comment\nfragment _ on User { id }\n# comment", Fragments),
         ("\n fragment Main on User { id }", Fragments),
         ("fragment\nMain on User { id }", Fragments),
+        ("name\nfragment { id }", Shorthand),
         ("{ user { id } }", Operation),
         ("query Q($id: ID!) { user(id: $id) { id } }", Operation),
         ("mutation { send { ok } }", Operation),
@@ -271,6 +280,17 @@ fn classifies_selections() {
         if form != Operation {
             assert_eq!(is_shorthand_form(selections), form == Shorthand, "{selections}");
         }
+    }
+    // What a resolver requires can only be a query, so the other keywords are names of fields.
+    for (selections, on_query, on_other_types) in [
+        ("subscription { plan }", Shorthand, Shorthand),
+        ("mutation name", Shorthand, Shorthand),
+        ("query { id }", Operation, Shorthand),
+        ("{ query { id } }", Operation, Operation),
+        ("fragment _ on User { id }", Fragments, Fragments),
+    ] {
+        assert_eq!(classify_requirement(selections, true), on_query, "{selections}");
+        assert_eq!(classify_requirement(selections, false), on_other_types, "{selections}");
     }
 }
 
