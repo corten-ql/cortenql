@@ -71,7 +71,7 @@ use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
-use crate::runtime::execution::group::{ExecutionGroupResult, Work};
+use crate::runtime::execution::group::Work;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::{
     Constants, ExecutionOrigin, ExecutionParameters, OperationContext, PlanParameters,
@@ -79,7 +79,7 @@ use crate::runtime::execution::parameters::{
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::DeferMap;
-use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery, Observing};
+use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery};
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
 use crate::runtime::query_plan::factory::{DocumentKey, Parameters, QueryPlanFactory};
 use crate::runtime::query_plan::QueryPlan;
@@ -102,7 +102,7 @@ pub struct OperationRequest {
     pub root: EngineValue,
     /// Builds the plan of the operation.
     pub plan_factory: Arc<dyn QueryPlanFactory>,
-    /// Observes the operation, its fields and its incremental results.
+    /// Observes the operation and its resolvers.
     pub instrumentation: Arc<dyn Instrumentation>,
     /// Turns the failures of data fetchers into errors of the response.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
@@ -132,14 +132,8 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
     let request = async move {
         // The request goes on after the first result if parts are deferred.
         let _release = release;
-        let observing = Observing::default();
-        let to_observe = observing.clone();
-        let result = RequestScope::run(|scope| async move {
-            execute_in(scope, operation, &definition, variables, delivery, &to_observe).await
-        });
-        let result = result.await;
-        observing.completed(result.as_ref().err());
-        result
+        RequestScope::run(|scope| async move { execute_in(scope, operation, &definition, variables, delivery).await })
+            .await
     };
     delivered.from_request(request.boxed()).await
 }
@@ -172,14 +166,8 @@ async fn execute_in(
     definition: &OperationDefinition,
     variables: JsonMap,
     delivery: Delivery,
-    observing: &Observing,
 ) -> Outcome<Option<ExecutionResult>> {
     let parameters = root_parameters(scope, operation, definition, Arc::new(variables))?;
-    if parameters.request.incremental_execution_enabled {
-        // Results are delivered even if they cannot be observed.
-        let observer = parameters.constants.instrumentation.begin_incremental_execution(&parameters);
-        observing.start(observer.unwrap_or_default());
-    }
     let mode = match definition.operation_type {
         OperationType::Query => ExecutionMode::Normal,
         OperationType::Mutation | OperationType::Subscription => ExecutionMode::Serial,
@@ -190,17 +178,16 @@ async fn execute_in(
     completed(&observation, first.as_ref().map(|first| &first.result))?;
     let RootResult { result, work, fetching } = first?;
     if work.is_empty() {
-        observing.initial_result(&result, &[]);
         return Ok(Some(result));
     }
-    let deliver = delivery.deliver(result, work, &parameters.constants.group_ids, observing);
+    let deliver = delivery.deliver(result, work, &parameters.constants.group_ids);
     while_fetching(fetching.wait(), deliver).await??;
     Ok(None)
 }
 
 /// What executing the root selections gives.
 struct RootResult {
-    /// The first result, already instrumented if there is deferred work.
+    /// The first result.
     result: ExecutionResult,
     /// Deferred parts that are not in the result.
     work: Work,
@@ -208,8 +195,8 @@ struct RootResult {
     fetching: Value<()>,
 }
 
-/// Fetches the fields, and completes them when all are there or something failed. If completion is observed or parts
-/// can be delivered, both go on at the same time. The data is null if a failure reached the root.
+/// Fetches the fields, and completes them when all are there or something failed. If parts can be
+/// delivered, both go on at the same time. The data is null if a failure reached the root.
 async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode: ExecutionMode) -> Outcome<RootResult> {
     let fetching = {
         let parameters = parameters.clone();
@@ -235,11 +222,7 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
         _ => (None, Work::new()),
     };
     let errors = parameters.plan.error_accumulator.to_vec();
-    if work.is_empty() {
-        return Ok(RootResult { result: ExecutionResult::new(data, errors), work, fetching });
-    }
-    let first = ExecutionGroupResult::new(data, errors, work).instrumented(parameters)?;
-    Ok(RootResult { result: ExecutionResult::new(first.data, first.errors), work: first.work, fetching })
+    Ok(RootResult { result: ExecutionResult::new(data, errors), work, fetching })
 }
 
 /// Builds the parameters that the execution starts with: the plan of the operation, the result objects of

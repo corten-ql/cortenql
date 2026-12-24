@@ -594,8 +594,7 @@ async fn instrumentation() {
         .config(|config| config.instrumentation = instrumentation)
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 6 } })).await;
-    let fetches: Vec<_> = recording.fields("/foo").iter().map(|fetch| fetch.failure()).collect();
-    assert_eq!(vec![None, None], fetches);
+    assert_eq!(vec![None, None], recording.calls("Query.foo"));
 }
 
 /// What a resolver leaves out stays null for the client, even if a later run returns it.

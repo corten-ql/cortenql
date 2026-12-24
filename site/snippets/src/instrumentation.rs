@@ -37,9 +37,6 @@ impl Instrumentation for LogResolvers {
             result
         })
     }
-    fn observes_fields(&self) -> bool {
-        false
-    }
 }
 // ANCHOR_END: instrumentation
 

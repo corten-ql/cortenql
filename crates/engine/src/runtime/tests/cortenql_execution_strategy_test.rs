@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cortenql_errors::throwable::Throwable;
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::{data, error, errors, value, Setup, Signal, TestChecker};
@@ -12,12 +11,8 @@ use crate::api::checker_result::CheckerResult;
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
-use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
-use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::probe::Step;
-use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
-use crate::runtime::value::Outcome;
 use crate::runtime::value::{cancellation, Value};
 
 fn json_value(value: JsonValue) -> EngineValue {
@@ -127,67 +122,6 @@ async fn a_cancelled_fetcher_only_fails_its_own_field() {
         assert_eq!("/failed", result.errors[0].path.as_ref().unwrap().to_string());
         assert_eq!(1, result.errors.len());
     }
-}
-
-type Seen = Arc<Mutex<Vec<(JsonValue, Option<Throwable>)>>>;
-struct CompletionRecorder {
-    seen: Seen,
-    failure: Option<Throwable>,
-}
-impl Observer<JsonValue> for CompletionRecorder {
-    fn on_completed(&self, result: Result<&JsonValue, &Throwable>) -> Outcome<()> {
-        let entry = (result.ok().cloned().unwrap_or_default(), result.err().cloned());
-        self.seen.lock().unwrap().push(entry);
-        self.failure.clone().map_or(Ok(()), Err)
-    }
-}
-struct FieldCompletionInstrumentation {
-    seen: Seen,
-    failure: Option<Throwable>,
-}
-impl Instrumentation for FieldCompletionInstrumentation {
-    fn begin_field_completion(&self, _: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
-        Ok(Some(Arc::new(CompletionRecorder { seen: self.seen.clone(), failure: self.failure.clone() })))
-    }
-}
-
-#[tokio::test]
-async fn a_failure_of_instrumentation_during_field_completion_is_an_error_of_the_response() {
-    let mut setup = Setup::new("type Query { brokenField: String }").fetch_value("Query.brokenField", json!("Valid"));
-    let failure = Some(error("Forced field completion error"));
-    setup.instrumentation = Arc::new(FieldCompletionInstrumentation { seen: Seen::default(), failure });
-    let result = setup.run("{ brokenField }").await;
-    // The object around the field becomes null, although the field may be null itself.
-    assert_eq!(None, result.data);
-    assert!(errors(&result)[0].contains("Forced field completion error"), "{:?}", errors(&result));
-}
-
-#[tokio::test]
-async fn field_completion_is_observed() {
-    let run = |mut setup: Setup| async move {
-        let seen = Seen::default();
-        setup.instrumentation = Arc::new(FieldCompletionInstrumentation { seen: seen.clone(), failure: None });
-        setup.run("{ field }").await;
-        let seen = seen.lock().unwrap().clone();
-        assert_eq!(1, seen.len());
-        seen[0].clone()
-    };
-    let new = || Setup::new("type Query { field: String }");
-
-    let (completed, failure) = run(new().fetch_value("Query.field", json!("hello"))).await;
-    assert_eq!((json!("hello"), true), (completed, failure.is_none()));
-
-    let thrown = error("resolver blew up");
-    let own = thrown.clone();
-    let (_, failure) = run(new().fetch("Query.field", move |_| Err(own.clone()))).await;
-    assert!(thrown.same(&failure.unwrap()), "the original failure");
-
-    let denied = error("permission denied");
-    let own = denied.clone();
-    let checker = TestChecker::new(move |_, _| Ok(super::execution_test_helpers::denied(&own)));
-    let setup = new().fetch_value("Query.field", json!("hello")).field_checker("Query.field", checker);
-    let (_, failure) = run(setup).await;
-    assert!(denied.same(&failure.unwrap()), "the original failure of the check");
 }
 
 #[tokio::test]
@@ -352,70 +286,6 @@ async fn results_with_errors_can_be_nested_in_lists() {
 }
 
 type Events = Arc<Mutex<Vec<String>>>;
-struct Recorder(Events);
-struct RecordingObserver {
-    name: String,
-    events: Events,
-}
-impl<T> Observer<T> for RecordingObserver {
-    fn on_dispatched(&self) -> Outcome<()> {
-        self.events.lock().unwrap().push(format!("{} dispatched", self.name));
-        Ok(())
-    }
-    fn on_completed(&self, result: Result<&T, &Throwable>) -> Outcome<()> {
-        assert!(result.is_ok());
-        self.events.lock().unwrap().push(format!("{} completed", self.name));
-        Ok(())
-    }
-}
-impl Recorder {
-    fn observe(&self, name: &str, path: String) -> Arc<RecordingObserver> {
-        Arc::new(RecordingObserver { name: format!("{name} {path}"), events: self.0.clone() })
-    }
-}
-impl Instrumentation for Recorder {
-    fn begin_fetch_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<()>> {
-        Ok(Some(self.observe("fetch object", parameters.path().to_string())))
-    }
-    fn begin_complete_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
-        Ok(Some(self.observe("complete object", parameters.path().to_string())))
-    }
-    fn begin_field_execution(
-        &self,
-        parameters: &ExecutionParameters,
-    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
-        Ok(Some(self.observe("execute", parameters.path().to_string())))
-    }
-    fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
-        Ok(Some(self.observe("fetch", environment.path().to_string())))
-    }
-    fn begin_field_completion(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
-        Ok(Some(self.observe("complete", parameters.path().to_string())))
-    }
-}
-
-#[tokio::test]
-async fn instrumentation_observes_every_step_once() {
-    let events = Events::default();
-    let mut setup = Setup::new("type Query { greeting: String farewell: String }")
-        .fetch_value("Query.greeting", json!("Hello, World!"))
-        .fetch_value("Query.farewell", json!("Goodbye, World!"));
-    setup.instrumentation = Arc::new(Recorder(events.clone()));
-    let expected = json!({"greeting": "Hello, World!", "farewell": "Goodbye, World!"});
-    assert_eq!(expected, setup.data("{ greeting farewell }").await);
-
-    let mut steps: Vec<String> = vec!["fetch object ".into(), "complete object ".into()];
-    for step in ["execute", "fetch", "complete"] {
-        steps.extend(["greeting", "farewell"].map(|field| format!("{step} /{field}")));
-    }
-    let mut expected: Vec<_> =
-        steps.iter().flat_map(|step| [format!("{step} dispatched"), format!("{step} completed")]).collect();
-    let mut events = events.lock().unwrap().clone();
-    expected.sort();
-    events.sort();
-    assert_eq!(expected, events);
-}
-
 #[tokio::test]
 async fn mutation_fields_are_resolved_serially() {
     let count = 1000;

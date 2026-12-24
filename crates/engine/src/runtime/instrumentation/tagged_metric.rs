@@ -81,9 +81,6 @@ fn has_no_errors(result: &ExecutionResult) -> bool {
 }
 
 impl Instrumentation for TaggedMetricInstrumentation {
-    fn observes_fields(&self) -> bool {
-        false
-    }
     /// Times the request. It succeeds if the result has no errors.
     fn begin_execution(&self, input: &ExecutionInput) -> Outcome<Observation<ExecutionResult>> {
         Ok(Some(Arc::new(self.timer(EXECUTION_METER_NAME, input.operation_name(), None, has_no_errors))))

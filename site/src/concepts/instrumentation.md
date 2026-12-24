@@ -28,13 +28,13 @@ This is the log after a request for both fields, one of which fails, sorted by t
 
 | To do this | Method of the builder |
 | --- | --- |
-| follow a request through parsing, validation, planning and fields | `with_instrumentation`, with the trait [`Instrumentation`](api:cortenql_engine/runtime/instrumentation/trait.Instrumentation.html) |
+| follow a request and its operation | `with_instrumentation`, with the trait [`Instrumentation`](api:cortenql_engine/runtime/instrumentation/trait.Instrumentation.html) |
 | count and time what the engine does, with the crate `metrics` | `with_meter_registry` |
 | write log lines of the framework | nothing: it uses the crate `log`, so any logger works |
 
 An `Instrumentation` with data for each request makes a new value in `for_request`.
 
-The engine writes fields that it only reads from memory straight into the response, unless somebody observes fields. An `Instrumentation` does by default. If yours has no hooks for objects, fields or data fetchers, like the one above, return `false` from `observes_fields`, which makes large responses several times faster.
+Fields without a resolver have no hook. The engine writes them straight into the response, and a hook for each of them would make large responses several times slower.
 
 > [!NOTE]
 > This trait is in `cortenql::engine` and not in the prelude. It follows the engine closely, so expect it to change.

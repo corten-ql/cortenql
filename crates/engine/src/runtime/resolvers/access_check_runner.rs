@@ -22,7 +22,6 @@ use crate::runtime::execution::field_resolution_result::{EngineResult, FieldReso
 use crate::runtime::execution::field_resolver::launch_query_plan;
 use crate::runtime::execution::object_engine_result::{ObjectEngineResult, SlotValue};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
-use crate::runtime::instrumentation::{AccessCheck, AccessCheckParameters};
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::flatten_index;
 use crate::runtime::resolvers::data_fetcher::DataFetchingEnvironment;
@@ -40,8 +39,7 @@ fn is_unchecked(check: &CheckValue) -> bool {
 
 /// Starts the check of the current field, with the arguments of the field.
 ///
-/// Returns a ready null if the field has no checker. Fails if the parameters are not for a field of an object type,
-/// or if the instrumentation rejects the check.
+/// Returns a ready null if the field has no checker. Fails if the parameters are not for a field of an object type.
 pub fn field_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
@@ -168,14 +166,9 @@ fn execute(
 
     let dispatcher = checker.clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
-    let check: AccessCheck = Box::new(move || {
-        async move { dispatcher.execute(&arguments, &object_data, &context, checker_type).await }.boxed()
-    });
-    let check_parameters = AccessCheckParameters { environment: environment.clone(), checker_type };
-    let check = parameters.constants.instrumentation.instrument_access_check(check, &check_parameters)?;
     let request = parameters.request.clone();
     Ok(parameters.scope().start(async move {
-        let result = check().await;
+        let result = dispatcher.execute(&arguments, &object_data, &context, checker_type).await;
         if !matches!(result, Ok(CheckerResult::Success)) {
             request.note_failure();
         }

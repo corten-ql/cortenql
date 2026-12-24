@@ -22,9 +22,7 @@ use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
-use crate::runtime::exceptions::{
-    unwrap_exception_for_error, FieldCompletionException, NonNullableFieldWasNullException,
-};
+use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNullException};
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
 use crate::runtime::execution::field_helpers::{
     collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
@@ -41,7 +39,6 @@ use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
 use crate::runtime::execution::probe::Step;
 use crate::runtime::incremental::defer::{new_defer_map, ExecutionPlan};
 use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
-use crate::runtime::instrumentation::{completed, dispatched};
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetchingEnvironment};
 use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
 use crate::runtime::value::Outcome;
@@ -75,11 +72,10 @@ fn completed_null() -> Completed {
 /// `waits_for_all_fields`). The value is a JSON object, or null if the object resolved to null. It is
 /// `Failed` with a `FieldCompletionException` if the object failed to resolve, if a non-null field
 /// of it is null, or if a subscription uses an enabled `@defer`; the errors are then in the accumulator.
-/// An `Err` is a mistake in the engine or a failure of the instrumentation.
+/// An `Err` is a mistake in the engine.
 pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Completed> {
     #[cfg(test)]
     parameters.request.probe.step(Step::CompleteObject, parameters)?;
-    let observation = parameters.constants.instrumentation.begin_complete_object(parameters)?;
     let object = parameters.current_object_engine_result.clone();
     let collected = collect_fields(object.object_type(), parameters)?;
 
@@ -92,18 +88,13 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
     })?;
     let parameters = parameters.clone();
     ready.then(move |state| {
-        dispatched(&observation)?;
         match state {
             Err(failure) => {
-                completed(&observation, Err(&failure))?;
                 let errors = handle_failure(&failure, &parameters)?;
                 parameters.plan.error_accumulator.add_all(errors.clone());
                 return Ok(Value::Failed(FieldCompletionException { errors, cause: Some(failure) }.into()));
             }
-            Ok(LazyResolutionResult::Null) => {
-                completed(&observation, Ok(&JsonValue::Null))?;
-                return Ok(completed_null());
-            }
+            Ok(LazyResolutionResult::Null) => return Ok(completed_null()),
             Ok(LazyResolutionResult::Value) => {}
         }
         let is_subscription = parameters.constants.operation.operation_type == OperationType::Subscription;
@@ -116,14 +107,10 @@ pub fn complete_object(parameters: &Arc<ExecutionParameters>) -> Outcome<Complet
             };
             parameters.plan.error_accumulator.add(error.clone());
             let failure: Throwable = FieldCompletionException { errors: vec![error], cause: None }.into();
-            completed(&observation, Err(&failure))?;
             return Ok(Value::Failed(failure));
         }
 
-        complete_collected(&parameters, &collected)?.map(move |object| {
-            completed(&observation, Ok(&object.json))?;
-            Ok(object)
-        })
+        complete_collected(&parameters, &collected)
     })
 }
 
@@ -283,7 +270,7 @@ impl FetchedField {
     }
 }
 
-/// Completes a field from its result, and lets the instrumentation observe that.
+/// Completes a field from its result.
 ///
 /// A failed result becomes errors of the response and the field becomes null, or fails if it is non-null.
 fn complete_field(
@@ -291,29 +278,10 @@ fn complete_field(
     parameters: Arc<ExecutionParameters>,
     result: Value<Arc<FieldResolutionResult>>,
 ) -> Outcome<Completed> {
-    let observation = match parameters.constants.instrumentation.begin_field_completion(&parameters) {
-        Ok(observation) => observation,
-        Err(failure) => return Ok(Value::Failed(failure)),
-    };
-    handle_failures(result, &parameters)?.and_then(move |(result, fetch_failure)| {
+    handle_failures(result, &parameters)?.and_then(move |result| {
         #[cfg(test)]
         parameters.request.probe.step(Step::CompleteField, &parameters)?;
-        dispatched(&observation)?;
-        let value = complete_value(&field, &parameters, &result)?;
-        if observation.is_none() {
-            return Ok(value);
-        }
-        value.then(move |outcome| {
-            let observed = match &fetch_failure {
-                // The observer sees the actual failure, even if the field just becomes null.
-                Some(failure) => Err(failure),
-                None => outcome.as_ref().map(|value| &value.json),
-            };
-            Ok(match completed(&observation, observed) {
-                Ok(()) => Value::from_outcome(outcome),
-                Err(failure) => Value::Failed(record_failure(failure, &parameters, &field)),
-            })
-        })
+        complete_value(&field, &parameters, &result)
     })
 }
 
@@ -349,22 +317,17 @@ fn checked_result(raw: Value<SlotValue>, check: Value<SlotValue>) -> Outcome<Val
     })
 }
 
-/// A result that never fails, and the failure that it was made from, if any.
-type Handled = (Arc<FieldResolutionResult>, Option<Throwable>);
-
-/// Turns a failure into a result with errors, and also gives the failure itself, without the wrappers
-/// that do not belong in an error.
+/// Turns a failure into a result with errors.
 fn handle_failures(
     result: Value<Arc<FieldResolutionResult>>,
     parameters: &Arc<ExecutionParameters>,
-) -> Outcome<Value<Handled>> {
+) -> Outcome<Value<Arc<FieldResolutionResult>>> {
     let parameters = parameters.clone();
     result.then(move |outcome| match outcome {
-        Ok(result) => Ok(Value::Ready((result, None))),
+        Ok(result) => Ok(Value::Ready(result)),
         Err(failure) => {
             let errors = handle_failure(&failure, &parameters)?;
-            let failure = unwrap_exception_for_error(&failure).clone();
-            Ok(Value::Ready((Arc::new(FieldResolutionResult::from_errors(errors)), Some(failure))))
+            Ok(Value::Ready(Arc::new(FieldResolutionResult::from_errors(errors))))
         }
     })
 }
@@ -451,15 +414,13 @@ fn complete_list(
     parameters: &Arc<ExecutionParameters>,
     cells: &[FieldCell],
 ) -> Outcome<Completed> {
-    let observation = parameters.constants.instrumentation.begin_field_list_completion(parameters)?;
-    dispatched(&observation)?;
     let mut items = Vec::with_capacity(cells.len());
     for (index, cell) in cells.iter().enumerate() {
         let item_parameters = parameters.for_list_item(index)?;
         let (raw, check) = (cell.get_value(RAW_VALUE_SLOT), cell.get_value(ACCESS_CHECK_SLOT));
         let item = handle_failures(checked_result(raw, check)?, &item_parameters)?;
         let field = field.clone();
-        items.push(item.and_then(move |(item, _)| complete_value(&field, &item_parameters, &item))?);
+        items.push(item.and_then(move |item| complete_value(&field, &item_parameters, &item))?);
     }
     parameters.scope().wait_all(&items).then(move |outcome| {
         let list = outcome.and_then(|()| {
@@ -472,7 +433,6 @@ fn complete_list(
             }
             Ok(CompletedValue { json: JsonValue::Array(list), work })
         });
-        completed(&observation, list.as_ref().map(|list| &list.json))?;
         Ok(Value::from_outcome(list))
     })
 }
