@@ -33,7 +33,7 @@ bash tools/publish-site.sh --dry-run
 bash tools/publish-site.sh
 ```
 
-The script commits `site/book` with a `CNAME` file and `.nojekyll` to a new `gh-pages` branch and replaces the one on GitHub. The second command asks before it pushes.
+The script commits `site/book` with a `CNAME` file and `.nojekyll` to a new `gh-pages` branch and replaces the one on GitHub. The second command asks before it pushes. Commit your changes before you build: it refuses a site that was not built from the commit that is checked out.
 
 The site is public. It has the documents, the whole public API and links to files of the repository.
 

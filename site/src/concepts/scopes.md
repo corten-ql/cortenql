@@ -12,7 +12,7 @@ The service then has a schema for each kind of client, made of the scopes that t
 {{#include ../../snippets/src/scopes.rs:service}}
 ```
 
-`with_scopes` is a method of the schema configuration, so this service uses `CortenQL::builder()` and not `compose`. Its list is complete: without `ScopeConfig::Base` in it, no client can use the full schema.
+The list of `with_scopes` is complete: without `ScopeConfig::Base` in it, no client can use the full schema.
 
 Every request says which schema it is for. An HTTP server would decide that by the path or by who is calling:
 
