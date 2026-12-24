@@ -195,7 +195,7 @@ impl<'a> PlainValue<'a> {
     }
     /// The value as it appears in the response, or `None` if there is something wrong with it.
     pub fn write(&self, value: &EngineValue) -> Option<JsonValue> {
-        self.shape.write(self.parameters.schema().schema(), &self.parameters.step_info.ty, value)
+        self.shape.write(self.parameters.request.scoped_schema.schema(), &self.parameters.step_info.ty, value)
     }
 }
 
@@ -255,11 +255,15 @@ impl<'a> PlainObject<'a> {
 
     /// The field as it appears in the response. `None` if it is not plain, or if there is something wrong with it.
     pub fn read(&self, field: &CollectedField) -> Option<JsonValue> {
-        self.shape(field)?.read(self.parameters.schema().schema(), self.data.as_sync()?, field.field_name())
+        self.shape(field)?.read(
+            self.parameters.request.scoped_schema.schema(),
+            self.data.as_sync()?,
+            field.field_name(),
+        )
     }
 }
 
-/// The JSON for a value of a scalar or enum type.
+/// The JSON for a value of a scalar or enum type. `schema` is that of the client, which can hide values of an enum.
 fn write_leaf(schema: &GraphQLSchema, type_name: &Name, value: &EngineValue, is_non_null: bool) -> Option<JsonValue> {
     let json = match value {
         EngineValue::Scalar(json) => json,
