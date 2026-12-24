@@ -56,6 +56,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A field that has a value and an error is null if its access check denies access. The ported code ran the check only for a field without errors, so the client got the value.
 - The variables of a request have to fit the schema of the client, as the rest of the document does. The ported code checked them against the full schema.
 - A variable has to be of the type that it is declared with, as the specification says: `"true"` is not a `Boolean`, `"5"` is not an `Int` and `5` is not a `String`. Upstream converts these with the `LegacyCoercingInputInterceptor` of graphql-java, which is there for clients from before graphql-java was strict. An `ID` can still be a number, and a `Long` or a `BigDecimal` can still be text, which JavaScript needs for large ones.
+- The ID of a node of another type is refused for an argument or a field with `@idOf`. Upstream passes it to the resolver, whose `internalID` is then that of the other object.
 - `__schema` and `__type` answer from the schema of the client at any depth. The ported code used the full schema below a field that returns `Query`.
 - Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.
 - A result that is still pending is a future, which makes progress while something waits for it. Upstream has a `Deferred` with callbacks. Work that has to go on by itself is a task of the `RequestScope`.
