@@ -15,7 +15,7 @@ cargo bench -p tutorials   # the benchmarks
 Two scripts check what the tests cannot:
 
 ```sh
-bash .github/scripts/check_consumer.sh         # a copy of the CLI starter outside the repository, incremental builds, compile errors
+bash .github/scripts/check_consumer.sh         # a created service outside the repository, incremental builds, compile errors
 python3 .github/scripts/check_boundaries.py    # which package may depend on which
 ```
 
