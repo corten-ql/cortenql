@@ -282,6 +282,9 @@ async fn builtin_resolvers_find_nodes_by_global_id() {
     let baz = id("Baz");
     let query = format!(r#"{{ node(id: "{baz}") {{ id ... on Baz {{ x }} }} nodes(ids: ["{baz}"]) {{ id }} }}"#);
     runner.assert_data(&query, json!({"node": {"id": baz, "x": 1}, "nodes": [{"id": baz}]})).await;
+    // Base64 of `Baz:%37`, which is another way to write `Baz:7`.
+    let query = r#"{ node(id: "QmF6OiUzNw==") { id } nodes(ids: ["QmF6OiUzNw"]) { id } }"#;
+    runner.assert_data(query, json!({"node": {"id": baz}, "nodes": [{"id": baz}]})).await;
     let failures = [("Other", "that extends the Node interface"), ("Missing", "object type in the schema")];
     for (type_name, message) in failures {
         let result = runner.run(&format!(r#"{{ node(id: "{}") {{ id }} }}"#, id(type_name))).await;
