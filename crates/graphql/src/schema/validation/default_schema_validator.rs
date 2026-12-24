@@ -14,8 +14,8 @@ use super::parent_field_constraints_rule::ParentFieldConstraintsRule;
 use super::scope_directives_rule::ScopeDirectivesRule;
 use super::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfTypeValidationRule, NoCustomScalarsRule,
-    NoResolverOnInterfaceFieldsRule, NoSubscriptionsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, PluginScalarReferencesRule, StructuralDirectivesOnBaseTypeRule,
+    NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule,
+    PluginScalarReferencesRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use super::{SchemaValidationError, SchemaValidator, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
@@ -34,7 +34,7 @@ fn allowed_scalars() -> NoCustomScalarsRule {
 pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: bool) -> SchemaValidator {
     let module_path_prefix = || MODULE_PATH_PREFIX.to_owned();
     let mut rules: Vec<Box<dyn ValidationRule>> = vec![
-        Box::new(NoSubscriptionsRule),
+        Box::new(SubscriptionFieldsRule),
         Box::new(allowed_scalars()),
         Box::new(PluginScalarReferencesRule),
         Box::new(ApplicationOnlyDefinitionsRule { module_path_prefix: module_path_prefix() }),
@@ -68,7 +68,7 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
 /// The validator behind [`validate_schema_extensions`], built once.
 static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(|| {
     SchemaValidator::new(vec![vec![
-        Box::new(NoSubscriptionsRule),
+        Box::new(SubscriptionFieldsRule),
         Box::new(allowed_scalars()),
         Box::new(PluginScalarReferencesRule),
         Box::new(BackingDataFieldsRule),

@@ -11,11 +11,13 @@
 - The caches of parsed queries and of query plans are limited by the memory that they take, about 192 MiB together, and no longer by the number of queries. Before, 30 different queries of 0.2 MB kept 2.7 GB. `with_query_cache_bytes` on the builder changes the limit. Queries with errors are not remembered anymore.
 
 ### Changed
+- `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 - `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 - `CachedQueryPlanFactory::new` takes the maximum in bytes instead of the number of plans, and `DEFAULT_MAXIMUM_SIZE` is now `DEFAULT_MAXIMUM_BYTES`. The metric `cortenql.query_plan.cache.eviction_weight` counts bytes.
 
 ### Added
+- Subscriptions. A field of `extend type Subscription` has `@resolver`, and its resolver gets a `SubscriptionContext` and returns a stream, as in `Ok(news.changes(id).map(move |id| ctx.node_ref(&id)).boxed())`. `reactive_execute` gives a result for each event. Each one sees new data, and the access checks run again.
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 
 ## 0.1.0 - 2026-12-24
