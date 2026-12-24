@@ -2,15 +2,24 @@
 use cortenql_engine::api::execution_result as engine;
 use cortenql_engine::api::graphql_error::GraphQLError as EngineError;
 use cortenql_engine::api::resolver_error::GraphQLError;
+use futures_util::stream::StreamExt;
 
 use crate::api::execution_result::{
-    CompletedEntry, IncrementalEntry, InitialResult, ObjectIncrementalEntry, PendingEntry, StandardResult, UpdateResult,
+    CompletedEntry, ExecutionResult, IncrementalEntry, InitialResult, ObjectIncrementalEntry, OperationResult,
+    PendingEntry, StandardResult, UpdateResult,
 };
 
 /// The result of a complete execution, with its errors sorted.
 pub(crate) fn standard_result(mut result: engine::ExecutionResult) -> StandardResult {
     let errors = sorted(&mut result.errors);
     StandardResult { result, errors }
+}
+
+/// The first part of the result, and the updates that follow it.
+pub(crate) fn partial_result(result: engine::IncrementalExecutionResult) -> OperationResult {
+    let (initial, updates) = initial_result(result);
+    let updates = updates.map(|update| Ok(ExecutionResult::Update(update_result(update?))));
+    OperationResult::partial(initial, updates.boxed())
 }
 
 /// The first part of the result. The updates are separate.
