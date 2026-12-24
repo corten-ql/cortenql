@@ -26,13 +26,13 @@ impl InputValueReader {
         &self.path
     }
 
-    /// Gives null if a step on the way is null or missing.
-    pub fn read(&self, map: &JsonMap) -> Result<Value, IllegalStateException> {
+    /// Gives null if a step on the way is null, and `None` if one is missing.
+    pub fn read(&self, map: &JsonMap) -> Result<Option<Value>, IllegalStateException> {
         let mut fields = map;
         for (i, segment) in self.path.iter().enumerate() {
-            let value = fields.get(segment).unwrap_or(&Value::Null);
+            let Some(value) = fields.get(segment) else { return Ok(None) };
             if value.is_null() || i + 1 == self.path.len() {
-                return Ok(value.clone());
+                return Ok(Some(value.clone()));
             }
             fields = value
                 .as_object()

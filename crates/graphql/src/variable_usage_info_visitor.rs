@@ -72,6 +72,7 @@ pub(crate) fn collect_variable_usages<'a>(
 /// which fails if they are incompatible. See [`combine_input_types`]. A usage in a literal for a scalar only
 /// counts if there is no other one, because every type fits there.
 ///
+/// The type can be nullable where the argument has a default value, which applies if the variable has no value.
 /// The definitions have no default values and no directives, and come in the order the variables are
 /// first used.
 pub fn collect_variable_definitions<'a>(
@@ -83,7 +84,14 @@ pub fn collect_variable_definitions<'a>(
     let usages = collect_all_variable_usages(node, schema, type_name, fragments)?;
     let define = |(name, usages): (Name, IndexSet<VariableUsageInfo>)| {
         let (free, typed): (Vec<_>, Vec<_>) = usages.into_iter().partition(|usage| usage.in_scalar);
-        let mut types = if typed.is_empty() { free } else { typed }.into_iter().map(|usage| usage.ty);
+        let mut types = if typed.is_empty() { free } else { typed }.into_iter().map(|usage| {
+            // Without a value, the default one applies.
+            if usage.has_default_value {
+                usage.ty.nullable()
+            } else {
+                usage.ty
+            }
+        });
         let first = types.next().expect("a variable is only recorded with a usage");
         let ty = types.try_fold(first, |combined, ty| combine_input_types(&combined, &ty))?;
         Ok(VariableDefinition { name, ty: Node::new(ty), default_value: None, directives: Default::default() })
