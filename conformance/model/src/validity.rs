@@ -13,7 +13,7 @@ use apollo_compiler::{ExecutableDocument, Schema};
 use crate::case::{is_root, ObjectId, OperationDefinition, OperationSpec, ResolverSpec, MUTATION, QUERY, SUBSCRIPTION};
 use crate::case::{Behaviour, Case, InputSpec, InputValue, SchemaSpec, Selection, TypeKind, TypeRef, WorldValue};
 use crate::case::{DataSpec, FieldSpec, RequiredVariable, Requirement, VariableSource};
-use crate::gen::exclusion::{NULL_FOR_ONE_OF, SHAPE_OF_TYPENAME};
+use crate::gen::exclusion::{NULL_FOR_ONE_OF, SHAPE_OF_TYPENAME, VARIABLE_IN_LIST_OF_JSON};
 use crate::scalars;
 
 /// Says what is wrong with the case.
@@ -160,7 +160,15 @@ pub fn check_document(schema: &SchemaSpec, document: &str) -> Result<(), String>
     };
     judge(document).map_err(|errors| {
         let is_typename = without_typename_keys(document).is_some_and(|document| judge(&document).is_ok());
-        let feature = if is_typename { SHAPE_OF_TYPENAME } else { "" };
+        // The list can also be a `[JSON]`, which the message does not say.
+        let is_in_json = errors
+            .iter()
+            .all(|error| error.to_json().message.ends_with("cannot be used for a list item of type `JSON`"));
+        let feature = match (is_typename, is_in_json) {
+            (true, _) => SHAPE_OF_TYPENAME,
+            (false, true) => VARIABLE_IN_LIST_OF_JSON,
+            (false, false) => "",
+        };
         format!("{}\n{feature}\n{document}", messages(&errors))
     })?;
     // The document can be parsed, or it would not be valid.
