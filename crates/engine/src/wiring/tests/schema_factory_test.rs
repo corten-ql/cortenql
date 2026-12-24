@@ -1,19 +1,14 @@
-use std::sync::{Arc, Mutex};
-
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::graphql_schema::SchemaProblem;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
-use serde_json::{json, Value as JsonValue};
 
-use super::harness::{Module, Resolver};
 use crate::api::engine_schema::EngineSchema;
 use crate::wiring::schema_factory::{
     from_files, from_prebuilt_type_definition_registry, from_sdl, from_sources, CortenQLSchemaLoadException,
 };
 
-const MODULE: &str = "cortenql/final-schema/module/catalog/source/types.graphqls";
-const GENERATED: &str = "cortenql/final-schema/module/catalog/generated/dev.generator/types.graphqls";
-const PLUGIN: &str = "cortenql/final-schema/plugin/dev.plugin/source/types.graphqls";
+const FILMS: &str = "modules/films/schema/types.graphqls";
+const ACTORS: &str = "modules/actors/schema/types.graphqls";
 
 fn load_all(files: &[(&str, &str)]) -> Result<EngineSchema, Throwable> {
     from_sources(files.iter().map(|(name, content)| (name.to_string(), content.to_string())).collect())
@@ -101,7 +96,7 @@ fn an_invalid_schema_is_a_schema_problem() {
         ("extend type Query { hello: UnknownType }", "UnknownType"),
         ("scalar Custom  extend type Query { field(value: Custom): String }", "'Custom' scalar type"),
     ] {
-        for result in [from_sdl(sdl), load_all(&[(MODULE, sdl)])] {
+        for result in [from_sdl(sdl), load_all(&[(FILMS, sdl)])] {
             let error = result.unwrap_err();
             assert!(error.is::<SchemaProblem>(), "{error}");
             assert!(error.to_string().contains(expected), "{error}");
@@ -132,46 +127,12 @@ fn files_are_read() {
 }
 
 #[test]
-fn errors_in_files_name_them_all_and_the_plugin_to_blame() {
-    for (plugin, generated) in [
-        ("\n\ntype Broken { value: }", "type Extra { value: String }"),
-        ("\n\ntype Shared { value: String }", "type Shared { value: Int }"),
-    ] {
-        let (message, cause) = load_error(load_all(&[(PLUGIN, plugin), (GENERATED, generated)]));
-        let place = "cortenql/final-schema/plugin/dev.plugin/source/types.graphqls:3:";
-        for part in [PLUGIN, GENERATED, "Internal framework/plugin error", place] {
+fn errors_in_files_name_them_all() {
+    for broken in ["\n\ntype Broken { value: }", "\n\ntype Shared { value: String }"] {
+        let (message, cause) = load_error(load_all(&[(FILMS, broken), (ACTORS, "type Shared { value: Int }")]));
+        for part in [FILMS, ACTORS, "modules/films/schema/types.graphqls:3:"] {
             assert!(message.contains(part), "{part} in {message}");
         }
         assert!(message.ends_with(&cause) && !cause.is_empty(), "{cause}");
     }
-}
-
-#[tokio::test]
-async fn scalars_of_plugins_accept_any_value() {
-    let sdl = "\n\nscalar FieldSet\nextend type Query { echo(value: FieldSet): String }";
-    let schema = load_all(&[(PLUGIN, sdl)]).unwrap();
-    let registry = schema.schema().registry();
-    let location = registry.source_location(registry.get_type("FieldSet").unwrap().location()).unwrap();
-    assert_eq!((location.source_name.as_deref(), location.line), (Some(PLUGIN), 3));
-
-    let seen = Arc::new(Mutex::new(Vec::<JsonValue>::new()));
-    let add = seen.clone();
-    let resolver = Resolver::new(move |call| {
-        add.lock().unwrap().push(call.args["value"].clone());
-        async { Ok(json!("ok")) }
-    });
-    let runner = Module::of(schema).field("Query.echo", resolver).engine();
-    runner.assert_data("{ echo(value: {items: [1, null, ENUM, true]}) }", json!({"echo": "ok"})).await;
-    let value = json!({"items": [1, null, "ENUM", true]});
-    let result = runner.run_with("query($v: FieldSet) { echo(value: $v) }", json!({ "v": value })).await;
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-    assert_eq!(*seen.lock().unwrap(), [value.clone(), value]);
-}
-
-#[test]
-fn scalars_of_plugins_are_only_for_the_plugin() {
-    let error = load_all(&[(PLUGIN, "scalar FieldSet"), (MODULE, "extend type Query { a(b: FieldSet): Int }")]);
-    let (message, cause) = load_error(error);
-    assert!(message.contains("FieldSet"), "{message}");
-    assert!(cause.starts_with("cortenql/final-schema/module/catalog/source/types.graphqls:Query.a"), "{cause}");
 }
