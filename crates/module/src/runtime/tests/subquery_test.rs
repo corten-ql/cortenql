@@ -33,6 +33,22 @@ async fn a_query_with_variables() {
 }
 
 #[tokio::test]
+async fn variables_have_the_default_values_of_the_query() {
+    let run = |id: Option<&'static str>| async move {
+        let module = with_summary(move |ctx| async move {
+            let query = format!("query ($id: ID! = \"{}\") {{ film(id: $id) {{ title }} }}", global_id("Film", "5"));
+            let variables = id.into_iter().map(|id| ctx.global_id_for::<Film>(id));
+            let variables = variables.fold(Variables::new(), |variables, id| variables.with("id", id));
+            let query: Query = ctx.query(&query, variables).await?;
+            query.film()?.map(|film| film.title_or_throw()).transpose()
+        });
+        data(module, &summary()).await
+    };
+    assert_eq!(json!({ "film": { "summary": "5" } }), run(None).await);
+    assert_eq!(json!({ "film": { "summary": "6" } }), run(Some("6")).await);
+}
+
+#[tokio::test]
 async fn named_fragments_can_be_used_in_queries() {
     let module = with_summary(|ctx| async move {
         let variables = Variables::new().with("id", ctx.global_id_for::<Film>("8"));

@@ -21,6 +21,7 @@ use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::selections_parser::{parse_operation_selections, OperationSelections};
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
+use cortenql_graphql::values_resolver::literal_to_internal_value;
 
 use crate::api::context::Context;
 use crate::api::global_id::GlobalID;
@@ -129,9 +130,9 @@ impl ResolverContext {
         }
         let schema = self.0.engine.full_schema().schema();
         check_operation(schema, operation_type, &parsed)?;
-        let variables = variables.into_data(self)?;
+        let mut variables = variables.into_data(self)?;
         if parsed.is_operation {
-            check_variables(parsed.operation(), &variables)?;
+            complete_variables(schema, parsed.operation(), &mut variables)?;
         }
         self.0.engine.engine_selection_set_factory().from_parsed(parsed.selections, variables)
     }
@@ -188,14 +189,24 @@ fn check_operation(
     Err(usage_error(format!("The operation given to ctx.{expected} is not valid: {}", messages.join("; "))))
 }
 
-/// Fails if there is a value for a variable that is not declared.
+/// Adds the default values that the operation declares. Fails if a variable is not declared.
 ///
 /// A value that is missing is no error here, also if its type is not nullable. The argument it is for can have a
 /// default value of its own.
-fn check_variables(operation: &OperationDefinition, values: &JsonMap) -> Result<(), Throwable> {
+fn complete_variables(
+    schema: &GraphQLSchema,
+    operation: &OperationDefinition,
+    values: &mut JsonMap,
+) -> Result<(), Throwable> {
     let is_declared = |name: &String| operation.variables.iter().any(|variable| variable.name == name.as_str());
     if let Some(name) = values.keys().find(|name| !is_declared(name)) {
         return Err(usage_error(format!("There is a value for ${name}, but the operation does not declare it")));
+    }
+    for variable in &operation.variables {
+        let (name, ty) = (variable.name.as_str(), &*variable.ty);
+        if let (false, Some(default)) = (values.contains_key(name), &variable.default_value) {
+            values.insert(name.to_owned(), literal_to_internal_value(schema, ty, default, &JsonMap::new())?);
+        }
     }
     Ok(())
 }
