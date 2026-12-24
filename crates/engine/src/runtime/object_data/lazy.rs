@@ -370,6 +370,21 @@ impl ObjectRootFieldReference {
         let result = self.result.lock().unwrap_or_else(PoisonError::into_inner).clone();
         result.unwrap_or_else(|| Err(illegal_state("The root field is not resolved".into())))
     }
+    /// Waits for the object at the end, since a root field can be another reference. Fails if they lead in a circle:
+    /// the request resolves a root field once for the same arguments, so the value of one can be itself.
+    async fn object(&self) -> RootFieldResult {
+        let mut result = self.result().await?;
+        let mut seen: Vec<Arc<Self>> = Vec::new();
+        while let Some(LazyEngineObjectData::RootField(next)) = result.as_ref().and_then(LazyEngineObjectData::of) {
+            if seen.iter().any(|seen| Arc::ptr_eq(seen, &next)) {
+                let path = next.root_field_path.join(".");
+                return Err(illegal_state(format!("The reference to the root field `{path}` leads to itself")));
+            }
+            result = next.result().await?;
+            seen.push(next);
+        }
+        Ok(result)
+    }
 
     /// The object that the field was resolved to. `None` if it is null or failed, or is not resolved yet.
     pub fn resolved(&self) -> Option<ObjectData> {
@@ -415,7 +430,7 @@ impl RootFieldReference for ObjectRootFieldReference {
 impl EngineObjectData for ObjectRootFieldReference {
     fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            match self.result().await? {
+            match self.object().await? {
                 Some(data) => data.fetch(selection).await,
                 None => Ok(EngineValue::Null),
             }
@@ -424,7 +439,7 @@ impl EngineObjectData for ObjectRootFieldReference {
     }
     fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            match self.result().await? {
+            match self.object().await? {
                 Some(data) => data.fetch_or_null(selection).await,
                 None => Ok(EngineValue::Null),
             }
@@ -433,7 +448,7 @@ impl EngineObjectData for ObjectRootFieldReference {
     }
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>> {
         async move {
-            match self.result().await? {
+            match self.object().await? {
                 Some(data) => data.fetch_selections().await,
                 None => Ok(Vec::new()),
             }
