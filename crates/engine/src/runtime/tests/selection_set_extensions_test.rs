@@ -8,9 +8,7 @@ use serde_json::json;
 
 use super::{failure, plain_schema, select, selection};
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::runtime::select::{
-    all_coords, coord, coordinates, hash, reachable_objects, relation, to_document, EngineSelectionSetImpl,
-};
+use crate::runtime::select::{coord, coordinates, hash, relation, to_document, EngineSelectionSetImpl};
 
 const SDL: &str = "
     type Query { node(id: ID!): Node }
@@ -86,53 +84,6 @@ fn to_fragment() {
     let fragment = selections.to_fragment().unwrap();
     assert_eq!(to_document(&selections).unwrap().serialize().no_indent().to_string(), fragment.document());
     assert_eq!(json!({ "nodeId": "foo" }), serde_json::Value::Object(fragment.variables().clone()));
-}
-
-const RECURSIVE: &str = "
-    type Query { placeholder: Int }
-    interface I { child: I }
-    type A implements I { child: A, leaf: Int }
-    type B implements I { child: B, leaf: Int }";
-const NESTED: &str = "
-    type Query { placeholder: Int }
-    interface HasChild { child: HasChild }
-    type Foo implements HasChild { child: HasChild }
-    type Bar implements HasChild { child: HasChild }";
-
-#[test]
-fn coordinates_and_objects_at_any_depth() {
-    let cases: [(&str, &str, &str, &[&str], &[&str]); 7] = [
-        (SDL, "Foo", "id int", &["Foo.id", "Foo.int"], &[]),
-        (SDL, "Foo", "__typename", &["Foo.__typename"], &[]),
-        (SDL, "Node", "id", &["Bar.id", "Foo.id"], &[]),
-        (SDL, "Foo", "node { id }", &["Bar.id", "Foo.id", "Foo.node"], &["Bar", "Foo"]),
-        (SDL, "Foo", SKIPPED, &[], &[]),
-        (
-            RECURSIVE,
-            "I",
-            "child { ... on A { leaf } ... on B { leaf } }",
-            &["A.child", "A.leaf", "B.child", "B.leaf"],
-            &["A", "B"],
-        ),
-        (
-            NESTED,
-            "Foo",
-            "... on HasChild { child { __typename } }",
-            &["Bar.__typename", "Foo.__typename", "Foo.child"],
-            &["Bar", "Foo"],
-        ),
-    ];
-    for (sdl, type_name, text, expected_coordinates, expected_objects) in cases {
-        let schema = plain_schema(sdl);
-        let selections = select(&schema, type_name, text, json!({}));
-        let coordinates = all_coords(&selections, &schema).unwrap();
-        let mut coordinates: Vec<_> = coordinates.into_iter().map(|(t, field)| format!("{t}.{field}")).collect();
-        coordinates.sort();
-        assert_eq!(expected_coordinates, coordinates, "{text}");
-        let mut objects: Vec<_> = reachable_objects(&selections, &schema).unwrap().into_iter().collect();
-        objects.sort();
-        assert_eq!(expected_objects, objects, "{text}");
-    }
 }
 
 #[test]

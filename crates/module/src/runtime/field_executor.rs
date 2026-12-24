@@ -27,9 +27,7 @@ use cortenql_engine::api::required_selection_set_support::{build_required_select
 use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
-use cortenql_engine::api::variable_definitions::{
-    VariableFromArgumentDefinitions, VariableFromFieldDefinitions, VariableFromFunctionDefinitions,
-};
+use cortenql_engine::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 use cortenql_engine::api::variables_resolver::VariablesResolver;
 use cortenql_errors::exceptions::{
     handle_module_errors_async, ErroneousFieldException, ResolverException, UsageException,
@@ -75,7 +73,6 @@ pub(crate) struct FieldExecutor<F, I> {
     argument_variables: VariableFromArgumentDefinitions,
     object_field_variables: VariableFromFieldDefinitions,
     query_field_variables: VariableFromFieldDefinitions,
-    function_variables: Option<Arc<dyn VariableFromFunctionDefinitions>>,
     marker: PhantomData<fn() -> F>,
 }
 
@@ -100,7 +97,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         // Without any selections there is nothing that could use variables.
         let has_selections = object_selections.is_some() || query_selections.is_some();
         let provider = variables_provider.filter(|_| has_selections).map(VariablesProviderExecutor::new);
-        let provider = provider.transpose()?.map(Arc::new);
+        let provider = provider.transpose()?;
 
         let mut argument_variables = VariableFromArgumentDefinitions::default();
         let mut object_field_variables = VariableFromFieldDefinitions::default();
@@ -117,7 +114,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
             object_selections,
             query_selections,
             variables,
-            provider_resolvers: provider.iter().map(|it| it.clone() as Arc<dyn VariablesResolver>).collect(),
+            provider_resolvers: provider.into_iter().map(|it| Arc::new(it) as Arc<dyn VariablesResolver>).collect(),
             attribution: Some(ExecutionAttribution::from_resolver(name)),
         })?;
         Ok(Self {
@@ -129,7 +126,6 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
             argument_variables,
             object_field_variables,
             query_field_variables,
-            function_variables: provider.map(|provider| provider as Arc<dyn VariableFromFunctionDefinitions>),
             marker: PhantomData,
         })
     }
@@ -180,9 +176,6 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldResolverExecutor for FieldExecut
     }
     fn query_field_variables(&self) -> &VariableFromFieldDefinitions {
         &self.query_field_variables
-    }
-    fn variables_from_function_provider(&self) -> Option<&Arc<dyn VariableFromFunctionDefinitions>> {
-        self.function_variables.as_ref()
     }
     fn is_selective(&self) -> bool {
         F::IS_SELECTIVE

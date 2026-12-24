@@ -18,8 +18,6 @@ pub enum AttributionType {
     Operation,
     /// A field resolver.
     Resolver,
-    /// A policy check.
-    PolicyCheck,
     /// A variables resolver.
     VariablesResolver,
 }
@@ -28,7 +26,6 @@ impl fmt::Display for AttributionType {
         f.write_str(match self {
             Self::Operation => "OPERATION",
             Self::Resolver => "RESOLVER",
-            Self::PolicyCheck => "POLICY_CHECK",
             Self::VariablesResolver => "VARIABLES_RESOLVER",
         })
     }
@@ -51,11 +48,6 @@ impl ExecutionAttribution {
     /// The attribution of the required selections of a resolver, by the name of the resolver.
     pub fn from_resolver(name: &str) -> Self {
         Self::new(AttributionType::Resolver, name)
-    }
-    /// The attribution of the required selections of a policy check.
-    #[cfg(test)]
-    pub(crate) fn from_policy_check(name: &str) -> Self {
-        Self::new(AttributionType::PolicyCheck, name)
     }
     /// The attribution of the selections that provide a variable, by the name of what uses the variable.
     pub fn from_variables_resolver(name: &str) -> Self {

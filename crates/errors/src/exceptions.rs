@@ -78,11 +78,6 @@ impl ResolverException {
         Self { cause, resolver: resolver.into() }
     }
 
-    /// The call chain of resolvers. "User.fullName > User.firstName" means that
-    /// User.fullName's resolver called User.firstName's resolver, which failed.
-    pub fn resolvers_call_chain(&self) -> String {
-        self.resolvers().join(" > ")
-    }
     /// The resolvers of the call chain, starting with the outermost.
     pub fn resolvers(&self) -> Vec<String> {
         let chain = std::iter::successors(Some(self), |exception| exception.cause.downcast_ref::<Self>());
@@ -246,14 +241,8 @@ fn has_data_failure_in_passthrough_chain(exception: &Throwable) -> bool {
     false
 }
 
-/// Wraps calls into module code. Any failure, including a panic, is attributed to
-/// the module unless it has already been classified.
-pub fn handle_module_errors<T>(op_name: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
-    result_of_module_call(block).map_err(|e| attributed_to_module(e, op_name))
-}
-
-/// The asynchronous form of [`handle_module_errors`]: awaits `block`, catches a panic at any poll, and wraps an
-/// unclassified failure in a [`ResolverException`] for the resolver `op_name`.
+/// Wraps calls into module code: awaits `block`, catches a panic at any poll, and wraps an unclassified
+/// failure in a [`ResolverException`] for the resolver `op_name`.
 pub async fn handle_module_errors_async<T>(
     op_name: &str,
     block: impl Future<Output = Result<T, Throwable>>,
@@ -272,11 +261,6 @@ pub async fn result_of_module_call_async<T>(block: impl Future<Output = Result<T
         }
     })
     .await
-}
-
-/// Runs module code and returns its failure unchanged. A panic becomes a [`PanicException`].
-fn result_of_module_call<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
-    catch_unwind(AssertUnwindSafe(block)).unwrap_or_else(|payload| Err(PanicException::from_payload(payload)))
 }
 
 /// Leaves a passthrough error as it is, and wraps any other in a [`ResolverException`] for `op_name`.
@@ -346,16 +330,14 @@ mod tests {
 
     #[test]
     fn module_failures_and_panics_are_attributed() {
-        let e = handle_module_errors::<()>("A.b", || Err(usage())).unwrap_err();
+        let e = ready(handle_module_errors_async::<()>("A.b", async { Err(usage()) })).unwrap_err();
         assert_eq!("A.b", e.downcast_ref::<ResolverException>().unwrap().resolver);
-        let e = handle_module_errors::<()>("A.b", || panic!("bug")).unwrap_err();
+        let e = ready(handle_module_errors_async::<()>("A.b", async { panic!("bug") })).unwrap_err();
         let t = e.downcast_ref::<ResolverException>().unwrap();
         assert_eq!("bug", t.cause.downcast_ref::<PanicException>().unwrap().0);
         let framework: Throwable = FrameworkException::new("f", None).into();
-        let e = handle_module_errors::<()>("A.b", || Err(framework.clone())).unwrap_err();
+        let e = ready(handle_module_errors_async::<()>("A.b", async { Err(framework.clone()) })).unwrap_err();
         assert!(e.same(&framework));
-        let e = ready(handle_module_errors_async::<()>("A.b", async { panic!("bug") }));
-        assert!(e.unwrap_err().is::<ResolverException>());
     }
 
     #[test]
@@ -387,6 +369,6 @@ mod tests {
     fn resolver_call_chain_lists_outermost_first() {
         let inner = ResolverException::new(plain(), "User.firstName");
         let outer = ResolverException::new(inner.into(), "User.fullName");
-        assert_eq!("User.fullName > User.firstName", outer.resolvers_call_chain());
+        assert_eq!(["User.fullName", "User.firstName"], outer.resolvers()[..]);
     }
 }

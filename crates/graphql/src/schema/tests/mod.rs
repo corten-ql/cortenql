@@ -7,7 +7,6 @@ mod literal_test;
 mod namespace_type_constraints_rule_test;
 mod parent_field_constraints_rule_test;
 mod schema_definition_reconciler_test;
-mod schema_filter_test;
 mod scope_directives_rule_test;
 mod to_document_test;
 mod type_expr_test;

@@ -1,12 +1,11 @@
 //! Implementations of the contracts that panic when a test uses more than it should.
 use std::sync::Arc;
 
-use apollo_compiler::ast::{Argument, Field, FieldDefinition, Selection};
+use apollo_compiler::ast::{Argument, Selection};
 use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine::Engine;
 use crate::api::engine_execution_context::{EngineExecutionContext, ExecutionHandle, FieldExecutionScope};
 use crate::api::engine_object_data::{GraphQLObjectType, NodeReference, RootFieldReference, SyncEngineObjectData};
@@ -16,7 +15,6 @@ use crate::api::execution_input::RequestContext;
 use crate::api::fragment::Fragment;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::options::ResolveSelectionSetOptions;
-use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 
 type Batch = Box<dyn Fn(&str) -> Result<Arc<dyn EngineExecutionContext>, Throwable> + Send + Sync>;
@@ -164,31 +162,5 @@ impl EngineSelectionSet for StubSelections {
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {
         let other: &dyn std::any::Any = other;
         other.downcast_ref::<Self>().is_some_and(|other| self.0 == other.0)
-    }
-}
-
-/// Has only a context and the field being fetched.
-pub struct StubEnvironment {
-    pub context: Arc<dyn EngineExecutionContext>,
-    pub merged_field: Vec<Node<Field>>,
-}
-impl CortenQLDataFetchingEnvironment for StubEnvironment {
-    fn engine_execution_context(&self) -> &Arc<dyn EngineExecutionContext> {
-        &self.context
-    }
-    fn merged_field(&self) -> &[Node<Field>] {
-        &self.merged_field
-    }
-    fn field_definition(&self) -> &Node<FieldDefinition> {
-        unimplemented!()
-    }
-    fn parent_type(&self) -> &GraphQLObjectType {
-        unimplemented!()
-    }
-    fn arguments(&self) -> &JsonMap {
-        unimplemented!()
-    }
-    fn path(&self) -> &ResultPath {
-        unimplemented!()
     }
 }

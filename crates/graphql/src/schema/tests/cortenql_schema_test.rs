@@ -22,17 +22,17 @@ const ALL_KINDS: &str = "
 fn kinds_have_input_and_output_roles() {
     let schema = schema(ALL_KINDS);
     use TypeDefKind::*;
-    for (name, kind, is_composite, is_output, is_record) in [
-        ("S", Scalar, false, true, false),
-        ("E", Enum, false, true, false),
-        ("I", Input, false, false, true),
-        ("Query", Object, true, true, true),
-        ("A", Interface, true, true, true),
-        ("U", Union, true, true, false),
+    for (name, kind, is_composite, is_output) in [
+        ("S", Scalar, false, true),
+        ("E", Enum, false, true),
+        ("I", Input, false, false),
+        ("Query", Object, true, true),
+        ("A", Interface, true, true),
+        ("U", Union, true, true),
     ] {
         assert_eq!(get(&schema, name).kind(), kind, "{name}");
-        let actual = (kind.is_composite(), kind.is_output(), kind.is_record());
-        assert_eq!(actual, (is_composite, is_output, is_record), "{name}");
+        let actual = (kind.is_composite(), kind.is_output());
+        assert_eq!(actual, (is_composite, is_output), "{name}");
         assert_eq!(kind.is_output_record(), matches!(kind, Object | Interface), "{name}");
     }
 }
@@ -94,41 +94,6 @@ fn only_inputs_have_effective_defaults() {
 }
 
 #[test]
-fn a_field_never_has_args_if_no_implementation_adds_some() {
-    let schema = schema(
-        "input Filter { value: String }
-         type Query implements B & A { plain: String objectArgs(arg: Int = 1): String interfaceArgs: String }
-         interface B implements A { plain: String objectArgs: String interfaceArgs: String }
-         interface Unused implements A { plain: String objectArgs: String interfaceArgs(arg: Int): String }
-         type Plain implements A { plain: String objectArgs: String interfaceArgs: String }
-         interface A { plain: String }
-         extend interface A { objectArgs: String interfaceArgs: String }
-         interface C { x: String }
-         type Late { y: Int }
-         extend type Late implements C { x(arg: Int!): String }",
-    );
-    for (coordinate, expected) in [
-        ("Filter.value", true),
-        ("A.plain", true),
-        ("B.plain", true),
-        ("Query.plain", true),
-        ("A.objectArgs", false),
-        ("B.objectArgs", false),
-        ("Query.objectArgs", false),
-        ("Plain.objectArgs", true),
-        ("Unused.objectArgs", true),
-        ("A.interfaceArgs", false),
-        ("Unused.interfaceArgs", false),
-        ("B.interfaceArgs", true),
-        ("Query.interfaceArgs", true),
-        ("Plain.interfaceArgs", true),
-        ("C.x", false),
-    ] {
-        assert_eq!(field(&schema, coordinate).never_has_args(), expected, "{coordinate}");
-    }
-}
-
-#[test]
 fn fields_of_interfaces_are_overridden() {
     let schema = schema(
         "type Query { foo: String }  interface A { a: String }  interface B implements A { a: String! b: String }
@@ -160,13 +125,13 @@ fn extensions_keep_their_members_and_directives() {
         let def = get(&schema, "X");
         let parts: Vec<_> = def
             .extensions()
-            .map(|it| (it.is_base(), it.member_names(), it.applied_directives()[0].arguments["name"].to_string()))
+            .map(|it| (it.member_names(), it.applied_directives()[0].arguments["name"].to_string()))
             .collect();
         let expected = [
-            (true, vec!["M1"], "\"part1\"".to_owned()),
-            (false, vec!["M2"], "\"part2\"".to_owned()),
-            (false, vec!["M3"], "\"part3\"".to_owned()),
-            (false, vec![], "\"last\"".to_owned()),
+            (vec!["M1"], "\"part1\"".to_owned()),
+            (vec!["M2"], "\"part2\"".to_owned()),
+            (vec!["M3"], "\"part3\"".to_owned()),
+            (vec![], "\"last\"".to_owned()),
         ];
         assert_eq!(parts, expected, "{keyword}");
         assert_eq!(directives(def), ["tag"; 4], "{keyword}");

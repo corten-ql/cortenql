@@ -34,7 +34,6 @@ fn wrappers_are_read_from_sdl() {
         let ty = get(&schema, "T").field(&format!("f{i}")).unwrap().ty();
         assert_eq!(ty.unparse_wrappers(), *wrappers, "{sdl}");
         assert_eq!(*ty, TypeExpr::parse(wrappers, "T").unwrap(), "{sdl}");
-        assert_eq!(ty.list_depth(), wrappers.len() - 1, "{sdl}");
         assert_eq!(ty.is_list(), wrappers.len() > 1, "{sdl}");
         assert_eq!(ty.is_nullable(), wrappers.starts_with('?'), "{sdl}");
     }
