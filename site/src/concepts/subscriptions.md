@@ -68,6 +68,7 @@ If your server waits for its responses when it shuts down, end the subscriptions
 
 ## Good to know
 
+- Subscriptions came after version 0.1.0.
 - Each event is executed like a request of its own. It sees new data, and the [access checks](access-checks.md) run again. If the check of the subscription field refuses an event, the subscription ends. If another check refuses, only its field is null.
 - What the request carried stays as it was when the client connected, such as who is signed in. If a login can end, end the stream with it.
 - An event that is an `Err` is the last one: the client gets the error, and the stream ends.
