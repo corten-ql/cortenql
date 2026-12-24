@@ -9,7 +9,7 @@ const PRIVATE_SUFFIX: &str = ":private";
 /// The scope that stands for all scopes.
 const WILDCARD: &str = "*";
 
-/// A field with `@inaccessible` is in an object, not from an interface, and returns a scalar.
+/// A field with `@inaccessible` is in an object, and not from an interface.
 ///
 /// With `validate_scope_consistency`, also: extensions do not add scopes to a type, the extension of a
 /// union has exactly the scopes that the union shares with the new member, and an object or interface
@@ -41,13 +41,6 @@ impl ValidationRule for ScopeDirectivesRule {
             let rest =
                 "implements an interface field. @inaccessible is not allowed on fields inherited from interfaces.";
             report("INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD", rest);
-        }
-        if field.base_type().kind() != TypeDefKind::Scalar {
-            let rest = format!(
-                "returns non-scalar type {}. @inaccessible fields may only return scalar or BackingData types.",
-                field.base_type().name()
-            );
-            report("INACCESSIBLE_FIELD_TYPE_NOT_SCALAR", &rest);
         }
     }
     fn visit_type_def<'s>(&self, context: &mut ValidationContext<'s>, def: TypeDef<'s>) {
