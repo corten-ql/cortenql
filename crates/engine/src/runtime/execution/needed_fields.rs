@@ -15,6 +15,7 @@ use std::sync::Arc;
 use apollo_compiler::ast;
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Node};
+use cortenql_errors::throwable::IllegalStateException;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::value_extensions::collect_variable_references;
@@ -35,6 +36,10 @@ use crate::runtime::value::Outcome;
 /// How many levels below a resolver it is told about. Deeper objects have resolvers of their own, and syntax that is
 /// nested without a limit could overflow the stack.
 const MAX_LEVELS: usize = 100;
+
+/// How many fields a resolver is told about. The same field on two types is written twice, with everything below it, so
+/// a query of a kilobyte could stand for billions.
+const MAX_TOLD_FIELDS: usize = 50_000;
 
 /// The name of a field, and its alias if that is another one. Each alias has a result of its own.
 type FieldKey = (Name, Option<Name>);
@@ -154,23 +159,29 @@ impl Told {
 
     /// The selections on `type_name`, as syntax without variables and fragments.
     ///
-    /// `None` if all of them are selected on the field in its own plan, so that the syntax there is enough.
-    pub fn selections(&self, field: &ExecutionParameters, type_name: &Name) -> Option<Vec<ast::Selection>> {
-        let is_enough = self.needed.is_selected_in(self.object, &field.plan.query_plan);
-        (!is_enough).then(|| self.syntax(field, self.object, type_name, MAX_LEVELS))
+    /// `None` if all of them are selected on the field in its own plan, so that the syntax there is enough. Fails if
+    /// there are more than [`MAX_TOLD_FIELDS`].
+    pub fn selections(&self, field: &ExecutionParameters, type_name: &Name) -> Outcome<Option<Vec<ast::Selection>>> {
+        if self.needed.is_selected_in(self.object, &field.plan.query_plan) {
+            return Ok(None);
+        }
+        self.syntax(field, self.object, type_name, MAX_LEVELS, &mut 0).map(Some)
     }
 
+    /// `written` counts the fields so far.
     fn syntax(
         &self,
         field: &ExecutionParameters,
         object: usize,
         type_name: &Name,
         levels: usize,
-    ) -> Vec<ast::Selection> {
+        written: &mut usize,
+    ) -> Outcome<Vec<ast::Selection>> {
+        let schema = field.schema().schema();
         let NeededObject { fields, arguments, .. } = &self.needed.objects[object];
         let mut selections = Vec::new();
         for ((name, _), needed) in fields {
-            let mut types = HashSet::new();
+            let mut by_type = IndexMap::default();
             for occurrence in &needed.occurrences {
                 let syntax = match (&occurrence.arguments, arguments.get(name)) {
                     (Some(own), Some(told)) if own == told => Some(occurrence.syntax.clone()),
@@ -181,33 +192,46 @@ impl Told {
                     }
                     _ => None,
                 };
-                let Some(mut syntax) = syntax else { continue };
-                if !types.insert(&occurrence.on) {
+                if let Some(syntax) = syntax {
+                    by_type.entry(&occurrence.on).or_insert(syntax);
+                }
+            }
+            for (on, syntax) in &by_type {
+                // The field of an interface is also that of the types that implement it.
+                if by_type.keys().any(|other| schema.is_subtype(other, on)) {
                     continue;
                 }
+                *written += 1;
+                if *written > MAX_TOLD_FIELDS {
+                    let message = format!("More than {MAX_TOLD_FIELDS} fields are needed below a selective resolver");
+                    return Err(IllegalStateException(message).into());
+                }
+                let mut syntax = syntax.clone();
                 // Another type can have a field with this name that is an object, while this one has nothing below it.
                 if let Some(below) = needed.object.filter(|_| !syntax.selection_set.is_empty()) {
-                    let schema = field.schema().schema();
-                    let definition = schema.type_field(&occurrence.on, name).ok();
-                    let below = definition
-                        .filter(|_| levels > 0)
-                        .map(|definition| self.syntax(field, below, definition.ty.inner_named_type(), levels - 1));
-                    let below = below.filter(|below| !below.is_empty());
-                    syntax.make_mut().selection_set =
-                        below.unwrap_or_else(|| vec![ast::Selection::Field(typename_syntax())]);
+                    let mut selections = match schema.type_field(on, name) {
+                        Ok(definition) if levels > 0 => {
+                            self.syntax(field, below, definition.ty.inner_named_type(), levels - 1, written)?
+                        }
+                        _ => Vec::new(),
+                    };
+                    if selections.is_empty() {
+                        selections.push(ast::Selection::Field(typename_syntax()));
+                    }
+                    syntax.make_mut().selection_set = selections;
                 }
                 let syntax = ast::Selection::Field(syntax);
-                selections.push(match occurrence.on == *type_name {
+                selections.push(match *on == type_name {
                     true => syntax,
                     false => ast::Selection::InlineFragment(Node::new(ast::InlineFragment {
-                        type_condition: Some(occurrence.on.clone()),
+                        type_condition: Some((*on).clone()),
                         directives: Default::default(),
                         selection_set: vec![syntax],
                     })),
                 });
             }
         }
-        selections
+        Ok(selections)
     }
 }
 

@@ -342,3 +342,33 @@ async fn types_whose_fields_have_the_same_name() {
         engine.assert_data("{ mine { item { label } } }", expected).await;
     }
 }
+
+/// Each level selects `next` on two types. Written out for each of them, that would be a million fields.
+#[tokio::test]
+async fn the_same_field_on_two_types_at_every_level() {
+    let sdl = "extend type Query { a: A }
+        interface I { next: I, name: String }
+        interface J { next: I }
+        type A implements I & J { next: I, name: String, full: String }";
+    let engine = |a: Resolver| {
+        let full = Resolver::new(|call| async move { call.object.json("name") });
+        module(sdl).field("Query.a", a).field("A.full", full.object(required("A", "name"))).engine()
+    };
+    let query = |levels, other: &str| {
+        let nest = |below, _| format!("next {{ {below} }} ... on {other} {{ next {{ name }} }}");
+        format!("{{ a {{ full {} }} }}", (0..levels).fold("name".to_owned(), nest))
+    };
+    let fields = json!({ "name": "Ada", "next": null });
+    let (a, told) = giving_told("A", fields.clone());
+    let with_a = engine(a);
+    // `I` has the field too, so that `A` needs nothing of its own.
+    let ada = json!({ "full": "Ada", "next": null });
+    with_a.assert_data(&query(2, "A"), json!({ "a": ada.clone() })).await;
+    assert_told(&told, &["full next { next { name } name } name"]);
+    with_a.assert_data(&query(20, "A"), json!({ "a": ada })).await;
+    // An object with `J` need not have `I`, so both are needed.
+    let (a, _) = giving_told("A", fields);
+    let result = engine(a).run(&query(20, "J")).await;
+    let message = "/a: IllegalStateException: More than 50000 fields are needed below a selective resolver";
+    assert_eq!(vec![message], errors(&result));
+}
