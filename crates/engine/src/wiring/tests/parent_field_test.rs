@@ -37,8 +37,8 @@ fn company(parent: &str, user: Resolver) -> Module {
     let users = Resolver::new(|call| async move { Ok(vec![call.new_object("User", json!({})); 2]) });
     module(&sdl)
         .object("Query.organization", json!({"name": "Engineering"}))
-        .object("Query.company", json!({"name": "Airbnb"}))
-        .object("Organization.company", json!({"name": "Airbnb"}))
+        .object("Query.company", json!({"name": "Acme"}))
+        .object("Organization.company", json!({"name": "Acme"}))
         .object("Company.address", json!({"city": "San Francisco"}))
         .object("Company.user", json!({}))
         .field("Company.users", users)
@@ -49,13 +49,13 @@ fn company(parent: &str, user: Resolver) -> Module {
 #[tokio::test]
 async fn resolvers_read_parents() {
     for (parent, selections, path, expected) in [
-        ("Company", "parent { name }", "parent.name", "Airbnb"),
-        ("Named", "parent { name }", "parent.name", "Airbnb"),
-        ("AnyCompany", "parent { ... on Company { name } }", "parent.name", "Airbnb"),
-        ("Company", "profile { user { parent { name } } }", "profile.user.parent.name", "Airbnb"),
+        ("Company", "parent { name }", "parent.name", "Acme"),
+        ("Named", "parent { name }", "parent.name", "Acme"),
+        ("AnyCompany", "parent { ... on Company { name } }", "parent.name", "Acme"),
+        ("Company", "profile { user { parent { name } } }", "profile.user.parent.name", "Acme"),
         ("Company", "parent { address { city } }", "parent.address.city", "San Francisco"),
-        ("Company", "one: parent { a: name } two: parent { b: name }", "one.a", "Airbnb"),
-        ("Company", "one: parent { a: name } two: parent { b: name }", "two.b", "Airbnb"),
+        ("Company", "one: parent { a: name } two: parent { b: name }", "one.a", "Acme"),
+        ("Company", "one: parent { a: name } two: parent { b: name }", "two.b", "Acme"),
     ] {
         let runner = company(parent, read(selections, path)).engine();
         runner.assert_data("{ company { user { read } } }", json!({"company": {"user": {"read": expected}}})).await;
@@ -68,7 +68,7 @@ async fn parents_of_parents_and_of_list_items() {
     let expected = json!({"organization": {"company": {"user": {"read": "Engineering"}}}});
     runner.assert_data("{ organization { company { user { read } } } }", expected).await;
     let runner = company("Company", read("parent { name }", "parent.name")).engine();
-    let expected = json!({"company": {"users": [{"read": "Airbnb"}, {"read": "Airbnb"}]}});
+    let expected = json!({"company": {"users": [{"read": "Acme"}, {"read": "Acme"}]}});
     runner.assert_data("{ company { users { read } } }", expected).await;
 }
 
@@ -137,7 +137,7 @@ async fn parent_fields_are_not_instrumented() {
         .checker("Company.name", checker)
         .config(|config| config.instrumentation = instrumentation)
         .engine();
-    runner.assert_data("{ company { user { read } } }", json!({"company": {"user": {"read": "Airbnb"}}})).await;
+    runner.assert_data("{ company { user { read } } }", json!({"company": {"user": {"read": "Acme"}}})).await;
     assert_eq!(1, *checks.lock().unwrap());
     for names in [&fields.executed, &fields.fetched] {
         let names = names.lock().unwrap();

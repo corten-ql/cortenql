@@ -2,7 +2,7 @@
 /// Describes a checker for instrumentation and observability.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CheckerMetadata {
-    /// The name or kind of the checker, such as "Himeji" or "Custom".
+    /// The name or kind of the checker, such as "Permissions" or "Custom".
     pub checker_name: String,
     /// The type that the checker guards, or the parent type of the field that it guards.
     pub type_name: String,
