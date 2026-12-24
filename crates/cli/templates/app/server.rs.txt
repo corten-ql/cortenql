@@ -3,13 +3,14 @@ use cortenql::prelude::*;
 use cortenql::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 use std::sync::Arc;
 
+use axum::extract::rejection::JsonRejection;
 use axum::extract::State;
 use axum::http::{header, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 /// The body of a GraphQL request over HTTP.
 #[derive(Deserialize)]
@@ -35,7 +36,14 @@ pub fn router(cortenql: CortenQL) -> Router {
 
 /// Executes the operation of a request against the base schema. The response has the status 500 only if the
 /// engine fails.
-async fn graphql(State(cortenql): State<Arc<CortenQL>>, Json(request): Json<Request>) -> Response {
+async fn graphql(
+    State(cortenql): State<Arc<CortenQL>>,
+    request: Result<Json<Request>, JsonRejection>,
+) -> Response {
+    let Json(request) = match request {
+        Ok(request) => request,
+        Err(error) => return refuse(error),
+    };
     let mut input = ExecutionInput::builder()
         .operation_text(request.query)
         .variables(request.variables.unwrap_or_default());
@@ -54,6 +62,12 @@ async fn graphql(State(cortenql): State<Arc<CortenQL>>, Json(request): Json<Requ
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+/// Answers a request whose body is not one of GraphQL, in the format that GraphQL clients read.
+fn refuse(error: JsonRejection) -> Response {
+    let errors = json!({ "errors": [{ "message": error.body_text() }] });
+    (error.status(), Json(errors)).into_response()
 }
 
 /// The files that GraphiQL loads.

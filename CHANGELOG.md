@@ -54,6 +54,8 @@
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
 - The install script names the file that the shell reads, which is `~/.zshrc` on a Mac. It fails if the program does not run, and says so if another `cortenql` comes first in the `PATH`.
 - A service made with `cortenql new` says which port it cannot use, and why. The program `cortenql` for Windows needs no library of Visual C++ anymore.
+- `cortenql new` refuses a folder that a Cargo workspace above it takes for a member. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
+- The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
 
 ## 0.1.0 - 2026-12-24
 

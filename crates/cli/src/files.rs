@@ -1,5 +1,6 @@
 //! Writes the files of a template.
-use std::fs;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read, Seek, Write};
 use std::path::Path;
 
 use crate::Result;
@@ -14,6 +15,30 @@ pub fn write(path: &Path, text: &str) -> Result<()> {
     path.parent()
         .map_or(Ok(()), fs::create_dir_all)
         .and_then(|()| fs::write(path, text))
+        .map_err(|error| format!("cannot write {}: {error}", path.display()).into())
+}
+
+/// Opens a file to change it, and gives its text too. Another `cortenql` that wants the same file waits until this one
+/// is done with it.
+pub fn open(path: &Path) -> Result<(File, String)> {
+    let mut text = String::new();
+    let file = File::options().read(true).write(true).open(path).and_then(|mut file| {
+        match file.lock() {
+            // Some network drives have no locks.
+            Err(error) if error.kind() == ErrorKind::Unsupported => {}
+            locked => locked?,
+        }
+        file.read_to_string(&mut text)?;
+        Ok(file)
+    });
+    Ok((file.map_err(|error| format!("cannot change {}: {error}", path.display()))?, text))
+}
+
+/// Replaces the text of a file from [`open`]. Windows lets only the one who locked the file write to it.
+pub fn replace(mut file: &File, path: &Path, text: &str) -> Result<()> {
+    file.rewind()
+        .and_then(|()| file.set_len(0))
+        .and_then(|()| file.write_all(text.as_bytes()))
         .map_err(|error| format!("cannot write {}: {error}", path.display()).into())
 }
 

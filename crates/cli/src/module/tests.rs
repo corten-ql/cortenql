@@ -26,7 +26,10 @@ fn a_module_is_added_from_any_folder_of_the_service() {
     let manifest = text(&app, "Cargo.toml");
     assert!(manifest.contains("user-accounts = { path = \"modules/user-accounts\" }\n"), "{manifest}");
     let main = text(&app, "src/main.rs");
-    assert!(main.contains("compose([user_accounts::module(), films::module(), greetings::module()])"), "{main}");
+    assert!(
+        main.contains("        user_accounts::module(),\n        films::module(),\n        greetings::module(),\n"),
+        "{main}"
+    );
     assert!(text(&app, "modules/user-accounts/schema/user-accounts.graphqls").contains("userAccounts: String!"));
     let lib = text(&app, "modules/user-accounts/src/lib.rs");
     assert!(lib.contains("async fn user_accounts(_: FieldContext<query::UserAccounts>)"), "{lib}");
@@ -66,6 +69,22 @@ rustix = \"1\"
     }
     assert_eq!(before, (text(&app, "Cargo.toml"), text(&app, "src/main.rs")));
     assert!(add(folder.path(), "films").unwrap_err().to_string().contains("no service here"));
+}
+
+#[test]
+fn modules_that_are_added_at_the_same_time_are_all_there() {
+    let (_folder, app) = service();
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    std::thread::scope(|scope| {
+        for name in names {
+            let app = &app;
+            scope.spawn(move || add(app, name).unwrap());
+        }
+    });
+    for name in names {
+        assert!(text(&app, "Cargo.toml").contains(&format!("modules/{name}\"")), "{name}");
+        assert!(text(&app, "src/main.rs").contains(&format!(" {name}::module(),")), "{name}");
+    }
 }
 
 #[test]
