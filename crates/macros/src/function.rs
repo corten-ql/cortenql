@@ -8,10 +8,11 @@ use syn::spanned::Spanned;
 use syn::{Error, FnArg, GenericArgument, Index, Item, ItemFn, PathArguments, PathSegment, Result, ReturnType, Type};
 
 use crate::resolver::{Requires, ResolverArguments};
+use crate::types::plain;
 
 /// The last name of a path with one type as its argument, and that type: `FieldContext` and `query::Books`.
 fn generic(ty: &Type) -> Option<(&PathSegment, &Type)> {
-    let Type::Path(path) = ty else { return None };
+    let Type::Path(path) = plain(ty) else { return None };
     let segment = path.path.segments.last()?;
     let PathArguments::AngleBracketed(arguments) = &segment.arguments else { return None };
     match arguments.args.first()? {
@@ -56,12 +57,14 @@ impl<'a> Kind<'a> {
 
 /// The type of the field for a parameter that is a service, and how the field `member` is passed to the function.
 fn service(ty: &Type, member: &Index) -> Result<(Tokens, Tokens)> {
-    match ty {
+    match plain(ty) {
         Type::Reference(reference) if reference.mutability.is_none() => {
-            let service = match &*reference.elem {
-                Type::Paren(inner) => &*inner.elem,
-                service => service,
-            };
+            let service = plain(&reference.elem);
+            if generic(service).is_some_and(|(outer, _)| outer.ident == "Arc") {
+                let message =
+                    "this looks for a service of the type `Arc<T>`: take `&T`, or `Arc<T>` to keep it for longer";
+                return Err(Error::new_spanned(ty, message));
+            }
             Ok((quote_spanned!(service.span()=> ::std::sync::Arc<#service>), quote!(&*self.#member)))
         }
         ty if generic(ty).is_some_and(|(outer, _)| outer.ident == "Arc") => {
@@ -262,6 +265,12 @@ mod tests {
                     async fn books(ctx: FieldContext<query::Books>, all: &mut Books) -> Result<i32> {}
                 ),
                 "a `&T` or",
+            ),
+            (
+                quote!(
+                    async fn books(ctx: FieldContext<query::Books>, all: &Arc<Books>) -> Result<i32> {}
+                ),
+                "take `&T`",
             ),
             (
                 quote!(

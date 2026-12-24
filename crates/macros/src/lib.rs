@@ -9,6 +9,7 @@ mod function;
 mod provide;
 mod resolver;
 mod schema;
+mod types;
 
 use proc_macro::TokenStream;
 use quote::quote;
@@ -171,7 +172,8 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// - On a struct, the service is made with `Default`.
 /// - On a function, the service is what the function returns: `T` or `Arc<T>`, also in a `Result`. Its parameters
-///   are services too, each an `Arc`, so one service can be made of others.
+///   are services too, each an `Arc`, so one service can be made of others. Write `Arc` and `Result` with these names:
+///   the attribute does not know what another name for them stands for, and takes it for the service itself.
 ///
 /// A resolver finds the service by its type `T`, as it finds one that was given with `with_service`. A module
 /// can provide each type once. The service is made when the first resolver needs it, and all resolvers of the
