@@ -68,6 +68,8 @@ pub struct QueryPlan {
     pub variable_definitions: Vec<ast::VariableDefinition>,
     /// The required selection set that this plan is for, if any.
     pub required_selection_set_id: Option<RequiredSelectionSetId>,
+    /// Whether this is for what an access checker requires. No access checks run on that.
+    pub is_for_checker: bool,
     /// The cached answer of [`QueryPlan::contains_defer_directive`].
     contains_defer: OnceLock<bool>,
     /// The cached answer of [`QueryPlan::has_fixed_fields`].
