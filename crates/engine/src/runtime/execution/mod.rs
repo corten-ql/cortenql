@@ -71,7 +71,7 @@ use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::JsonMap;
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
-use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
 use crate::runtime::execution::field_resolver::{fetch_object, ExecutionMode};
 use crate::runtime::execution::group::Work;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
@@ -110,8 +110,8 @@ pub struct OperationRequest {
 
 /// Executes an operation and gives its result, which is complete or incremental.
 ///
-/// A missing or ambiguous operation and wrong variables give a complete result with one validation error and
-/// no data. Errors of fields are in the result too. An `Err` is a mistake in the engine.
+/// A missing or ambiguous operation, wrong variables and a subscription without a field give a complete result with
+/// one validation error and no data. Errors of fields are in the result too. An `Err` is a mistake in the engine.
 ///
 /// The work runs in its own `RequestScope` and must be called on a Tokio runtime. With `@defer`, the request
 /// goes on after the first result. Its state is released when it ends, also if it is cancelled.
@@ -163,11 +163,14 @@ fn coerce_variables(operation: &OperationRequest, definition: &OperationDefiniti
 async fn execute_in(
     scope: RequestScope,
     operation: OperationRequest,
-    definition: &OperationDefinition,
+    definition: &Node<OperationDefinition>,
     variables: JsonMap,
     delivery: Delivery,
 ) -> Outcome<Option<ExecutionResult>> {
     let parameters = root_parameters(scope, operation, definition, Arc::new(variables))?;
+    if let Some(error) = missing_subscription_field(&parameters, definition)? {
+        return Ok(Some(ExecutionResult::from_errors(vec![error])));
+    }
     let mode = match definition.operation_type {
         OperationType::Query => ExecutionMode::Normal,
         OperationType::Mutation | OperationType::Subscription => ExecutionMode::Serial,
@@ -189,6 +192,28 @@ async fn execute_in(
     let deliver = delivery.deliver(result, work, &parameters.constants.group_ids);
     while_fetching(fetching.wait(), deliver).await??;
     Ok(None)
+}
+
+/// The error for a subscription whose field is left out by `@skip` or `@include`, so that it has nothing to wait for.
+/// Validation cannot see that if it depends on a variable. It refuses more than one field.
+fn missing_subscription_field(
+    parameters: &Arc<ExecutionParameters>,
+    definition: &Node<OperationDefinition>,
+) -> Outcome<Option<GraphQLError>> {
+    if definition.operation_type != OperationType::Subscription {
+        return Ok(None);
+    }
+    let object_type = parameters.current_object_engine_result.object_type();
+    if !collect_fields(object_type, parameters)?.fields.is_empty() {
+        return Ok(None);
+    }
+    let name = definition.name.as_ref().map(|name| name.as_str()).unwrap_or_default();
+    let location = parameters.plan.query_plan.fragments.source.source_location(definition.location());
+    Ok(Some(GraphQLError {
+        locations: Some(location.into_iter().collect()),
+        error_type: ErrorClassification::VALIDATION_ERROR,
+        ..GraphQLError::new(format!("Subscription operation '{name}' must have exactly one root field"))
+    }))
 }
 
 /// What executing the root selections gives.
