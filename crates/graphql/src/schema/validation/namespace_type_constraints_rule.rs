@@ -15,8 +15,8 @@ pub(super) fn conflicting_directives(field: Field<'_>, conflicting: &[String]) -
 }
 
 /// Exactly one field returns a namespace. That field is in a root type or another namespace, is
-/// nullable, and has no list, arguments or resolver. A namespace is in no union, and it is neither a
-/// connection nor an edge.
+/// nullable, and has no list, arguments or resolver. A namespace is in no union, it is neither a
+/// connection nor an edge, and it does not contain itself.
 pub struct NamespaceTypeConstraintsRule {
     /// The directives that would give the field another resolver than that of the engine.
     pub conflicting_field_directives: Vec<String>,
@@ -108,6 +108,25 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
                 format!("{start} referenced by {}: {}.", users.len(), all.join(", "))
             };
             context.report_error("NAMESPACE_TYPE_PARENT_COUNT_NOT_ONE", message, SchemaLocation::new(&[name]));
+        }
+        // Up through the only parent of each namespace. Where one does not have a single parent is reported there.
+        let (mut current, mut path) = (object, vec![]);
+        while let [field] = context.reverse_schema().inbound_fields(current).expect("the type is in this schema")[..] {
+            current = field.containing_def();
+            path.push(field.coordinate());
+            if current == object {
+                path.reverse();
+                let message = format!(
+                    "@namespaceType type '{name}' contains itself, through {}, so no root type leads to it.",
+                    path.join(", ")
+                );
+                context.report_error("NAMESPACE_TYPE_CONTAINS_ITSELF", message, SchemaLocation::of_type(object));
+                break;
+            }
+            // Another namespace that contains itself is reported for that one.
+            if !is_namespace(current) || path.len() > context.schema().types().count() {
+                break;
+            }
         }
     }
 }

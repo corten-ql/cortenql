@@ -36,11 +36,18 @@
 - `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 - A selective resolver sees all fields that are needed of its object, also those that other resolvers and access checks require. Before, it saw only what the client selected. If it left out a field that a resolver needed, that was an error, unless `MatSettings` let the resolver run again.
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
+- If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
 - A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
 - `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
+- A type with `@namespaceType` that contains itself, as in `type Films @namespaceType { films: Films }`, is an error that names the fields. Before, the compiler never finished.
+- A schema without a query field compiles, as in an app whose first module only has types. The query type gets the field `_` then, for which the generated code was not valid. A schema can use the name `_` itself too: in Rust it is `__`.
+- Types can be called `Ok`, `Err`, `Some`, `None`, `From` and `SDL`, as in `union Result = Ok | Err`. In Rust, `SDL` is `SDL_`, because the text of the schema has that name.
+- A field called `clone` is `clone_` in Rust, so that the types still have the `clone` of Rust.
+- `cargo test` does not run code in the descriptions of a schema anymore if it is in `~~~`, in more than three backticks, in a quote or a list, or marked as `rust`. A description with a single `\r`, or with a character that changes the direction of text, compiles.
+- The types of `module!` give no warnings, also if they are in the file of a `build.rs`. Some names of a schema, such as `a__b`, gave some.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
