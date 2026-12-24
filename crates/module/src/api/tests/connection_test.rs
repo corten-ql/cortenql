@@ -62,6 +62,8 @@ fn huge_pages_do_not_overflow() {
     assert_eq!(("bc".to_owned(), false), titles(arguments().first(i32::MAX).after(cursor(0))));
     assert_eq!(("abc".to_owned(), false), titles(arguments().last(i32::MAX)));
     assert_eq!((String::new(), false), titles(arguments().first(1).after(cursor(99))));
+    // There are fewer items than when the client got the cursor.
+    assert_eq!(("bc".to_owned(), false), titles(arguments().last(2).before(cursor(50))));
 }
 
 #[test]
@@ -74,6 +76,24 @@ fn slices_have_at_most_the_limit() {
     let negative = OffsetLimit { offset: -2, limit: 2 };
     let connection = FilmConnection::builder(&context()).from_slice_at(negative, ["a"], true, film);
     assert_error("from_slice requires a resolved, non-negative offset, got: -2.", connection.build());
+}
+
+#[test]
+fn a_page_without_visible_items_leads_to_the_next_one() {
+    let page = |arguments: QueryFilmsArgumentsBuilder, items: &[&'static str]| {
+        let visible = |title: &str| if title == "hidden" { Ok(None) } else { film(title) };
+        let connection = FilmConnection::builder(&context());
+        let connection = connection.from_list(&arguments.build().unwrap(), items.to_vec(), 2, visible).build().unwrap();
+        let info = connection.page_info_or_throw().unwrap();
+        let cursors = [info.start_cursor().unwrap(), info.end_cursor().unwrap()];
+        let more = (info.has_previous_page_or_throw().unwrap(), info.has_next_page_or_throw().unwrap());
+        (connection.edges().unwrap().unwrap().len(), cursors, more)
+    };
+    let items = ["a", "b", "hidden", "hidden", "c"];
+    let cursors = |start, end| [Some(cursor(start)), Some(cursor(end))];
+    assert_eq!((0, cursors(2, 3), (true, true)), page(arguments().after(cursor(1)), &items));
+    assert_eq!((1, cursors(1, 1), (true, true)), page(arguments().last(2).before(cursor(3)), &items));
+    assert_eq!((0, [None, None], (false, false)), page(arguments(), &[]));
 }
 
 #[test]
