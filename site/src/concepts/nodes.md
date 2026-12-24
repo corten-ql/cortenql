@@ -44,4 +44,4 @@ Because the ID says what it belongs to, the field `node` can load any node. It i
 {{#include ../../snippets/requests/nodes-by-id.json}}
 ```
 
-An argument or a field of type `ID` with `@idOf(type: "Book")` is also a `GlobalID<Book>` in Rust.
+An argument or a field of type `ID` with `@idOf(type: "Book")` is also a `GlobalID<Book>` in Rust. If a client sends the ID of an author there, the field that reads it fails with an error.

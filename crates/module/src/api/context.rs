@@ -74,8 +74,9 @@ impl Context {
     }
     /// Reads the text of a global ID.
     ///
-    /// Fails with a `UsageException` if the text is not a global ID, and with an `IllegalArgumentException`
-    /// if its type is not an object type that implements `Node`. Does not check that the type is `T`, as upstream.
+    /// Fails with a `UsageException` if the text is not a global ID, or not one of a `T`: its type must be `T`, or
+    /// implement it if `T` is an interface. A client can send any ID, so without this check the internal ID of an author
+    /// could be taken for that of a book.
     pub fn deserialize_global_id<T: NodeOutput>(&self, text: &str) -> Result<GlobalID<T>, Throwable> {
         let decoded = self.0.codec.deserialize(text).map_err(|e| {
             if e.is::<IllegalArgumentException>() {
@@ -85,9 +86,15 @@ impl Context {
             }
         })?;
         let ty = self.schema().schema().get_object(&decoded.type_name);
-        if !ty.is_some_and(|ty| ty.implements_interfaces.iter().any(|interface| interface.name == "Node")) {
-            let message = format!("type `{}` from GlobalID '{text}' is not a NodeObject", decoded.type_name);
-            return Err(IllegalArgumentException(message).into());
+        let is_or_implements = |name: &str| {
+            ty.is_some_and(|ty| {
+                ty.name == name || ty.implements_interfaces.iter().any(|interface| interface.name == name)
+            })
+        };
+        if !is_or_implements("Node") || !is_or_implements(T::NAME) {
+            let (expected, actual) = (T::NAME, decoded.type_name);
+            let message = format!("Invalid GlobalID: \"{text}\" is an ID of the type {actual} and not of {expected}");
+            return Err(UsageException::new(message, None).into());
         }
         Ok(GlobalID::of_type(decoded.type_name, decoded.local_id))
     }
