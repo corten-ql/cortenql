@@ -3,7 +3,7 @@ use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
 use syn::{Error, FnArg, GenericArgument, Item, PathArguments, Result, ReturnType, Type};
 
-use crate::types::plain;
+use crate::types::{always_there, only_lifetimes, plain};
 
 /// The expansion of `#[provide]` on `item`. After a mistake, `item` is still there next to the compile error, so
 /// that code which uses it does not fail as well.
@@ -48,9 +48,7 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
                     "a function with #[provide] cannot be async: modules are put together before anything runs";
                 return Err(Error::new_spanned(asyncness, message));
             }
-            if !signature.generics.params.is_empty() {
-                return Err(Error::new_spanned(&signature.generics, "a function with #[provide] cannot be generic"));
-            }
+            only_lifetimes(&signature.generics, "a function with #[provide] cannot be generic")?;
             let ReturnType::Type(_, output) = &signature.output else {
                 return Err(Error::new_spanned(signature, usage));
             };
@@ -59,14 +57,16 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
                 FnArg::Typed(parameter) if matches!(plain(&parameter.ty), Type::Reference(_)) => {
                     Err(Error::new_spanned(&parameter.ty, "a service that another one is made of is an `Arc<T>`"))
                 }
-                FnArg::Typed(_) => Ok(quote!(injector.require_for(stringify!(#name))?)),
+                FnArg::Typed(parameter) => {
+                    always_there(&parameter.attrs).map(|()| quote!(__injector.require_for(stringify!(#name))?))
+                }
                 FnArg::Receiver(_) => Err(Error::new_spanned(argument, "#[provide] needs a function outside an impl")),
             });
             let arguments = arguments.collect::<Result<Vec<_>>>()?;
             let call = quote!(#name(#(#arguments),*));
             let (output, call) = match inside(output, "Result") {
                 Some(output) => {
-                    let failed = quote!(|error| injector.failed(stringify!(#name), error.into()));
+                    let failed = quote!(|error| __injector.failed(stringify!(#name), error.into()));
                     (output, quote!(#call.map_err(#failed)?))
                 }
                 None => (&**output, call),
@@ -78,20 +78,22 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
         }
         _ => return Err(Error::new(Span::call_site(), usage)),
     };
+    // A deprecated service is reported where it is declared, and not again here.
     Ok(quote! {
-        ::cortenql::module::runtime::registration::inventory::submit! {
+        #[allow(deprecated)]
+        const _: () = { ::cortenql::module::runtime::registration::inventory::submit! {
             ::cortenql::module::runtime::registration::Provider::new(
                 ::cortenql::module::runtime::__cortenql_registration_path!(),
                 || ::core::any::TypeId::of::<#service>(),
                 || ::core::any::type_name::<#service>(),
-                |injector| {
+                |__injector| {
                     // Not used by a struct or a function without parameters.
-                    let _ = injector;
+                    let _ = __injector;
                     let service: ::std::sync::Arc<#service> = #value;
-                    Ok(::std::boxed::Box::new(service))
+                    ::core::result::Result::Ok(::std::boxed::Box::new(service))
                 },
             )
-        }
+        } };
     })
 }
 
@@ -117,16 +119,16 @@ mod tests {
     fn a_function_is_called_with_a_service_for_each_parameter() {
         for (item, service, value) in [
             ("fn films() -> Films { todo!() }", "Films", ":: std :: sync :: Arc :: new (films ())"),
-            ("fn films() -> Result<Films> { todo!() }", "Films", ":: std :: sync :: Arc :: new (films () . map_err (| error | injector . failed (stringify ! (films) , error . into ())) ?)"),
+            ("fn films() -> Result<Films> { todo!() }", "Films", ":: std :: sync :: Arc :: new (films () . map_err (| error | __injector . failed (stringify ! (films) , error . into ())) ?)"),
             ("fn client() -> Arc<dyn Client> { todo!() }", "dyn Client", "client ()"),
-            ("fn client() -> cortenql::Result<sync::Arc<dyn Client>> { todo!() }", "dyn Client", "client () . map_err (| error | injector . failed (stringify ! (client) , error . into ())) ?"),
+            ("fn client() -> cortenql::Result<sync::Arc<dyn Client>> { todo!() }", "dyn Client", "client () . map_err (| error | __injector . failed (stringify ! (client) , error . into ())) ?"),
         ] {
             let code = entry_of(item);
             assert!(code.contains(&format!("TypeId :: of :: < {service} > ()")), "{code}");
             assert!(code.contains(&format!("Arc < {service} > = {value} ;")), "{code}");
         }
         let code = entry_of("fn cast(films: Arc<Films>, people: Arc<People>) -> Cast { todo!() }");
-        let argument = "injector . require_for (stringify ! (cast)) ?";
+        let argument = "__injector . require_for (stringify ! (cast)) ?";
         assert!(code.contains(&format!("cast ({argument} , {argument})")), "{code}");
     }
 

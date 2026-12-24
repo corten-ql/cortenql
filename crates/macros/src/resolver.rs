@@ -58,9 +58,12 @@ impl Parse for ResolverArguments {
                 input.parse::<Token![,]>()?;
             }
         }
-        if arguments.object.is_none() && arguments.query.is_none() && !arguments.properties.is_empty() {
+        let is_missing = |text: &Option<LitStr>| text.as_ref().is_none_or(|text| text.value().trim().is_empty());
+        let has_selections = !(is_missing(&arguments.object) && is_missing(&arguments.query));
+        let property = arguments.properties.iter().find(|name| *name == "variables" || *name == "provider");
+        if let Some(property) = property.filter(|_| !has_selections) {
             let message = "the variables are for the selections in `object` and `query`, and there are none";
-            return Err(Error::new_spanned(&arguments.properties[0], message));
+            return Err(Error::new_spanned(property, message));
         }
         match (arguments.computed.first(), &arguments.provider) {
             (Some((_, computed, _)), None) => {
@@ -165,8 +168,13 @@ impl ResolverArguments {
             quote_spanned!(function.span()=>
                 ::cortenql::module::api::resolver::VariablesProvider::new(#types, #function))
         });
+        // With the span of the property, so that the error for a mutation is there.
+        let is_possible = quote_spanned! {property.span()=>
+            const _: () = ::cortenql::module::api::resolver::can_require_fields::<#target>();
+        };
         Ok(quote! {
             fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
+                #is_possible
                 #api::Requirements::default()
                     #(.and_object(#object))*
                     #(.and_query(#query))*
@@ -198,6 +206,7 @@ mod tests {
         let api = quote!(::cortenql::module::api::resolver);
         let expected = quote! {
             fn requires(&self) -> #api::Requirements<<character::Profile as #api::ResolverField>::Arguments> {
+                const _: () = #api::can_require_fields::<character::Profile>();
                 #api::Requirements::default().and_object("id name").and_query("films { title }")
                     .with_variable(#api::Variable::from_argument("type", "film.type"))
                     .with_variable(#api::Variable::from_object_field("id", "id"))
@@ -217,6 +226,7 @@ mod tests {
             (quote!(query), "`query` needs a value"),
             (quote!(object = ), "expected string literal"),
             (quote!(variables(id = argument("id"))), "the variables are for the selections"),
+            (quote!(object = " ", variables(id = argument("id"))), "the variables are for the selections"),
             (quote!(object = "id", variables(id = "id")), "expected a source, such as `argument("),
             (quote!(object = "id", variables(id = arg("id"))), "unknown source `arg`"),
             (quote!(query = "b", variables(a = argument("a"), a = argument("b"))), "already a variable `a`"),

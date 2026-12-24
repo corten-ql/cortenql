@@ -84,6 +84,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// | `BatchFieldContext<query::Book>` | a field with `@resolver(isBatching: true)`          | `BatchFieldResult<query::Book>` |
 /// | `NodeContext<Book>`              | a node of a type with `@resolver`                   | `NodeResult<Book>`              |
 /// | `BatchNodeContext<Book>`         | nodes of a type with `@resolver(isBatching: true)`  | `BatchNodeResult<Book>`         |
+/// | `SubscriptionContext<subscription::Sold>` | a field of the subscription type           | `SubscriptionResult<subscription::Sold>` |
 ///
 /// The attribute reads these names, so do not rename them in an import. The results are other names for a `Result`, so
 /// `Result<String>` is also right for a field of type `String!`.
@@ -93,7 +94,8 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// that the module makes with [`#[provide]`](macro@provide). The services are looked up once, when the module is put
 /// together, and the service does not start if one is missing.
 ///
-/// A field resolver can require selections, which the engine resolves before it runs the resolver:
+/// The resolver of a field, except for a mutation or a subscription, can require selections, which the engine resolves
+/// before it runs the resolver:
 ///
 /// - `object = "..."`: fields of the object that has the field. Read them with `ctx.object_value()`.
 /// - `query = "..."`: fields of the query type. Read them with `ctx.query_value()`.

@@ -26,8 +26,9 @@ fn titles() -> Titles {
     Titles(vec!["The Hobbit", "The Silmarillion"])
 }
 
+// The generated code has a parameter for the context too, which must not hide the function.
 #[resolver]
-async fn featured(ctx: FieldContext<query::Featured>) -> FieldResult<query::Featured> {
+async fn context(ctx: FieldContext<query::Featured>) -> FieldResult<query::Featured> {
     ctx.node_ref(&GlobalID::new("0"))
 }
 
@@ -51,8 +52,10 @@ async fn book_node(contexts: BatchNodeContext<Book>, Titles(titles): &Titles) ->
     })
 }
 
+// A lifetime with a name is allowed.
+#[allow(clippy::needless_lifetimes)]
 #[resolver]
-async fn author_node(ctx: NodeContext<Author>, names: &dyn Names) -> NodeResult<Author> {
+async fn author_node<'a>(ctx: NodeContext<Author>, names: &'a dyn Names) -> NodeResult<Author> {
     Author::builder(&ctx).id(ctx.id().clone()).name(names.author()).build()
 }
 
