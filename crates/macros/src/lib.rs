@@ -143,8 +143,9 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// `cortenql::module!` and `resolvers!` take the entries of their module, so a fragment is only known to the
 /// module it is written in.
 ///
-/// A syntax mistake in a string literal is a compile error. A field that the type does not have, and two
-/// fragments with one name in a module, are found when the service starts.
+/// A syntax mistake in a string literal is a compile error, and so are two fragments with one name in it. A field that
+/// the type does not have, and two fragments with one name in different constants of a module, are found when the
+/// service starts, also if no resolver uses the fragment. So is a mistake in another value, such as `concat!`.
 ///
 /// ```ignore
 /// #[fragment]

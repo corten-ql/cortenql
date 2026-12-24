@@ -47,7 +47,7 @@ async fn named_fragments_can_be_used_in_queries() {
 #[tokio::test]
 async fn fragments_in_queries_cannot_spread_themselves() {
     for (query, circle) in [
-        ("{ film(id: 1) { ...A } }", "A -> B -> A"),
+        ("{ film(id: 1) { ...A } } fragment A on Film { ...B } fragment B on Film { title ...A }", "A -> B -> A"),
         ("{ film(id: 1) { ...F } } fragment F on Film { title ...F }", "F -> F"),
         ("{ heroes { ...H } } fragment H on Character { ... on Human { homePlanet } ...H }", "H -> H"),
     ] {
@@ -55,7 +55,6 @@ async fn fragments_in_queries_cannot_spread_themselves() {
             let error = ctx.query::<Query>(query, Variables::new()).await.err().unwrap();
             Ok(Some(error.to_string()))
         });
-        let module = module.with_named_fragments("fragment A on Film { ...B } fragment B on Film { title ...A }");
         let data = data(module, &summary()).await;
         let text = data["film"]["summary"].as_str().unwrap();
         assert!(text.contains(&format!("A fragment cannot spread itself: {circle}")), "{text}");
