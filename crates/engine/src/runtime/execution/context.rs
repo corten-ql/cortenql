@@ -35,8 +35,9 @@ use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetO
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
+use crate::dataloader::waits::{CallId, Waits};
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
-use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::parameters::{ExecutionParameters, PlanParameters};
 use crate::runtime::execution::subscription::SubscriptionStep;
 use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeEngineObjectDataImpl, ObjectRootFieldReference};
@@ -87,6 +88,8 @@ pub struct RequestCaches {
     field_loaders: Mutex<HashMap<String, Arc<FieldDataLoader>>>,
     /// By the name of the node type.
     node_loaders: Mutex<HashMap<String, Arc<NodeDataLoader>>>,
+    /// What the calls of all these loaders wait for.
+    waits: Arc<Waits>,
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
     /// All references that were resolved, until the request ends.
@@ -102,14 +105,14 @@ impl RequestState {
     pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
         let mut loaders = lock(&self.caches.field_loaders);
         let loader = loaders.entry(resolver.resolver_id().to_owned());
-        loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone()))).clone()
+        loader.or_insert_with(|| Arc::new(FieldDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
     }
     /// The loader that batches the calls of a node resolver in this request, created on first use. There is
     /// one per node type.
     pub fn node_data_loader(&self, resolver: &Arc<dyn NodeResolverExecutor>) -> Arc<NodeDataLoader> {
         let mut loaders = lock(&self.caches.node_loaders);
         let loader = loaders.entry(resolver.type_name().to_owned());
-        loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone()))).clone()
+        loader.or_insert_with(|| Arc::new(NodeDataLoader::new(resolver.clone(), self.caches.waits.clone()))).clone()
     }
 
     /// Forgets what the data loaders have loaded, since a mutation may have changed it. Loads that are running go on,
@@ -223,6 +226,8 @@ pub struct EngineExecutionContextImpl {
     pub field_path: Option<ResultPath>,
     /// Set for the context of a batch: the contexts of its inputs.
     batch: Option<Arc<BatchContexts>>,
+    /// The call of the resolver that has this context, once it is made.
+    call: OnceLock<CallId>,
     /// The scope that was set, or else the one of the parameters, computed when first asked for.
     field_scope: OnceLock<FieldExecutionScope>,
 }
@@ -245,6 +250,7 @@ impl EngineExecutionContextImpl {
             current_resolver: None,
             field_path: None,
             batch: None,
+            call: OnceLock::new(),
             field_scope: OnceLock::new(),
         }
     }
@@ -288,6 +294,11 @@ impl EngineExecutionContextImpl {
         Self { batch: Some(Arc::new(contexts)), ..batch.with_field_scope(FieldExecutionScope::default()) }
     }
 
+    /// Tells which call this context was given to. What its resolver executes is for that call.
+    pub(crate) fn set_call(&self, call: CallId) {
+        let _ = self.call.set(call);
+    }
+
     /// The name of the operation of the client, if it has one. `None` before execution starts.
     pub fn operation_name(&self) -> Option<&str> {
         self.execution.as_ref()?.constants.operation.operation_name.as_deref()
@@ -296,6 +307,12 @@ impl EngineExecutionContextImpl {
     /// The parameters of the execution. Fails with a `SubqueryExecutionException` before execution starts.
     pub fn require_execution(&self) -> Result<&Arc<ExecutionParameters>, Throwable> {
         self.execution.as_ref().ok_or_else(|| SubqueryExecutionException::invalid_execution_handle().into())
+    }
+    /// The same parameters for what the resolver itself executes, which is for its call.
+    fn own_execution(&self) -> Result<Arc<ExecutionParameters>, Throwable> {
+        let execution = self.require_execution()?;
+        let Some(call) = self.call.get() else { return Ok(execution.clone()) };
+        Ok(execution.with_plan(PlanParameters { for_call: Some(*call), ..PlanParameters::clone(&execution.plan) }))
     }
 
     /// Resolves the object at a path of fields from the query type, with the attribution of this context.
@@ -307,11 +324,11 @@ impl EngineExecutionContextImpl {
         selection_set: &Arc<dyn EngineSelectionSet>,
         caller: Option<Caller>,
     ) -> Result<Option<Arc<dyn EngineObjectData>>, Throwable> {
-        let parameters = self.require_execution()?;
+        let parameters = self.own_execution()?;
         let attribution = self.field_scope().attribution.clone();
         let options = ResolveRootFieldReferenceOptions { attribution, caller };
         let engine = &self.request.engine;
-        counted(engine.resolve_root_field_reference(parameters, root_field_path, arguments, selection_set, options))
+        counted(engine.resolve_root_field_reference(&parameters, root_field_path, arguments, selection_set, options))
             .await
     }
 }
@@ -347,7 +364,7 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         self.request.engine.as_engine()
     }
     fn execution_handle(&self) -> Option<Arc<dyn ExecutionHandle>> {
-        self.execution.clone().map(|parameters| parameters as Arc<dyn ExecutionHandle>)
+        Some(self.own_execution().ok()? as Arc<dyn ExecutionHandle>)
     }
     fn field_scope(&self) -> &FieldExecutionScope {
         let scope = || self.execution.as_ref().map(|parameters| parameters.field_scope()).unwrap_or_default();
@@ -360,9 +377,9 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         options: ResolveSelectionSetOptions,
     ) -> BoxFuture<'a, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
         async move {
-            let parameters = self.require_execution()?;
+            let parameters = self.own_execution()?;
             let options = ResolveSelectionSetOptions { attribution: self.field_scope().attribution.clone(), ..options };
-            counted(self.request.engine.resolve_selection_set(parameters, selection_set, options)).await
+            counted(self.request.engine.resolve_selection_set(&parameters, selection_set, options)).await
         }
         .boxed()
     }
