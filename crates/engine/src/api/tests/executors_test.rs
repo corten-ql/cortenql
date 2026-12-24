@@ -15,7 +15,7 @@ use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, F
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
-use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
+use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 
 fn hash(value: &impl Hash) -> u64 {
@@ -105,11 +105,4 @@ fn variable_definitions_have_names() {
     assert_eq!(["variable"], *from_argument.variable_names().collect::<Vec<_>>());
     let from_field = VariableFromFieldDefinitions { variables };
     assert_eq!(["variable"], *from_field.variable_names().collect::<Vec<_>>());
-}
-
-#[test]
-fn resolver_metadata() {
-    let modern = ResolverMetadata::for_modern("User.name", ResolverType::Field, None);
-    assert_eq!("modern:User.name", modern.to_tag_string());
-    assert_eq!("mock:test", ResolverMetadata::for_mock("test").to_tag_string());
 }

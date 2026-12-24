@@ -29,7 +29,7 @@ pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Th
     let add = |resolvers: &mut FieldExecutors, parent: &Name, field: &str, name: &str, resolver_type, kind| {
         let resolver = BuiltinResolver {
             id: format!("{parent}.{field}"),
-            metadata: ResolverMetadata::for_modern(name, resolver_type, None),
+            metadata: ResolverMetadata::new(name, resolver_type, None),
             kind,
         };
         resolvers.push(((parent.to_string(), field.to_owned()), Arc::new(resolver)));

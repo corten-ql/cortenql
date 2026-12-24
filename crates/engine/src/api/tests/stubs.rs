@@ -77,9 +77,6 @@ impl EngineExecutionContext for StubContext {
     ) -> Arc<dyn RootFieldReference> {
         unimplemented!()
     }
-    fn has_modern_node_resolver(&self, _: &str) -> bool {
-        unimplemented!()
-    }
     fn as_batch(&self) -> Option<&dyn crate::api::batch_execution_context::BatchExecutionContext> {
         self.batch.is_some().then_some(self)
     }

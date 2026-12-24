@@ -23,7 +23,7 @@ use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, Field
 use cortenql_engine::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use cortenql_engine::api::required_selection_set::RequiredSelectionSet;
 use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use cortenql_engine::api::resolver_metadata::ResolverMetadata;
+use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::api::JsonMap;
 use cortenql_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
@@ -106,7 +106,7 @@ impl Module {
                     field_name,
                     Arc::new(move || {
                         let (id, resolve) = (id.clone(), resolve.clone());
-                        let metadata = ResolverMetadata::for_mock("test-resolver");
+                        let metadata = ResolverMetadata::new("test-resolver", ResolverType::Field, None);
                         Ok(Arc::new(TestResolver { id, metadata, is_selective, resolve }) as _)
                     }),
                 )

@@ -411,10 +411,6 @@ impl EngineExecutionContext for EngineExecutionContextImpl {
         Arc::new(ObjectRootFieldReference::new(root_field_path, object_type.clone(), args, caller))
     }
 
-    fn has_modern_node_resolver(&self, type_name: &str) -> bool {
-        self.request.dispatcher_registry.node_resolver(type_name).is_some()
-    }
-
     fn as_batch(&self) -> Option<&dyn BatchExecutionContext> {
         self.batch.is_some().then_some(self)
     }
