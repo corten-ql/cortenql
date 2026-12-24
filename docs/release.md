@@ -32,7 +32,7 @@ Every package under `crates/` is published. The examples, `conformance/`, `site/
 
 Services depend on `cortenql`, and `cortenql-cli` has the command `cortenql`. The other seven packages are only there because crates.io needs every dependency of a package. Their README, `docs/internal-crates.md`, says that. Build scripts may use `cortenql_codegen` directly.
 
-Description, license, repository, homepage, minimum Rust version and README are in each manifest or in `[workspace.package]`. There are no features and no `cfg`s that docs.rs would need to know, so there is no `[package.metadata.docs.rs]`. Unit tests and test data are excluded: they use files of other packages and could not run from an archive. `check_release.py` fails if any of this changes.
+Description, license, repository, homepage, minimum Rust version and README are in each manifest or in `[workspace.package]`. Only `cortenql-cli` has no homepage: its documentation is the site already, and Cargo warns if both links are the same. There are no features and no `cfg`s that docs.rs would need to know, so there is no `[package.metadata.docs.rs]`. Unit tests and test data are excluded: they use files of other packages and could not run from an archive. `check_release.py` fails if any of this changes.
 
 ## Versions
 

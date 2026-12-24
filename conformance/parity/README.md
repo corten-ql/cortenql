@@ -55,6 +55,8 @@ and `1.5`), the names of packages and of the product. A few differences are know
 
 - **Some nulls in variables**: Viaduct gives no response at all, or loses more than the field. CortenQL answers with an
   error for the field.
+- **Variables of another type**, such as a number for a `String`: Viaduct converts them. CortenQL refuses the request, as
+  the specification says.
 - **Fragments that contain themselves**: Viaduct gives no response, since its stack overflows. CortenQL answers with the
   validation error.
 - **A global ID of another type**, where the field expects an author: both refuse it, with other words.

@@ -104,7 +104,7 @@ fn coerce_variables(definitions: &str, raw: Value) -> Result<Value, cortenql_err
     let document = parse_document(&format!("query({definitions}) {{ __typename }}")).unwrap();
     let operation = document.definitions[0].as_operation_definition().unwrap();
     let definitions = operation.variables.iter().map(|definition| &**definition);
-    coerce_variable_values(&schema, definitions, raw.as_object().unwrap(), None).map(Value::Object)
+    coerce_variable_values(&schema, definitions, raw.as_object().unwrap()).map(Value::Object)
 }
 
 #[test]
@@ -147,6 +147,8 @@ fn invalid_variables() {
         ),
         ("$v: Color", json!({ "v": "BLUE" }), "Invalid input for enum 'Color'. No value found for name 'BLUE'"),
         ("$v: String", json!({ "v": 1 }), "Expected a String input, but it was a 'Integer'"),
+        ("$v: Boolean", json!({ "v": "true" }), "Expected a Boolean input, but it was a 'String'"),
+        ("$v: Float", json!({ "v": "1.2" }), "Expected a Number input, but it was a 'String'"),
     ] {
         let error = coerce_variables(definitions, raw).unwrap_err();
         assert!(error.is::<InvalidVariableException>(), "{definitions}");
