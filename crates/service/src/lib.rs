@@ -5,7 +5,7 @@
 //! - [`cortenql::CortenQL`]: the service. [`CortenQL::builder`] starts a
 //!   [`builder::CortenQLBuilder`], and `build()` loads and validates the schema and the resolvers. `execute` gives a
 //!   complete result, and `reactive_execute` gives results that arrive in parts (`@defer`) or for each event of a
-//!   subscription.
+//!   subscription. `respond` gives a result as the body of an HTTP response.
 //! - [`schema_configuration::SchemaConfiguration`] and [`schema_configuration::ScopeConfig`]: where the schema
 //!   comes from, and which schemas clients can use.
 //! - [`api::execution_result`]: the results, with `to_specification()` for the response as JSON.
@@ -28,6 +28,7 @@ pub mod document_provider;
 pub mod engine_registry;
 mod execution_result;
 pub mod graphiql_html;
+pub mod http_response;
 pub mod schema_configuration;
 pub mod schema_registry;
 
