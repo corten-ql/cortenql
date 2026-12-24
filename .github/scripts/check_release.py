@@ -44,9 +44,12 @@ def check_manifests():
 
 def check_package(name, package, files, readme):
     """Check what crates.io and docs.rs show of a package, and that the archive has no tests."""
-    for key in ("description", "license", "repository", "homepage", "documentation", "readme", "rust-version"):
+    for key in ("description", "license", "repository", "documentation", "readme", "rust-version"):
         if not package.get(key):
             raise ValueError(f"{name}: no {key}")
+    # The documentation of the command is the site itself, and Cargo warns if both links are the same.
+    if not package.get("homepage") and name != COMMAND:
+        raise ValueError(f"{name}: no homepage")
     if not 1 <= len(package["keywords"]) <= 5 or any(len(keyword) > 20 for keyword in package["keywords"]):
         raise ValueError(f"{name}: crates.io takes up to five keywords of up to 20 characters")
     if not package["categories"] or not CATEGORIES.issuperset(package["categories"]):
