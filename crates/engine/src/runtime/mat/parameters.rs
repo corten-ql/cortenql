@@ -6,11 +6,7 @@ use std::sync::Arc;
 
 use apollo_compiler::Name;
 
-use super::{
-    and, FilterResult, KeyTree, LedgerMatSource, LedgerReader, MatLedger, MatPath, OutputFilter, Segment,
-    VariableInliner,
-};
-use crate::api::resolution_policy::ResolutionPolicy;
+use super::{KeyTree, LedgerReader, MatLedger, MatPath, Segment, VariableInliner};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{illegal_state, result_key};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
@@ -37,63 +33,25 @@ pub struct MatParameters {
 impl MatParameters {
     /// The request for the fields of `object`.
     ///
-    /// `shape` has the selected fields of the object, which the parameters are for. For a parent-managed object
-    /// this first asks the ledger what it has at the object, which may wait. Fails if the object has no source.
-    pub async fn create(
+    /// `shape` has the selected fields of the object, which the parameters are for. Fails if the object has no
+    /// source.
+    ///
+    /// First the filter of the source is applied to the shape. It treats only the root of the ledger as the top
+    /// level. Then the shape and the selections are wrapped in the field of each segment, from the object back to
+    /// the root of the ledger. The parameters are those of the object around each field.
+    pub fn create(
         object: &ObjectEngineResult,
         shape: &KeyTree,
         parameters: &Arc<ExecutionParameters>,
     ) -> Outcome<Self> {
-        let (source, path, is_parent_managed) = route(object)?;
-        let covered = if is_parent_managed { Some(source.ledger.subtree_at(&path).await?) } else { None };
-        Self::for_source(source, path, covered, shape, parameters)
-    }
-
-    /// `None` if [`create`](Self::create) has to be used, because it must wait. For a parent-managed object that
-    /// is the case unless its ledger is parent managed too and already covers the fields.
-    pub fn create_if_ready(
-        object: &ObjectEngineResult,
-        shape: &KeyTree,
-        parameters: &Arc<ExecutionParameters>,
-    ) -> Outcome<Option<Self>> {
-        let (source, path, is_parent_managed) = route(object)?;
-        if is_parent_managed && source.field_resolution_policy != ResolutionPolicy::ParentManaged {
-            return Ok(None);
-        }
-        let prepared = Self::for_source(source, path, None, shape, parameters)?;
-        Ok(Some(prepared).filter(|prepared| !is_parent_managed || prepared.ledger.covers(&prepared.requested_shape)))
-    }
-
-    /// Builds the request from the route of the object.
-    ///
-    /// First the shape is filtered. With `covered`, which is what the ledger has at a parent-managed object,
-    /// introspection fields are dropped and nothing is requested below a top-level field that is covered.
-    /// Without it the filter of the source applies, which treats only the root of the ledger as the top level.
-    ///
-    /// Then the shape and the selections are wrapped in the field of each segment, from the object back to the
-    /// root of the ledger. The parameters are those of the object around each field.
-    fn for_source(
-        source: &LedgerMatSource,
-        path: MatPath,
-        covered: Option<KeyTree>,
-        shape: &KeyTree,
-        parameters: &Arc<ExecutionParameters>,
-    ) -> Outcome<Self> {
-        let shape = match covered {
-            Some(covered) => {
-                // What is below a covered field is read by the object there, in its own way.
-                let traversal = move |object_type: &Name, key: &Key, top_level: bool| match top_level
-                    && covered.contains_key(object_type, key)
-                {
-                    true => FilterResult::KeepWithoutChildren,
-                    false => FilterResult::KeepAndRecurse,
-                };
-                shape.filter(&*and(Arc::new(OutputFilter::unbounded()), Arc::new(traversal)))
-            }
-            None => shape.filter(&|object_type: &Name, key: &Key, top_level: bool| {
-                source.mat_filter.apply(object_type, key, top_level && path.segments.is_empty())
-            }),
-        };
+        let source = object.mat_source().ok_or_else(|| {
+            let type_name = &object.object_type().name;
+            illegal_state(format!("MatParameters requires a ledger-backed OER, found no backing at {type_name}"))
+        })?;
+        let (source, path) = source.route(object.object_type());
+        let shape = shape.filter(&|object_type: &Name, key: &Key, top_level: bool| {
+            source.mat_filter.apply(object_type, key, top_level && path.segments.is_empty())
+        });
         let mut shape = shape.without_empty_type_branches();
 
         // Goes back to the root of the ledger.
@@ -140,16 +98,6 @@ impl MatParameters {
             self.root_node_id.clone(),
         )
     }
-}
-
-/// The ledger of the object, the way to it, and whether its parent is responsible for its fields.
-fn route(object: &ObjectEngineResult) -> Outcome<(&LedgerMatSource, MatPath, bool)> {
-    let source = object.mat_source().ok_or_else(|| {
-        let type_name = &object.object_type().name;
-        illegal_state(format!("MatParameters requires a ledger-backed OER, found no backing at {type_name}"))
-    })?;
-    let (ledger, path) = source.route(object.object_type());
-    Ok((ledger, path, source.field_resolution_policy() == ResolutionPolicy::ParentManaged))
 }
 
 /// The parameters of the field that the segment is for, and those of the object around it.

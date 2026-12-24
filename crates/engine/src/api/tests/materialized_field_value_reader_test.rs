@@ -8,7 +8,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader as Default_, MaterializedFieldValueReader, ReadResult,
 };
-use crate::api::resolution_policy::ResolutionPolicy;
 
 /// Returns the same for every selection. Without `selections`, listing them is a mistake.
 struct TestObject {
@@ -116,11 +115,4 @@ fn not_ready() {
     assert_eq!(Ok(None), Default_.read_if_ready(&source, "name", "alias"));
     let ready = object_data(&query_type("name: String"), json!({ "name": "Ada" }));
     assert_eq!(Ok(None), CustomReader.read_if_ready(&*ready, "name", "alias"));
-}
-#[test]
-fn inherits_the_policy() {
-    let source = object_data(&query_type("name: String"), json!({}));
-    for policy in [ResolutionPolicy::Standard, ResolutionPolicy::ParentManaged] {
-        assert_eq!(policy, Default_.resolution_policy(&*source, policy));
-    }
 }

@@ -9,7 +9,6 @@ use cortenql_errors::throwable::{CortenQLException, Throwable};
 use super::{filter_plan, key_tree, KeyTree, MatResult, MatSource, PlanContext, Segment};
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::result_path::ResultPath;
 use crate::runtime::exceptions::{
     unwrap_concurrency_wrappers, unwrap_exception_for_error, FieldFetchingException, InternalEngineException,
@@ -99,26 +98,12 @@ pub(crate) fn failed_result(
     MatResult::new(requested.clone(), Err(failure))
 }
 
-/// Whether the value that the current object came from supplies this field, although it has a resolver.
-fn parent_supplies(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
-    let source = parameters.current_object_engine_result.mat_source();
-    let parent_type = parameters.step_info.object_type()?;
-    Ok(source.is_some_and(|source| source.supplies_field(parent_type, field.field_name())))
-}
-
 /// Whether the resolver of the field can be run again for more fields of its value.
 ///
-/// It can if materialization is enabled, the current object is not parent managed, the object does not get the
-/// field from the value it came with, and the settings make the field eligible.
+/// It can if materialization is enabled and the resolver is selective.
 pub fn is_field_mat_backed(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<bool> {
     let request = &parameters.request;
-    let source = parameters.current_object_engine_result.mat_source();
-    let parent_policy = source.map_or(parameters.resolution_policy, |source| source.field_resolution_policy());
-    if !request.mat.is_enabled
-        || parent_policy == ResolutionPolicy::ParentManaged
-        // A supplied field is covered by the ledger of the value that supplies it.
-        || parent_supplies(parameters, field)?
-    {
+    if !request.mat.is_enabled {
         return Ok(false);
     }
     let parent_type = &parameters.step_info.object_type()?.name;
@@ -136,26 +121,19 @@ pub fn is_node_mat_backed(parameters: &ExecutionParameters, object_type: &str) -
 
 /// The source of an object that came with its parent. `None` if it did not.
 ///
-/// The object is embedded if the current object has a source and the field has no resolver, or the parent is
-/// parent managed, or the parent supplies the field. A standard object below a parent-managed one is not.
+/// The object is embedded if the current object has a source and the field has no resolver.
 /// `indices` are the positions of the object in the value of the field.
 pub fn embedded_mat_source(
     parameters: &ExecutionParameters,
     field: &CollectedField,
     object_type: &GraphQLObjectType,
     indices: &[usize],
-    resolution_policy: ResolutionPolicy,
 ) -> Outcome<Option<Arc<MatSource>>> {
     let request = &parameters.request;
     let parent = &parameters.current_object_engine_result;
     let Some(source) = parent.mat_source().filter(|_| request.mat.is_enabled) else { return Ok(None) };
-    let is_parent_managed = source.field_resolution_policy() == ResolutionPolicy::ParentManaged;
-    if is_parent_managed && resolution_policy == ResolutionPolicy::Standard {
-        return Ok(None);
-    }
     let parent_type = &parameters.step_info.object_type()?.name;
-    let has_resolver = request.dispatcher_registry.field_resolver(parent_type, field.field_name()).is_some();
-    if has_resolver && !is_parent_managed && !parent_supplies(parameters, field)? {
+    if request.dispatcher_registry.field_resolver(parent_type, field.field_name()).is_some() {
         return Ok(None);
     }
     Ok(Some(Arc::new(MatSource::Embedded {
@@ -166,7 +144,6 @@ pub fn embedded_mat_source(
             key: result_key(parameters, field)?,
             indices: indices.to_vec(),
         },
-        field_resolution_policy: resolution_policy,
     })))
 }
 
@@ -180,7 +157,7 @@ pub(crate) fn materialized_object(
     value: &EngineValue,
     indices: &[usize],
 ) -> Outcome<Option<Arc<dyn EngineObjectData>>> {
-    use crate::runtime::execution::field_helpers::{to_fetched_value, unwrap_resolution_value};
+    use crate::runtime::execution::field_helpers::to_fetched_value;
     use crate::runtime::execution::field_resolver::kind_of;
 
     let coordinate = format!("{}.{}", parameters.step_info.object_type()?.name, parameters.field()?.field_name());
@@ -188,8 +165,7 @@ pub(crate) fn materialized_object(
         let message = format!("materialization for {coordinate} returned {what}");
         Err(materialization_exception(message, Some(parameters), None))
     };
-    let unwrapped = |value: &EngineValue| unwrap_resolution_value(value, ResolutionPolicy::Standard).0.clone();
-    let mut current = unwrapped(value);
+    let mut current = value.clone();
     for &index in indices {
         let items = match &current {
             EngineValue::Null => return Ok(None),
@@ -201,7 +177,7 @@ pub(crate) fn materialized_object(
         };
         let item = to_fetched_value(parameters, item.clone());
         parameters.plan.error_accumulator.add_all(item.errors);
-        current = unwrapped(&item.value);
+        current = item.value;
     }
     if current.is_null() {
         return Ok(None);

@@ -13,7 +13,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
 };
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::mat::{
@@ -39,9 +38,6 @@ impl MatLedger for MockLedger {
     }
     fn resolve_source_if_ready(&self, path: &MatPath, key: &Key) -> Outcome<Option<LedgerSource>> {
         Ok(self.is_ready.then(|| (self.source_for)(path, key)))
-    }
-    fn subtree_at<'a>(&'a self, _: &'a MatPath) -> BoxFuture<'a, Outcome<KeyTree>> {
-        unreachable!()
     }
 }
 fn ledger(source_for: impl Fn(&MatPath, &Key) -> LedgerSource + Send + Sync + 'static) -> Arc<MockLedger> {
@@ -179,15 +175,12 @@ fn ledgers_do_not_claim_coverage_by_default() {
 fn embedded_sources_lead_to_the_ledger() {
     let schema = plain_schema("type Query { x: Int } type Root { child: Child } type Child { children: [Child] }");
     let (root, child) = (object_type(&schema, "Root"), object_type(&schema, "Child"));
-    let mut source = LedgerMatSource::new(ledger(|_, _| unreachable!()));
-    source.supplied_fields = Some(Arc::new(|ty: &GraphQLObjectType, field: &str| ty.name == "Child" && field == "x"));
-    let source = Arc::new(MatSource::Ledger(source));
+    let source = Arc::new(MatSource::Ledger(LedgerMatSource::new(ledger(|_, _| unreachable!()))));
     let embedded = |parent_type: &GraphQLObjectType, parent: &Arc<MatSource>, field, indices| {
         Arc::new(MatSource::Embedded {
             parent_type: parent_type.clone(),
             parent: parent.clone(),
             segment: Segment { object_type: name("Child"), key: key(field), indices },
-            field_resolution_policy: ResolutionPolicy::ParentManaged,
         })
     };
     let outer = embedded(&root, &source, "child", vec![]);
@@ -199,8 +192,4 @@ fn embedded_sources_lead_to_the_ledger() {
     assert_eq!(path.root_type, "Root");
     let steps: Vec<_> = path.segments.iter().map(|s| (s.key.name().as_str(), &*s.indices)).collect();
     assert_eq!(vec![("child", &[][..]), ("children", &[3][..])], steps);
-
-    assert!(inner.supplies_field(&child, "x") && !inner.supplies_field(&root, "x"));
-    assert_eq!(ResolutionPolicy::Standard, source.field_resolution_policy());
-    assert_eq!(ResolutionPolicy::ParentManaged, inner.field_resolution_policy());
 }

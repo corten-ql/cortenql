@@ -285,8 +285,6 @@ impl KeyTree {
         let result = self.filter_map(|name, fields| {
             Some(filter_map_fields(fields, |key, sub| match filter.apply(name, key, top_level) {
                 FilterResult::Drop => None,
-                FilterResult::KeepWithoutChildren if sub.is_empty() => Some(sub.clone()),
-                FilterResult::KeepWithoutChildren => Some(Self::empty()),
                 FilterResult::KeepAndRecurse => Some(sub.filter_with(filter, false, memo)),
             }))
         });
@@ -400,13 +398,11 @@ impl fmt::Debug for KeyTree {
     }
 }
 
-/// What a `KeyTreeFilter` decides for a field. From most to least restrictive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+/// What a `KeyTreeFilter` decides for a field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterResult {
     /// The field is removed, with everything below it.
     Drop,
-    /// The field stays, with nothing below it.
-    KeepWithoutChildren,
     /// The field stays, and the filter is applied to the fields below it.
     KeepAndRecurse,
 }
@@ -437,30 +433,4 @@ impl KeyTreeFilter for KeepAll {
     fn keeps_all(&self) -> bool {
         true
     }
-}
-
-/// The filter that drops everything.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DropAll;
-impl KeyTreeFilter for DropAll {
-    fn apply(&self, _: &Name, _: &Key, _: bool) -> FilterResult {
-        FilterResult::Drop
-    }
-}
-
-/// A filter that takes the more restrictive of both results. `right` is not asked if `left` drops the field.
-pub fn and(left: Arc<dyn KeyTreeFilter>, right: Arc<dyn KeyTreeFilter>) -> Arc<dyn KeyTreeFilter> {
-    Arc::new(move |type_name: &Name, key: &Key, top_level: bool| match left.apply(type_name, key, top_level) {
-        FilterResult::Drop => FilterResult::Drop,
-        result => result.min(right.apply(type_name, key, top_level)),
-    })
-}
-
-/// A filter that takes the less restrictive of both results. `right` is not asked if `left` keeps the field
-/// and recurses.
-pub fn or(left: Arc<dyn KeyTreeFilter>, right: Arc<dyn KeyTreeFilter>) -> Arc<dyn KeyTreeFilter> {
-    Arc::new(move |type_name: &Name, key: &Key, top_level: bool| match left.apply(type_name, key, top_level) {
-        FilterResult::KeepAndRecurse => FilterResult::KeepAndRecurse,
-        result => result.max(right.apply(type_name, key, top_level)),
-    })
 }
