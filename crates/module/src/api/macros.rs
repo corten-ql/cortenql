@@ -1,5 +1,8 @@
 //! What generated types have in common. The code generator writes the parts that depend on the
 //! fields of a type, and calls these macros for the rest.
+//!
+//! They are used next to the types of a schema, and one of those can be called `Ok` or `From`. So names of the standard
+//! library have their full path here.
 
 /// An enum type, such as `pub enum Episode = "Episode" { NewHope = "NEWHOPE" }`.
 #[macro_export]
@@ -36,7 +39,7 @@ macro_rules! graphql_enum {
                 $crate::api::enums::from_json(value)
             }
             fn to_json(self, _: &$crate::api::context::Context) -> $crate::api::Result<$crate::api::reexports::JsonValue> {
-                Ok($crate::api::enums::Enum::name(self).into())
+                ::core::result::Result::Ok($crate::api::enums::Enum::name(self).into())
             }
         }
         impl $crate::api::output_value::OutputValue for $name {
@@ -53,7 +56,7 @@ macro_rules! graphql_enum {
                 $crate::api::enums::from_engine(value)
             }
             fn to_engine(self, _: &$crate::api::context::Context) -> $crate::api::Result<$crate::api::reexports::EngineValue> {
-                Ok($crate::api::reexports::JsonValue::from($crate::api::enums::Enum::name(self)).into())
+                ::core::result::Result::Ok($crate::api::reexports::JsonValue::from($crate::api::enums::Enum::name(self)).into())
             }
         }
     };
@@ -89,7 +92,7 @@ macro_rules! graphql_object {
                 $crate::api::object::to_object(context, $crate::api::object::EngineObjectRef::from_value(value)?)
             }
             fn to_engine(self, _: &$crate::api::context::Context) -> $crate::api::Result<$crate::api::reexports::EngineValue> {
-                Ok(self.0.into_engine_object().into())
+                ::core::result::Result::Ok(self.0.into_engine_object().into())
             }
         }
         impl $name {
@@ -132,7 +135,7 @@ macro_rules! graphql_abstract {
                 $object($object)
             ),*
         }
-        $(impl From<$object> for $name {
+        $(impl ::core::convert::From<$object> for $name {
             fn from(object: $object) -> Self {
                 Self::$object(object)
             }
@@ -162,7 +165,7 @@ macro_rules! graphql_abstract {
                     $(<$object as $crate::api::reflect::GraphQLType>::NAME => {
                         $crate::api::object::to_object(context, object).map(Self::$object)
                     })*
-                    actual => Err($crate::api::object::not_a_subtype($type_name, actual)),
+                    actual => ::core::result::Result::Err($crate::api::object::not_a_subtype($type_name, actual)),
                 }
             }
             #[allow(unreachable_code)]
@@ -192,7 +195,7 @@ macro_rules! graphql_input {
                 $crate::api::input::from_json(context, value)
             }
             fn to_json(self, _: &$crate::api::context::Context) -> $crate::api::Result<$crate::api::reexports::JsonValue> {
-                Ok(self.0.data().clone().into())
+                ::core::result::Result::Ok(self.0.data().clone().into())
             }
         }
     };

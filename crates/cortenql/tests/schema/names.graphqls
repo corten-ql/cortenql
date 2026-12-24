@@ -1,0 +1,41 @@
+# Names that Rust, its standard library or the generated code use as well. That this compiles is the test.
+extend type Query {
+  _: Boolean
+  result: Result @resolver
+  pages(first: Int, _: Int, clone: Int): Some @resolver
+}
+
+union Result = Ok | Err
+
+type Ok implements From {
+  _: Int
+  clone: String
+}
+
+type Err implements From {
+  _: Int
+}
+
+interface From {
+  _: Int
+}
+
+enum None {
+  _
+  Ok
+}
+
+input SDL {
+  _: None
+  clone: Int
+}
+
+type Some @connection {
+  edges: [Edge]
+  pageInfo: PageInfo!
+}
+
+type Edge @edge {
+  node: Ok
+  cursor: String!
+}

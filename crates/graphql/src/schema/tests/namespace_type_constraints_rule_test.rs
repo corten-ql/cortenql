@@ -108,3 +108,16 @@ fn a_namespace_is_nothing_else() {
         check(NamespaceTypeConstraintsRule::default(), sdl, &[expected]);
     }
 }
+
+#[test]
+fn a_namespace_does_not_contain_itself() {
+    let code = "NAMESPACE_TYPE_CONTAINS_ITSELF";
+    let to_itself = "type Query { a: Int }  type Films @namespaceType { films: Films }";
+    check(NamespaceTypeConstraintsRule::default(), to_itself, &[(code, &["Films", "Films.films"])]);
+    let circle = "type Query { a: Int }  type A @namespaceType { b: B }  type B @namespaceType { a: A }";
+    let expected = [(code, &["'A'", "A.b, B.a"][..]), (code, &["'B'", "B.a, A.b"])];
+    check(NamespaceTypeConstraintsRule::default(), circle, &expected);
+    // The third one is below a circle, and is not part of it.
+    let below = format!("{circle}  extend type B {{ c: C }}  type C @namespaceType {{ d: Int }}");
+    check(NamespaceTypeConstraintsRule::default(), &below, &expected);
+}

@@ -20,9 +20,15 @@ use crate::schema_rules::{
     path_from_query_root, ResolverConfig,
 };
 
-/// Types of the standard library that the code uses. A type of the schema can have the same name.
-const STANDARD_TYPES: [(&str, &str); 3] =
-    [("Option", "::std::option::Option"), ("Vec", "::std::vec::Vec"), ("String", "::std::string::String")];
+/// What the code uses of the standard library. A type of the schema can have the same name.
+const STANDARD_NAMES: [(&str, &str); 6] = [
+    ("Option", "::std::option::Option"),
+    ("Vec", "::std::vec::Vec"),
+    ("String", "::std::string::String"),
+    ("Some", "::std::option::Option::Some"),
+    ("None", "::std::option::Option::None"),
+    ("Ok", "::std::result::Result::Ok"),
+];
 
 /// Where the generated code finds the API of CortenQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,9 +99,11 @@ struct Generator<'a> {
     types: Vec<&'a ExtendedType>,
     /// The Rust name of each of these types.
     names: HashMap<Name, String>,
+    /// The Rust modules with the markers of these types, by the Rust name of the type.
+    modules: HashMap<String, String>,
     /// All names at the top level of the code.
     scope: Scope,
-    /// The standard types that need their full path.
+    /// The standard names that need their full path.
     shadowed: HashSet<&'static str>,
     /// The types whose fields run as mutations.
     mutation_types: HashSet<Name>,
@@ -121,7 +129,7 @@ struct Accessor<'a> {
     description: Option<&'a str>,
     /// The name of the getter and of the setter.
     function: String,
-    /// Gives the failure of the field, if there was one.
+    /// The name of the getter that gives the failure of the field, if there was one. Empty for inputs.
     strict_function: String,
     ty: &'a Type,
     /// The type without lists and nulls.
@@ -150,13 +158,30 @@ impl<'a> Generator<'a> {
         let is_generated = |ty: &&ExtendedType| !ty.name().starts_with("__") && !matches!(ty, ExtendedType::Scalar(_));
         let types: Vec<_> = schema.types.values().filter(is_generated).collect();
         let mut scope = Scope::default();
-        let names: HashMap<_, _> =
-            types.iter().map(|ty| (ty.name().clone(), scope.add(pascal_case(ty.name())))).collect();
+        // The constant with the text of the schema.
+        scope.add("SDL".into());
+        let type_names = types.iter().map(|ty| ty.name());
+        let rust_names = scope.add_all(type_names.clone().map(Name::as_str), pascal_case);
+        let names: HashMap<_, _> = type_names.cloned().zip(rust_names).collect();
+        let mut with_fields: Vec<_> = types.iter().filter(|ty| !ty.is_enum()).map(|ty| &names[ty.name()]).collect();
+        with_fields.sort();
+        let modules = with_fields.into_iter().map(|name| (name.clone(), scope.add(snake_case(name)))).collect();
         let field_names = types.iter().flat_map(|ty| field_names(ty)).map(|name| pascal_case(name));
         let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
-        let shadowed = STANDARD_TYPES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
+        let shadowed = STANDARD_NAMES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
-        Self { schema, types, names, scope, shadowed, mutation_types: mutation_types(schema), foreign, api, code }
+        Self {
+            schema,
+            types,
+            names,
+            modules,
+            scope,
+            shadowed,
+            mutation_types: mutation_types(schema),
+            foreign,
+            api,
+            code,
+        }
     }
 
     /// Whether this module can use the field: it is not backing data of another module.
@@ -165,9 +190,9 @@ impl<'a> Generator<'a> {
         field.ty.inner_named_type() != "BackingData" || !is_foreign()
     }
 
-    /// The name of a standard type, with its path if a type of the schema hides it.
+    /// A name of the standard library, with its path if a type of the schema hides it.
     fn standard(&self, name: &'static str) -> &'static str {
-        let (short, full) = STANDARD_TYPES.iter().find(|(short, _)| *short == name).expect("a known standard type");
+        let (short, full) = STANDARD_NAMES.iter().find(|(short, _)| *short == name).expect("a known standard name");
         if self.shadowed.contains(short) {
             full
         } else {
@@ -268,48 +293,69 @@ impl<'a> Generator<'a> {
         parent: &ExtendedType,
         fields: impl IntoIterator<Item = &'f FieldDefinition>,
     ) -> Result<Vec<Accessor<'f>>, Throwable> {
+        let fields: Vec<_> = fields.into_iter().collect();
         let mut scope = Scope::default();
-        let accessor = |field: &'f FieldDefinition| {
+        let functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
+        // After all fields, since one can be called `filmOrThrow`.
+        let or_throw = |name: &str| snake_case(name) + "_or_throw";
+        let strict_functions = scope.add_all(fields.iter().map(|field| field.name.as_str()), or_throw);
+        let accessor = |((field, function), strict_function): ((&'f FieldDefinition, String), String)| {
             Ok(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
-                function: scope.add(snake_case(&field.name)),
-                strict_function: scope.add(snake_case(&field.name) + "_or_throw"),
+                function,
+                strict_function,
                 ty: &field.ty,
                 base: self.output_base(parent, field)?,
             })
         };
-        fields.into_iter().map(accessor).collect()
+        fields.into_iter().zip(functions).zip(strict_functions).map(accessor).collect()
     }
     /// Like [`output_accessors`](Self::output_accessors), for arguments and the fields of input types.
     fn input_accessors<'f>(
         &self,
         fields: impl IntoIterator<Item = &'f InputValueDefinition>,
     ) -> Result<Vec<Accessor<'f>>, Throwable> {
-        let mut scope = Scope::default();
-        let accessor = |field: &'f InputValueDefinition| {
+        let fields: Vec<_> = fields.into_iter().collect();
+        let functions = Scope::default().add_all(fields.iter().map(|field| field.name.as_str()), snake_case);
+        let accessor = |(field, function): (&'f InputValueDefinition, String)| {
             Ok(Accessor {
                 name: &field.name,
                 description: field.description.as_deref(),
-                function: scope.add(snake_case(&field.name)),
-                strict_function: scope.add(snake_case(&field.name) + "_or_throw"),
+                function,
+                // The values of an input cannot have failed.
+                strict_function: String::new(),
                 ty: &field.ty,
                 base: self.input_base(field)?,
             })
         };
-        fields.into_iter().map(accessor).collect()
+        fields.into_iter().zip(functions).map(accessor).collect()
     }
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
     fn docs(&mut self, indent: &str, description: Option<&str>, fallback: &str) {
-        let mut is_code = false;
         let description = description.filter(|text| !text.trim().is_empty()).unwrap_or(fallback);
+        // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
+        let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
+        // What the block of code that a line is in started with.
+        let mut fence: Option<&str> = None;
         for line in description.lines() {
             // Without this, indented lines and code would be run as tests of the documentation.
             let line = line.trim();
-            let language = if line == "```" && !is_code { "text" } else { "" };
-            is_code ^= line.starts_with("```");
-            let text = format!("{indent}/// {line}{language}");
+            let (marks, language) = code_fence(line).unwrap_or_default();
+            let mut text = format!("{indent}/// {line}");
+            match fence {
+                Some(open) if marks.starts_with(open) && language.is_empty() => fence = None,
+                None if !marks.is_empty() => {
+                    fence = Some(marks);
+                    if language.is_empty() {
+                        text += "text";
+                    } else if language.split([',', ' ']).any(|word| word == "rust") {
+                        text += ",ignore";
+                    }
+                }
+                _ => {}
+            }
             emit!(self, "{}", text.trim_end());
         }
     }
@@ -320,10 +366,11 @@ impl<'a> Generator<'a> {
         emit!(self, "\n{api}::graphql_enum! {{");
         self.docs("    ", definition.description.as_deref(), &format!("The enum `{}` of the schema.", definition.name));
         emit!(self, "    pub enum {} = \"{}\" {{", self.names[&definition.name], definition.name);
-        let mut scope = Scope::default();
-        for value in definition.values.values() {
+        let names = definition.values.keys().map(Name::as_str);
+        let names = Scope::default().add_all(names, enum_value_name);
+        for (value, name) in definition.values.values().zip(names) {
             self.docs("        ", value.description.as_deref(), &format!("`{}` in the schema.", value.value));
-            emit!(self, "        {} = \"{}\",", scope.add(enum_value_name(&value.value)), value.value);
+            emit!(self, "        {} = \"{}\",", name, value.value);
         }
         emit!(self, "    }}\n}}");
     }
@@ -344,7 +391,7 @@ impl<'a> Generator<'a> {
 
     /// Two getters for each field: one that gives `None` for a failed field, and one that gives the failure.
     fn output_getters(&mut self, name: &str, base: &str, accessors: &[Accessor]) {
-        let api = self.api;
+        let (api, none) = (self.api, self.standard("None"));
         emit!(self, "impl {name} {{");
         for Accessor { name, description, function, strict_function, ty, base: base_type } in accessors {
             self.docs("    ", *description, &format!("The field `{name}`."));
@@ -353,10 +400,10 @@ impl<'a> Generator<'a> {
             let soft = format!("{}<{}>", self.standard("Option"), self.non_null_text(ty, base_type, Place::TopLevel));
             let strict = self.type_text(ty, base_type, Place::TopLevel);
             emit!(self, "    pub fn {function}(&self) -> {api}::Result<{soft}> {{");
-            emit!(self, "        {base}.read(\"{name}\", None)\n    }}");
+            emit!(self, "        {base}.read(\"{name}\", {none})\n    }}");
             emit!(self, "    /// Like [`{function}`](Self::{function}), but gives the failure if there was one.");
             emit!(self, "    pub fn {strict_function}(&self) -> {api}::Result<{strict}> {{");
-            emit!(self, "        {base}.read_or_throw(\"{name}\", None)\n    }}");
+            emit!(self, "        {base}.read_or_throw(\"{name}\", {none})\n    }}");
         }
         emit!(self, "}}");
     }
@@ -365,16 +412,16 @@ impl<'a> Generator<'a> {
     /// the markers.
     fn field_module(&mut self, parent: &str, accessors: &[Accessor], is_output: bool) -> (String, Vec<String>) {
         let api = self.api;
-        let module = self.scope.add(snake_case(parent));
+        // The arguments of a field are not a type of the schema, so theirs is made here.
+        let module = self.modules.get(parent).cloned().unwrap_or_else(|| self.scope.add(snake_case(parent)));
         emit!(
             self,
             "/// Markers for the fields of [`{parent}`], which name a field in resolvers and selections.\n\
              pub mod {module} {{\n    {api}::graphql_fields! {{"
         );
         let mut scope = Scope::default();
-        let mut markers = vec![];
-        for Accessor { name, ty, base, .. } in accessors {
-            let marker = scope.add(pascal_case(name));
+        let markers = scope.add_all(accessors.iter().map(|accessor| accessor.name.as_str()), pascal_case);
+        for (Accessor { name, ty, base, .. }, marker) in accessors.iter().zip(&markers) {
             emit!(self, "        /// The field `{name}` of [`{parent}`](super::{parent}).");
             let value = if is_output {
                 let value = self.type_text(ty, base, Place::FieldModule);
@@ -389,7 +436,6 @@ impl<'a> Generator<'a> {
                 String::new()
             };
             emit!(self, "        pub {marker}: super::{parent}, \"{name}\"{value};");
-            markers.push(marker);
         }
         if is_output {
             emit!(self, "        /// The name of the object type, for selections.");
@@ -448,6 +494,7 @@ impl<'a> Generator<'a> {
         let (module, markers) = self.field_module(&name, &accessors, true);
         let path = path_from_query_root(self.schema, object)?;
         for (field, marker) in fields.into_iter().zip(markers) {
+            let arguments_name = format!("{name}{marker}Arguments");
             let marker = format!("{module}::{marker}");
             let is_object = self.schema.get_object(field.ty.inner_named_type()).is_some();
             let root_path = path.as_ref().filter(|_| is_object && !field.ty.is_list());
@@ -455,7 +502,7 @@ impl<'a> Generator<'a> {
             let arguments = if field.arguments.is_empty() {
                 format!("{api}::input::NoArguments")
             } else {
-                self.arguments(object, &name, field)?
+                self.arguments(object, arguments_name, field)?
             };
             if let Some(path) = root_path {
                 let path: Vec<_> = path.iter().chain([&field.name]).map(|name| format!("\"{name}\"")).collect();
@@ -617,14 +664,8 @@ impl<'a> Generator<'a> {
     }
 
     /// Generates the type for the arguments of a field, and gives its name.
-    fn arguments(
-        &mut self,
-        object: &ObjectType,
-        object_name: &str,
-        field: &FieldDefinition,
-    ) -> Result<String, Throwable> {
-        let field_name = pascal_case(&field.name);
-        let name = self.scope.add(format!("{object_name}{field_name}Arguments"));
+    fn arguments(&mut self, object: &ObjectType, name: String, field: &FieldDefinition) -> Result<String, Throwable> {
+        let name = self.scope.add(name);
         let accessors = self.input_accessors(field.arguments.iter().map(|argument: &Node<_>| &**argument))?;
         let description = format!("The arguments of `{}.{}`.", object.name, field.name);
         let schema_name = format!("\"{}_{}_Arguments\"", object.name, capitalized(&field.name));
@@ -640,6 +681,7 @@ impl<'a> Generator<'a> {
     /// Only if the field has arguments for pages.
     fn connection_arguments(&mut self, name: &str, accessors: &[Accessor]) {
         let api = self.api;
+        let (some, none, ok) = (self.standard("Some"), self.standard("None"), self.standard("Ok"));
         let find = |argument: &str| accessors.iter().find(|accessor| accessor.name == argument);
         let is_forward = find("first").or(find("after")).is_some();
         let is_backward = find("last").or(find("before")).is_some();
@@ -650,17 +692,31 @@ impl<'a> Generator<'a> {
             (false, false) => return,
         };
         let arguments = arguments.iter().map(|argument| match find(argument) {
-            Some(it) if it.ty.is_non_null() => format!("            {argument}: Some(self.{}()?),\n", it.function),
+            Some(it) if it.ty.is_non_null() => format!("            {argument}: {some}(self.{}()?),\n", it.function),
             Some(it) => format!("            {argument}: self.{}()?,\n", it.function),
-            None => format!("            {argument}: None,\n"),
+            None => format!("            {argument}: {none},\n"),
         });
         let body = format!(
             "    fn paging(&self) -> {api}::Result<{api}::input::Paging> {{\n        \
-             Ok({api}::input::Paging::{kind} {{\n{}        }})\n    }}",
+             {ok}({api}::input::Paging::{kind} {{\n{}        }})\n    }}",
             arguments.collect::<String>()
         );
         self.implement("input::ConnectionArguments", name, &body);
     }
+}
+
+/// The marks that a block of code starts or ends with, and what follows them. The block can be in a quote or a list.
+fn code_fence(line: &str) -> Option<(&str, &str)> {
+    let line = line.trim_start_matches(['>', '-', '*', '+', ' ']);
+    let mark = line.chars().next().filter(|c| matches!(c, '`' | '~'))?;
+    let (marks, language) = line.split_at(line.len() - line.trim_start_matches(mark).len());
+    // Marks of the same kind behind them make it code within a line.
+    (marks.len() >= 3 && !language.contains('`')).then_some((marks, language.trim()))
+}
+
+/// Whether the character changes the direction in which the text around it is shown.
+fn is_direction(c: char) -> bool {
+    matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// As upstream names the arguments of fields.
@@ -669,7 +725,7 @@ fn capitalized(name: &str) -> String {
     first.to_uppercase() + rest
 }
 
-/// All names of fields and arguments of a type, to see which standard types they hide.
+/// All names of fields and arguments of a type, to see which standard names they hide.
 fn field_names(ty: &ExtendedType) -> Vec<&Name> {
     match ty {
         ExtendedType::Object(object) => {
