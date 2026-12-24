@@ -149,7 +149,9 @@ impl Mapper<'_> {
         selections: Option<&dyn EngineSelectionSet>,
     ) -> Result<EngineValue, Throwable> {
         if json.is_null() {
-            return if ty.is_non_null() { Err(null_for_non_null(ty)) } else { Ok(EngineValue::Null) };
+            // `object_to_json` writes null for backing data, which only its module understands.
+            let is_allowed = !ty.is_non_null() || ty.inner_named_type() == "BackingData" && !ty.is_list();
+            return if is_allowed { Ok(EngineValue::Null) } else { Err(null_for_non_null(ty)) };
         }
         if ty.is_list() {
             let items = json.as_array().ok_or_else(|| wrong_value(ty, json))?;
