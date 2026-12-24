@@ -2,48 +2,21 @@
 //!
 //! `IntrospectionDataFetcher` is the data fetcher of `__typename`, `__schema`, `__type` and of all fields of
 //! the introspection types. `__schema` and `__type` give an opaque `Item`, a part of the schema, and the
-//! fields below read from the `Item` that is their source. `check_introspection` refuses such queries when
-//! the request disables introspection.
+//! fields below read from the `Item` that is their source. `wiring::query_limits` refuses such queries if the
+//! service does not allow them.
 use std::sync::Arc;
 
 use apollo_compiler::ast::{DirectiveDefinition, EnumValueDefinition, FieldDefinition, InputValueDefinition, Type};
 use apollo_compiler::schema::{Component, ExtendedType};
 use apollo_compiler::{Name, Node, Schema};
-use cortenql_graphql::source_location::SourceLocation;
 use serde_json::Value as JsonValue;
 
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_value::EngineValue;
-use crate::api::graphql_error::{ErrorClassification, GraphQLError};
-use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::resolvers::data_fetcher::{field_location, DataFetcher, DataFetchingEnvironment};
+use crate::runtime::execution::field_helpers::illegal_state;
+use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
-
-/// The error if the operation asks about the schema although it may not: introspection is disabled and the
-/// root selections have `__schema` or `__type`. `None` otherwise. `__typename` is always allowed.
-pub fn check_introspection(
-    parameters: &ExecutionParameters,
-    is_introspection_disabled: bool,
-) -> Outcome<Option<GraphQLError>> {
-    let schema = parameters.schema().schema();
-    let query_type = schema.schema_definition.query.as_ref().and_then(|query| schema.get_object(query));
-    let (true, Some(query_type)) = (is_introspection_disabled, query_type) else { return Ok(None) };
-    let collected = collect_fields(query_type, parameters)?;
-    let mut fields = collected.fields.values();
-    let disallowed = fields.find(|field| field.field_name() == "__schema" || field.field_name() == "__type");
-    Ok(disallowed.map(|field| introspection_disabled_error(field_location(parameters, field))))
-}
-
-/// The error for a field at `location` that introspection being disabled forbids.
-fn introspection_disabled_error(location: Option<SourceLocation>) -> GraphQLError {
-    GraphQLError {
-        locations: Some(location.into_iter().collect()),
-        error_type: ErrorClassification::of("IntrospectionDisabled"),
-        ..GraphQLError::new("Introspection has been disabled for this request")
-    }
-}
 
 /// A part of the schema, as the source of the fields of the introspection types.
 enum Item {

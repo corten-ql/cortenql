@@ -93,7 +93,6 @@ pub struct Setup {
     pub variables: JsonValue,
     pub operation_name: Option<String>,
     pub root: JsonValue,
-    pub is_introspection_disabled: bool,
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     pub missing_field_errors_enabled: bool,
@@ -112,7 +111,6 @@ impl Setup {
             variables: json!({}),
             operation_name: None,
             root: json!({}),
-            is_introspection_disabled: false,
             exception_handler: Arc::new(SimpleDataFetcherExceptionHandler),
             missing_field_reporter: Arc::new(NoopErrorReporter),
             missing_field_errors_enabled: false,
@@ -209,7 +207,6 @@ impl Setup {
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
             local_context: Default::default(),
-            is_introspection_disabled: self.is_introspection_disabled,
             use_plan_cache: false,
             plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
             instrumentation: Arc::new(WithFetchers {
