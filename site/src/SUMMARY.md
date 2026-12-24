@@ -20,6 +20,7 @@
 - [Mutations](concepts/mutations.md)
 - [Connections and pages](concepts/connections.md)
 - [Scopes](concepts/scopes.md)
+- [Subscriptions](concepts/subscriptions.md)
 - [`@defer`](concepts/defer.md)
 - [Instrumentation](concepts/instrumentation.md)
 - [Limits](concepts/limits.md)

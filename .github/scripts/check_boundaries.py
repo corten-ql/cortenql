@@ -30,6 +30,7 @@ CONFORMANCE = {
 APPS = {
     "cortenql_parity": {"cortenql", "cortenql_conformance_model"},
     "docs_snippets": {"cortenql"},
+    "docs_snippets_subscriptions": {"cortenql"},
     "cortenql_subscriptions_test": {"cortenql"},
 }
 # The packages of the workspace in examples/, in the same form. Their `cortenql` is the one of crates.io.

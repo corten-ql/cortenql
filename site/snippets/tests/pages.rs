@@ -9,6 +9,7 @@ use axum::http::header::{HeaderMap, HeaderValue, ACCEPT, CONTENT_TYPE};
 use axum::Json;
 use cortenql::prelude::*;
 use docs_snippets::*;
+use futures_util::StreamExt;
 use serde_json::{json, Value};
 
 /// The request with this name, as the page shows it.
@@ -133,6 +134,51 @@ async fn a_server_sends_deferred_fields_in_a_part_of_their_own() {
         assert_eq!("application/json", content_type);
         assert!(body.contains("recommendations") && !body.contains("hasNext"), "{body}");
     }
+}
+
+#[tokio::test]
+async fn each_sale_is_an_event() {
+    let (service, stock) = docs_snippets_subscriptions::service().await.unwrap();
+    let input = ExecutionInput::builder().operation_text(request("subscriptions")).partial_response(true);
+    let result = service.execute(input.build().unwrap(), &SchemaId::Base).await.unwrap();
+    assert!(result.is_subscription());
+    let mut results = result.into_payloads();
+    let mut responses: Vec<Value> = vec![];
+    for _ in 0..2 {
+        stock.sell("111");
+        stock.sell("222");
+        responses.push(results.next().await.unwrap().unwrap().to_specification().into());
+    }
+    check("subscriptions", responses.into());
+}
+
+#[tokio::test]
+async fn a_server_sends_events() {
+    let (service, stock) = docs_snippets_subscriptions::service().await.unwrap();
+    let service = Arc::new(service);
+    let send = |query: String, accept: &'static str| {
+        let request = defer_http::Request { query, operation_name: None, variables: None };
+        let headers = HeaderMap::from_iter([(ACCEPT, HeaderValue::from_static(accept))]);
+        subscriptions_http::graphql(State(service.clone()), headers, Json(request))
+    };
+    let response = send(request("subscriptions"), "text/event-stream, application/json").await;
+    assert_eq!("text/event-stream", response.headers()[CONTENT_TYPE]);
+    let expected: Value = serde_json::from_str(include_str!("../requests/subscriptions.json")).unwrap();
+    let mut body = response.into_body().into_data_stream();
+    for event in expected.as_array().unwrap() {
+        stock.sell("222");
+        assert_eq!(format!("event: next\ndata: {event}\n\n"), body.next().await.unwrap().unwrap());
+    }
+
+    let (typename, data) = ("{ __typename }", r#"{"data":{"__typename":"Query"}}"#);
+    let text = |response: axum::response::Response| async {
+        String::from_utf8(axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap()
+    };
+    let response = send(typename.into(), "text/event-stream").await;
+    assert_eq!(format!("event: next\ndata: {data}\n\nevent: complete\n\n"), text(response).await);
+    assert_eq!(data, text(send(typename.into(), "text/event-stream, application/json").await).await);
+    let response = text(send(request("subscriptions"), "application/json").await).await;
+    assert!(response.contains("This is a subscription"), "{response}");
 }
 
 #[tokio::test]
