@@ -9,18 +9,18 @@ use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::ModuleException;
 use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
-use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
-use crate::runtime::tenant_loading::checker_validators::{
+use crate::runtime::module_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
 };
-use crate::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use crate::runtime::tenant_loading::executor_validator::ExecutorValidator;
-use crate::runtime::tenant_loading::missing_resolver_validator::{MissingResolverValidator, MissingResolversException};
-use crate::runtime::tenant_loading::module_resolvers::ModuleResolvers;
-use crate::runtime::tenant_loading::required_selection_set_graph::RequiredSelectionsCycleException;
-use crate::runtime::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
-use crate::runtime::tenant_loading::resolver_validators::SelectiveResolverOnMutationException;
-use crate::runtime::tenant_loading::validator::{Invalid, Unvalidated};
+use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use crate::runtime::module_loading::executor_validator::ExecutorValidator;
+use crate::runtime::module_loading::missing_resolver_validator::{MissingResolverValidator, MissingResolversException};
+use crate::runtime::module_loading::module_resolvers::ModuleResolvers;
+use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
+use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
+use crate::runtime::module_loading::resolver_validators::SelectiveResolverOnMutationException;
+use crate::runtime::module_loading::validator::{Invalid, Unvalidated};
+use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tests::failure;
 
 /// The resolvers of a module by their ID, which is `Type.field` or `Type`.

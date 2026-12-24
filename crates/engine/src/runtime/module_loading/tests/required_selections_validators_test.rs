@@ -8,13 +8,13 @@ use super::{assert_contains, at, registry, schema, Variables};
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables};
-use crate::runtime::tenant_loading::executor_validator::RequiredSelectionsValidationCtx;
-use crate::runtime::tenant_loading::required_selection_set_graph::RequiredSelectionsCycleException;
-use crate::runtime::tenant_loading::required_selections_validators::{
+use crate::runtime::module_loading::executor_validator::RequiredSelectionsValidationCtx;
+use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
+use crate::runtime::module_loading::required_selections_validators::{
     RequiredSelectionsAreAcyclic, RequiredSelectionsAreInvalid, RequiredSelectionsAreSchematicallyValid,
     RequiredSelectionsDoNotUseDefer,
 };
-use crate::runtime::tenant_loading::validator::Validator;
+use crate::runtime::module_loading::validator::Validator;
 use crate::runtime::tests::mock_registry::MockRegistry;
 use crate::runtime::tests::{failure, map, plain_schema};
 

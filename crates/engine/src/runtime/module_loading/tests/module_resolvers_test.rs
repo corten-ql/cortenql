@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use super::{assert_contains, schema, TestResolver};
 use crate::api::exceptions::ModuleException;
-use crate::runtime::tenant_loading::module_resolvers::{is_known_field, is_known_node, ModuleResolvers};
+use crate::runtime::module_loading::module_resolvers::{is_known_field, is_known_node, ModuleResolvers};
 use crate::runtime::tests::failure;
 
 const SCHEMA: &str = "type TestType { aField: String }

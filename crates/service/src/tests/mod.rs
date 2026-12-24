@@ -26,7 +26,7 @@ use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationConte
 use cortenql_engine::api::resolver_metadata::ResolverMetadata;
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::api::JsonMap;
-use cortenql_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
+use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};

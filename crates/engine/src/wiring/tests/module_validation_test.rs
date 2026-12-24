@@ -6,11 +6,11 @@ use serde_json::{json, Value};
 
 use super::harness::*;
 use crate::api::selection_set_variable::SelectionSetVariable;
-use crate::runtime::tenant_loading::checker_validators::ParentFieldInCheckerSelectionSetException;
-use crate::runtime::tenant_loading::required_selection_set_graph::RequiredSelectionsCycleException;
-use crate::runtime::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
-use crate::runtime::tenant_loading::resolver_validators::BadResolverSelectionSetTypeException;
-use crate::runtime::tenant_loading::variable_validators::InvalidVariableException;
+use crate::runtime::module_loading::checker_validators::ParentFieldInCheckerSelectionSetException;
+use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
+use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
+use crate::runtime::module_loading::resolver_validators::BadResolverSelectionSetTypeException;
+use crate::runtime::module_loading::variable_validators::InvalidVariableException;
 
 /// The error of a module where `coordinate` has these selections.
 #[track_caller]

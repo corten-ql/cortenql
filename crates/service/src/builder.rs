@@ -10,17 +10,17 @@ use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, Res
 use cortenql_engine::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::mat::MatSettings;
+use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use cortenql_engine::runtime::module_loading::missing_resolver_validator::{
+    MissingResolverValidator, MissingResolversException,
+};
+use cortenql_engine::runtime::module_loading::module_resolvers::ModuleResolvers;
+use cortenql_engine::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use cortenql_engine::runtime::query_plan::cached::MeterRegistry;
 use cortenql_engine::runtime::resolvers::dispatcher::DispatcherRegistry;
 use cortenql_engine::runtime::resolvers::exception_handler::{
     CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler,
 };
-use cortenql_engine::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use cortenql_engine::runtime::tenant_loading::missing_resolver_validator::{
-    MissingResolverValidator, MissingResolversException,
-};
-use cortenql_engine::runtime::tenant_loading::module_resolvers::ModuleResolvers;
-use cortenql_engine::runtime::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use cortenql_engine::wiring::builtin_resolvers::builtin_modules;
 use cortenql_engine::wiring::engine_configuration::EngineConfiguration;
 use cortenql_engine::wiring::engine_factory::EngineFactory;

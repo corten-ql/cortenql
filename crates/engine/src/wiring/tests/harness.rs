@@ -40,8 +40,8 @@ use crate::api::variables_resolver::{from_selection_set_variables, ResolveContex
 use crate::api::{ExecutionInput, JsonMap};
 use crate::runtime::instrumentation::engine_object_data::SharedSync;
 use crate::runtime::mat::MatSettings;
-use crate::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use crate::runtime::tenant_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
+use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use crate::wiring::builtin_resolvers::builtin_modules;
 use crate::wiring::engine_configuration::EngineConfiguration;
 use crate::wiring::engine_factory::EngineFactory;

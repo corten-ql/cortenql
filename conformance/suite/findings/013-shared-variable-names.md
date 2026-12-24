@@ -17,7 +17,7 @@ The resolver and the checker of a field both have required selections with a var
 
 ## Probable cause
 
-Ported faithfully: `crates/engine/src/runtime/tenant_loading/variable_validators.rs`.
+Ported faithfully: `crates/engine/src/runtime/module_loading/variable_validators.rs`.
 
 ## Effect on generation
 
