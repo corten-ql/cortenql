@@ -24,9 +24,10 @@ use crate::api::JsonMap;
 use crate::runtime::constraints::{is_conditional_directive, Ctx};
 use crate::runtime::execution::field_helpers::ResolverSelections;
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
-use crate::runtime::mat::{typename_syntax, VariableInliner};
+use crate::runtime::execution::variable_inliner::VariableInliner;
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
+use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
 
 /// How many levels below a resolver it is told about. Deeper objects have resolvers of their own, and syntax that is
@@ -220,7 +221,7 @@ pub enum ToldArguments {
 impl ToldArguments {
     /// For the current field with its coerced arguments.
     pub fn of(field: &ExecutionParameters, arguments: &JsonMap) -> Outcome<Self> {
-        if arguments.is_empty() || field.request.mat.is_enabled || !is_from_selective_resolver(field)? {
+        if arguments.is_empty() || !is_from_selective_resolver(field)? {
             return Ok(Self::These);
         }
         let Some((needed, object)) = NeededFields::at(field)? else { return Ok(Self::These) };

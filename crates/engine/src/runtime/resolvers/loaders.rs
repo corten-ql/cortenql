@@ -256,7 +256,7 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
                 sync_query_value_getter: getter(query_value),
             };
             let load = async {
-                let loader = context.field_data_loader(&self.resolver);
+                let loader = context.request.field_data_loader(&self.resolver);
                 loader.load(Arc::new(selector), &(Arc::new(context.clone()) as Context)).await
             };
             context.request.instrumentation.around_resolver(resolver, load.boxed()).await

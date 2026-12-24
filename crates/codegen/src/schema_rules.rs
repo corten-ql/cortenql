@@ -33,7 +33,7 @@ pub fn is_node(ty: &ExtendedType) -> bool {
 /// The arguments of `@resolver`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolverConfig {
-    /// The resolver runs again when more of its fields are needed. The argument can also be called `selective`.
+    /// The resolver gives only the fields that it is asked for. The argument can also be called `selective`.
     pub is_selective: bool,
     /// The resolver gets all objects of a request at once.
     pub is_batching: bool,

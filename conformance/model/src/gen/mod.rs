@@ -189,7 +189,6 @@ impl GenConfig {
         if own.chance(self.subscription_weight) {
             subscription::subscribe(self, &mut case, &mut own);
         }
-        exclusion::limit_repetition(&mut case);
         for (feature, correct) in exclusion::CORRECTIONS {
             if self.excluded.contains(*feature) {
                 correct(&mut case);

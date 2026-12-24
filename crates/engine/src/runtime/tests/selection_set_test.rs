@@ -1,11 +1,9 @@
-// Ported from EngineSelectionSetImplTest.kt. Cases of the same method share a test. Most of them are
-// also for selections of a plan, see `Both`.
+// Ported from EngineSelectionSetImplTest.kt. Cases of the same method share a test.
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::ast_node::parse_document;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use serde_json::json;
 
-use super::execution_selection_set_test::Both;
 use super::{failure, map, schema, select, selection, type_fields};
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
@@ -20,14 +18,14 @@ pub const SDL: &str = "
     union FooUnion = Foo
     type Baz implements Node { id: ID! }";
 
-fn mk(type_name: &str, selections: &str) -> Both {
+fn mk(type_name: &str, selections: &str) -> EngineSelectionSetImpl {
     mk_vars(type_name, selections, json!({}))
 }
-fn mk_vars(type_name: &str, selections: &str, variables: serde_json::Value) -> Both {
-    Both::new(&schema(SDL), type_name, selections, variables)
+fn mk_vars(type_name: &str, selections: &str, variables: serde_json::Value) -> EngineSelectionSetImpl {
+    select(&schema(SDL), type_name, selections, variables)
 }
-fn mk_sdl(type_name: &str, selections: &str, sdl: &str) -> Both {
-    Both::new(&schema(sdl), type_name, selections, json!({}))
+fn mk_sdl(type_name: &str, selections: &str, sdl: &str) -> EngineSelectionSetImpl {
+    select(&schema(sdl), type_name, selections, json!({}))
 }
 
 fn try_create(type_name: &str, selections: &str, keep_fragments: bool) -> Result<EngineSelectionSetImpl, Throwable> {
@@ -216,7 +214,7 @@ fn contains_selection() {
 fn field_directives_of_selection() {
     let sdl = "extend type Query { x: Int } directive @testDirective(flag: Boolean!, label: String) on FIELD";
     let text = r#"alias: x @testDirective(flag: $flag, label: "ok")"#;
-    let selections = Both::new(&schema(sdl), "Query", text, json!({ "flag": true }));
+    let selections = select(&schema(sdl), "Query", text, json!({ "flag": true }));
     let directives = selections.field_directives_of_selection("Query", "alias").unwrap().unwrap();
     assert!(directives.has_directive("testDirective", None).unwrap());
     let accepts = |expected: serde_json::Value| {
@@ -528,7 +526,7 @@ fn arguments_of_selection() {
         (with("[Input] = [{z: 1, input: null}]", input), "x", json!({}), json!({ "y": [{ "z": 1, "input": null }] })),
     ];
     for (sdl, text, variables, expected) in cases {
-        let selections = Both::new(&schema(&sdl), "Query", text, variables);
+        let selections = select(&schema(&sdl), "Query", text, variables);
         let arguments = selections.arguments_of_selection("Query", "x").unwrap();
         assert_eq!(Some(map(expected)), arguments, "{text} with {sdl}");
         assert_eq!(None, selections.arguments_of_selection("Query", "missing").unwrap());

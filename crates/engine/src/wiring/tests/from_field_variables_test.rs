@@ -437,8 +437,6 @@ async fn a_resolver_sees_the_variables_of_its_own_object() {
         .value("Query.items", json!([{"z": 1}, {"z": 2}, {"z": 3}]))
         .field("Item.x", x.selecting("Item", "inner { y(b: $v) } z", "", &[object_field("v", "z")]).unwrap())
         .field("Item.inner", inner)
-        // With materialization, each object gets selections of its own.
-        .config(|config| config.mat.is_enabled = false)
         .engine();
     let expected = json!({"items": [{"x": {"b": 1}}, {"x": {"b": 2}}, {"x": {"b": 3}}]});
     runner.assert_data("{ items { x } }", expected).await;
