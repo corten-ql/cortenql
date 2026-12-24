@@ -18,7 +18,6 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::scalars::{java_string, scalar_type, CoercingException, CoercionStage};
 use serde_json::Value as JsonValue;
 
-use crate::api::checker_result::CheckerResult;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::JsonMap;
@@ -29,7 +28,9 @@ use crate::runtime::execution::field_helpers::{
     collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
-use crate::runtime::execution::field_resolver::{fetch_plain_field, fetch_plain_list, raw_result, PlainList};
+use crate::runtime::execution::field_resolver::{
+    check_failure, fetch_plain_field, fetch_plain_list, raw_result, PlainList,
+};
 use crate::runtime::execution::group::{execution_groups, Work};
 use crate::runtime::execution::object_engine_result::{
     FieldCell, LazyResolutionResult, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -266,7 +267,7 @@ impl FetchedField {
     }
     /// Completes the field, with its access check.
     fn complete(self) -> Outcome<Completed> {
-        let result = checked_result(self.raw, self.check)?;
+        let result = checked_result(self.raw, self.check, &self.parameters)?;
         complete_field(self.field, self.parameters, result)
     }
 }
@@ -288,31 +289,31 @@ fn complete_field(
 
 /// The result, or the failure of the access check.
 ///
-/// The check is ignored if there is none, and if there is no value to guard: the field failed, or it is an object
-/// that resolved to null.
-fn checked_result(raw: Value<SlotValue>, check: Value<SlotValue>) -> Outcome<Value<Arc<FieldResolutionResult>>> {
+/// A client without access only learns that. If the field failed as well, its failure goes to the exception handler,
+/// which can report it, but not into the response.
+fn checked_result(
+    raw: Value<SlotValue>,
+    check: Value<SlotValue>,
+    parameters: &Arc<ExecutionParameters>,
+) -> Outcome<Value<Arc<FieldResolutionResult>>> {
     let result = raw.map(raw_result)?;
     if matches!(check, Value::Ready(SlotValue::Null)) {
         return Ok(result);
     }
-    result.and_then(move |result| {
-        if !result.errors.is_empty() && matches!(result.engine_result, EngineResult::Null) {
-            return Ok(Value::Ready(result));
-        }
-        check.and_then(move |check| {
-            let SlotValue::Checker(CheckerResult::Error(error)) = check else { return Ok(Value::Ready(result)) };
-            let failure = error.error();
-            let EngineResult::Object(object) = result.engine_result.clone() else {
-                return Ok(Value::Failed(failure));
+    let parameters = parameters.clone();
+    result.then(move |result| {
+        check.then(move |check| {
+            let Some(denial) = check_failure(check) else { return Ok(Value::from_outcome(result)) };
+            let loaded = match result.as_deref() {
+                Ok(FieldResolutionResult { engine_result: EngineResult::Object(object), .. }) => object.resolution(),
+                Ok(_) => return Ok(Value::Failed(denial)),
+                Err(failure) => Value::Failed(failure.clone()),
             };
-            // A check can fail because the object turned out to be null. That does not matter then.
-            object.resolution().then(move |_| {
-                Ok(match object.is_resolved_to_null() {
-                    Ok(true) => Value::Ready(result),
-                    Ok(false) => Value::Failed(failure),
-                    // The object could not be loaded. Only this field fails, also if all of this was ready before.
-                    Err(failure) => Value::Failed(failure),
-                })
+            loaded.then(move |loaded| {
+                if let Err(failure) = loaded {
+                    handle_failure(&failure, &parameters)?;
+                }
+                Ok(Value::Failed(denial))
             })
         })
     })
@@ -423,7 +424,7 @@ fn complete_list(
     for (index, cell) in cells.iter().enumerate() {
         let item_parameters = parameters.for_list_item(index)?;
         let (raw, check) = (cell.get_value(RAW_VALUE_SLOT), cell.get_value(ACCESS_CHECK_SLOT));
-        let item = handle_failures(checked_result(raw, check)?, &item_parameters)?;
+        let item = handle_failures(checked_result(raw, check, &item_parameters)?, &item_parameters)?;
         let field = field.clone();
         items.push(item.and_then(move |item| complete_value(&field, &item_parameters, &item))?);
     }
