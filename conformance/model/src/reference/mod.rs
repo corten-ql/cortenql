@@ -487,9 +487,10 @@ impl<'a> Reference<'a> {
             Ok(value) => value,
             Err(kind) => {
                 self.saw("failure");
-                // Nothing waits for the checker.
-                self.hidden(check);
-                return self.handle_field_error(&definition.ty, path, kind);
+                // A client without access does not learn why the field failed.
+                let denial = if is_checked_first { None } else { check(self) };
+                self.saw_if(denial.is_some(), "checker.hides_failure");
+                return self.handle_field_error(&definition.ty, path, denial.map_or(kind, |denial| denial.kind));
             }
         };
         if !is_checked_first {
@@ -508,17 +509,10 @@ impl<'a> Reference<'a> {
         place: &Place,
         path: &Path,
     ) -> Complete {
-        let Some(mut denial) = denial else { return self.complete_value(ty, value, fields, place, path) };
+        let Some(denial) = denial else { return self.complete_value(ty, value, fields, place, path) };
         if let WorldValue::Object(object) = value {
-            // That there is no object is more important. Upstream: `FieldCompleter.combineValues`
-            let referred = self.hidden(|this| this.refer(object, place, path));
-            if denial.is_unread {
-                // The checker could not read what it requires, so the field fails at once and nothing waits for the
-                // node. Upstream: `FieldCompleter.combineValues`, where the failed check ends the `flatMap`.
-                let _ = self.hidden(|this| this.load(object, path));
-            } else if let Err(kind) = self.load(object, path).and(referred) {
-                denial.kind = kind;
-            }
+            // It is loaded all the same.
+            let _ = self.hidden(|this| this.refer(object, place, path).and(this.load(object, path)));
         }
         let _ = self.hidden(|this| this.complete_value(ty, value, fields, place, path));
         self.saw("checker.denies");
@@ -817,9 +811,14 @@ impl<'a> Reference<'a> {
                 Ok(arguments) => {
                     let own = format!("{place}/{key}:{}{}", field.name, canonical(&arguments.clone().into()));
                     let value = self.fetch(object, place, &own, &field.name, &arguments, path);
-                    let denial = self.check_for_reader(is_checked && value.is_ok(), |this| {
+                    let denial = self.check_for_reader(is_checked, |this| {
                         this.check_field(object, place, &own, &field.name, &arguments, path)
                     });
+                    let hides = |denial: &Denial| !denial.is_for_clients_only;
+                    let value = match (value, &denial) {
+                        (Err(_), Some(denial)) if hides(denial) => Err(denial.kind.clone()),
+                        (value, _) => value,
+                    };
                     value.and_then(|value| {
                         let of_value =
                             self.check_for_reader(is_checked, |this| this.check_value(&value, &own, denial, path));

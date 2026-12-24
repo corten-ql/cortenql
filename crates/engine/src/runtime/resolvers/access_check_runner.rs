@@ -20,7 +20,7 @@ use crate::api::JsonMap;
 use crate::runtime::execution::field_helpers::{illegal_state, ResolvedVariables, VariableSource};
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::launch_query_plan;
-use crate::runtime::execution::object_engine_result::{ObjectEngineResult, SlotValue};
+use crate::runtime::execution::object_engine_result::{LazyResolutionResult, ObjectEngineResult, SlotValue};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::flatten_index;
@@ -57,7 +57,8 @@ pub fn field_check(
 /// Starts the check of the type of `object`, which the current field or one of its items resolved to.
 ///
 /// Returns a ready null if the type has no checker. Otherwise the child plans that the checker requires on this
-/// type are launched on `object` first, and the checker runs without arguments.
+/// type are launched on `object` first, and the checker runs without arguments. The result does not
+/// count if the object turns out to be null. Then there is nothing to guard, and the checker may have failed for that.
 pub fn type_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
@@ -84,15 +85,21 @@ pub fn type_check(
         };
         launch_query_plan(&parameters, plan, target, &resolved, &[])?;
     }
-    execute(&parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type)
+    let check = execute(&parameters, environment, checker, object, Arc::default(), &resolved, CheckerType::Type)?;
+    object.resolution().then(|state| {
+        Ok(match state {
+            Ok(LazyResolutionResult::Null) => Value::Ready(SlotValue::Checker(CheckerResult::Success)),
+            _ => check,
+        })
+    })
 }
 
 /// Adds the check of the type that the field resolves to, and returns the combined check.
 ///
 /// Only fields of a named (non-list) type are handled: items of lists are checked on their own. `field_check` is
-/// returned unchanged if the type cannot have a checker or the field resolved to null. If both checks exist, their
-/// results are combined once both are ready, the type result first. Fails if the field result is neither an object
-/// nor null.
+/// returned unchanged if the type cannot have a checker, or the field failed or resolved to null. If both checks
+/// exist, their results are combined once both are ready, the type result first. Fails if the field result is neither
+/// an object nor null.
 pub fn combine_with_type_check(
     parameters: &Arc<ExecutionParameters>,
     environment: &Arc<DataFetchingEnvironment>,
@@ -111,7 +118,8 @@ pub fn combine_with_type_check(
     }
     let (parameters, environment) = (parameters.clone(), environment.clone());
     let scope = parameters.scope().clone();
-    let check = field_result.and_then(move |result| {
+    let check = field_result.then(move |result| {
+        let Ok(result) = result else { return Ok(field_check) };
         let object = match &result.engine_result {
             EngineResult::Object(object) => object,
             EngineResult::Null => return Ok(field_check),
