@@ -143,5 +143,7 @@ fn inputs_become_json_and_back() {
     assert_eq!(json!({ "text": "a", "nested": nested, "__typename": "SearchFilter" }), json);
     assert_eq!(filter, input_from_json(&context(), &json).unwrap());
     assert_error("Failed to init RenameById", input_from_json::<RenameById>(&context(), &json!({ "title": "a" })));
+    let nested = json!({ "byId": { "title": "a" } });
+    assert_error("Field RenameById.id is required", input_from_json::<RenameFilmInput>(&context(), &nested));
     assert_error("for type Episode", input_from_json::<SearchFilter>(&context(), &json!({ "episode": 5 })));
 }
