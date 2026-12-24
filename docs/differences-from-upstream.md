@@ -61,6 +61,7 @@ Builders of generated types collect the first error and report it from `build()`
 - No mutation runs after one that makes the data null, such as a failed field that is `Int!`, as the specification says. The same holds within the objects that group mutations. Upstream runs the others and then answers null.
 - After each mutation field, nodes and required fields of the query type are loaded again, and `ctx.query` in the resolver of a mutation reads nodes again each time. Upstream loads them once for the whole request, so the second mutation of a request answers with the data from before it.
 - A resolver that waits for a node that waits for this resolver gets an error. Upstream waits forever.
+- The operations of `ctx.query` and `ctx.mutation` are validated against the full schema before they run. Upstream only looks up their fields, so it accepts a field with two different arguments, a variable that is not declared, and a mutation in `ctx.query`.
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as the specification says. Upstream fails.
 - If a field fails because of a field with the same path, as a required field or in `ctx.query`, the error has the reason. Upstream has an internal error in its place.
 - Operations that resolvers start can be at most 100 within each other. Upstream has no limit.
