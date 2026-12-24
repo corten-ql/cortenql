@@ -1,6 +1,6 @@
 //! The expansion of `#[provide]`: the struct or the function as it is, followed by an entry in the list of providers.
-use proc_macro2::{Span, TokenStream as Tokens};
-use quote::quote;
+use proc_macro2::{Span, TokenStream as Tokens, TokenTree};
+use quote::{quote, ToTokens};
 use syn::{Error, FnArg, GenericArgument, Item, PathArguments, Result, ReturnType, Type};
 
 use crate::types::{always_there, only_lifetimes, plain};
@@ -20,6 +20,22 @@ fn inside<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
     match arguments.args.first() {
         Some(GenericArgument::Type(inner)) => Some(inner),
         _ => None,
+    }
+}
+
+/// Fails if the type has an `impl Trait`, which no other code can name.
+fn has_name(ty: &Type) -> Result<()> {
+    fn has_impl(tokens: Tokens) -> bool {
+        tokens.into_iter().any(|token| match token {
+            TokenTree::Ident(name) => name == "impl",
+            TokenTree::Group(group) => has_impl(group.stream()),
+            _ => false,
+        })
+    }
+    let message = "a service is found by its type, so the type needs a name: write `Arc<dyn Trait>` for `impl Trait`";
+    match has_impl(ty.to_token_stream()) {
+        true => Err(Error::new_spanned(ty, message)),
+        false => Ok(()),
     }
 }
 
@@ -52,12 +68,14 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
             let ReturnType::Type(_, output) = &signature.output else {
                 return Err(Error::new_spanned(signature, usage));
             };
+            has_name(output)?;
             let name = &signature.ident;
             let arguments = signature.inputs.iter().map(|argument| match argument {
                 FnArg::Typed(parameter) if matches!(plain(&parameter.ty), Type::Reference(_)) => {
                     Err(Error::new_spanned(&parameter.ty, "a service that another one is made of is an `Arc<T>`"))
                 }
                 FnArg::Typed(parameter) => {
+                    has_name(&parameter.ty)?;
                     always_there(&parameter.attrs).map(|()| quote!(__injector.require_for(stringify!(#name))?))
                 }
                 FnArg::Receiver(_) => Err(Error::new_spanned(argument, "#[provide] needs a function outside an impl")),
@@ -141,6 +159,8 @@ mod tests {
             ("async fn films() -> Films { todo!() }", "cannot be async"),
             ("fn films<T>() -> Films { todo!() }", "cannot be generic"),
             ("fn cast(films: &Films) -> Cast { todo!() }", "is an `Arc<T>`"),
+            ("fn clock() -> Result<impl Clock> { todo!() }", "write `Arc<dyn Trait>` for `impl Trait`"),
+            ("fn cast(clock: Arc<impl Clock>) -> Cast { todo!() }", "write `Arc<dyn Trait>` for `impl Trait`"),
             ("fn films() {}", "#[provide] needs a struct that has Default, or a function"),
         ] {
             let code = entry_of(item);
