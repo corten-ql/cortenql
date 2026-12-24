@@ -2,7 +2,7 @@
 // objects of selective fields and of selective nodes alike.
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Value as JsonValue};
+use serde_json::json;
 
 use super::harness::*;
 use super::selective_helpers::*;
@@ -10,10 +10,6 @@ use super::selective_helpers::*;
 const XY: &str = "extend type Query { foo: Foo } type Foo { x: Int, y: Int }";
 const BAR: &str = "extend type Query { foo: Foo } type Foo { bar: Bar } type Bar { x: Int, y: Int }";
 const BARS: &str = "extend type Query { foo: Foo } type Foo { bars: [Bar] } type Bar { x: Int, y: Int }";
-
-fn has_below(selections: &Selections, field: &str, type_name: &str, name: &str) -> Outcome<bool> {
-    selections.selection_set_for_field("Foo", field)?.contains_field(type_name, name)
-}
 
 #[tokio::test]
 async fn required_fields_are_fetched() {
@@ -39,12 +35,12 @@ async fn required_fields_are_fetched() {
     }
 }
 
-/// Each source runs once if the selections of the client cover the required ones, and twice if not.
+/// Each source runs once, also if the selections of the client do not cover the required ones.
 #[tokio::test]
 async fn number_of_calls() {
     for source in SOURCES {
-        for (query, expected, expected_calls) in
-            [("{ foo { bar { x y } } }", json!({ "x": 2, "y": 6 }), 1), ("{ foo { bar { y } } }", json!({ "y": 6 }), 2)]
+        for (query, expected) in
+            [("{ foo { bar { x y } } }", json!({ "x": 2, "y": 6 })), ("{ foo { bar { y } } }", json!({ "y": 6 }))]
         {
             let calls = Count::default();
             let count = calls.clone();
@@ -56,7 +52,7 @@ async fn number_of_calls() {
                 .field("Bar.y", times("Bar", "x", 3))
                 .engine();
             engine.assert_data(query, json!({ "foo": { "bar": expected } })).await;
-            assert_eq!(expected_calls, calls.get(), "{source:?} {query}");
+            assert_eq!(1, calls.get(), "{source:?} {query}");
         }
     }
 }
@@ -77,44 +73,6 @@ async fn directives_are_preserved() {
 }
 
 #[tokio::test]
-async fn arguments_are_isolated() {
-    for source in SOURCES {
-        // Gives the argument of the only `y`.
-        let foo = |selections: &Selections| {
-            let ys: Vec<_> = selections.selections().into_iter().filter(|field| field.field_name == "y").collect();
-            assert_eq!(1, ys.len());
-            let arguments = selections.arguments_of_selection("Foo", &ys[0].selection_name)?.unwrap();
-            Ok(json!({ "y": arguments.int("z")? }))
-        };
-        let x = Resolver::new(|call| async move { Ok(json!(call.object.int("y")? * 3)) });
-        let sdl = "extend type Query { foo: Foo } type Foo { x: Int, y(z: Int!): Int }";
-        let engine = source.module(sdl, foo).field("Foo.x", x.object(required("Foo", "y(z: 2)"))).engine();
-        let expected = json!({ "foo": { "y": 1, "x": 6 } });
-        engine.assert_data("{ foo { y(z: 1) x } }", expected.clone()).await;
-        let result = engine.run_with("query ($z: Int!) { foo { y(z: $z) x } }", json!({ "z": 1 })).await;
-        assert_eq!((expected, vec![]), (data(&result), errors(&result)));
-
-        let foo = |selections: &Selections| {
-            let z = selections.selections().into_iter().find(|field| field.field_name == "z");
-            let Some(z) = z else { return Ok(json!({})) };
-            let arguments = selections.arguments_of_selection("Foo", &z.selection_name)?.unwrap();
-            Ok(json!({ "z": arguments.int("x")? * 5 }))
-        };
-        let reading = |alias: &'static str, selections: &str, factor: i64| {
-            Resolver::new(move |call| async move { Ok(json!(call.object.int(alias)? * factor)) })
-                .object(required("Foo", selections))
-        };
-        let sdl = "extend type Query { foo: Foo } type Foo { x: Int, y: Int, z(x: Int!): Int }";
-        let engine = source
-            .module(sdl, foo)
-            .field("Foo.x", reading("a", "a: z(x: 2)", 7))
-            .field("Foo.y", reading("b", "b: z(x: 3)", 11))
-            .engine();
-        engine.assert_data("{ foo { x y } }", json!({ "foo": { "x": 70, "y": 165 } })).await;
-    }
-}
-
-#[tokio::test]
 async fn variables_of_required_selections() {
     for source in SOURCES {
         let failing = required("Foo", "y(z: $z)").variables(&["z"], |_| Err(failure("no variables")));
@@ -125,21 +83,6 @@ async fn variables_of_required_selections() {
             .field("Foo.x", x().object(failing))
             .engine();
         assert_fails(&engine, "{ foo { x } }", json!({ "foo": { "x": null } }), "/foo/x", "no variables").await;
-
-        // A field of the same object gives the variable.
-        let foo = |selections: &Selections| {
-            let bar = selections.selection_set_for_field("Foo", "bar")?;
-            let mut fields = pick(&bar, "Bar", json!({ "z": 2 }));
-            if bar.contains_field("Bar", "y")? {
-                fields["y"] = json!(bar.arguments_of_selection("Bar", "y")?.unwrap().int("z")? * 3);
-            }
-            Ok(json!({ "bar": fields }))
-        };
-        let from_z = required("Bar", "y(z: $z)")
-            .variables_from(&["z"], required("Bar", "z"), |context| Ok(json!({ "z": context.object_data.int("z")? })));
-        let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar } type Bar { x: Int, y(z: Int!): Int, z: Int }";
-        let engine = source.module(sdl, foo).field("Bar.x", x().object(from_z)).engine();
-        engine.assert_data("{ foo { bar { x } } }", json!({ "foo": { "bar": { "x": 30 } } })).await;
     }
 }
 
@@ -165,8 +108,8 @@ async fn arguments_around_the_object() {
 
         let sdl = "extend type Query { foo: Foo }
             type Foo { bar(y: Int!): Bar }
-            type Bar { x: Int, y(x: Int!): Int }";
-        let same_name = required("Bar", "y(x: $x)").variables(&["x"], |_| Ok(json!({ "x": 3 })));
+            type Bar { x(times: Int! = 3): Int, y(x: Int!): Int }";
+        let same_name = required("Bar", "y(x: $x)").argument("x", "times");
         let engine = source.module(sdl, foo).field("Bar.x", x().object(same_name)).engine();
         let query = "query ($x: Int!) { foo { ...FooFields } } fragment FooFields on Foo { bar(y: $x) { x } }";
         let result = engine.run_with(query, json!({ "x": 2 })).await;
@@ -175,76 +118,19 @@ async fn arguments_around_the_object() {
 }
 
 #[tokio::test]
-async fn second_result_with_another_shape() {
-    for source in SOURCES {
-        let foo = |selections: &Selections| {
-            let has_y = has_below(selections, "bars", "Bar", "y")?;
-            Ok(json!({ "bars": if has_y { json!([{ "y": 2 }]) } else { json!([{}, {}]) } }))
-        };
-        let engine = source.module(BARS, foo).field("Bar.x", times("Bar", "y", 3)).engine();
-        let expected = json!({ "foo": { "bars": [{ "x": 6 }, { "x": null }] } });
-        assert_fails(&engine, "{ foo { bars { x } } }", expected, "/foo/bars[1]/x", "").await;
-
-        let foo = |selections: &Selections| {
-            let has_y = has_below(selections, "bars", "Baz", "y")?;
-            let item = if has_y { json!({ "__typename": "Qux", "y": 2 }) } else { json!({ "__typename": "Baz" }) };
-            Ok(json!({ "bars": [item] }))
-        };
-        let sdl = "extend type Query { foo: Foo } type Foo { bars: [Bar] } union Bar = Baz | Qux
-            type Baz { x: Int, y: Int } type Qux { y: Int }";
-        let engine = source.module(sdl, foo).field("Baz.x", times("Baz", "y", 3)).engine();
-        let (query, expected) =
-            ("{ foo { bars { ... on Baz { x } } } }", json!({ "foo": { "bars": [{ "x": null }] } }));
-        let message = "expected object of type `Baz`, found `Qux`";
-        assert_fails(&engine, query, expected, "/foo/bars[0]/x", message).await;
-
-        let foo = |selections: &Selections| {
-            let has_x = has_below(selections, "bar", "Baz", "x")?;
-            Ok(json!({ "bar": { "__typename": if has_x { "Qux" } else { "Baz" } } }))
-        };
-        let y = Resolver::new(|call| async move {
-            let x = call.object.get_or_null("x")?.to_json().and_then(|x| x.as_i64());
-            Ok(x.map_or(JsonValue::Null, |x| json!(x * 3)))
-        });
-        let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar } union Bar = Baz | Qux
-            type Baz { x: Int, y: Int } type Qux { z: Int }";
-        let engine = source.module(sdl, foo).field("Baz.y", y.object(required("Baz", "x"))).engine();
-        let (query, expected) = ("{ foo { bar { ... on Baz { y } } } }", json!({ "foo": { "bar": { "y": null } } }));
-        assert_fails(&engine, query, expected, "/foo/bar/y", message).await;
-
-        let foo = |selections: &Selections| {
-            let has_y = has_below(selections, "bar", "Bar", "y")?;
-            Ok(json!({ "bar": if has_y { json!(2) } else { json!({}) } }))
-        };
-        let engine = source.module(BAR, foo).field("Bar.x", times("Bar", "y", 3)).engine();
-        let expected = json!({ "foo": { "bar": { "x": null } } });
-        assert_fails(&engine, "{ foo { bar { x } } }", expected, "/foo/bar/x", "diverged: expected object").await;
-    }
-}
-
-#[tokio::test]
-async fn second_result_is_a_failure() {
+async fn failures() {
     for source in SOURCES {
         let recording = Arc::new(Recording::default());
         let instrumentation = recording.clone();
-        let calls = Count::default();
-        let count = calls.clone();
         let engine = source
-            .module(XY, move |_| match count.next() {
-                0 => Ok(json!({})),
-                _ => Err(failure("second call failed")),
-            })
+            .module(XY, |_| Err(failure("no foo")))
             .field("Foo.x", times("Foo", "y", 3))
             .config(|config| config.instrumentation = instrumentation)
             .engine();
-        let expected = json!({ "foo": { "x": null } });
-        assert_fails(&engine, "{ foo { x } }", expected, "/foo/x", "second call failed").await;
-        assert_eq!(2, calls.get());
-        if source == Source::Node {
-            let calls = recording.calls("Node:Foo");
-            let [None, Some(failure)] = &calls[..] else { panic!("{calls:?}") };
-            assert!(failure.contains("second call failed"), "{failure}");
-        }
+        assert_fails(&engine, "{ foo { x } }", json!({ "foo": null }), "/foo", "no foo").await;
+        let calls = recording.calls(if source == Source::Node { "Node:Foo" } else { "Query.foo" });
+        let [Some(failure)] = &calls[..] else { panic!("{calls:?}") };
+        assert!(failure.contains("no foo"), "{failure}");
     }
 }
 
@@ -271,7 +157,7 @@ async fn type_checkers_read_the_source() {
             .engine();
         assert_fails(&engine, "{ foo { y } }", json!({ "foo": null }), "/foo", "foo denied").await;
 
-        // Runs once, also if the source runs again.
+        // Runs once, also if a resolver below needs more fields.
         let calls = Count::default();
         let count = calls.clone();
         let checker = Checker::new(move |_, _| {

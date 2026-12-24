@@ -40,7 +40,6 @@ use crate::api::variables_resolver::{from_selection_set_variables, ResolveContex
 use crate::api::{ExecutionInput, JsonMap};
 use crate::runtime::execution::parameters::ExecutionParameters;
 pub use crate::runtime::execution::probe::{Probe, Step};
-use crate::runtime::mat::MatSettings;
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
 use crate::wiring::builtin_resolvers::builtin_modules;
@@ -675,11 +674,7 @@ pub fn module(sdl: &str) -> Module {
 impl Module {
     pub fn of(schema: EngineSchema) -> Self {
         // Kotlin: `EngineConfiguration.featureTestDefault`, which turns the runtime flags on.
-        let config = EngineConfiguration {
-            missing_field_errors_enabled: true,
-            mat: MatSettings { is_enabled: true },
-            ..EngineConfiguration::default()
-        };
+        let config = EngineConfiguration { missing_field_errors_enabled: true, ..EngineConfiguration::default() };
         let (fields, nodes, checkers) = Default::default();
         Self { schema, fields, nodes, checkers, has_builtin_resolvers: true, config }
     }

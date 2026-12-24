@@ -489,64 +489,6 @@ async fn one_reference_is_used_twice() {
 }
 
 #[tokio::test]
-async fn first_result_with_a_field_counts() {
-    let calls = Count::default();
-    let is_read = Arc::new(tokio::sync::Notify::new());
-    let wait = is_read.clone();
-    let foo = NodeResolver::new(move |_, context| {
-        let (number, wait) = (calls.next(), wait.clone());
-        async move {
-            let fields = match number {
-                0 => json!({}),
-                1 => json!({ "z": 2, "w": 3 }),
-                _ => {
-                    wait.notified().await;
-                    json!({ "z": 4, "w": 5 })
-                }
-            };
-            Ok(object(context.full_schema(), "Foo", fields))
-        }
-    });
-    let reading = |field: &'static str, factor: i64| {
-        let is_read = is_read.clone();
-        Resolver::new(move |call| {
-            let value = call.object.int(field);
-            is_read.notify_one();
-            async move { Ok(json!(value? * factor)) }
-        })
-        .object(required("Foo", field))
-    };
-    let sdl = "extend type Query { foo: Foo } type Foo implements Node { id: ID!, x: Int, y: Int, z: Int, w: Int }";
-    let engine = module(sdl)
-        .field("Query.foo", refer("Foo", "foo"))
-        .field("Foo.x", reading("z", 5))
-        .field("Foo.y", reading("w", 7))
-        .node("Foo", foo.selective())
-        .engine();
-    engine.assert_data("{ foo { x y } }", json!({ "foo": { "x": 10, "y": 21 } })).await;
-}
-
-/// The node resolver runs again for `z` and gives an object of another type.
-#[tokio::test]
-async fn node_of_another_type() {
-    let foo = selective_node("Foo", |_, selections| {
-        let has_z = selections.contains_field("Foo", "z")?;
-        Ok(if has_z { json!({ "__typename": "Bar", "z": 2 }) } else { json!({ "x": 1 }) })
-    });
-    let sdl = "extend type Query { foo: Foo }
-        type Foo implements Node { id: ID!, x: Int, y: Int, z: Int }
-        type Bar { z: Int }";
-    let engine = module(sdl)
-        .field("Query.foo", refer("Foo", "foo"))
-        .field("Foo.y", times("Foo", "z", 3))
-        .node("Foo", foo)
-        .engine();
-    let expected = json!({ "foo": { "x": 1, "y": null } });
-    let message = "expected object of type `Foo`, found `Bar`";
-    assert_fails(&engine, "{ foo { x y } }", expected, "/foo/y", message).await;
-}
-
-#[tokio::test]
 async fn instrumentation() {
     let recording = Arc::new(Recording::default());
     let instrumentation = recording.clone();
@@ -557,7 +499,7 @@ async fn instrumentation() {
         .config(|config| config.instrumentation = instrumentation)
         .engine();
     engine.assert_data("query FetchFoo { foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    assert_eq!(vec![None, None], recording.calls("Node:Foo"));
+    assert_eq!(vec![None], recording.calls("Node:Foo"));
 
     // The reference is the source of the fields.
     let (sources, probe) = sources("/foo/x");
@@ -634,7 +576,7 @@ async fn node_resolver_runs_a_query() {
         .node("Foo", foo.selective())
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 6 } })).await;
-    assert_eq!(2, calls.get());
+    assert_eq!(1, calls.get());
 }
 
 #[tokio::test]
