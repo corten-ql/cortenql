@@ -36,6 +36,9 @@
 - A selective resolver sees all fields that are needed of its object, also those that other resolvers and access checks require. Before, it saw only what the client selected. If it left out a field that a resolver needed, that was an error, unless `MatSettings` let the resolver run again.
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
 
+### Fixed
+- A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
+
 ## 0.1.0 - 2026-12-24
 
 The first release on crates.io. It is unstable: the API will change between 0.1 versions, and it has not been used in production. The changes are those since the pre-release below.
