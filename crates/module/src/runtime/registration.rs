@@ -119,7 +119,7 @@ pub struct Injector<'a> {
     needed: RefCell<HashMap<TypeId, &'static str>>,
     made: RefCell<HashMap<TypeId, Service>>,
     /// The types that are being made, outermost first. Finds services that need each other in a circle.
-    making: RefCell<Vec<&'static str>>,
+    making: RefCell<Vec<(TypeId, &'static str)>>,
 }
 impl Injector<'_> {
     /// The service of type `T` for a resolver. Used by `#[resolver]`.
@@ -170,11 +170,12 @@ impl Injector<'_> {
         if providers.next().is_some() {
             return error(format!("{wanted_by} needs a {name}, which the module provides more than once"));
         }
-        if self.making.borrow().contains(&name) {
-            let circle = self.making.borrow().join(" needs ");
+        // Two types can have the same name, for example in two blocks of code.
+        if self.making.borrow().iter().any(|(making, _)| *making == id) {
+            let circle = self.making.borrow().iter().map(|(_, name)| *name).collect::<Vec<_>>().join(" needs ");
             return error(format!("Provided services need each other in a circle: {circle} needs {name}"));
         }
-        self.making.borrow_mut().push(name);
+        self.making.borrow_mut().push((id, name));
         let service = (provider.provide)(self);
         self.making.borrow_mut().pop();
         let service = service?;
