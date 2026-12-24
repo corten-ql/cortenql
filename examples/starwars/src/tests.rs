@@ -389,6 +389,7 @@ async fn admins_can_change_characters() {
     assert_eq!(expected, app.data(&count).await["node"]);
     let error = app.error(Some("admin"), &delete).await;
     assert!(error.contains("Character with ID 6 not found"), "{error}");
+    assert_eq!(id("Character", "7"), app.create("Lando").await["id"]);
 }
 
 #[tokio::test]
@@ -452,6 +453,7 @@ async fn invalid_changes() {
         (format!("mutation {{ deleteCharacter(id: \"{unknown}\") }}"), "Character with ID 9999 not found"),
         (add("9999", "1"), "Film with ID 9999 not found"),
         (add("1", "9999"), "Character with ID 9999 not found"),
+        (add("1", "01"), "Character with ID 01 not found"),
         (add("1", "1"), "Character with ID 1 is already in film with ID 1"),
     ] {
         let error = app.error(Some("admin"), &mutation).await;
