@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use apollo_compiler::ast;
 use apollo_compiler::collections::IndexSet;
-use apollo_compiler::{name, Name, Node};
+use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::masked_set::MaskedSet;
@@ -19,6 +19,7 @@ use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::runtime::constraints::Constraints;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::query_plan::{Field, InlineFragment, NoChildPlans, QueryPlan, Selection, SelectionSet};
+use crate::runtime::select::typename_syntax;
 use crate::runtime::value::Outcome;
 
 /// The plan with only the fields that `shape` has.
@@ -198,16 +199,6 @@ fn inline_fragment(object_type: &Name, selection_set: Arc<SelectionSet>) -> Outc
 fn typename_selection() -> Selection {
     let field = typename_syntax();
     Selection::Field(Arc::new(Field::without_plans(field.name.clone(), field, None)))
-}
-/// The syntax of a `__typename` field, for selections that would be empty otherwise.
-pub(crate) fn typename_syntax() -> Node<ast::Field> {
-    Node::new(ast::Field {
-        alias: None,
-        name: name!("__typename"),
-        arguments: Vec::new(),
-        directives: Default::default(),
-        selection_set: Vec::new(),
-    })
 }
 
 impl Field {

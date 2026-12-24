@@ -16,6 +16,7 @@ use cortenql_graphql::type_relations::GraphQLTypeRelation;
 use cortenql_graphql::values_resolver::argument_values;
 
 use super::extensions::to_document;
+use super::extensions::typename_syntax;
 use super::field_selection_directives::FieldSelectionDirectives;
 use super::owned_selections::project_owned_plan;
 use super::selection_set::{illegal, no_selection, Context};
@@ -25,7 +26,7 @@ use crate::api::fragment::Fragment;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::JsonMap;
 use crate::runtime::constraints::Constraints;
-use crate::runtime::mat::{typename_syntax, PlanContext};
+use crate::runtime::mat::PlanContext;
 use crate::runtime::query_plan::{Field, InlineFragment, QueryPlan, Selection, SelectionSet};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 

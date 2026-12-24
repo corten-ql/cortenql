@@ -49,6 +49,7 @@ pub mod probe;
 pub(crate) mod request_scope;
 pub(crate) mod step_info;
 pub(crate) mod subscription;
+pub(crate) mod variable_inliner;
 
 use std::sync::Arc;
 
