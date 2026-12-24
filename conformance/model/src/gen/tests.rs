@@ -16,9 +16,25 @@ fn cases_are_valid() {
 }
 
 #[test]
+fn subscriptions_are_valid() {
+    let config =
+        GenConfig { subscription_weight: 1.0, mutation_weight: 0.0, checker_weight: 0.2, ..GenConfig::default() };
+    let mut count = 0;
+    for seed in 0..1000 {
+        let case = config.generate(seed);
+        if let Err(problem) = validity::check(&case) {
+            panic!("seed {seed}: {problem}\n{}", case.to_json());
+        }
+        count += usize::from(case.is_subscription());
+    }
+    assert!(count > 700, "{count}");
+}
+
+#[test]
 fn cases_survive_the_corpus() {
+    let subscriptions = GenConfig { subscription_weight: 1.0, ..GenConfig::default() };
     for seed in 0..200 {
-        let case = GenConfig::default().generate(seed);
+        let case = if seed % 2 == 0 { GenConfig::default() } else { subscriptions.clone() }.generate(seed);
         assert_eq!(case, Case::from_json(&case.to_json()).unwrap());
     }
 }

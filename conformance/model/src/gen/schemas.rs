@@ -1,8 +1,8 @@
 //! The curated schemas: those of upstream's `ArbitraryConformanceTest.kt` and `NullBubblingConformanceTest.kt`,
 //! the one of the older random test in `cortenql_engine`, and the Star Wars schema of the examples.
 //!
-//! They are written as SDL and read into the typed model once. Subscriptions are left out, since the engine does
-//! not execute them. The Star Wars schema is without CortenQL's directives, which later milestones add, and
+//! They are written as SDL and read into the typed model once. None has subscriptions. `subscription.rs`
+//! makes the type for a case that needs it. The Star Wars schema is without CortenQL's directives, which later milestones add, and
 //! without types that repeat the shape of another one.
 use std::sync::LazyLock;
 

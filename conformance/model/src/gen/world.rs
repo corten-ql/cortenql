@@ -21,7 +21,13 @@ pub fn generate(config: &GenConfig, schema: &SchemaSpec, draw: &mut Draw) -> Wor
     World { objects: objects.collect() }
 }
 
-fn value(config: &GenConfig, schema: &SchemaSpec, ids: &[ObjectId], ty: &TypeRef, draw: &mut Draw) -> WorldValue {
+pub(super) fn value(
+    config: &GenConfig,
+    schema: &SchemaSpec,
+    ids: &[ObjectId],
+    ty: &TypeRef,
+    draw: &mut Draw,
+) -> WorldValue {
     if !ty.is_non_null() && draw.chance(config.implicit_null_value_weight) {
         return WorldValue::Null;
     }

@@ -50,7 +50,13 @@ pub fn generate(
 }
 
 /// What can go wrong with a field of this type.
-fn fault(config: &GenConfig, schema: &SchemaSpec, world: &World, ty: &TypeRef, draw: &mut Draw) -> Option<Behaviour> {
+pub(super) fn fault(
+    config: &GenConfig,
+    schema: &SchemaSpec,
+    world: &World,
+    ty: &TypeRef,
+    draw: &mut Draw,
+) -> Option<Behaviour> {
     if draw.chance(config.resolver_exception_weight) {
         return Some(Behaviour::Fail(format!("failure {}", draw.below(100))));
     }
