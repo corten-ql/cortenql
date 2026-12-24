@@ -204,7 +204,6 @@ impl Setup {
             operation_name: self.operation_name.clone(),
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
-            local_context: Default::default(),
             plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
             instrumentation: Arc::new(WithFetchers {
                 fetchers: self.fetchers.clone(),

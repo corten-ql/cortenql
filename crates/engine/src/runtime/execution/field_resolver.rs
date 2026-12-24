@@ -45,7 +45,7 @@ use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData, No
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::access_check_runner::{combine_with_type_check, field_check, type_check, CheckValue};
 use crate::runtime::resolvers::data_fetcher::{
-    data_fetcher_for, field_location, DataFetcher, DataFetcherResult, DataFetchingEnvironment, LedgerDataFetcher,
+    data_fetcher_for, field_location, DataFetcher, DataFetchingEnvironment, LedgerDataFetcher,
 };
 use crate::runtime::value::{Outcome, Value};
 
@@ -588,7 +588,7 @@ type Observed = (EngineValue, Observation<EngineValue>);
 
 /// What `fetch_raw_value` gives.
 struct RawFetch {
-    /// The value with its local context, or the failure wrapped in a `FieldFetchingException`.
+    /// The value with its errors, or the failure wrapped in a `FieldFetchingException`.
     fetched: Value<FetchedValue>,
     /// The value as the data fetcher returned it.
     raw: Value<Observed>,
@@ -662,7 +662,7 @@ fn to_fetched(
     let (parameters, field) = (parameters.clone(), field.clone());
     move |value| {
         Ok(match value {
-            Ok((value, _)) => Value::Ready(to_fetched_value(&parameters, value)),
+            Ok((value, _)) => Value::Ready(to_fetched_value(value)),
             Err(failure) => {
                 let location = field_location(&parameters, &field);
                 Value::Failed(FieldFetchingException::wrap(failure, parameters.path().clone(), location))
@@ -713,14 +713,10 @@ fn fetch_parent_field(
     let check = field_check(parameters, environment)?;
     let value = match parameters.nearest_object_ancestor()? {
         None => EngineValue::Null,
-        Some(ancestor) => {
-            let local_context = Some(ancestor.local_context.clone());
-            let data = EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor }));
-            DataFetcherResult { data, local_context, ..DataFetcherResult::default() }.into()
-        }
+        Some(ancestor) => EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor })),
     };
     let field_type = parameters.step_info.unwrapped_non_null_type();
-    let fetched = Value::Ready(to_fetched_value(parameters, value));
+    let fetched = Value::Ready(to_fetched_value(value));
     Ok((resolution_result(parameters, field, &field_type, fetched)?, check))
 }
 
@@ -908,7 +904,7 @@ impl ResultBuilder {
     /// the type, the cell has the failure.
     /// The access check only starts when the item is known.
     fn item(&self, item_type: &Type, item: &EngineValue, indices: &[usize]) -> Outcome<FieldCell> {
-        let fetched = to_fetched_value(&self.parameters, item.clone());
+        let fetched = to_fetched_value(item.clone());
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
         let result = self.build(item_type, fetched, indices).unwrap_or_else(|failure| {
             self.parameters.request.note_failure();
@@ -981,11 +977,11 @@ fn resolve_selective_node(
     let (source, ledger) = NodeMat::source_for(parameters, &node);
     let result = ObjectEngineResult::new_pending(object_type.clone(), Some(Arc::new(source)));
     parameters.request.add_result(&result);
-    let (parameters, value, context) = (parameters.clone(), fetched.value.clone(), fetched.local_context.clone());
+    let (parameters, value) = (parameters.clone(), fetched.value.clone());
     parameters.scope().clone().start(async move {
         let resolve = async {
             let field = parameters.field()?;
-            let traversal = parameters.for_object_traversal(field, &result, &context, &value)?;
+            let traversal = parameters.for_object_traversal(field, &result, &value)?;
             let shape = selected_key_tree(&traversal)?.filter(&node_initial_resolution_filter);
             let shape = shape.without_empty_type_branches();
             if shape.is_empty() {
@@ -1115,13 +1111,13 @@ fn fetch_nested_object(
             }
         }
         (EngineResult::Object(object), _) => {
-            let (context, source) = (&result.local_context, &result.original_source);
+            let source = &result.original_source;
             let object_parameters = if is_parent_field(parameters.step_info.field_definition()?) {
                 let parent = ParentFieldValue::of(source)
                     .ok_or_else(|| illegal_state(format!("Expected ParentFieldValue but got {}", kind_of(source))))?;
-                parameters.for_parent_field_traversal(field, &parent.parameters, context)?
+                parameters.for_parent_field_traversal(field, &parent.parameters)?
             } else {
-                parameters.for_object_traversal(field, object, context, source)?
+                parameters.for_object_traversal(field, object, source)?
             };
             let mode = mode_for(parameters, object.object_type());
             if !needs_new_stack(parameters) {
