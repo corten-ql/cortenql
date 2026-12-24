@@ -19,4 +19,4 @@ If the flag for materialization is on, the resolver runs again with the other ar
 
 ## Effect on generation
 
-`known.toml` excludes `different_arguments_in_selective_result`: if a field without a resolver could be there with different arguments, or with some that depend on data, no resolver is selective. The errors have tests in `crates/engine/src/wiring/tests`.
+`known.toml` excludes `different_arguments_in_selective_result`: if a field without a resolver could be there with different arguments, or with some that depend on data or on an argument that has several values, no resolver is selective. The errors have tests in `crates/engine/src/wiring/tests`.
