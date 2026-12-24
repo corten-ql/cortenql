@@ -156,6 +156,17 @@ fn backing_data_needs_the_rust_type() {
 }
 
 #[test]
+fn types_do_not_hide_the_names_that_other_code_needs() {
+    let code = generate(
+        r#"type Vec { a: BackingData @backingData(class: "Vec<my::Vec, Option<Box<u8>>>") } type Box { a: Int }
+        extend type Query { a: Cortenql b: Std } type Cortenql { a: Int } type Std { a: Int }"#,
+    );
+    let class = "BackingData<::std::vec::Vec<my::Vec, Option<::std::boxed::Box<u8>>>>";
+    assert!(code.contains(class), "{code}");
+    assert!(code.contains("pub mod cortenql_ {") && code.contains("pub mod std_ {"), "{code}");
+}
+
+#[test]
 fn a_connection_without_arguments_for_pages_has_ordinary_arguments() {
     let connection = "type FilmConnection @connection { edges: [FilmEdge] pageInfo: PageInfo! }
         type FilmEdge @edge { node: Film cursor: String! } type Film { a: Int }";
