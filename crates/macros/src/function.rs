@@ -7,7 +7,7 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, FnArg, GenericArgument, Index, Item, ItemFn, PathArguments, PathSegment, Result, ReturnType, Type};
 
-use crate::resolver::ResolverArguments;
+use crate::resolver::{Requires, ResolverArguments};
 
 /// The last name of a path with one type as its argument, and that type: `FieldContext` and `query::Books`.
 fn generic(ty: &Type) -> Option<(&PathSegment, &Type)> {
@@ -29,19 +29,28 @@ struct Kind<'a> {
     register: Tokens,
     /// The type argument: the marker of a field, or the type of a node.
     target: &'a Type,
-    is_node: bool,
+    requires: Requires,
 }
 impl<'a> Kind<'a> {
     fn of(context: &'a Type) -> Option<Self> {
+        const NODE: Requires = Requires::Nothing("a node");
         let (context, target) = generic(context)?;
-        let (resolver_trait, method, register, is_node) = match context.ident.to_string().as_str() {
-            "FieldContext" => (quote!(FieldResolver), quote!(resolve), quote!(with_field), false),
-            "BatchFieldContext" => (quote!(BatchFieldResolver), quote!(batch_resolve), quote!(with_batch_field), false),
-            "NodeContext" => (quote!(NodeResolver), quote!(resolve), quote!(with_node), true),
-            "BatchNodeContext" => (quote!(BatchNodeResolver), quote!(batch_resolve), quote!(with_batch_node), true),
+        let (resolver_trait, method, register, requires) = match context.ident.to_string().as_str() {
+            "FieldContext" => (quote!(FieldResolver), quote!(resolve), quote!(with_field), Requires::Fields),
+            "BatchFieldContext" => {
+                (quote!(BatchFieldResolver), quote!(batch_resolve), quote!(with_batch_field), Requires::Fields)
+            }
+            "SubscriptionContext" => (
+                quote!(SubscriptionResolver),
+                quote!(subscribe),
+                quote!(with_subscription),
+                Requires::Nothing("a subscription"),
+            ),
+            "NodeContext" => (quote!(NodeResolver), quote!(resolve), quote!(with_node), NODE),
+            "BatchNodeContext" => (quote!(BatchNodeResolver), quote!(batch_resolve), quote!(with_batch_node), NODE),
             _ => return None,
         };
-        Some(Self { resolver_trait, method, register, target, is_node })
+        Some(Self { resolver_trait, method, register, target, requires })
     }
 }
 
@@ -97,7 +106,7 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     });
     let first =
         "the first parameter of a resolver is a `FieldContext<...>` or a `NodeContext<...>`, with `Batch` in front \
-        for a field or a type with `@resolver(isBatching: true)`";
+        for a field or a type with `@resolver(isBatching: true)`, or a `SubscriptionContext<...>`";
     let context = parameters.next().ok_or_else(|| Error::new_spanned(name, first))??;
     let kind = Kind::of(context).ok_or_else(|| Error::new_spanned(context, first))?;
     let (mut members, mut types, mut values) = (vec![], vec![], vec![]);
@@ -111,8 +120,8 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     let ReturnType::Type(_, output) = &signature.output else {
         return Err(Error::new_spanned(signature, "a resolver returns a result, such as `FieldResult<...>`"));
     };
-    let Kind { resolver_trait, method, register, target, is_node } = kind;
-    let requires = syn::parse2::<ResolverArguments>(arguments)?.requires(target, is_node)?;
+    let Kind { resolver_trait, method, register, target, requires } = kind;
+    let requires = syn::parse2::<ResolverArguments>(arguments)?.requires(target, requires)?;
     let text = name.unraw().to_string();
     let services = if members.is_empty() { quote!(_) } else { quote!(services) };
     // In a block of its own, so that each function can have a struct with the same name.
