@@ -127,7 +127,7 @@ impl ValidationRule for ConnectionPageInfoRule {
         let Some(page_info) = page_info_of(object) else { return };
         let name = page_info.name();
         let referrer = format!("(referenced by @connection type '{}')", object.name());
-        let of_type = || SchemaLocation::new(&[name]);
+        let of_type = || SchemaLocation::of_type(page_info);
         for field_name in PAGE_INFO_FIELDS {
             let Some(field) = page_info.field(field_name) else {
                 let message = format!("PageInfo type '{name}' {referrer} must have a '{field_name}' field.");
@@ -190,13 +190,16 @@ impl ValidationRule for StrictConnectionPageInfoRule {
         if !interfaces.is_empty() {
             let names = quoted(interfaces);
             let message = format!("{start} must not implement any interfaces, but implements: {names}.");
-            context.report_error("PAGE_INFO_IMPLEMENTS_INTERFACE", message, SchemaLocation::new(&[page_info.name()]));
+            // `PageInfo` itself can be from CortenQL. The mistake is in what makes it implement the interface.
+            let file = page_info.extensions().find(|it| it.supers().next().is_some()).and_then(|it| it.source_name());
+            let location = SchemaLocation::new(&[page_info.name()]).in_file(file);
+            context.report_error("PAGE_INFO_IMPLEMENTS_INTERFACE", message, location);
         }
-        let unions: Vec<_> = page_info.unions().map(TypeDef::name).collect();
-        if !unions.is_empty() {
-            let names = quoted(unions);
+        let unions: Vec<_> = page_info.unions().collect();
+        if let Some(union) = unions.first() {
+            let names = quoted(unions.iter().map(|union| union.name()));
             let message = format!("{start} must not be a member of any union, but is a member of: {names}.");
-            context.report_error("PAGE_INFO_IN_UNION", message, SchemaLocation::new(&[page_info.name()]));
+            context.report_error("PAGE_INFO_IN_UNION", message, SchemaLocation::of_type(*union));
         }
     }
 }

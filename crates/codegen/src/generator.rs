@@ -13,6 +13,7 @@ use apollo_compiler::schema::{ComponentName, EnumType, ExtendedType, InputObject
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::source_location::at;
 
 use crate::names::{enum_value_name, pascal_case, snake_case, Scope};
 use crate::schema_rules::{
@@ -579,7 +580,7 @@ impl<'a> Generator<'a> {
     fn resolver_field(
         &mut self,
         object: &ObjectType,
-        field: &FieldDefinition,
+        field: &Node<FieldDefinition>,
         marker: &str,
         arguments: &str,
         resolver: ResolverConfig,
@@ -593,7 +594,9 @@ impl<'a> Generator<'a> {
             let kind = if is_subscription { "subscription" } else { "mutation" };
             for (name, is_set) in [("isSelective", resolver.is_selective), ("isBatching", resolver.is_batching)] {
                 if is_set {
-                    let message = format!("@resolver({name}: true) is not supported on {kind} field {coordinate}");
+                    let place = at(field.location(), &self.schema.sources);
+                    let message =
+                        format!("@resolver({name}: true) is not supported on {kind} field {coordinate}{place}");
                     return Err(invalid(message));
                 }
             }
