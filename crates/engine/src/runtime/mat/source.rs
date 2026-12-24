@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use super::{KeepAll, KeyTreeFilter, MatLedger, MatPath, Segment};
 use crate::api::engine_object_data::GraphQLObjectType;
-use crate::api::resolution_policy::ResolutionPolicy;
 
 /// How the missing fields of an object can be materialized. Most objects have no source.
 pub enum MatSource {
@@ -21,8 +20,6 @@ pub enum MatSource {
         parent: Arc<MatSource>,
         /// The way from the parent to this object.
         segment: Segment,
-        /// How the fields of this object are resolved.
-        field_resolution_policy: ResolutionPolicy,
     },
 }
 
@@ -35,30 +32,15 @@ pub struct LedgerMatSource {
     pub mat_filter: Arc<dyn KeyTreeFilter>,
     /// The global ID if the object is a reference to a node.
     pub root_node_id: Option<String>,
-    /// How the fields of the object are resolved.
-    pub field_resolution_policy: ResolutionPolicy,
 }
 impl LedgerMatSource {
-    /// A source that is responsible for all fields, with the standard policy and no node ID.
+    /// A source that is responsible for all fields, without a node ID.
     pub fn new(ledger: Arc<dyn MatLedger>) -> Self {
-        Self {
-            ledger,
-            mat_filter: Arc::new(KeepAll),
-            root_node_id: None,
-            field_resolution_policy: ResolutionPolicy::Standard,
-        }
+        Self { ledger, mat_filter: Arc::new(KeepAll), root_node_id: None }
     }
 }
 
 impl MatSource {
-    /// How the fields of the object are resolved.
-    pub fn field_resolution_policy(&self) -> ResolutionPolicy {
-        match self {
-            Self::Ledger(source) => source.field_resolution_policy,
-            Self::Embedded { field_resolution_policy, .. } => *field_resolution_policy,
-        }
-    }
-
     /// The ledger that the object comes from, and the way from its root to the object.
     ///
     /// `object_type` is the type of this object. It is the root type of the path if the object has the ledger
@@ -72,7 +54,7 @@ impl MatSource {
                     segments.reverse();
                     return (ledger, MatPath { root_type: root_type.clone(), segments });
                 }
-                Self::Embedded { parent_type, parent, segment, .. } => {
+                Self::Embedded { parent_type, parent, segment } => {
                     segments.push(segment.clone());
                     source = parent;
                     root_type = &parent_type.name;

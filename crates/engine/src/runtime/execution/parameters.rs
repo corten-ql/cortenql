@@ -21,7 +21,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::ErrorReporter;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
@@ -193,8 +192,6 @@ pub struct ExecutionParameters {
     pub origin: ExecutionOrigin,
     /// The field that is executed. `None` at the root of a plan.
     pub field: Option<Arc<CollectedField>>,
-    /// How the fields of the current object are resolved: by their resolvers or from the parent value.
-    pub resolution_policy: ResolutionPolicy,
     /// Keeps reruns of a resolver out of the batch that they may be needed for.
     pub mat_batch_depth: usize,
     /// The `@defer`s that the current fields are delivered with. Empty for the first result.
@@ -258,13 +255,12 @@ impl ExecutionParameters {
     }
 
     /// What module code at this place needs for selections of its own: the fragments and variables of
-    /// the current plan, the resolution policy, the attribution and the caller.
+    /// the current plan, the attribution and the caller.
     pub fn field_scope(&self) -> FieldExecutionScope {
         FieldExecutionScope {
             // Fragments of required selections can have the same names as those of the client.
             fragments: self.plan.query_plan.fragments.source.clone(),
             variables: self.plan.coerced_variables.clone(),
-            resolution_policy: self.resolution_policy,
             attribution: self.plan.query_plan.attribution.clone().unwrap_or_default(),
             caller: self.caller(),
         }
@@ -376,20 +372,17 @@ impl ExecutionParameters {
     /// Goes to the object that the current field resolved to.
     ///
     /// `engine_result` holds the results of the object and `source` is the value that its fields are
-    /// read from. If the object has a materialization source, that decides the resolution policy.
-    /// Fails unless these are the parameters of a field, or if the field has no selection set.
+    /// read from. Fails unless these are the parameters of a field, or if the field has no selection set.
     pub fn for_object_traversal(
         self: &Arc<Self>,
         field: &CollectedField,
         engine_result: &ObjectEngineResult,
         local_context: &CompositeLocalContext,
         source: &EngineValue,
-        resolution_policy: ResolutionPolicy,
     ) -> Result<Arc<Self>, Throwable> {
         if !matches!(self.origin, ExecutionOrigin::Field(_)) {
             return Err(illegal_state("Expected object traversal to start from field execution parameters".into()));
         }
-        let mat_source = engine_result.mat_source();
         Ok(Arc::new(Self {
             current_object_engine_result: engine_result.clone(),
             step_info: self.step_info.with_object_type(&engine_result.object_type().name),
@@ -400,7 +393,6 @@ impl ExecutionParameters {
             source: source.clone(),
             selection_set: selection_set(field)?,
             origin: ExecutionOrigin::ObjectTraversal(self.clone()),
-            resolution_policy: mat_source.map_or(resolution_policy, |source| source.field_resolution_policy()),
             ..Self::clone(self)
         }))
     }
@@ -428,7 +420,6 @@ impl ExecutionParameters {
         field: &CollectedField,
         parent: &Self,
         local_context: &CompositeLocalContext,
-        resolution_policy: ResolutionPolicy,
     ) -> Result<Arc<Self>, Throwable> {
         let engine_result = parent.current_object_engine_result.clone();
         Ok(Arc::new(Self {
@@ -438,7 +429,6 @@ impl ExecutionParameters {
             source: parent.source.clone(),
             selection_set: selection_set(field)?,
             origin: parent.origin.clone(),
-            resolution_policy,
             ..self.clone()
         }))
     }

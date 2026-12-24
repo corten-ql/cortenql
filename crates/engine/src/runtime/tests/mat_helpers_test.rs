@@ -10,7 +10,7 @@ use super::execution_test_helpers::{Setup, TestResolver};
 use super::key_tree_test::parse_tree;
 use super::mat_parameters_test::{capture, object};
 use super::{failure, key, key_with, map, name};
-use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
+use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::api::variables_resolver::constant;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException};
@@ -41,10 +41,9 @@ async fn materialized_objects_of_nested_lists() {
     let sdl = "type Query { foos: [[Foo]] } type Foo { value: String }";
     let parameters = parameters(sdl, "Query.foos", "{ foos { value } }").await;
     let expected = object(&parameters, "Foo", [("value", json!("selected").into())]);
-    let managed = |value| EngineValue::ParentManaged(ParentManagedValue::new(value).unwrap());
-    let inner = EngineValue::List([EngineValue::Null, managed(EngineValue::Object(expected.clone()))].into());
-    let outer = [EngineValue::Null, EngineValue::StandardResolution(StandardResolutionValue::new(inner).unwrap())];
-    let value = managed(EngineValue::List(outer.into()));
+    let inner = EngineValue::List([EngineValue::Null, EngineValue::Object(expected.clone())].into());
+    let outer = [EngineValue::Null, inner];
+    let value = EngineValue::List(outer.into());
     let find = |indices: &[usize]| materialized_object(&parameters, &value, indices);
 
     let found = find(&[1, 1]).unwrap().unwrap();
@@ -174,14 +173,13 @@ async fn fields_are_resolved_with_the_variables() {
 fn output_filters() {
     let has_resolver = || -> HasResolver { Arc::new(|_, field| field == "resolved") };
     let (field, node) = (OutputFilter::for_field(has_resolver()), OutputFilter::for_node(has_resolver()));
-    let unbounded = OutputFilter::unbounded();
-    let filters: [&dyn KeyTreeFilter; 4] = [&field, &node, &node_initial_resolution_filter, &unbounded];
+    let filters: [&dyn KeyTreeFilter; 3] = [&field, &node, &node_initial_resolution_filter];
     for (field_name, top_level, kept) in [
-        ("__typename", true, [false, false, false, false]),
-        ("resolved", true, [false, false, true, true]),
-        ("plain", true, [true, true, true, true]),
-        ("id", true, [true, false, false, true]),
-        ("id", false, [true, true, true, true]),
+        ("__typename", true, [false, false, false]),
+        ("resolved", true, [false, false, true]),
+        ("plain", true, [true, true, true]),
+        ("id", true, [true, false, false]),
+        ("id", false, [true, true, true]),
     ] {
         let results = filters.map(|filter| filter.apply(&name("Foo"), &key(field_name), top_level));
         let expected = kept.map(|kept| if kept { FilterResult::KeepAndRecurse } else { FilterResult::Drop });

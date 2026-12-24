@@ -1,35 +1,14 @@
 use std::sync::Arc;
 
-use cortenql_errors::throwable::IllegalArgumentException;
 use serde_json::json;
 
-use super::{failure, object_data, query_type};
-use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
+use super::{object_data, query_type};
+use crate::api::engine_value::EngineValue;
 
 fn opaque() -> EngineValue {
     EngineValue::Opaque(Arc::new("inner"))
 }
-fn managed() -> EngineValue {
-    EngineValue::ParentManaged(ParentManagedValue::new(opaque()).unwrap())
-}
-fn standard() -> EngineValue {
-    EngineValue::StandardResolution(StandardResolutionValue::new(opaque()).unwrap())
-}
 
-#[test]
-fn wrappers_keep_their_value() {
-    for inner in [opaque(), EngineValue::Null] {
-        assert_eq!(inner, *ParentManagedValue::new(inner.clone()).unwrap().value());
-        assert_eq!(inner, *StandardResolutionValue::new(inner.clone()).unwrap().value());
-    }
-}
-#[test]
-fn wrappers_cannot_be_nested() {
-    for inner in [managed(), standard()] {
-        failure::<IllegalArgumentException>(ParentManagedValue::new(inner.clone()));
-        failure::<IllegalArgumentException>(StandardResolutionValue::new(inner));
-    }
-}
 #[test]
 fn json_conversions() {
     let json = json!([1, null, ["a"], { "scalar": [true] }]);

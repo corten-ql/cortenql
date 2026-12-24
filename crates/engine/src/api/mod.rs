@@ -46,7 +46,6 @@ pub mod options;
 mod print;
 pub mod required_selection_set;
 pub mod required_selection_set_support;
-pub mod resolution_policy;
 pub mod resolved_engine_object_data;
 pub mod resolver_error;
 pub mod resolver_error_builder;

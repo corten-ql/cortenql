@@ -7,7 +7,6 @@ use std::sync::Arc;
 use apollo_compiler::Name;
 
 use super::{FilterResult, KeyTreeFilter};
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 
@@ -24,31 +23,19 @@ pub fn has_resolver(registry: &Arc<DispatcherRegistry>) -> HasResolver {
 /// their own resolver.
 #[derive(Clone)]
 pub struct OutputFilter {
-    /// `None` keeps the fields with a resolver too.
-    has_resolver: Option<HasResolver>,
+    /// Finds the fields that are not a part of the value.
+    has_resolver: HasResolver,
     /// Drops `id` at the top level.
     is_for_node: bool,
 }
 impl OutputFilter {
     /// For the value of a field resolver.
     pub fn for_field(has_resolver: HasResolver) -> Self {
-        Self { has_resolver: Some(has_resolver), is_for_node: false }
+        Self { has_resolver, is_for_node: false }
     }
     /// For the value of a node resolver. The ID of the node itself is already known, so it is dropped.
     pub fn for_node(has_resolver: HasResolver) -> Self {
-        Self { has_resolver: Some(has_resolver), is_for_node: true }
-    }
-    /// For a value that is responsible for everything below it.
-    pub fn unbounded() -> Self {
-        Self { has_resolver: None, is_for_node: false }
-    }
-
-    /// The filter below a value with this policy: this one for `Standard`, `unbounded` for `ParentManaged`.
-    pub(super) fn with_policy(&self, policy: ResolutionPolicy) -> Self {
-        match policy {
-            ResolutionPolicy::Standard => self.clone(),
-            ResolutionPolicy::ParentManaged => Self::unbounded(),
-        }
+        Self { has_resolver, is_for_node: true }
     }
 }
 impl KeyTreeFilter for OutputFilter {
@@ -56,7 +43,7 @@ impl KeyTreeFilter for OutputFilter {
         let name = key.name();
         let is_dropped = name.starts_with("__")
             || top_level && self.is_for_node && name == "id"
-            || self.has_resolver.as_ref().is_some_and(|has_resolver| has_resolver(object_type, name));
+            || (self.has_resolver)(object_type, name);
         if is_dropped {
             FilterResult::Drop
         } else {

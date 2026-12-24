@@ -15,7 +15,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::{
     DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
 };
-use crate::api::resolution_policy::ResolutionPolicy::{self, ParentManaged, Standard};
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::runtime::mat::{CoverageFinder, KeyTree, OutputFilter};
 use crate::runtime::object_data::lazy::{NodeEngineObjectDataImpl, ObjectRootFieldReference};
@@ -111,26 +110,6 @@ impl MaterializedFieldValueReader for Failing {
     }
 }
 
-/// Objects can have their own policy as `$policy`. Objects that cannot be read are standard ones.
-struct Policies;
-impl MaterializedFieldValueReader for Policies {
-    fn read<'a>(
-        &'a self,
-        source: &'a dyn EngineObjectData,
-        field_name: &'a str,
-        response_key: &'a str,
-    ) -> BoxFuture<'a, Outcome<ReadResult>> {
-        async move { DefaultMaterializedFieldValueReader.read(source, field_name, response_key).await }.boxed()
-    }
-    fn resolution_policy(&self, source: &dyn EngineObjectData, inherited: ResolutionPolicy) -> ResolutionPolicy {
-        let Some(source) = source.as_sync() else { return Standard };
-        match source.get_or_null("$policy").unwrap() {
-            EngineValue::Null => inherited,
-            _ => ParentManaged,
-        }
-    }
-}
-
 /// Objects are of type `Bar`, unless they have a `__typename`. `$only` lists the fields of an object
 /// whose values must not be read, `$reference` makes a `node` or a root `field`.
 fn object(value: JsonValue, default_type: &str) -> ObjectData {
@@ -165,12 +144,12 @@ struct Finder {
     sdl: &'static str,
     filter: OutputFilter,
     reader: Arc<dyn MaterializedFieldValueReader>,
-    policy: ResolutionPolicy,
 }
 impl Finder {
     fn new(sdl: &'static str) -> Self {
-        let (filter, reader) = (OutputFilter::unbounded(), Arc::new(DefaultMaterializedFieldValueReader));
-        Self { sdl, filter, reader, policy: Standard }
+        let (filter, reader) =
+            (OutputFilter::for_field(Arc::new(|_, _| false)), Arc::new(DefaultMaterializedFieldValueReader));
+        Self { sdl, filter, reader }
     }
     fn reader(self, reader: impl MaterializedFieldValueReader + 'static) -> Self {
         Self { reader: Arc::new(reader), ..self }
@@ -179,9 +158,6 @@ impl Finder {
     fn resolvers(self, fields: &'static [&str]) -> Self {
         Self { filter: OutputFilter::for_field(Arc::new(|_, name| fields.contains(&name))), ..self }
     }
-    fn policy(self, policy: ResolutionPolicy) -> Self {
-        Self { policy, ..self }
-    }
 
     async fn find(&self, data: Option<ObjectData>, selections: KeyTree) -> KeyTree {
         let finder = CoverageFinder {
@@ -189,7 +165,6 @@ impl Finder {
             selections,
             filter: self.filter.clone(),
             reader: self.reader.clone(),
-            policy: self.policy,
         };
         let found = tokio::time::timeout(Duration::from_secs(5), finder.find(data.as_ref())).await;
         found.expect("it waits for a reference").unwrap()
@@ -468,38 +443,4 @@ async fn references() {
     let find = Finder { filter, ..find };
     find.check(node.clone(), "Foo.id", "").await;
     find.check(json!({ "id": "1", "bar": node }), "Foo.bar[Bar.id Bar.y]", "Foo.bar[Bar.id]").await;
-}
-
-/// Everywhere here, `x` has a resolver.
-#[tokio::test]
-async fn resolution_policies() {
-    let sdl = "type Foo { x: Int bar: Bar bars: [Bar] } type Bar { x: Int child: Bar children: [Bar] }";
-    let find = |policy| Finder::new(sdl).resolvers(&["x"]).reader(Policies).policy(policy);
-    let independent = json!({ "$only": null });
-    let data = json!({ "x": 1, "bar": independent });
-    find(ParentManaged).check(data, "", "Foo.x Foo.bar").await;
-
-    let managed = |fields: JsonValue| {
-        let mut fields = map(fields);
-        fields.insert("$policy".into(), json!("managed"));
-        fields
-    };
-    let nulls = "Foo.bar[Bar.child[Bar.x] Bar.children[Bar.x]]";
-    for (data, selections, expected) in [
-        // What is below such an object is the same.
-        (
-            json!({ "bars": [managed(json!({ "x": 1, "child": { "x": 2 } })), null] }),
-            "",
-            "Foo.bars[Bar.x Bar.child[Bar.x]]",
-        ),
-        (json!({ "bar": managed(json!({ "x": 1, "child": independent })) }), "", "Foo.bar[Bar.x Bar.child]"),
-        (json!({ "bar": managed(json!({ "child": null, "children": [] })) }), nulls, nulls),
-        (json!({ "bars": [managed(json!({ "x": 1 })), { "x": 2 }] }), "", "Foo.bars"),
-    ] {
-        find(Standard).check(data, selections, expected).await;
-    }
-    // A standard object limits the others of its type.
-    let data = json!({ "bars": [{ "child": { "y": 1 } }, { "child": independent }] });
-    let sdl = "type Foo { bars: [Bar] } type Bar { child: Bar y: Int }";
-    Finder::new(sdl).reader(Policies).policy(ParentManaged).check(data, "", "Foo.bars[Bar.child]").await;
 }
