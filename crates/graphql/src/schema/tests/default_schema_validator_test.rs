@@ -28,8 +28,8 @@ fn both_validators_find_what_is_wrong_within_a_file() {
         ("type User implements Node @resolver { id: ID! }", vec![], vec![]),
         (
             "scalar URL  type Query { a: URL }  type Subscription { b: String }",
-            vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_NOT_ALLOWED"],
-            vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_NOT_ALLOWED"],
+            vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_FIELD_MISSING_RESOLVER"],
+            vec!["CUSTOM_SCALAR_NOT_ALLOWED", "SUBSCRIPTION_FIELD_MISSING_RESOLVER"],
         ),
         (
             "scalar BackingData  type Query { data: BackingData }",

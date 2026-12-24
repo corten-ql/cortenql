@@ -5,11 +5,12 @@ use std::sync::Arc;
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::stream::BoxStream;
 
 use crate::api::input::Arguments;
 use crate::api::object::Object;
 use crate::api::reflect::{NodeObject, OutputField, Query};
-use crate::api::resolver_context::{FieldContext, NodeContext, VariablesContext};
+use crate::api::resolver_context::{FieldContext, NodeContext, SubscriptionContext, VariablesContext};
 use crate::api::variables::Variables;
 
 /// A field with `@resolver`.
@@ -22,6 +23,11 @@ pub trait ResolverField: OutputField {
     const IS_SELECTIVE: bool;
 }
 /// A field whose resolver gets one object at a time.
+#[diagnostic::on_unimplemented(
+    message = "the resolver of `{Self}` cannot have a `FieldContext`",
+    note = "a field with `@resolver(isBatching: true)` needs a `BatchFieldContext`, and a field of the subscription type a \
+            `SubscriptionContext`"
+)]
 pub trait UnbatchedField: ResolverField {}
 /// A field with `@resolver(isBatching: true)`.
 pub trait BatchedField: ResolverField {}
@@ -31,6 +37,9 @@ pub trait SelectiveField: ResolverField {}
 pub trait HasObjectValue: ResolverField<Parent: Object> {}
 /// A field of the mutation type.
 pub trait MutationField: ResolverField {}
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a field of the subscription type")]
+/// A field of the subscription type. Its resolver gives a value for each event, and gets a [`SubscriptionContext`].
+pub trait SubscriptionField: ResolverField {}
 
 /// A type with `@resolver`.
 pub trait ResolverNode: NodeObject {
@@ -210,6 +219,13 @@ pub type FieldResult<F> = Result<<F as OutputField>::Value, Throwable>;
 /// The result of a resolver for a node of type `T`.
 pub type NodeResult<T> = Result<T, Throwable>;
 
+/// The result of a resolver for the subscription field `F`: a stream with a [`FieldResult`] for each event, or an error
+/// if the subscription cannot start.
+///
+/// The first `Err` in the stream ends the subscription, after the client got it as an error. An event that only this
+/// client should not see is left out with `filter`.
+pub type SubscriptionResult<F> = Result<BoxStream<'static, FieldResult<F>>, Throwable>;
+
 /// The objects whose field `F` a resolver resolves at once, for a field with `@resolver(isBatching: true)`. Each context
 /// is one object, with its own arguments. [`Batch`] has methods to make the results.
 pub type BatchFieldContext<F> = Vec<FieldContext<F>>;
@@ -361,6 +377,35 @@ pub trait FieldResolver<F: UnbatchedField>: Send + Sync + 'static {
     /// An `Err` or a panic fails this field only: it becomes null with an error in the response, and the null
     /// moves up if the field is non-null. To return a node, use `ctx.node_ref` instead of loading it here.
     fn resolve(&self, ctx: FieldContext<F>) -> impl Future<Output = FieldResult<F>> + Send;
+}
+
+/// Gives the events of the subscription field `F`.
+///
+/// `#[resolver]` implements this for a function whose first parameter is a [`SubscriptionContext`]. It is called once
+/// for each client that subscribes, and returns a stream. Each item is the value of the field for one event, and the
+/// engine then resolves what the client selected on it, as for a new request.
+///
+/// ```ignore
+/// #[resolver]
+/// async fn book_changed(
+///     ctx: SubscriptionContext<subscription::BookChanged>,
+///     news: &BookNews,
+/// ) -> SubscriptionResult<subscription::BookChanged> {
+///     let changes = news.changes(ctx.arguments().id()?);
+///     Ok(changes.map(move |id| ctx.node_ref(&GlobalID::new(id))).boxed())
+/// }
+/// ```
+pub trait SubscriptionResolver<F: SubscriptionField>: Send + Sync + 'static {
+    /// What metrics, logs and errors call the resolver: the path of its type. For a function, `#[resolver]` gives the
+    /// path of the function.
+    fn resolver_name() -> &'static str {
+        std::any::type_name::<Self>()
+    }
+    /// Starts the subscription of one client. An `Err` or a panic is the answer to the client, and nothing starts.
+    ///
+    /// The engine asks the stream for the next event when the client took the one before it, and drops the stream when
+    /// the client leaves.
+    fn subscribe(&self, ctx: SubscriptionContext<F>) -> impl Future<Output = SubscriptionResult<F>> + Send;
 }
 
 /// Resolves the field `F` of several objects at once, for a field with `@resolver(isBatching: true)`.

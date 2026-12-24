@@ -57,7 +57,6 @@ pub struct CortenQLBuilder {
     engine_configuration: EngineConfiguration,
     data_fetcher_exception_handler: Option<Arc<dyn DataFetcherExceptionHandler>>,
     resolver_error_builder: Arc<dyn ResolverErrorBuilder>,
-    allow_subscriptions: bool,
     schema_configuration: Option<SchemaConfiguration>,
     /// Replaces the scopes of the schema configuration.
     scopes: Option<Vec<ScopeConfig>>,
@@ -75,7 +74,6 @@ impl Default for CortenQLBuilder {
             engine_configuration: EngineConfiguration::default(),
             data_fetcher_exception_handler: None,
             resolver_error_builder: Arc::new(NoopResolverErrorBuilder),
-            allow_subscriptions: false,
             schema_configuration: None,
             scopes: None,
             document_provider_factory: None,
@@ -219,18 +217,12 @@ impl CortenQLBuilder {
         self.engine_configuration.missing_field_errors_enabled = is_enabled;
         self
     }
-    /// Only for tests. Subscriptions can not be executed.
-    pub fn allow_subscriptions(mut self, allow: bool) -> Self {
-        self.allow_subscriptions = allow;
-        self
-    }
 
     /// Loads the schema and the modules, and validates them.
     ///
     /// Fails with an `IllegalArgumentException` if there is no schema configuration, with the error of the schema
     /// if it is invalid, and with a `GraphQLBuildError` if the modules do not fit the schema: a field or type
-    /// with `@resolver` has no resolver (unless validation is lenient), a required selection is invalid, or the
-    /// schema has subscriptions, which are not supported.
+    /// with `@resolver` has no resolver (unless validation is lenient), or a required selection is invalid.
     pub async fn build(mut self) -> Result<CortenQL, Throwable> {
         let Some(mut schema_configuration) = self.schema_configuration.take() else {
             let message = "A service needs a schema: call with_schema_configuration";
@@ -278,10 +270,6 @@ impl CortenQLBuilder {
             let provider = create_provider(id, &schema);
             engine_factory.create_with_document_provider(schema, provider)
         });
-        if !self.allow_subscriptions && schemas.base_schema()?.schema().schema_definition.subscription.is_some() {
-            let message = "CortenQL does not currently support subscriptions.";
-            return Err(GraphQLBuildError::new(message, None).into());
-        }
         Ok(CortenQL::new(engines))
     }
 

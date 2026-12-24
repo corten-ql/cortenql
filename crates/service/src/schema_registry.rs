@@ -125,14 +125,6 @@ impl SchemaRegistry {
         })
     }
 
-    /// The base schema, also if clients can not use it.
-    pub(crate) fn base_schema(&self) -> Result<EngineSchema, Throwable> {
-        match self.schemas.contains_key(&SchemaId::Base) {
-            true => self.schema(&SchemaId::Base),
-            false => self.build(&ScopeConfig::Base),
-        }
-    }
-
     /// Derives the schema of a scope from the full schema. If nothing is left out, it is the full schema itself.
     fn build(&self, scope: &ScopeConfig) -> Result<EngineSchema, Throwable> {
         let full_schema = self.full_schema.schema();

@@ -34,26 +34,6 @@ fn build_error(result: Outcome<CortenQL>) -> (String, Option<Throwable>) {
 }
 
 #[tokio::test]
-async fn subscriptions_are_not_supported() {
-    let sdl = "extend type Query { user: String }  extend type Subscription { updated: String }";
-    let expected = "CortenQL does not currently support subscriptions.";
-    for configuration in [SchemaConfiguration::from_sdl(sdl), SchemaConfiguration::from_sdl(sdl).with_scopes([])] {
-        let builder = CortenQL::builder().with_schema_configuration(configuration);
-        assert_eq!(expected, build_error(builder.clone().build().await).0);
-        assert!(builder.allow_subscriptions(true).build().await.is_ok());
-    }
-    assert!(build("extend type Query { a: String }  extend type Mutation { b: String }").await.is_ok());
-
-    // Clients do not see this one.
-    let sdl = "extend type Query { user: String }  extend type Subscription { internal: String @tenantLocal }";
-    let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes([]);
-    let cortenql = CortenQL::builder().with_schema_configuration(configuration).build().await.unwrap();
-    assert_eq!(0, cortenql.engine_registry().schemas().schema_ids().count());
-    let errors = messages(&cortenql, &SchemaId::Base, "{ user }").await;
-    assert_eq!(["Schema not found for schemaId=SchemaId(id='BASE')"], errors[..]);
-}
-
-#[tokio::test]
 async fn resolvers_must_not_be_missing() {
     for field in ["missing: String @resolver", "missing: String @tenantLocal @resolver"] {
         let sdl = format!("extend type Query {{ visible: String  {field} }}");

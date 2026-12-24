@@ -1,0 +1,25 @@
+extend type Query {
+  book(id: String!): Book @resolver
+}
+
+type Book implements Node @resolver {
+  id: ID!
+  title: String!
+  titleLength: Int! @resolver
+}
+
+extend type Subscription {
+  "The book, each time that it changes."
+  bookChanged(id: String!): Book! @resolver
+  "The books that are read, as objects and not as nodes."
+  bookRead: Reading @resolver
+  "The length of a title, once before and once after the stream starts."
+  measured: Int! @resolver
+  "Counts down to a failure."
+  countdown(from: Int!): Int! @resolver
+}
+
+type Reading {
+  reader: String
+  book: Book
+}
