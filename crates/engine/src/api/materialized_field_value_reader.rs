@@ -6,7 +6,6 @@ use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_value::EngineValue;
-use crate::api::resolution_policy::ResolutionPolicy;
 
 /// What reading a field of a materialized object gave.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,10 +51,6 @@ pub trait MaterializedFieldValueReader: Send + Sync {
         response_key: &'a str,
     ) -> BoxFuture<'a, Result<Option<ReadResult>, Throwable>> {
         self.read(source, field_name, response_key).map(|result| result.map(Some)).boxed()
-    }
-    /// How the fields of a nested object are resolved.
-    fn resolution_policy(&self, _source: &dyn EngineObjectData, inherited: ResolutionPolicy) -> ResolutionPolicy {
-        inherited
     }
 }
 

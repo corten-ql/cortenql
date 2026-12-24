@@ -27,7 +27,6 @@ use serde_json::Value as JsonValue;
 
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::{CollectFields, CollectedField};
 use crate::runtime::execution::field_helpers::collect_context;
@@ -207,7 +206,6 @@ impl<'a> PlainObject<'a> {
     pub fn new(parameters: &'a ExecutionParameters) -> Option<Self> {
         let is_usual = needs_results(parameters)
             || !matches!(parameters.origin, ExecutionOrigin::ObjectTraversal(_))
-            || parameters.resolution_policy != ResolutionPolicy::Standard
             || parameters.current_object_engine_result.mat_source().is_some()
             || parameters.current_object_engine_result.object_type().name.starts_with("__");
         if is_usual {

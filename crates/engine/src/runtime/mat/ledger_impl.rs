@@ -209,6 +209,13 @@ impl MatLedgerImpl {
         Ok(Action::Wait(overlapping.clone()))
     }
 
+    /// The selections of the object at `path` in all materializations together.
+    #[cfg(test)]
+    pub(crate) async fn subtree_at(&self, path: &MatPath) -> Outcome<KeyTree> {
+        self.inspect_returned_coverage().await?;
+        Ok(self.state().coverage.subtree_at(path))
+    }
+
     /// Finds out what the results have without being asked for, and adds it to the coverage. Each result is
     /// asked once. A failure counts as nothing, so that a broken field does not affect others; only a
     /// cancellation is returned.
@@ -419,14 +426,5 @@ impl MatLedger for MatLedgerImpl {
         // Dropping the data can run code of modules, so not under the lock.
         let state = std::mem::take(&mut *self.state());
         drop(state);
-    }
-
-    fn subtree_at<'a>(&'a self, path: &'a MatPath) -> BoxFuture<'a, Outcome<KeyTree>> {
-        async move {
-            self.inspect_returned_coverage().await?;
-            let coverage = self.state().coverage.clone();
-            Ok(coverage.subtree_at(path))
-        }
-        .boxed()
     }
 }

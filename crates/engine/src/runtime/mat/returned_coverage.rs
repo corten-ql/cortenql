@@ -15,7 +15,6 @@ use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::materialized_field_value_reader::MaterializedFieldValueReader;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
@@ -38,15 +37,13 @@ pub struct CoverageFinder {
     pub filter: OutputFilter,
     /// Reads the values of fields, to look into the objects below.
     pub reader: Arc<dyn MaterializedFieldValueReader>,
-    /// How the fields of the data are resolved.
-    pub policy: ResolutionPolicy,
 }
 
 impl CoverageFinder {
     /// The fields that `data` and the objects below it contain. `None` is null, which covers everything that
     /// was asked for and the filter keeps. This reads through all of the data.
     pub async fn find(&self, data: Option<&ObjectData>) -> Outcome<KeyTree> {
-        let coverage = self.object(data, &self.selections, true, self.policy).await?;
+        let coverage = self.object(data, &self.selections, true).await?;
         Ok(coverage.to_key_tree(&mut HashMap::new()).without_empty_type_branches())
     }
 
@@ -56,29 +53,22 @@ impl CoverageFinder {
 
     /// What one object contains.
     ///
-    /// Nothing is looked up in an object whose type is unknown, in one that goes back from parent managed to
-    /// standard, or in a root field that is not resolved yet. A node reference only has its ID.
+    /// Nothing is looked up in an object whose type is unknown or in a root field that is not resolved yet. A node reference only has its ID.
     fn object<'a>(
         &'a self,
         data: Option<&'a ObjectData>,
         selections: &'a KeyTree,
         is_root: bool,
-        inherited: ResolutionPolicy,
     ) -> BoxFuture<'a, Outcome<Coverage>> {
         async move {
-            let Some(data) = data else { return Ok(self.absent(selections, is_root, inherited)) };
-            let policy = if is_root { inherited } else { self.reader.resolution_policy(&**data, inherited) };
+            let Some(data) = data else { return Ok(self.absent(selections, is_root)) };
             let Some(object_type) = self.schema().get_object(&data.object_type().name) else {
                 return Ok(Coverage::without_children());
             };
             let object_type = &object_type.name;
-            let is_reset = inherited == ResolutionPolicy::ParentManaged && policy == ResolutionPolicy::Standard;
-            if !is_root && is_reset {
-                return Ok(Coverage::observed(object_type, IndexMap::default()));
-            }
             match LazyEngineObjectData::of(data) {
-                None => self.fields(data, object_type, selections, is_root, policy).await,
-                Some(LazyEngineObjectData::Node(_)) => self.node_reference(object_type, selections, is_root, policy),
+                None => self.fields(data, object_type, selections, is_root).await,
+                Some(LazyEngineObjectData::Node(_)) => self.node_reference(object_type, selections, is_root),
                 // It must be resolved before its fields can be read.
                 Some(LazyEngineObjectData::RootField(_)) => Ok(Coverage::observed(object_type, IndexMap::default())),
             }
@@ -98,9 +88,7 @@ impl CoverageFinder {
         object_type: &Name,
         selections: &KeyTree,
         is_root: bool,
-        policy: ResolutionPolicy,
     ) -> Outcome<Coverage> {
-        let filter = self.filter.with_policy(policy);
         let mut returned = IndexMap::default();
         let mut seen = HashSet::new();
         for name in data.fetch_selections().await? {
@@ -116,13 +104,13 @@ impl CoverageFinder {
             // Aliases with the same value are done together, with all of their selections.
             let mut by_value: Vec<(EngineValue, Vec<(Key, KeyTree)>)> = Vec::new();
             for (key, below) in selections_for(definition, selections.keys_by_type().get(object_type)) {
-                match filter.apply(object_type, &key, is_root) {
+                match self.filter.apply(object_type, &key, is_root) {
                     FilterResult::Drop => {}
                     FilterResult::KeepAndRecurse if can_recurse => {
                         let read = self.reader.read_for_coverage(&**data, key.name(), key.response_key()).await;
                         let Ok(read) = read else {
                             // Whoever reads the field gets the failure. The other fields are fine.
-                            returned.insert(key, self.absent(&below, false, policy));
+                            returned.insert(key, self.absent(&below, false));
                             continue;
                         };
                         let Some(read) = read.filter(|read| !read.field_is_missing) else { continue };
@@ -138,7 +126,7 @@ impl CoverageFinder {
             }
             for (value, keys) in by_value {
                 let selections = keys.iter().fold(KeyTree::empty(), |all, (_, below)| all.plus(below));
-                let coverage = self.value(&value, &selections, policy).await?;
+                let coverage = self.value(&value, &selections).await?;
                 returned.extend(keys.into_iter().map(|(key, _)| (key, coverage.clone())));
             }
         }
@@ -146,26 +134,20 @@ impl CoverageFinder {
     }
 
     /// Only the ID is known.
-    fn node_reference(
-        &self,
-        object_type: &Name,
-        selections: &KeyTree,
-        is_root: bool,
-        policy: ResolutionPolicy,
-    ) -> Outcome<Coverage> {
-        let filter = self.filter.with_policy(policy);
+    fn node_reference(&self, object_type: &Name, selections: &KeyTree, is_root: bool) -> Outcome<Coverage> {
         let id = self.schema().get_object(object_type).and_then(|object| object.fields.get("id"));
         let keys = id.map(|id| selections_for(id, selections.keys_by_type().get(object_type))).unwrap_or_default();
-        let keys = keys.into_iter().filter(|(key, _)| filter.apply(object_type, key, is_root) != FilterResult::Drop);
+        let keys =
+            keys.into_iter().filter(|(key, _)| self.filter.apply(object_type, key, is_root) != FilterResult::Drop);
         Ok(Coverage::observed(object_type, keys.map(|(key, _)| (key, Coverage::without_children())).collect()))
     }
 
     /// What the value of a composite field contains. For a list, only what all of its objects have.
-    async fn value(&self, value: &EngineValue, selections: &KeyTree, policy: ResolutionPolicy) -> Outcome<Coverage> {
+    async fn value(&self, value: &EngineValue, selections: &KeyTree) -> Outcome<Coverage> {
         match value {
-            EngineValue::Null => Ok(self.absent(selections, false, policy)),
+            EngineValue::Null => Ok(self.absent(selections, false)),
             EngineValue::List(_) => {
-                let mut coverage = self.absent(selections, false, policy);
+                let mut coverage = self.absent(selections, false);
                 // A field is only covered if all items have it.
                 let mut to_visit = vec![value];
                 while let Some(value) = to_visit.pop() {
@@ -175,24 +157,23 @@ impl CoverageFinder {
                     }
                     let Some(data) = as_object_data(value) else { continue };
                     if self.schema().get_object(&data.object_type().name).is_some() {
-                        let item = self.object(Some(&data), selections, false, policy).await?;
+                        let item = self.object(Some(&data), selections, false).await?;
                         coverage = coverage.merge(&item, &mut HashMap::new());
                     }
                 }
                 Ok(coverage)
             }
             value => match as_object_data(value) {
-                Some(data) => self.object(Some(&data), selections, false, policy).await,
+                Some(data) => self.object(Some(&data), selections, false).await,
                 None => Ok(Coverage::without_children()),
             },
         }
     }
 
     /// Everything that was asked for is covered, because there is nothing to read.
-    fn absent(&self, selections: &KeyTree, is_root: bool, policy: ResolutionPolicy) -> Coverage {
-        let filter = self.filter.with_policy(policy);
+    fn absent(&self, selections: &KeyTree, is_root: bool) -> Coverage {
         let within =
-            |object_type: &Name, key: &Key, top_level: bool| filter.apply(object_type, key, is_root && top_level);
+            |object_type: &Name, key: &Key, top_level: bool| self.filter.apply(object_type, key, is_root && top_level);
         Coverage::absent(selections.filter(&within).without_empty_type_branches())
     }
 }

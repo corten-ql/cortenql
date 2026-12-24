@@ -14,7 +14,6 @@ use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::variables_resolver::ResolveContext;
 use crate::api::JsonMap;
@@ -123,17 +122,6 @@ pub fn to_fetched_value(parameters: &ExecutionParameters, value: EngineValue) ->
             extensions: result.extensions.clone(),
         },
         None => FetchedValue { value, local_context: parameters.local_context.clone(), ..FetchedValue::default() },
-    }
-}
-
-/// The value inside a wrapper, and the policy for the fields below it. A resolver can wrap a value to say
-/// how those fields are resolved. A value without a wrapper keeps the `inherited` policy.
-pub fn unwrap_resolution_value(value: &EngineValue, inherited: ResolutionPolicy) -> (&EngineValue, ResolutionPolicy) {
-    match value {
-        EngineValue::ParentManaged(wrapper) => (wrapper.value(), ResolutionPolicy::ParentManaged),
-        EngineValue::StandardResolution(wrapper) => (wrapper.value(), ResolutionPolicy::Standard),
-        EngineValue::ParentSupplied(wrapper) => (wrapper.value(), ResolutionPolicy::Standard),
-        value => (value, inherited),
     }
 }
 

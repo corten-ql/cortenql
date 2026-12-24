@@ -46,7 +46,7 @@ pub use helpers::{
 };
 #[cfg(test)]
 pub(crate) use helpers::{failed_result, materialized_object};
-pub use key_tree::{and, or, DropAll, Fields, FilterResult, KeepAll, KeyTree, KeyTreeFilter};
+pub use key_tree::{Fields, FilterResult, KeepAll, KeyTree, KeyTreeFilter};
 pub use key_tree_builder::{key_tree, key_tree_below, selected_key_tree, KeyTreeBuilder, KeyTreeBuilders, PlanContext};
 pub use ledger::{LedgerSource, Mat, MatLedger, MatResult, NullMat};
 pub use ledger_impl::MatLedgerImpl;
@@ -59,5 +59,5 @@ pub use plan_filter::filter_plan;
 pub(crate) use plan_filter::typename_syntax;
 pub use returned_coverage::CoverageFinder;
 pub use settings::MatSettings;
-pub use source::{LedgerMatSource, MatSource, SuppliedFields};
+pub use source::{LedgerMatSource, MatSource};
 pub use variable_inliner::VariableInliner;

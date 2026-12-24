@@ -9,12 +9,11 @@ use futures_util::future::{BoxFuture, FutureExt};
 
 use super::helpers::{failed_result, materialized_object};
 use super::{
-    has_resolver, key_tree_below, materialization_exception, materialization_plan, CoverageFinder, HasResolver,
-    KeyTree, LedgerMatSource, Mat, MatLedgerImpl, MatResult, MatSource, OutputFilter, SuppliedFields, VariableInliner,
+    has_resolver, key_tree_below, materialization_exception, materialization_plan, CoverageFinder, KeyTree,
+    LedgerMatSource, Mat, MatLedgerImpl, MatResult, MatSource, OutputFilter, VariableInliner,
 };
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::EngineObjectData;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::runtime::execution::collect_fields::{CollectedField, FieldDetails};
 use crate::runtime::execution::field_resolver::{fetch_again, prepare_plan_launch};
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -31,8 +30,6 @@ pub struct FieldMat {
     pub parameters: Arc<ExecutionParameters>,
     /// Keeps the fields that the value of the resolver is responsible for.
     pub filter: OutputFilter,
-    /// How the fields of the value are resolved.
-    pub resolution_policy: ResolutionPolicy,
     /// Which object this is for if the field gives a list, or nested lists.
     pub indices: Vec<usize>,
     /// The type of the object in the first call. A later call that gives another type fails.
@@ -44,25 +41,15 @@ impl FieldMat {
     ///
     /// Creates a ledger whose first result is `data`, covering everything that was selected below the field
     /// and passes the filter. `parameters` are those of the field, `indices` say where `data` is in a list
-    /// value, and `supplied_fields` are fields with a resolver that the value has anyway.
+    /// value.
     pub fn source_for(
         parameters: &Arc<ExecutionParameters>,
         data: &ObjectData,
-        resolution_policy: ResolutionPolicy,
         indices: Vec<usize>,
-        supplied_fields: Option<SuppliedFields>,
     ) -> Outcome<MatSource> {
-        let filter = match resolution_policy {
-            // Such a value is responsible for everything below it.
-            ResolutionPolicy::ParentManaged => OutputFilter::unbounded(),
-            ResolutionPolicy::Standard => OutputFilter::for_field(match supplied_fields.clone() {
-                None => has_resolver(&parameters.request.dispatcher_registry),
-                Some(supplied) => without_supplied(parameters, supplied),
-            }),
-        };
+        let filter = OutputFilter::for_field(has_resolver(&parameters.request.dispatcher_registry));
         let object_type = data.object_type().name.to_string();
-        let mat =
-            Self { parameters: parameters.clone(), filter: filter.clone(), resolution_policy, indices, object_type };
+        let mat = Self { parameters: parameters.clone(), filter: filter.clone(), indices, object_type };
         let field = parameters.field()?;
         // A field counts as covered even if the resolver left it out. It would do that again.
         let coverage = key_tree_below(parameters, field, &filter)?;
@@ -73,8 +60,6 @@ impl FieldMat {
         ledger.initialize(first)?;
         Ok(MatSource::Ledger(LedgerMatSource {
             mat_filter: Arc::new(filter),
-            field_resolution_policy: resolution_policy,
-            supplied_fields,
             ..LedgerMatSource::new(Arc::new(ledger))
         }))
     }
@@ -92,7 +77,6 @@ impl FieldMat {
             selections: coverage.clone(),
             filter: self.filter.clone(),
             reader: selection.request.mat.field_value_reader.clone(),
-            policy: self.resolution_policy,
         });
         let source = data.clone();
         let returned_coverage = move || {
@@ -151,16 +135,6 @@ impl Mat for FieldMat {
         }
         .boxed()
     }
-}
-
-/// The fields with a resolver, but not those that the value supplies.
-fn without_supplied(parameters: &ExecutionParameters, supplied: SuppliedFields) -> HasResolver {
-    let has_resolver = has_resolver(&parameters.request.dispatcher_registry);
-    let schema = parameters.schema().clone();
-    Arc::new(move |object_type, field_name| {
-        let definition = schema.schema().get_object(object_type);
-        has_resolver(object_type, field_name) && !definition.is_some_and(|definition| supplied(definition, field_name))
-    })
 }
 
 /// The current field with other selections, and with the values of its variables. The selections can

@@ -156,12 +156,12 @@ async fn filters_visit_shared_trees_once() {
         if top_level {
             FilterResult::KeepAndRecurse
         } else {
-            FilterResult::KeepWithoutChildren
+            FilterResult::Drop
         }
     };
     let filtered = tree.filter(&filter).without_empty_type_branches();
     assert_eq!(11, visits.load(Ordering::Relaxed));
-    assert_eq!(3, trees(&filtered));
+    assert_eq!(2, trees(&filtered));
 }
 
 #[tokio::test]
