@@ -5,10 +5,8 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::FutureExt;
 use serde_json::json;
 
-use super::execution_test_helpers::error;
 use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, FetchSelectionInstrumentation, InstrumentExecuteResolverParameters,
-    InstrumentFetchSelectionParameters, InstrumentationState, ResolverFunction, SyncFetchFunction,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
 };
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::runtime::instrumentation::chained_resolver::ChainedResolverInstrumentation;
@@ -58,29 +56,6 @@ impl CortenQLResolverInstrumentation for Recording {
             .boxed()
         })
     }
-    fn begin_fetch_selection(
-        &self,
-        parameters: &InstrumentFetchSelectionParameters,
-        state: State<'_>,
-    ) -> FetchSelectionInstrumentation {
-        self.record(&format!("begin {}", parameters.selection), state);
-        let (number, events) = (self.number, self.events.clone());
-        Box::new(move |failure| {
-            let failure = failure.map(|failure| (**failure).to_string());
-            events.lock().unwrap().push(format!("finish {failure:?} {number}"));
-        })
-    }
-    fn instrument_read_selection<'a>(
-        &'a self,
-        fetch: SyncFetchFunction<'a>,
-        _: &'a InstrumentFetchSelectionParameters,
-        state: State<'a>,
-    ) -> SyncFetchFunction<'a> {
-        Box::new(move || {
-            self.record("read", state);
-            fetch()
-        })
-    }
 }
 
 fn chain(numbers: &[usize]) -> (Events, ChainedResolverInstrumentation) {
@@ -117,17 +92,6 @@ async fn every_instrumentation_is_called_with_its_own_state() {
     let result = chain.instrument_resolver_execution(resolver, &parameters, state)().await;
     assert_eq!(json!("result"), result.unwrap().to_json().unwrap());
     assert_eq!(["start 1", "start 2", "end 2", "end 1"], take(&events)[..]);
-
-    let parameters =
-        InstrumentFetchSelectionParameters { selection: "x".into(), parent_type_name: None, result_path: None };
-    chain.begin_fetch_selection(&parameters, state)(None);
-    assert_eq!(["begin x 1", "begin x 2", "finish None 2", "finish None 1"], take(&events)[..]);
-    chain.begin_fetch_selection(&parameters, state)(Some(&error("no")));
-    assert_eq!([r#"finish Some("no") 2"#, r#"finish Some("no") 1"#], take(&events)[2..]);
-
-    let read = chain.instrument_read_selection(Box::new(|| Ok(json!(1).into())), &parameters, state)();
-    assert_eq!(json!(1), read.unwrap().to_json().unwrap());
-    assert_eq!(["read 1", "read 2"], take(&events)[..]);
 }
 
 #[test]

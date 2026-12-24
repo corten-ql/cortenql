@@ -1,5 +1,4 @@
-//! Instrumentation of resolvers: hooks around the execution of a resolver and around reads of the
-//! selections that it required.
+//! Instrumentation of resolvers: hooks around the execution of a resolver.
 //!
 //! The hooks around operations and fields are in `runtime::instrumentation`.
 use std::any::Any;
@@ -15,11 +14,6 @@ use crate::api::result_path::ResultPath;
 
 /// Runs a resolver.
 pub type ResolverFunction<'a> = Box<dyn FnOnce() -> BoxFuture<'a, Result<EngineValue, Throwable>> + Send + 'a>;
-/// Reads a selection of an object that is already resolved.
-pub type SyncFetchFunction<'a> = Box<dyn FnOnce() -> Result<EngineValue, Throwable> + 'a>;
-/// Called once when the values of a selection are there, with the failure if there was one.
-pub type FetchSelectionInstrumentation = Box<dyn FnOnce(Option<&Throwable>) + Send>;
-
 /// Whatever an instrumentation wants to keep for a request.
 pub trait InstrumentationState: Any + Send + Sync {}
 
@@ -37,17 +31,6 @@ pub struct InstrumentExecuteResolverParameters {
     pub field_coordinate: Option<Coordinate>,
     /// Where the value goes in the response, if known. `None` for a node resolver.
     pub execution_path: Option<ResultPath>,
-}
-
-/// Describes the selection that a resolver waits for or reads.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InstrumentFetchSelectionParameters {
-    /// The name of the selection: the alias, or the field name.
-    pub selection: String,
-    /// The type of the object that the selection is read from.
-    pub parent_type_name: Option<String>,
-    /// Where the value is in the response, if known.
-    pub result_path: Option<ResultPath>,
 }
 
 /// Observes resolvers, for example for metrics, tracing or logs. The defaults do nothing.
@@ -81,24 +64,6 @@ pub trait CortenQLResolverInstrumentation: Send + Sync {
         _state: Option<&'a Arc<dyn InstrumentationState>>,
     ) -> ResolverFunction<'a> {
         resolver
-    }
-    /// The engine starts to wait for a selection. The returned function is called when its values
-    /// are there. This does not affect how resolvers are scheduled.
-    fn begin_fetch_selection(
-        &self,
-        _parameters: &InstrumentFetchSelectionParameters,
-        _state: Option<&Arc<dyn InstrumentationState>>,
-    ) -> FetchSelectionInstrumentation {
-        Box::new(|_| {})
-    }
-    /// Wraps reading a selection of an object that is already resolved.
-    fn instrument_read_selection<'a>(
-        &'a self,
-        fetch: SyncFetchFunction<'a>,
-        _parameters: &'a InstrumentFetchSelectionParameters,
-        _state: Option<&'a Arc<dyn InstrumentationState>>,
-    ) -> SyncFetchFunction<'a> {
-        fetch
     }
 }
 

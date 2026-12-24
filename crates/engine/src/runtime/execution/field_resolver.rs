@@ -485,7 +485,6 @@ pub fn launch_query_plan(
             arguments: parameters.step_info.arguments()?,
             current_result,
             query_result,
-            instrumentation: None,
         };
         let variables = source.resolve(&plan).await?;
         let child = parameters.for_child_plan(&plan, variables, target)?;

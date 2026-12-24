@@ -7,8 +7,7 @@ use std::any::Any;
 use std::sync::Arc;
 
 use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, FetchSelectionInstrumentation, InstrumentExecuteResolverParameters,
-    InstrumentFetchSelectionParameters, InstrumentationState, ResolverFunction, SyncFetchFunction,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
 };
 use crate::api::resolver_metadata::ResolverMetadata;
 
@@ -62,26 +61,6 @@ impl CortenQLResolverInstrumentation for ChainedResolverInstrumentation {
     ) -> ResolverFunction<'a> {
         self.with_states(state).rev().fold(resolver, |next, (instrumentation, state)| {
             instrumentation.instrument_resolver_execution(next, parameters, state)
-        })
-    }
-    /// Begins in order, and finishes in reverse order.
-    fn begin_fetch_selection(
-        &self,
-        parameters: &InstrumentFetchSelectionParameters,
-        state: State<'_>,
-    ) -> FetchSelectionInstrumentation {
-        let begin = self.with_states(state).map(|(each, state)| each.begin_fetch_selection(parameters, state));
-        let started: Vec<_> = begin.collect();
-        Box::new(move |failure| started.into_iter().rev().for_each(|finish| finish(failure)))
-    }
-    fn instrument_read_selection<'a>(
-        &'a self,
-        fetch: SyncFetchFunction<'a>,
-        parameters: &'a InstrumentFetchSelectionParameters,
-        state: State<'a>,
-    ) -> SyncFetchFunction<'a> {
-        self.with_states(state).rev().fold(fetch, |next, (instrumentation, state)| {
-            instrumentation.instrument_read_selection(next, parameters, state)
         })
     }
 }

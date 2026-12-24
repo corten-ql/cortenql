@@ -554,7 +554,6 @@ impl RuntimeEngine for TestEngine {
         _parameters: &'a Arc<ExecutionParameters>,
         _selection_set: &'a Arc<dyn EngineSelectionSet>,
         _options: ResolveSelectionSetOptions,
-        _instrumentation: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Outcome<Arc<dyn SyncEngineObjectData>>> {
         unimplemented!()
     }

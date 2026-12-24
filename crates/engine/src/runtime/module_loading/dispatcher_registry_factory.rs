@@ -21,7 +21,7 @@ use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
 use crate::api::resolver_instrumentation::CortenQLResolverInstrumentation;
-use crate::runtime::instrumentation::dispatchers::{InstrumentedCheckerDispatcher, InstrumentedNodeResolverDispatcher};
+use crate::runtime::instrumentation::dispatchers::InstrumentedNodeResolverDispatcher;
 use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 
@@ -42,7 +42,7 @@ pub struct DispatcherRegistryFactory {
     pub missing_resolver_validator: Arc<dyn Validator<MissingResolverValidationCtx>>,
     /// Asked for the checker of every field and every object type of the schema.
     pub checker_executor_factory: Arc<dyn CheckerExecutorFactory>,
-    /// Wrapped around the node resolvers and the checkers of the registry.
+    /// Wrapped around the node resolvers of the registry.
     pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
 }
 impl DispatcherRegistryFactory {
@@ -90,10 +90,7 @@ impl DispatcherRegistryFactory {
             registry.node_resolvers.insert(type_name.clone(), Arc::new(dispatcher));
         }
         let checker = |executor: &Arc<dyn CheckerExecutor>| -> Arc<dyn CheckerDispatcher> {
-            Arc::new(InstrumentedCheckerDispatcher {
-                dispatcher: Arc::new(CheckerDispatcherImpl::new(executor.clone())),
-                instrumentation: self.resolver_instrumentation.clone(),
-            })
+            Arc::new(CheckerDispatcherImpl::new(executor.clone()))
         };
         for (coordinate, executor) in &field_checkers {
             registry.field_checkers.insert(coordinate.clone(), checker(executor));

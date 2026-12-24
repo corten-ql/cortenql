@@ -15,10 +15,6 @@ use super::harness::*;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_result::ExecutionResult;
 use crate::api::graphql_error::GraphQLError;
-use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, FetchSelectionInstrumentation, InstrumentExecuteResolverParameters,
-    InstrumentFetchSelectionParameters, InstrumentationState, ResolverFunction,
-};
 use crate::api::ExecutionInput;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -528,76 +524,4 @@ async fn fields_know_whose_resolver_gave_them() {
     ];
     let expected = BTreeMap::from(expected.map(|(field, resolver)| (field.to_owned(), resolver.to_owned())));
     assert_eq!(expected, *attributions.resolved_by.lock().unwrap());
-}
-
-/// The fields that each resolver read. Checkers have no name here.
-#[derive(Default)]
-struct Reads(Mutex<BTreeMap<String, Vec<String>>>);
-struct Reader(Mutex<String>);
-impl InstrumentationState for Reader {}
-fn reader(state: Option<&Arc<dyn InstrumentationState>>) -> &Mutex<String> {
-    let state: &dyn std::any::Any = &**state.unwrap();
-    &state.downcast_ref::<Reader>().unwrap().0
-}
-impl CortenQLResolverInstrumentation for Reads {
-    fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
-        Arc::new(Reader(Mutex::new("checker".into())))
-    }
-    fn instrument_resolver_execution<'a>(
-        &'a self,
-        resolver: ResolverFunction<'a>,
-        parameters: &'a InstrumentExecuteResolverParameters,
-        state: Option<&'a Arc<dyn InstrumentationState>>,
-    ) -> ResolverFunction<'a> {
-        *reader(state).lock().unwrap() = parameters.resolver_metadata.name.clone();
-        resolver
-    }
-    fn begin_fetch_selection(
-        &self,
-        parameters: &InstrumentFetchSelectionParameters,
-        state: Option<&Arc<dyn InstrumentationState>>,
-    ) -> FetchSelectionInstrumentation {
-        let name = reader(state).lock().unwrap().clone();
-        self.0.lock().unwrap().entry(name).or_default().push(parameters.selection.clone());
-        Box::new(|_| {})
-    }
-}
-
-#[tokio::test]
-async fn reads_of_resolvers_and_checkers_are_observed() {
-    let reads = Arc::new(Reads::default());
-    let by_object = Resolver::new(|call| async move { call.object.json("value") });
-    let by_query = Resolver::new(|call| async move { call.run_query("value", json!({})).await?.json("value") });
-    let by_mutation = Resolver::new(|call| async move { call.run_mutation("change", json!({})).await?.json("change") });
-    let gate = |context: &crate::api::variables_resolver::ResolveContext| {
-        Ok(json!({"gate": context.object_data.json("gate")?}))
-    };
-    let checked = required("Query", "other @include(if: $gate)");
-    let checked = checked.variables_from(&["gate"], required("Query", "gate"), gate);
-    let sdl = "extend type Query {
-            value: Int other: Int gate: Boolean byObject: Int byQuery: Int byMutation: Int checked: Int
-        }
-        extend type Mutation { change: Int }";
-    let runner = module(sdl)
-        .value("Query.value", json!(1))
-        .value("Query.other", json!(2))
-        .value("Query.gate", json!(true))
-        .value("Query.checked", json!(3))
-        .value("Mutation.change", json!(4))
-        .field("Query.byObject", by_object.named("by-object").object(required("Query", "value")))
-        .field("Query.byQuery", by_query.named("by-query"))
-        .field("Query.byMutation", by_mutation.named("by-mutation"))
-        .checker("Query.checked", Checker::allowing().requiring("data", checked))
-        .config(|config| config.resolver_instrumentation = reads.clone())
-        .engine();
-    for (field, value, name, expected) in [
-        ("byObject", 1, "by-object", &["value"][..]),
-        ("byQuery", 1, "by-query", &["value"]),
-        ("byMutation", 4, "by-mutation", &["change"]),
-        ("checked", 3, "checker", &["gate", "other"]),
-    ] {
-        reads.0.lock().unwrap().clear();
-        runner.assert_data(&format!("{{ {field} }}"), json!({field: value})).await;
-        assert_eq!(expected, reads.0.lock().unwrap()[name], "{field}");
-    }
 }
