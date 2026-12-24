@@ -7,6 +7,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use apollo_compiler::ast::{Definition, Document, FragmentDefinition, Selection};
+use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{name, Name, Node};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 
@@ -105,7 +106,8 @@ pub fn normalize_to_fragment_document(
 ///
 /// `parse` turns text into a document. Fragments of `known_fragments` that the text spreads, directly or
 /// through other fragments, are added to the result. Fails when `parse` fails, when an operation document
-/// does not have exactly one operation, or as [`ParsedSelections::from_document`] does.
+/// does not have exactly one operation, when a fragment spreads itself, or as [`ParsedSelections::from_document`]
+/// does.
 pub fn parse_operation_selections(
     type_name: &str,
     operation_text: &str,
@@ -113,7 +115,45 @@ pub fn parse_operation_selections(
     parse: impl FnOnce(&str) -> Result<Document, Throwable>,
 ) -> Result<ParsedSelections, Throwable> {
     let normalized = normalize_to_fragment_document(operation_text, type_name, parse)?;
-    ParsedSelections::from_document(type_name, &inline_reachable_fragments(normalized, known_fragments))
+    let document = inline_reachable_fragments(normalized, known_fragments);
+    // Nothing validates these selections, and what walks them later would never end.
+    if let Some(circle) = find_circular_spreads(&document) {
+        return Err(IllegalArgumentException(format!("A fragment cannot spread itself: {circle}")).into());
+    }
+    ParsedSelections::from_document(type_name, &document)
+}
+
+/// The first fragments found that spread each other in a circle, as in `A -> B -> A`.
+fn find_circular_spreads(document: &Document) -> Option<String> {
+    let fragments = document.definitions.iter().filter_map(Definition::as_fragment_definition);
+    let spreads: IndexMap<Name, Vec<Name>> = fragments
+        .map(|fragment| {
+            let mut names = Vec::new();
+            for_each_spread(&fragment.selection_set, &mut |name| names.push(name.clone()));
+            (fragment.name.clone(), names)
+        })
+        .collect();
+    let mut done = HashSet::new();
+    for start in spreads.keys() {
+        // The fragments that lead to the current one, each with the spreads that are still to follow. Not a
+        // recursive function, so that a long chain of fragments does not fill the stack.
+        let mut path = vec![(start, spreads[start].iter())];
+        while let Some((name, rest)) = path.last_mut() {
+            let Some(next) = rest.next() else {
+                done.insert(*name);
+                path.pop();
+                continue;
+            };
+            if let Some(first) = path.iter().position(|(name, _)| *name == next) {
+                let circle = path[first..].iter().map(|(name, _)| name.as_str()).chain([next.as_str()]);
+                return Some(circle.collect::<Vec<_>>().join(" -> "));
+            }
+            if let Some((next, below)) = spreads.get_key_value(next).filter(|_| !done.contains(next)) {
+                path.push((next, below.iter()));
+            }
+        }
+    }
+    None
 }
 
 /// Replaces the single operation of `document` with a `fragment Main on <type_name>` that has its selections.
