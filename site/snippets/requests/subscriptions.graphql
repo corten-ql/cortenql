@@ -1,0 +1,1 @@
+subscription { stockChanged(isbn: "222") { title copies } }

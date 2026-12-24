@@ -1,0 +1,10 @@
+type Book implements Node @resolver {
+  id: ID!
+  title: String!
+  copies: Int!
+}
+
+extend type Subscription {
+  "The book, each time copies of it are sold."
+  stockChanged(isbn: String!): Book! @resolver
+}
