@@ -66,6 +66,8 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
     } else if refuses_null(&ours) {
         // Viaduct has another message for one in a list. If resolvers run again, it can lose a node without an error.
         Some("CortenQL has an error for a null in a variable, and Viaduct another one or none")
+    } else if ours.contains("has an invalid value: Expected a") && !theirs.contains("has an invalid value") {
+        Some("Viaduct converts variables of another type, such as a number for a String")
     } else if theirs.contains("Could not parse selections _rfr_") {
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if theirs.contains("MissingReflection")

@@ -18,6 +18,7 @@
 - `with_introspection(false)` on the builder refuses `__schema` and `__type` in the queries of clients.
 
 ### Changed
+- A variable has to be of the type that it is declared with, as the GraphQL specification says. A request with `"true"` for a `Boolean`, `"5"` for an `Int`, `"1.5"` for a `Float` or `5` for a `String` is now an error. Before, such values were converted, as old versions of graphql-java did. Variables that a resolver gives to its required selections follow the same rule. An `ID` can still be a number, and a `Long` or a `BigDecimal` text.
 - `cortenql_tenant_api` and `cortenql_tenant_runtime` are one package, `cortenql_module`. `cortenql::tenant_api` is now `cortenql::module::api`, and `cortenql::tenant_runtime` is `cortenql::module::runtime`. The prelude and the names at the root of `cortenql` are the same.
 - `execute` returns an `OperationResult` in place of a `StandardResult`. It has the same methods, but cannot be cloned.
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.

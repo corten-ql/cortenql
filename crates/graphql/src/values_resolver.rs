@@ -248,13 +248,10 @@ fn validate_one_of(schema: &Schema, ty: &Type, value: &JsonValue, literal: Optio
 
 // ---- Variables ----
 
-/// Can replace a value before it is coerced to the type. Not called for null.
-pub type InputInterceptor = fn(&Schema, &Type, &JsonValue) -> Result<JsonValue, Throwable>;
-
 /// The values of the defined variables. A variable that has neither a value nor a default is left out.
 ///
 /// `raw` holds the values as the request gave them. An explicit null is kept for a nullable variable, also
-/// when it has a default. `interceptor` is called for every non-null value before it is coerced.
+/// when it has a default.
 ///
 /// Fails with an [`InvalidVariableException`] when a value does not fit its type or a non-null variable is
 /// null or missing. Other failures, such as a [`OneOfException`] or an
@@ -263,7 +260,6 @@ pub fn coerce_variable_values<'a>(
     schema: &Schema,
     definitions: impl IntoIterator<Item = &'a VariableDefinition>,
     raw: &JsonMap,
-    interceptor: Option<InputInterceptor>,
 ) -> Result<JsonMap, Throwable> {
     let mut coerced = JsonMap::new();
     for VariableDefinition { name, ty, default_value, .. } in definitions {
@@ -274,7 +270,7 @@ pub fn coerce_variable_values<'a>(
                 Err(NonNullableValueCoercedAsNullException(message).into())
             }
             (None, None) => continue,
-            (Some(value), _) => external_to_internal_value(schema, ty, value, interceptor),
+            (Some(value), _) => external_to_internal_value(schema, ty, value),
         };
         let value = value.map_err(|failure| {
             let is_parse_failure =
@@ -297,12 +293,7 @@ pub fn coerce_variable_values<'a>(
 /// type is non-null, with a `CoercingException` at the `ParseValue` stage when a value does not fit, with an
 /// [`InputMapDefinesTooManyFieldsException`] for an unknown input field, and with an `IllegalStateException`
 /// when the type is not an input type of the schema.
-pub fn external_to_internal_value(
-    schema: &Schema,
-    ty: &Type,
-    value: &JsonValue,
-    interceptor: Option<InputInterceptor>,
-) -> Result<JsonValue, Throwable> {
+pub fn external_to_internal_value(schema: &Schema, ty: &Type, value: &JsonValue) -> Result<JsonValue, Throwable> {
     if value.is_null() {
         if ty.is_non_null() {
             // graphql-java: `NonNullableValueCoercedAsNullException(GraphQLType)`
@@ -311,11 +302,9 @@ pub fn external_to_internal_value(
         }
         return Ok(JsonValue::Null);
     }
-    let intercepted = interceptor.map(|intercept| intercept(schema, ty, value)).transpose()?;
-    let value = intercepted.as_ref().unwrap_or(value);
     let name = match ty {
         Type::List(item) | Type::NonNullList(item) => {
-            let coerce = |value| external_to_internal_value(schema, item, value, interceptor);
+            let coerce = |value| external_to_internal_value(schema, item, value);
             return match value {
                 JsonValue::Array(values) => values.iter().map(coerce).collect(),
                 single => Ok(vec![coerce(single)?].into()),
@@ -334,7 +323,7 @@ pub fn external_to_internal_value(
                 );
                 return Err(CoercingException { stage: CoercionStage::ParseValue, message }.into());
             };
-            let value = external_input_object(schema, definition, fields, interceptor)?.into();
+            let value = external_input_object(schema, definition, fields)?.into();
             validate_one_of(schema, ty, &value, None)?;
             Ok(value)
         }
@@ -347,7 +336,6 @@ fn external_input_object(
     schema: &Schema,
     definition: &InputObjectType,
     values: &JsonMap,
-    interceptor: Option<InputInterceptor>,
 ) -> Result<JsonMap, Throwable> {
     if let Some(unknown) = values.keys().find(|name| !definition.fields.contains_key(name.as_str())) {
         // graphql-java has this space at the end.
@@ -367,7 +355,7 @@ fn external_input_object(
                 return Err(NonNullableValueCoercedAsNullException(message).into());
             }
             (None, None) => continue,
-            (Some(value), _) => external_to_internal_value(schema, ty, value, interceptor)?,
+            (Some(value), _) => external_to_internal_value(schema, ty, value)?,
         };
         coerced.insert(name.to_string(), value);
     }
