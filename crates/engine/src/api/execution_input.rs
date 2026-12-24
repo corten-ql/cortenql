@@ -64,7 +64,7 @@ impl ExecutionInput {
     pub fn request_context(&self) -> Option<&RequestContext> {
         self.request_context.as_ref()
     }
-    /// Whether the result may be partial, with the parts under `@defer` coming later.
+    /// Whether the result may be partial, with the parts under `@defer` or the events of a subscription coming later.
     pub fn partial_response(&self) -> bool {
         self.partial_response
     }
@@ -124,7 +124,7 @@ impl Builder {
         self
     }
     /// Whether the result may be partial, with the parts under `@defer` coming later. Turn this on if the client can
-    /// read them. Defaults to false: `@defer` has no effect and the result is complete.
+    /// read them. Defaults to false: `@defer` has no effect, a subscription is an error, and the result is complete.
     pub fn partial_response(mut self, partial_response: bool) -> Self {
         self.partial_response = partial_response;
         self

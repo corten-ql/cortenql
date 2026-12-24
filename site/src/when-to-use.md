@@ -34,7 +34,7 @@ These ideas are not new. They are those of [Viaduct](project/viaduct.md), which 
 
 - **A small service of one team.** Schema files, modules of their own and generated types have a cost that pays off with many contributors. A library that derives the schema from Rust types is simpler.
 - **Resolvers in several languages or processes.** All modules of a service are Rust crates in one program. CortenQL is not a gateway.
-- **Subscriptions without work of your own.** A service can have them, and `reactive_execute` gives a result for each event. Sending these to the clients is up to your server.
+- **Subscriptions without work of your own.** A service can have them, and `execute` gives a result for each event if the input allows a partial response. Sending these to the clients is up to your server.
 - **Production, today.** The engine follows one that Airbnb runs, and it is [tested against it](project/correctness.md), but this port is at version 0.1 and has not been used in production.
 
 ## Next

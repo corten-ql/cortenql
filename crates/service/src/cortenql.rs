@@ -6,7 +6,9 @@ use std::sync::Arc;
 use cortenql_engine::api::engine::Engine;
 use cortenql_engine::api::engine_schema::EngineSchema;
 use cortenql_engine::api::execution_input::ExecutionInput;
-use cortenql_engine::api::execution_result::{EngineExecutionResult, ExecutionResult as EngineResult};
+use cortenql_engine::api::execution_result::{
+    EngineExecutionResult, ExecutionResult as EngineResult, SubscriptionResults,
+};
 use cortenql_engine::api::graphql_error::GraphQLError;
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
@@ -81,6 +83,9 @@ impl CortenQL {
     /// [partial response](cortenql_engine::api::execution_input::Builder::partial_response), the result has what is not
     /// deferred, and [`into_payloads`](OperationResult::into_payloads) gives the rest when it is ready.
     ///
+    /// A subscription also needs an input that allows a partial response, because it has a result for each event. See
+    /// [`OperationResult::is_subscription`]. Otherwise its result is an error.
+    ///
     /// Invalid operations and failed resolvers are not an `Err`: they are errors in the result, and a failed
     /// field is null in its data. The same holds for a `schema_id` that the service does not have. `Err` means
     /// that the engine itself failed.
@@ -112,6 +117,9 @@ impl CortenQL {
                 Ok(OperationResult::complete(standard_result(EngineResult { is_data_present: true, ..result })))
             }
             EngineExecutionResult::Incremental(result) if may_be_partial => Ok(partial_result(result)),
+            EngineExecutionResult::Subscription(results) if may_be_partial => {
+                Ok(OperationResult::subscription(each_event(results)))
+            }
             EngineExecutionResult::Incremental(_) | EngineExecutionResult::Subscription(_) => {
                 Err(IllegalStateException("Expected a standard execution result".into()).into())
             }
@@ -161,9 +169,12 @@ impl CortenQL {
         Ok(match result {
             EngineExecutionResult::Complete(result) => only(ExecutionResult::Standard(standard_result(result))),
             EngineExecutionResult::Incremental(result) => partial_result(result).into_payloads(),
-            EngineExecutionResult::Subscription(results) => {
-                results.map(|result| Ok(ExecutionResult::Standard(standard_result(result?)))).boxed()
-            }
+            EngineExecutionResult::Subscription(results) => each_event(results),
         })
     }
+}
+
+/// The result of each event.
+fn each_event(results: SubscriptionResults) -> BoxStream<'static, Result<ExecutionResult, Throwable>> {
+    results.map(|result| Ok(ExecutionResult::Standard(standard_result(result?)))).boxed()
 }
