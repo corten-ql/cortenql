@@ -189,8 +189,6 @@ pub struct AddDefaults {
     pub force_add_root_types: bool,
     /// Keep definitions that already exist instead of rejecting them.
     pub allow_existing: bool,
-    /// Accept a `PageInfo` with additional fields.
-    pub airbnb_mode_enabled: bool,
 }
 
 /// Options of [`get_default_sdl`].
@@ -233,7 +231,6 @@ pub fn get_default_sdl(
         include_node_queries: options.include_node_queries,
         force_add_root_types: options.include_root_types,
         allow_existing: existing.is_some(),
-        airbnb_mode_enabled: false,
     };
     let mut builder = RegistryBuilder { building: &mut building, extant: existing.unwrap_or(&empty), options: add };
     builder.add_all(options.include_page_info, options.include_root_types)?;
@@ -369,9 +366,7 @@ impl RegistryBuilder<'_> {
     fn add_page_info_type(&mut self) -> Result<(), Throwable> {
         match self.get_type("PageInfo") {
             None => self.add_default_type("PageInfo"),
-            Some(Definition::ObjectTypeDefinition(existing)) => {
-                validate_page_info_type(existing, self.options.airbnb_mode_enabled)
-            }
+            Some(Definition::ObjectTypeDefinition(existing)) => validate_page_info_type(existing),
             Some(_) => Err(IllegalStateException::new("PageInfo must be an object type").into()),
         }
     }
@@ -452,9 +447,9 @@ impl RegistryBuilder<'_> {
     }
 }
 
-/// Checks that `PageInfo` has the four Relay fields with their types, and no others unless
-/// `airbnb_mode_enabled`. All problems are reported together in one `IllegalStateException`.
-fn validate_page_info_type(page_info: &ObjectTypeDefinition, airbnb_mode_enabled: bool) -> Result<(), Throwable> {
+/// Checks that `PageInfo` has the four Relay fields with their types, and no others. All problems are
+/// reported together in one `IllegalStateException`.
+fn validate_page_info_type(page_info: &ObjectTypeDefinition) -> Result<(), Throwable> {
     let mut errors = Vec::new();
     let expected = [
         ("hasNextPage", "Boolean", false),
@@ -481,13 +476,11 @@ fn validate_page_info_type(page_info: &ObjectTypeDefinition, airbnb_mode_enabled
             errors.push(format!("Field '{name}' must be non-nullable ({expected_type}!)"));
         }
     }
-    if !airbnb_mode_enabled {
-        let is_extra = |f: &&Node<FieldDefinition>| expected.iter().all(|(name, ..)| f.name != *name);
-        let extra: Vec<String> = page_info.fields.iter().filter(is_extra).map(|f| format!("'{}'", f.name)).collect();
-        if !extra.is_empty() {
-            let extra = extra.join(", ");
-            errors.push(format!("PageInfo type cannot have custom fields. Found extra fields: {extra}."));
-        }
+    let is_extra = |f: &&Node<FieldDefinition>| expected.iter().all(|(name, ..)| f.name != *name);
+    let extra: Vec<String> = page_info.fields.iter().filter(is_extra).map(|f| format!("'{}'", f.name)).collect();
+    if !extra.is_empty() {
+        let extra = extra.join(", ");
+        errors.push(format!("PageInfo type cannot have custom fields. Found extra fields: {extra}."));
     }
     if errors.is_empty() {
         return Ok(());
