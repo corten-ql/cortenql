@@ -254,6 +254,16 @@ fn names_have_to_refer_to_something_suitable() {
     ] {
         assert!(try_schema(sdl).is_err(), "{sdl}");
     }
+    for (sdl, owner) in [
+        ("type Query { a: __Type }", "Query.a"),
+        ("type Query { a(b: __Type): Int }", "Query.a"),
+        ("union U = __Type", "U"),
+        ("directive @d(a: __Type) on OBJECT", "@d"),
+    ] {
+        let expected = format!("Type not found: __Type, which {owner} refers to in schema.graphqls");
+        let error = try_schema(sdl).err().unwrap().to_string();
+        assert!(error.ends_with(&expected), "{error}");
+    }
 }
 
 #[test]

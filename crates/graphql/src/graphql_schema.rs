@@ -17,7 +17,7 @@ use apollo_compiler::validation::{DiagnosticData, DiagnosticList};
 use apollo_compiler::{name, Name, Node, Schema};
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
-use crate::scalars::{literal_text, scalar_type};
+use crate::scalars::scalar_type;
 use crate::source_location::at;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
@@ -46,9 +46,9 @@ fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
     for (owner, input) in inputs {
         let Some(default) = &input.default_value else { continue };
         if !fits(schema, &input.ty, default) {
-            let (literal, ty, name) = (literal_text(default), &input.ty, &input.name);
+            let (default, ty, name) = (default.serialize().no_indent(), &input.ty, &input.name);
             return Err(SchemaProblem::new(format!(
-                "Invalid default value {literal} for type {ty} of '{name}' in '{owner}'{}",
+                "Invalid default value {default} for type {ty} of '{name}' in '{owner}'{}",
                 at(input.location(), &schema.sources)
             )));
         }
