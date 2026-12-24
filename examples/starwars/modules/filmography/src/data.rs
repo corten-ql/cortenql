@@ -1,6 +1,7 @@
 //! Stands for a database.
 use cortenql::prelude::*;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
 use crate::schema;
@@ -40,7 +41,11 @@ impl Character {
 
 /// All characters by ID.
 #[provide]
-pub struct Characters(Mutex<BTreeMap<u32, Character>>);
+pub struct Characters {
+    by_id: Mutex<BTreeMap<u32, Character>>,
+    /// The highest ID so far. A new character never gets the ID of a deleted one, which clients can still have.
+    last_id: AtomicU32,
+}
 impl Default for Characters {
     fn default() -> Self {
         let character = |name: &str, birth_year: &str, looks: [&str; 3], height, mass, homeworld_id: &str| {
@@ -65,13 +70,14 @@ impl Default for Characters {
             character("Darth Vader", "41.9BBY", ["yellow", "male", "none"], 202, 136.0, "1"),
             character("Obi-Wan Kenobi", "57BBY", ["blue-gray", "male", "auburn, white"], 182, 77.0, "4"),
         ];
-        Self(Mutex::new((1..).zip(characters).collect()))
+        let last_id = AtomicU32::new(characters.len() as u32);
+        Self { by_id: Mutex::new((1..).zip(characters).collect()), last_id }
     }
 }
 impl Characters {
     /// The character with this ID.
     pub fn get(&self, id: &str) -> Option<Character> {
-        self.0.lock().unwrap().get(&id.parse().ok()?).cloned()
+        self.by_id.lock().unwrap().get(&parse(id)?).cloned()
     }
     /// Like [`get`](Self::get), but fails if there is none.
     pub fn require(&self, id: &str) -> Result<Character> {
@@ -79,7 +85,7 @@ impl Characters {
     }
     /// All characters with their IDs, in the order of the IDs.
     pub fn all(&self) -> Vec<(String, Character)> {
-        self.0.lock().unwrap().iter().map(|(id, character)| (id.to_string(), character.clone())).collect()
+        self.by_id.lock().unwrap().iter().map(|(id, character)| (id.to_string(), character.clone())).collect()
     }
     /// The first character that matches, with its ID.
     pub fn find(&self, matches: impl Fn(&Character) -> bool) -> Option<(String, Character)> {
@@ -87,23 +93,27 @@ impl Characters {
     }
     /// Gives the ID of the new character.
     pub fn add(&self, character: Character) -> String {
-        let mut characters = self.0.lock().unwrap();
-        let id = characters.keys().last().map_or(1, |last| last + 1);
-        characters.insert(id, character);
+        let id = self.last_id.fetch_add(1, Ordering::Relaxed) + 1;
+        self.by_id.lock().unwrap().insert(id, character);
         id.to_string()
     }
     /// Gives the changed character.
     pub fn rename(&self, id: &str, name: String) -> Result<Character> {
-        let mut characters = self.0.lock().unwrap();
-        let character = id.parse().ok().and_then(|id| characters.get_mut(&id)).ok_or_else(|| not_found(id))?;
+        let mut characters = self.by_id.lock().unwrap();
+        let character = parse(id).and_then(|id| characters.get_mut(&id)).ok_or_else(|| not_found(id))?;
         character.name = name;
         Ok(character.clone())
     }
     /// Fails if there is no such character.
     pub fn remove(&self, id: &str) -> Result<()> {
-        let removed = id.parse().ok().and_then(|id| self.0.lock().unwrap().remove(&id));
+        let removed = parse(id).and_then(|id| self.by_id.lock().unwrap().remove(&id));
         removed.map(|_| ()).ok_or_else(|| not_found(id))
     }
+}
+/// The number in an ID. Nothing for another spelling, such as `01`: the cast of a film compares IDs as text, so it would
+/// be another character there.
+fn parse(id: &str) -> Option<u32> {
+    id.parse().ok().filter(|number: &u32| number.to_string() == id)
 }
 /// The error for a character that does not exist.
 fn not_found(id: &str) -> Throwable {
