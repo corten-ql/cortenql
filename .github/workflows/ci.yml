@@ -27,6 +27,25 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --locked -p cortenql_macros -p cortenql
       - run: cargo test --locked -p cli_starter -p starwars
+        working-directory: examples
+
+  examples:
+    name: Examples with the released CortenQL
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
 
   check:
     name: Format, lint and test
