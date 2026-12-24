@@ -178,20 +178,6 @@ async fn introspection_knows_the_root_types() {
 }
 
 #[tokio::test]
-async fn introspection_can_be_disabled() {
-    let mut setup = Setup::new("type Query { a: Int }");
-    setup.is_introspection_disabled = true;
-    assert_eq!(json!({"alias": "Query"}), setup.data("{ alias: __typename }").await);
-    assert_eq!(json!({"__typename": "Query", "a": null}), setup.data("{ __typename a }").await);
-    for query in ["{ a ... { x: __schema { types { name } } } }", r#"{ __type(name: "Query") { name } }"#] {
-        let result = setup.run(query).await;
-        assert_eq!(None, result.data);
-        assert_eq!(vec![": Introspection has been disabled for this request"], errors(&result));
-        assert_eq!(1, result.errors[0].locations.as_ref().unwrap().len());
-    }
-}
-
-#[tokio::test]
 async fn a_resolver_gets_its_required_selections_and_arguments() {
     let sdl = "type Query { user: User greeting: String } type User { first: String full(end: String): String }";
     let setup = Setup::new(sdl)

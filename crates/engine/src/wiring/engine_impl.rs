@@ -208,7 +208,6 @@ impl EngineImpl {
             variables: input.variables().clone(),
             root: EngineValue::Null,
             local_context: CompositeLocalContext::default(),
-            is_introspection_disabled: false,
             use_plan_cache: true,
             plan_factory: shared.query_plan_factory.clone(),
             instrumentation: instrumentation.clone(),
