@@ -12,7 +12,7 @@ fn service() -> (TempDir, PathBuf) {
     let app = folder.path().join("my-app");
     (folder, app)
 }
-fn read(app: &Path, path: &str) -> String {
+fn text(app: &Path, path: &str) -> String {
     fs::read_to_string(app.join(path)).unwrap()
 }
 
@@ -23,12 +23,12 @@ fn a_module_is_added_from_any_folder_of_the_service() {
     let message = add(&app.join("modules/films/src"), "user-accounts").unwrap();
     assert!(message.contains("{ userAccounts }"), "{message}");
 
-    let manifest = read(&app, "Cargo.toml");
+    let manifest = text(&app, "Cargo.toml");
     assert!(manifest.contains("user-accounts = { path = \"modules/user-accounts\" }\n"), "{manifest}");
-    let main = read(&app, "src/main.rs");
+    let main = text(&app, "src/main.rs");
     assert!(main.contains("compose([user_accounts::module(), films::module(), greetings::module()])"), "{main}");
-    assert!(read(&app, "modules/user-accounts/schema/user-accounts.graphqls").contains("userAccounts: String!"));
-    let lib = read(&app, "modules/user-accounts/src/lib.rs");
+    assert!(text(&app, "modules/user-accounts/schema/user-accounts.graphqls").contains("userAccounts: String!"));
+    let lib = text(&app, "modules/user-accounts/src/lib.rs");
     assert!(lib.contains("async fn user_accounts(_: FieldContext<query::UserAccounts>)"), "{lib}");
 }
 
@@ -43,8 +43,8 @@ movies = { version = \"1\", package = \"films\" }
 [target.'cfg(unix)'.dependencies]
 rustix = \"1\"
 ";
-    fs::write(app.join("Cargo.toml"), read(&app, "Cargo.toml") + more).unwrap();
-    let before = (read(&app, "Cargo.toml"), read(&app, "src/main.rs"));
+    fs::write(app.join("Cargo.toml"), text(&app, "Cargo.toml") + more).unwrap();
+    let before = (text(&app, "Cargo.toml"), text(&app, "src/main.rs"));
     for (name, reason) in [
         ("greetings", "already depends on"),
         ("serde-json", "already depends on"),
@@ -64,14 +64,22 @@ rustix = \"1\"
         let error = add(&app, name).unwrap_err().to_string();
         assert!(error.contains(reason), "{name}: {error}");
     }
-    assert_eq!(before, (read(&app, "Cargo.toml"), read(&app, "src/main.rs")));
+    assert_eq!(before, (text(&app, "Cargo.toml"), text(&app, "src/main.rs")));
     assert!(add(folder.path(), "films").unwrap_err().to_string().contains("no service here"));
+}
+
+#[test]
+fn a_manifest_keeps_its_line_endings() {
+    let (_folder, app) = service();
+    fs::write(app.join("Cargo.toml"), text(&app, "Cargo.toml").replace('\n', "\r\n")).unwrap();
+    add(&app, "films").unwrap();
+    assert!(!text(&app, "Cargo.toml").replace("\r\n", "").contains('\n'));
 }
 
 #[test]
 fn a_service_can_be_a_part_of_a_workspace() {
     let (folder, app) = service();
-    let manifest = read(&app, "Cargo.toml");
+    let manifest = text(&app, "Cargo.toml");
     let (package, rest) = manifest.split_once("[workspace]").unwrap();
     let dependencies = rest.split_once("[dependencies]").unwrap().1;
     fs::write(app.join("Cargo.toml"), format!("{package}[dependencies]{dependencies}")).unwrap();
@@ -89,7 +97,7 @@ fn a_module_that_is_a_program_is_not_the_service() {
     let (_folder, app) = service();
     fs::write(app.join("modules/greetings/src/main.rs"), "fn main() {}").unwrap();
     add(&app.join("modules/greetings/src"), "films").unwrap();
-    assert!(read(&app, "Cargo.toml").contains("films"));
+    assert!(text(&app, "Cargo.toml").contains("films"));
 }
 
 #[test]

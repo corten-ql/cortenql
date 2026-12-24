@@ -8,7 +8,7 @@ use syn::visit::{self, Visit};
 use syn::{Expr, ExprCall};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
-use crate::files::{fill, write_new};
+use crate::files::{fill, read, write, write_new};
 use crate::{name, schema, Result};
 
 /// Adds a module to the app that `folder` is in, and says what to do next.
@@ -24,7 +24,8 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
 
     // Everything that can be refused is checked before the first file is written.
     let manifest_path = app.join("Cargo.toml");
-    let manifest = add_dependency(&fs::read_to_string(&manifest_path)?, name)?;
+    let old_manifest = read(&manifest_path)?;
+    let manifest = add_dependency(&old_manifest, name)?;
     check_workspace(app)?;
     if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
         return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
@@ -36,7 +37,8 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
         );
     }
     let main_path = app.join("src/main.rs");
-    let main = add_to_compose(&fs::read_to_string(&main_path)?, &crate_name);
+    let old_main = read(&main_path)?;
+    let main = add_to_compose(&old_main, &crate_name);
 
     let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
     let files = [
@@ -44,14 +46,20 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
         (format!("schema/{name}.graphqls"), include_str!("../templates/module/schema.graphqls")),
         ("src/lib.rs".to_owned(), include_str!("../templates/module/lib.rs.txt")),
     ];
-    write_new(&app.join("modules").join(name), &files.map(|(path, text)| (path, fill(text, &values))))?;
-    fs::write(manifest_path, manifest)?;
+    let module = app.join("modules").join(name);
+    write_new(&module, &files.map(|(path, text)| (path, fill(text, &values))))?;
+    let written = write(&manifest_path, &manifest).and_then(|()| match &main {
+        Some(main) => write(&main_path, main),
+        None => Ok(()),
+    });
+    if let Err(error) = written {
+        // Half a module would be in the way of the next try. What cannot be written now was not changed before either.
+        let _ = (write(&main_path, &old_main), write(&manifest_path, &old_manifest), fs::remove_dir_all(module));
+        return Err(error);
+    }
 
     let composed = match main {
-        Some(main) => {
-            fs::write(main_path, main)?;
-            "The app composes it in src/main.rs.".to_owned()
-        }
+        Some(_) => "The app composes it in src/main.rs.".to_owned(),
         None => format!("One step is left: add `{crate_name}::module()` to the modules that the app composes."),
     };
     Ok(format!(
@@ -96,8 +104,8 @@ fn missing_framework(manifest: &Path) -> Box<dyn Error> {
 }
 
 /// The manifest of the app with a dependency on the module.
-fn add_dependency(manifest: &str, name: &str) -> Result<String> {
-    let mut manifest: DocumentMut = manifest.parse().map_err(|error| format!("Cargo.toml: {error}"))?;
+fn add_dependency(source: &str, name: &str) -> Result<String> {
+    let mut manifest: DocumentMut = source.parse().map_err(|error| format!("Cargo.toml: {error}"))?;
     let taken = |other: &str| name::in_code(other) == name::in_code(name);
     let package = manifest.get("package").and_then(|package| package.get("name")?.as_str());
     if package.is_some_and(taken) {
@@ -110,7 +118,9 @@ fn add_dependency(manifest: &str, name: &str) -> Result<String> {
     let dependencies = dependencies.as_table_like_mut().ok_or("Cargo.toml: `dependencies` is not a table")?;
     let path = InlineTable::from_iter([("path", format!("modules/{name}"))]);
     dependencies.insert(name, Item::Value(Value::InlineTable(path)));
-    Ok(manifest.to_string())
+    let manifest = manifest.to_string();
+    // toml_edit writes the line endings of Unix.
+    Ok(if source.contains("\r\n") { manifest.replace("\r\n", "\n").replace('\n', "\r\n") } else { manifest })
 }
 
 /// All dependencies of a package, also those for tests or for one system: the name in the code, and the name of the
