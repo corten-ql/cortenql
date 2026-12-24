@@ -124,10 +124,7 @@ impl Shape {
             Self::TypeName(name) => return Some(name.as_str().into()),
             Self::Leaf(ty) | Self::Object(ty, _) => ty,
         };
-        let value = data.get_or_null(name).ok()?;
-        if value.is_null() && !data.is_present(name) {
-            return None;
-        }
+        let value = read_field(data, name).ok()??;
         self.write(schema, ty, &value)
     }
 
@@ -242,9 +239,7 @@ impl<'a> PlainObject<'a> {
         let (Some(shape), Some(data)) = (self.shape(field), self.data.as_sync()) else { return false };
         match shape {
             Shape::TypeName(_) | Shape::Leaf(_) => true,
-            Shape::Object(_, fields) => {
-                data.get_or_null(field.field_name()).is_ok_and(|value| are_in_memory(&value, fields))
-            }
+            Shape::Object(_, fields) => is_field_in_memory(data, field.field_name(), fields),
         }
     }
 
@@ -282,6 +277,16 @@ fn resolved_object(value: &EngineValue) -> Option<&Arc<dyn EngineObjectData>> {
     LazyEngineObjectData::of(data).is_none().then_some(data)
 }
 
+/// The value of a plain field, which has no arguments. `None` if the object does not have it.
+fn read_field(data: &dyn SyncEngineObjectData, name: &str) -> Result<Option<EngineValue>, Throwable> {
+    data.get_field(name, &JsonMap::new())
+}
+
+/// Like [`are_in_memory`], for the value of a field.
+fn is_field_in_memory(data: &dyn SyncEngineObjectData, name: &str, fields: &[PlainField]) -> bool {
+    read_field(data, name).is_ok_and(|value| are_in_memory(&value.unwrap_or_default(), fields))
+}
+
 /// Whether the objects in a value, and those selected below them, can all be read at once. Nulls can be.
 fn are_in_memory(value: &EngineValue, fields: &[PlainField]) -> bool {
     match value {
@@ -290,9 +295,7 @@ fn are_in_memory(value: &EngineValue, fields: &[PlainField]) -> bool {
         value => resolved_object(value).and_then(|data| data.as_sync()).is_some_and(|data| {
             fields.iter().all(|field| match &field.shape {
                 Shape::TypeName(_) | Shape::Leaf(_) => true,
-                Shape::Object(_, below) => {
-                    data.get_or_null(&field.name).is_ok_and(|value| are_in_memory(&value, below))
-                }
+                Shape::Object(_, below) => is_field_in_memory(data, &field.name, below),
             })
         }),
     }

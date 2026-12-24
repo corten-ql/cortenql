@@ -16,6 +16,7 @@ use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObje
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::TypeInfo;
+use crate::api::JsonMap;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
 use crate::runtime::execution::object_engine_result::{
     resolver_checker_failure, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
@@ -30,8 +31,19 @@ pub struct SyncProxyEngineObjectData {
     data: IndexMap<String, Result<EngineValue, Throwable>>,
     /// Says how to fix the read of a field that was not selected.
     error_message: Option<String>,
+    /// The selections that have an alias or arguments. All others are called like their field.
+    renamed: Vec<RenamedSelection>,
     /// Absent because of `@skip` or `@include`. These read as null.
     conditionally_excluded: IndexSet<String>,
+}
+/// A selection that is not just the name of a field.
+struct RenamedSelection {
+    /// The response key.
+    name: String,
+    /// The field that is selected.
+    field_name: String,
+    /// All arguments of the field, with the defaults.
+    arguments: JsonMap,
 }
 impl SyncProxyEngineObjectData {
     /// An object with these selections. `error_message` is the message for the read of a selection
@@ -43,7 +55,14 @@ impl SyncProxyEngineObjectData {
         error_message: Option<String>,
         conditionally_excluded: IndexSet<String>,
     ) -> Self {
-        Self { object_type, data, error_message, conditionally_excluded }
+        Self { object_type, data, error_message, renamed: Vec::new(), conditionally_excluded }
+    }
+    /// The error for a selection that the object does not have.
+    fn unset(&self, selection: &str) -> Throwable {
+        let type_name = &self.object_type.name;
+        let default = || format!("Please set a value for {selection} using the builder for {type_name}");
+        let message = self.error_message.clone().unwrap_or_else(default);
+        UnsetFieldException::new(selection, &TypeInfo(&self.object_type), Some(&message)).into()
     }
     /// An object without selections. Every read of it fails with `error_message`.
     pub fn empty(object_type: GraphQLObjectType, error_message: &str) -> Self {
@@ -76,16 +95,28 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
         if self.is_present(selection) {
             return self.get_or_null(selection);
         }
-        let type_name = &self.object_type.name;
-        let default = || format!("Please set a value for {selection} using the builder for {type_name}");
-        let message = self.error_message.clone().unwrap_or_else(default);
-        Err(UnsetFieldException::new(selection, &TypeInfo(&self.object_type), Some(&message)).into())
+        Err(self.unset(selection))
     }
     fn get_or_null(&self, selection: &str) -> Result<EngineValue, Throwable> {
         self.data.get(selection).cloned().unwrap_or(Ok(EngineValue::Null))
     }
     fn is_present(&self, selection: &str) -> bool {
         self.data.contains_key(selection) || self.conditionally_excluded.contains(selection)
+    }
+    /// A resolver that returns an object from `ctx.query` can have left out a field, or asked for it with other
+    /// arguments. A null would hide that, so it is an error.
+    fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
+        let mut renamed = self.renamed.iter();
+        if let Some(found) =
+            renamed.find(|selection| selection.field_name == field_name && selection.arguments == *arguments)
+        {
+            return self.get(&found.name).map(Some);
+        }
+        let is_other = self.renamed.iter().any(|selection| selection.name == field_name);
+        if arguments.is_empty() && !is_other {
+            return self.get(field_name).map(Some);
+        }
+        Err(self.unset(field_name))
     }
     fn get_selections(&self) -> Result<Vec<String>, Throwable> {
         Ok(self.data.keys().cloned().collect())
@@ -144,11 +175,15 @@ impl Reader<'_> {
         let object_type = result.object_type();
         let type_name = object_type.name.as_str();
         let projected = selections.selection_set_for_type(type_name)?;
-        let (mut states, mut all_slots) = (Vec::new(), Vec::new());
+        let (mut states, mut all_slots, mut renamed) = (Vec::new(), Vec::new(), Vec::new());
         for selection in projected.selections() {
             let name = selection.selection_name;
             let resolved = selections.resolve_selection(type_name, &name)?;
             let arguments = selections.arguments_of_selection(type_name, &name)?.unwrap_or_default();
+            if name != resolved.field_name || !arguments.is_empty() {
+                let (name, field_name) = (name.clone(), resolved.field_name.to_string());
+                renamed.push(RenamedSelection { name, field_name, arguments: arguments.clone() });
+            }
             let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
             let state = SelectionState {
                 cell: result.cell_optimistically(&key),
@@ -172,7 +207,9 @@ impl Reader<'_> {
             data.insert(state.name, value);
         }
         let excluded = projected.conditionally_excluded_result_keys();
-        Ok(SyncProxyEngineObjectData::new(object_type.clone(), data, Some(self.error_message.to_owned()), excluded))
+        let error_message = Some(self.error_message.to_owned());
+        let object = SyncProxyEngineObjectData::new(object_type.clone(), data, error_message, excluded);
+        Ok(SyncProxyEngineObjectData { renamed, ..object })
     }
 
     /// The value in the cell of a field or of a list item, with what is below it.

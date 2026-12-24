@@ -5,6 +5,7 @@ use cortenql_engine::api::engine_object_data::{
     EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData,
 };
 use cortenql_engine::api::engine_value::EngineValue;
+use cortenql_engine::api::JsonMap;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -59,6 +60,12 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
     }
     fn is_present(&self, selection: &str) -> bool {
         self.overlay.is_present(selection) || self.base().is_present(selection)
+    }
+    fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
+        match self.overlay.get_field(field_name, arguments)? {
+            Some(value) => Ok(Some(value)),
+            None => self.base().get_field(field_name, arguments),
+        }
     }
     fn get_selections(&self) -> Result<Vec<String>, Throwable> {
         let mut selections = self.overlay.get_selections()?;
