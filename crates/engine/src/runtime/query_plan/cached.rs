@@ -2,19 +2,19 @@
 //!
 //! [`CachedQueryPlanFactory`] is the `QueryPlanFactory` that an engine normally uses. Plans of
 //! documents and subqueries are cached by their text, the definition they are for and the schema,
-//! up to a maximum number. Plans of required selection sets are kept without a limit and are
+//! up to a maximum of memory. Plans of required selection sets are kept without a limit and are
 //! shared by all plans of the factory. [`QueryPlanFactoryStats`] counts hits, misses and
 //! evictions and reports them, with load times and the size of the cache, as metrics.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use apollo_compiler::ast::{self, Document};
+use apollo_compiler::ast::{self, Definition, Document};
 use apollo_compiler::collections::IndexSet;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::ast_node::AstNode;
-use cortenql_graphql::parsed_selections::ParsedSelections;
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use metrics::{Key, Label, Level, Metadata, Recorder};
 use moka::notification::RemovalCause;
 use moka::sync::Cache;
@@ -28,9 +28,10 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
 use crate::api::required_selection_set::RequiredSelectionSet;
+use crate::runtime::cache_weight::{plan_weight, text_key, Weighed};
 
-/// How many plans the default `CachedQueryPlanFactory` keeps.
-pub const DEFAULT_MAXIMUM_SIZE: u64 = 5_000;
+/// How many bytes of plans the default `CachedQueryPlanFactory` keeps: those of about 5,000 small queries.
+pub const DEFAULT_MAXIMUM_BYTES: u64 = 128 * 1024 * 1024;
 
 /// Where metrics go. Kotlin: `MeterRegistry`.
 pub type MeterRegistry = Arc<dyn Recorder + Send + Sync>;
@@ -40,7 +41,7 @@ pub type MeterRegistry = Arc<dyn Recorder + Send + Sync>;
 /// If several requests need the same new plan, one builds it while the others wait.
 pub struct CachedQueryPlanFactory {
     /// The plans of documents and subqueries. The least used ones are evicted when it is full.
-    cache: Cache<CacheKey, Arc<QueryPlan>>,
+    cache: Cache<CacheKey, Weighed<Arc<QueryPlan>>>,
     /// Unlike the cache this has no limit, since an engine has a fixed number of these.
     required_plans: Arc<RequiredPlans>,
     /// Shared with the eviction listener of the cache.
@@ -50,29 +51,41 @@ pub struct CachedQueryPlanFactory {
 /// What identifies a cached plan.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct CacheKey {
-    /// The text of the document, or the printed selections and fragments of a subquery.
-    text: Arc<str>,
-    /// The definition of the document that the plan is for. For a subquery, the type it is on.
-    document_key: DocumentKey,
+    /// Stands for the text of the document, or the printed selections and fragments of a subquery, and for the
+    /// definition of the document that the plan is for. For a subquery, that is the type it is on.
+    text: [u8; 32],
     schema: EngineSchema,
 }
+impl CacheKey {
+    fn new(text: &str, document_key: &DocumentKey, schema: &EngineSchema) -> Self {
+        let (kind, name) = match document_key {
+            DocumentKey::Operation(None) => ("operation", ""),
+            DocumentKey::Operation(Some(name)) => ("named operation", name.as_str()),
+            DocumentKey::Fragment(name) => ("fragment", name.as_str()),
+        };
+        Self { text: text_key(&[kind, name, text]), schema: schema.clone() }
+    }
+}
 
-/// A factory without metrics that keeps [`DEFAULT_MAXIMUM_SIZE`] plans.
+/// A factory without metrics that keeps [`DEFAULT_MAXIMUM_BYTES`] of plans.
 impl Default for CachedQueryPlanFactory {
     fn default() -> Self {
-        Self::new(None, DEFAULT_MAXIMUM_SIZE)
+        Self::new(None, DEFAULT_MAXIMUM_BYTES)
     }
 }
 
 impl CachedQueryPlanFactory {
-    /// A factory that keeps at most `maximum_size` plans of documents and subqueries, and reports
-    /// metrics to `meter_registry` if there is one.
-    pub fn new(meter_registry: Option<MeterRegistry>, maximum_size: u64) -> Self {
+    /// A factory that keeps plans of documents and subqueries up to about `maximum_bytes`, and reports
+    /// metrics to `meter_registry` if there is one. A larger plan is not kept at all.
+    pub fn new(meter_registry: Option<MeterRegistry>, maximum_bytes: u64) -> Self {
         let stats = Arc::new(QueryPlanFactoryStats { meter_registry, ..Default::default() });
         let listener_stats = stats.clone();
         let cache = Cache::builder()
-            .max_capacity(maximum_size)
-            .eviction_listener(move |_, _, cause| listener_stats.record_removal(cause))
+            .max_capacity(maximum_bytes)
+            .weigher(|_, plan: &Weighed<Arc<QueryPlan>>| plan.weight)
+            .eviction_listener(move |_, plan: Weighed<Arc<QueryPlan>>, cause| {
+                listener_stats.record_removal(cause, plan.weight)
+            })
             .build();
         Self { cache, required_plans: Arc::default(), stats }
     }
@@ -87,24 +100,26 @@ impl CachedQueryPlanFactory {
     /// The cached plan for the key, or the one that `build` gives, which is then cached.
     ///
     /// Records a hit or a miss, and after a miss the size of the cache. A failed build is not cached,
-    /// and callers that waited for it get the same error.
+    /// and callers that waited for it get the same error. `weigh` says how much memory a new plan takes.
     fn get_or_build(
         &self,
         key: CacheKey,
+        weigh: impl FnOnce() -> u32,
         build: impl FnOnce() -> Result<Arc<QueryPlan>, Throwable>,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         let mut is_hit = true;
         let plan = self.cache.try_get_with(key, || {
             is_hit = false;
-            self.stats.record_load(build)
+            let plan = self.stats.record_load(build)?;
+            Ok(Weighed { value: plan, weight: weigh() })
         });
         self.stats.record_request(is_hit);
         if !is_hit {
-            // The count leaves out new plans until the cache has done its housekeeping.
+            // Until the cache has done its housekeeping, it can be too full, and the count leaves out new plans.
             self.cache.run_pending_tasks();
             self.stats.record_size(self.cache.entry_count());
         }
-        plan.map_err(|error: Arc<Throwable>| (*error).clone())
+        plan.map(|weighed| weighed.value).map_err(|error: Arc<Throwable>| (*error).clone())
     }
 }
 
@@ -122,8 +137,12 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         if !use_cache {
             return build();
         }
-        let (text, schema) = (parameters.query.clone(), parameters.schema.clone());
-        self.get_or_build(CacheKey { text, document_key: document_key.clone(), schema }, build)
+        let weigh = || {
+            let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
+            let selections = operations.map(|operation| &*operation.selection_set);
+            plan_weight(&parameters.query, selections, &FragmentDefinitions::of_document(document))
+        };
+        self.get_or_build(CacheKey::new(&parameters.query, &document_key, &parameters.schema), weigh, build)
     }
 
     fn build_from_parsed_selections(
@@ -133,14 +152,13 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         attribution: Option<ExecutionAttribution>,
         execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     ) -> Result<Arc<QueryPlan>, Throwable> {
-        let key = CacheKey {
-            text: print_with_fragments(selections).into(),
-            document_key: DocumentKey::Fragment(format!("subquery:{}", selections.type_name)),
-            schema: parameters.schema.clone(),
-        };
+        let text = print_with_fragments(selections);
+        let document_key = DocumentKey::Fragment(format!("subquery:{}", selections.type_name));
+        let key = CacheKey::new(&text, &document_key, &parameters.schema);
         // The attribution and the condition are not used to build the plan and not part of the key,
         // so that callers can share plans. Each caller gets its own.
-        let cached = self.get_or_build(key, || {
+        let weigh = || plan_weight(&text, [&*selections.selections], &selections.fragments);
+        let cached = self.get_or_build(key, weigh, || {
             build_selections_plan(parameters, selections, attribution.clone(), always_execute(), &self.required_plans)
         })?;
         if Arc::ptr_eq(&execution_condition, &cached.execution_condition) && attribution == cached.attribution {
@@ -197,7 +215,7 @@ pub const CACHE_LOADS_METRIC_NAME: &str = "cortenql.query_plan.cache.loads";
 pub const CACHE_LOAD_DURATION_METRIC_NAME: &str = "cortenql.query_plan.cache.load_duration";
 /// Counter of plans that were removed to make room.
 pub const CACHE_EVICTIONS_METRIC_NAME: &str = "cortenql.query_plan.cache.evictions";
-/// Counter of the weight of the evicted plans. Every plan weighs 1, so this equals the evictions.
+/// Counter of about how many bytes the evicted plans took.
 pub const CACHE_EVICTION_WEIGHT_METRIC_NAME: &str = "cortenql.query_plan.cache.eviction_weight";
 /// Gauge of the number of cached plans, set after each miss.
 pub const CACHE_SIZE_METRIC_NAME: &str = "cortenql.query_plan.cache.size";
@@ -260,12 +278,14 @@ impl QueryPlanFactoryStats {
         loaded
     }
     /// Counts the removal of a plan if the cache evicted it. Other removals are not counted.
-    fn record_removal(&self, cause: RemovalCause) {
+    fn record_removal(&self, cause: RemovalCause, weight: u32) {
         if cause.was_evicted() {
             self.evictions.fetch_add(1, Ordering::Relaxed);
             self.increment(Key::from_static_name(CACHE_EVICTIONS_METRIC_NAME));
-            // Every plan has the weight 1.
-            self.increment(Key::from_static_name(CACHE_EVICTION_WEIGHT_METRIC_NAME));
+            if let Some(registry) = &self.meter_registry {
+                let key = Key::from_static_name(CACHE_EVICTION_WEIGHT_METRIC_NAME);
+                registry.register_counter(&key, &METADATA).increment(weight.into());
+            }
         }
     }
     /// Reports the number of cached plans.

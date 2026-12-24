@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::api::engine::Engine;
 use crate::api::engine_schema::{EngineSchema, FullSchema};
-use crate::runtime::query_plan::cached::{CachedQueryPlanFactory, DEFAULT_MAXIMUM_SIZE};
+use crate::runtime::query_plan::cached::CachedQueryPlanFactory;
 use crate::runtime::query_plan::factory::QueryPlanFactory;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::wiring::document_provider::{NoOpPreparsedDocumentProvider, PreparsedDocumentProvider};
@@ -31,7 +31,7 @@ impl EngineFactory {
         config: EngineConfiguration,
         dispatcher_registry: Arc<DispatcherRegistry>,
     ) -> Self {
-        let plan_factory = CachedQueryPlanFactory::new(config.meter_registry.clone(), DEFAULT_MAXIMUM_SIZE);
+        let plan_factory = CachedQueryPlanFactory::new(config.meter_registry.clone(), config.query_plan_cache_bytes);
         Self { full_schema, config, dispatcher_registry, query_plan_factory: Arc::new(plan_factory) }
     }
 
