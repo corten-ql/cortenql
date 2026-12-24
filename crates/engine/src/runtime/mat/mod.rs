@@ -46,7 +46,7 @@ pub use helpers::{
 };
 #[cfg(test)]
 pub(crate) use helpers::{failed_result, materialized_object};
-pub use key_tree::{and, or, DropAll, Fields, FilterResult, KeepAll, KeyTree, KeyTreeFilter};
+pub use key_tree::{Fields, FilterResult, KeepAll, KeyTree, KeyTreeFilter};
 pub use key_tree_builder::{key_tree, key_tree_below, selected_key_tree, KeyTreeBuilder, KeyTreeBuilders, PlanContext};
 pub use ledger::{LedgerSource, Mat, MatLedger, MatResult, NullMat};
 pub use ledger_impl::MatLedgerImpl;

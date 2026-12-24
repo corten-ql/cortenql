@@ -39,9 +39,6 @@ impl MatLedger for MockLedger {
     fn resolve_source_if_ready(&self, path: &MatPath, key: &Key) -> Outcome<Option<LedgerSource>> {
         Ok(self.is_ready.then(|| (self.source_for)(path, key)))
     }
-    fn subtree_at<'a>(&'a self, _: &'a MatPath) -> BoxFuture<'a, Outcome<KeyTree>> {
-        unreachable!()
-    }
 }
 fn ledger(source_for: impl Fn(&MatPath, &Key) -> LedgerSource + Send + Sync + 'static) -> Arc<MockLedger> {
     Arc::new(MockLedger { source_for: Box::new(source_for), is_ready: false, requests: Mutex::default() })
