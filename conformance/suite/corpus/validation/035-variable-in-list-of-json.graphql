@@ -1,0 +1,3 @@
+type Query { a(x: JSON, y: Boolean): Int }
+# document
+query($v: Boolean) { a(x: [$v], y: $v) }
