@@ -1,0 +1,70 @@
+#!/bin/sh
+# Installs the command `cortenql` on Linux, WSL and macOS, without Rust:
+#
+#   curl -fsSL https://raw.githubusercontent.com/corten-ql/cortenql/main/tools/install.sh | sh
+#
+# CORTENQL_VERSION   a version such as v0.2.0, and otherwise the newest release
+# CORTENQL_BIN       the folder for the program, and otherwise ~/.local/bin
+# CORTENQL_DOWNLOADS the address of a folder with the files of a release, to test one that is not published
+set -eu
+
+fail() {
+  echo "error: $1" >&2
+  exit 1
+}
+
+# In a function, so that nothing runs if the download of this script stops halfway.
+main() {
+  repository=corten-ql/cortenql
+  bin=${CORTENQL_BIN:-$HOME/.local/bin}
+
+  case "$(uname -s)" in
+    Linux) system=unknown-linux-musl ;;
+    Darwin) system=apple-darwin ;;
+    *) fail "there is no program for $(uname -s). On Windows, use WSL or the zip file of the release" ;;
+  esac
+  case "$(uname -m)" in
+    x86_64 | amd64) processor=x86_64 ;;
+    arm64 | aarch64) processor=aarch64 ;;
+    *) fail "there is no program for the processor $(uname -m)" ;;
+  esac
+  archive=cortenql-$processor-$system.tar.gz
+
+  downloads=${CORTENQL_DOWNLOADS:-}
+  if [ -z "$downloads" ]; then
+    version=${CORTENQL_VERSION:-}
+    if [ -z "$version" ]; then
+      # Not releases/latest, which leaves out the releases that are marked as early ones.
+      version=$(curl -fsSL "https://api.github.com/repos/$repository/releases?per_page=1" |
+        sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1)
+      [ -n "$version" ] || fail "cannot find the newest release"
+    fi
+    downloads=https://github.com/$repository/releases/download/$version
+  fi
+
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  curl -fsSL "$downloads/$archive" -o "$work/$archive" || fail "cannot download $downloads/$archive"
+  curl -fsSL "$downloads/SHA256SUMS" -o "$work/SHA256SUMS" || fail "cannot download $downloads/SHA256SUMS"
+  (
+    cd "$work"
+    grep " $archive\$" SHA256SUMS >expected || fail "SHA256SUMS does not have $archive"
+    if command -v sha256sum >/dev/null; then sha256sum -c expected; else shasum -a 256 -c expected; fi
+  ) >/dev/null || fail "the downloaded file is not the one of the release"
+
+  tar -xzf "$work/$archive" -C "$work"
+  mkdir -p "$bin"
+  # Moved and not written over, so that a running `cortenql` is not in the way.
+  cp "$work/cortenql" "$bin/.cortenql.new"
+  chmod +x "$bin/.cortenql.new"
+  mv "$bin/.cortenql.new" "$bin/cortenql"
+
+  echo "Installed $("$bin/cortenql" --version) in $bin."
+  case ":$PATH:" in
+    *":$bin:"*) ;;
+    *) echo "Add $bin to your PATH, for example with: echo 'export PATH=\"$bin:\$PATH\"' >> ~/.profile" ;;
+  esac
+  command -v cargo >/dev/null || echo "To run a service you also need Rust: https://rustup.rs"
+}
+
+main
