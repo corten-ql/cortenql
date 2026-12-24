@@ -61,6 +61,8 @@ and `1.5`), the names of packages and of the product. A few differences are know
   validation error.
 - **A global ID of another type**, where the field expects an author: both refuse it, with other words.
 - **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
+- **A null in `@skip` or `@include`**: CortenQL takes it for false. Viaduct gives no response, or `data: null` without an
+  error that says why, if it runs a selective resolver of a list again.
 - **A null of a variable where the schema has no nulls**: CortenQL has an error for the field. Viaduct has other words for
   one in a list, and if selective resolvers run again there, it can give null for a whole node without any error.
 - **Selective resolvers that run again in Viaduct**: it sometimes fails with "Parent job is Completed". The same request can
