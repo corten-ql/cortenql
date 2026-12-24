@@ -887,7 +887,6 @@ impl ResultBuilder {
             }
             Some(lazy) => return Ok(Value::Ready(resolve_lazy_object(parameters, object_type, lazy))),
             None => match &data {
-                Some(data) if !parameters.request.mat.field_value_reader.supports_materialization(&**data) => None,
                 Some(data) if is_field_mat_backed(parameters, field)? => {
                     let source = FieldMat::source_for(parameters, data, indices.to_vec())?;
                     Some(Arc::new(source))

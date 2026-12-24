@@ -10,11 +10,10 @@ use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{Name, Schema};
 use futures_util::future::{BoxFuture, FutureExt};
 
-use super::{Fields, FilterResult, KeyTree, KeyTreeFilter, OutputFilter};
+use super::{read_field, Fields, FilterResult, KeyTree, KeyTreeFilter, OutputFilter};
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::MaterializedFieldValueReader;
 use crate::api::JsonMap;
 use crate::runtime::execution::object_engine_result::Key;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
@@ -35,8 +34,6 @@ pub struct CoverageFinder {
     pub selections: KeyTree,
     /// Keeps the fields that the resolver is responsible for.
     pub filter: OutputFilter,
-    /// Reads the values of fields, to look into the objects below.
-    pub reader: Arc<dyn MaterializedFieldValueReader>,
 }
 
 impl CoverageFinder {
@@ -101,33 +98,25 @@ impl CoverageFinder {
             }
             let output_type = self.schema().types.get(definition.ty.inner_named_type());
             let can_recurse = output_type.is_some_and(is_composite);
-            // Aliases with the same value are done together, with all of their selections.
-            let mut by_value: Vec<(EngineValue, Vec<(Key, KeyTree)>)> = Vec::new();
-            for (key, below) in selections_for(definition, selections.keys_by_type().get(object_type)) {
-                match self.filter.apply(object_type, &key, is_root) {
-                    FilterResult::Drop => {}
-                    FilterResult::KeepAndRecurse if can_recurse => {
-                        let read = self.reader.read_for_coverage(&**data, key.name(), key.response_key()).await;
-                        let Ok(read) = read else {
-                            // Whoever reads the field gets the failure. The other fields are fine.
-                            returned.insert(key, self.absent(&below, false));
-                            continue;
-                        };
-                        let Some(read) = read.filter(|read| !read.field_is_missing) else { continue };
-                        match by_value.iter_mut().find(|(value, _)| is_same(value, &read.value)) {
-                            Some((_, keys)) => keys.push((key, below)),
-                            None => by_value.push((read.value, vec![(key, below)])),
-                        }
-                    }
-                    _ => {
-                        returned.insert(key, Coverage::without_children());
-                    }
-                }
+            let mut keys = selections_for(definition, selections.keys_by_type().get(object_type));
+            keys.retain(|(key, _)| self.filter.apply(object_type, key, is_root) != FilterResult::Drop);
+            if keys.is_empty() {
+                continue;
             }
-            for (value, keys) in by_value {
-                let selections = keys.iter().fold(KeyTree::empty(), |all, (_, below)| all.plus(below));
-                let coverage = self.value(&value, &selections).await?;
-                returned.extend(keys.into_iter().map(|(key, _)| (key, coverage.clone())));
+            if !can_recurse {
+                returned.extend(keys.into_iter().map(|(key, _)| (key, Coverage::without_children())));
+                continue;
+            }
+            match read_field(&**data, &definition.name).await {
+                // Whoever reads the field gets the failure. The other fields are fine.
+                Err(_) => returned.extend(keys.into_iter().map(|(key, below)| (key, self.absent(&below, false)))),
+                Ok(read) if read.field_is_missing => {}
+                Ok(read) => {
+                    // All aliases have the same value, so what is below one of them is there for all.
+                    let selections = keys.iter().fold(KeyTree::empty(), |all, (_, below)| all.plus(below));
+                    let coverage = self.value(&read.value, &selections).await?;
+                    returned.extend(keys.into_iter().map(|(key, _)| (key, coverage.clone())));
+                }
             }
         }
         Ok(Coverage::observed(object_type, returned))
@@ -192,14 +181,6 @@ fn selections_for(definition: &FieldDefinition, selections: Option<&Arc<Fields>>
             selected.into_iter().map(|(key, below)| (key.clone(), below.clone())).collect()
         }
         _ => Vec::new(),
-    }
-}
-
-/// Whether both are the same value in memory.
-fn is_same(a: &EngineValue, b: &EngineValue) -> bool {
-    match (a, b) {
-        (EngineValue::List(a), EngineValue::List(b)) => Arc::ptr_eq(a, b),
-        (a, b) => a == b,
     }
 }
 

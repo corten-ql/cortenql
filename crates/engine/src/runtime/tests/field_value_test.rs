@@ -2,12 +2,15 @@ use cortenql_errors::throwable::{CancellationException, IllegalStateException, T
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::json;
 
-use super::{object_data, query_type};
+use super::{map, object_type, plain_schema};
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_value::EngineValue;
-use crate::api::materialized_field_value_reader::{
-    DefaultMaterializedFieldValueReader as Default_, MaterializedFieldValueReader, ReadResult,
-};
+use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
+use crate::runtime::mat::{read_field, read_field_if_ready, ReadResult};
+
+fn query_type() -> GraphQLObjectType {
+    object_type(&plain_schema("type Query { name: String }"), "Query")
+}
 
 /// Returns the same for every selection. Without `selections`, listing them is a mistake.
 struct TestObject {
@@ -18,7 +21,7 @@ struct TestObject {
 }
 impl TestObject {
     fn new(value: Result<EngineValue, Throwable>, selections: Option<Result<Vec<String>, Throwable>>) -> Self {
-        Self { object_type: query_type("name: String"), is_sync: true, value, selections }
+        Self { object_type: query_type(), is_sync: true, value, selections }
     }
 }
 impl EngineObject for TestObject {
@@ -62,21 +65,22 @@ fn cancelled() -> Throwable {
     CancellationException { message: "cancelled".into(), cause: None }.into()
 }
 
-/// Reads with all three methods, which must agree.
+/// Reads with both functions, which must agree.
 async fn read(source: &dyn EngineObjectData, field: &str) -> Result<ReadResult, Throwable> {
-    let result = Default_.read(source, field, "alias").await;
-    assert_eq!(result, Default_.read_if_ready(source, field, "alias").map(Option::unwrap));
-    assert_eq!(result, Default_.read_for_coverage(source, field, "alias").await.map(Option::unwrap));
+    let result = read_field(source, field).await;
+    assert_eq!(result, read_field_if_ready(source, field).map(Option::unwrap));
     result
 }
 
 #[tokio::test]
 async fn values_nulls_and_missing_fields() {
-    let source = object_data(&query_type("name: String"), json!({ "name": "Ada", "present": null }));
+    let fields = map(json!({ "name": "Ada", "present": null })).into_iter();
+    let fields = fields.map(|(name, value)| (name, value.into())).collect();
+    let source = ResolvedEngineObjectData::new(query_type(), fields);
     let result = |value: EngineValue, field_is_missing| Ok(ReadResult { value, field_is_missing });
-    assert_eq!(result(json!("Ada").into(), false), read(&*source, "name").await);
-    assert_eq!(result(EngineValue::Null, false), read(&*source, "present").await);
-    assert_eq!(result(EngineValue::Null, true), read(&*source, "missing").await);
+    assert_eq!(result(json!("Ada").into(), false), read(&source, "name").await);
+    assert_eq!(result(EngineValue::Null, false), read(&source, "present").await);
+    assert_eq!(result(EngineValue::Null, true), read(&source, "missing").await);
 }
 #[tokio::test]
 async fn a_value_is_read_without_listing_selections() {
@@ -98,21 +102,8 @@ async fn failed_listing_is_tolerated_unless_cancelled() {
     assert_eq!(Err(error), read(&source, "name").await);
 }
 
-struct CustomReader;
-impl MaterializedFieldValueReader for CustomReader {
-    fn read<'a>(
-        &'a self,
-        _: &'a dyn EngineObjectData,
-        _: &'a str,
-        _: &'a str,
-    ) -> BoxFuture<'a, Result<ReadResult, Throwable>> {
-        unimplemented!()
-    }
-}
 #[test]
 fn not_ready() {
     let source = TestObject { is_sync: false, ..TestObject::new(Err(failed("unused")), None) };
-    assert_eq!(Ok(None), Default_.read_if_ready(&source, "name", "alias"));
-    let ready = object_data(&query_type("name: String"), json!({ "name": "Ada" }));
-    assert_eq!(Ok(None), CustomReader.read_if_ready(&*ready, "name", "alias"));
+    assert_eq!(Ok(None), read_field_if_ready(&source, "name"));
 }

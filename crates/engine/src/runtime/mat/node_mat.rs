@@ -37,8 +37,7 @@ impl NodeMat {
     ) -> (MatSource, Arc<MatLedgerImpl>) {
         let filter = OutputFilter::for_node(has_resolver(&parameters.request.dispatcher_registry));
         let mat = Self { reference: reference.clone(), filter: filter.clone() };
-        let reader = parameters.request.mat.field_value_reader.clone();
-        let ledger = Arc::new(MatLedgerImpl::new(mat.name(), Box::new(mat), reader));
+        let ledger = Arc::new(MatLedgerImpl::new(mat.name(), Box::new(mat)));
         let source = LedgerMatSource {
             mat_filter: Arc::new(filter),
             root_node_id: Some(NodeReference::id(&**reference).to_owned()),
@@ -74,7 +73,6 @@ impl NodeMat {
             schema: selection.schema().clone(),
             selections: output.clone(),
             filter: self.filter.clone(),
-            reader: selection.request.mat.field_value_reader.clone(),
         };
         let coverage = output.plus(&finder.find(Some(&data)).await?);
         let launch_after_record = prepare_plan_launch(selection, &plan, shape)?;

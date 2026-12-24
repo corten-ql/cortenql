@@ -11,16 +11,12 @@ use super::harness::*;
 use super::selective_helpers::*;
 use crate::api::batch_execution_context::invocation_context_for;
 use crate::api::caller::Caller;
-use crate::api::engine_object_data::EngineObjectData;
+use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType};
 use crate::api::engine_selection_set::EngineSelection;
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
-use crate::api::materialized_field_value_reader::{
-    DefaultMaterializedFieldValueReader, MaterializedFieldValueReader, ReadResult,
-};
-use crate::api::resolved_engine_object_data::EngineObjectDataBuilder;
 use crate::api::resolver_error::GraphQLError;
 use crate::runtime::resolvers::data_fetcher::DataFetcherResult;
 use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
@@ -114,75 +110,45 @@ async fn failures_are_classified_by_the_embedder() {
     }
 }
 
-/// Reads fields as usual, but changes the result.
-struct Reader<F>(F);
-impl<F> MaterializedFieldValueReader for Reader<F>
-where
-    F: Fn(&dyn EngineObjectData, &str, ReadResult) -> Outcome<ReadResult> + Send + Sync,
-{
-    fn read<'a>(
-        &'a self,
-        source: &'a dyn EngineObjectData,
-        field_name: &'a str,
-        response_key: &'a str,
-    ) -> BoxFuture<'a, Outcome<ReadResult>> {
-        async move {
-            let result = DefaultMaterializedFieldValueReader.read(source, field_name, response_key).await?;
-            (self.0)(source, field_name, result)
+/// A `Foo` whose field `bar` cannot be read.
+struct BrokenBar(Arc<dyn EngineObjectData>);
+impl EngineObject for BrokenBar {
+    fn object_type(&self) -> &GraphQLObjectType {
+        self.0.object_type()
+    }
+}
+impl EngineObjectData for BrokenBar {
+    fn fetch<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
+        self.0.fetch(selection)
+    }
+    fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Outcome<EngineValue>> {
+        match selection {
+            "bar" => std::future::ready(Err(failure("broken bar"))).boxed(),
+            _ => self.0.fetch_or_null(selection),
         }
-        .boxed()
+    }
+    fn fetch_selections(&self) -> BoxFuture<'_, Outcome<Vec<String>>> {
+        self.0.fetch_selections()
     }
 }
 
 /// The object itself could be loaded, so only the field that cannot be read is null.
 #[tokio::test]
-async fn a_failing_reader_fails_only_the_field() {
+async fn a_field_that_cannot_be_read_fails_alone() {
     let (reported, handler) = classifying("");
-    let sdl = "extend type Query { foo: Foo } type Foo { bar: Bar y: Int } type Bar { x: Int }";
-    let broken = Reader(|_: &dyn EngineObjectData, name: &str, result| match name {
-        "bar" => Err(failure("broken reader")),
-        _ => Ok(result),
+    let foo = Resolver::new(|call| {
+        let EngineValue::Object(foo) = call.new_object("Foo", json!({ "bar": { "x": 1 }, "y": 2 })) else {
+            panic!("not an object")
+        };
+        std::future::ready(Ok(EngineValue::Object(Arc::new(BrokenBar(foo)))))
     });
-    let engine = Source::Node
-        .module(sdl, |_| Ok(json!({ "bar": { "x": 1 }, "y": 2 })))
-        .config(|config| {
-            config.data_fetcher_exception_handler = Arc::new(handler);
-            config.mat.field_value_reader = Arc::new(broken);
-        })
+    let engine = module("extend type Query { foo: Foo } type Foo { bar: Bar y: Int } type Bar { x: Int }")
+        .field("Query.foo", foo.selective())
+        .config(|config| config.data_fetcher_exception_handler = Arc::new(handler))
         .engine();
     let expected = json!({ "foo": { "bar": null, "y": 2 } });
-    assert_fails(&engine, "{ foo { bar { x } y } }", expected, "/foo/bar", "broken reader").await;
+    assert_fails(&engine, "{ foo { bar { x } y } }", expected, "/foo/bar", "broken bar").await;
     assert_eq!(1, reported.lock().unwrap().len());
-}
-
-/// The reader adds a field that the object does not have.
-#[tokio::test]
-async fn reader_gives_the_required_fields() {
-    for source in SOURCES {
-        let bar_with_y = |source: &dyn EngineObjectData, field: &str, mut read: ReadResult| {
-            if source.object_type().name == "Foo" && field == "bar" {
-                if let EngineValue::Object(bar) = &read.value {
-                    let mut data = EngineObjectDataBuilder::from(bar.object_type().clone());
-                    data.put("y", json!(5));
-                    read.value = data.build().into();
-                }
-            }
-            Ok(read)
-        };
-        let calls = Count::default();
-        let count = calls.clone();
-        let x = Resolver::new(|call| async move { Ok(json!(child(&call.object, "bar")?.int("y")? * 3)) });
-        let engine = source
-            .module("extend type Query { foo: Foo } type Foo { x: Int, bar: Bar } type Bar { y: Int }", move |_| {
-                count.next();
-                Ok(json!({ "bar": {} }))
-            })
-            .field("Foo.x", x.object(required("Foo", "bar { y }")))
-            .config(|config| config.mat.field_value_reader = Arc::new(Reader(bar_with_y)))
-            .engine();
-        engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 15 } })).await;
-        assert_eq!(1, calls.get());
-    }
 }
 
 #[tokio::test]
