@@ -58,7 +58,7 @@ const DENIAL: &str = "access denied: ";
 type Context = Arc<dyn EngineExecutionContext>;
 
 /// Parts of the messages for a value that the type of its field does not allow. The engine has no other sign for it.
-const WRONG_VALUE: [&str; 8] = [
+const WRONG_VALUE: [&str; 9] = [
     "has an invalid value: Variable '",
     "has an invalid value: Coerced Null value for NonNull type",
     "has coerced Null value for NonNull type",
@@ -67,6 +67,7 @@ const WRONG_VALUE: [&str; 8] = [
     "Invariant: expected engine result to be",
     "Expected data to be an Iterable",
     "Invalid enum value '",
+    "The client gets no value here",
 ];
 
 /// What the resolvers and objects of one engine share.
