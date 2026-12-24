@@ -9,15 +9,12 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Creates the service in a new folder of `parent`, and says how to run it.
 pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result<String> {
-    name::check(name)?;
-    if name == "greetings" {
-        return Err("a new service has a module `greetings`, so it needs another name itself".into());
-    }
+    name::check_service(name)?;
     let cortenql = match cortenql_path {
-        Some(path) if !path.join("Cargo.toml").is_file() => {
-            return Err(format!("there is no Cargo.toml in {}", path.display()).into())
-        }
         Some(path) => {
+            if !has_cortenql(path) {
+                return Err(format!("{} is not the folder of the crate `cortenql`", path.display()).into());
+            }
             let path = toml_edit::Value::from(std::path::absolute(path)?.display().to_string());
             format!("{{ path = {path} }}")
         }
@@ -48,6 +45,13 @@ To add a module, run `cortenql add module films` in the folder."
     ))
 }
 
+/// Whether a folder has the crate `cortenql`, and not the repository around it or another crate.
+fn has_cortenql(folder: &Path) -> bool {
+    let manifest = std::fs::read_to_string(folder.join("Cargo.toml")).unwrap_or_default();
+    let manifest = manifest.parse::<toml_edit::DocumentMut>().unwrap_or_default();
+    manifest.get("package").and_then(|package| package.get("name")?.as_str()) == Some("cortenql")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,6 +61,18 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         create(folder.path(), "my-app", None).unwrap();
         assert!(create(folder.path(), "my-app", None).unwrap_err().to_string().contains("already there"));
-        assert!(create(folder.path(), "greetings", None).is_err());
+    }
+
+    #[test]
+    fn a_service_that_cargo_cannot_build_is_not_created() {
+        let folder = tempfile::tempdir().unwrap();
+        for name in ["greetings", "build", "con", "com1"] {
+            assert!(create(folder.path(), name, None).is_err(), "{name}");
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for path in [crates.parent().unwrap(), &crates.join("engine"), &crates.join("missing")] {
+            assert!(create(folder.path(), "my-app", Some(path)).is_err(), "{}", path.display());
+        }
+        create(folder.path(), "my-app", Some(&crates.join("cortenql"))).unwrap();
     }
 }
