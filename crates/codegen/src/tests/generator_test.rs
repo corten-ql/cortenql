@@ -84,6 +84,26 @@ fn code_in_descriptions_is_not_a_test() {
 }
 
 #[test]
+fn only_code_in_another_language_keeps_it() {
+    for (description, expected) in [
+        ("~~~\na\n```\n~~~\nb", "~~~text|a|```|~~~|b"),
+        ("````\n```\na\n```\n````\n```\nb\n```", "````text|```|a|```|````|```text|b|```"),
+        ("> ```\n> a\n> ```\n- ```\n  b\n  ```", "> ```text|> a|> ```|- ```text|b|```"),
+        ("```rust\na\n```\n```graphql\nb\n```\n```c``` d", "```rust,ignore|a|```|```graphql|b|```|```c``` d"),
+    ] {
+        let code = generate(&format!("extend type Query {{ \"\"\"\n{description}\n\"\"\" a: Int }}"));
+        let expected: String = expected.split('|').map(|line| format!("    /// {line}\n")).collect();
+        assert!(code.contains(&expected), "{expected}{code}");
+    }
+}
+
+#[test]
+fn descriptions_have_no_characters_that_rust_refuses() {
+    let code = generate(r#"extend type Query { "a\rb\r\nc \u202Ed\u2069" a: Int }"#);
+    assert!(code.contains("    /// a\n    /// b\n    /// c d\n"), "{code}");
+}
+
+#[test]
 fn mutations_can_neither_be_batched_nor_selective() {
     let expected = "@resolver(isBatching: true) is not supported on mutation field Mutation.a";
     let batched = "extend type Query { a: Int } extend type Mutation { a: Int @resolver(isBatching: true) }";
