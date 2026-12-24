@@ -153,7 +153,27 @@ async fn arguments_that_are_known_before_the_call() {
         let same = r#"query ($c: String!) { product { price(currency: $c) label } }"#;
         let result = engine.run_with(same, json!({ "c": "USD" })).await;
         assert_eq!((json!({ "product": { "price": 100, "label": 100 } }), vec![]), (data(&result), errors(&result)));
+
+        // The object has one price. Before, the label silently had the one in euros.
+        let result = engine.run(r#"{ product { price(currency: "EUR") label } }"#).await;
+        assert_eq!(json!({ "product": { "price": 90, "label": null } }), data(&result));
+        let errors = errors(&result);
+        assert!(errors[0].contains("`Product.price` is needed with different arguments"), "{errors:?}");
     }
+}
+
+#[tokio::test]
+async fn arguments_that_depend_on_data() {
+    let label =
+        required("Product", "price(currency: $c)").variables_from(&["c"], required("Product", "home"), |context| {
+            Ok(json!({ "c": context.object_data.json("home")? }))
+        });
+    let engine =
+        once(PRODUCT).field("Query.product", product()).field("Product.label", price_label().object(label)).engine();
+    let result = engine.run("{ product { label } }").await;
+    assert_eq!(json!({ "product": { "label": null } }), data(&result));
+    let errors = errors(&result);
+    assert!(errors[0].contains("Its arguments depend on other fields"), "{errors:?}");
 }
 
 /// The type of the node is only known with the node, so each resolver gets the fields of its type.

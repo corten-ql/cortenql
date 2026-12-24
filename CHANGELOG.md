@@ -34,6 +34,7 @@
 - The metric `cortenql.field` is the time of the resolver itself, without the access checks and required fields that it waits for, and the label `field` is always like `Film.title`. `with_metrics_for_every_field` is gone, so fields without a resolver are not timed.
 - `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 - A selective resolver sees all fields that are needed of its object, also those that other resolvers and access checks require. Before, it saw only what the client selected. If it left out a field that a resolver needed, that was an error, unless `MatSettings` let the resolver run again.
+- If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
 
 ## 0.1.0 - 2026-12-24
 
