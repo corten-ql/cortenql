@@ -511,13 +511,6 @@ impl QueryPlanFactory for TestPlanFactory {
         let parameters = self.parameters(parameters);
         DefaultQueryPlanFactory.build_from_parsed_selections(&parameters, selections, attribution)
     }
-    fn build_from_required_selection_set(
-        &self,
-        parameters: &Parameters,
-        required: &RequiredSelectionSet,
-    ) -> Outcome<Arc<QueryPlan>> {
-        DefaultQueryPlanFactory.build_from_required_selection_set(&self.parameters(parameters), required)
-    }
 }
 
 /// Operations within operations are not part of the runtime.
