@@ -3,14 +3,10 @@ use std::fmt;
 use std::path::Path;
 
 use apollo_compiler::ast::Definition;
-use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{CortenQLException, Throwable};
 use cortenql_graphql::default_schema_factory::{add_defaults, is_default_scalar, AddDefaults};
 use cortenql_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
-use cortenql_graphql::schema::cortenql_schema::CortenQLSchema;
 use cortenql_graphql::schema::schema_definition_reconciler;
-use cortenql_graphql::schema::schema_provenance::SchemaProvenance;
-use cortenql_graphql::schema::validation::type_rules::PluginScalarReferencesRule;
-use cortenql_graphql::schema::validation::SchemaValidator;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 use crate::api::engine_schema::EngineSchema;
@@ -74,9 +70,6 @@ pub fn from_files<P: AsRef<Path>>(files: &[P]) -> Result<EngineSchema, Throwable
 }
 
 /// Like [`from_files`], with the name and the content of each file.
-///
-/// A file named like `cortenql/final-schema/plugin/<plugin>/source/<file>` comes from a plugin. Its
-/// scalars need no implementation, and the engine treats them like `JSON`.
 pub fn from_sources(sources: Vec<(String, String)>) -> Result<EngineSchema, Throwable> {
     if sources.is_empty() {
         return Err(load_error("No GraphQL schema files were given.".into(), None));
@@ -111,27 +104,14 @@ fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<EngineSchema, T
     assemble(registry)
 }
 
-/// Scalars have to be known to CortenQL or be from a plugin. The engine treats the latter like `JSON`.
+/// Scalars have to be known to CortenQL.
 fn assemble(registry: TypeDefinitionRegistry) -> Result<EngineSchema, Throwable> {
-    let mut has_plugin_scalars = false;
     for definition in registry.type_definitions() {
         let Definition::ScalarTypeDefinition(scalar) = definition else { continue };
-        let file = registry.source_location(scalar.location()).and_then(|location| location.source_name);
-        if SchemaProvenance::is_plugin_scalar_name(&scalar.name, file.as_deref()) {
-            has_plugin_scalars = true;
-        } else if !is_default_scalar(&scalar.name) {
+        if !is_default_scalar(&scalar.name) {
             let message = format!("There is no scalar implementation for the named '{}' scalar type", scalar.name);
             return Err(SchemaProblem::new(message).into());
         }
     }
-    let schema = GraphQLSchema::make_unexecutable_schema(registry)?;
-    if has_plugin_scalars {
-        let model = CortenQLSchema::from_type_definition_registry(schema.registry())?;
-        let errors = SchemaValidator::new(vec![vec![Box::new(PluginScalarReferencesRule)]]).validate(&model);
-        if !errors.is_empty() {
-            let errors: Vec<_> = errors.iter().map(|it| format!("{}: {}", it.location, it.message)).collect();
-            return Err(IllegalArgumentException::new(errors.join("\n")).into());
-        }
-    }
-    Ok(EngineSchema::new(schema))
+    Ok(EngineSchema::new(GraphQLSchema::make_unexecutable_schema(registry)?))
 }

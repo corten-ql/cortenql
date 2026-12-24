@@ -7,12 +7,9 @@ use crate::schema::schema_definition_reconciler::{
 use crate::source_location::SourceLocation;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
-const APPLICATION: &str = "cortenql/schema/application/source/schemabase/types.graphqls";
-const MODULE: &str = "cortenql/schema/module/catalog/source/types.graphqls";
-const FIRST: &str = "cortenql/schema/module/first/generated/dev.defaults/types.graphqls";
-const SECOND: &str = "cortenql/schema/module/second/generated/dev.defaults/types.graphqls";
-const OTHER_GENERATOR: &str = "cortenql/schema/module/second/generated/dev.other/types.graphqls";
-const PLUGIN: &str = "cortenql/schema/plugin/dev.first/source/types.graphqls";
+const APPLICATION: &str = "schema/types.graphqls";
+const MODULE: &str = "modules/catalog/schema/types.graphqls";
+const OTHER: &str = "modules/orders/schema/types.graphqls";
 
 fn location(definition: &Definition, registry: &TypeDefinitionRegistry) -> (String, i32, i32) {
     let location = registry.source_location(definition.location()).unwrap();
@@ -62,7 +59,7 @@ fn definitions_and_extensions_keep_their_order() {
 
 #[test]
 fn many_files_and_extensions_are_fine() {
-    let name = |i: usize| format!("cortenql/schema/module/catalog/source/type{i}.graphqls");
+    let name = |i: usize| format!("modules/catalog/schema/type{i}.graphqls");
     let registry = parse_sources((1..=10_000).map(|i| (name(i), format!("\n\ntype Type{i} {{ value: String }}"))));
     let registry = registry.unwrap();
     let expected: Vec<_> = (1..=10_000).map(|i| format!("Type{i}")).collect();
@@ -77,128 +74,41 @@ fn many_files_and_extensions_are_fine() {
 }
 
 #[test]
-fn equal_generated_definitions_are_kept_once() {
-    let directive = "directive @shared(value: String, limit: Int) on FIELD_DEFINITION";
-    let reordered = "# Default\ndirective @shared(limit: Int, value: String) on FIELD_DEFINITION";
+fn a_second_definition_is_a_conflict() {
+    let shared = "type Shared { value: String }";
     for (left, right) in [
-        ("type Shared { a: Int b: String }", "type Shared { b: String a: Int }"),
-        (
-            "type Shared { first(before: Int, after: Int): String second: ID }",
-            "type Shared { second: ID first(after: Int, before: Int): String }",
-        ),
-        (
-            "type Shared @tag(value: 1) @tag(value: 2) { a(x: Int, y: Int): Int b: ID }",
-            "type Shared @tag(value: 1) @tag(value: 2) { b: ID a(y: Int, x: Int): Int }",
-        ),
-        ("enum Shared { SECOND FIRST }", "enum Shared { SECOND FIRST }"),
-        ("union Shared = Zebra | Alpha", "union Shared = Zebra | Alpha"),
+        (shared, shared),
+        (shared, "enum Shared { VALUE }"),
         ("scalar Shared", "scalar Shared"),
-        (directive, reordered),
-    ] {
-        let swapped = [(SECOND, right), (FIRST, left)];
-        for (order, sources) in [[(FIRST, left), (SECOND, right)], swapped].iter().enumerate() {
-            let registry = parse_sources(sources.iter().copied()).unwrap_or_else(|e| panic!("{left}: {e}"));
-            let kept = match registry.directive_definition("shared") {
-                Some(it) => registry.source_location(it.location()).unwrap().source_name.unwrap().to_string(),
-                None => location(registry.get_type("Shared").unwrap(), &registry).0,
-            };
-            assert_eq!(kept, FIRST, "{left} in order {order}");
-        }
-    }
-}
-
-#[test]
-fn what_developers_wrote_wins_over_generated_definitions() {
-    let registry = parse_sources([
-        (FIRST, "type Shared { b: String a: Int }\n\ntype Extra { value: String }"),
-        (APPLICATION, "\n\ntype Shared { a: Int b: String }"),
-    ])
-    .unwrap();
-    assert_eq!(location(registry.get_type("Shared").unwrap(), &registry), (APPLICATION.into(), 3, 1));
-    assert_eq!(location(registry.get_type("Extra").unwrap(), &registry), (FIRST.into(), 3, 1));
-}
-
-#[test]
-fn extensions_add_up_unless_they_are_generated_and_equal() {
-    let registry = parse_sources([
-        (SECOND, "extend type Shared { first(limit: Int, value: ID): String }"),
-        (FIRST, "extend type Shared { first(value: ID, limit: Int): String }\nextend schema { mutation: Mutation }"),
-        (OTHER_GENERATOR, "extend type Shared { second: String }\nextend schema { subscription: Subscription }"),
-    ])
-    .unwrap();
-    assert_eq!(extension_fields(&registry, "Shared"), ["first", "second"]);
-    let first = registry.type_extensions("Shared")[0].clone();
-    assert_eq!(location(&first, &registry).0, FIRST);
-    assert_eq!(registry.schema_extensions().len(), 2);
-}
-
-#[test]
-fn scalars_of_different_plugins_are_not_the_same() {
-    let sources = [(PLUGIN, "scalar FieldSet"), (OTHER_GENERATOR, "scalar FieldSet")];
-    let error = conflict(&sources);
-    assert!(error.to_string().contains(PLUGIN) && error.to_string().contains(OTHER_GENERATOR), "{error}");
-    let expected = [PLUGIN, OTHER_GENERATOR].map(|it| SourceLocation::new(1, 1, Some(it.into())));
-    assert_eq!(error.locations, expected);
-    let registry = parse_sources([(FIRST, "scalar JSON"), (APPLICATION, "scalar JSON")]).unwrap();
-    assert_eq!(type_names(&registry), ["JSON"]);
-}
-
-#[test]
-fn definitions_that_differ_conflict() {
-    for (left, right) in [
-        ("type Shared { value: String }", "enum Shared { VALUE }"),
-        ("enum Shared { FIRST SECOND }", "enum Shared { SECOND FIRST }"),
-        ("union Shared = First | Second", "union Shared = Second | First"),
-        ("type Shared @first @second { value: String }", "type Shared @second @first { value: String }"),
-        (
-            "type Shared @tag(value: 1) @tag(value: 2) { value: String }",
-            "type Shared @tag(value: 2) @tag(value: 1) { value: String }",
-        ),
-        ("extend type Shared { value: String @first @second }", "extend type Shared { value: String @second @first }"),
         ("directive @Shared on OBJECT", "directive @Shared repeatable on OBJECT"),
-        ("\"First\" directive @Shared on OBJECT", "\"Second\" directive @Shared on OBJECT"),
-        ("directive @Shared(value: [Int] = [1, 2]) on OBJECT", "directive @Shared(value: [Int] = [2, 1]) on OBJECT"),
     ] {
-        let message = conflict(&[(FIRST, left), (SECOND, right)]).to_string();
-        for part in ["Shared", FIRST, SECOND] {
-            assert!(message.contains(part), "{message}");
-        }
+        let error = conflict(&[(APPLICATION, left), (MODULE, right)]);
+        let expected = "Conflicting GraphQL definition 'Shared' supplied by \
+                        schema/types.graphqls:1:1 and modules/catalog/schema/types.graphqls:1:1";
+        assert_eq!(error.to_string(), expected);
+        assert_eq!(error.locations, [APPLICATION, MODULE].map(|it| SourceLocation::new(1, 1, Some(it.into()))));
     }
-    let same = "type Shared { value: String }";
-    conflict(&[(PLUGIN, same), ("cortenql/schema/plugin/dev.second/source/types.graphqls", same)]);
-    conflict(&[(APPLICATION, same), (MODULE, same)]);
+    conflict(&[(APPLICATION, "schema { query: A }"), (MODULE, "schema { query: B }")]);
+    // Types and directives have names of their own.
+    parse_sources([(APPLICATION, "type Shared { value: String }"), (MODULE, "directive @Shared on OBJECT")]).unwrap();
 }
 
 #[test]
 fn members_must_be_unique_across_files() {
-    let error = conflict(&[(MODULE, "type Query { field: String }"), (FIRST, "extend type Query { field: Int }")]);
-    for part in ["Query.field", MODULE, FIRST] {
+    let error = conflict(&[(MODULE, "type Query { field: String }"), (OTHER, "extend type Query { field: Int }")]);
+    for part in ["Query.field", MODULE, OTHER] {
         assert!(error.to_string().contains(part), "{error}");
     }
-    let expected = [(14, MODULE), (21, FIRST)].map(|(column, name)| SourceLocation::new(1, column, Some(name.into())));
+    let expected = [(14, MODULE), (21, OTHER)].map(|(column, name)| SourceLocation::new(1, column, Some(name.into())));
     assert_eq!(error.locations, expected);
-
-    let sources = [
-        (FIRST, "extend type Query { shared: Int a: Int }"),
-        (OTHER_GENERATOR, "extend type Query { shared: Int b: Int }"),
-    ];
-    let message = conflict(&sources).to_string();
-    let places = ["dev.defaults/types.graphqls:1:", "dev.other/types.graphqls:1:"];
-    for part in ["Query.shared", "Internal framework/plugin error"].iter().chain(&places) {
-        assert!(message.contains(part), "{message}");
-    }
+    let same = "extend type Query { shared: Int }";
+    assert!(conflict(&[(MODULE, same), (OTHER, same)]).to_string().contains("Query.shared"));
 }
 
 #[test]
-fn syntax_errors_name_the_file_and_the_plugin_to_blame() {
-    for name in [PLUGIN, FIRST] {
-        let error = conflict(&[(name, "\n\ntype Broken { field: }\n")]);
-        let message = error.to_string();
-        assert!(message.contains("Internal framework/plugin error"), "{message}");
-        assert!(message.contains(&format!("{name}:3:")), "{message}");
-        assert_eq!(error.locations, [SourceLocation::new(3, 22, Some(name.into()))]);
-    }
-    let message = conflict(&[(MODULE, "type Broken { field: }")]).to_string();
-    assert!(message.starts_with("Invalid developer SDL"), "{message}");
+fn syntax_errors_name_the_file() {
+    let error = conflict(&[(MODULE, "\n\ntype Broken { field: }\n")]);
+    assert!(error.to_string().starts_with(&format!("Invalid SDL at {MODULE}:3:")), "{error}");
+    assert_eq!(error.locations, [SourceLocation::new(3, 22, Some(MODULE.into()))]);
     assert!((*parse("type {").err().unwrap()).to_string().contains("null:1:"));
 }
