@@ -1,0 +1,230 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face1"
+            ],
+            "fields": [
+              {
+                "name": "i02",
+                "ty": "Time"
+              },
+              {
+                "name": "i03",
+                "ty": "[[[Obj1]!]]"
+              },
+              {
+                "name": "f1",
+                "ty": "[[Face2]]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj1",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "id",
+                "ty": "ID"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj2",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face1"
+            ],
+            "fields": [
+              {
+                "name": "i02",
+                "ty": "Time"
+              },
+              {
+                "name": "i03",
+                "ty": "[[[Obj1]!]]"
+              },
+              {
+                "name": "f1",
+                "ty": "[Boolean]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj3",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "f3",
+                "ty": "Face1"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face1",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i02",
+                "ty": "Time"
+              },
+              {
+                "name": "i03",
+                "ty": "[[[Obj1]!]]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face2",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i02",
+                "ty": "Time"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q0",
+                "ty": "[Obj3!]"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj3",
+          "id": "2"
+        },
+        "fields": {
+          "f3": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "q0": {
+            "List": [
+              {
+                "Object": {
+                  "type": "Obj3",
+                  "id": "2"
+                }
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "resolvers": [
+    {
+      "coordinate": "Obj0.i03",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "f1",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i02"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "coordinate": "Obj2.i02",
+      "result": "World",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "f1"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "is_by_reference": true,
+  "operation": {
+    "operations": [
+      {
+        "kind": "Query",
+        "selections": [
+          {
+            "Field": {
+              "name": "q0",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "f3",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "i03",
+                          "selections": [
+                            {
+                              "Field": {
+                                "name": "id"
+                              }
+                            }
+                          ]
+                        }
+                      },
+                      {
+                        "Field": {
+                          "name": "i02"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
