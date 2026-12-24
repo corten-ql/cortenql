@@ -87,9 +87,9 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if theirs.contains("MissingReflection")
         || theirs.contains("cannot be cast to class")
-        || ours.contains("nodeRef(")
+        || ours.contains("is an ID of the type")
     {
-        Some("the message for a global ID of another type")
+        Some("CortenQL refuses a global ID of another type, and Viaduct gives it to the resolver")
     } else {
         None
     }
