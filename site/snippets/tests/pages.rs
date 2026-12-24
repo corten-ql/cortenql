@@ -144,6 +144,12 @@ async fn each_sale_is_an_event() {
     assert!(result.is_subscription());
     let mut results = result.into_payloads();
     let mut responses: Vec<Value> = vec![];
+    // A book that does not exist must not break the stock for the others.
+    stock.sell("999");
+    // The ID is `Book:999`.
+    let unknown = ExecutionInput::new(r#"{ node(id: "Qm9vazo5OTk=") { id } }"#);
+    let response = service.execute(unknown, &SchemaId::Base).await.unwrap().to_specification();
+    assert!(response["errors"][0]["message"].as_str().unwrap().contains("There is no book 999"));
     for _ in 0..2 {
         stock.sell("111");
         stock.sell("222");
