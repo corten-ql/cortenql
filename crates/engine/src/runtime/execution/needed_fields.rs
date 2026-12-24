@@ -265,9 +265,10 @@ fn is_from_selective_resolver(field: &ExecutionParameters) -> Outcome<bool> {
 }
 
 /// Whether a selective resolver gave the object that a resolved reference stands for. A root field can give a reference
-/// too, so this goes to the last one.
+/// too, so this goes to the last one, or once around if they lead in a circle.
 fn leads_to_selective_resolver(field: &ExecutionParameters, mut reference: LazyEngineObjectData) -> bool {
     let registry = &field.request.dispatcher_registry;
+    let mut seen = Vec::new();
     loop {
         let root_field = match reference {
             LazyEngineObjectData::Node(node) => {
@@ -276,9 +277,12 @@ fn leads_to_selective_resolver(field: &ExecutionParameters, mut reference: LazyE
             }
             LazyEngineObjectData::RootField(root_field) => root_field,
         };
-        if let Some(next) = root_field.resolved().as_ref().and_then(LazyEngineObjectData::of) {
-            reference = next;
-            continue;
+        if !seen.iter().any(|seen| Arc::ptr_eq(seen, &root_field)) {
+            if let Some(next) = root_field.resolved().as_ref().and_then(LazyEngineObjectData::of) {
+                seen.push(root_field);
+                reference = next;
+                continue;
+            }
         }
         let schema = field.request.full_schema.schema();
         let mut on = schema.schema_definition.query.as_ref().map(|query| &query.name);
