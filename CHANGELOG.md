@@ -41,6 +41,7 @@
 
 ### Fixed
 - Everything after a mutation sees what it changed. Nodes and required fields were loaded once in a request, so with `mutation { a: rename(name: "A") { name } b: rename(name: "B") { name } }`, `b` had the name `A`. A resolver that read a node with `ctx.query` before it changed it returned the old one too. What was saved was correct. An access check that reads fields also sees them as they are when its mutation starts.
+- Nodes that wait for each other are an error. If the resolver of a node read its own node with `ctx.query`, or two nodes read each other, the request waited forever. Now the read fails and names the node.
 - A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as for a client. Before, the resolver failed with "Failed to build QueryPlan for subquery execution".
 - `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
