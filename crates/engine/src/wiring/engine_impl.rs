@@ -92,7 +92,7 @@ impl EngineImpl {
     ) -> Self {
         let selection_set_factory = Arc::new(EngineSelectionSetFactoryImpl::new((*full_schema).clone()));
         let metrics = config.meter_registry.clone().map(|meter_registry| {
-            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation { meter_registry });
+            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation::new(meter_registry));
             metrics
         });
         let instrumentations = [config.instrumentation.clone()].into_iter().chain(metrics);

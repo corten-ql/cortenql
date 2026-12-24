@@ -72,6 +72,29 @@ async fn durations_are_recorded() {
 }
 
 #[tokio::test]
+async fn invented_names_of_operations_do_not_get_metrics_without_end() {
+    let recorder = DebuggingRecorder::new();
+    let snapshotter = recorder.snapshotter();
+    let runner = module("extend type Query { a: Int }")
+        .value("Query.a", json!(1))
+        .config(|config| config.meter_registry = Some(Arc::new(recorder)))
+        .engine();
+    let run = async |name: &str| {
+        let input = ExecutionInput::builder().operation_text("{ a }").operation_name(name).build().unwrap();
+        runner.run_input(input).await
+    };
+    run(&"x".repeat(1000)).await;
+    for number in 0..600 {
+        run(&format!("n{number}")).await;
+    }
+    run("n1").await;
+    let recorded = recorded(&snapshotter);
+    assert!(recorded.contains("cortenql.execution operation_name=(other) success=false x101"));
+    assert!(recorded.contains("cortenql.execution operation_name=n1 success=false x2"));
+    assert_eq!(501, recorded.len());
+}
+
+#[tokio::test]
 async fn only_fields_with_a_resolver_are_timed() {
     let recorder = DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
