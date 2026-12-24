@@ -6,7 +6,7 @@
 //! ([`parse_operation_selections`]). Parsing the text itself is left to the caller, which passes a function.
 use std::collections::{HashSet, VecDeque};
 
-use apollo_compiler::ast::{Definition, Document, FragmentDefinition, Selection};
+use apollo_compiler::ast::{Definition, Document, FragmentDefinition, OperationDefinition, OperationType, Selection};
 use apollo_compiler::collections::IndexMap;
 use apollo_compiler::{name, Name, Node};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
@@ -102,25 +102,72 @@ pub fn normalize_to_fragment_document(
     }
 }
 
-/// Parses the selections of a resolver on `type_name`, in any of the three forms.
+/// What a resolver runs with `ctx.query` or `ctx.mutation`. See [`parse_operation_selections`].
+#[derive(Debug, Clone)]
+pub struct OperationSelections {
+    /// The selections of the operation on the root type.
+    pub selections: ParsedSelections,
+    /// A document with the operation and the fragments that it uses, which can be validated.
+    pub document: Document,
+    /// Whether the text was an operation, which can declare variables. The other forms cannot.
+    pub is_operation: bool,
+}
+impl OperationSelections {
+    /// The operation of the document.
+    pub fn operation(&self) -> &Node<OperationDefinition> {
+        let mut operations = self.document.definitions.iter().filter_map(Definition::as_operation_definition);
+        operations.next().expect("the document was made with an operation")
+    }
+}
+
+/// Parses an operation of the type `operation_type`, whose root type is `type_name`. It can have any of the three
+/// forms.
 ///
 /// `parse` turns text into a document. Fragments of `known_fragments` that the text spreads, directly or
 /// through other fragments, are added to the result. Fails when `parse` fails, when an operation document
 /// does not have exactly one operation, when a fragment spreads itself, or as [`ParsedSelections::from_document`]
-/// does.
+/// does. Nothing is compared with a schema.
 pub fn parse_operation_selections(
     type_name: &str,
+    operation_type: OperationType,
     operation_text: &str,
     known_fragments: &FragmentDefinitions,
     parse: impl FnOnce(&str) -> Result<Document, Throwable>,
-) -> Result<ParsedSelections, Throwable> {
-    let normalized = normalize_to_fragment_document(operation_text, type_name, parse)?;
+) -> Result<OperationSelections, Throwable> {
+    let mut own_operation = None;
+    let normalized = normalize_to_fragment_document(operation_text, type_name, |text| {
+        let document = parse(text)?;
+        own_operation = document.definitions.iter().find_map(Definition::as_operation_definition).cloned();
+        Ok(document)
+    })?;
     let document = inline_reachable_fragments(normalized, known_fragments);
     // Nothing validates these selections, and what walks them later would never end.
     if let Some(circle) = find_circular_spreads(&document) {
         return Err(IllegalArgumentException(format!("A fragment cannot spread itself: {circle}")).into());
     }
-    ParsedSelections::from_document(type_name, &document)
+    let selections = ParsedSelections::from_document(type_name, &document)?;
+    let is_operation = own_operation.is_some();
+    let mut executable = document;
+    let operation = match own_operation {
+        // The first fragment was made from the operation.
+        Some(operation) => {
+            executable.definitions.remove(0);
+            operation
+        }
+        None => Node::new(OperationDefinition {
+            operation_type,
+            name: None,
+            variables: Default::default(),
+            directives: Default::default(),
+            selection_set: selections.selections.clone(),
+        }),
+    };
+    if !is_operation {
+        let entry = selections.entry_fragment().map(|fragment| fragment.name.clone());
+        executable.definitions.retain(|definition| definition.name() != entry.as_ref());
+    }
+    executable.definitions.insert(0, Definition::OperationDefinition(operation));
+    Ok(OperationSelections { selections, document: executable, is_operation })
 }
 
 /// The first fragments found that spread each other in a circle, as in `A -> B -> A`.

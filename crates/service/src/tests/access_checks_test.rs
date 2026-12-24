@@ -3,9 +3,8 @@ use cortenql_engine::api::checker_executor::{
     CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType,
 };
 use cortenql_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
-use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::resolved_engine_object_data::ResolvedEngineObjectData;
-use cortenql_graphql::selections_parser::parse_operation_selections;
+use cortenql_engine::api::selections_parser::parse_selections;
 
 use super::*;
 
@@ -19,7 +18,7 @@ struct MustBeTrue {
     required: CheckerSelectionSets,
 }
 fn must_be_true(guarded: &'static str, field: &'static str) -> Arc<MustBeTrue> {
-    let selections = parse_operation_selections("Item", field, &Default::default(), parse_document).unwrap();
+    let selections = parse_selections("Item", field).unwrap();
     let required = RequiredSelectionSet::new(selections, vec![], true).unwrap();
     let required = CheckerSelectionSets::from_iter([("key".to_owned(), Some(Arc::new(required)))]);
     Arc::new(MustBeTrue { guarded, field, required })
