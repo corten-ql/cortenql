@@ -44,13 +44,14 @@ exception_with_cause! {
 }
 
 impl SubqueryExecutionException {
-    /// The query plan for the selections could not be built.
+    /// The query plan for the selections could not be built. The message has the reason, since a response only shows
+    /// the message.
     pub fn query_plan_build_failed(cause: Throwable) -> Self {
-        Self::new("Failed to build QueryPlan for subquery execution", Some(cause))
+        Self::new(format!("Failed to build QueryPlan for subquery execution: {}", &*cause), Some(cause))
     }
-    /// A field of the selections could not be resolved.
+    /// A field of the selections could not be resolved. The message has the reason as well.
     pub fn field_resolution_failed(cause: Throwable) -> Self {
-        Self::new("Failed to resolve fields during subquery execution", Some(cause))
+        Self::new(format!("Failed to resolve fields during subquery execution: {}", &*cause), Some(cause))
     }
     /// There is no running execution to join: the context has no execution handle, or the handle is not
     /// one of this engine.

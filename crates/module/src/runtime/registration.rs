@@ -147,12 +147,21 @@ impl Injector<'_> {
         let provided = || inventory::iter::<Provider>().filter(|it| it.rust_module.is_inside(&self.rust_module));
         let mut providers = provided().filter(|it| (it.type_id)() == id);
         let Some(provider) = providers.next() else {
-            let mut names: Vec<_> = provided().map(|it| (it.type_name)()).collect();
-            names.sort_unstable();
-            // Shows a service that is there as another type, such as an `Arc` of the one that is needed.
-            let others = if names.is_empty() { String::new() } else { format!(". It provides: {}", names.join(", ")) };
+            // Shows a service that is there as another type, such as an `Arc` of the one that is needed, or a
+            // `dyn Trait` where a `dyn Trait + Send + Sync` is needed.
+            let list = |what: &str, mut names: Vec<&str>| {
+                names.sort_unstable();
+                if names.is_empty() {
+                    String::new()
+                } else {
+                    format!(". {what}: {}", names.join(", "))
+                }
+            };
+            let given = list("The services are", self.given.0.values().map(|it| it.type_name).collect());
+            let provided = list("It provides", provided().map(|it| (it.type_name)()).collect());
             return error(format!(
-                "{wanted_by} needs a {name}, which is not in the services and which the module does not provide{others}"
+                "{wanted_by} needs a {name}, which is not in the services and which the module does not provide\
+                 {provided}{given}"
             ));
         };
         if providers.next().is_some() {
@@ -197,7 +206,8 @@ impl CortenQLException for ProviderFailed {
 ///
 /// A service is an `Arc<T>`, and `T` is its key. A parameter `database: &Database` or
 /// `database: Arc<Database>` of a resolver gets the service that was added as an `Arc<Database>`. `T` can be a trait
-/// object: add an `Arc<dyn Trait>`, and take it as `&dyn Trait`.
+/// object: add an `Arc<dyn Trait>`, and take it as `&dyn Trait`. `dyn Trait + Send + Sync` is another type than
+/// `dyn Trait`, so write it in both places or in none.
 ///
 /// What a module can make itself needs no entry here: put `#[provide]` on the struct or on the function that
 /// makes it. A service that is given here is used in place of a provided one of the same type.
@@ -220,11 +230,16 @@ impl CortenQLException for ProviderFailed {
 /// ) -> FieldResult<query::AllCharacters> { ... }
 /// ```
 #[derive(Default)]
-pub struct Services(HashMap<TypeId, Box<dyn Any + Send + Sync>>);
+pub struct Services(HashMap<TypeId, Given>);
+/// A service that was given, with the name of its type for messages.
+struct Given {
+    type_name: &'static str,
+    service: Service,
+}
 impl Services {
     /// Adds a service. Replaces an earlier service of the same type.
     pub fn with<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
-        self.0.insert(TypeId::of::<T>(), Box::new(service));
+        self.0.insert(TypeId::of::<T>(), Given { type_name: type_name::<T>(), service: Box::new(service) });
         self
     }
     /// Whether nothing was added.
@@ -233,7 +248,7 @@ impl Services {
     }
     /// The service of type `T`, or `None` if none was added.
     pub fn get<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        self.0.get(&TypeId::of::<T>())?.downcast_ref::<Arc<T>>().cloned()
+        self.0.get(&TypeId::of::<T>())?.service.downcast_ref::<Arc<T>>().cloned()
     }
 }
 
