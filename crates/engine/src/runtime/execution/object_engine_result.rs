@@ -66,6 +66,8 @@ impl fmt::Display for Key {
 pub enum SlotValue {
     /// No access check, or a field of an object that turned out to be null.
     Null,
+    /// The field is not executed, because a mutation before it made the object null. In the raw value slot.
+    Skipped,
     /// The fetched value of the field, in the raw value slot.
     Raw(Arc<FieldResolutionResult>),
     /// The result of the access check, in the access check slot.
@@ -311,7 +313,7 @@ pub fn resolver_checker_failure(
             let error = result.as_error()?;
             error.is_error_for_resolver(&CheckerResultContext { field_directives }).then(|| error.error())
         }
-        other @ SlotValue::Raw(_) => {
+        other @ (SlotValue::Raw(_) | SlotValue::Skipped) => {
             let message = format!("Expected access check slot to contain a CheckerResult, got {other:?}");
             Some(IllegalStateException(message).into())
         }
