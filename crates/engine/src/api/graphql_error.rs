@@ -43,7 +43,7 @@ impl fmt::Display for ErrorClassification {
 
 /// An error as the engine keeps it until the response is written.
 ///
-/// `resolver_error::GraphQLError` is the simpler type that tenant code builds.
+/// `resolver_error::GraphQLError` is the simpler type that module code builds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GraphQLError {
     /// The message shown to clients.

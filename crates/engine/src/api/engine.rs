@@ -1,4 +1,4 @@
-//! The engine as the service and tenant APIs see it: it executes operations, and selections for resolvers.
+//! The engine as the service and module APIs see it: it executes operations, and selections for resolvers.
 //!
 //! `wiring::engine_impl` has the implementation. A resolver reaches its engine through the
 //! `EngineExecutionContext`.

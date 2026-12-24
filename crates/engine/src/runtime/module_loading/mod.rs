@@ -2,7 +2,7 @@
 //!
 //! This runs once, when a service is built:
 //!
-//! 1. Each tenant module is described by a `module_resolvers::ModuleResolvers`: the fields and node types that
+//! 1. Each module is described by a `module_resolvers::ModuleResolvers`: the fields and node types that
 //!    it resolves, and how to create their executors.
 //! 2. `dispatcher_registry_factory::DispatcherRegistryFactory` creates the executors of all modules, asks the
 //!    checker factory for the checkers of every field and object type, and wraps them into the dispatchers of a

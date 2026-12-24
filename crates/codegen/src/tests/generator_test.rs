@@ -11,14 +11,14 @@ fn error(sdl: &str) -> String {
     (*generate_from_sdl(sdl).unwrap_err()).to_string()
 }
 
-/// The tests of the other tenant crates use this code. Set `UPDATE_GENERATED` to replace it.
+/// The tests of `cortenql_module` use this code. Set `UPDATE_GENERATED` to replace it.
 #[test]
 fn the_code_for_the_tests_is_up_to_date() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata");
     for name in ["starwars", "contracts"] {
         let schema = directory.join(format!("{name}.graphqls"));
         let file = directory.join(format!("{name}.rs"));
-        // The tenant crates cannot depend on `cortenql`, so their copy names the API crate itself.
+        // `cortenql_module` cannot depend on `cortenql`, so its copy names that crate itself.
         let registry = TypeDefinitionRegistry::parse_files(&[schema]).unwrap();
         let code = crate::generate(&crate::with_defaults(registry).unwrap()).unwrap();
         if std::env::var_os("UPDATE_GENERATED").is_some() {

@@ -13,17 +13,17 @@ pub enum ResolverType {
 /// Describes a resolver. Executors return it from their `metadata` method.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ResolverMetadata {
-    /// The kind of tenant API, such as "modern".
+    /// The kind of module API, such as "modern".
     pub flavor: String,
     /// The name of the resolver, which metrics and error reports show.
     pub name: String,
     /// What the resolver resolves.
     pub resolver_type: ResolverType,
-    /// From the tenant module this resolver belongs to, if available.
+    /// From the module this resolver belongs to, if available.
     pub module_metadata: Option<ModuleMetadata>,
 }
 impl ResolverMetadata {
-    /// The metadata of a resolver of the tenant API.
+    /// The metadata of a resolver of the module API.
     pub fn for_modern(
         name: impl Into<String>,
         resolver_type: ResolverType,
@@ -41,9 +41,9 @@ impl ResolverMetadata {
     }
 }
 
-/// Describes a tenant module.
+/// Describes a module.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct ModuleMetadata {
-    /// The name of the tenant project, such as "catalog".
+    /// The name of the module, such as "catalog".
     pub name: Option<String>,
 }

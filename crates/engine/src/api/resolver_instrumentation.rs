@@ -56,7 +56,7 @@ pub trait CortenQLResolverInstrumentation: Send + Sync {
     fn create_instrumentation_state(&self) -> Arc<dyn InstrumentationState> {
         Arc::new(NoState)
     }
-    /// A batch executor received its selectors. This is before it prepares the inputs for the tenant
+    /// A batch executor received its selectors. This is before it prepares the inputs for the module
     /// or splits the batch.
     fn on_batch_resolver_dispatch(
         &self,
@@ -65,7 +65,7 @@ pub trait CortenQLResolverInstrumentation: Send + Sync {
         _state: Option<&Arc<dyn InstrumentationState>>,
     ) {
     }
-    /// A batch resolver of a tenant is called, after grouping, deduplication and splitting.
+    /// A batch resolver of a module is called, after grouping, deduplication and splitting.
     fn on_batch_resolver_invocation(
         &self,
         _metadata: &ResolverMetadata,

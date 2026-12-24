@@ -115,7 +115,7 @@ fn to_segment(segment: &cortenql_errors::exceptions::PathSegment) -> PathSegment
 /// Describes the failed field for the reporter and the error builder.
 ///
 /// `is_framework_error` is `Some(true)` for a framework exception, `Some(false)` for a failure of a resolver or a
-/// tenant module, and `None` if neither is known.
+/// module, and `None` if neither is known.
 fn metadata(exception: &Throwable, environment: &DataFetchingEnvironment) -> Metadata {
     let resolver_failure = exception.downcast_ref::<ResolverException>();
     let is_framework_error = if exception.is::<FrameworkException>() {

@@ -43,7 +43,7 @@ fn only_allowed_scalars_are_defined() {
 
 const PLUGIN: &str = "cortenql/schema/plugin/dev.federation/source/scalars.graphqls";
 const PLUGIN_TOO: &str = "cortenql/schema/plugin/dev.federation/source/types.graphqls";
-const TENANT: &str = "cortenql/schema/module/catalog/source/types.graphqls";
+const MODULE: &str = "cortenql/schema/module/catalog/source/types.graphqls";
 
 fn plugin_scalar_errors(files: &[(&str, &str)]) -> Vec<(&'static str, String)> {
     let allowed = NoCustomScalarsRule::new(GRAPHQL_SPECIFICATION_SCALARS.into_iter().chain(DEFAULT_SCALARS));
@@ -57,7 +57,7 @@ fn plugin_scalars_are_for_arguments_of_the_same_plugin() {
     let files = [
         (PLUGIN, "scalar FieldSet"),
         (PLUGIN_TOO, "directive @key(fields: [FieldSet!]) on OBJECT"),
-        (TENANT, "type Product @key(fields: [\"id\"]) { id: ID }"),
+        (MODULE, "type Product @key(fields: [\"id\"]) { id: ID }"),
         ("cortenql/schema/application/source/schemabase/query.graphqls", "type Query { product: Product }"),
         (
             "cortenql/schema/plugin/other.owner/generated/dev.federation/fields.graphqls",
@@ -81,14 +81,14 @@ fn the_file_of_the_reference_decides_which_plugin_it_is_from() {
     let generated = "cortenql/schema/plugin/dev.federation/generated/dev.other/directive.graphqls";
     let errors = plugin_scalar_errors(&[
         (PLUGIN, "scalar FieldSet  type Query { own(arg: FieldSet): String }"),
-        (TENANT, "extend type Query { tenant(arg: [FieldSet!]): String }"),
+        (MODULE, "extend type Query { module(arg: [FieldSet!]): String }"),
         (other, "extend type Query { other(arg: FieldSet): String }"),
         (generated, "directive @other(arg: FieldSet) on OBJECT"),
     ]);
     assert!(errors.iter().all(|(code, _)| *code == "PLUGIN_SCALAR_REFERENCE_NOT_ALLOWED"));
     let mut files: Vec<_> = errors.iter().map(|(_, location)| location.split(':').next().unwrap()).collect();
     files.sort_unstable();
-    let mut expected = [TENANT, other, generated];
+    let mut expected = [MODULE, other, generated];
     expected.sort_unstable();
     assert_eq!(files, expected);
 }
@@ -98,10 +98,10 @@ fn only_plugins_add_scalars() {
     let application = "cortenql/schema/application/source/schemabase/types.graphqls";
     let errors = plugin_scalar_errors(&[
         (application, "scalar Custom  type Query { json: JSON }  scalar JSON"),
-        (TENANT, "scalar Tenant"),
+        (MODULE, "scalar Module"),
     ]);
     let code = "CUSTOM_SCALAR_NOT_ALLOWED";
-    assert_eq!(errors, [(code, format!("{application}:Custom")), (code, format!("{TENANT}:Tenant"))]);
+    assert_eq!(errors, [(code, format!("{application}:Custom")), (code, format!("{MODULE}:Module"))]);
 }
 
 #[test]

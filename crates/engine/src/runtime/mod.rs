@@ -5,7 +5,7 @@
 //!
 //! - `query_plan` turns the operation into a plan, with the required selections of resolvers as child plans.
 //! - `execution` walks the plan, completes values against the schema and collects errors.
-//! - `resolvers` calls the field and node resolvers of tenant modules, in batches, and runs access checks.
+//! - `resolvers` calls the field and node resolvers of modules, in batches, and runs access checks.
 //! - `object_data` stores the results of one object, so that a field is resolved once.
 //! - `select` holds selection sets in the form that resolvers see.
 //! - `mat` lets a selective resolver run again when more of its fields are needed.

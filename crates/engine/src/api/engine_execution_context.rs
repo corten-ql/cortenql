@@ -1,6 +1,6 @@
 //! The execution context: what a resolver or a checker can reach while a request executes.
 //!
-//! The runtime creates one for every resolver call. Tenant APIs wrap it into their own contexts.
+//! The runtime creates one for every resolver call. Module APIs wrap it into their own contexts.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -24,7 +24,7 @@ use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::JsonMap;
 
-/// What tenant APIs can reach while a request executes.
+/// What module APIs can reach while a request executes.
 ///
 /// The schemas and factories are shared between requests, the request context belongs to one
 /// request, and the [`field_scope`](Self::field_scope) changes from field to field.
@@ -38,7 +38,7 @@ pub trait EngineExecutionContext: Any + Send + Sync {
     fn active_schema(&self) -> &EngineSchema;
     /// Creates selection sets from text, parsed selections or the field that is being fetched.
     fn engine_selection_set_factory(&self) -> &Arc<dyn EngineSelectionSetFactory>;
-    /// Shared by all tenant APIs, so they can read each other's IDs.
+    /// Shared by all module APIs, so they can read each other's IDs.
     fn global_id_codec(&self) -> &Arc<dyn GlobalIDCodec>;
     /// The value that the service attached to the request, if any.
     fn request_context(&self) -> Option<&RequestContext>;

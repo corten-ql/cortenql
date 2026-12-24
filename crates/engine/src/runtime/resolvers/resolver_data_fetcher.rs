@@ -34,7 +34,7 @@ pub struct ResolverDataFetcher {
     type_name: Name,
     /// The field that the resolver is for.
     field_name: Name,
-    /// The tenant module that the resolver belongs to, if its metadata says so.
+    /// The module that the resolver belongs to, if its metadata says so.
     module_name: Option<String>,
     /// The dispatcher of the resolver, wrapped with the resolver instrumentation of the request.
     dispatcher: Arc<InstrumentedFieldResolverDispatcher>,

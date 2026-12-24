@@ -207,9 +207,9 @@ async fn failed_results() {
         assert_eq!(shape, result.coverage);
         result.source.err().unwrap()
     };
-    let tenant: Throwable = UsageException::new("not found", None).into();
-    assert_eq!(tenant, result(&tenant));
-    assert_eq!(tenant, result(&ResolverException::new(tenant.clone(), "Foo").into()));
+    let usage: Throwable = UsageException::new("not found", None).into();
+    assert_eq!(usage, result(&usage));
+    assert_eq!(usage, result(&ResolverException::new(usage.clone(), "Foo").into()));
 
     let broken: Throwable = IllegalStateException("broken".into()).into();
     let by_module: Throwable = ResolverException::new(broken.clone(), "Query.x").into();

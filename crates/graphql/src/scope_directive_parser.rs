@@ -28,7 +28,7 @@ pub struct ElementScopeMetadata {
     /// For each scope of the type, the ordinary members visible in it. Every scope of the type has an entry,
     /// also when it has no members.
     pub elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
-    /// Members that only the tenant itself sees, kept apart from the ordinary ones.
+    /// Members that only the module itself sees, kept apart from the ordinary ones.
     pub tenant_local_elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
 }
 
