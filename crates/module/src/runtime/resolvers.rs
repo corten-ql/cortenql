@@ -143,19 +143,26 @@ impl Resolvers {
 
     /// The resolvers as the engine takes them.
     ///
-    /// Fails if the named fragments do not parse, or with an `IllegalArgumentException` if the module has more
-    /// than one resolver for a field or a node type, or two documents with a fragment of the same name. The executors are only created when the service is built,
-    /// and invalid required selections are found then.
+    /// Fails with an `IllegalArgumentException` if the named fragments do not parse, if something among them is not a
+    /// fragment, or if the module has two fragments with one name or two resolvers for one field or node type. The
+    /// executors are only created when the service is built. Fragments and required selections that do not fit the schema
+    /// are found then.
     pub fn resolvers(self) -> Result<ModuleResolvers, Throwable> {
-        let mut fragments = FragmentDefinitions::default();
+        let (mut fragments, mut names) = (FragmentDefinitions::default(), HashSet::new());
         for document in &self.named_fragments {
-            let added = FragmentDefinitions::of_document(&parse_document(document)?);
-            // The second one would replace the first without a word.
-            if let Some(name) = added.names().find(|name| fragments.get(name).is_some()) {
-                let message = format!("Module '{}' has more than one fragment named '{name}'", self.name);
-                return Err(IllegalArgumentException(message).into());
+            let error = |message: String| IllegalArgumentException(format!("Module '{}' has {message}", self.name));
+            let document = parse_document(document)
+                .map_err(|failure| error(format!("a named fragment with a mistake: {failure}")))?;
+            for definition in &document.definitions {
+                let Some(fragment) = definition.as_fragment_definition() else {
+                    return Err(error(format!("something else among its named fragments: {definition}")).into());
+                };
+                // The second one would replace the first without a word.
+                if !names.insert(fragment.name.clone()) {
+                    return Err(error(format!("more than one fragment named '{}'", fragment.name)).into());
+                }
             }
-            fragments.extend(&added);
+            fragments.extend(&FragmentDefinitions::of_document(&document));
         }
         let module = Arc::new(ModuleInfo {
             fragments: Arc::new(fragments),
@@ -164,7 +171,7 @@ impl Resolvers {
         let duplicate = |what: String| {
             IllegalArgumentException(format!("Module '{}' has more than one resolver for {what}", self.name))
         };
-        let mut resolvers = ModuleResolvers::new(&self.name);
+        let mut resolvers = ModuleResolvers::new(&self.name).with_fragments(module.fragments.clone());
         let mut seen = HashSet::new();
         for (type_name, field_name, create) in self.fields {
             if !seen.insert(format!("{type_name}.{field_name}")) {

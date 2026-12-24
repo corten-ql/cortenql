@@ -65,6 +65,7 @@ impl DispatcherRegistryFactory {
         builtin_modules: &[ModuleResolvers],
     ) -> Result<Arc<DispatcherRegistry>, Throwable> {
         let mut resolvers = CollectedResolvers::default();
+        let user_modules = modules;
         let modules = modules.iter().map(|module| (module, false));
         for (module, is_builtin) in modules.chain(builtin_modules.iter().map(|module| (module, true))) {
             self.add_module(&mut resolvers, module, is_builtin, schema)?;
@@ -101,6 +102,8 @@ impl DispatcherRegistryFactory {
         })?;
         self.missing_resolver_validator
             .validate(&MissingResolverValidationCtx { dispatcher_registry: registry.clone() })?;
+        // Last, because a mistake in a fragment that a resolver requires is reported with the name of the field.
+        user_modules.iter().try_for_each(|module| module.check_fragments(schema))?;
         Ok(registry)
     }
 

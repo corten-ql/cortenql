@@ -47,6 +47,13 @@ impl FragmentDefinitions {
         self.by_name.values()
     }
 
+    /// A document with these fragments and nothing else.
+    pub fn to_document(&self) -> Document {
+        let mut document = Document::new();
+        document.sources = self.sources.clone();
+        document.definitions = self.iter().cloned().map(Definition::FragmentDefinition).collect();
+        document
+    }
     /// The number of fragments.
     pub fn len(&self) -> usize {
         self.by_name.len()
@@ -155,10 +162,7 @@ impl ParsedSelections {
 
     /// A document with every fragment in `fragments` and nothing else.
     pub fn to_document(&self) -> Document {
-        let mut document = Document::new();
-        document.sources = self.fragments.sources.clone();
-        document.definitions = self.fragments.iter().cloned().map(Definition::FragmentDefinition).collect();
-        document
+        self.fragments.to_document()
     }
 
     /// Keeps only the selections along `path`, a list of response keys. Everything below the end of
