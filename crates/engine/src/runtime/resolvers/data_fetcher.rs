@@ -16,7 +16,7 @@ use serde_json::Value as JsonValue;
 
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;
-use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
+use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_value::EngineValue;
 use crate::api::error_reporter::Metadata;
 use crate::api::graphql_error::GraphQLError;
@@ -212,38 +212,17 @@ impl DataFetcher for PropertyDataFetcher {
             return Err(DifferentArgumentsException { object_type, field_name: field_name.to_string() }.into());
         }
         if let Some(sync) = data.as_sync() {
-            let value = sync.get_or_null(field_name)?;
-            if !value.is_null() || sync.is_present(field_name) {
-                return Ok(Value::Ready(value));
-            }
-            return Ok(Value::Ready(
-                report_missing_field(environment, &sync.object_type().name, told).unwrap_or(value),
-            ));
+            let value = sync.get_field(field_name, environment.arguments())?;
+            let missing = || report_missing_field(environment, &sync.object_type().name, told).unwrap_or_default();
+            return Ok(Value::Ready(value.unwrap_or_else(missing)));
         }
         let environment = environment.clone();
         let scope = environment.parameters.scope().clone();
         Ok(scope.start(async move {
-            let value = data.fetch_or_null(environment.field.field_name()).await?;
-            if !value.is_null() || !is_missing(&data, &environment).await? {
-                return Ok(value);
-            }
-            Ok(report_missing_field(&environment, &data.object_type().name, told).unwrap_or(value))
+            let value = data.fetch_field(environment.field.field_name(), environment.arguments()).await?;
+            let missing = || report_missing_field(&environment, &data.object_type().name, told).unwrap_or_default();
+            Ok(value.unwrap_or_else(missing))
         }))
-    }
-}
-
-/// Whether the object did not contain the field, as opposed to containing a null.
-///
-/// `false` if this cannot be found out: the object is not the output of a resolver, or its selections cannot be
-/// read. A cancellation is passed on as `Err`.
-async fn is_missing(data: &Arc<dyn EngineObjectData>, environment: &DataFetchingEnvironment) -> Outcome<bool> {
-    if !environment.parameters.is_from_resolver {
-        return Ok(false);
-    }
-    match data.fetch_selections().await {
-        Ok(selections) => Ok(!selections.iter().any(|selection| selection == environment.field.field_name().as_str())),
-        Err(failure) if failure.is_cancellation() => Err(failure),
-        Err(_) => Ok(false),
     }
 }
 
