@@ -26,7 +26,7 @@ use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{
     collect_fields, engine_selection_set, find_required_plan, illegal_state, needs_new_stack, result_key,
-    to_fetched_value, VariableSource,
+    to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
@@ -284,7 +284,7 @@ fn resolve_field(
     };
 
     let result = parameters.current_object_engine_result.compute_if_absent(&key, || {
-        launch_field_child_plans(parameters, field)?;
+        launch_field_child_plans(parameters, field, &environment)?;
         let (result, check) = match is_parent {
             true => fetch_parent_field(parameters, field, &environment)?,
             false => fetch_field(parameters, &after, field, &environment),
@@ -352,7 +352,11 @@ pub async fn resolve_shallow_field_result(
 /// Each required selection set is launched once. The object selections of the resolver go to the
 /// current object and its query selections to the query result; other plans go where their parent type
 /// says. `collect_fields` has already left out the plans of other types and fields.
-fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &CollectedField) -> Outcome<()> {
+fn launch_field_child_plans(
+    parameters: &Arc<ExecutionParameters>,
+    field: &CollectedField,
+    environment: &DataFetchingEnvironment,
+) -> Outcome<()> {
     if field.child_plans().is_empty() {
         return Ok(());
     }
@@ -375,7 +379,7 @@ fn launch_field_child_plans(parameters: &Arc<ExecutionParameters>, field: &Colle
         } else {
             parameters.target_for_child_plan(&plan)?
         };
-        launch_query_plan(parameters, &plan, target, &seen)?;
+        launch_query_plan(parameters, &plan, target, environment.resolved_variables(), &seen)?;
         seen.push(id);
     }
     Ok(())
@@ -389,6 +393,7 @@ pub fn launch_query_plan(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
     target: ChildQueryPlanTarget,
+    resolved: &Arc<ResolvedVariables>,
     seen: &[RequiredSelectionSetId],
 ) -> Outcome<()> {
     let is_seen = plan.required_selection_set_id.is_some_and(|id| seen.contains(&id));
@@ -407,18 +412,23 @@ pub fn launch_query_plan(
             | ChildQueryPlanTarget::IsolatedRootResults { .. } => target.clone(),
             _ => parameters.target_for_child_plan(&child)?,
         };
-        launch_query_plan(parameters, &child, child_target, seen)?;
+        launch_query_plan(parameters, &child, child_target, resolved, seen)?;
         seen_here.push(child_id);
     }
 
-    let (parameters, plan) = (parameters.clone(), plan.clone());
+    let (parameters, plan, resolved) = (parameters.clone(), plan.clone(), resolved.clone());
     parameters.scope().clone().launch(async move {
         let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target)?;
         let source = VariableSource {
             context: parameters.engine_execution_context(),
-            arguments: parameters.step_info.arguments()?,
+            arguments: match &target {
+                // The check of a type does not know the field that gave the object.
+                ChildQueryPlanTarget::ResolvedFieldObjectResult { .. } => Arc::default(),
+                _ => parameters.step_info.arguments()?,
+            },
             current_result,
             query_result,
+            resolved,
         };
         let variables = source.resolve(&plan).await?;
         let child = parameters.for_child_plan(&plan, variables, target)?;

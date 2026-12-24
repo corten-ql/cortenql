@@ -25,6 +25,7 @@ use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::field_helpers::ResolvedVariables;
 use crate::runtime::execution::introspection;
 use crate::runtime::execution::needed_fields::ToldArguments;
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -71,6 +72,8 @@ pub struct DataFetchingEnvironment {
     merged_field: OnceLock<Vec<Node<Field>>>,
     /// The context of this field, built on first use.
     context: OnceLock<Arc<dyn EngineExecutionContext>>,
+    /// The variables of what the resolver and the checker of the field require.
+    resolved_variables: OnceLock<Arc<ResolvedVariables>>,
 }
 impl DataFetchingEnvironment {
     /// Fails if the parameters are not for a field, or if its arguments are invalid.
@@ -90,11 +93,16 @@ impl DataFetchingEnvironment {
             parameters: parameters.clone(),
             merged_field: OnceLock::new(),
             context: OnceLock::new(),
+            resolved_variables: OnceLock::new(),
         }))
     }
     /// The argument values, shared so that they can be passed on without a copy.
     pub fn shared_arguments(&self) -> &Arc<JsonMap> {
         &self.arguments
+    }
+    /// The variables of what the resolver and the checker of this field require, as far as they are resolved.
+    pub fn resolved_variables(&self) -> &Arc<ResolvedVariables> {
+        self.resolved_variables.get_or_init(Arc::default)
     }
     /// The engine execution context of this field.
     pub fn context_impl(&self) -> EngineExecutionContextImpl {

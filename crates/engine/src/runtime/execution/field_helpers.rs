@@ -8,13 +8,14 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::values_resolver::coerce_variable_values;
 use futures_util::future::{BoxFuture, FutureExt};
+use tokio::sync::OnceCell;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
-use crate::api::variables_resolver::ResolveContext;
+use crate::api::variables_resolver::{ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::{
     CollectContext, CollectFields, CollectSubfields, Collected, CollectedField, KnownFields,
@@ -211,6 +212,21 @@ pub fn find_required_plan(id: RequiredSelectionSetId, parameters: &ExecutionPara
     plan.ok_or_else(|| IllegalStateException(format!("Missing QueryPlan for RequiredSelectionSet {id:?}")).into())
 }
 
+/// What the variables resolvers of one field, or of the check of one object, gave.
+///
+/// The variables of a required selection set are needed to fetch it and again to read it. Each resolver runs once,
+/// because one that gives something else the second time, or fails, would make the reader wait for fields that nobody
+/// fetches.
+#[derive(Default)]
+pub struct ResolvedVariables(Mutex<HashMap<usize, Arc<OnceCell<Outcome<JsonMap>>>>>);
+impl ResolvedVariables {
+    /// Where the variables of this resolver are kept. By its address, which stays the same as long as the engine.
+    fn of(&self, resolver: &Arc<dyn VariablesResolver>) -> Arc<OnceCell<Outcome<JsonMap>>> {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        all.entry(Arc::as_ptr(resolver).cast::<()>() as usize).or_default().clone()
+    }
+}
+
 /// What the variables of a child plan are computed from.
 #[derive(Clone)]
 pub struct VariableSource {
@@ -222,25 +238,33 @@ pub struct VariableSource {
     pub current_result: ObjectEngineResult,
     /// The result of the query type, for selections on it.
     pub query_result: ObjectEngineResult,
+    /// What was resolved before, for all required selections of the field or the check.
+    pub resolved: Arc<ResolvedVariables>,
 }
 impl VariableSource {
-    /// Runs the variables resolvers of the plan one after the other, and coerces what they give to the
-    /// variable definitions of the plan. They can require selections that have variables too.
+    /// Runs the variables resolvers of the plan one after the other, unless they ran before, and coerces what they
+    /// give to the variable definitions of the plan. They can require selections that have variables too.
     ///
     /// Fails if a resolver fails, if its required selections cannot be read, or if a value does not fit.
     pub fn resolve<'a>(&'a self, plan: &'a QueryPlan) -> BoxFuture<'a, Outcome<Arc<JsonMap>>> {
         async move {
             let mut raw = JsonMap::new();
             for resolver in &plan.variables_resolvers {
-                let object_data = self.object_data(resolver.required_selection_set()).await?;
-                let resolve_context = ResolveContext { object_data, arguments: self.arguments.clone() };
-                let context: Arc<dyn EngineExecutionContext> = Arc::new(self.context.clone());
-                raw.extend(resolver.resolve(&resolve_context, &context).await?);
+                let resolved = self.resolved.of(resolver);
+                raw.extend(resolved.get_or_init(|| self.run(resolver)).await.clone()?);
             }
             let schema = self.context.full_schema().schema();
             coerce_variable_values(schema, &plan.variable_definitions, &raw).map(Arc::new)
         }
         .boxed()
+    }
+
+    /// Runs one variables resolver.
+    async fn run(&self, resolver: &Arc<dyn VariablesResolver>) -> Outcome<JsonMap> {
+        let object_data = self.object_data(resolver.required_selection_set()).await?;
+        let resolve_context = ResolveContext { object_data, arguments: self.arguments.clone() };
+        let context: Arc<dyn EngineExecutionContext> = Arc::new(self.context.clone());
+        resolver.resolve(&resolve_context, &context).await
     }
 
     /// The data that a variables resolver reads: its required selections with their values, read from the
