@@ -322,6 +322,16 @@ async fn a_given_service_is_used_in_place_of_a_provided_one() {
     assert_eq!(json!({ "film": { "summary": "olleh" } }), response.into_data());
 }
 
+/// A test could otherwise believe that its fake is used, and run with the real service.
+#[test]
+fn a_given_service_that_nothing_needs_is_refused() {
+    struct Fake;
+    let services = Services::default().with(Arc::new(provided::Made::default())).with(Arc::new(Fake));
+    let error = provided::module(services).err().unwrap().to_string();
+    assert!(error.contains("::Fake, which nothing in it needs. It needs: "), "{error}");
+    assert!(error.contains("dyn cortenql_module::"), "{error}");
+}
+
 #[test]
 fn services_that_cannot_be_made_are_named() {
     let count = "cortenql_module::runtime::tests::registration_test::unprovided::Count";
