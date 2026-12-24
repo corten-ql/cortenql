@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType, Selection};
 use apollo_compiler::diagnostic::ToCliReport;
-use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::source_location::SourceLocation;
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 
@@ -13,9 +12,6 @@ use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::ExecutionInput;
 use crate::runtime::incremental::directive_validation::validate_incremental_directives;
 use crate::wiring::query_limits::QueryLimits;
-
-/// The result of something that fails only if an instrumentation or the engine itself fails.
-type Outcome<T> = Result<T, Throwable>;
 
 /// A parsed document and what is wrong with it. Cheap to clone.
 /// graphql-java: `PreparsedDocumentEntry`.
@@ -31,13 +27,12 @@ pub struct PreparsedDocument {
 /// engine needs its own, since documents are validated against its schema.
 /// graphql-java: `PreparsedDocumentProvider`.
 pub trait PreparsedDocumentProvider: Send + Sync {
-    /// `parse_and_validate` only looks at the text of the operation. It fails if an instrumentation
-    /// does.
+    /// `parse_and_validate` only looks at the text of the operation.
     fn document(
         &self,
         input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> Outcome<PreparsedDocument>,
-    ) -> Outcome<PreparsedDocument>;
+        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
+    ) -> PreparsedDocument;
 }
 
 /// Parses every time.
@@ -47,8 +42,8 @@ impl PreparsedDocumentProvider for NoOpPreparsedDocumentProvider {
     fn document(
         &self,
         input: &ExecutionInput,
-        parse_and_validate: &dyn Fn(&ExecutionInput) -> Outcome<PreparsedDocument>,
-    ) -> Outcome<PreparsedDocument> {
+        parse_and_validate: &dyn Fn(&ExecutionInput) -> PreparsedDocument,
+    ) -> PreparsedDocument {
         parse_and_validate(input)
     }
 }
