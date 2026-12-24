@@ -125,6 +125,9 @@ impl Mapper<'_> {
     /// The object type that a value of an object, interface or union type has.
     fn concrete_type(&self, ty: &ExtendedType, type_name: Option<&str>) -> Result<&GraphQLObjectType, Throwable> {
         if let ExtendedType::Object(object) = ty {
+            if let Some(name) = type_name.filter(|name| *name != object.name.as_str()) {
+                return Err(usage_error(format!("Got an object of type {name} for type {}", object.name)));
+            }
             // Not the same reference, since this one lives longer.
             return Ok(self.context.schema().schema().get_object(&object.name).expect("is in the schema"));
         }
@@ -225,7 +228,11 @@ impl Mapper<'_> {
 
     fn input_data(&self, ty: &InputObjectType, json: &Value) -> Result<JsonMap, Throwable> {
         let mut data = JsonMap::new();
-        for (key, value) in as_object(&ty.name, json)? {
+        let json = as_object(&ty.name, json)?;
+        if let Some(name) = json.get(TYPENAME).filter(|name| *name != ty.name.as_str()) {
+            return Err(usage_error(format!("Got an input of type {name} for type {}", ty.name)));
+        }
+        for (key, value) in json {
             if let Some(field) = ty.fields.get(key.as_str()) {
                 data.insert(key.clone(), self.input_value(&field.ty, value, false)?);
             }
