@@ -5,7 +5,7 @@ use std::path::Path;
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 use crate::files::{fill, write_new};
-use crate::{name, Result};
+use crate::{name, schema, Result};
 
 /// Adds a module to the app that `folder` is in, and says what to do next.
 pub fn add(folder: &Path, name: &str) -> Result<String> {
@@ -26,10 +26,15 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
         return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
     }
+    let (field, marker) = (name::field(name), name::marker(name));
+    if let Some(owner) = schema::owner_of_query_field(app, &field)? {
+        return Err(
+            format!("{owner} already has the field `{field}` of Query, which a module {name} starts with").into()
+        );
+    }
     let main_path = app.join("src/main.rs");
     let main = add_to_compose(&fs::read_to_string(&main_path)?, &crate_name);
 
-    let (field, marker) = (name::field(name), name::marker(name));
     let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
     let files = [
         ("Cargo.toml".to_owned(), include_str!("../templates/module/Cargo.toml.txt")),
@@ -71,14 +76,26 @@ fn add_dependency(manifest: &str, name: &str) -> Result<String> {
     if package.is_some_and(taken) {
         return Err(format!("the app itself has the name {name}").into());
     }
-    let dependencies = manifest.entry("dependencies").or_insert(toml_edit::table());
-    let dependencies = dependencies.as_table_like_mut().ok_or("Cargo.toml: `dependencies` is not a table")?;
-    if dependencies.iter().any(|(other, _)| taken(other)) {
+    if dependencies(&manifest).any(|(other, package)| taken(other) || package.is_some_and(taken)) {
         return Err(format!("the app already depends on a crate with the name {name}").into());
     }
+    let dependencies = manifest.entry("dependencies").or_insert(toml_edit::table());
+    let dependencies = dependencies.as_table_like_mut().ok_or("Cargo.toml: `dependencies` is not a table")?;
     let path = InlineTable::from_iter([("path", format!("modules/{name}"))]);
     dependencies.insert(name, Item::Value(Value::InlineTable(path)));
     Ok(manifest.to_string())
+}
+
+/// All dependencies of a package, also those for tests or for one system: the name in the code, and the name of the
+/// package if it is another one.
+fn dependencies(manifest: &DocumentMut) -> impl Iterator<Item = (&str, Option<&str>)> {
+    let systems = manifest.get("target").and_then(Item::as_table_like).into_iter().flat_map(|systems| systems.iter());
+    std::iter::once(manifest.as_item())
+        .chain(systems.map(|(_, system)| system))
+        .flat_map(|item| ["dependencies", "dev-dependencies", "build-dependencies"].map(|kind| item.get(kind)))
+        .flat_map(|table| table.and_then(Item::as_table_like))
+        .flat_map(|table| table.iter())
+        .map(|(name, item)| (name, item.get("package").and_then(Item::as_str)))
 }
 
 /// The source of the app with the module as the first one in `compose([..])`, or nothing if the call is not there.

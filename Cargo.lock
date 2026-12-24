@@ -344,6 +344,7 @@ dependencies = [
 name = "cortenql-cli"
 version = "0.1.0"
 dependencies = [
+ "apollo-parser",
  "clap",
  "tempfile",
  "toml_edit",

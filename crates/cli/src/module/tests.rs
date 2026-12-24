@@ -36,6 +36,14 @@ fn a_module_is_added_from_any_folder_of_the_service() {
 fn a_refused_module_changes_nothing() {
     let (folder, app) = service();
     fs::create_dir(app.join("modules/half")).unwrap();
+    let more = "
+[dev-dependencies]
+tempfile = \"3\"
+movies = { version = \"1\", package = \"films\" }
+[target.'cfg(unix)'.dependencies]
+rustix = \"1\"
+";
+    fs::write(app.join("Cargo.toml"), read(&app, "Cargo.toml") + more).unwrap();
     let before = (read(&app, "Cargo.toml"), read(&app, "src/main.rs"));
     for (name, reason) in [
         ("greetings", "already depends on"),
@@ -47,6 +55,11 @@ fn a_refused_module_changes_nothing() {
         ("films/../..", "cannot be a name"),
         ("type", "cannot be a name"),
         ("module", "cannot have the name"),
+        ("greeting", "greetings.graphqls already has the field `greeting`"),
+        ("nodes", "CortenQL already has"),
+        ("tempfile", "already depends on"),
+        ("rustix", "already depends on"),
+        ("films", "already depends on"),
     ] {
         let error = add(&app, name).unwrap_err().to_string();
         assert!(error.contains(reason), "{name}: {error}");
