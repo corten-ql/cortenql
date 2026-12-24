@@ -4,6 +4,9 @@ use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 
+use axum::extract::State;
+use axum::http::header::{HeaderMap, HeaderValue, ACCEPT, CONTENT_TYPE};
+use axum::Json;
 use cortenql::prelude::*;
 use docs_snippets::*;
 use serde_json::{json, Value};
@@ -102,6 +105,34 @@ async fn deferred_fields_come_later() {
 
     let complete = json!({"data": {"bookOfTheWeek": {"title": "Tides", "recommendations": ["Salt", "Harbour"]}}});
     assert_eq!(complete, execute(&service, ExecutionInput::new(request("defer"))).await);
+}
+
+#[tokio::test]
+async fn a_server_sends_deferred_fields_in_a_part_of_their_own() {
+    let service = Arc::new(defer::service().await.unwrap());
+    let send = |accept: &'static str| {
+        let request = defer_http::Request { query: request("defer"), operation_name: None, variables: None };
+        let headers = HeaderMap::from_iter([(ACCEPT, HeaderValue::from_static(accept))]);
+        let response = defer_http::graphql(State(service.clone()), headers, Json(request));
+        async {
+            let response = response.await;
+            let content_type = response.headers()[CONTENT_TYPE].to_str().unwrap().to_string();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (content_type, String::from_utf8(body.to_vec()).unwrap())
+        }
+    };
+    let (content_type, body) = send("multipart/mixed;incrementalSpec=v0.2, application/json").await;
+    assert_eq!("multipart/mixed; boundary=\"-\"; incrementalSpec=v0.2", content_type);
+    let expected: Value = serde_json::from_str(include_str!("../requests/defer.json")).unwrap();
+    let [first, second] = [&expected[0], &expected[1]];
+    let head = "Content-Type: application/json\r\n\r\n";
+    assert_eq!(format!("---\r\n{head}{first}\r\n---\r\n{head}{second}\r\n-----\r\n"), body);
+
+    for accept in ["application/json", "multipart/mixed;deferSpec=20220824, application/json"] {
+        let (content_type, body) = send(accept).await;
+        assert_eq!("application/json", content_type);
+        assert!(body.contains("recommendations") && !body.contains("hasNext"), "{body}");
+    }
 }
 
 #[tokio::test]

@@ -96,15 +96,8 @@ answer=$(curl -sS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0
   { cat "$work/out.log"; echo "FAIL: the created service does not answer"; exit 1; }
 [[ $answer == '{"data":{"greet":"Hello, Ferris!","userAccounts":"Hello from user-accounts!"}}' ]] ||
   { echo "FAIL: the created service answered: $answer"; exit 1; }
-echo "ok: the created service answers for both modules"
-# The type of the response is the last line.
-answer=$(curl -sS -w '\n%{content_type}' "http://127.0.0.1:$port/graphql" \
-  -H 'Content-Type: application/json' -H 'Accept: multipart/mixed;incrementalSpec=v0.2, application/json' \
-  -d '{"query": "{ greeting ... @defer { userAccounts } }"}')
-[[ $answer == *'{"data":{"greeting":"Hello, World!"},"pending":'*'"data":{"userAccounts":"Hello from user-accounts!"}'*'multipart/mixed; boundary="-"; incrementalSpec=v0.2' ]] ||
-  { echo "FAIL: the created service answered a query with @defer: $answer"; exit 1; }
-echo "ok: the created service sends deferred fields in a part of their own"
 kill "$server"
+echo "ok: the created service answers for both modules"
 restore
 # The next step needs a build that knows only the first schema file.
 must_print '{ greeting }' '"greeting": "Hello, World!"'

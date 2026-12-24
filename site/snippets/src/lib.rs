@@ -7,6 +7,7 @@ pub mod access;
 pub mod batching;
 pub mod connections;
 pub mod defer;
+pub mod defer_http;
 pub mod errors;
 pub mod fields;
 pub mod fragments;
