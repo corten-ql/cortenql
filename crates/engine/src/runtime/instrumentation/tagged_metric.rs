@@ -2,6 +2,8 @@
 //!
 //! [`TaggedMetricInstrumentation`] measures each request, each operation and each resolver of a field, and records the
 //! duration as a histogram when it is over. What is cancelled is not recorded.
+use std::collections::HashSet;
+use std::sync::{Mutex, PoisonError};
 use std::time::Instant;
 
 use futures_util::future::FutureExt;
@@ -20,22 +22,52 @@ pub const OPERATION_METER_NAME: &str = "cortenql.operation";
 /// The histogram of the resolvers of fields.
 pub const FIELD_METER_NAME: &str = "cortenql.field";
 
+/// How many names of operations get metrics of their own.
+const MAX_OPERATION_NAMES: usize = 500;
+/// The longest name of an operation, in bytes, that gets metrics of its own.
+const MAX_NAME_LENGTH: usize = 200;
+/// The label for all other operations. It cannot be the name of one, because of the brackets.
+const OTHER_OPERATIONS: &str = "(other)";
+
 /// The metadata of all three histograms: this module, at info level.
 static METADATA: Metadata<'static> = Metadata::new(module_path!(), Level::INFO, Some(module_path!()));
 
 /// Measures how long requests, operations and fields take, in seconds.
 ///
+/// Clients choose the names of their operations, and recorders keep each metric until the process ends. So only the
+/// first 500 names have metrics of their own, and all others share `(other)`.
+///
 /// Upstream asks for the percentiles 50, 75, 90 and 95. Here, that is up to the recorder.
 pub struct TaggedMetricInstrumentation {
     /// The recorder that the histograms are registered with.
-    pub meter_registry: MeterRegistry,
+    meter_registry: MeterRegistry,
+    /// The names of operations that have metrics of their own.
+    operation_names: Mutex<HashSet<String>>,
 }
 impl TaggedMetricInstrumentation {
+    /// Records to `meter_registry`.
+    pub fn new(meter_registry: MeterRegistry) -> Self {
+        Self { meter_registry, operation_names: Mutex::default() }
+    }
+
+    /// The label for an operation with this name.
+    fn operation_label(&self, name: &str) -> Label {
+        let mut names = self.operation_names.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_new = !names.contains(name);
+        if is_new && (names.len() >= MAX_OPERATION_NAMES || name.len() > MAX_NAME_LENGTH) {
+            return Label::new("operation_name", OTHER_OPERATIONS);
+        }
+        if is_new {
+            names.insert(name.to_owned());
+        }
+        Label::new("operation_name", name.to_owned())
+    }
+
     /// Starts a timer for the histogram `name`.
     ///
     /// The labels are `operation_name` and `field`, where they are known.
     fn timer(&self, name: &'static str, operation_name: Option<&str>, field: Option<String>) -> Timer {
-        let operation_name = operation_name.map(|name| Label::new("operation_name", name.to_owned()));
+        let operation_name = operation_name.map(|name| self.operation_label(name));
         let labels = operation_name.into_iter().chain(field.map(|field| Label::new("field", field))).collect();
         Timer { registry: self.meter_registry.clone(), start: Instant::now(), name, labels }
     }

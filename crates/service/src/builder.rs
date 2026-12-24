@@ -192,7 +192,8 @@ impl CortenQLBuilder {
     }
     /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
     ///
-    /// This times each request, each operation and the resolver of each field.
+    /// This times each request, each operation and the resolver of each field. The first 500 names of operations have
+    /// metrics of their own, and all others share the name `(other)`, because clients can invent names.
     pub fn with_meter_registry(mut self, meter_registry: MeterRegistry) -> Self {
         self.engine_configuration.meter_registry = Some(meter_registry);
         self
