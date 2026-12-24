@@ -1,8 +1,8 @@
 use super::{assert_errors, schema, schema_of_files, validate, Expected};
 use crate::schema::validation::type_rules::{
-    BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfTypeValidationRule, NoCustomScalarsRule,
-    NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule, NodeInterfaceIdConsistencyRule,
-    StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
+    NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
+    NodeInterfaceIdConsistencyRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
 };
 use crate::schema::validation::ValidationRule;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
@@ -103,6 +103,44 @@ fn id_of_names_a_node() {
         );
         check(IdOfTypeValidationRule, &sdl, &[expected; 3].into_iter().flatten().collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn id_of_is_on_an_id() {
+    let sdl = "directive @idOf(type: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION
+        interface Node { id: ID! }  type Query { a: [String] @idOf(type: \"Node\") b(c: Int @idOf(type: \"Node\")): ID }
+        input I { ids: [ID!] @idOf(type: \"Node\") }";
+    let code = "ID_OF_ON_OTHER_TYPE";
+    check(IdOfTypeValidationRule, sdl, &[(code, &["not for String"]), (code, &["not for Int"])]);
+}
+
+#[test]
+fn types_agree_with_their_interfaces_on_whose_id_it_is() {
+    let differs = "ID_OF_DIFFERS_FROM_INTERFACE";
+    let (f, g, media) = ("@idOf(type: \"F\")", "@idOf(type: \"G\")", "@idOf(type: \"Media\")");
+    for (interface, object, expected) in [
+        ("", "", None),
+        (f, f, None),
+        (media, f, None),
+        (f, "", Some((differs, &["T.x has no @idOf", "H.x has @idOf(type: \"F\")"][..]))),
+        ("", f, Some((differs, &["T.x has @idOf(type: \"F\")", "H.x has no @idOf"]))),
+        (f, g, Some((differs, &["T.x", "H.x"]))),
+        (media, g, Some((differs, &["T.x", "H.x"]))),
+        (f, media, Some((differs, &["T.x", "H.x"]))),
+    ] {
+        let sdl = format!(
+            "directive @idOf(type: String!) on FIELD_DEFINITION  interface Node {{ id: ID! }}
+             interface Media implements Node {{ id: ID! }}  type F implements Node & Media {{ id: ID! {f} }}
+             type Other implements Node & Media {{ id: ID! }}  type G implements Node {{ id: ID! }}
+             interface H {{ x: ID {interface} }}  type T implements H {{ x: ID {object} }}"
+        );
+        check(IdOfConsistencyRule, &sdl, expected.as_slice());
+    }
+    let sdl = format!(
+        "directive @idOf(type: String!) on FIELD_DEFINITION  interface Node {{ id: ID! }}
+         type F implements Node {{ id: ID! {g} }}  type G implements Node {{ id: ID! }}"
+    );
+    check(IdOfConsistencyRule, &sdl, &[("ID_OF_ON_NODE_ID", &["F.id"])]);
 }
 
 #[test]

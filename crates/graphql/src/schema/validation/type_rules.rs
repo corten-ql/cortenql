@@ -115,12 +115,26 @@ impl ValidationRule for BackingDataFieldsRule {
     }
 }
 
-/// The type in `@idOf` exists and is a `Node`.
+/// The type that `@idOf` names, if the part has the directive.
+fn id_of<'s>(part: impl Definition<'s>) -> Option<&'s str> {
+    part.applied_directive("idOf")?.arguments.get("type")?.as_str()
+}
+
+/// `@idOf` is on an `ID`, and its type exists and is a `Node`.
 pub struct IdOfTypeValidationRule;
 impl IdOfTypeValidationRule {
-    fn check<'s>(context: &mut ValidationContext<'s>, part: impl Definition<'s>, location: SchemaLocation) {
-        let applied = part.applied_directive("idOf");
-        let Some(name) = applied.and_then(|it| it.arguments.get("type")?.as_str()) else { return };
+    fn check<'s>(
+        context: &mut ValidationContext<'s>,
+        part: impl Definition<'s>,
+        base_type: &str,
+        location: SchemaLocation,
+    ) {
+        let Some(name) = id_of(part) else { return };
+        if base_type != "ID" {
+            let message = format!("@idOf(type: \"{name}\") is only for the type ID, not for {base_type}");
+            context.report_error("ID_OF_ON_OTHER_TYPE", message, location);
+            return;
+        }
         match context.schema().get_type(name) {
             None => {
                 let message = format!("@idOf(type: \"{name}\") references undefined type `{name}`");
@@ -139,13 +153,65 @@ impl ValidationRule for IdOfTypeValidationRule {
         "IdOfType"
     }
     fn description(&self) -> &'static str {
-        "@idOf type parameter must reference an existing Node type"
+        "@idOf must be on an ID, and its type parameter must reference an existing Node type"
     }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        Self::check(context, field, SchemaLocation::of_field(field));
+        Self::check(context, field, &field.ty().base_type, SchemaLocation::of_field(field));
     }
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
-        Self::check(context, arg, SchemaLocation::of_field_arg(field, arg));
+        Self::check(context, arg, &arg.ty().base_type, SchemaLocation::of_field_arg(field, arg));
+    }
+}
+
+/// All types that have a field agree on whose ID it is: the `id` of a node is its own, and `@idOf` is the same
+/// in an interface and in what implements it. A type may name a node that is narrower than that of its interface.
+pub struct IdOfConsistencyRule;
+impl ValidationRule for IdOfConsistencyRule {
+    fn id(&self) -> &'static str {
+        "IdOfConsistency"
+    }
+    fn description(&self) -> &'static str {
+        "@idOf must fit the id of a Node and the same field of the interfaces"
+    }
+    fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
+        let def = field.containing_def();
+        if !def.kind().is_output_record() {
+            return;
+        }
+        let target = id_of(field);
+        if def.is_node() && field.name() == "id" {
+            if let Some(name) = target.filter(|name| *name != def.name()) {
+                let message = format!(
+                    "{} is the ID of the node itself, so it cannot have @idOf(type: \"{name}\")",
+                    field.coordinate()
+                );
+                context.report_error("ID_OF_ON_NODE_ID", message, SchemaLocation::of_field(field));
+            }
+            return;
+        }
+        let schema = context.schema();
+        let objects = |name: &str| schema.get_type(name).map(TypeDef::possible_object_types).unwrap_or_default();
+        let show = |target: Option<&str>| target.map_or("no @idOf".into(), |name| format!("@idOf(type: \"{name}\")"));
+        for inherited in def.supers().filter_map(|parent| parent.field(field.name())) {
+            let expected = id_of(inherited);
+            let fits = match (target, expected) {
+                (Some(name), Some(wider)) if name != wider => {
+                    let wider = objects(wider);
+                    objects(name).iter().all(|object| wider.contains(object))
+                }
+                (target, expected) => target == expected,
+            };
+            if !fits {
+                let message = format!(
+                    "{} has {}, but {} has {}. Both must be the same.",
+                    field.coordinate(),
+                    show(target),
+                    inherited.coordinate(),
+                    show(expected)
+                );
+                context.report_error("ID_OF_DIFFERS_FROM_INTERFACE", message, SchemaLocation::of_field(field));
+            }
+        }
     }
 }
 
