@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::generate_package;
-use crate::sources::watched_paths;
+use crate::sources::{source_list, watched_paths};
 
 /// Generates what `cortenql::schema!()` generates, but into a file, so that an IDE can open the types like any other
 /// code. Call it in the build script of a module, and `cortenql::module!` includes the file:
@@ -19,7 +19,8 @@ use crate::sources::watched_paths;
 ///
 /// The file is `schema.rs` in the `OUT_DIR` of the package. Code without `module!` can include it from there.
 ///
-/// Cargo runs the build script again when a file in one of the `schema` folders is added, changed or removed. If the
+/// Cargo runs the build script again when a file in one of the `schema` folders is added, changed or removed. It does not
+/// notice a new folder. `module!` does when the module is compiled again, and makes the types itself until then. If the
 /// schema cannot be read or is not valid, the build fails with a message that names the file.
 pub fn build() {
     let directory = |name| std::env::var_os(name).map(PathBuf::from).ok_or(format!("Cargo did not set {name}"));
@@ -31,6 +32,7 @@ pub fn build() {
         let file = write_types(&manifest_dir, &directory("OUT_DIR")?)?;
         // How `module!` learns that there is a file.
         println!("cargo::rustc-env=CORTENQL_SCHEMA={}", file.display());
+        println!("cargo::rustc-env=CORTENQL_SCHEMA_SOURCES={}", source_list(&manifest_dir)?);
         Ok(())
     });
     if let Err(message) = result {

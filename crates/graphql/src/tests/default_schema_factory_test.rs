@@ -121,15 +121,28 @@ fn a_bare_resolver_directive_is_not_selective() {
 
 #[test]
 fn rejects_redefined_defaults() {
-    assert_rejected("scalar BackingData", STRICT, &["Standard CortenQL scalar", "BackingData", "cannot be redefined"]);
+    assert_rejected(
+        "scalar BackingData",
+        STRICT,
+        &["Standard CortenQL scalar", "BackingData", "cannot be redefined", "test.graphqls:1:1"],
+    );
     for name in ["resolver", "connection", "edge"] {
         let sdl = format!("directive @{name} on FIELD_DEFINITION");
         assert_rejected(&sdl, STRICT, &[&format!("@{name}"), "cannot be redefined", "test.graphqls:1:1"]);
     }
     let node = "interface Node { customId: String } type User implements Node { customId: String }";
-    assert_rejected(node, STRICT, &["Node interface", "cannot be redefined"]);
+    assert_rejected(node, STRICT, &["Node interface", "cannot be redefined", "test.graphqls:1:1"]);
     let node_query = "extend type Query { node(id: ID!): Node }";
-    assert_rejected(node_query, STRICT, &["Node query fields", "cannot be redefined"]);
+    assert_rejected(node_query, STRICT, &["Node query fields", "cannot be redefined", "test.graphqls:1:21"]);
+}
+
+#[test]
+fn the_node_fields_are_in_the_query_type_of_the_schema() {
+    let sdl = "schema { query: Q }  type Q { user: User }  type User implements Node { id: ID! }";
+    let registry = with_defaults(&format!("{sdl}  type Query {{ a: Int }}"));
+    assert!(query_node_fields(&registry).is_empty());
+    let schema = GraphQLSchema::make_unexecutable_schema(registry).unwrap();
+    assert!(["user", "node", "nodes"].iter().all(|field| schema.get_object("Q").unwrap().fields.contains_key(*field)));
 }
 
 #[test]
@@ -139,7 +152,7 @@ fn rejects_manually_defined_root_types() {
     let extended = format!("{query} extend type Query {{ extendedField: String }}");
     assert_rejected(&extended, STRICT, &["Root type Query", "cannot be manually defined"]);
     let mutation = "type Mutation { createUser: String }";
-    assert_rejected(mutation, STRICT, &["Root type Mutation", "cannot be manually defined"]);
+    assert_rejected(mutation, STRICT, &["Root type Mutation", "cannot be manually defined", "test.graphqls:1:1"]);
 }
 
 #[test]

@@ -1,10 +1,12 @@
 //! The directives, scalars and types that CortenQL adds to every schema.
 use std::sync::LazyLock;
 
-use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, Type};
-use apollo_compiler::{Name, Node};
+use apollo_compiler::ast::{Definition, FieldDefinition, ObjectTypeDefinition, OperationType, Type};
+use apollo_compiler::parser::SourceSpan;
+use apollo_compiler::{name, Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
+use crate::source_location::at;
 use crate::type_definition_registry::{TypeDefinitionRegistry, GRAPHQL_SPECIFICATION_SCALARS};
 
 /// The source name of every definition that comes from here.
@@ -300,6 +302,15 @@ impl RegistryBuilder<'_> {
         self.building.get_type(name).or_else(|| self.extant.get_type(name))
     }
 
+    /// Where a part of either registry is, for an error message.
+    fn place(&self, span: Option<SourceSpan>) -> String {
+        let place = |registry: &TypeDefinitionRegistry| at(span, registry.sources());
+        match place(self.building) {
+            place if !place.is_empty() => place,
+            _ => place(self.extant),
+        }
+    }
+
     /// Whether either registry has an `extend type` for `name`.
     fn has_object_extensions(&self, name: &str) -> bool {
         [&*self.building, self.extant].iter().any(|r| r.object_type_extensions(name).next().is_some())
@@ -348,10 +359,11 @@ impl RegistryBuilder<'_> {
     /// Adds each default scalar that neither registry defines. An existing one is an error unless allowed.
     fn add_standard_scalars(&mut self) -> Result<(), Throwable> {
         for name in DEFAULT_SCALARS {
-            if self.get_type(name).is_some() {
+            if let Some(existing) = self.get_type(name) {
+                let place = self.place(existing.location());
                 self.reject_unless_allowed(|| {
                     format!(
-                        "Standard CortenQL scalar '{name}' cannot be redefined in user schemas. \
+                        "Standard CortenQL scalar '{name}' cannot be redefined in user schemas{place}. \
                          This scalar is automatically provided by the framework."
                     )
                 })?;
@@ -373,33 +385,43 @@ impl RegistryBuilder<'_> {
 
     /// Adds the `Node` interface. An existing one is an error unless allowed.
     fn add_node_interface(&mut self) -> Result<(), Throwable> {
-        if self.get_type("Node").is_none() {
-            return self.add_default_type("Node");
-        }
+        let Some(existing) = self.get_type("Node") else { return self.add_default_type("Node") };
+        let place = self.place(existing.location());
         self.reject_unless_allowed(|| {
-            "Node interface cannot be redefined in user schemas. \
-             This interface is automatically provided by the framework."
-                .to_owned()
+            format!(
+                "Node interface cannot be redefined in user schemas{place}. \
+                 This interface is automatically provided by the framework."
+            )
         })
     }
 
-    /// Adds the `extend type Query` with `node` and `nodes`. An existing field of either name, in the
-    /// definition of `Query` or an extension, is an error unless allowed.
+    /// Extends the query type with `node` and `nodes`. An existing field of either name, in its definition or an
+    /// extension, is an error unless allowed.
     fn add_node_query_fields(&mut self) -> Result<(), Throwable> {
-        let is_node_field = |f: &Node<FieldDefinition>| f.name == "node" || f.name == "nodes";
-        let in_definition = matches!(self.get_type("Query"),
-            Some(Definition::ObjectTypeDefinition(q)) if q.fields.iter().any(is_node_field));
-        let in_extension = [&*self.building, self.extant]
-            .iter()
-            .any(|r| r.object_type_extensions("Query").any(|e| e.fields.iter().any(is_node_field)));
-        if in_definition || in_extension {
+        let registries = [&*self.building, self.extant];
+        // The schema can have a definition that calls the query type something else.
+        let definition = registries.into_iter().find_map(TypeDefinitionRegistry::schema_definition);
+        let mut operations = definition.into_iter().flat_map(|it| &it.root_operations);
+        let query = operations.find(|it| it.0 == OperationType::Query).map_or(name!("Query"), |it| it.1.clone());
+        let definition = self.get_type(&query).and_then(Definition::as_object_type_definition);
+        let extensions = registries.into_iter().flat_map(|registry| registry.object_type_extensions(&query));
+        let mut fields = definition.into_iter().flat_map(|it| &it.fields).chain(extensions.flat_map(|it| &it.fields));
+        let existing = fields.find(|field| field.name == "node" || field.name == "nodes").map(|field| field.location());
+        drop(fields);
+        if let Some(existing) = existing {
+            let place = self.place(existing);
             return self.reject_unless_allowed(|| {
-                "Node query fields (node/nodes) cannot be redefined in user schemas. \
-                 This extension is automatically provided by the framework."
-                    .to_owned()
+                format!(
+                    "Node query fields (node/nodes) cannot be redefined in user schemas{place}. \
+                     This extension is automatically provided by the framework."
+                )
             });
         }
-        self.building.add(DEFAULTS.type_extensions("Query")[0].clone())
+        let mut extension = DEFAULTS.object_type_extensions("Query").next().expect("the default schema has it").clone();
+        if extension.name != query {
+            extension.make_mut().name = query;
+        }
+        self.building.add(Definition::ObjectTypeExtension(extension))
     }
 
     /// Adds `Query`, `Mutation` and `Subscription` and a `schema` definition that wires the ones added.
@@ -423,10 +445,11 @@ impl RegistryBuilder<'_> {
 
     /// Returns whether the type was added. Its extensions provide the fields, if there are any.
     fn add_root_type(&mut self, name: &str, if_needed: bool) -> Result<bool, Throwable> {
-        if self.get_type(name).is_some() {
+        if let Some(existing) = self.get_type(name) {
+            let place = self.place(existing.location());
             self.reject_unless_allowed(|| {
                 format!(
-                    "Root type {name} cannot be manually defined in user schemas. \
+                    "Root type {name} cannot be manually defined in user schemas{place}. \
                      The framework automatically provides root types when {name} extensions are detected. \
                      Use 'extend type {name} {{ ... }}' instead of 'type {name} {{ ... }}'."
                 )
