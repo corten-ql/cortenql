@@ -133,8 +133,8 @@ impl EngineImpl {
         is_incremental: bool,
     ) -> Outcome<EngineExecutionResult> {
         let shared = &self.0;
-        let parse = |input: &ExecutionInput| Ok(parse_and_validate(&shared.schema, &shared.config.query_limits, input));
-        let prepared = shared.document_provider.document(input, &parse)?;
+        let parse = |input: &ExecutionInput| parse_and_validate(&shared.schema, &shared.config.query_limits, input);
+        let prepared = shared.document_provider.document(input, &parse);
         let mut errors = prepared.errors.to_vec();
         let failed = |errors| Ok(EngineExecutionResult::Complete(ExecutionResult::from_errors(errors)));
         let Some(document) = prepared.document else { return failed(errors) };
