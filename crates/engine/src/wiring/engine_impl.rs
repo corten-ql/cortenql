@@ -180,6 +180,7 @@ impl EngineImpl {
             document: operation.document.clone(),
             operation_name: input.operation_name().map(str::to_owned),
             variables: input.variables().clone(),
+            max_argument_bytes: shared.config.query_limits.max_argument_bytes,
             root: EngineValue::Null,
             plan_factory: shared.query_plan_factory.clone(),
             exception_handler: shared.config.data_fetcher_exception_handler.clone(),

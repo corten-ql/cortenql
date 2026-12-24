@@ -53,6 +53,7 @@ Builders of generated types collect the first error and report it from `build()`
 - An operation name `""` counts as no name when introspection is checked.
 - A query that takes too much work to validate is refused with the error `MaxValidationStepsExceeded`. graphql-java can limit the size of queries, but upstream turns that off.
 - An operation can select at most 10,000 fields, and at most 500 about the schema, with fragments written out. The lists of `__Type`, such as `fields`, cannot be selected below themselves. graphql-java has such rules as well, but upstream turns them off.
+- The arguments of an operation can take at most 32 MiB together, where a variable counts wherever it is used. Upstream needs no limit, since on the JVM all uses share one value.
 - A client without access to a field only gets the error of the access check, also if the field failed or is an object that is not there. Upstream shows why the field failed, or null without an error. The same holds for a resolver that requires the field.
 - A null in a `@oneOf` input is also an error if the input is written as a single value for a list, or for a list of lists. graphql-java lets it past.
 - The response to a request that was refused, because of its syntax, validation or variables, has no `data`, as the specification says. Upstream has `data: null`.

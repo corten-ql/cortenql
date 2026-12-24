@@ -20,13 +20,20 @@ pub struct QueryLimits {
     /// How many fields an operation can select, with every fragment written out where it is spread. The items of lists
     /// do not matter.
     pub max_fields: usize,
+    /// How many bytes the arguments of an operation can take together. A variable counts wherever it is used.
+    pub max_argument_bytes: usize,
     /// Whether clients can ask about the schema. `__typename` is always allowed.
     pub allows_introspection: bool,
 }
 impl Default for QueryLimits {
     /// More than what clients normally ask for. The depth is the most that is possible.
     fn default() -> Self {
-        Self { max_depth: MAX_SELECTION_DEPTH, max_fields: 10_000, allows_introspection: true }
+        Self {
+            max_depth: MAX_SELECTION_DEPTH,
+            max_fields: 10_000,
+            max_argument_bytes: 32 * 1024 * 1024,
+            allows_introspection: true,
+        }
     }
 }
 impl QueryLimits {
