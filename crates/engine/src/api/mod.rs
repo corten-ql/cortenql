@@ -36,7 +36,6 @@ pub mod execution_attribution;
 pub mod execution_input;
 pub mod execution_result;
 pub mod field_resolver_executor;
-pub mod field_selectivity_provider;
 pub mod fragment;
 pub mod global_id_codec;
 pub mod global_id_codec_default;

@@ -122,7 +122,8 @@ pub fn is_field_mat_backed(parameters: &ExecutionParameters, field: &CollectedFi
         return Ok(false);
     }
     let parent_type = &parameters.step_info.object_type()?.name;
-    Ok(request.mat.is_field_eligible(&request.dispatcher_registry, parent_type, field.field_name()))
+    let resolver = request.dispatcher_registry.field_resolver(parent_type, field.field_name());
+    Ok(resolver.is_some_and(|resolver| resolver.is_selective()))
 }
 
 /// Whether nodes of this type are resolved for the fields that are asked for: materialization is enabled and
