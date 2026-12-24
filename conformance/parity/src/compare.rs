@@ -40,8 +40,16 @@ pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
     parts.retain(|(_, expected, actual)| expected != actual);
     match parts.into_iter().next() {
         None => Verdict::Same,
-        Some((part, expected, actual)) => {
-            Verdict::Different(format!("{part}\n    Viaduct:  {expected}\n    CortenQL: {actual}"))
+        Some((part, theirs, ours)) => {
+            // The errors say why something else differs.
+            let messages = |whole: &Value| {
+                let errors = whole["errors"].as_array().into_iter().flatten();
+                errors.map(|error| format!("\n      {} at {}", error["message"], error["path"])).collect::<String>()
+            };
+            let (their_errors, our_errors) = (messages(&expected), messages(&actual));
+            Verdict::Different(format!(
+                "{part}\n    Viaduct:  {theirs}{their_errors}\n    CortenQL: {ours}{our_errors}"
+            ))
         }
     }
 }
