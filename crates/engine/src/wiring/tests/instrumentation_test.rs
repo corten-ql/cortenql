@@ -20,7 +20,8 @@ use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::chained::{ChainedInstrumentation, ConditionalInstrumentation};
 use crate::runtime::instrumentation::{
-    AccessCheck, AccessCheckParameters, Instrumentation, NodeFetchingParameters, Observation, Observer,
+    AccessCheck, AccessCheckParameters, Call, Instrumentation, NodeFetchingParameters, Observation, Observer,
+    ResolverCall,
 };
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 
@@ -323,10 +324,7 @@ async fn durations_are_recorded() {
         .object("Query.user", json!({"name": "Ada"}))
         .object("Query.required", json!({"name": "Ada"}))
         .field("Query.failing", failing)
-        .config(|config| {
-            config.meter_registry = Some(Arc::new(recorder));
-            config.metrics_for_every_field = true;
-        })
+        .config(|config| config.meter_registry = Some(Arc::new(recorder)))
         .engine();
     let query = "query Named { user { name } again: user { name } required { name } }";
     let named = ExecutionInput::builder().operation_text(query).operation_name("Named").build().unwrap();
@@ -335,10 +333,7 @@ async fn durations_are_recorded() {
         "cortenql.execution operation_name=Named success=true x1",
         "cortenql.operation operation_name=Named success=true x1",
         "cortenql.field operation_name=Named field=Query.user success=true x2",
-        "cortenql.field operation_name=Named field=User.name success=true x2",
         "cortenql.field operation_name=Named field=Query.required success=true x1",
-        // The field that it is in cannot be null.
-        "cortenql.field operation_name=Named field=name success=true x1",
     ];
     assert_eq!(BTreeSet::from(expected.map(String::from)), recorded(&snapshotter));
 
@@ -357,12 +352,11 @@ async fn durations_are_recorded() {
     assert_eq!(BTreeSet::from(["cortenql.execution success=false x1".to_owned()]), recorded_now);
 }
 
-/// Also not those that take the usual way anyway, as `checked` does.
 #[tokio::test]
-async fn only_fields_with_a_resolver_are_timed_by_default() {
+async fn only_fields_with_a_resolver_are_timed() {
     let recorder = DebuggingRecorder::new();
     let snapshotter = recorder.snapshotter();
-    let sdl = "extend type Query { user: User } type User { name: String checked: String friends: Int }";
+    let sdl = "extend type Query { user: User } type User { name: String checked: String friends: Int! }";
     let runner = module(sdl)
         .object("Query.user", json!({"name": "Ada", "checked": "yes"}))
         .field("User.friends", Resolver::value(json!(3)))
@@ -527,4 +521,94 @@ async fn fields_know_whose_resolver_gave_them() {
     ];
     let expected = BTreeMap::from(expected.map(|(field, resolver)| (field.to_owned(), resolver.to_owned())));
     assert_eq!(expected, *attributions.resolved_by.lock().unwrap());
+}
+
+/// Writes down when a resolver is called and when it is done, and can replace what it gives with 2.
+struct Around {
+    name: &'static str,
+    log: Log,
+    /// The start of the name of the resolvers whose values it replaces.
+    replaces: Option<&'static str>,
+}
+impl Instrumentation for Around {
+    fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
+        let ResolverCall { metadata, coordinate, path, operation_name } = resolver;
+        let what = match (coordinate, path) {
+            (Some((type_name, field_name)), Some(path)) => format!("{type_name}.{field_name} at {path}"),
+            _ => metadata.name.clone(),
+        };
+        let what = format!("{what} in {}", operation_name.unwrap_or("no name"));
+        async move {
+            self.log.lock().unwrap().push(format!("{} starts {what}", self.name));
+            let result = call.await;
+            let outcome = if result.is_ok() { "completes" } else { "fails" };
+            self.log.lock().unwrap().push(format!("{} {outcome} {what}", self.name));
+            match self.replaces.is_some_and(|name| what.starts_with(name)) {
+                true => Ok(EngineValue::from(json!(2))),
+                false => result,
+            }
+        }
+        .boxed()
+    }
+}
+
+fn ada() -> NodeResolver {
+    NodeResolver::new(|selector, context| async move {
+        Ok(object(context.full_schema(), "User", json!({"id": selector.id, "name": "Ada"})))
+    })
+}
+
+#[tokio::test]
+async fn resolvers_are_called_within_the_hooks() {
+    let log = Log::default();
+    let around = |name| Arc::new(Around { name, log: log.clone(), replaces: None }) as Arc<dyn Instrumentation>;
+    let instrumentation = ChainedInstrumentation::of(vec![around("outer"), around("inner")]);
+    let sdl =
+        "extend type Query { number: Int user: User failing: Int } type User implements Node { id: ID! name: String }";
+    let runner = module(sdl)
+        .value("Query.number", json!(1))
+        .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+        .field("Query.failing", Resolver::new(|_| async move { Err::<JsonValue, _>(failure("broken")) }))
+        .node("User", ada())
+        .config(|config| config.instrumentation = instrumentation)
+        .engine();
+    for (query, what, outcome) in [
+        ("query Named { one: number }", "Query.number at /one in Named", "completes"),
+        ("{ failing }", "Query.failing at /failing in no name", "fails"),
+    ] {
+        log.lock().unwrap().clear();
+        runner.run(query).await;
+        let expected = [
+            format!("outer starts {what}"),
+            format!("inner starts {what}"),
+            format!("inner {outcome} {what}"),
+            format!("outer {outcome} {what}"),
+        ];
+        assert_eq!(expected.as_slice(), *log.lock().unwrap());
+    }
+    log.lock().unwrap().clear();
+    runner.assert_data("{ user { name } }", json!({"user": {"name": "Ada"}})).await;
+    assert!(log.lock().unwrap().contains(&"outer completes Node:User in no name".to_owned()));
+}
+
+#[tokio::test]
+async fn a_hook_can_replace_what_a_resolver_gives() {
+    let sdl = "extend type Query { number: Int user: User } type User implements Node { id: ID! name: String }";
+    for (replaces, query, expected) in [
+        ("Query.number", "{ number }", Ok(json!({"number": 2}))),
+        ("Node:User", "{ user { name } }", Err("Expected the instrumentation to return an object")),
+    ] {
+        let around = Around { name: "a", log: Log::default(), replaces: Some(replaces) };
+        let runner = module(sdl)
+            .value("Query.number", json!(1))
+            .field("Query.user", Resolver::new(|call| async move { Ok(call.node("User", "1")) }))
+            .node("User", ada())
+            .config(|config| config.instrumentation = Arc::new(around))
+            .engine();
+        let result = runner.run(query).await;
+        match expected {
+            Ok(data) => assert_eq!(json!(data), json!(result.data)),
+            Err(message) => assert!(errors(&result)[0].contains(message), "{:?}", result.errors),
+        }
+    }
 }

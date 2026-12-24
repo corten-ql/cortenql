@@ -115,9 +115,7 @@ impl EngineImpl {
     ) -> Self {
         let selection_set_factory = Arc::new(EngineSelectionSetFactoryImpl::new((*full_schema).clone()));
         let metrics = config.meter_registry.clone().map(|meter_registry| {
-            let times_every_field = config.metrics_for_every_field;
-            let metrics: Arc<dyn Instrumentation> =
-                Arc::new(TaggedMetricInstrumentation { meter_registry, times_every_field });
+            let metrics: Arc<dyn Instrumentation> = Arc::new(TaggedMetricInstrumentation { meter_registry });
             metrics
         });
         let instrumentations = metrics.into_iter().chain([config.instrumentation.clone()]);
@@ -194,7 +192,13 @@ impl EngineImpl {
     ) -> Outcome<EngineExecutionResult> {
         let shared = &self.0;
         execute(OperationRequest {
-            request: self.request_state(input, operation.is_introspective, is_incremental, subscription),
+            request: self.request_state(
+                input,
+                instrumentation,
+                operation.is_introspective,
+                is_incremental,
+                subscription,
+            ),
             query: input.operation_text().into(),
             document: operation.document.clone(),
             operation_name: input.operation_name().map(str::to_owned),
@@ -212,6 +216,7 @@ impl EngineImpl {
     fn request_state(
         &self,
         input: &ExecutionInput,
+        instrumentation: &Arc<dyn Instrumentation>,
         is_introspective: bool,
         incremental_execution_enabled: bool,
         subscription: Option<Arc<SubscriptionStep>>,
@@ -225,7 +230,7 @@ impl EngineImpl {
             request_context: input.request_context().cloned(),
             selection_set_factory: selection_set_factory.clone(),
             dispatcher_registry: dispatcher_registry.clone(),
-            resolver_instrumentation: config.resolver_instrumentation.clone(),
+            instrumentation: instrumentation.clone(),
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,
             incremental_execution_enabled,

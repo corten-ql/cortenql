@@ -8,7 +8,7 @@ Metrics, traces and logs do not belong into resolvers. The engine calls hooks ar
 {{#include ../../snippets/src/instrumentation.rs:instrumentation}}
 ```
 
-The hook gets the resolver as a function and returns another one, which can do something before and after.
+`around_resolver` gets the call of the resolver, which starts when it is awaited. The hook returns the call that is made instead, so it can do something before and after, or change the result.
 
 ## Get every failure
 
@@ -30,12 +30,11 @@ This is the log after a request for both fields, one of which fails, sorted by t
 | --- | --- |
 | follow a request through parsing, validation, planning and fields | `with_instrumentation`, with the trait [`Instrumentation`](api:cortenql_engine/runtime/instrumentation/trait.Instrumentation.html) |
 | count and time what the engine does, with the crate `metrics` | `with_meter_registry` |
-| time the fields without a resolver too | `with_metrics_for_every_field(true)` |
 | write log lines of the framework | nothing: it uses the crate `log`, so any logger works |
 
 An `Instrumentation` with data for each request makes a new value in `for_request`.
 
-The engine writes fields that it only reads from memory straight into the response, unless somebody observes fields. `with_metrics_for_every_field` does, and so does an `Instrumentation` by default. If yours has no hooks for objects, fields or data fetchers, return `false` from `observes_fields`, which makes large responses several times faster.
+The engine writes fields that it only reads from memory straight into the response, unless somebody observes fields. An `Instrumentation` does by default. If yours has no hooks for objects, fields or data fetchers, like the one above, return `false` from `observes_fields`, which makes large responses several times faster.
 
 > [!NOTE]
-> These traits are in `cortenql::engine` and not in the prelude. They follow the engine closely, so expect them to change with it.
+> This trait is in `cortenql::engine` and not in the prelude. It follows the engine closely, so expect it to change.

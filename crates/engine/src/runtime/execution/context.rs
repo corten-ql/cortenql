@@ -32,13 +32,13 @@ use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector};
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::SubscriptionStep;
+use crate::runtime::instrumentation::Instrumentation;
 use crate::runtime::mat::MatSettings;
 use crate::runtime::object_data::lazy::{LazyEngineObjectData, NodeEngineObjectDataImpl, ObjectRootFieldReference};
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
@@ -59,8 +59,8 @@ pub struct RequestState {
     pub selection_set_factory: Arc<dyn EngineSelectionSetFactory>,
     /// The resolvers and checkers of fields and nodes.
     pub dispatcher_registry: Arc<DispatcherRegistry>,
-    /// Observes the calls of resolvers.
-    pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
+    /// The hooks around the request and what it does.
+    pub instrumentation: Arc<dyn Instrumentation>,
     /// Gets the reports about selected fields that a resolver did not return.
     pub missing_field_reporter: Arc<dyn ErrorReporter>,
     /// Whether a selected field that a resolver did not return is an error of the response. It is reported
@@ -296,6 +296,11 @@ impl EngineExecutionContextImpl {
     pub fn field_data_loader(&self, resolver: &Arc<dyn FieldResolverExecutor>) -> Arc<FieldDataLoader> {
         let depth = self.execution.as_ref().map_or(0, |parameters| parameters.mat_batch_depth);
         self.request.field_data_loader(resolver, depth)
+    }
+
+    /// The name of the operation of the client, if it has one. `None` before execution starts.
+    pub fn operation_name(&self) -> Option<&str> {
+        self.execution.as_ref()?.constants.operation.operation_name.as_deref()
     }
 
     /// The parameters of the execution. Fails with a `SubqueryExecutionException` before execution starts.

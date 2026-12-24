@@ -7,7 +7,6 @@ use cortenql_engine::api::error_reporter::ErrorReporter;
 use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
-use cortenql_engine::api::resolver_instrumentation::CortenQLResolverInstrumentation;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::mat::MatSettings;
 use cortenql_engine::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
@@ -180,26 +179,16 @@ impl CortenQLBuilder {
     }
     /// Where the engine records its metrics, such as those of the query plan cache. By default there are none.
     ///
-    /// This times each request, operation and field with a resolver. See
-    /// [`with_metrics_for_every_field`](Self::with_metrics_for_every_field) for the other fields.
+    /// This times each request, each operation and the resolver of each field.
     pub fn with_meter_registry(mut self, meter_registry: MeterRegistry) -> Self {
         self.engine_configuration.meter_registry = Some(meter_registry);
         self
     }
-    /// Also times the fields that are only read from an object, as Viaduct does. Off by default, because it makes large
-    /// responses several times slower. Does nothing without [`with_meter_registry`](Self::with_meter_registry).
-    pub fn with_metrics_for_every_field(mut self, is_enabled: bool) -> Self {
-        self.engine_configuration.metrics_for_every_field = is_enabled;
-        self
-    }
+    /// Observes requests, for example for metrics, tracing or logs.
+    ///
     /// Several can be combined with `ChainedInstrumentation`. See `observes_fields` for what it costs.
     pub fn with_instrumentation(mut self, instrumentation: Arc<dyn Instrumentation>) -> Self {
         self.engine_configuration.instrumentation = instrumentation;
-        self
-    }
-    /// Observes the calls of resolvers, for example for metrics, tracing or logs.
-    pub fn with_resolver_instrumentation(mut self, instrumentation: Arc<dyn CortenQLResolverInstrumentation>) -> Self {
-        self.engine_configuration.resolver_instrumentation = instrumentation;
         self
     }
     /// All modules share this codec, so that they understand the IDs of each other.
@@ -243,10 +232,9 @@ impl CortenQLBuilder {
     /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
     async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
         let full_schema = schemas.full_schema().clone();
-        let resolver_instrumentation = self.engine_configuration.resolver_instrumentation.clone();
         let mut factory = DispatcherRegistryFactory {
             checker_executor_factory: (self.checker_executor_factory_creator)(&full_schema)?,
-            ..DispatcherRegistryFactory::new(&full_schema, resolver_instrumentation)
+            ..DispatcherRegistryFactory::new(&full_schema)
         };
         if !self.lenient_resolver_validation {
             factory.missing_resolver_validator = Arc::new(MissingResolverValidator::new((*full_schema).clone()));

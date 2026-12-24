@@ -2,7 +2,6 @@
 //! are still drafts themselves.
 mod arbitrary_conformance_test;
 mod cell_test;
-mod chained_resolver_instrumentation_test;
 mod collect_fields_test;
 mod constraints_test;
 mod cortenql_execution_strategy_test;

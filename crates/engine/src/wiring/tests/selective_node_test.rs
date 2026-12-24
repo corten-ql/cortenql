@@ -10,9 +10,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::AttributionType;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
-use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
-};
+use crate::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
 
 /// `Foo` nodes with those of the fields that are selected.
 fn giving(fields: JsonValue) -> NodeResolver {
@@ -322,16 +320,12 @@ async fn skipped_selections_do_not_hide_required_ones() {
 
 /// Counts the node resolvers that run.
 struct CountNodes(Count);
-impl CortenQLResolverInstrumentation for CountNodes {
-    fn instrument_resolver_execution<'a>(
-        &'a self,
-        resolver: ResolverFunction<'a>,
-        parameters: &'a InstrumentExecuteResolverParameters,
-    ) -> ResolverFunction<'a> {
-        if parameters.resolver_metadata.name == "Node:Foo" {
+impl Instrumentation for CountNodes {
+    fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
+        if resolver.metadata.name == "Node:Foo" {
             self.0.next();
         }
-        resolver
+        call
     }
 }
 
@@ -346,7 +340,7 @@ async fn a_node_is_resolved_once() {
     let engine = module(FOO)
         .field("Query.foo", refer("Foo", "foo"))
         .node("Foo", foo)
-        .config(|config| config.resolver_instrumentation = Arc::new(instrumentation))
+        .config(|config| config.instrumentation = Arc::new(instrumentation))
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 1 } })).await;
     assert_eq!((1, 1), (calls.get(), instrumented.get()));

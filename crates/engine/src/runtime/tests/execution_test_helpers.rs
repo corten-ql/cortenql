@@ -29,7 +29,6 @@ use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::selections_parser::parse_selections;
 use crate::api::JsonMap;
@@ -190,7 +189,7 @@ impl Setup {
                 field_checkers: self.registry.field_checkers.clone(),
                 type_checkers: self.registry.type_checkers.clone(),
             }),
-            resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
+            instrumentation: self.instrumentation.clone(),
             missing_field_reporter: self.missing_field_reporter.clone(),
             missing_field_errors_enabled: self.missing_field_errors_enabled,
             subscription: None,

@@ -13,10 +13,12 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 
+use crate::api::caller::Caller;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
+use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldSelector, SyncValueGetter};
 use crate::api::node_resolver_executor::{NodeResolverExecutor, NodeSelector};
 use crate::api::required_selection_set::RequiredSelectionSet;
@@ -27,6 +29,7 @@ use crate::api::variables_resolver::from_selection_set_variables;
 use crate::api::JsonMap;
 use crate::dataloader::loader::{BatchLoader, DataLoader, Loaded};
 use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
+use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::select::covers;
 
@@ -157,7 +160,13 @@ impl NodeDataLoader {
     }
 }
 
-/// Runs the resolver of a field through the loader of the request.
+/// The context for a resolver. What it executes is attributed to it.
+fn resolver_context(context: &Context, metadata: &ResolverMetadata) -> Result<EngineExecutionContextImpl, Throwable> {
+    let attribution = ExecutionAttribution::from_resolver(&metadata.name);
+    Ok(EngineExecutionContextImpl::of(context)?.clone().with_attribution(attribution))
+}
+
+/// Runs the resolver of a field through the loader of the request, and the instrumentation around it.
 pub struct FieldResolverDispatcherImpl {
     /// The executor of the module.
     resolver: Arc<dyn FieldResolverExecutor>,
@@ -233,14 +242,24 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
         context: &'a Context,
     ) -> BoxFuture<'a, Result<EngineValue, Throwable>> {
         async move {
-            let loader = EngineExecutionContextImpl::of(context)?.field_data_loader(&self.resolver);
+            let context = resolver_context(context, self.resolver_metadata())?;
+            let resolver = ResolverCall {
+                metadata: self.resolver_metadata(),
+                coordinate: context.current_resolver.as_ref().and_then(Caller::coordinate),
+                path: context.field_path.as_ref(),
+                operation_name: context.operation_name(),
+            };
             let selector = FieldSelector {
                 arguments,
                 selections,
                 sync_object_value_getter: getter(object_value),
                 sync_query_value_getter: getter(query_value),
             };
-            loader.load(Arc::new(selector), context).await
+            let load = async {
+                let loader = context.field_data_loader(&self.resolver);
+                loader.load(Arc::new(selector), &(Arc::new(context.clone()) as Context)).await
+            };
+            context.request.instrumentation.around_resolver(resolver, load.boxed()).await
         }
         .boxed()
     }
@@ -253,7 +272,7 @@ fn getter(factory: Arc<dyn EngineObjectDataFactory>) -> SyncValueGetter {
     })
 }
 
-/// Runs the resolver of a node type through the loader of the request.
+/// Runs the resolver of a node type through the loader of the request, and the instrumentation around it.
 pub struct NodeResolverDispatcherImpl {
     /// The executor of the module.
     resolver: Arc<dyn NodeResolverExecutor>,
@@ -281,8 +300,22 @@ impl NodeResolverDispatcher for NodeResolverDispatcherImpl {
         context: &'a Context,
     ) -> BoxFuture<'a, Result<ObjectData, Throwable>> {
         async move {
-            let loader = EngineExecutionContextImpl::of(context)?.request.node_data_loader(&self.resolver);
-            loader.load(NodeSelector { id: id.to_owned(), selections }, context).await
+            let context = resolver_context(context, self.resolver_metadata())?;
+            let resolver = ResolverCall {
+                metadata: self.resolver_metadata(),
+                coordinate: None,
+                path: None,
+                operation_name: context.operation_name(),
+            };
+            let load = async {
+                let loader = context.request.node_data_loader(&self.resolver);
+                let selector = NodeSelector { id: id.to_owned(), selections };
+                loader.load(selector, &(Arc::new(context.clone()) as Context)).await.map(EngineValue::Object)
+            };
+            match context.request.instrumentation.around_resolver(resolver, load.boxed()).await? {
+                EngineValue::Object(data) => Ok(data),
+                other => Err(illegal_state(format!("Expected the instrumentation to return an object, got {other:?}"))),
+            }
         }
         .boxed()
     }
