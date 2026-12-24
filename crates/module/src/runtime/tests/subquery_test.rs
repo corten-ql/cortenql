@@ -48,6 +48,27 @@ async fn variables_have_the_default_values_of_the_query() {
     assert_eq!(json!({ "film": { "summary": "6" } }), run(Some("6")).await);
 }
 
+/// Such a value used to reach the resolver of the other field, or was left out without a word.
+#[tokio::test]
+async fn variables_must_have_values_of_their_types() {
+    let film = |filter: JsonValue| ("query ($v: SearchFilter!) { search(filter: $v) { __typename } }", filter);
+    for ((query, value), expected) in [
+        (("query ($v: Int!) { film(id: \"1\") { characters(limit: $v) { name } } }", json!("abc")), "Expected a value"),
+        (film(json!({ "nothing": 1 })), "contains a field name 'nothing' that is not defined"),
+        (film(json!({ "episode": "PREQUEL" })), "PREQUEL"),
+    ] {
+        let module = with_summary(move |ctx| {
+            let value = value.clone();
+            async move {
+                ctx.query::<Query>(query, Variables::new().with("v", value)).await?;
+                Ok(None)
+            }
+        });
+        let errors = run(module, &summary()).await.errors;
+        assert!(errors[0].contains("A value for ctx.query is wrong") && errors[0].contains(expected), "{errors:?}");
+    }
+}
+
 #[tokio::test]
 async fn named_fragments_can_be_used_in_queries() {
     let module = with_summary(|ctx| async move {
