@@ -79,12 +79,14 @@ impl TypeDefinitionRegistry {
         Ok(registry)
     }
 
-    /// Parses `sdl` and adds its definitions to this registry. Blank text adds nothing.
+    /// Parses `sdl` and adds its definitions to this registry. Text that is blank or only has comments adds nothing.
     ///
     /// `source_name` is reported in source locations. Fails with a `SchemaProblem` when the text does not parse
     /// or a definition cannot be added, see [`Self::add`]. Definitions before the failing one stay added.
     pub fn parse_more(&mut self, sdl: &str, source_name: impl AsRef<Path>) -> Result<(), Throwable> {
-        if sdl.trim().is_empty() {
+        let is_ignored = |line: &str| line.trim().is_empty() || line.trim_start().starts_with('#');
+        // A line can also end with a single `\r`.
+        if sdl.trim_start_matches('\u{FEFF}').split(['\n', '\r']).all(is_ignored) {
             return Ok(());
         }
         let document =
