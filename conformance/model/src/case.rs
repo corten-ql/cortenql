@@ -37,6 +37,9 @@ pub struct Case {
     /// Whether resolvers give references to root fields that have the objects, instead of the objects.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_by_reference: bool,
+    /// The events of the only field of `Subscription`, if there is one. Its resolver gives them, unless it fails.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<EventSpec>,
     /// The document, and which operation of it to run.
     pub operation: OperationSpec,
     /// The variables as the client sends them.
@@ -51,6 +54,22 @@ impl Case {
     /// Reads a file of the corpus.
     pub fn from_json(text: &str) -> Result<Self, String> {
         serde_json::from_str(text).map_err(|error| error.to_string())
+    }
+    /// Whether the request is a subscription.
+    pub fn is_subscription(&self) -> bool {
+        self.operation.selected().is_some_and(|operation| operation.kind == OperationKind::Subscription)
+    }
+    /// The case in which the field of the subscription has the value of this event, as an ordinary field would.
+    pub fn at_event(&self, event: &EventSpec) -> Self {
+        let mut case = Self { events: Vec::new(), ..self.clone() };
+        let root = ObjectId::root(SUBSCRIPTION);
+        for object in case.world.objects.iter_mut().filter(|object| object.id == root) {
+            object.fields.values_mut().for_each(|value| *value = event.value.clone());
+        }
+        for resolver in case.resolvers.iter_mut().filter(|resolver| resolver.type_name() == SUBSCRIPTION) {
+            (resolver.result, resolver.timing) = (event.result.clone(), event.timing);
+        }
+        case
     }
 }
 
@@ -136,8 +155,8 @@ impl From<TypeRef> for String {
     }
 }
 
-/// The types of a schema. The root types are called `Query` and `Mutation`. The scalars of the specification
-/// are not listed.
+/// The types of a schema. The root types are called `Query`, `Mutation` and `Subscription`. The scalars
+/// of the specification are not listed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SchemaSpec {
@@ -221,6 +240,12 @@ pub struct InputSpec {
 pub const QUERY: &str = "Query";
 /// The name of the mutation type.
 pub const MUTATION: &str = "Mutation";
+/// The name of the subscription type.
+pub const SUBSCRIPTION: &str = "Subscription";
+/// Whether it is one of the types that operations begin with. Each of their fields has a resolver.
+pub fn is_root(type_name: &str) -> bool {
+    [QUERY, MUTATION, SUBSCRIPTION].contains(&type_name)
+}
 
 impl SchemaSpec {
     /// The type with this name.
@@ -403,6 +428,24 @@ pub struct ResolverSpec {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_selective: bool,
 }
+impl ResolverSpec {
+    /// The type of its object.
+    pub fn type_name(&self) -> &str {
+        self.coordinate.split('.').next().unwrap_or_default()
+    }
+}
+/// An event of a subscription. The engine executes the operation again for each one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EventSpec {
+    /// The value that the world has for the field when it happens.
+    pub value: WorldValue,
+    /// What the event gives. A failure is the last event.
+    pub result: Behaviour,
+    /// When it comes, counted from the one before it.
+    #[serde(default, skip_serializing_if = "Timing::is_ready")]
+    pub timing: Timing,
+}
 /// What a resolver or a checker reads before it runs. It reads everything that it selects, in this order, and fails
 /// with the first failure. The selections have no named fragments.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -562,13 +605,15 @@ pub struct OperationSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub operation_name: Option<String>,
 }
-/// Whether an operation reads or writes.
+/// Whether an operation reads, writes or listens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OperationKind {
     /// `query`
     Query,
     /// `mutation`
     Mutation,
+    /// `subscription`
+    Subscription,
 }
 impl OperationKind {
     /// The root type.
@@ -576,6 +621,7 @@ impl OperationKind {
         match self {
             Self::Query => QUERY,
             Self::Mutation => MUTATION,
+            Self::Subscription => SUBSCRIPTION,
         }
     }
 }
@@ -583,7 +629,7 @@ impl OperationKind {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OperationDefinition {
-    /// Whether it is a query or a mutation.
+    /// Whether it is a query, a mutation or a subscription.
     pub kind: OperationKind,
     /// Its name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -751,7 +797,7 @@ impl OperationSpec {
     pub fn to_document(&self) -> String {
         let mut text = String::new();
         for operation in &self.operations {
-            let kind = if operation.kind == OperationKind::Query { "query" } else { "mutation" };
+            let kind = operation.kind.type_name().to_lowercase();
             let name = operation.name.as_ref().map(|name| format!(" {name}")).unwrap_or_default();
             let variables: Vec<_> = operation.variables.iter().map(|variable| format!("${variable}")).collect();
             let variables = if variables.is_empty() { String::new() } else { format!("({})", variables.join(", ")) };

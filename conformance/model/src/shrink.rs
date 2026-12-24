@@ -10,7 +10,7 @@ use serde_json::Value as JsonValue;
 
 use crate::case::{
     Behaviour, Case, Condition, Denies, FieldSelection, InputSpec, InputValue, ObjectId, Requirement, SchemaSpec,
-    Selection, Timing, TypeKind, TypeRef, WorldValue, QUERY,
+    Selection, Timing, TypeKind, TypeRef, WorldValue, QUERY, SUBSCRIPTION,
 };
 use crate::gen::used_variables;
 use crate::{scalars, validity};
@@ -227,11 +227,13 @@ fn edit_behaviours(case: &mut Case, countdown: &mut Countdown) {
         countdown.replace(&mut resolver.is_batching, false);
         countdown.replace(&mut resolver.is_selective, false);
     }
+    countdown.remove_one(&mut case.events, 0);
     countdown.remove_one(&mut case.resolvers, 0);
     countdown.remove_one(&mut case.data, 0);
     let resolvers = case.resolvers.iter_mut().map(|resolver| (&mut resolver.result, &mut resolver.timing));
     let data = case.data.iter_mut().map(|data| (&mut data.result, &mut data.timing));
-    for (result, timing) in resolvers.chain(data) {
+    let events = case.events.iter_mut().map(|event| (&mut event.result, &mut event.timing));
+    for (result, timing) in resolvers.chain(data).chain(events) {
         countdown.replace(timing, Timing::Ready);
         match result {
             Behaviour::World => {}
@@ -339,6 +341,7 @@ fn edit_world(case: &mut Case, countdown: &mut Countdown) {
     for object in &mut case.world.objects {
         object.fields.values_mut().for_each(|value| edit_world_value(value, countdown));
     }
+    case.events.iter_mut().for_each(|event| edit_world_value(&mut event.value, countdown));
 }
 fn edit_world_value(value: &mut WorldValue, countdown: &mut Countdown) {
     countdown.replace(value, WorldValue::Null);
@@ -428,6 +431,13 @@ fn repair_world(case: &mut Case) {
             let ty = &schema.field(type_name, name).expect("the others are gone").ty;
             repair_references(schema, &ids, ty.name(), value);
         }
+    }
+    match schema.fields(SUBSCRIPTION).first() {
+        Some(field) => {
+            let values = case.events.iter_mut().map(|event| &mut event.value);
+            values.for_each(|value| repair_references(schema, &ids, field.ty.name(), value));
+        }
+        None => case.events.clear(),
     }
 }
 /// Another object takes the place of one that is gone.
@@ -567,8 +577,9 @@ mod tests {
 
     #[test]
     fn every_step_is_valid_and_smaller() {
-        for seed in 0..40 {
-            let case = GenConfig::default().generate(seed);
+        for seed in 0..60 {
+            let subscription_weight = if seed < 40 { 0.0 } else { 1.0 };
+            let case = GenConfig { subscription_weight, ..GenConfig::default() }.generate(seed);
             let mut shrinker = Shrinker::new(case);
             let mut last = usize::MAX;
             let mut steps = 0;

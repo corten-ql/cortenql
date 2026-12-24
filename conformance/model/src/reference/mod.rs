@@ -14,8 +14,9 @@ use serde_json::{Map, Value as JsonValue};
 
 use crate::behaviour::Produced;
 use crate::case::{
-    Case, Condition, ConditionKind, FieldSelection, InputSpec, InputValue, JsonMap, ObjectId, OperationDefinition,
-    OperationKind, Requirement, SchemaSpec, Selection, TypeKind, TypeRef, VariableSource, WorldValue, MUTATION, QUERY,
+    Behaviour, Case, Condition, ConditionKind, FieldSelection, InputSpec, InputValue, JsonMap, ObjectId,
+    OperationDefinition, OperationKind, Requirement, ResolverSpec, SchemaSpec, Selection, TypeKind, TypeRef,
+    VariableSource, WorldValue, MUTATION, QUERY, SUBSCRIPTION,
 };
 use crate::gen::used_variables;
 use crate::scalars::{self, canonical};
@@ -225,6 +226,40 @@ pub fn execute(case: &Case) -> Response {
     reference.response
 }
 
+/// What a subscription does that starts.
+#[derive(Debug, Clone, Default)]
+pub struct Subscribed {
+    /// The calls before the first event: the resolver of the field, and its checker.
+    pub start: Vec<Call>,
+    /// The response to each event. A failure is the last one.
+    pub responses: Vec<Response>,
+}
+
+/// `Subscribe`: calls the resolver of the field for a stream, and then `ExecuteSubscriptionEvent` for each event in it.
+/// Gives an ordinary response if the first of these does not succeed.
+pub fn subscribe(case: &Case) -> Result<Subscribed, Box<Response>> {
+    let is_resolver = |call: &Call| call.coordinate.starts_with("Subscription.");
+    let first = execute(case);
+    let fails =
+        |resolver: &ResolverSpec| resolver.type_name() == SUBSCRIPTION && matches!(resolver.result, Behaviour::Fail(_));
+    if !first.calls.iter().any(is_resolver) || case.resolvers.iter().any(fails) {
+        return Err(Box::new(first));
+    }
+    let is_of_field = |call: &Call| is_resolver(call) || call.coordinate.starts_with("check Subscription.");
+    let start = first.calls.into_iter().filter(is_of_field).collect();
+    let mut responses = Vec::new();
+    for event in &case.events {
+        let mut response = execute(&case.at_event(event));
+        // The value is in the event. The checker of the field runs again.
+        response.calls.retain(|call| !is_resolver(call));
+        responses.push(response);
+        if matches!(event.result, Behaviour::Fail(_)) {
+            break;
+        }
+    }
+    Ok(Subscribed { start, responses })
+}
+
 impl<'a> Reference<'a> {
     fn saw(&mut self, feature: &'static str) {
         *self.response.features.entry(feature).or_default() += 1;
@@ -414,12 +449,14 @@ impl<'a> Reference<'a> {
         self.saw_if(definition.arguments.iter().any(is_defaulted), "argument.default");
         let own = format!("{place}/{}:{}{}", field.key(), field.name, canonical(&arguments.clone().into()));
         let check = |this: &mut Self| this.check_field(object, place, &own, &field.name, &arguments, path);
-        // Only the checkers of mutations run before the resolver, which must not run if they deny access.
+        // Only the checkers of mutations and subscriptions run before the resolver, which must not run if they deny
+        // access.
         let mut denial = None;
-        if object.type_name == MUTATION {
+        let is_checked_first = object.type_name == MUTATION || object.type_name == SUBSCRIPTION;
+        if is_checked_first {
             denial = check(self);
             if let Some(denial) = denial {
-                self.saw("checker.mutation");
+                self.saw(if object.type_name == MUTATION { "checker.mutation" } else { "checker.subscription" });
                 return self.handle_field_error(&definition.ty, path, denial.kind);
             }
         }
@@ -432,7 +469,7 @@ impl<'a> Reference<'a> {
                 return self.handle_field_error(&definition.ty, path, kind);
             }
         };
-        if object.type_name != MUTATION {
+        if !is_checked_first {
             denial = check(self);
         }
         let denial = self.check_value(&value, &own, denial, path);

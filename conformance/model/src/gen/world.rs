@@ -1,12 +1,12 @@
 //! The objects of a case.
 use super::{values, Draw, GenConfig};
-use crate::case::{ObjectId, SchemaSpec, TypeRef, World, WorldObject, WorldValue, MUTATION, QUERY};
+use crate::case::{is_root, ObjectId, SchemaSpec, TypeRef, World, WorldObject, WorldValue};
 
 /// Up to three objects of each type, which refer to each other at random, so that there are cycles.
 pub fn generate(config: &GenConfig, schema: &SchemaSpec, draw: &mut Draw) -> World {
     let mut ids = Vec::new();
     for name in schema.objects() {
-        if name == QUERY || name == MUTATION {
+        if is_root(name) {
             ids.push(ObjectId::root(name));
         } else {
             let count = draw.range((1, 3));
@@ -21,7 +21,13 @@ pub fn generate(config: &GenConfig, schema: &SchemaSpec, draw: &mut Draw) -> Wor
     World { objects: objects.collect() }
 }
 
-fn value(config: &GenConfig, schema: &SchemaSpec, ids: &[ObjectId], ty: &TypeRef, draw: &mut Draw) -> WorldValue {
+pub(super) fn value(
+    config: &GenConfig,
+    schema: &SchemaSpec,
+    ids: &[ObjectId],
+    ty: &TypeRef,
+    draw: &mut Draw,
+) -> WorldValue {
     if !ty.is_non_null() && draw.chance(config.implicit_null_value_weight) {
         return WorldValue::Null;
     }
