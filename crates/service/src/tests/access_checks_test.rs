@@ -99,3 +99,98 @@ async fn checks_that_are_added_later_do_not_replace_the_others() {
         }
     }
 }
+
+/// Denies access to `Item.name` or to `Item`. Resolvers can still read it, or not, or the check itself fails.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Denying {
+    ClientsOnly,
+    Everybody,
+    Failing,
+}
+struct DenyingChecks(&'static str, Denying);
+impl CheckerExecutorFactory for DenyingChecks {
+    fn checker_executor_for_field(
+        &self,
+        _: &EngineSchema,
+        type_name: &str,
+        field_name: &str,
+    ) -> Outcome<Option<Arc<dyn CheckerExecutor>>> {
+        Ok((self.0 == format!("{type_name}.{field_name}")).then(|| Arc::new(self.1) as _))
+    }
+    fn checker_executor_for_type(
+        &self,
+        _: &EngineSchema,
+        type_name: &str,
+    ) -> Outcome<Option<Arc<dyn CheckerExecutor>>> {
+        Ok((self.0 == type_name).then(|| Arc::new(self.1) as _))
+    }
+}
+impl CheckerExecutor for Denying {
+    fn execute<'a>(
+        &'a self,
+        _: &'a JsonMap,
+        _: &'a IndexMap<String, Arc<dyn SyncEngineObjectData>>,
+        _: &'a Context,
+        _: CheckerType,
+    ) -> BoxFuture<'a, Outcome<CheckerResult>> {
+        async move {
+            match self {
+                Denying::Failing => Err(failure("Failing")),
+                _ => Ok(CheckerResult::Error(Arc::new(*self))),
+            }
+        }
+        .boxed()
+    }
+}
+impl CheckerError for Denying {
+    fn error(&self) -> Throwable {
+        failure(&format!("{self:?}"))
+    }
+    fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
+        *self == Denying::Everybody
+    }
+    fn combine(self: Arc<Self>, _: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
+        self
+    }
+}
+
+#[tokio::test]
+async fn the_order_of_checks_does_not_decide_what_a_resolver_can_read() {
+    use Denying::*;
+    let sdl = "type Item { name: String } extend type Query { item: Item @resolver copy: String @resolver }";
+    for guarded in ["Item.name", "Item"] {
+        for (first, second, copy) in [
+            (ClientsOnly, ClientsOnly, json!("a")),
+            (ClientsOnly, Everybody, json!(null)),
+            (Everybody, ClientsOnly, json!(null)),
+            (ClientsOnly, Failing, json!(null)),
+            (Failing, ClientsOnly, json!(null)),
+        ] {
+            let module = Module::new("test")
+                .field("Query.item", |_, context| async move {
+                    let item = context.full_schema().schema().get_object("Item").unwrap().clone();
+                    let mut item = ResolvedEngineObjectData::builder(item);
+                    item.put("name", json!("a"));
+                    Ok(EngineValue::Object(item.into_object()))
+                })
+                .field("Query.copy", |_, context| async move {
+                    let factory = context.engine_selection_set_factory();
+                    let selections = factory.from_text("Query", "item { name }", Default::default())?;
+                    let query = context.resolve_selection_set(&selections, Default::default()).await?;
+                    let EngineValue::Object(item) = query.get("item")? else { panic!("no item") };
+                    item.as_sync().unwrap().get("name")
+                });
+            let checks = |denying| Arc::new(DenyingChecks(guarded, denying));
+            let builder = module.builder(sdl).with_checker_executor_factory(checks(first));
+            let cortenql = builder.with_checker_executor_factory(checks(second)).build().await.unwrap();
+            let result = run(&cortenql, "{ copy }").await;
+            assert_eq!(copy, result["data"]["copy"], "{guarded} {first:?} {second:?}: {result}");
+            // The client gets the error of the first one.
+            let result = run(&cortenql, "{ item { name } }").await;
+            let denied = if guarded == "Item" { json!({"item": null}) } else { json!({"item": {"name": null}}) };
+            assert_eq!(denied, result["data"], "{result}");
+            let message = result["errors"][0]["message"].as_str().unwrap();
+            assert!(message.contains(&format!("{first:?}")), "{message}");
+        }
+    }
+}
