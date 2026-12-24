@@ -35,7 +35,9 @@ use crate::runtime::execution::group::{execution_groups, Work};
 use crate::runtime::execution::object_engine_result::{
     FieldCell, LazyResolutionResult, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
-use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters, ParentFieldValue};
+use crate::runtime::execution::parameters::{
+    Constants, ExecutionOrigin, ExecutionParameters, ParentFieldValue, PlanParameters,
+};
 use crate::runtime::execution::plain_fields::{PlainObject, PlainValue};
 #[cfg(test)]
 use crate::runtime::execution::probe::Step;
@@ -265,11 +267,37 @@ impl FetchedField {
         };
         Ok(Self { field: field.clone(), raw, check, parameters })
     }
-    /// Completes the field, with its access check.
+    /// Completes the field, with its access check. A field that was skipped is null without an error, since the one
+    /// that failed before it has the error.
     fn complete(self) -> Outcome<Completed> {
-        let result = checked_result(self.raw, self.check, &self.parameters)?;
-        complete_field(self.field, self.parameters, result)
+        let Self { field, parameters, raw, check } = self;
+        raw.then(move |raw| {
+            if let Ok(SlotValue::Skipped) = raw {
+                return Ok(completed_null());
+            }
+            let result = checked_result(Value::from_outcome(raw), check, &parameters)?;
+            complete_field(field, parameters, result)
+        })
     }
+}
+
+/// Whether the current object becomes null because of this field, which has to be fetched.
+///
+/// Completes the field for that, but drops the result: its errors are recorded and reported when the object is
+/// completed.
+pub(crate) fn makes_object_null(
+    parameters: &Arc<ExecutionParameters>,
+    field: &Arc<CollectedField>,
+) -> Outcome<Value<bool>> {
+    if !is_non_null(parameters, field)? {
+        return Ok(Value::Ready(false));
+    }
+    let exception_handler = Arc::new(SimpleDataFetcherExceptionHandler);
+    let constants = Constants { exception_handler, ..Constants::clone(&parameters.constants) };
+    let plan = PlanParameters { error_accumulator: Arc::default(), ..PlanParameters::clone(&parameters.plan) };
+    let trial = ExecutionParameters { constants: Arc::new(constants), ..(*parameters.with_plan(plan)).clone() };
+    let completed = FetchedField::new(&Arc::new(trial), field)?.complete()?;
+    completed.map(|_| Ok(false))?.or_else(|_| Ok(Value::Ready(true)))
 }
 
 /// Completes a field from its result.
