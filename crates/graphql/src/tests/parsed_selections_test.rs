@@ -1,5 +1,5 @@
 //! Upstream: `ParsedSelectionsTest`, `SelectionsParserUtilsTest` and `DeferUsageTest`.
-use apollo_compiler::ast::Document;
+use apollo_compiler::ast::{Document, OperationType};
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 
 use crate::ast_node::{parse_document, InvalidSyntaxException};
@@ -186,7 +186,9 @@ fn parse_operation_selections_normalizes_and_adds_reachable_fragments() {
     let fragments =
         known("fragment A on User { ...B } fragment B on User { id @defer } fragment Unused on User { ...Missing }");
     let operation = "query Q($id: ID!) { user(id: $id) { ...A } }";
-    let parsed = parse_operation_selections("ReadRoot", operation, &fragments, parse_document).unwrap();
+    let parsed = parse_operation_selections("ReadRoot", OperationType::Query, operation, &fragments, parse_document)
+        .unwrap()
+        .selections;
     assert_eq!(parsed.type_name, "ReadRoot");
     assert_same_document(
         &parsed.to_document(),
@@ -202,7 +204,8 @@ fn parse_operation_selections_normalizes_and_adds_reachable_fragments() {
 fn parse_operation_selections_passes_on_parser_failures() {
     let failure = Throwable::message("parser failure");
     let fail = |_: &str| Err(failure.clone());
-    let error = parse_operation_selections("ReadRoot", "query {", &Default::default(), fail).unwrap_err();
+    let error =
+        parse_operation_selections("ReadRoot", OperationType::Query, "query {", &Default::default(), fail).unwrap_err();
     assert!(error.same(&failure));
 }
 
