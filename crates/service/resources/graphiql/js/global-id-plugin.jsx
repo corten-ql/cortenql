@@ -9,8 +9,9 @@ function createGlobalId(typeName, internalId) {
   if (!typeName || internalId === null || internalId === undefined) {
     throw new Error('Both typeName and internalId are required');
   }
-  const combined = `${typeName}:${encodeURIComponent(String(internalId))}`;
-  return btoa(combined);
+  // URLSearchParams writes the characters as the server does, such as `+` for a space.
+  const encodedId = new URLSearchParams([['', String(internalId)]]).toString().substring(1);
+  return btoa(`${typeName}:${encodedId}`);
 }
 
 function parseGlobalId(globalId) {
@@ -27,7 +28,7 @@ function parseGlobalId(globalId) {
     }
 
     const typeName = decoded.substring(0, colonIndex);
-    const internalId = decodeURIComponent(decoded.substring(colonIndex + 1));
+    const internalId = decodeURIComponent(decoded.substring(colonIndex + 1).replaceAll('+', ' '));
 
     if (!typeName) {
       throw new Error('Invalid Global ID: empty type name');
@@ -82,11 +83,13 @@ function GlobalIdPluginContent(React) {
         setOutput(`Type: ${typeName}\nInternal ID: ${internalId}`);
       } else {
         // Encode mode - expect format "TypeName:InternalId"
-        const parts = input.trim().split(':', 2);
-        if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        // The internal ID can contain colons too
+        const text = input.trim();
+        const colonIndex = text.indexOf(':');
+        if (colonIndex < 1 || colonIndex === text.length - 1) {
           throw new Error('Please enter in format "TypeName:InternalId" (e.g., "Character:1")');
         }
-        const globalId = createGlobalId(parts[0], parts[1]);
+        const globalId = createGlobalId(text.substring(0, colonIndex), text.substring(colonIndex + 1));
         setOutput(globalId);
       }
     } catch (err) {
