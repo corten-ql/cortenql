@@ -185,7 +185,7 @@ async fn nodes_of_a_batch_run_queries_of_their_own() {
 }
 
 #[tokio::test]
-async fn nodes_are_not_read_again_after_a_mutation() {
+async fn nodes_are_read_again_after_a_mutation() {
     let sdl = "extend type Query { product: Product, versions: [Int] }
         extend type Mutation { setVersion(value: Int!): Product }
         type Product implements Node { id: ID!, version: Int }";
@@ -217,7 +217,7 @@ async fn nodes_are_not_read_again_after_a_mutation() {
             .field("Query.versions", versions)
             .node("Product", resolver)
             .engine();
-        runner.assert_data("{ versions }", json!({"versions": [1, 1, 1]})).await;
+        runner.assert_data("{ versions }", json!({"versions": [1, 2, 2]})).await;
     }
 }
 
