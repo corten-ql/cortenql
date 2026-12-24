@@ -63,12 +63,13 @@ enum Item {
 
 /// Fetches `__typename`, `__schema`, `__type`, and the fields of the introspection types.
 ///
-/// `__type` is null for an unknown name. The fields of introspection types fail if their source is not
+/// The answers are always about the schema of the client. `__type` is null for a name that it does not have. The fields of introspection types fail if their source is not
 /// a part of the schema that this fetcher made.
 pub struct IntrospectionDataFetcher;
 impl DataFetcher for IntrospectionDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
-        let schema = environment.parameters.schema().schema();
+        // Not the active schema: below the root, an operation that also asks for data can ask about the schema.
+        let schema = environment.parameters.request.scoped_schema.schema();
         let name = environment.field.field_name().as_str();
         Ok(Value::Ready(match name {
             "__typename" => text(&environment.parent_type().name),
