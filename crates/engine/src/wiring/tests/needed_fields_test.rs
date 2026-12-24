@@ -170,6 +170,35 @@ async fn arguments_that_depend_on_data() {
     assert!(errors[0].contains("Its arguments depend on other fields"), "{errors:?}");
 }
 
+#[tokio::test]
+async fn arguments_that_depend_on_data_below_a_required_field() {
+    let sdl = "extend type Query { user: User }
+        type User { language: String, intro: String, secret: String, team: Team }
+        type Team { size: Int, label(language: String): String }";
+    let fields = json!({ "language": "nl", "secret": "s", "team": { "size": 3 } });
+    let (user, told) = giving_told("User", fields);
+    let needed = || {
+        let needed = required("User", "team { size label(language: $l) }");
+        needed.variables_from(&["l"], required("User", "language"), |context| {
+            Ok(json!({ "l": context.object_data.json("language")? }))
+        })
+    };
+    let intro =
+        Resolver::new(|call| async move { child(&call.object, "team")?.json("size").map(|it| json!(it.to_string())) });
+    let secret = Checker::new(|_, data| child(&data["user"], "team")?.int("size").map(|_| ()));
+    let engine = module(sdl)
+        .field("Query.user", user)
+        .field("User.intro", intro.object(needed()))
+        .field("Team.label", Resolver::new(|_| async { Ok(json!("blauw")) }))
+        .checker("User.secret", secret.requiring("user", needed()))
+        .engine();
+
+    engine.assert_data("{ user { intro } }", json!({ "user": { "intro": "3" } })).await;
+    assert_told(&told, &["intro team { size } language"]);
+    engine.assert_data("{ user { secret } }", json!({ "user": { "secret": "s" } })).await;
+    assert_told(&told, &["secret team { size } language"]);
+}
+
 /// The type of the node is only known with the node, so each resolver gets the fields of its type.
 #[tokio::test]
 async fn nodes_behind_an_interface() {
