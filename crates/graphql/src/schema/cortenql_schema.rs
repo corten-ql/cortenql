@@ -341,7 +341,13 @@ fn check_references(data: &SchemaData) -> Result<(), Throwable> {
             check_kind(&extension.supers, TypeDefKind::Interface, &def.name)?;
             check_kind(&extension.union_members, TypeDefKind::Object, &def.name)?;
             for field in &extension.fields {
-                kind_of(&field.ty.base_type)?;
+                let ty = &field.ty.base_type;
+                if !data.types.contains_key(ty) {
+                    return Err(state(format!(
+                        "Type not found: {ty}, which is the type of {}.{}",
+                        def.name, field.name
+                    )));
+                }
                 check_directives(&field.applied_directives)?;
                 check_args(&field.args)?;
             }

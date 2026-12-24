@@ -16,7 +16,7 @@ use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::Throwable;
 
 use crate::graphql_schema::SchemaProblem;
-use crate::source_location::SourceLocation;
+use crate::source_location::{at, SourceLocation};
 
 /// The scalars every registry knows without a definition.
 pub const GRAPHQL_SPECIFICATION_SCALARS: [&str; 5] = ["Int", "Float", "String", "Boolean", "ID"];
@@ -79,12 +79,14 @@ impl TypeDefinitionRegistry {
         Ok(registry)
     }
 
-    /// Parses `sdl` and adds its definitions to this registry. Blank text adds nothing.
+    /// Parses `sdl` and adds its definitions to this registry. Text that is blank or only has comments adds nothing.
     ///
     /// `source_name` is reported in source locations. Fails with a `SchemaProblem` when the text does not parse
     /// or a definition cannot be added, see [`Self::add`]. Definitions before the failing one stay added.
     pub fn parse_more(&mut self, sdl: &str, source_name: impl AsRef<Path>) -> Result<(), Throwable> {
-        if sdl.trim().is_empty() {
+        let is_ignored = |line: &str| line.trim().is_empty() || line.trim_start().starts_with('#');
+        // A line can also end with a single `\r`.
+        if sdl.trim_start_matches('\u{FEFF}').split(['\n', '\r']).all(is_ignored) {
             return Ok(());
         }
         let document =
@@ -104,14 +106,23 @@ impl TypeDefinitionRegistry {
     /// type name, and for an operation or fragment. Any number of extensions may be added, also before the
     /// type they extend.
     pub fn add(&mut self, definition: Definition) -> Result<(), Throwable> {
-        let redefined = |what: &str| Err(SchemaProblem::new(format!("tried to redefine existing {what}")).into());
+        let place = at(definition.location(), &self.sources);
+        let redefined = |what: &str, existing| {
+            let existing = match at(existing, &self.sources) {
+                existing if existing.is_empty() => existing,
+                existing => format!(", which is already defined{existing}"),
+            };
+            Err(SchemaProblem::new(format!("tried to redefine existing {what}{place}{existing}")).into())
+        };
         match definition {
-            Definition::OperationDefinition(_) | Definition::FragmentDefinition(_) => Err(SchemaProblem::new(
-                "The schema definition text contains a non schema definition language (SDL) element",
-            )
+            Definition::OperationDefinition(_) | Definition::FragmentDefinition(_) => Err(SchemaProblem::new(format!(
+                "The schema definition text contains a non schema definition language (SDL) element{place}"
+            ))
             .into()),
-            Definition::SchemaDefinition(_) if self.schema_definition.is_some() => redefined("schema definition"),
             Definition::SchemaDefinition(node) => {
+                if let Some(existing) = &self.schema_definition {
+                    return redefined("schema definition", existing.location());
+                }
                 self.schema_definition = Some(node);
                 Ok(())
             }
@@ -120,8 +131,8 @@ impl TypeDefinitionRegistry {
                 Ok(())
             }
             Definition::DirectiveDefinition(node) => {
-                if self.directive_definitions.contains_key(&node.name) {
-                    return redefined(&format!("directive '{}'", node.name));
+                if let Some(existing) = self.directive_definitions.get(&node.name) {
+                    return redefined(&format!("directive '{}'", node.name), existing.location());
                 }
                 self.directive_definitions.insert(node.name.clone(), node);
                 Ok(())
@@ -132,13 +143,13 @@ impl TypeDefinitionRegistry {
                     matches!(definition, Definition::ScalarTypeDefinition(_) | Definition::ScalarTypeExtension(_));
                 // Without this, the definition would be left out when the schema is built, without a message.
                 if !is_scalar && GRAPHQL_SPECIFICATION_SCALARS.contains(&name.as_str()) {
-                    let message = format!("{name} is a scalar of GraphQL, so no other type can have this name");
+                    let message = format!("{name} is a scalar of GraphQL, so no other type can have this name{place}");
                     return Err(SchemaProblem::new(message).into());
                 }
                 if definition.is_extension_definition() {
                     self.extensions.entry(name).or_default().push(definition);
-                } else if self.types.contains_key(&name) {
-                    return redefined(&format!("'{name}' type"));
+                } else if let Some(existing) = self.types.get(&name) {
+                    return redefined(&format!("'{name}' type"), existing.location());
                 } else {
                     self.types.insert(name, definition);
                 }

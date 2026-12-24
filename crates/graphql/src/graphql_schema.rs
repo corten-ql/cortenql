@@ -18,37 +18,38 @@ use apollo_compiler::{name, Name, Node, Schema};
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
 use crate::scalars::{literal_text, scalar_type};
-use crate::source_location::line_and_column;
+use crate::source_location::at;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 /// Fails if a default value of an argument or input field does not fit its type, which `apollo-compiler` does
 /// not check. graphql-java: `DefaultValuesAreValid`.
 fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
-    let mut inputs: Vec<(String, &InputValueDefinition)> = Vec::new();
+    let mut inputs: Vec<(String, &Node<InputValueDefinition>)> = Vec::new();
     for (type_name, ty) in &schema.types {
         let fields = match ty {
             ExtendedType::Object(object) => object.fields.values().collect(),
             ExtendedType::Interface(interface) => interface.fields.values().collect(),
             ExtendedType::InputObject(input) => {
-                inputs.extend(input.fields.values().map(|field| (format!("{type_name}.{}", field.name), &***field)));
+                inputs.extend(input.fields.values().map(|field| (format!("{type_name}.{}", field.name), &**field)));
                 Vec::new()
             }
             _ => Vec::new(),
         };
         for field in fields {
             let arguments = field.arguments.iter();
-            inputs.extend(arguments.map(|argument| (format!("{type_name}.{}", field.name), &**argument)));
+            inputs.extend(arguments.map(|argument| (format!("{type_name}.{}", field.name), argument)));
         }
     }
     for (name, directive) in &schema.directive_definitions {
-        inputs.extend(directive.arguments.iter().map(|argument| (format!("@{name}"), &**argument)));
+        inputs.extend(directive.arguments.iter().map(|argument| (format!("@{name}"), argument)));
     }
     for (owner, input) in inputs {
         let Some(default) = &input.default_value else { continue };
         if !fits(schema, &input.ty, default) {
             let (literal, ty, name) = (literal_text(default), &input.ty, &input.name);
             return Err(SchemaProblem::new(format!(
-                "Invalid default value {literal} for type {ty} of '{name}' in '{owner}'"
+                "Invalid default value {literal} for type {ty} of '{name}' in '{owner}'{}",
+                at(input.location(), &schema.sources)
             )));
         }
     }
@@ -103,12 +104,7 @@ impl SchemaProblem {
     /// the first.
     fn of(errors: &DiagnosticList) -> Self {
         let line = |error: Diagnostic<'_, DiagnosticData>| {
-            let at = error.error.location().and_then(|span| {
-                let (line, column) = line_and_column(span, error.sources)?;
-                let file = error.sources.get(&span.file_id())?;
-                Some(format!(" at {}:{line}:{column}", file.path().display()))
-            });
-            format!("Error: {}{}", error.error, at.unwrap_or_default())
+            format!("Error: {}{}", error.error, at(error.error.location(), error.sources))
         };
         Self(errors.iter().map(line).collect::<Vec<_>>().join("\n"))
     }
