@@ -36,6 +36,9 @@ use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
 use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 
+/// How many operations of resolvers can be within each other. One that has no end would take all memory.
+const MAX_OPERATION_DEPTH: usize = 100;
+
 /// Where a child plan puts its results.
 #[derive(Clone)]
 pub enum ChildQueryPlanTarget {
@@ -151,6 +154,8 @@ pub struct PlanParameters {
     pub needed_fields: Arc<OnceLock<Arc<NeededFields>>>,
     /// The call of a resolver that executes this and waits for it, if one does.
     pub for_call: Option<CallId>,
+    /// How many operations of resolvers this is within.
+    pub operation_depth: usize,
 }
 
 /// The state of an execution at one place: a field, a list item, an object or the root of a plan.
@@ -225,6 +230,18 @@ impl ExecutionParameters {
     /// The same place, with other values for the plan.
     pub fn with_plan(&self, plan: PlanParameters) -> Arc<Self> {
         Arc::new(Self { plan: Arc::new(plan), ..self.clone() })
+    }
+    /// The same place, for an operation that a resolver executes here. Fails if there are too many within each other.
+    pub fn for_operation(&self) -> Result<Arc<Self>, Throwable> {
+        let operation_depth = self.plan.operation_depth + 1;
+        if operation_depth > MAX_OPERATION_DEPTH {
+            let message = format!(
+                "Resolvers started more than {MAX_OPERATION_DEPTH} operations within each other. Probably a resolver \
+                 leads to itself, through `ctx.query`, `ctx.mutation` or a reference to a field"
+            );
+            return Err(SubqueryExecutionException::new(message, None).into());
+        }
+        Ok(self.with_plan(PlanParameters { operation_depth, ..PlanParameters::clone(&self.plan) }))
     }
     /// The same place, but what is required of the query type from here on is fetched again.
     pub fn with_new_query_result(&self) -> Arc<Self> {
@@ -475,6 +492,7 @@ impl ExecutionParameters {
                 caller_override: self.plan.caller_override.clone(),
                 needed_fields: Arc::default(),
                 for_call: self.plan.for_call,
+                operation_depth: self.plan.operation_depth,
             }),
             selection_set: plan.selection_set.clone(),
             step_info,
