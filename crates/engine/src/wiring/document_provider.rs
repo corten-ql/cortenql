@@ -13,6 +13,7 @@ use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::ExecutionInput;
 use crate::runtime::incremental::directive_validation::validate_incremental_directives;
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
+use crate::wiring::query_limits::QueryLimits;
 
 /// The result of something that fails only if an instrumentation or the engine itself fails.
 type Outcome<T> = Result<T, Throwable>;
@@ -54,11 +55,12 @@ impl PreparsedDocumentProvider for NoOpPreparsedDocumentProvider {
 }
 
 /// Parses the operation text and validates the document against `schema`, including the rules for
-/// `@defer`. Both steps are reported to the instrumentation.
+/// `@defer` and the limits. Both steps are reported to the instrumentation.
 ///
 /// What is wrong with the document is in the result. `Err` only if the instrumentation fails.
 pub(crate) fn parse_and_validate(
     schema: &EngineSchema,
+    limits: &QueryLimits,
     input: &ExecutionInput,
     instrumentation: &dyn Instrumentation,
 ) -> Outcome<PreparsedDocument> {
@@ -78,6 +80,9 @@ pub(crate) fn parse_and_validate(
     let mut errors = validate_document(schema.schema(), &document);
     if !errors.iter().any(|error| error.error_type.is_limit()) {
         errors.extend(validate_incremental_directives(&document, schema));
+    }
+    if errors.is_empty() {
+        errors.extend(limits.check(&document));
     }
     let errors: Vec<_> = errors.into_iter().map(to_graph_ql_error).collect();
     completed(&observation, Ok(&errors))?;

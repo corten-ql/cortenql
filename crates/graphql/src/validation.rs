@@ -123,6 +123,12 @@ pub enum ValidationErrorType {
     MaxQueryDepthExceeded,
     /// Validation took more than [`MAX_VALIDATION_STEPS`]. Then this is the only error.
     MaxValidationStepsExceeded,
+    /// An operation selects more fields than the engine allows.
+    MaxQueryFieldsExceeded,
+    /// A question about the schema whose answer would be much larger than the schema.
+    BadFaithIntrospection,
+    /// A question about the schema, although the engine does not allow any.
+    IntrospectionDisabled,
 }
 impl ValidationErrorType {
     /// Whether the document is too large to be checked, so that nobody knows what else is wrong with it.
