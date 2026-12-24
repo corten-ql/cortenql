@@ -748,10 +748,9 @@ impl Module {
     fn try_engine_for(self, schema: EngineSchema) -> Outcome<Runner> {
         let builtin = if self.has_builtin_resolvers { builtin_modules(&self.schema)? } else { vec![] };
         let module = ModuleResolvers::of_executors("test/module", self.fields, self.nodes);
-        let instrumentation = self.config.resolver_instrumentation.clone();
         let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(self.checkers),
-            ..DispatcherRegistryFactory::new(&self.schema, instrumentation)
+            ..DispatcherRegistryFactory::new(&self.schema)
         };
         let registry = factory.create(&self.schema, &[module], &builtin)?;
         let factory = EngineFactory::new(FullSchema::from(self.schema), self.config, registry);

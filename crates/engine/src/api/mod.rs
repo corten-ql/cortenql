@@ -9,7 +9,7 @@
 //!   `engine_value`.
 //! - Required selections: `required_selection_set`, `required_selection_set_support`, `selections_parser`,
 //!   `selection_set_variable`.
-//! - Errors and observability: `graphql_error`, `resolver_error`, `error_reporter`, `resolver_instrumentation`.
+//! - Errors and observability: `graphql_error`, `resolver_error`, `error_reporter`.
 //!
 //! The instrumentation of whole operations and fields takes the runtime's execution types as
 //! parameters, so it is in `runtime::instrumentation` and not here.
@@ -48,7 +48,6 @@ pub mod required_selection_set_support;
 pub mod resolved_engine_object_data;
 pub mod resolver_error;
 pub mod resolver_error_builder;
-pub mod resolver_instrumentation;
 pub mod resolver_metadata;
 pub mod result_path;
 pub mod schema_id;

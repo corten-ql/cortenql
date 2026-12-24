@@ -18,8 +18,8 @@ use crate::api::ExecutionInput;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::{
-    AccessCheck, AccessCheckParameters, IncrementalObserver, Instrumentation, NoInstrumentation,
-    NodeFetchingParameters, Observation, Observer,
+    AccessCheck, AccessCheckParameters, Call, IncrementalObserver, Instrumentation, NoInstrumentation,
+    NodeFetchingParameters, Observation, Observer, ResolverCall,
 };
 use crate::runtime::resolvers::data_fetcher::{DataFetcher, DataFetchingEnvironment};
 use crate::runtime::value::Outcome;
@@ -179,6 +179,10 @@ impl Instrumentation for ChainedInstrumentation {
     }
     fn begin_node_fetching(&self, parameters: &NodeFetchingParameters) -> Outcome<Observation<()>> {
         self.observe(|each| each.begin_node_fetching(parameters))
+    }
+    /// The first instrumentation is the outermost.
+    fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
+        self.0.iter().rev().fold(call, |call, each| each.around_resolver(resolver, call))
     }
     fn instrument_data_fetcher(
         &self,

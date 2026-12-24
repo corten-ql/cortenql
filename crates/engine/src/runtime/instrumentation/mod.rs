@@ -1,19 +1,13 @@
 //! Hooks into the execution of a request. Upstream: `ViaductModernGJInstrumentation`.
 //!
-//! There are two kinds of hooks, for two audiences:
-//!
-//! - [`Instrumentation`] follows the engine: parsing, validation, the operation, objects, fields, access checks
-//!   and incremental delivery. A `begin_*` method returns an [`Observation`], whose [`Observer`] is told when
-//!   the step has dispatched its work and when it is complete. An `instrument_*` method replaces a value, such
-//!   as the input, the result or a data fetcher. [`chained::ChainedInstrumentation`] combines several, and
-//!   `tagged_metric` is one that records timings.
-//! - `CortenQLResolverInstrumentation` (in `api`) follows the calls of resolvers. The wrappers in `dispatchers` call
-//!   it, and [`chained_resolver::ChainedResolverInstrumentation`] combines several.
+//! [`Instrumentation`] follows a request: parsing, validation, the operation, objects, fields, access checks,
+//! resolvers and incremental delivery. A `begin_*` method returns an [`Observation`], whose [`Observer`] is told when
+//! the step has dispatched its work and when it is complete. An `instrument_*` method replaces a value, such as the
+//! input, the result or a data fetcher. An `around_*` method gets a call and returns the call that is made instead.
+//! [`chained::ChainedInstrumentation`] combines several, and `tagged_metric` is one that records timings.
 //!
 //! Every hook has a default that does nothing, and a hook that returns `Err` fails the step that it observes.
 pub mod chained;
-pub mod chained_resolver;
-pub(crate) mod dispatchers;
 pub(crate) mod tagged_metric;
 
 use std::sync::Arc;
@@ -30,6 +24,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{ExecutionResult, IncrementalUpdate, PendingEntry};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::resolver_metadata::ResolverMetadata;
+use crate::api::result_path::ResultPath;
 use crate::api::ExecutionInput;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
@@ -87,6 +82,22 @@ pub struct NodeFetchingParameters {
     pub required_by: Option<ExecutionAttribution>,
     /// The node resolver of the type, if there is one.
     pub resolver_metadata: Option<ResolverMetadata>,
+}
+
+/// A call that an instrumentation can do something before and after. Nothing happens until it is awaited.
+pub type Call<'a, T> = BoxFuture<'a, Outcome<T>>;
+
+/// The resolver that is called.
+#[derive(Debug, Clone, Copy)]
+pub struct ResolverCall<'a> {
+    /// Its name and module, and whether it resolves a field or a node.
+    pub metadata: &'a ResolverMetadata,
+    /// The type and the name of the field. `None` for a node resolver.
+    pub coordinate: Option<(&'a str, &'a str)>,
+    /// Where the value goes in the response. `None` for a node resolver.
+    pub path: Option<&'a ResultPath>,
+    /// The name of the operation, if the client gave it one.
+    pub operation_name: Option<&'a str>,
 }
 
 /// By default, nothing is observed.
@@ -183,6 +194,16 @@ pub trait Instrumentation: Send + Sync {
     /// A node or another lazy object is resolved.
     fn begin_node_fetching(&self, _parameters: &NodeFetchingParameters) -> Outcome<Observation<()>> {
         Ok(None)
+    }
+    /// A resolver is called for one object, or for one node. Other objects of a batch have calls of their own.
+    ///
+    /// The value of a node resolver is an object, and has to stay one.
+    fn around_resolver<'a>(
+        &'a self,
+        _resolver: ResolverCall<'a>,
+        call: Call<'a, EngineValue>,
+    ) -> Call<'a, EngineValue> {
+        call
     }
     /// The data fetcher that runs instead of this one. Called for each field, right before it is fetched.
     fn instrument_data_fetcher(
