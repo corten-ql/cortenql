@@ -22,13 +22,27 @@ The first has the data that did not wait and announces what is `pending`. The la
 
 ## Over HTTP
 
-CortenQL gives the payloads, and the server decides how to send them. A service made with `cortenql new` has [such a server](repo:crates/cli/templates/app/server.rs.txt), which you can change or copy. It does this:
+A service made with `cortenql new` does not use `@defer`: its server sends one complete response. Turn it on if your clients need it.
 
-- It turns `partial_response` on only if the header `Accept` of the request has `multipart/mixed`. Any other client gets one complete JSON object.
-- If the result `is_partial()`, it answers with the type `multipart/mixed` and sends each payload as a part of the response, as soon as it is ready.
-- It sends the line that ends a part together with the part. A client knows only then that the part is complete.
+CortenQL gives the payloads, and the server sends them. GraphQL clients expect a response of the type `multipart/mixed`, with one part for each payload. For the server of `cortenql new`, run `cargo add futures-util` and add these imports to `src/server.rs`:
 
-These clients were tested with it:
+```rust,ignore
+{{#include ../../snippets/src/defer_http.rs:imports}}
+```
+
+Change its function `graphql` in the three places marked `new`:
+
+```rust,ignore
+{{#include ../../snippets/src/defer_http.rs:execute}}
+```
+
+Then add these two functions. A client that does not ask for `multipart/mixed` still gets one complete response.
+
+```rust,ignore
+{{#include ../../snippets/src/defer_http.rs:parts}}
+```
+
+These clients were tested with this code:
 
 - **Apollo Client 4** needs `incrementalHandler: new GraphQL17Alpha9Handler()`, from `@apollo/client/incremental`. With `Defer20220824Handler` it asks for an older format, and gets one complete response.
 - **urql 6** needs no setting.

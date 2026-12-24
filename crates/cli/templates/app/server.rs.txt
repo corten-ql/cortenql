@@ -1,16 +1,13 @@
 //! GraphQL over HTTP, and the GraphiQL IDE.
 use cortenql::prelude::*;
-use cortenql::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig, OperationResult};
-use std::io;
+use cortenql::{graphiql_html, graphiql_resource, GraphiQLHtmlConfig};
 use std::sync::Arc;
 
-use axum::body::Body;
 use axum::extract::State;
-use axum::http::{header, HeaderMap, StatusCode, Uri};
+use axum::http::{header, StatusCode, Uri};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -38,15 +35,10 @@ pub fn router(cortenql: CortenQL) -> Router {
 
 /// Executes the operation of a request against the base schema. The response has the status 500 only if the
 /// engine fails.
-async fn graphql(
-    State(cortenql): State<Arc<CortenQL>>,
-    headers: HeaderMap,
-    Json(request): Json<Request>,
-) -> Response {
+async fn graphql(State(cortenql): State<Arc<CortenQL>>, Json(request): Json<Request>) -> Response {
     let mut input = ExecutionInput::builder()
         .operation_text(request.query)
-        .variables(request.variables.unwrap_or_default())
-        .partial_response(accepts_parts(&headers));
+        .variables(request.variables.unwrap_or_default());
     if let Some(name) = request.operation_name {
         input = input.operation_name(name);
     }
@@ -55,7 +47,6 @@ async fn graphql(
         Err(error) => Err(error),
     };
     match result {
-        Ok(result) if result.is_partial() => parts(result),
         Ok(result) => Json(result.to_specification()).into_response(),
         // Invalid queries and failed resolvers are in the result. This is a failure of the engine.
         Err(error) => {
@@ -63,38 +54,6 @@ async fn graphql(
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
-}
-
-/// Whether the client can read a response in parts. Older clients name the format they want in `deferSpec`, which is
-/// not the one of `parts`.
-fn accepts_parts(headers: &HeaderMap) -> bool {
-    let accept = headers
-        .get(header::ACCEPT)
-        .and_then(|accept| accept.to_str().ok());
-    accept.is_some_and(|accept| accept.contains("multipart/mixed") && !accept.contains("deferSpec"))
-}
-
-/// A response that sends the fields under `@defer` later than the rest, each part as soon as it is ready.
-fn parts(result: OperationResult) -> Response {
-    let body = result.into_payloads().enumerate().map(|(index, payload)| {
-        // The status is already sent. An error here breaks off the response, so that the client notices.
-        let payload = payload.map_err(|error| {
-            eprintln!("{error}");
-            io::Error::other(error.to_string())
-        })?;
-        // The line after a part is sent with the part. Without it the client would wait for the next one.
-        let start = if index == 0 { "---\r\n" } else { "" };
-        let end = if payload.has_next() { "---" } else { "-----" };
-        let json = Value::Object(payload.to_specification());
-        Ok::<_, io::Error>(format!(
-            "{start}Content-Type: application/json\r\n\r\n{json}\r\n{end}\r\n"
-        ))
-    });
-    let content_type = r#"multipart/mixed; boundary="-"; incrementalSpec=v0.2"#;
-    Response::builder()
-        .header(header::CONTENT_TYPE, content_type)
-        .body(Body::from_stream(body))
-        .expect("the header is valid")
 }
 
 /// The files that GraphiQL loads.
