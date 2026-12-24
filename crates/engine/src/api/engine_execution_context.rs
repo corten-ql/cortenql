@@ -80,9 +80,6 @@ pub trait EngineExecutionContext: Any + Send + Sync {
         args: JsonMap,
     ) -> Arc<dyn RootFieldReference>;
 
-    /// Whether a node resolver is registered for the type.
-    fn has_modern_node_resolver(&self, type_name: &str) -> bool;
-
     /// This context if it belongs to a batch. See
     /// [`invocation_context_for`](crate::api::batch_execution_context::invocation_context_for).
     fn as_batch(&self) -> Option<&dyn BatchExecutionContext> {
