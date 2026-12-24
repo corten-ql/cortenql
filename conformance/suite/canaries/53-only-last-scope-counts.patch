@@ -8,6 +8,6 @@ Of several scopes only the last one counts.
          for scope in self.applied_scopes {
 -            in_scope.extend(metadata.elements_for_scopes.get(scope).into_iter().flatten());
 +            in_scope = metadata.elements_for_scopes.get(scope).into_iter().flatten().collect();
-             if self.include_tenant_local_fields {
-                 in_scope.extend(metadata.tenant_local_elements_for_scopes.get(scope).into_iter().flatten());
+             if self.include_inaccessible_fields {
+                 in_scope.extend(metadata.inaccessible_elements_for_scopes.get(scope).into_iter().flatten());
              }

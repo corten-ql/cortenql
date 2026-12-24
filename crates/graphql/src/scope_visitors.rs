@@ -13,7 +13,7 @@ use cortenql_errors::throwable::Throwable;
 
 use crate::graphql_schema::{get_children_for_type, ChildKey, GraphQLSchema, SchemaChild};
 use crate::schema_scope_validation_error::SchemaScopeValidationError;
-use crate::scope_directive_parser::{is_tenant_local_child, ElementScopeMetadata, ScopeDirectiveParser};
+use crate::scope_directive_parser::{is_inaccessible_child, ElementScopeMetadata, ScopeDirectiveParser};
 
 /// What the visitors decided: the members each type keeps, and the types to drop entirely.
 #[derive(Debug, Clone, Default)]
@@ -140,8 +140,8 @@ pub struct FilterChildrenVisitor<'a> {
     pub applied_scopes: &'a BTreeSet<String>,
     /// Where to get the scopes of a type. A type without metadata is left unchanged.
     pub metadata: &'a MetadataLookup<'a>,
-    /// Whether tenant-local members of the applied scopes are kept as well.
-    pub include_tenant_local_fields: bool,
+    /// Whether inaccessible members of the applied scopes are kept as well.
+    pub include_inaccessible_fields: bool,
 }
 
 impl SchemaVisitor for FilterChildrenVisitor<'_> {
@@ -150,8 +150,8 @@ impl SchemaVisitor for FilterChildrenVisitor<'_> {
         let mut in_scope: HashSet<&ChildKey> = HashSet::new();
         for scope in self.applied_scopes {
             in_scope.extend(metadata.elements_for_scopes.get(scope).into_iter().flatten());
-            if self.include_tenant_local_fields {
-                in_scope.extend(metadata.tenant_local_elements_for_scopes.get(scope).into_iter().flatten());
+            if self.include_inaccessible_fields {
+                in_scope.extend(metadata.inaccessible_elements_for_scopes.get(scope).into_iter().flatten());
             }
         }
         let mut children = get_children_for_type(visited.ty).unwrap_or_default();
@@ -161,12 +161,12 @@ impl SchemaVisitor for FilterChildrenVisitor<'_> {
     }
 }
 
-/// Drops tenant-local fields, whatever the scopes.
-pub struct FilterTenantLocalFieldsVisitor;
-impl SchemaVisitor for FilterTenantLocalFieldsVisitor {
+/// Drops inaccessible fields, whatever the scopes.
+pub struct FilterInaccessibleFieldsVisitor;
+impl SchemaVisitor for FilterInaccessibleFieldsVisitor {
     fn enter(&mut self, visited: &VisitedType, result: &mut SchemaTransformations) -> Result<(), Throwable> {
         let mut children = get_children_for_type(visited.ty).unwrap_or_default();
-        children.retain(|child| !is_tenant_local_child(child));
+        children.retain(|child| !is_inaccessible_child(child));
         result.element_children.insert(visited.name.clone(), children);
         Ok(())
     }

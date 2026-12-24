@@ -19,8 +19,8 @@ pub enum DefaultDirective {
     BackingData,
     /// `@scope(to)`: the scopes in which a type is visible. Repeatable.
     Scope,
-    /// `@tenantLocal`, on field definitions.
-    TenantLocal,
+    /// `@inaccessible`, on field definitions.
+    Inaccessible,
     /// `@idOf(type)`: the field or argument holds a global ID of the named type.
     IdOf,
     /// `@connection`: the object type is a Relay connection.
@@ -39,7 +39,7 @@ impl DefaultDirective {
         Self::Resolver,
         Self::BackingData,
         Self::Scope,
-        Self::TenantLocal,
+        Self::Inaccessible,
         Self::IdOf,
         Self::Connection,
         Self::Edge,
@@ -53,7 +53,7 @@ impl DefaultDirective {
             Self::Resolver => "resolver",
             Self::BackingData => "backingData",
             Self::Scope => "scope",
-            Self::TenantLocal => "tenantLocal",
+            Self::Inaccessible => "inaccessible",
             Self::IdOf => "idOf",
             Self::Connection => "connection",
             Self::Edge => "edge",
@@ -75,8 +75,8 @@ directive @backingData(class: String!) on FIELD_DEFINITION
 "@scope directive"
 directive @scope(to: [String!]!) repeatable on OBJECT | INPUT_OBJECT | ENUM | INTERFACE | UNION
 
-"@tenantLocal directive"
-directive @tenantLocal on FIELD_DEFINITION
+"@inaccessible directive"
+directive @inaccessible on FIELD_DEFINITION
 
 "@idOf directive"
 directive @idOf(type: String!) on FIELD_DEFINITION | INPUT_FIELD_DEFINITION | ARGUMENT_DEFINITION

@@ -17,7 +17,7 @@ use crate::schema_scope_validation_error::SchemaScopeValidationError;
 const SCOPE: &str = "scope";
 const SCOPED_TO_ARG: &str = "to";
 const WILDCARD_SCOPE: &str = "*";
-/// Fields of this scalar type are treated like `@tenantLocal` fields.
+/// Fields of this scalar type are treated like `@inaccessible` fields.
 const BACKING_DATA_SCALAR_NAME: &str = "BackingData";
 
 /// Which members of a type belong to each of its scopes.
@@ -29,7 +29,7 @@ pub struct ElementScopeMetadata {
     /// also when it has no members.
     pub elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
     /// Members that only the module itself sees, kept apart from the ordinary ones.
-    pub tenant_local_elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
+    pub inaccessible_elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
 }
 
 impl ElementScopeMetadata {
@@ -39,16 +39,16 @@ impl ElementScopeMetadata {
     }
 }
 
-/// Fields marked `@tenantLocal` or `@parent`, or holding backing data.
-pub fn is_tenant_local_equivalent_field(field: &FieldDefinition) -> bool {
-    field.directives.has(DefaultDirective::TenantLocal.directive_name())
+/// Fields marked `@inaccessible` or `@parent`, or holding backing data.
+pub fn is_inaccessible_field(field: &FieldDefinition) -> bool {
+    field.directives.has(DefaultDirective::Inaccessible.directive_name())
         || field.directives.has(DefaultDirective::Parent.directive_name())
         || field.ty.inner_named_type() == BACKING_DATA_SCALAR_NAME
 }
 
-/// Whether a member is a field for which [`is_tenant_local_equivalent_field`] holds.
-pub(crate) fn is_tenant_local_child(child: &SchemaChild) -> bool {
-    matches!(child, SchemaChild::Field(field) if is_tenant_local_equivalent_field(field))
+/// Whether a member is a field for which [`is_inaccessible_field`] holds.
+pub(crate) fn is_inaccessible_child(child: &SchemaChild) -> bool {
+    matches!(child, SchemaChild::Field(field) if is_inaccessible_field(field))
 }
 
 /// Reads and checks the `@scope` directives of the types of one schema.
@@ -76,13 +76,13 @@ impl<'a> ScopeDirectiveParser<'a> {
     /// Fails with a `SchemaScopeValidationError` when the type or one it refers to has no `@scope`, when a
     /// directive is malformed, names an unknown scope or repeats one, when an extension uses a scope its type
     /// does not declare, or when the type shares no scope with a type it refers to. References from
-    /// tenant-local fields and to scalars are not checked.
+    /// inaccessible fields and to scalars are not checked.
     pub fn metadata_for_type(&self, name: &str) -> Result<Option<Rc<ElementScopeMetadata>>, Throwable> {
         let Some(children) = self.schema.types.get(name).and_then(get_children_for_type) else {
             return Ok(None);
         };
         let metadata = self.metadata_without_validation(name)?;
-        for child in children.iter().filter(|child| !is_tenant_local_child(child)) {
+        for child in children.iter().filter(|child| !is_inaccessible_child(child)) {
             let Some(referenced) = child.referenced_type() else { continue };
             if self.schema.types.get(referenced).is_none_or(|t| t.is_scalar()) {
                 continue;
@@ -126,14 +126,14 @@ impl<'a> ScopeDirectiveParser<'a> {
             ));
         }
         let scopes_for_type = self.scopes_from_directive(definition)?;
-        let (tenant_local, ordinary) = partition_members(definition);
+        let (inaccessible, ordinary) = partition_members(definition);
         let for_every_scope = |members: &[ChildKey]| -> BTreeMap<String, Vec<ChildKey>> {
             scopes_for_type.iter().map(|scope| (scope.clone(), members.to_vec())).collect()
         };
         let mut ordinary_by_scope = for_every_scope(&ordinary);
-        let mut tenant_local_by_scope = for_every_scope(&tenant_local);
+        let mut inaccessible_by_scope = for_every_scope(&inaccessible);
         for extension in extensions {
-            let (tenant_local, ordinary) = partition_members(extension);
+            let (inaccessible, ordinary) = partition_members(extension);
             if ordinary.is_empty() && !extension.directives().has(SCOPE) {
                 continue;
             }
@@ -150,13 +150,13 @@ impl<'a> ScopeDirectiveParser<'a> {
             }
             for scope in &scopes {
                 ordinary_by_scope.entry(scope.clone()).or_default().extend_from_slice(&ordinary);
-                tenant_local_by_scope.entry(scope.clone()).or_default().extend_from_slice(&tenant_local);
+                inaccessible_by_scope.entry(scope.clone()).or_default().extend_from_slice(&inaccessible);
             }
         }
         Ok(ElementScopeMetadata {
             type_name: name.to_owned(),
             elements_for_scopes: ordinary_by_scope,
-            tenant_local_elements_for_scopes: tenant_local_by_scope,
+            inaccessible_elements_for_scopes: inaccessible_by_scope,
         })
     }
 
@@ -212,11 +212,11 @@ impl<'a> ScopeDirectiveParser<'a> {
     }
 }
 
-/// Tenant-local members first, ordinary ones second.
+/// Inaccessible members first, ordinary ones second.
 fn partition_members(node: &Definition) -> (Vec<ChildKey>, Vec<ChildKey>) {
-    let (tenant_local, ordinary): (Vec<_>, Vec<_>) = members(node).into_iter().partition(is_tenant_local_child);
+    let (inaccessible, ordinary): (Vec<_>, Vec<_>) = members(node).into_iter().partition(is_inaccessible_child);
     let keys = |children: Vec<SchemaChild>| children.iter().map(SchemaChild::key).collect();
-    (keys(tenant_local), keys(ordinary))
+    (keys(inaccessible), keys(ordinary))
 }
 
 /// The members a single definition or extension declares.

@@ -10,7 +10,7 @@ use crate::schema_configuration::{scoping_mode, ScopeConfig};
 use crate::schema_registry::SchemaNotFoundException;
 
 const SCOPED: &str = r#"
-    extend type Query @scope(to: ["admin", "public"]) { hello: String  hidden: String @tenantLocal }
+    extend type Query @scope(to: ["admin", "public"]) { hello: String  hidden: String @inaccessible }
     extend type Query @scope(to: ["admin"]) { secret: String }"#;
 const WILDCARD: &str = r#"extend type Query @scope(to: ["*"]) { hello: String }"#;
 
@@ -27,7 +27,7 @@ fn with_scopes(sdl: &str, scopes: &[&str]) -> SchemaConfiguration {
 }
 
 #[test]
-fn clients_do_not_see_tenant_local_fields_nor_other_scopes() {
+fn clients_do_not_see_inaccessible_fields_nor_other_scopes() {
     let schemas = schemas(&with_scopes(SCOPED, &["admin", "public"])).unwrap();
     let fields = |id: &SchemaId| fields_of_query(&schemas.schema(id).unwrap());
     assert_eq!(["hello", "hidden", "secret"], fields_of_query(schemas.full_schema())[..]);

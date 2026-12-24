@@ -103,7 +103,7 @@ impl SchemaRegistry {
         })
     }
 
-    /// What requests are executed against. Unlike [`SchemaId::Base`], it has the tenant-local fields.
+    /// What requests are executed against. Unlike [`SchemaId::Base`], it has the inaccessible fields.
     pub fn full_schema(&self) -> &FullSchema {
         &self.full_schema
     }
