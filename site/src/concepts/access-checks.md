@@ -28,6 +28,8 @@ A check in a resolver only protects that resolver. Fields like `purchasePrice` h
 {{#include ../../snippets/src/access.rs:checks}}
 ```
 
+A check on a field of an interface guards the field in every type that implements the interface.
+
 The same request, from a customer and from staff:
 
 ```graphql

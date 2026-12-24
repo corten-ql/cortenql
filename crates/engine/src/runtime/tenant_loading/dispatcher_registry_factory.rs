@@ -6,6 +6,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
+use apollo_compiler::schema::ExtendedType;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use log::warn;
 
@@ -153,9 +154,12 @@ impl DispatcherRegistryFactory {
     }
 
     /// The checkers that the factory has for the fields and object types of the schema, without introspection.
+    ///
+    /// Fails if it has one that would never run, since whoever wrote it relies on it.
     fn checkers(&self, schema: &EngineSchema) -> Result<(FieldCheckers, TypeCheckers), Throwable> {
         let factory = &self.checker_executor_factory;
         let (mut fields, mut types) = (IndexMap::default(), IndexMap::default());
+        self.check_that_checkers_run(schema)?;
         let objects = schema.schema().types.values().filter_map(|ty| ty.as_object());
         // Names that start with `__` are reserved for introspection.
         for object in objects.filter(|object| !object.name.starts_with("__")) {
@@ -169,6 +173,42 @@ impl DispatcherRegistryFactory {
             }
         }
         Ok((fields, types))
+    }
+
+    /// Fails if the factory has a checker for an interface, a field of one, a union or a root type.
+    ///
+    /// Values always have an object type, so the engine never looks for a checker of the others. The object of a root
+    /// type is not the value of a field, and only those are checked.
+    fn check_that_checkers_run(&self, schema: &EngineSchema) -> Result<(), Throwable> {
+        let factory = &self.checker_executor_factory;
+        let unused = |what: String, instead: &str| {
+            Err(IllegalArgumentException(format!("The access check for {what} would never run. {instead}")).into())
+        };
+        let schema_definition = &schema.schema().schema_definition;
+        let roots = [&schema_definition.query, &schema_definition.mutation, &schema_definition.subscription];
+        for root in roots.into_iter().flatten() {
+            if factory.checker_executor_for_type(schema, &root.name)?.is_some() {
+                return unused(format!("the root type {}", root.name), "Check its fields instead.");
+            }
+        }
+        for ty in schema.schema().types.values() {
+            let (kind, interface) = match ty {
+                ExtendedType::Interface(interface) => ("interface", Some(interface)),
+                ExtendedType::Union(_) => ("union", None),
+                _ => continue,
+            };
+            let name = ty.name();
+            if factory.checker_executor_for_type(schema, name)?.is_some() {
+                return unused(format!("the {kind} {name}"), "Check its object types instead.");
+            }
+            for field in interface.into_iter().flat_map(|interface| interface.fields.keys()) {
+                if factory.checker_executor_for_field(schema, name, field)?.is_some() {
+                    let instead = "Check the field of its object types instead.";
+                    return unused(format!("the field {name}.{field} of an interface"), instead);
+                }
+            }
+        }
+        Ok(())
     }
 }
 

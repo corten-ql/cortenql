@@ -1,5 +1,4 @@
 //! [`AccessChecks`]: access checks on fields that only need the request.
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
@@ -31,38 +30,47 @@ type Check = Arc<dyn Fn(&Context) -> Result<(), Throwable> + Send + Sync>;
 /// A denied field is null and has the error of the check. It is also denied to a resolver that requires it. A denied
 /// mutation does not run. The resolver of any other field can run, but the client does not get its value.
 ///
+/// A check on a field of an interface guards the field in every type that implements the interface. The type can have
+/// checks of its own as well.
+///
 /// For a check that needs fields of the object or guards a whole type, implement the [`CheckerExecutorFactory`] of
 /// the engine.
 #[derive(Clone, Default)]
 pub struct AccessChecks {
-    /// By the names of the type and the field.
-    fields: HashMap<(&'static str, &'static str), Vec<Check>>,
+    /// The names of the type and the field, with a check. In the order in which they were added.
+    fields: Vec<(&'static str, &'static str, Check)>,
 }
 impl AccessChecks {
     /// Without checks, everything is allowed.
     pub fn new() -> Self {
         Self::default()
     }
-    /// Guards the field of an object type, by its marker such as `mutation::CreatePost`. If a field has several
-    /// checks, all of them must allow access, and the first one that does not gives the error.
+    /// Guards the field of an object type or an interface, by its marker such as `mutation::CreatePost`. If a field has
+    /// several checks, all of them must allow access, and the first one that does not gives the error.
     pub fn field<F: OutputField>(
         mut self,
         _field: F,
         check: impl Fn(&Context) -> Result<(), Throwable> + Send + Sync + 'static,
     ) -> Self {
-        self.fields.entry((F::Parent::NAME, F::NAME)).or_default().push(Arc::new(check));
+        self.fields.push((F::Parent::NAME, F::NAME, Arc::new(check)));
         self
     }
 }
 impl CheckerExecutorFactory for AccessChecks {
     fn checker_executor_for_field(
         &self,
-        _: &EngineSchema,
+        schema: &EngineSchema,
         type_name: &str,
         field_name: &str,
     ) -> Result<Option<Arc<dyn CheckerExecutor>>, Throwable> {
-        let checks = self.fields.iter().find(|(field, _)| **field == (type_name, field_name));
-        Ok(checks.map(|(_, checks)| Arc::new(FieldChecks(checks.clone())) as Arc<dyn CheckerExecutor>))
+        // Values always have an object type, so that is where the checks of its interfaces go.
+        let Some(object) = schema.schema().get_object(type_name) else { return Ok(None) };
+        let is_guarded_by = |parent: &str| {
+            parent == type_name || object.implements_interfaces.iter().any(|interface| interface.name == parent)
+        };
+        let checks = self.fields.iter().filter(|(parent, field, _)| *field == field_name && is_guarded_by(parent));
+        let checks: Vec<_> = checks.map(|(_, _, check)| check.clone()).collect();
+        Ok((!checks.is_empty()).then(|| Arc::new(FieldChecks(checks)) as _))
     }
     fn checker_executor_for_type(
         &self,

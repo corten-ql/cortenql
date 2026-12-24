@@ -53,6 +53,9 @@ pub trait CheckerExecutor: Send + Sync {
 }
 
 /// Provides the access checks of a schema. `None` means that no check is needed.
+///
+/// Only object types and their fields can have a check, since every value has an object type. The engine also asks for
+/// interfaces, unions and the root types, and is not created if there is a check for one of them: it would never run.
 pub trait CheckerExecutorFactory: Send + Sync {
     /// The check for a field of an object type, or `None` if the field needs none.
     /// An `Err` fails the creation of the engine.
