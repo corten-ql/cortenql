@@ -59,6 +59,7 @@
 - The tool for global IDs in GraphiQL encodes an ID with a colon in it, such as `Post:2024:5`, and writes and reads all characters as the server does. Before, it left out everything after the second colon.
 - A resolver that fails with an `ErroneousFieldException` without errors in it gives the client an error. Before, the field was null, and nothing said that it had failed.
 - `object_from_json` and `input_from_json` fail if the JSON has the `__typename` of another type. Before, they ignored it unless the type was an interface or a union.
+- A resolver can read a `DateTime` or a `Time` with a dot and no digits after it, as in `10:15:30.Z`. The schema accepted it already, and the resolver failed when it read it.
 - A resolver that passes on the failure of its own `ctx.query` keeps the reason, also if a field of that query has the same path as its own. Before, the error was `FieldFetchingException should not be recursively applied for the same field`.
 - A function that gives the variables of required fields runs once for each field. It ran once to load the required fields and again to read them. If it gave something else the second time, or failed, such as one that reads the clock or a database, the request waited forever.
 - A node resolver that gives an object with another ID than the requested one is an error for that node. Before, the client got the data of the other object with the ID that it asked for, for example if a batch mixed up two rows.

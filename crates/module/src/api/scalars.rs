@@ -166,6 +166,8 @@ impl FromStr for OffsetTime {
         let parse = || {
             let offset_start = text.find(['Z', 'z', '+', '-'])?;
             let (time, offset) = text.split_at(offset_start);
+            // The scalar accepts a dot without digits after the seconds, as Java does.
+            let time = time.strip_suffix('.').filter(|time| time.len() == "10:15:30".len()).unwrap_or(time);
             let time = time.parse().or_else(|_| NaiveTime::parse_from_str(time, "%H:%M")).ok()?;
             Some(Self { time, offset: parse_offset(offset)? })
         };
