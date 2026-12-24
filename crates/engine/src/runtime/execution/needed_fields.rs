@@ -20,6 +20,7 @@ use cortenql_graphql::extensions::is_parent_field;
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::values_resolver::{argument_values, coerce_variable_values};
 
+use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{is_conditional_directive, Ctx};
 use crate::runtime::execution::field_helpers::ResolverSelections;
@@ -323,6 +324,8 @@ struct Builder<'a> {
     needed: NeededFields,
     /// Finds the required plans.
     index: QueryPlanIndex,
+    /// The plans of access checks that are in the index. Adding one again would make the next lookup slow.
+    added: HashSet<RequiredSelectionSetId>,
     /// In order, so that the operation comes first on each object.
     todo: VecDeque<Todo>,
     /// The selection sets that were added to an object, by the object and the addresses of the set and its variables.
@@ -343,6 +346,7 @@ impl<'a> Builder<'a> {
             root,
             needed,
             index: plan.index(),
+            added: HashSet::new(),
             todo: VecDeque::new(),
             seen: HashMap::new(),
             no_variables: Arc::default(),
@@ -473,7 +477,9 @@ impl<'a> Builder<'a> {
         if !todo.plan.is_for_checker {
             for object_type in schema.rels().possible_object_types(definition.ty.inner_named_type())?.iter() {
                 for plan in field.field_type_child_plans.plans_for(object_type)? {
-                    self.index.add(&plan.index());
+                    if plan.required_selection_set_id.is_none_or(|id| self.added.insert(id)) {
+                        self.index.add(&plan.index());
+                    }
                     self.add_plan(object, &plan, None);
                 }
             }
