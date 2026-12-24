@@ -1,11 +1,16 @@
-//! What a mutation changed is seen by everything after it in the same request.
+//! What a mutation changed is seen by everything after it in the same request. Nothing is after a failure that makes the
+//! answer null.
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use serde_json::json;
+use cortenql_errors::throwable::Throwable;
+use serde_json::{json, Value};
 
 use super::harness::*;
 use crate::api::engine_object_data::EngineObjectData;
+use crate::api::error_reporter::Metadata;
+use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
+use crate::runtime::resolvers::exception_handler::CortenQLDataFetcherExceptionHandler;
 
 const SDL: &str = "extend type Query { product: Product stock: Int shop: Shop }
     type Shop { stock: Int }
@@ -85,4 +90,98 @@ async fn each_mutation_sees_what_the_one_before_it_changed() {
     // The check of the mutation reads the same field that the mutation refers to.
     let query = "mutation { a: sellInShop(left: 5) { stock } b: sellInShop(left: 4) { stock } }";
     shop().engine().assert_data(query, json!({ "a": { "stock": 5 }, "b": { "stock": 4 } })).await;
+}
+
+/// Runs mutations that write down that they ran. Gives the data, the paths of the errors, the mutations that ran and
+/// what was reported.
+async fn run_mutations(query: &str, in_parts: bool) -> (Value, Vec<String>, Vec<String>, Vec<String>) {
+    let fields = "ok: Int! no: Int! fails: Int! late: Int! denied: Int! maybe: Int
+        items: [Int!]! box: Box strictBox: Box!";
+    let sdl = format!(
+        "extend type Mutation {{ {fields} admin: Admin }}
+        type Admin @namespaceType {{ {fields} }} type Box {{ value: Int! other: Int }}"
+    );
+    let (ran, reported) = (Arc::new(Mutex::new(Vec::new())), Arc::new(Mutex::new(Vec::new())));
+    let reports = reported.clone();
+    let report = move |error: &Throwable, _: &str, _: &Metadata| reports.lock().unwrap().push(error.to_string());
+    let handler = CortenQLDataFetcherExceptionHandler {
+        error_reporter: Arc::new(report),
+        error_builder: Arc::new(NoopResolverErrorBuilder),
+    };
+    let mut module = module(&sdl).config(|config| config.data_fetcher_exception_handler = Arc::new(handler));
+    for type_name in ["Mutation", "Admin"] {
+        for name in ["ok", "no", "fails", "late", "denied", "maybe", "items", "box", "strictBox"] {
+            let ran = ran.clone();
+            let resolver = Resolver::new(move |call| {
+                ran.lock().unwrap().push(name.to_owned());
+                async move {
+                    Ok(match name {
+                        "no" => Value::Null.into(),
+                        "items" => json!([1, null]).into(),
+                        "box" | "strictBox" => call.new_object("Box", json!({ "value": null, "other": 1 })),
+                        "late" => {
+                            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                            return Err(failure("too late"));
+                        }
+                        "fails" | "maybe" => return Err(failure("it broke")),
+                        _ => json!(1).into(),
+                    })
+                }
+            });
+            module = module.field(&format!("{type_name}.{name}"), resolver);
+        }
+        module = module.checker(&format!("{type_name}.denied"), Checker::denying("no access"));
+    }
+    let engine = module.engine();
+    let result = match in_parts {
+        true => engine.run_incrementally(query, json!({})).await.result().clone(),
+        false => engine.run(query).await,
+    };
+    let (ran, reported) = (ran.lock().unwrap().clone(), reported.lock().unwrap().clone());
+    (data(&result), error_paths(&result), ran, reported)
+}
+
+#[tokio::test]
+async fn no_mutation_runs_after_a_failure_that_makes_the_answer_null() {
+    for (first, path) in [
+        ("no", "/no"),
+        ("fails", "/fails"),
+        ("late", "/late"),
+        ("denied", "/denied"),
+        ("items", "/items[1]"),
+        ("strictBox { value }", "/strictBox/value"),
+        ("strictBox { value ... @defer { other } }", "/strictBox/value"),
+    ] {
+        let name = first.split(' ').next().unwrap();
+        let ran = if name == "denied" { vec!["ok"] } else { vec!["ok", name] };
+        let is_failure = ["fails", "late", "denied"].contains(&name);
+        for in_parts in [false, true] {
+            let query = format!("mutation {{ ok {first} box {{ value }} admin {{ ok }} again: ok }}");
+            let (data, errors, calls, reports) = run_mutations(&query, in_parts).await;
+            assert_eq!((Value::Null, vec![path.to_owned()]), (data, errors), "{query}");
+            assert_eq!(ran, calls, "{query}");
+            assert_eq!(usize::from(is_failure), reports.len(), "{query}: {reports:?}");
+            // The same for the mutations of a group, which are then null together.
+            let query = format!("mutation {{ admin {{ ok {first} again: ok }} box {{ other }} }}");
+            let (data, errors, calls, _) = run_mutations(&query, in_parts).await;
+            let expected = json!({ "admin": null, "box": { "other": 1 } });
+            assert_eq!((expected, vec![format!("/admin{path}")]), (data, errors), "{query}");
+            assert_eq!([&ran[..], &["box"]].concat(), calls, "{query}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_next_mutation_runs_after_a_failure_that_the_schema_allows() {
+    let (data, errors, calls, _) = run_mutations("mutation { maybe box { value } ok }", false).await;
+    assert_eq!(json!({ "maybe": null, "box": null, "ok": 1 }), data);
+    assert_eq!((vec!["/box/value", "/maybe"], vec!["maybe", "box", "ok"]), (as_text(&errors), as_text(&calls)));
+    // The client asked to keep the rest of the answer.
+    let query = "mutation @experimental_disableErrorPropagation { fails no ok }";
+    let (data, _, calls, _) = run_mutations(query, false).await;
+    assert_eq!(json!({ "fails": null, "no": null, "ok": 1 }), data);
+    assert_eq!(vec!["fails", "no", "ok"], calls);
+}
+fn as_text(values: &[String]) -> Vec<&str> {
+    values.iter().map(String::as_str).collect()
 }

@@ -299,8 +299,8 @@ impl<'a> Reference<'a> {
         }
     }
 
-    /// `ExecuteQuery` and `ExecuteMutation`. Fields of a mutation are executed one after another, which makes no
-    /// difference here except for the order of the calls.
+    /// `ExecuteQuery` and `ExecuteMutation`. Fields of a mutation are executed one after another, so the order of the
+    /// calls counts, and none is executed after one that makes the data null.
     fn execute_operation(&mut self, operation: &'a OperationDefinition) {
         let root = ObjectId::root(operation.kind.type_name());
         let sets = [(&operation.selections[..], false)];
@@ -427,6 +427,10 @@ impl<'a> Reference<'a> {
             return result.map(JsonValue::Object);
         }
         for (key, fields) in self.collect_fields(&object.type_name, sets) {
+            if object.type_name == MUTATION && result.is_err() {
+                self.saw("mutation.stops");
+                break;
+            }
             let value = self.execute_field(object, place, &fields, &path.key(key));
             match (&mut result, value) {
                 (Ok(data), Ok(value)) => {
