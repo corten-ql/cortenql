@@ -5,6 +5,7 @@ use std::path::Path;
 use apollo_parser::cst::Definition;
 use apollo_parser::Parser;
 
+use crate::files::read;
 use crate::Result;
 
 /// Who has a field of `Query`: a schema file of the app or of a module, or CortenQL itself.
@@ -22,7 +23,7 @@ pub fn owner_of_query_field(app: &Path, field: &str) -> Result<Option<String>> {
             if file.is_dir() {
                 folders.push(file);
             } else if file.extension().is_some_and(|ending| ending == "graphqls")
-                && query_fields(&fs::read_to_string(&file)?).iter().any(|name| name == field)
+                && query_fields(&read(&file)?).iter().any(|name| name == field)
             {
                 return Ok(Some(file.display().to_string()));
             }
