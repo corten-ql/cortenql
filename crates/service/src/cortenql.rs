@@ -87,7 +87,8 @@ impl CortenQL {
     /// [`OperationResult::is_subscription`]. Otherwise its result is an error.
     ///
     /// Invalid operations and failed resolvers are not an `Err`: they are errors in the result, and a failed
-    /// field is null in its data. The same holds for a `schema_id` that the service does not have. `Err` means
+    /// field is null in its data. An operation that was refused before it started has no data at all, see
+    /// [`is_data_present`](OperationResult::is_data_present). The same holds for a `schema_id` that the service does not have. `Err` means
     /// that the engine itself failed.
     ///
     /// The future does nothing until it is polled, and runs wherever the caller polls it. To run it on another
@@ -113,9 +114,7 @@ impl CortenQL {
         };
         let may_be_partial = execution_input.partial_response();
         match engine.execute(execution_input, may_be_partial).await? {
-            EngineExecutionResult::Complete(result) => {
-                Ok(OperationResult::complete(standard_result(EngineResult { is_data_present: true, ..result })))
-            }
+            EngineExecutionResult::Complete(result) => Ok(OperationResult::complete(standard_result(result))),
             EngineExecutionResult::Incremental(result) if may_be_partial => Ok(partial_result(result)),
             EngineExecutionResult::Subscription(results) if may_be_partial => {
                 Ok(OperationResult::subscription(each_event(results)))
