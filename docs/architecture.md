@@ -56,8 +56,8 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 ## What happens to a request
 
 1. **Service.** `CortenQL::execute` picks the schema for the `SchemaId` of the request. Each schema of a scope has its own engine, and all of them share the full schema for resolvers.
-2. **Document.** The engine parses and validates the operation against the client's schema. Prepared documents are cached by their text.
-3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached.
+2. **Document.** The engine parses and validates the operation against the client's schema. Valid documents are cached by their text, up to an estimated number of bytes.
+3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached in the same way.
 4. **Execution.** `runtime::execution` walks the plan. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.
 5. **Resolvers.** `runtime::resolvers` calls the executors of tenant modules. Calls to the same resolver that start in the same tick are collected into one batch (`dataloader`). All of this runs in one Tokio task per request. Node references are resolved by the node resolver of their type, again in batches.
 6. **Completion.** Values are checked against the schema, errors get their path and location, and nulls move up to the nearest nullable field.

@@ -143,6 +143,15 @@ async fn each_engine_has_its_own_document_provider() {
     assert_eq!([(SchemaId::Base, 1), (INTERNAL_FULL_SCHEMA, 2)], ids.lock().unwrap()[..]);
 }
 
+#[tokio::test]
+async fn queries_do_not_need_a_cache() {
+    let builder = Module::new("test").value("Query.a", json!(1)).builder("extend type Query { a: Int }");
+    let cortenql = builder.with_query_cache_bytes(0).build().await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(data(json!({"a": 1})), run(&cortenql, "{ a }").await);
+    }
+}
+
 struct AddsResponseKey;
 impl MaterializedFieldValueReader for AddsResponseKey {
     fn read<'a>(
