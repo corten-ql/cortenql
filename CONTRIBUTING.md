@@ -50,7 +50,7 @@ This changes `examples/Cargo.lock`. Do not commit that: `git restore Cargo.lock`
 
 ## Generated code in the tests
 
-`crates/codegen/testdata/*.rs` is generated from the schemas next to it, and the tests of the tenant crates include it. After a change to the generator, update it:
+`crates/codegen/testdata/*.rs` is generated from the schemas next to it, and the tests of `cortenql_module` include it. After a change to the generator, update it:
 
 ```sh
 UPDATE_GENERATED=1 cargo test -p cortenql_codegen
