@@ -5,6 +5,8 @@ use crate::files::{fill, write_new};
 use crate::{name, Result};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+/// The release that this program is a part of. Without one, services use the main branch.
+const TAG: Option<&str> = option_env!("CORTENQL_TAG");
 
 /// Creates the service in a new folder of `parent`, and says how to run it.
 pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result<String> {
@@ -17,7 +19,7 @@ pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result
             return Err(format!("there is no Cargo.toml in {}", path.display()).into())
         }
         Some(path) => source("path", &std::path::absolute(path)?.display().to_string()),
-        None => source("git", REPOSITORY),
+        None => released(TAG),
     };
     let module = [("name", "greetings")];
     let files = [
@@ -42,6 +44,12 @@ pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result
 Then open http://localhost:8080/graphiql and try {{ greeting }}.
 To add a module, run `cortenql add module films` in the folder."
     ))
+}
+
+/// The framework of a release on GitHub, so that it fits the templates of this program.
+fn released(tag: Option<&str>) -> String {
+    let latest = source("git", REPOSITORY);
+    tag.map_or(latest.clone(), |tag| latest.replace(" }", &format!(", tag = \"{tag}\" }}")))
 }
 
 /// Where Cargo gets the framework, as the value of a dependency.
