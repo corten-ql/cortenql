@@ -6,6 +6,7 @@
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
 - `AccessChecks::field` with a field of an interface, such as `character::Name`, guards the field in every type that implements the interface. Before, this compiled, but it had no effect.
+- A service does not start if its own `CheckerExecutorFactory` has a check for an interface, a field of one, a union or a root type such as `Query`. The engine never runs such a check, so it had no effect either.
 
 ## 0.1.0 - 2026-12-24
 

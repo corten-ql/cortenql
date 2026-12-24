@@ -242,6 +242,26 @@ fn default_validation_of_checkers() {
 }
 
 #[test]
+fn checkers_that_would_never_run_are_refused() {
+    let schema = schema(
+        "interface Named { name: String } type User implements Named { name: String } union Any = User
+        extend type Mutation { rename: User }",
+    );
+    for (coordinate, expected) in [
+        ("Named", "the interface Named"),
+        ("Named.name", "the field Named.name of an interface"),
+        ("Any", "the union Any"),
+        ("Query", "the root type Query"),
+        ("Mutation", "the root type Mutation"),
+    ] {
+        let checker_executor_factory = Checkers::one(coordinate, TestChecker::default());
+        let factory = DispatcherRegistryFactory { checker_executor_factory, ..factory(&schema) };
+        let error = failure::<IllegalArgumentException>(factory.create(&schema, &[], &[]));
+        assert_contains(&error, &[&format!("The access check for {expected} would never run.")]);
+    }
+}
+
+#[test]
 fn missing_resolvers() {
     let schema = schema("type Foo { a: Int @resolver }");
     let missing_resolver_validator = Arc::new(MissingResolverValidator::new(schema.clone()));
