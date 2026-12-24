@@ -5,7 +5,8 @@ use std::sync::Arc;
 use crate::api::reflect::{Field, GraphQLType};
 use crate::api::resolver::{
     BatchFieldResolver, BatchNodeResolver, BatchedField, BatchedNode, FieldResolver, NodeResolver, Requirements,
-    ResolverField, ResolverNode, UnbatchedField, UnbatchedNode, Variable, VariableSource,
+    ResolverField, ResolverNode, SubscriptionField, SubscriptionResolver, UnbatchedField, UnbatchedNode, Variable,
+    VariableSource,
 };
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::field_resolver_executor::FieldResolverExecutor;
@@ -17,7 +18,7 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use log::info;
 
-use crate::runtime::field_executor::{Batched, FieldExecutor, FieldInvoker, Unbatched};
+use crate::runtime::field_executor::{Batched, FieldExecutor, FieldInvoker, Subscribing, Unbatched};
 use crate::runtime::node_executor::{NodeExecutor, NodeInvoker};
 
 /// What executors share with the rest of their module.
@@ -81,6 +82,10 @@ impl Resolvers {
     pub fn with_batch_field<F: BatchedField, R: BatchFieldResolver<F>>(self, resolver: R) -> Self {
         let requirements = resolver.requires();
         self.add_field::<F, _>(requirements, Batched(Arc::new(resolver)))
+    }
+    /// Adds the resolver of the subscription field `F`.
+    pub fn with_subscription<F: SubscriptionField, R: SubscriptionResolver<F>>(self, resolver: R) -> Self {
+        self.add_field::<F, _>(Requirements::default(), Subscribing(Arc::new(resolver)))
     }
     /// Adds the resolver of the node type `T`.
     pub fn with_node<T: UnbatchedNode, R: NodeResolver<T>>(self, resolver: R) -> Self {

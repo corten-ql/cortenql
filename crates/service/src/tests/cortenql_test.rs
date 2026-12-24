@@ -202,7 +202,7 @@ async fn a_subscription_gives_a_result_for_each_event() {
         let events = [json!(1), json!(null), json!(2)].map(|event| Ok(event.into()));
         Ok(EventSource::value(stream::iter(events).boxed()))
     });
-    let cortenql = module.builder(sdl).allow_subscriptions(true).build().await.unwrap();
+    let cortenql = module.builder(sdl).build().await.unwrap();
     let results = stream(&cortenql, "subscription { count }").await;
     let [Ok(first), Ok(second), Ok(third)] = &results[..] else { panic!("{results:?}") };
     assert_eq!([&data(json!({"count": 1})), &data(json!({"count": 2}))], [first, third]);
