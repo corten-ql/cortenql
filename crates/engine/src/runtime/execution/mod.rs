@@ -104,8 +104,6 @@ pub struct OperationRequest {
     pub root: EngineValue,
     /// The local context that the root fields start with.
     pub local_context: CompositeLocalContext,
-    /// Whether the plan may come from, and go into, the cache of the plan factory.
-    pub use_plan_cache: bool,
     /// Builds the plan of the operation.
     pub plan_factory: Arc<dyn QueryPlanFactory>,
     /// Observes the operation, its fields and its incremental results.
@@ -283,13 +281,7 @@ fn root_parameters(
         ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
     };
     let key = operation.operation_name.filter(|name| !name.is_empty()).map(|name| DocumentKey::Operation(Some(name)));
-    let query_plan = operation.plan_factory.build(
-        &plan_parameters,
-        &operation.document,
-        key,
-        Some(attribution),
-        operation.use_plan_cache,
-    )?;
+    let query_plan = operation.plan_factory.build(&plan_parameters, &operation.document, key, Some(attribution))?;
     // Each place in the response points to the plan. With a copy for this request, threads that run the same plan do
     // not slow each other down by counting those pointers.
     let query_plan = Arc::new(QueryPlan::clone(&query_plan));

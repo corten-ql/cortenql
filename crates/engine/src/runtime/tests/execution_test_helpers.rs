@@ -205,7 +205,6 @@ impl Setup {
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
             local_context: Default::default(),
-            use_plan_cache: false,
             plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
             instrumentation: Arc::new(WithFetchers {
                 fetchers: self.fetchers.clone(),
@@ -499,10 +498,9 @@ impl QueryPlanFactory for TestPlanFactory {
         document: &Document,
         document_key: Option<DocumentKey>,
         attribution: Option<ExecutionAttribution>,
-        use_cache: bool,
     ) -> Outcome<Arc<QueryPlan>> {
         let parameters = self.parameters(parameters);
-        DefaultQueryPlanFactory.build(&parameters, document, document_key, attribution, use_cache)
+        DefaultQueryPlanFactory.build(&parameters, document, document_key, attribution)
     }
     fn build_from_parsed_selections(
         &self,

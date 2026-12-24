@@ -129,13 +129,9 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
         document: &Document,
         document_key: Option<DocumentKey>,
         attribution: Option<ExecutionAttribution>,
-        use_cache: bool,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         let document_key = document_key.map_or_else(|| DocumentKey::first_of(document), Ok)?;
         let build = || build_document_plan(parameters, document, &document_key, attribution, &self.required_plans);
-        if !use_cache {
-            return build();
-        }
         let weigh = || {
             let operations = document.definitions.iter().filter_map(Definition::as_operation_definition);
             let selections = operations.map(|operation| &*operation.selection_set);
