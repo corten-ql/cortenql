@@ -206,6 +206,39 @@ mod unprovided {
         }
         film_count!();
     }
+    pub mod failing {
+        use super::*;
+
+        pub fn module() -> Result<Resolvers> {
+            resolvers!("failing")
+        }
+        #[provide]
+        fn count() -> Result<Count> {
+            Err(failure("cannot count"))
+        }
+        film_count!();
+    }
+    /// The types come from a macro, where `Arc` and `&` are not visible at first.
+    pub mod from_macro {
+        use super::*;
+
+        pub fn module() -> Result<Resolvers> {
+            resolvers!("from-macro")
+        }
+        macro_rules! provided_count {
+            ($output:ty, $context:ty, $service:ty) => {
+                #[provide]
+                fn count() -> $output {
+                    Ok(Arc::new(Count(1)))
+                }
+                #[resolver]
+                async fn film_count(_: $context, count: $service) -> FieldResult<statistics::FilmCount> {
+                    Ok(count.0)
+                }
+            };
+        }
+        provided_count!(Result<Arc<Count>>, FieldContext<statistics::FilmCount>, &Count);
+    }
 }
 /// Its path starts with the same letters, but it is not part of `team`.
 mod team_two {
@@ -295,7 +328,10 @@ fn services_that_cannot_be_made_are_named() {
     let circle = format!("Provided services need each other in a circle: {count} needs u8 needs {count}");
     assert_eq!(circle, message(unprovided::circle::module()));
     let orphan = "The provider count needs a u8, which is not in the services and which the module does not provide";
-    assert_eq!(orphan, message(unprovided::orphan::module()));
+    assert_eq!(format!("{orphan}. It provides: {count}"), message(unprovided::orphan::module()));
+    let failing = "The provider count failed: ForeignException: cannot count";
+    assert_eq!(failing, message(unprovided::failing::module()));
+    assert!(unprovided::from_macro::module().is_ok());
 }
 
 #[test]

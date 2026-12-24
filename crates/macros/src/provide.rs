@@ -3,6 +3,8 @@ use proc_macro2::{Span, TokenStream as Tokens};
 use quote::quote;
 use syn::{Error, FnArg, GenericArgument, Item, PathArguments, Result, ReturnType, Type};
 
+use crate::types::plain;
+
 /// The expansion of `#[provide]` on `item`. After a mistake, `item` is still there next to the compile error, so
 /// that code which uses it does not fail as well.
 pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
@@ -12,7 +14,7 @@ pub(crate) fn expand(arguments: Tokens, item: Tokens) -> Tokens {
 
 /// `Inner` if `ty` is written as `name<Inner>`, also with a path in front, such as `std::sync::Arc<Inner>`.
 fn inside<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
-    let Type::Path(path) = ty else { return None };
+    let Type::Path(path) = plain(ty) else { return None };
     let segment = path.path.segments.last().filter(|segment| segment.ident == name)?;
     let PathArguments::AngleBracketed(arguments) = &segment.arguments else { return None };
     match arguments.args.first() {
@@ -54,13 +56,19 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
             };
             let name = &signature.ident;
             let arguments = signature.inputs.iter().map(|argument| match argument {
+                FnArg::Typed(parameter) if matches!(plain(&parameter.ty), Type::Reference(_)) => {
+                    Err(Error::new_spanned(&parameter.ty, "a service that another one is made of is an `Arc<T>`"))
+                }
                 FnArg::Typed(_) => Ok(quote!(injector.require_for(stringify!(#name))?)),
                 FnArg::Receiver(_) => Err(Error::new_spanned(argument, "#[provide] needs a function outside an impl")),
             });
             let arguments = arguments.collect::<Result<Vec<_>>>()?;
             let call = quote!(#name(#(#arguments),*));
             let (output, call) = match inside(output, "Result") {
-                Some(output) => (output, quote!(#call?)),
+                Some(output) => {
+                    let failed = quote!(|error| injector.failed(stringify!(#name), error.into()));
+                    (output, quote!(#call.map_err(#failed)?))
+                }
                 None => (&**output, call),
             };
             match inside(output, "Arc") {
@@ -75,6 +83,7 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
             ::cortenql::module::runtime::registration::Provider::new(
                 ::cortenql::module::runtime::__cortenql_registration_path!(),
                 || ::core::any::TypeId::of::<#service>(),
+                || ::core::any::type_name::<#service>(),
                 |injector| {
                     // Not used by a struct or a function without parameters.
                     let _ = injector;
@@ -108,9 +117,9 @@ mod tests {
     fn a_function_is_called_with_a_service_for_each_parameter() {
         for (item, service, value) in [
             ("fn films() -> Films { todo!() }", "Films", ":: std :: sync :: Arc :: new (films ())"),
-            ("fn films() -> Result<Films> { todo!() }", "Films", ":: std :: sync :: Arc :: new (films () ?)"),
+            ("fn films() -> Result<Films> { todo!() }", "Films", ":: std :: sync :: Arc :: new (films () . map_err (| error | injector . failed (stringify ! (films) , error . into ())) ?)"),
             ("fn client() -> Arc<dyn Client> { todo!() }", "dyn Client", "client ()"),
-            ("fn client() -> cortenql::Result<sync::Arc<dyn Client>> { todo!() }", "dyn Client", "client () ?"),
+            ("fn client() -> cortenql::Result<sync::Arc<dyn Client>> { todo!() }", "dyn Client", "client () . map_err (| error | injector . failed (stringify ! (client) , error . into ())) ?"),
         ] {
             let code = entry_of(item);
             assert!(code.contains(&format!("TypeId :: of :: < {service} > ()")), "{code}");
@@ -128,6 +137,7 @@ mod tests {
             ("struct Films<T>(T);", "#[provide] cannot make a generic struct"),
             ("async fn films() -> Films { todo!() }", "cannot be async"),
             ("fn films<T>() -> Films { todo!() }", "cannot be generic"),
+            ("fn cast(films: &Films) -> Cast { todo!() }", "is an `Arc<T>`"),
             ("fn films() {}", "#[provide] needs a struct that has Default, or a function"),
         ] {
             let code = entry_of(item);

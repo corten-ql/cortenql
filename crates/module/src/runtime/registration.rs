@@ -8,9 +8,10 @@
 use std::any::{type_name, Any, TypeId};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 
 use crate::runtime::resolvers::Resolvers;
 
@@ -86,17 +87,21 @@ pub struct Provider {
     rust_module: RustModule,
     /// The `T` of the `Arc<T>` that resolvers ask for.
     type_id: fn() -> TypeId,
+    /// The name of that type, for messages.
+    type_name: fn() -> &'static str,
     /// Makes the service. What it needs itself, it takes from the injector.
     provide: fn(&Injector<'_>) -> Result<Service, Throwable>,
 }
 impl Provider {
-    /// Called by the code that `#[provide]` generates. `provide` must return an `Arc` of the type of `type_id`.
+    /// Called by the code that `#[provide]` generates. `provide` must return an `Arc` of the type of `type_id`, and
+    /// `type_name` is the name of the same type.
     pub const fn new(
         rust_module: RustModule,
         type_id: fn() -> TypeId,
+        type_name: fn() -> &'static str,
         provide: fn(&Injector<'_>) -> Result<Service, Throwable>,
     ) -> Self {
-        Self { rust_module, type_id, provide }
+        Self { rust_module, type_id, type_name, provide }
     }
 }
 inventory::collect!(Provider);
@@ -124,6 +129,11 @@ impl Injector<'_> {
         self.find(&format!("The provider {provider}"))
     }
 
+    /// The error for a function with `#[provide]` that returned `cause`. Used by `#[provide]`.
+    pub fn failed(&self, provider: &'static str, cause: Throwable) -> Throwable {
+        ProviderFailed { provider, cause }.into()
+    }
+
     fn find<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Throwable> {
         if let Some(given) = self.given.get() {
             return Ok(given);
@@ -134,11 +144,15 @@ impl Injector<'_> {
             return Ok(made);
         }
         let error = |message: String| Err(IllegalArgumentException(message).into());
-        let is_for_type = |it: &&Provider| it.rust_module.is_inside(&self.rust_module) && (it.type_id)() == id;
-        let mut providers = inventory::iter::<Provider>().filter(is_for_type);
+        let provided = || inventory::iter::<Provider>().filter(|it| it.rust_module.is_inside(&self.rust_module));
+        let mut providers = provided().filter(|it| (it.type_id)() == id);
         let Some(provider) = providers.next() else {
+            let mut names: Vec<_> = provided().map(|it| (it.type_name)()).collect();
+            names.sort_unstable();
+            // Shows a service that is there as another type, such as an `Arc` of the one that is needed.
+            let others = if names.is_empty() { String::new() } else { format!(". It provides: {}", names.join(", ")) };
             return error(format!(
-                "{wanted_by} needs a {name}, which is not in the services and which the module does not provide"
+                "{wanted_by} needs a {name}, which is not in the services and which the module does not provide{others}"
             ));
         };
         if providers.next().is_some() {
@@ -157,6 +171,24 @@ impl Injector<'_> {
         };
         self.made.borrow_mut().insert(id, service);
         Ok(made)
+    }
+}
+
+/// A function with `#[provide]` returned an error.
+#[derive(Debug)]
+struct ProviderFailed {
+    provider: &'static str,
+    cause: Throwable,
+}
+impl fmt::Display for ProviderFailed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "The provider {} failed: {}", self.provider, self.cause)
+    }
+}
+impl std::error::Error for ProviderFailed {}
+impl CortenQLException for ProviderFailed {
+    fn throwable_cause(&self) -> Option<&Throwable> {
+        Some(&self.cause)
     }
 }
 
