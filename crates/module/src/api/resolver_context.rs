@@ -49,7 +49,7 @@ impl Deref for ResolverContext {
 }
 
 impl ResolverContext {
-    /// Called by the tenant runtime. `fragments` are the named fragments of the module.
+    /// Called by the runtime. `fragments` are the named fragments of the module.
     pub fn new(engine: Arc<dyn EngineExecutionContext>, fragments: Arc<FragmentDefinitions>) -> Self {
         let context = Context::from_engine(&*engine);
         Self(Arc::new(ResolverInner { context, engine, fragments }))
@@ -187,7 +187,7 @@ impl<F: ResolverField> Deref for FieldContext<F> {
 }
 
 impl<F: ResolverField> FieldContext<F> {
-    /// Called by the tenant runtime.
+    /// Called by the runtime.
     pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Throwable> {
         let arguments = F::Arguments::from_data(&resolver, &selector.arguments)?;
         Ok(Self(Arc::new(FieldInner {
@@ -316,12 +316,12 @@ impl<T> fmt::Debug for NodeContext<T> {
 }
 
 impl<T: NodeObject> NodeContext<T> {
-    /// Called by the tenant runtime.
+    /// Called by the runtime.
     pub fn new(resolver: ResolverContext, selector: &NodeSelector) -> Result<Self, Throwable> {
         let id = resolver.deserialize_global_id(&selector.id)?;
         Ok(Self(Arc::new(NodeInner { resolver, id, selections: selector.selections.clone() })))
     }
-    /// The ID of the node to load. Use `internal_id()` for the key of the tenant's own data.
+    /// The ID of the node to load. Use `internal_id()` for the key of the module's own data.
     pub fn id(&self) -> &GlobalID<T> {
         &self.0.id
     }
@@ -345,7 +345,7 @@ pub struct VariablesContext<A> {
     arguments: A,
 }
 impl<A: Arguments> VariablesContext<A> {
-    /// Called by the tenant runtime.
+    /// Called by the runtime.
     pub fn new(context: Context, arguments: &JsonMap) -> Result<Self, Throwable> {
         let arguments = A::from_data(&context, arguments)?;
         Ok(Self { context, arguments })

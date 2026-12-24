@@ -10,7 +10,7 @@ use crate::api::scalars::BackingData;
 use super::starwars::*;
 use super::*;
 
-fn with_films() -> TenantModule {
+fn with_films() -> Resolvers {
     module().field::<query::Film, _>(|ctx| async move {
         let Some(id) = ctx.arguments().id().ok() else { return Ok(None) };
         let title = format!("Film {}", id.internal_id());

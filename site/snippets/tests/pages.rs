@@ -39,7 +39,7 @@ async fn page(name: &str, service: impl Future<Output = Result<CortenQL>>) {
 #[tokio::test]
 async fn the_responses_are_those_of_the_pages() {
     page("schema", schema::service()).await;
-    page("tenants", tenants::service()).await;
+    page("modules", modules::service()).await;
     page("fields", fields::service()).await;
     page("fields", provided::service()).await;
     page("requirements", requirements::service()).await;
@@ -55,8 +55,8 @@ async fn the_responses_are_those_of_the_pages() {
 }
 
 #[tokio::test]
-async fn a_tenant_that_is_left_out_takes_its_fields_along() {
-    let service = tenants::books_only().await.unwrap();
+async fn a_module_that_is_left_out_takes_its_fields_along() {
+    let service = modules::books_only().await.unwrap();
     let response = execute(&service, ExecutionInput::new("{ bookOfTheWeek }")).await;
     assert_eq!(json!({ "data": { "bookOfTheWeek": "Tides" } }), response);
     let response = execute(&service, ExecutionInput::new("{ nextReading }")).await;

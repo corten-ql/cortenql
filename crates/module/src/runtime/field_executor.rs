@@ -1,4 +1,4 @@
-//! Adapts field resolvers of the tenant API to the executors that the engine calls.
+//! Adapts field resolvers of [`api`](crate::api) to the executors that the engine calls.
 //!
 //! A [`FieldExecutor`] holds what the engine has to know about a resolver: its required selections, its
 //! variables and its metadata. Its invoker, [`Unbatched`] or [`Batched`], makes the contexts and calls the
@@ -86,7 +86,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         variables: Vec<SelectionSetVariable>,
         variables_provider: Option<VariablesProvider<F::Arguments>>,
         fragments: Arc<FragmentDefinitions>,
-        tenant: TenantModuleMetadata,
+        module: TenantModuleMetadata,
     ) -> Result<Self, Throwable> {
         let name = I::resolver_name();
         let parse = |type_name: &str, fragment: Option<&str>| {
@@ -120,7 +120,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         Ok(Self {
             invoker,
             id: format!("{}.{}", <F::Parent as GraphQLType>::NAME, <F as Field>::NAME),
-            metadata: ResolverMetadata::for_modern(name, ResolverType::Field, Some(tenant)),
+            metadata: ResolverMetadata::for_modern(name, ResolverType::Field, Some(module)),
             fragments,
             required,
             argument_variables,

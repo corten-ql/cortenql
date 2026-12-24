@@ -1,10 +1,10 @@
-//! Services composed of tenants that each bring their schema and their resolvers.
+//! Services composed of modules that each bring their schema and their resolvers.
 use std::sync::Arc;
 
 use cortenql::prelude::*;
 use serde_json::{json, Value};
 
-/// What a tenant answers with. Both tenants use this type, each with its own value.
+/// What a module answers with. Both modules use this type, each with its own value.
 pub struct Answer(&'static str);
 
 mod characters {
@@ -27,21 +27,18 @@ mod characters {
         Ok(answer.0.into())
     }
 
-    pub fn module(answer: &'static str) -> Result<Tenant> {
-        Ok(Tenant::new(
-            generated::SDL,
-            tenant_module!("characters", Services::default().with(Arc::new(Answer(answer))))?,
-        ))
+    pub fn module(answer: &'static str) -> Result<Module> {
+        Ok(Module::new(generated::SDL, resolvers!("characters", Services::default().with(Arc::new(Answer(answer))))?))
     }
-    pub fn without_services() -> Result<Tenant> {
-        Ok(Tenant::new(generated::SDL, tenant_module!("characters")?))
+    pub fn without_services() -> Result<Module> {
+        Ok(Module::new(generated::SDL, resolvers!("characters")?))
     }
     /// The same resolvers under another name, without a schema.
-    pub fn resolvers_again() -> Result<Tenant> {
-        Ok(Tenant::new("", tenant_module!("characters again", Services::default().with(Arc::new(Answer("Han"))))?))
+    pub fn resolvers_again() -> Result<Module> {
+        Ok(Module::new("", resolvers!("characters again", Services::default().with(Arc::new(Answer("Han"))))?))
     }
-    pub fn schema_only() -> Tenant {
-        Tenant::new(generated::SDL, TenantModule::new("characters"))
+    pub fn schema_only() -> Module {
+        Module::new(generated::SDL, Resolvers::new("characters"))
     }
 }
 
@@ -60,8 +57,8 @@ mod planets {
         Ok(answer.0.into())
     }
 
-    pub fn module(answer: &'static str) -> Result<Tenant> {
-        Ok(Tenant::new(generated::SDL, tenant_module!("planets", Services::default().with(Arc::new(Answer(answer))))?))
+    pub fn module(answer: &'static str) -> Result<Module> {
+        Ok(Module::new(generated::SDL, resolvers!("planets", Services::default().with(Arc::new(Answer(answer))))?))
     }
 }
 
@@ -74,8 +71,8 @@ mod clash {
         cortenql::schema!("tests/schema/clash.graphqls");
     }
 
-    pub fn module() -> Tenant {
-        Tenant::new(generated::SDL, TenantModule::new("clash"))
+    pub fn module() -> Module {
+        Module::new(generated::SDL, Resolvers::new("clash"))
     }
 }
 
@@ -84,8 +81,8 @@ async fn run(service: &CortenQL, query: &str) -> Value {
     Value::Object(result.to_specification())
 }
 
-async fn build_error(tenants: impl IntoIterator<Item = Tenant>) -> String {
-    let error = compose(tenants).unwrap().build().await.err().expect("the service must not start");
+async fn build_error(modules: impl IntoIterator<Item = Module>) -> String {
+    let error = compose(modules).unwrap().build().await.err().expect("the service must not start");
     let mut text = error.to_string();
     let mut cause = std::error::Error::source(&*error);
     while let Some(error) = cause {
@@ -96,7 +93,7 @@ async fn build_error(tenants: impl IntoIterator<Item = Tenant>) -> String {
 }
 
 #[tokio::test]
-async fn tenants_answer_one_operation_in_either_order() -> Result<()> {
+async fn modules_answer_one_operation_in_either_order() -> Result<()> {
     let expected = json!({ "data": { "hero": "Leia", "planet": "Alderaan" } });
     let service = compose([characters::module("Leia")?, planets::module("Alderaan")?])?.build().await?;
     assert_eq!(expected, run(&service, "{ hero planet }").await);
@@ -106,7 +103,7 @@ async fn tenants_answer_one_operation_in_either_order() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_tenant_that_is_left_out_takes_its_field_with_it() -> Result<()> {
+async fn a_module_that_is_left_out_takes_its_field_with_it() -> Result<()> {
     let service = compose([characters::module("Leia")?])?.build().await?;
     assert_eq!(json!({ "data": { "hero": "Leia" } }), run(&service, "{ hero }").await);
     let response = run(&service, "{ planet }").await;
@@ -123,7 +120,7 @@ async fn a_tenant_that_is_left_out_takes_its_field_with_it() -> Result<()> {
 }
 
 #[tokio::test]
-async fn services_in_one_process_do_not_share_tenants_or_state() -> Result<()> {
+async fn services_in_one_process_do_not_share_modules_or_state() -> Result<()> {
     let both = compose([characters::module("Leia")?, planets::module("Alderaan")?])?.build().await?;
     let only_characters = compose([characters::module("Luke")?])?.build().await?;
     let only_planets = compose([planets::module("Tatooine")?])?.build().await?;
@@ -138,7 +135,7 @@ async fn services_in_one_process_do_not_share_tenants_or_state() -> Result<()> {
 }
 
 #[tokio::test]
-async fn each_tenant_gets_the_service_of_its_own_module() -> Result<()> {
+async fn each_module_gets_its_own_service() -> Result<()> {
     // Both resolvers ask for an `Arc<Answer>`.
     let service = compose([characters::module("from characters")?, planets::module("from planets")?])?.build().await?;
     let expected = json!({ "data": { "hero": "from characters", "planet": "from planets" } });
@@ -150,22 +147,22 @@ async fn each_tenant_gets_the_service_of_its_own_module() -> Result<()> {
 }
 
 #[tokio::test]
-async fn a_tenant_twice() -> Result<()> {
+async fn a_module_twice() -> Result<()> {
     let error = compose([characters::module("Leia")?, planets::module("Alderaan")?, characters::module("Luke")?]);
     let error = error.err().expect("the name is taken").to_string();
-    assert!(error.contains("Tenant 'characters' is composed more than once"), "{error}");
+    assert!(error.contains("Module 'characters' is composed more than once"), "{error}");
     Ok(())
 }
 
 #[tokio::test]
-async fn two_tenants_define_one_field() -> Result<()> {
+async fn two_modules_define_one_field() -> Result<()> {
     let error = build_error([characters::module("Leia")?, clash::module()]).await;
     assert!(error.contains("hero"), "{error}");
     Ok(())
 }
 
 #[tokio::test]
-async fn two_tenants_resolve_one_field() -> Result<()> {
+async fn two_modules_resolve_one_field() -> Result<()> {
     let error = build_error([characters::module("Leia")?, characters::resolvers_again()?]).await;
     assert!(error.contains("Query.hero"), "{error}");
     assert!(error.contains("characters again"), "{error}");

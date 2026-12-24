@@ -65,6 +65,6 @@ async fn copies_in_stock(
 
 /// The service of this page on this database.
 pub async fn service(database: Arc<Database>) -> Result<CortenQL> {
-    let module = tenant_module!("books", Services::default().with(database))?;
-    compose([Tenant::new(generated::SDL, module)])?.build().await
+    let module = resolvers!("books", Services::default().with(database))?;
+    compose([Module::new(generated::SDL, module)])?.build().await
 }

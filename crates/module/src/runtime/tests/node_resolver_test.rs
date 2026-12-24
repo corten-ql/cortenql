@@ -5,7 +5,7 @@ use crate::api::batching::{batch_by_own_fields, selections};
 use super::starwars::*;
 use super::*;
 
-fn with_film_nodes() -> TenantModule {
+fn with_film_nodes() -> Resolvers {
     module().node::<Film, _>(|ctx| async move {
         if ctx.id().internal_id() == "0" {
             return Err(failure("no such film"));
@@ -19,7 +19,7 @@ fn nodes(type_name: &str, ids: &[&str], selections: &str) -> String {
     format!("{{ nodes(ids: {}) {{ {selections} }} }}", json!(ids))
 }
 /// A resolver for humans that has the ID as their name.
-fn with_humans<O>(resolve: impl Fn(Vec<NodeContext<Human>>) -> O + Send + Sync + 'static) -> TenantModule
+fn with_humans<O>(resolve: impl Fn(Vec<NodeContext<Human>>) -> O + Send + Sync + 'static) -> Resolvers
 where
     O: Future<Output = Result<NodeResults<Human>>> + Send + 'static,
 {

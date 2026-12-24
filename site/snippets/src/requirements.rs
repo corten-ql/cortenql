@@ -35,5 +35,5 @@ async fn label(ctx: FieldContext<book::Label>) -> FieldResult<book::Label> {
 
 /// The service of this page.
 pub async fn service() -> Result<CortenQL> {
-    compose([Tenant::new(generated::SDL, tenant_module!("books")?)])?.build().await
+    compose([Module::new(generated::SDL, resolvers!("books")?)])?.build().await
 }

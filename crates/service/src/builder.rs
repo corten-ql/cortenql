@@ -39,7 +39,7 @@ type CheckerExecutorFactoryCreator =
 /// The settings of a service. Create one with `CortenQL::builder()`.
 ///
 /// It needs at least its schema ([`with_schema_configuration`](Self::with_schema_configuration)), and normally
-/// the resolvers of its tenant modules ([`with_modules`](Self::with_modules)). Everything else has a default.
+/// the resolvers of its modules ([`with_modules`](Self::with_modules)). Everything else has a default.
 /// [`build`](Self::build) validates the schema and the modules, so a service with a missing resolver or an
 /// invalid required selection does not start.
 ///
@@ -95,12 +95,12 @@ impl CortenQLBuilder {
         self
     }
     /// Replaces the schemas that clients can use, as [`SchemaConfiguration::with_scopes`] does. For a service that
-    /// gets its schema from its tenants. It does not matter whether the schema is set before or after.
+    /// gets its schema from its modules. It does not matter whether the schema is set before or after.
     pub fn with_scopes(mut self, scopes: impl IntoIterator<Item = ScopeConfig>) -> Self {
         self.scopes = Some(scopes.into_iter().collect());
         self
     }
-    /// Adds the resolvers of tenant modules, as `load_modules` of the tenant runtime returns them. Can be called
+    /// Adds the resolvers of modules, as `load_modules` returns them. Can be called
     /// several times.
     pub fn with_modules(mut self, modules: impl IntoIterator<Item = ModuleResolvers>) -> Self {
         self.modules.extend(modules);
@@ -185,7 +185,7 @@ impl CortenQLBuilder {
         self.engine_configuration.resolver_instrumentation = instrumentation;
         self
     }
-    /// All tenants share this codec, so that they understand the IDs of each other.
+    /// All modules share this codec, so that they understand the IDs of each other.
     pub fn with_global_id_codec(mut self, codec: Arc<dyn GlobalIDCodec>) -> Self {
         self.engine_configuration.global_id_codec = codec;
         self

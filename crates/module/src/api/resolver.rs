@@ -107,7 +107,7 @@ impl Variable {
 pub struct VariablesProvider<A> {
     /// The name and type of each variable, such as `"first: Int"`.
     types: Vec<String>,
-    /// The function of the tenant.
+    /// The function of the module.
     provide: Arc<dyn Fn(VariablesContext<A>) -> BoxFuture<'static, Result<Variables, Throwable>> + Send + Sync>,
 }
 impl<A> VariablesProvider<A> {
@@ -124,7 +124,7 @@ impl<A> VariablesProvider<A> {
     pub fn types(&self) -> &[String] {
         &self.types
     }
-    /// Calls the function. The tenant runtime does this once the arguments of the field are known, and fails the
+    /// Calls the function. The runtime does this once the arguments of the field are known, and fails the
     /// resolver if the result does not have exactly the declared variables.
     pub fn provide(&self, context: VariablesContext<A>) -> BoxFuture<'static, Result<Variables, Throwable>> {
         (self.provide)(context)

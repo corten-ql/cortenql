@@ -33,5 +33,5 @@ async fn price(ctx: FieldContext<query::Price>, prices: &Prices) -> FieldResult<
 
 /// The service of `fields.rs`, but nobody has to give it the prices.
 pub async fn service() -> Result<CortenQL> {
-    compose([Tenant::new(generated::SDL, tenant_module!("prices")?)])?.build().await
+    compose([Module::new(generated::SDL, resolvers!("prices")?)])?.build().await
 }
