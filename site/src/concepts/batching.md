@@ -49,3 +49,5 @@ There is nothing to configure. The engine collects the calls of the same resolve
 ## Fetch only what is needed
 
 With `isSelective: true` a resolver can also see what is selected, and leave out expensive fields that nobody asked for. [`batching.rs`](repo:examples/tutorials/src/batching.rs) in the tutorials combines both.
+
+The resolver also sees the fields that nobody selected but that others need, such as those that the resolver or the access check of a field below it requires. So it is enough to return what `ctx.selections()` contains.

@@ -1,0 +1,422 @@
+//! Finds out what is needed of each object before its resolver is called.
+//!
+//! A selective resolver leaves out what it is not asked for. The client's selections are not enough to ask for,
+//! because resolvers and access checks require fields too, of objects anywhere in the operation. [`NeededFields`]
+//! goes through the plan of an operation and through all plans that it can lead to, and writes down which fields
+//! each of them reads from which object. It has one [`NeededObject`] for each path of fields, so all items of a
+//! list share theirs.
+//!
+//! What depends on data is not known yet. If the type of an object is open, the fields for all its types are needed.
+//! A field with `@skip` or `@include` is needed if the value of the variable comes from another resolver. An argument
+//! with such a variable cannot be asked for at all.
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+
+use apollo_compiler::ast;
+use apollo_compiler::collections::IndexMap;
+use apollo_compiler::{Name, Node};
+use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::extensions::is_parent_field;
+use cortenql_graphql::value_extensions::collect_variable_references;
+use cortenql_graphql::values_resolver::{argument_values, coerce_variable_values};
+
+use crate::api::JsonMap;
+use crate::runtime::constraints::{is_conditional_directive, Ctx};
+use crate::runtime::execution::field_helpers::ResolverSelections;
+use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
+use crate::runtime::mat::{typename_syntax, VariableInliner};
+use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
+use crate::runtime::value::Outcome;
+
+/// How many levels below a resolver it is told about. Deeper objects have resolvers of their own, and syntax that is
+/// nested without a limit could overflow the stack.
+const MAX_LEVELS: usize = 100;
+
+/// The name of a field, and its alias if that is another one. Each alias has a result of its own.
+type FieldKey = (Name, Option<Name>);
+fn key(name: &Name, alias: Option<&Name>) -> FieldKey {
+    (name.clone(), alias.filter(|alias| *alias != name).cloned())
+}
+
+/// The objects of an operation, or of a query that a resolver runs, with the fields that are read from them.
+pub struct NeededFields {
+    /// The root of the operation is the first one.
+    objects: Vec<NeededObject>,
+    /// The object of the query type, which every plan can read from. The root if that has this type.
+    query: usize,
+}
+
+/// What is read from the objects at one place of the operation.
+#[derive(Default)]
+struct NeededObject {
+    /// The object with the field that leads here, for `@parent`.
+    parent: Option<usize>,
+    fields: IndexMap<FieldKey, NeededField>,
+    /// The arguments that the resolver of the object is told for each field. An object has one value for a field,
+    /// so only the first ones count. Those are of the operation, if it selects the field.
+    arguments: HashMap<Name, JsonMap>,
+    /// What the resolver of the object was told.
+    told: ResolverSelections,
+}
+
+/// A field that is read from an object.
+#[derive(Default)]
+struct NeededField {
+    occurrences: Vec<Occurrence>,
+    /// The object that it leads to, if it has selections.
+    object: Option<usize>,
+}
+
+/// A place that selects a field.
+struct Occurrence {
+    /// The type that the field is selected on.
+    on: Name,
+    /// The field without `@skip` and `@include`, and with values in place of variables if they are known.
+    syntax: Node<ast::Field>,
+    /// The coerced arguments. `None` if they depend on data, so that nobody can be told about them yet.
+    arguments: Option<JsonMap>,
+    /// The plan that selects the field.
+    plan: Arc<QueryPlan>,
+    /// Whether the field is selected through a `@parent` field, and not where the object itself is selected.
+    is_through_parent: bool,
+}
+
+/// Selections that still have to be looked at.
+#[derive(Clone)]
+struct Todo {
+    object: usize,
+    set: Arc<SelectionSet>,
+    plan: Arc<QueryPlan>,
+    /// The variables of the plan. `None` if one of them depends on data.
+    variables: Option<Arc<JsonMap>>,
+    is_through_parent: bool,
+}
+
+impl NeededFields {
+    /// The object that the current field is on, with what is needed of the objects around and below it.
+    ///
+    /// They are worked out when the first field of an operation asks for them. `None` if no plan has the object,
+    /// which should not happen.
+    fn at(field: &ExecutionParameters) -> Outcome<Option<(Arc<Self>, usize)>> {
+        let mut path = Vec::new();
+        let Some((root, is_below_query)) = path_to_root(field, &mut path) else { return Ok(None) };
+        let known = &root.plan.needed_fields;
+        let needed = match known.get() {
+            Some(needed) => needed.clone(),
+            None => {
+                let new = Arc::new(Builder::build(root)?);
+                known.get_or_init(|| new).clone()
+            }
+        };
+        let start = if is_below_query { needed.query } else { 0 };
+        let object = path.iter().rev().try_fold(start, |object, key| needed.objects[object].fields.get(key)?.object);
+        Ok(object.map(|object| (needed, object)))
+    }
+
+    /// Whether everything that is needed of the object is selected in this plan, where the object is.
+    fn is_selected_in(&self, object: usize, plan: &Arc<QueryPlan>) -> bool {
+        let mut todo = vec![object];
+        while let Some(object) = todo.pop() {
+            for field in self.objects[object].fields.values() {
+                if !field.occurrences.iter().all(|other| Arc::ptr_eq(&other.plan, plan) && !other.is_through_parent) {
+                    return false;
+                }
+                todo.extend(field.object);
+            }
+        }
+        true
+    }
+}
+
+/// What the resolver of a field is told: everything that is needed of the object that the field leads to.
+pub struct Told {
+    needed: Arc<NeededFields>,
+    object: usize,
+}
+impl Told {
+    /// For the field with these parameters.
+    pub fn new(field: &ExecutionParameters) -> Outcome<Option<Self>> {
+        let Some((needed, object)) = NeededFields::at(field)? else { return Ok(None) };
+        let collected = field.field()?;
+        let field = needed.objects[object].fields.get(&key(collected.field_name(), collected.alias()));
+        let object = field.and_then(|field| field.object);
+        Ok(object.map(|object| Self { needed, object }))
+    }
+
+    /// What was told before, for the other items of a list.
+    pub fn known(&self) -> &ResolverSelections {
+        &self.needed.objects[self.object].told
+    }
+
+    /// The selections on `type_name`, as syntax without variables and fragments.
+    ///
+    /// `None` if all of them are selected on the field in its own plan, so that the syntax there is enough.
+    pub fn selections(&self, field: &ExecutionParameters, type_name: &Name) -> Option<Vec<ast::Selection>> {
+        let is_enough = self.needed.is_selected_in(self.object, &field.plan.query_plan);
+        (!is_enough).then(|| self.syntax(field, self.object, type_name, MAX_LEVELS))
+    }
+
+    fn syntax(
+        &self,
+        field: &ExecutionParameters,
+        object: usize,
+        type_name: &Name,
+        levels: usize,
+    ) -> Vec<ast::Selection> {
+        let NeededObject { fields, arguments, .. } = &self.needed.objects[object];
+        let mut selections = Vec::new();
+        for ((name, _), needed) in fields {
+            let mut types = HashSet::new();
+            for occurrence in &needed.occurrences {
+                let syntax = match (&occurrence.arguments, arguments.get(name)) {
+                    (Some(own), Some(told)) if own == told => Some(occurrence.syntax.clone()),
+                    // The variables of the plan that runs now have values already.
+                    (None, None) if Arc::ptr_eq(&occurrence.plan, &field.plan.query_plan) => {
+                        let variables = &field.plan.coerced_variables;
+                        with_values(field, &occurrence.on, &occurrence.syntax, variables).map(|(syntax, _)| syntax)
+                    }
+                    _ => None,
+                };
+                let Some(mut syntax) = syntax else { continue };
+                if !types.insert(&occurrence.on) {
+                    continue;
+                }
+                if let Some(below) = needed.object {
+                    let schema = field.schema().schema();
+                    let definition = schema.type_field(&occurrence.on, name).ok();
+                    let below = definition
+                        .filter(|_| levels > 0)
+                        .map(|definition| self.syntax(field, below, definition.ty.inner_named_type(), levels - 1));
+                    let below = below.filter(|below| !below.is_empty());
+                    syntax.make_mut().selection_set =
+                        below.unwrap_or_else(|| vec![ast::Selection::Field(typename_syntax())]);
+                }
+                let syntax = ast::Selection::Field(syntax);
+                selections.push(match occurrence.on == *type_name {
+                    true => syntax,
+                    false => ast::Selection::InlineFragment(Node::new(ast::InlineFragment {
+                        type_condition: Some(occurrence.on.clone()),
+                        directives: Default::default(),
+                        selection_set: vec![syntax],
+                    })),
+                });
+            }
+        }
+        selections
+    }
+}
+
+/// The root of the operation, or of the query of a resolver, that the current field is in. `path` gets the fields
+/// from the current object up to the root, or up to the query type. The result says whether it was the query type.
+fn path_to_root<'a>(
+    field: &'a ExecutionParameters,
+    path: &mut Vec<FieldKey>,
+) -> Option<(&'a ExecutionParameters, bool)> {
+    let mut place = field;
+    let mut is_below_query = false;
+    loop {
+        let from = match &place.origin {
+            ExecutionOrigin::Root => return Some((place, is_below_query)),
+            ExecutionOrigin::Field(object) => {
+                place = object;
+                continue;
+            }
+            ExecutionOrigin::ObjectTraversal(field) => field,
+            ExecutionOrigin::ChildQueryPlan(from, target) => {
+                use ChildQueryPlanTarget::*;
+                if matches!(target, IsolatedRootResults { .. } | ExplicitObjectResult(_)) {
+                    return Some((place, is_below_query));
+                }
+                let is_on_query = place.is_query_type(place.plan.query_plan.parent_type());
+                is_below_query |= is_on_query && !matches!(target, CurrentObjectResult);
+                if !matches!(target, ResolvedFieldObjectResult { .. }) {
+                    place = from;
+                    continue;
+                }
+                from
+            }
+        };
+        if !is_below_query {
+            let field = from.field.as_ref()?;
+            path.push(key(field.field_name(), field.alias()));
+        }
+        place = from;
+    }
+}
+
+/// The field with these variables in its arguments and directives, and its coerced arguments. `None` if an argument
+/// is not valid, which is an error where the field is executed.
+fn with_values(
+    parameters: &ExecutionParameters,
+    on: &Name,
+    field: &Node<ast::Field>,
+    variables: &Arc<JsonMap>,
+) -> Option<(Node<ast::Field>, JsonMap)> {
+    let schema = parameters.schema();
+    let argument_definitions = schema.schema().type_field(on, &field.name).ok()?.arguments.clone();
+    let arguments = argument_values(schema.schema(), &argument_definitions, &field.arguments, variables).ok()?;
+    let inliner = VariableInliner { schema: schema.clone(), variables: variables.clone(), argument_definitions };
+    Some((inliner.field(field).ok()?, arguments))
+}
+
+/// Goes through the plan of an operation and those that it leads to.
+struct Builder<'a> {
+    /// The root of the operation.
+    root: &'a ExecutionParameters,
+    needed: NeededFields,
+    /// Finds the required plans.
+    index: QueryPlanIndex,
+    /// In order, so that the operation comes first on each object.
+    todo: VecDeque<Todo>,
+    /// The selection sets that were added to an object, by the object and the addresses of the set and its variables.
+    /// Keeping them also keeps the addresses from being used again.
+    seen: HashMap<(usize, usize, usize), (Arc<SelectionSet>, Option<Arc<JsonMap>>)>,
+    /// For all plans without variables.
+    no_variables: Arc<JsonMap>,
+}
+impl<'a> Builder<'a> {
+    fn build(root: &'a ExecutionParameters) -> Outcome<NeededFields> {
+        let plan = &root.plan.query_plan;
+        let mut objects = vec![NeededObject::default()];
+        if !root.is_query_type(plan.parent_type()) {
+            objects.push(NeededObject::default());
+        }
+        let needed = NeededFields { query: objects.len() - 1, objects };
+        let mut builder = Self {
+            root,
+            needed,
+            index: plan.index(),
+            todo: VecDeque::new(),
+            seen: HashMap::new(),
+            no_variables: Arc::default(),
+        };
+        builder.todo.push_back(Todo {
+            object: 0,
+            set: plan.selection_set.clone(),
+            plan: plan.clone(),
+            variables: Some(root.plan.coerced_variables.clone()),
+            is_through_parent: false,
+        });
+        while let Some(todo) = builder.todo.pop_front() {
+            builder.add_selections(todo)?;
+        }
+        Ok(builder.needed)
+    }
+
+    /// Adds a plan that is executed on this object, or on the query type, with those for its variables. `arguments`
+    /// are those of the field that requires it, if they are known.
+    fn add_plan(&mut self, object: usize, plan: &Arc<QueryPlan>, arguments: Option<&JsonMap>) {
+        let mut plans = vec![plan.clone()];
+        while let Some(plan) = plans.pop() {
+            let is_on_query = self.root.is_query_type(plan.parent_type());
+            plans.extend(plan.child_plan_ids.iter().filter_map(|id| self.index.get(id)).cloned());
+            let object = if is_on_query { self.needed.query } else { object };
+            let (set, variables) = (plan.selection_set.clone(), self.variables(&plan, arguments));
+            self.todo.push_back(Todo { object, set, plan, variables, is_through_parent: false });
+        }
+    }
+    /// The variables of a plan, if they are known.
+    fn variables(&self, plan: &QueryPlan, arguments: Option<&JsonMap>) -> Option<Arc<JsonMap>> {
+        if plan.variables_resolvers.is_empty() {
+            return Some(self.no_variables.clone());
+        }
+        let mut values = JsonMap::new();
+        for resolver in &plan.variables_resolvers {
+            values.extend(resolver.known_values(arguments?)?);
+        }
+        coerce_variable_values(self.root.schema().schema(), &plan.variable_definitions, &values).ok().map(Arc::new)
+    }
+
+    /// Adds the fields of a selection set, with the fragments in it, and what each of them leads to.
+    fn add_selections(&mut self, todo: Todo) -> Outcome<()> {
+        let context = Ctx { variables: todo.variables.as_deref(), parent_types: None };
+        let address = todo.variables.as_ref().map_or(0, |variables| Arc::as_ptr(variables) as usize);
+        let mut sets = vec![todo.set.clone()];
+        while let Some(set) = sets.pop() {
+            let place = (todo.object, Arc::as_ptr(&set) as usize, address);
+            if self.seen.insert(place, (set.clone(), todo.variables.clone())).is_some() {
+                continue;
+            }
+            // The last one is taken first.
+            let mut fragments = Vec::new();
+            for selection in &set.selections {
+                if selection.constraints().solve(context).is_drop() {
+                    continue;
+                }
+                match selection {
+                    Selection::Field(field) => self.add_field(&todo, &set.parent_type, field)?,
+                    Selection::InlineFragment(fragment) => fragments.push(fragment.selection_set.clone()),
+                    Selection::FragmentSpread(spread) => {
+                        let fragment = todo.plan.fragments.get(&spread.name);
+                        fragments.extend(fragment.map(|fragment| fragment.selection_set.clone()));
+                    }
+                }
+            }
+            sets.extend(fragments.into_iter().rev());
+        }
+        Ok(())
+    }
+
+    fn add_field(&mut self, todo: &Todo, on: &Name, field: &Field) -> Outcome<()> {
+        let schema = self.root.schema();
+        let Ok(definition) = schema.schema().type_field(on, &field.field.name) else { return Ok(()) };
+        let mut syntax = field.field.clone();
+        syntax.make_mut().directives.retain(|directive| !is_conditional_directive(directive));
+        // Without variables, it does not matter that they are not known.
+        let has_variables = !collect_variable_references(AstNode::Field(&syntax)).is_empty();
+        let variables = todo.variables.clone().or_else(|| (!has_variables).then(|| self.no_variables.clone()));
+        let known = variables.and_then(|variables| with_values(self.root, on, &syntax, &variables));
+        let (syntax, arguments) = match known {
+            Some((syntax, arguments)) => (syntax, Some(arguments)),
+            None => (syntax, None),
+        };
+
+        for child in &field.child_plans {
+            let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
+            // What a checker reads is not checked.
+            if !(todo.plan.is_for_checker && plan.is_for_checker) {
+                self.add_plan(todo.object, &plan, arguments.as_ref());
+            }
+        }
+        let below = |object, set: &Arc<SelectionSet>, is_through_parent| Todo {
+            object,
+            set: set.clone(),
+            is_through_parent,
+            ..todo.clone()
+        };
+        if is_parent_field(definition) {
+            let parent = self.needed.objects[todo.object].parent;
+            self.todo.extend(parent.zip(field.selection_set.as_ref()).map(|(parent, set)| below(parent, set, true)));
+            return Ok(());
+        }
+
+        let next = self.needed.objects.len();
+        let here = &mut self.needed.objects[todo.object];
+        if let Some(arguments) = &arguments {
+            here.arguments.entry(field.field.name.clone()).or_insert_with(|| arguments.clone());
+        }
+        let needed = here.fields.entry(key(&field.field.name, field.field.alias.as_ref())).or_default();
+        needed.occurrences.push(Occurrence {
+            on: on.clone(),
+            syntax,
+            arguments,
+            plan: todo.plan.clone(),
+            is_through_parent: todo.is_through_parent,
+        });
+        let Some(set) = &field.selection_set else { return Ok(()) };
+        let object = *needed.object.get_or_insert(next);
+        if object == next {
+            self.needed.objects.push(NeededObject { parent: Some(todo.object), ..NeededObject::default() });
+        }
+        self.todo.push_back(below(object, set, todo.is_through_parent));
+        if !todo.plan.is_for_checker {
+            for object_type in schema.rels().possible_object_types(definition.ty.inner_named_type())?.iter() {
+                for plan in field.field_type_child_plans.plans_for(object_type)? {
+                    self.index.add(&plan.index());
+                    self.add_plan(object, &plan, None);
+                }
+            }
+        }
+        Ok(())
+    }
+}

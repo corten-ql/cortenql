@@ -40,6 +40,7 @@ pub(crate) mod field_resolution_result;
 pub(crate) mod field_resolver;
 pub(crate) mod group;
 pub(crate) mod introspection;
+pub(crate) mod needed_fields;
 pub(crate) mod object_engine_result;
 pub(crate) mod parameters;
 pub(crate) mod plain_fields;
@@ -298,6 +299,7 @@ fn root_parameters(
             error_accumulator: Arc::default(),
             attribution: query_plan.attribution.clone(),
             caller_override: None,
+            needed_fields: Arc::default(),
             query_plan,
         }),
         is_from_resolver: false,

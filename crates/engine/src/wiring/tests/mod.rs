@@ -11,6 +11,7 @@ mod harness;
 mod instrumentation_test;
 mod mixed_contracts_test;
 mod module_validation_test;
+mod needed_fields_test;
 mod node_resolver_test;
 mod operation_cancellation_test;
 mod operation_validation_test;
