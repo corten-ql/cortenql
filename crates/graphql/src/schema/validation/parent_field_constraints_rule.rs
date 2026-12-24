@@ -80,6 +80,11 @@ impl ValidationRule for ParentFieldConstraintsRule {
             .collect();
         let targets = target.possible_object_types();
         let fits = |def: TypeDef<'_>| def.possible_object_types().iter().all(|it| targets.contains(it));
+        // A field can also lead to the object through an interface or a union, and then to other objects too.
+        let mut abstract_types = child.supers().chain(child.unions());
+        if producers.is_empty() && abstract_types.any(|def| !producers_of(&reverse, def).is_empty()) {
+            return;
+        }
         if producers.is_empty() || !producers.values().all(|producer| fits(producer.containing_def())) {
             let names = match producers.is_empty() {
                 true => "<none>".to_owned(),
