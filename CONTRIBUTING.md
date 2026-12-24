@@ -3,13 +3,12 @@
 ## Build and test
 
 ```sh
-cargo test                 # all crates and examples
+cargo test                 # all crates, without the examples
 cargo test -p cortenql_engine
 cargo test -p cortenql_conformance   # generated requests, see conformance/suite/README.md
 cargo test -p cortenql_parity        # recorded answers of Viaduct, see conformance/parity/README.md
 cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo bench -p tutorials   # the benchmarks
 ```
 
 Two scripts check what the tests cannot:
@@ -28,7 +27,26 @@ The first one fails if a project needs more than the `cortenql` crate. CI runs t
 - Something a service needs to call should be exported from `crates/cortenql`, and from its prelude if most services need it.
 - A new dependency between framework packages needs a reason, and a change of the tables in `docs/architecture.md` and in `.github/scripts/check_boundaries.py`.
 - The conformance tests are in `conformance/`, outside of `crates/`, which holds the framework and nothing else.
-- The examples must keep running. `examples/starwars` has tests that send HTTP requests to its router.
+- The examples show the released CortenQL, so a change of the framework comes with tests of its own.
+
+## The examples
+
+`examples/` is a workspace of its own, with its own `Cargo.lock`. It takes CortenQL from crates.io, so a change in `crates/` cannot break an example, and an example can only use what is released. Run Cargo in that folder:
+
+```sh
+cd examples
+cargo test
+cargo clippy --workspace --all-targets -- -D warnings
+cargo bench -p tutorials   # the benchmarks
+```
+
+To try an example with the framework of the checkout, or to measure it, replace the package for one command:
+
+```sh
+cargo bench -p tutorials --config 'patch.crates-io.cortenql.path="../crates/cortenql"'
+```
+
+This changes `examples/Cargo.lock`. Do not commit that: `git restore Cargo.lock` takes it back. After a release, the examples move to the new version, as [the release steps](docs/release.md) say.
 
 ## Generated code in the tests
 
