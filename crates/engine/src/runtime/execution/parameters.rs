@@ -563,7 +563,7 @@ impl ExecutionParameters {
 /// The caller for a resolver of a field, or of a node type if `field_name` is `None`.
 fn caller(resolver: &ResolverMetadata, type_name: &Name, field_name: Option<&Name>) -> Caller {
     Caller {
-        tenant_name: resolver.tenant_metadata.as_ref().and_then(|tenant| tenant.name.clone()),
+        module_name: resolver.module_metadata.as_ref().and_then(|module| module.name.clone()),
         type_name: type_name.to_string(),
         field_name: field_name.map(Name::to_string),
     }

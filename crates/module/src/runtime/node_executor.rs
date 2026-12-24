@@ -12,8 +12,8 @@ use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::EngineObjectData;
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
-use cortenql_errors::exceptions::{handle_tenant_errors_async, FrameworkException, ResolverException, UsageException};
+use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
+use cortenql_errors::exceptions::{handle_module_errors_async, FrameworkException, ResolverException, UsageException};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use futures_util::future::{BoxFuture, FutureExt};
@@ -52,7 +52,7 @@ pub(crate) struct NodeExecutor<T, I> {
 }
 impl<T: ResolverNode, I: NodeInvoker<T>> NodeExecutor<T, I> {
     /// An executor that calls the resolver through `invoker`.
-    pub fn new(invoker: I, fragments: Arc<FragmentDefinitions>, module: TenantModuleMetadata) -> Self {
+    pub fn new(invoker: I, fragments: Arc<FragmentDefinitions>, module: ModuleMetadata) -> Self {
         let metadata = ResolverMetadata::for_modern(I::resolver_name(), ResolverType::Node, Some(module));
         Self { invoker, metadata, fragments, marker: PhantomData }
     }
@@ -121,18 +121,17 @@ impl<T: UnbatchedNode, R: NodeResolver<T>> NodeInvoker<T> for Unbatched<R> {
         _: Instrumentation<'_>,
     ) -> Result<Vec<NodeResult>, Throwable> {
         let selector = single(selectors)?;
-        let resolve =
-            async {
-                let context = executor.context(context, selector)?;
-                let node = handle_tenant_errors_async(T::NAME, async { self.0.resolve(context).await }).await?;
-                unwrap(node).map_err(|error| {
-                    if error.is_tenant() {
-                        ResolverException::new(error, T::NAME).into()
-                    } else {
-                        error
-                    }
-                })
-            };
+        let resolve = async {
+            let context = executor.context(context, selector)?;
+            let node = handle_module_errors_async(T::NAME, async { self.0.resolve(context).await }).await?;
+            unwrap(node).map_err(|error| {
+                if error.is_module_error() {
+                    ResolverException::new(error, T::NAME).into()
+                } else {
+                    error
+                }
+            })
+        };
         Ok(vec![resolve.await])
     }
 }

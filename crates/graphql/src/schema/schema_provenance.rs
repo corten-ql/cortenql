@@ -39,7 +39,7 @@ impl SchemaProvenance {
         self.generator.as_deref().or_else(|| self.owner.as_deref().filter(|_| self.scope == "plugin"))
     }
     /// The name of the tenant module that owns the file, with `/` in place of the dots of its ID.
-    pub fn tenant_module(&self) -> Option<String> {
+    pub fn module(&self) -> Option<String> {
         self.owner.as_deref().filter(|_| self.scope == "module").map(Self::module_name_from_id)
     }
 

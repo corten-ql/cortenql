@@ -5,7 +5,7 @@ use std::future::Future;
 use std::hash::Hash;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::{handle_tenant_errors_result_async, ResolverException, UsageException};
+use cortenql_errors::exceptions::{handle_module_errors_result_async, ResolverException, UsageException};
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::join_all;
 
@@ -40,7 +40,7 @@ where
     let (invoke, unwrap) = (&invoke, &unwrap);
     let groups = groups.into_iter().map(|group| async move {
         let contexts: Vec<_> = group.iter().map(|(_, input)| input.context.clone()).collect();
-        let values = handle_tenant_errors_result_async(type_name, async {
+        let values = handle_module_errors_result_async(type_name, async {
             check_contexts(&contexts, invoke(contexts.clone()).await?, type_name)
         });
         let values = values.await;

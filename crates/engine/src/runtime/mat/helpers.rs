@@ -88,7 +88,7 @@ pub(crate) fn failed_result(
 ) -> MatResult {
     let attributed = unwrap_concurrency_wrappers(&failure);
     let original = unwrap_exception_for_error(attributed);
-    let failure = if original.is_tenant() {
+    let failure = if original.is_module_error() {
         original.clone()
     } else if attributed.is::<ResolverException>() || attributed.is::<FieldFetchingException>() {
         attributed.clone()

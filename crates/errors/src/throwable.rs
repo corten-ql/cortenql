@@ -34,7 +34,7 @@ pub trait CortenQLException: Error + Any + Send + Sync {
         false
     }
     /// Whether the error is attributed to tenant code.
-    fn is_tenant(&self) -> bool {
+    fn is_module_error(&self) -> bool {
         false
     }
     /// Whether the error was produced while resolving the data of a field, as opposed to a bug.
@@ -42,7 +42,7 @@ pub trait CortenQLException: Error + Any + Send + Sync {
         false
     }
     /// Whether tenant code used the tenant API in an invalid way. Such an error is never turned into a null.
-    fn is_tenant_usage(&self) -> bool {
+    fn is_usage_error(&self) -> bool {
         false
     }
     /// Whether the error means that the work was cancelled.

@@ -268,8 +268,8 @@ async fn references_to_null() {
 type Callers = Arc<Mutex<BTreeMap<&'static str, Vec<Option<String>>>>>;
 fn note(callers: &Callers, name: &'static str, call: &Call) {
     let show = |caller: &Caller| {
-        let tenant = caller.tenant_name.as_ref().map(|tenant| format!("{tenant}:")).unwrap_or_default();
-        format!("{tenant}{}.{}", caller.type_name, caller.field_name.as_deref().unwrap_or("-"))
+        let module = caller.module_name.as_ref().map(|module| format!("{module}:")).unwrap_or_default();
+        format!("{module}{}.{}", caller.type_name, caller.field_name.as_deref().unwrap_or("-"))
     };
     let caller = call.context.field_scope().caller.as_ref().map(show);
     callers.lock().unwrap().entry(name).or_default().push(caller);
@@ -316,7 +316,7 @@ async fn callers_are_the_resolvers_that_made_the_object() {
         .object("Query.plain", json!({"source": "plain"}))
         .field("Query.description", refer("Text", "textFactory.create"))
         .object("Query.page", json!({}))
-        .field("Page.highlights", highlights.of_tenant("pages"))
+        .field("Page.highlights", highlights.of_module("pages"))
         .engine();
     let localized = |source: &str| json!({"localized": format!("localized(rendered(normalized({source})))")});
     let seen_by = |names: &[&'static str], caller: &str| {

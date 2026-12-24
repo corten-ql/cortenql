@@ -206,9 +206,9 @@ impl NodeEngineObjectDataImpl {
         let resolver = self.registry.node_resolver(type_name);
         let resolver = resolver.ok_or_else(|| illegal_state(format!("No node resolver found for type {type_name}")))?;
         let field_scope = FieldExecutionScope { caller: self.caller.clone(), ..context.field_scope().clone() };
-        let tenant = resolver.resolver_metadata().tenant_metadata.as_ref();
+        let module = resolver.resolver_metadata().module_metadata.as_ref();
         let context = context.clone().with_field_scope(field_scope).with_resolver(Caller {
-            tenant_name: tenant.and_then(|tenant| tenant.name.clone()),
+            module_name: module.and_then(|module| module.name.clone()),
             type_name: type_name.to_string(),
             field_name: None,
         });
