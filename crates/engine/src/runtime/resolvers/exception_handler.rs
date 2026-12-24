@@ -63,7 +63,7 @@ impl CortenQLDataFetcherExceptionHandler {
     ///
     /// 1. what the error builder makes of it, with the path of the field where the builder gave none;
     /// 2. the error that a `FieldFetchingException` carries;
-    /// 3. one error per field error of an `ErroneousFieldException`;
+    /// 3. one error per field error of an `ErroneousFieldException`, if it has any;
     /// 4. one error with the class name and message, and the metadata as extensions.
     fn errors(
         &self,
@@ -87,7 +87,9 @@ impl CortenQLDataFetcherExceptionHandler {
         if let Some(fetching) = exception.downcast_ref::<FieldFetchingException>() {
             return vec![fetching.to_graph_ql_error()];
         }
-        if let Some(erroneous) = exception.downcast_ref::<ErroneousFieldException>() {
+        let erroneous = exception.downcast_ref::<ErroneousFieldException>();
+        // Without an error, the client could not tell the failure from a null.
+        if let Some(erroneous) = erroneous.filter(|erroneous| !erroneous.field_errors.is_empty()) {
             let errors = erroneous.field_errors.iter();
             let to_engine_error = |error: &cortenql_errors::exceptions::FieldError| GraphQLError {
                 path: path_or_own(error.path.as_ref().map(|path| path.iter().map(to_segment).collect())),
@@ -99,7 +101,10 @@ impl CortenQLDataFetcherExceptionHandler {
         let class_name = exception.class_name();
         let mut extensions: JsonMap = metadata.to_extensions();
         extensions.insert("fullyQualifiedErrorClass".into(), class_name.into());
-        let message = format!("{class_name}: {}", &**exception);
+        let message = match erroneous {
+            Some(_) => format!("{class_name}: The field failed without saying why"),
+            None => format!("{class_name}: {}", &**exception),
+        };
         vec![GraphQLError { extensions: Some(extensions), ..environment.error(message) }]
     }
 }
