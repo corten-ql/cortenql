@@ -17,6 +17,18 @@ fn the_default_page() {
 }
 
 #[test]
+fn every_package_has_a_version() {
+    // Without one the page would load the newest, which can break it at any time.
+    let html = graphiql_html(&GraphiQLHtmlConfig::default());
+    let packages: Vec<_> = html.split("https://esm.sh/").skip(1).collect();
+    assert!(!packages.is_empty());
+    for package in packages {
+        let name = package.split(['"', '?']).next().unwrap();
+        assert!(name.trim_start_matches('@').contains('@'), "{name}");
+    }
+}
+
+#[test]
 fn files_that_the_page_loads_are_there() {
     let html = graphiql_html(&GraphiQLHtmlConfig::default());
     let paths = html.split(['"', '\'']).filter(|it| it.starts_with("/js/") || it.starts_with("/favicon"));
