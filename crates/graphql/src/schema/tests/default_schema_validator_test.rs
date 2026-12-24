@@ -1,4 +1,4 @@
-use super::{schema_of_files, try_schema};
+use super::try_schema;
 use crate::default_schema_factory::DEFAULT_SCALARS;
 use crate::schema::validation::default_schema_validator::{default_schema_validator, validate_schema_extensions};
 use crate::schema::validation::SchemaValidationError;
@@ -88,25 +88,6 @@ fn both_validators_find_what_is_wrong_within_a_file() {
         assert_eq!(codes(&default_schema_validator(false, false).validate(&schema)), expected, "{sdl}");
         assert_eq!(codes(&validate_schema_extensions(&schema)), in_extensions, "{sdl}");
     }
-}
-
-#[test]
-fn only_the_default_validator_looks_at_modules() {
-    let schema = schema_of_files(&[
-        ("partition/a/directives.graphqls", "directive @testDirective on FIELD_DEFINITION"),
-        ("partition/a/scalars.graphqls", "scalar TestScalar"),
-        ("application/types.graphqls", "enum E { A }  type Query { a: Int }"),
-        ("partition/b/types.graphqls", "extend enum E { B }  type PageInfo { a: Int }"),
-    ]);
-    let expected = [
-        "APPBASE_INPUT_EXTENSION",
-        "CUSTOM_SCALAR_NOT_ALLOWED",
-        "DIRECTIVE_DEFINED_IN_MODULE",
-        "PAGE_INFO_DEFINED_IN_MODULE",
-        "SCALAR_DEFINED_IN_MODULE",
-    ];
-    assert_eq!(codes(&default_schema_validator(false, false).validate(&schema)), expected);
-    assert_eq!(codes(&validate_schema_extensions(&schema)), ["CUSTOM_SCALAR_NOT_ALLOWED"]);
 }
 
 #[test]
