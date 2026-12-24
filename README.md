@@ -166,8 +166,7 @@ crates/
   graphql/         GraphQL documents and schemas, and the checks of CortenQL's schemas
   engine/          planning and executing operations, with its async results and batching
   service/         the public API of a service and its setup
-  tenant_api/      what resolver authors use
-  tenant_runtime/  runs the resolvers of tenant modules on the engine
+  module/          what the modules of a service are written with, and what runs their resolvers on the engine
   codegen/         generates Rust types for schema! and build scripts
   macros/          schema! and the #[resolver] attribute
   cli/             the command `cortenql`, which creates services and modules
