@@ -115,9 +115,11 @@ inventory::collect!(Provider);
 pub struct Injector<'a> {
     rust_module: RustModule,
     given: &'a Services,
+    /// The types that were asked for, with their names.
+    needed: RefCell<HashMap<TypeId, &'static str>>,
     made: RefCell<HashMap<TypeId, Service>>,
     /// The types that are being made, outermost first. Finds services that need each other in a circle.
-    making: RefCell<Vec<&'static str>>,
+    making: RefCell<Vec<(TypeId, &'static str)>>,
 }
 impl Injector<'_> {
     /// The service of type `T` for a resolver. Used by `#[resolver]`.
@@ -135,10 +137,11 @@ impl Injector<'_> {
     }
 
     fn find<T: ?Sized + Send + Sync + 'static>(&self, wanted_by: &str) -> Result<Arc<T>, Throwable> {
+        let (id, name) = (TypeId::of::<T>(), type_name::<T>());
+        self.needed.borrow_mut().insert(id, name);
         if let Some(given) = self.given.get() {
             return Ok(given);
         }
-        let (id, name) = (TypeId::of::<T>(), type_name::<T>());
         let made = |made: &HashMap<TypeId, Service>| made.get(&id)?.downcast_ref::<Arc<T>>().cloned();
         if let Some(made) = made(&self.made.borrow()) {
             return Ok(made);
@@ -167,11 +170,12 @@ impl Injector<'_> {
         if providers.next().is_some() {
             return error(format!("{wanted_by} needs a {name}, which the module provides more than once"));
         }
-        if self.making.borrow().contains(&name) {
-            let circle = self.making.borrow().join(" needs ");
+        // Two types can have the same name, for example in two blocks of code.
+        if self.making.borrow().iter().any(|(making, _)| *making == id) {
+            let circle = self.making.borrow().iter().map(|(_, name)| *name).collect::<Vec<_>>().join(" needs ");
             return error(format!("Provided services need each other in a circle: {circle} needs {name}"));
         }
-        self.making.borrow_mut().push(name);
+        self.making.borrow_mut().push((id, name));
         let service = (provider.provide)(self);
         self.making.borrow_mut().pop();
         let service = service?;
@@ -180,6 +184,22 @@ impl Injector<'_> {
         };
         self.made.borrow_mut().insert(id, service);
         Ok(made)
+    }
+
+    /// Fails if a service was given that nothing asked for. It is most likely there as the wrong type, and the module
+    /// uses its own in its place, such as the real one in a test that gives a fake.
+    fn check_given(&self, module: &str) -> Result<(), Throwable> {
+        let needed = self.needed.borrow();
+        let unused = self.given.0.iter().filter(|(id, _)| !needed.contains_key(id)).map(|(_, it)| it.type_name);
+        let Some(name) = unused.min() else { return Ok(()) };
+        let mut names: Vec<_> = needed.values().copied().collect();
+        names.sort_unstable();
+        let needs = if names.is_empty() { "no services".to_owned() } else { names.join(", ") };
+        Err(IllegalArgumentException(format!(
+            "Module '{module}' was given a {name}, which nothing in it needs. It needs: {needs}. To give it for a trait, write \
+             `let service: Arc<dyn Trait> = Arc::new(..)` first"
+        ))
+        .into())
     }
 }
 
@@ -210,7 +230,8 @@ impl CortenQLException for ProviderFailed {
 /// `dyn Trait`, so write it in both places or in none.
 ///
 /// What a module can make itself needs no entry here: put `#[provide]` on the struct or on the function that
-/// makes it. A service that is given here is used in place of a provided one of the same type.
+/// makes it. A service that is given here is used in place of a provided one of the same type. The module does not start
+/// with a service that nothing in it needs.
 ///
 /// ```ignore
 /// pub fn module() -> Result<Resolvers> {
@@ -317,7 +338,15 @@ macro_rules! __cortenql_registration_path {
 pub fn register(module: Resolvers, rust_module: RustModule, services: &Services) -> Result<Resolvers, Throwable> {
     let fragments = inventory::iter::<Fragments>().filter(|it| it.rust_module.is_inside(&rust_module));
     let module = fragments.fold(module, |module, it| module.with_named_fragments(it.document));
-    let injector = Injector { rust_module, given: services, made: RefCell::default(), making: RefCell::default() };
+    let injector = Injector {
+        rust_module,
+        given: services,
+        needed: RefCell::default(),
+        made: RefCell::default(),
+        making: RefCell::default(),
+    };
     let registrations = inventory::iter::<Registration>().filter(|it| it.rust_module.is_inside(&rust_module));
-    registrations.into_iter().try_fold(module, |module, it| (it.register)(module, &injector))
+    let module = registrations.into_iter().try_fold(module, |module, it| (it.register)(module, &injector))?;
+    injector.check_given(module.name())?;
+    Ok(module)
 }
