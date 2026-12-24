@@ -5,7 +5,7 @@ use apollo_compiler::collections::IndexMap;
 use cortenql_engine::api::checker_executor::{
     CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType,
 };
-use cortenql_engine::api::checker_result::CheckerResult;
+use cortenql_engine::api::checker_result::{CheckerError, CheckerResult, CheckerResultContext};
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::SyncEngineObjectData;
 use cortenql_engine::api::engine_schema::EngineSchema;
@@ -55,7 +55,7 @@ fn unique_key(position: usize, key: &str) -> String {
     format!("{position}:{key}")
 }
 
-/// Runs its checkers one after the other, until one does not allow access.
+/// Runs its checkers one after the other. All of them, because each can treat resolvers in another way.
 struct CombinedChecker {
     checkers: Vec<Arc<dyn CheckerExecutor>>,
     /// The selections of all checkers, by their [`unique_key`].
@@ -73,16 +73,51 @@ impl CheckerExecutor for CombinedChecker {
         checker_type: CheckerType,
     ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
         async move {
+            let mut denials = Vec::new();
             for (position, checker) in self.checkers.iter().enumerate() {
                 let keys = checker.required_selection_sets().keys();
                 let own = keys.map(|key| (key.clone(), object_data[&unique_key(position, key)].clone())).collect();
-                let result = checker.execute(arguments, &own, context, checker_type).await?;
-                if result.as_error().is_some() {
-                    return Ok(result);
+                match checker.execute(arguments, &own, context, checker_type).await {
+                    Ok(CheckerResult::Success) => {}
+                    Ok(CheckerResult::Error(denial)) => denials.push(denial),
+                    Err(failure) => denials.push(Arc::new(FailedCheck(failure))),
                 }
             }
-            Ok(CheckerResult::Success)
+            Ok(match denials.is_empty() {
+                true => CheckerResult::Success,
+                false => CheckerResult::Error(Arc::new(Denials(denials))),
+            })
         }
         .boxed()
+    }
+}
+
+/// What the checkers of one field or type said that do not allow access. At least one.
+struct Denials(Vec<Arc<dyn CheckerError>>);
+impl CheckerError for Denials {
+    /// The first one, for the client.
+    fn error(&self) -> Throwable {
+        self.0[0].error()
+    }
+    /// A resolver needs the permission of all checkers.
+    fn is_error_for_resolver(&self, context: &CheckerResultContext) -> bool {
+        self.0.iter().any(|denial| denial.is_error_for_resolver(context))
+    }
+    fn combine(self: Arc<Self>, field_result: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
+        Arc::new(Self(self.0.iter().map(|denial| denial.clone().combine(field_result.clone())).collect()))
+    }
+}
+
+/// A check that could not be performed. Nobody has access then.
+struct FailedCheck(Throwable);
+impl CheckerError for FailedCheck {
+    fn error(&self) -> Throwable {
+        self.0.clone()
+    }
+    fn is_error_for_resolver(&self, _: &CheckerResultContext) -> bool {
+        true
+    }
+    fn combine(self: Arc<Self>, _: Arc<dyn CheckerError>) -> Arc<dyn CheckerError> {
+        self
     }
 }
