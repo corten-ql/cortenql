@@ -4,6 +4,8 @@ use std::sync::Mutex;
 use cortenql_engine::api::error_builder::ErrorBuilder;
 use cortenql_engine::api::error_reporter::Metadata;
 use cortenql_engine::api::exceptions::GraphQLBuildError;
+use cortenql_engine::api::global_id_codec::GlobalIDCodec;
+use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use cortenql_errors::throwable::IllegalArgumentException;
@@ -35,6 +37,35 @@ async fn resolvers_must_not_be_missing() {
         let builder = CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(sdl));
         assert!(builder.with_lenient_resolver_validation(true).build().await.is_ok());
     }
+}
+
+/// The codec of the service decides what an ID is, so this cannot be found when the schema is compiled.
+#[tokio::test]
+async fn default_values_that_are_no_global_ids_are_refused() {
+    let id = |ty: &str| GlobalIDCodecDefault.serialize(ty, "1");
+    let start = |argument: String, field: String| async move {
+        let sdl = format!(
+            r#"type Film implements Node {{ id: ID! }}  type Person implements Node {{ id: ID! }}
+            input I {{ ids: [ID!] {field} }}
+            extend type Query {{ film({argument}): Int @resolver }}"#
+        );
+        let schema = SchemaConfiguration::from_sdl(&sdl);
+        CortenQL::builder().with_schema_configuration(schema).with_lenient_resolver_validation(true).build().await
+    };
+    let id_of = |ty: &str, default: &str| format!(r#"= {default} @idOf(type: "{ty}")"#);
+    let (film, person) = (format!("{:?}", id("Film")), format!("{:?}", id("Person")));
+    for (argument, field, expected) in [
+        (format!("id: ID {}", id_of("Film", r#""x""#)), String::new(), r#"value "x" of 'id' in 'Query.film' at "#),
+        (format!("id: ID {}", id_of("Film", &person)), String::new(), "is an ID of the type Person and not of Film"),
+        ("a: Int".into(), id_of("Film", &format!("[{film}, {person}]")), "of 'ids' in 'I.ids' at "),
+        (format!("i: I = {{ids: [{person}]}}"), r#"@idOf(type: "Film")"#.into(), "of 'i' in 'Query.film' at "),
+    ] {
+        let (message, _) = build_error(start(argument, field).await);
+        assert!(message.contains(expected), "{message}");
+    }
+    let node = format!("id: ID {}", id_of("Node", &person));
+    assert!(start(node, id_of("Film", &format!("[{film}]"))).await.is_ok());
+    assert!(start(r#"id: ID = "x""#.into(), r#"@idOf(type: "Film")"#.into()).await.is_ok());
 }
 
 /// With its old name the directive hides nothing, so a schema that still has it must not start.

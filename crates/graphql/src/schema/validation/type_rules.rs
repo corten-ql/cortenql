@@ -352,6 +352,30 @@ impl ValidationRule for NoResolverOnInterfaceFieldsRule {
     }
 }
 
+/// A selective resolver looks at what is selected on its result, and nothing is on a scalar or an enum.
+pub struct SelectiveResolverNeedsSubfieldsRule;
+impl ValidationRule for SelectiveResolverNeedsSubfieldsRule {
+    fn id(&self) -> &'static str {
+        "SelectiveResolverNeedsSubfields"
+    }
+    fn description(&self) -> &'static str {
+        "@resolver(isSelective: true) is for fields with subfields"
+    }
+    fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
+        let resolver = field.applied_directive("resolver");
+        let is_selective = resolver.and_then(|resolver| resolver.arguments.get("isSelective")?.as_bool());
+        if is_selective == Some(true) && matches!(field.base_type().kind(), TypeDefKind::Scalar | TypeDefKind::Enum) {
+            let message = format!(
+                "Field {} has @resolver(isSelective: true), but nothing can be selected on its type {}. Remove \
+                 isSelective.",
+                field.coordinate(),
+                field.base_type().name()
+            );
+            context.report_error("SELECTIVE_RESOLVER_WITHOUT_SUBFIELDS", message, SchemaLocation::of_field(field));
+        }
+    }
+}
+
 /// `@resolver` on a type is for a `Node`.
 pub struct NoTypeResolverOnNonNodeObjectsRule;
 impl ValidationRule for NoTypeResolverOnNonNodeObjectsRule {

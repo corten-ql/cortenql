@@ -2,7 +2,8 @@ use super::{assert_errors, schema, schema_of_files, validate, Expected};
 use crate::schema::validation::type_rules::{
     BackingDataFieldsRule, FieldArgumentsRequireResolverRule, IdOfConsistencyRule, IdOfTypeValidationRule,
     NoCustomScalarsRule, NoResolverOnInterfaceFieldsRule, NoTypeResolverOnNonNodeObjectsRule,
-    NodeInterfaceIdConsistencyRule, StructuralDirectivesOnBaseTypeRule, SubscriptionFieldsRule,
+    NodeInterfaceIdConsistencyRule, SelectiveResolverNeedsSubfieldsRule, StructuralDirectivesOnBaseTypeRule,
+    SubscriptionFieldsRule,
 };
 use crate::schema::validation::ValidationRule;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
@@ -23,6 +24,27 @@ fn subscription_fields_have_resolvers() {
         type Events {{ onFoo: String onBar: String @resolver onBaz: String }}"
     );
     check(SubscriptionFieldsRule, &renamed, &[(code, &["Events.onFoo"]), (code, &["Events.onBaz"])]);
+}
+
+#[test]
+fn a_selective_resolver_needs_something_to_select_from() {
+    let sdl = |field: &str| {
+        format!(
+            "directive @resolver(isSelective: Boolean! = false) on FIELD_DEFINITION  type Query {{ a: {field} }}
+            enum E {{ A }}  type Film {{ a: Int }}  union U = Film  interface I {{ a: Int }}"
+        )
+    };
+    for (ty, name) in [("Int!", "type Int."), ("[E]", "type E.")] {
+        let field = format!("{ty} @resolver(isSelective: true)");
+        let expected: Expected = ("SELECTIVE_RESOLVER_WITHOUT_SUBFIELDS", &["Query.a", name]);
+        check(SelectiveResolverNeedsSubfieldsRule, &sdl(&field), &[expected]);
+    }
+    for field in ["Int @resolver(isSelective: false)", "Int @resolver"] {
+        check(SelectiveResolverNeedsSubfieldsRule, &sdl(field), &[]);
+    }
+    for ty in ["Film!", "[U]", "I"] {
+        check(SelectiveResolverNeedsSubfieldsRule, &sdl(&format!("{ty} @resolver(isSelective: true)")), &[]);
+    }
 }
 
 #[test]
