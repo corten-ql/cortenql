@@ -4,7 +4,6 @@ pub mod cortenql_schema;
 pub mod invariants;
 pub mod literal;
 pub mod schema_definition_reconciler;
-pub mod schema_filter;
 pub mod to_document;
 pub mod type_definition_registry_decoder;
 pub mod validation;
