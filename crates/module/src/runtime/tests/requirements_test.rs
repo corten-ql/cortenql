@@ -174,13 +174,16 @@ async fn a_failed_variables_provider_only_fails_its_field() {
     assert!(errors[0].starts_with("film.summary: ") && errors[0].contains("no limit"), "{errors:?}");
 }
 
-/// Only the form is checked, not whether the type exists. Upstream's tests for that are disabled.
+/// Upstream only checks the form. Its tests for the type itself are disabled.
 #[tokio::test]
-async fn variables_providers_with_malformed_types_are_refused_at_startup() {
+async fn variables_providers_with_wrong_types_are_refused_at_startup() {
     for (types, expected) in [
         ("", "limit"),
         ("limit", "Invalid @Variables entry 'limit'"),
         ("limit Int! invalid", "Invalid @Variables entry 'limit Int! invalid'"),
+        ("limit: Int!!", "The variable 'limit' has the invalid type 'Int!!'"),
+        ("limit: [Nope!]!", "the variable is declared as '[Nope!]!' but is used in"),
+        ("limit: String!", "the variable is declared as 'String!' but is used in"),
     ] {
         let module = with_search().field_with::<film::Summary, _>(
             move || {
