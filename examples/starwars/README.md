@@ -1,6 +1,6 @@
 # Star Wars
 
-The demo app of upstream (`demoapps/starwars`) in Rust. Run it from the root of the repository:
+The demo app of upstream (`demoapps/starwars`) in Rust. Run it from the folder `examples` of the repository:
 
 ```sh
 cargo run -p starwars

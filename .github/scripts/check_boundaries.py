@@ -27,10 +27,13 @@ CONFORMANCE = {
     "cortenql_conformance_model": set(),
     "cortenql_conformance": {"conformance_model", "engine", "errors", "graphql"},
 }
-# Example packages -> the local packages they may depend on directly.
-EXAMPLES = {
-    # An app like the others, although it is under conformance/.
+# Apps outside of examples/ -> the local packages they may depend on directly.
+APPS = {
     "cortenql_parity": {"cortenql", "cortenql_conformance_model"},
+    "docs_snippets": {"cortenql"},
+}
+# The packages of the workspace in examples/, in the same form. Their `cortenql` is the one of crates.io.
+EXAMPLES = {
     "greetings": {"cortenql"},
     "cli_starter": {"cortenql", "greetings"},
     "tasks": {"cortenql"},
@@ -40,20 +43,20 @@ EXAMPLES = {
     "posts": {"cortenql", "blog_errors"},
     "blog_app": {"cortenql", "accounts", "posts"},
     "tutorials": {"cortenql"},
-    "docs_snippets": {"cortenql"},
     "filmography": {"cortenql"},
     "universe": {"cortenql"},
     "starwars": {"cortenql", "filmography", "universe"},
 }
 
 
-def workspace():
-    """Return member IDs and their direct local dependencies, keeping Cargo's source identity."""
-    command = ["cargo", "metadata", "--format-version", "1", "--locked"]
+def workspace(manifest):
+    """Return member IDs and their direct dependencies on local and framework packages, by Cargo's identity."""
+    command = ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path", manifest]
     metadata = json.loads(subprocess.check_output(command))
     members = set(metadata["workspace_members"])
-    local = {p["id"]: p["name"] for p in metadata["packages"] if p["source"] is None}
-    ids = {local[key]: key for key in members}
+    local = {p["id"]: p["name"] for p in metadata["packages"]
+             if p["source"] is None or p["name"].startswith("cortenql")}
+    ids = {name: key for key, name in local.items()}
     edges = {
         local[node["id"]]: {
             dep["pkg"]
@@ -66,25 +69,29 @@ def workspace():
     return ids, edges
 
 
-def main():
+def check(manifest, expected):
+    """Return where the members of a workspace differ from the table."""
     problems = []
-    ids, edges = workspace()
-    expected = {name: {"cortenql_" + dep for dep in deps} for name, deps in {**FRAMEWORK, **CONFORMANCE}.items()}
-    expected.update(EXAMPLES)
-
-    for name in sorted(ids.keys() - expected.keys()):
+    ids, edges = workspace(manifest)
+    for name in sorted(edges.keys() - expected.keys()):
         problems.append(f"{name}: this workspace member has no rule")
     for name, deps in expected.items():
         if name not in edges:
             problems.append(f"{name}: missing workspace member")
         elif edges[name] != {ids.get(dep) for dep in deps}:
-            problems.append(f"{name}: got {sorted(edges[name])}, expected local packages {sorted(deps)}")
+            problems.append(f"{name}: got {sorted(edges[name])}, expected packages {sorted(deps)}")
+    return problems
+
+
+def main():
+    expected = {name: {"cortenql_" + dep for dep in deps} for name, deps in {**FRAMEWORK, **CONFORMANCE}.items()}
+    problems = check("Cargo.toml", {**expected, **APPS}) + check("examples/Cargo.toml", EXAMPLES)
 
     for problem in problems:
         print("boundary:", problem)
     if not problems:
         print(f"boundaries ok: {len(FRAMEWORK)} framework packages, {len(CONFORMANCE)} conformance packages, "
-              f"{len(EXAMPLES)} example packages")
+              f"{len(APPS)} apps, {len(EXAMPLES)} example packages")
     return 1 if problems else 0
 
 

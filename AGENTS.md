@@ -4,10 +4,10 @@ They apply to every change in this repository. [CONTRIBUTING.md](CONTRIBUTING.md
 
 ## Pull requests
 
-- **At most 400 changed lines**, added and removed together. `Cargo.lock` and generated files (`crates/codegen/testdata/*.rs`) do not count. Check before you open it:
+- **At most 400 changed lines**, added and removed together. The `Cargo.lock` files and generated files (`crates/codegen/testdata/*.rs`) do not count. Check before you open it:
 
   ```sh
-  git diff --shortstat origin/main... -- . ':!Cargo.lock' ':!crates/codegen/testdata/*.rs'
+  git diff --shortstat origin/main... -- . ':!*Cargo.lock' ':!crates/codegen/testdata/*.rs'
   ```
 
   For a pull request on top of another one, compare with the branch of that one.
