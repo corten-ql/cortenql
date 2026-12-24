@@ -392,6 +392,19 @@ async fn admins_can_change_characters() {
 }
 
 #[tokio::test]
+async fn the_residents_of_a_planet_change_with_the_characters() {
+    let app = App::new().await;
+    let delete = format!("mutation {{ deleteCharacter(id: \"{}\") }}", id("Character", "1"));
+    app.admin(&delete).await;
+    app.create("Chewbacca").await;
+    let planet = |id| node("Planet", id, "residents { name }");
+    let residents = json!({ "residents": [{ "name": "Darth Vader" }] });
+    assert_eq!(residents, app.data(&planet("1")).await["node"]);
+    let residents = json!({ "residents": [{ "name": "Chewbacca" }] });
+    assert_eq!(residents, app.data(&planet("6")).await["node"]);
+}
+
+#[tokio::test]
 async fn other_clients_cannot_change_anything() {
     let app = App::new().await;
     let (luke, film) = (id("Character", "1"), id("Film", "1"));

@@ -113,6 +113,13 @@ type Character implements Node @scope(to: ["default"]) @resolver(isBatching: tru
   formattedDescription(format: String = "default"): String @resolver
 }
 
+extend type Planet @scope(to: ["default"]) {
+  """
+  The residents of this planet.
+  """
+  residents(limit: Int): [Character!] @resolver
+}
+
 extend type Query @scope(to: ["default"]) {
   """
   Search for a character using exactly one search criteria

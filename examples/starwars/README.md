@@ -12,7 +12,7 @@ Open http://localhost:8080/graphiql. `cargo run -p starwars -- 3000` uses anothe
 
 | Package | Has |
 | --- | --- |
-| [filmography](modules/filmography) | characters and films, mutations and who may run them, the archive client and the data in memory |
+| [filmography](modules/filmography) | characters and films, the residents of a planet, mutations and who may run them, the archive client and the data in memory |
 | [universe](modules/universe) | planets, species, starships, vehicles and the catalog client |
 | the app in `src/` | composes the modules, chooses the scopes and serves HTTP |
 
@@ -37,4 +37,5 @@ curl http://localhost:8080/graphql -H 'Content-Type: application/json' -H 'secur
 
 - `limit` also works on the lists of films and planets, and planets have their climates and terrains. Upstream ignores the one and leaves out the other.
 - A character is only added to a film if both exist, and deleting a character removes it from all films.
+- The residents of a planet are the characters with this homeworld, also new ones. Upstream has a fixed list, which breaks when one of them is deleted.
 - Fields without a value are `null` in responses. Upstream leaves them out.
