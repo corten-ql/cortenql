@@ -12,7 +12,7 @@ mod tests;
 cortenql::module!();
 
 /// Tells everybody who listens that a book changed.
-struct BookNews(broadcast::Sender<String>);
+pub struct BookNews(pub broadcast::Sender<String>);
 impl BookNews {
     fn changes(&self, id: String) -> BoxStream<'static, String> {
         let changed = stream::unfold(self.0.subscribe(), |mut news| async { Some((news.recv().await.ok()?, news)) });
@@ -21,7 +21,7 @@ impl BookNews {
 }
 /// How often a book was loaded, which is also its version.
 #[derive(Default)]
-struct Loads(AtomicUsize);
+pub struct Loads(AtomicUsize);
 
 #[resolver]
 async fn book_changed(
