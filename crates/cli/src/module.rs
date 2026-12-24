@@ -1,8 +1,11 @@
 //! `cortenql add module`: a new crate in `modules`, which the app depends on and composes.
 use std::error::Error;
 use std::fs;
+use std::ops::Range;
 use std::path::Path;
 
+use syn::visit::{self, Visit};
+use syn::{Expr, ExprCall};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 use crate::files::{fill, write_new};
@@ -125,24 +128,37 @@ fn dependencies(manifest: &DocumentMut) -> impl Iterator<Item = (&str, Option<&s
 /// The source of the app with the module as the first one in `compose([..])`, or nothing if the call is not there.
 /// The first place is the only one that needs no look at what else is in the list.
 fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
-    const CALL: &str = "compose([";
-    let mut start = 0;
-    for line in source.split_inclusive('\n') {
-        if let (Some(column), false) = (line.find(CALL), line.trim_start().starts_with("//")) {
-            let (before, after) = source.split_at(start + column + CALL.len());
-            // In a list with a line for each module, the new one gets the indentation of the next line.
-            let indentation = after.strip_prefix("\r\n").or(after.strip_prefix('\n')).map(|next| {
-                let end = next.len() - next.trim_start_matches([' ', '\t']).len();
-                format!("\n{}", &next[..end])
-            });
-            let space = if after.starts_with(']') || indentation.is_some() { "" } else { " " };
-            let comma = if after.starts_with(']') { "" } else { "," };
-            let indentation = indentation.unwrap_or_default();
-            return Some(format!("{before}{indentation}{crate_name}::module(){comma}{space}{after}"));
-        }
-        start += line.len();
+    let mut list = ComposedList(None);
+    list.visit_file(&syn::parse_file(source).ok()?);
+    let bracket = list.0?;
+    // The positions are wrong if the file starts with something that is not Rust, which syn leaves out.
+    if source.get(bracket.clone()) != Some("[") {
+        return None;
     }
-    None
+    let (before, after) = source.split_at(bracket.end);
+    // In a list with a line for each module, the new one gets the indentation of the next line.
+    let indentation = after.find('\n').filter(|end| after[..*end].trim().is_empty()).map(|end| {
+        let next = &after[end + 1..];
+        &after[..end + 1 + next.len() - next.trim_start_matches([' ', '\t']).len()]
+    });
+    let space = if after.starts_with(']') || indentation.is_some() { "" } else { " " };
+    let comma = if after.trim_start().starts_with(']') { "" } else { "," };
+    let indentation = indentation.unwrap_or_default();
+    Some(format!("{before}{indentation}{crate_name}::module(){comma}{space}{after}"))
+}
+
+/// Finds the first call of `compose` with a list, and keeps where the bracket of the list is in the source.
+struct ComposedList(Option<Range<usize>>);
+
+impl<'ast> Visit<'ast> for ComposedList {
+    fn visit_expr_call(&mut self, call: &'ast ExprCall) {
+        if let (Expr::Path(function), Some(Expr::Array(modules))) = (&*call.func, call.args.first()) {
+            if self.0.is_none() && function.path.segments.last().is_some_and(|name| name.ident == "compose") {
+                self.0 = Some(modules.bracket_token.span.open().byte_range());
+            }
+        }
+        visit::visit_expr_call(self, call);
+    }
 }
 
 #[cfg(test)]

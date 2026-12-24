@@ -97,13 +97,16 @@ fn compose_can_be_written_in_several_ways() {
     for (source, expected) in [
         ("compose([])", Some("compose([films::module()])")),
         ("compose([a::module()?])", Some("compose([films::module(), a::module()?])")),
-        (
-            "compose([\n    a::module(), // [a]\n])",
-            Some("compose([\n    films::module(),\n    a::module(), // [a]\n])"),
-        ),
-        ("// compose([])\ncompose([a])", Some("// compose([])\ncompose([films::module(), a])")),
+        ("cortenql::compose(\n[a])", Some("cortenql::compose(\n[films::module(), a])")),
+        ("compose([\n    a, // [a]\n])", Some("compose([\n    films::module(),\n    a, // [a]\n])")),
+        ("compose([ \r\n    a,\r\n])", Some("compose([ \r\n    films::module(), \r\n    a,\r\n])")),
+        ("/* é compose([]) */ compose([a])", Some("/* é compose([]) */ compose([films::module(), a])")),
+        ("println!(\"compose([])\"); compose([a])", Some("println!(\"compose([])\"); compose([films::module(), a])")),
+        ("decompose([a])", None),
         ("compose(modules)", None),
+        ("compose([", None),
     ] {
-        assert_eq!(expected, add_to_compose(source, "films").as_deref(), "{source}");
+        let in_function = |code: &str| format!("fn main() {{ {code}; }}");
+        assert_eq!(expected.map(in_function), add_to_compose(&in_function(source), "films"), "{source}");
     }
 }
