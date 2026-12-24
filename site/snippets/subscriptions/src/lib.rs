@@ -17,9 +17,12 @@ pub struct Stock {
 }
 // ANCHOR: source
 impl Stock {
-    /// Sells a copy, and tells everybody who listens which book it was.
+    /// Sells a copy, and tells everybody who listens which book it was. Does nothing if there is no such book.
     pub fn sell(&self, isbn: &str) {
-        *self.copies.lock().unwrap().get_mut(isbn).unwrap() -= 1;
+        match self.copies.lock().unwrap().get_mut(isbn) {
+            Some(copies) => *copies -= 1,
+            None => return,
+        }
         // It is not a problem if nobody listens.
         _ = self.sold.send(isbn.to_owned());
     }
@@ -44,7 +47,10 @@ async fn stock_changed(
 
 #[resolver]
 async fn book_node(ctx: NodeContext<Book>, stock: &Stock) -> NodeResult<Book> {
-    let copies = stock.copies.lock().unwrap()[ctx.id().internal_id()];
+    let isbn = ctx.id().internal_id();
+    // No `unwrap` on the book: a panic while the lock is held would make every later `lock()` fail.
+    let copies = stock.copies.lock().unwrap().get(isbn).copied();
+    let copies = copies.ok_or_else(|| Throwable::message(format!("There is no book {isbn}")))?;
     Book::builder(&ctx).id(ctx.id().clone()).title("Tides").copies(copies).build()
 }
 
