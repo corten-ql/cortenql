@@ -1,9 +1,9 @@
-# Builds the command `cortenql` for every system. For a tag, it puts the files into a draft of a release.
-name: Release the command
+# Builds the command `cortenql` for every system and installs it. Started by hand on main, it then releases all of
+# CortenQL: the packages on crates.io, and the tag and the files on GitHub. docs/release.md has the steps before that.
+name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
   pull_request:
     paths: [".github/workflows/release.yml", "crates/cli/**", "tools/install.sh", "tools/homebrew-formula.sh"]
 
@@ -20,8 +20,8 @@ jobs:
           # `target` is for the processor of the machine itself, `other` for another one.
           - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          # Both in one job, because GitHub has few Macs.
-          - { os: macos-latest, target: aarch64-apple-darwin, other: x86_64-apple-darwin }
+          # Both in one job on an Intel Mac, because GitHub has few Macs, and fewest with the newer processor.
+          - { os: macos-15-intel, target: x86_64-apple-darwin, other: aarch64-apple-darwin }
           - { os: windows-latest, target: x86_64-pc-windows-msvc }
     defaults:
       run:
@@ -31,12 +31,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }},${{ matrix.other }}
-      - name: The tag is the version of the packages
-        if: github.ref_type == 'tag'
-        run: |
-          grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
-          # Services that the released command creates use the framework of the same release.
-          echo "CORTENQL_TAG=$GITHUB_REF_NAME" >>"$GITHUB_ENV"
       - name: Build
         run: |
           for target in ${{ matrix.target }} ${{ matrix.other }}; do
@@ -69,13 +63,11 @@ jobs:
           path: cortenql-*.*
           if-no-files-found: error
 
-  release:
-    name: Install and release
+  install:
+    name: Install
     needs: build
-    # A Mac, because it has Homebrew.
-    runs-on: macos-latest
-    permissions:
-      contents: write
+    # Homebrew works on Linux too, and a Mac at GitHub can take long to get.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -89,6 +81,7 @@ jobs:
           "$RUNNER_TEMP/bin/cortenql" --version
       - name: The Homebrew formula works
         run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
           brew tap-new --no-git corten-ql/check
           tools/homebrew-formula.sh "$version" files "file://$PWD/files" >"$(brew --repository corten-ql/check)/Formula/cortenql.rb"
@@ -96,8 +89,40 @@ jobs:
           brew test corten-ql/check/cortenql
           tools/homebrew-formula.sh "$version" files >files/cortenql.rb
           cat files/cortenql.rb
-      - name: Draft the release
-        if: github.ref_type == 'tag'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: files
+
+  release:
+    name: Release
+    needs: install
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: files
+      - name: The version is a new one
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
+          grep -q "^## $version - " CHANGELOG.md || { echo "CHANGELOG.md has no heading for $version"; exit 1; }
+          if git ls-remote --exit-code origin "refs/tags/v$version"; then
+            echo "The tag v$version is already there"; exit 1
+          fi
+          echo "VERSION=$version" >>"$GITHUB_ENV"
+      - name: Publish the packages
+        run: tools/publish-crates.sh
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Make the release on GitHub
+        run: |
+          gh release create "v$VERSION" files/* --target "$GITHUB_SHA" --title "CortenQL $VERSION" \
+            --notes "The changes are in [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/v$VERSION/CHANGELOG.md)."
