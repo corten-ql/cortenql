@@ -224,9 +224,9 @@ fn company(user_fields: &str) -> Module {
         type Company {{ companyName: String, locale: String!, name(locale: String): String, user: User }}
         type User {{ parent: Company @parent, {user_fields} }}"
     );
-    let name = |call: Call| async move { Ok(json!(format!("Airbnb-{}", call.args.text("locale")?))) };
+    let name = |call: Call| async move { Ok(json!(format!("Acme-{}", call.args.text("locale")?))) };
     module(&sdl)
-        .object("Query.company", json!({"companyName": "Airbnb"}))
+        .object("Query.company", json!({"companyName": "Acme"}))
         .value("Company.locale", json!("fr"))
         .field("Company.name", Resolver::new(name))
 }
@@ -248,7 +248,7 @@ async fn variables_can_come_from_parent_fields() {
         .object("Company.user", json!({}))
         .field("User.localized", localized.object(selections))
         .engine();
-    let expected = json!({"company": {"user": {"localized": "Airbnb-fr"}}});
+    let expected = json!({"company": {"user": {"localized": "Acme-fr"}}});
     runner.assert_data("{ company { user { localized } } }", expected).await;
 }
 
@@ -269,7 +269,7 @@ async fn a_checker_selects_a_field_whose_resolver_reads_the_parent() {
         .engine();
     let expected = json!({"company": {"user": {"profile": "allowed"}}});
     runner.assert_data("{ company { user { profile } } }", expected).await;
-    assert_eq!(vec!["Airbnb"], *names.lock().unwrap());
+    assert_eq!(vec!["Acme"], *names.lock().unwrap());
 }
 
 /// `Foo` is not a `Bar`, so nothing is selected on it.

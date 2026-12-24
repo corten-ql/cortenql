@@ -44,6 +44,6 @@ impl ResolverMetadata {
 /// Describes a tenant module.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct TenantModuleMetadata {
-    /// The name of the tenant project, such as "data-wishlist".
+    /// The name of the tenant project, such as "catalog".
     pub name: Option<String>,
 }

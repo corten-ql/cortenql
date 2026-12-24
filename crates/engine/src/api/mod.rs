@@ -1,8 +1,5 @@
 //! The contracts between the engine, the tenant APIs that run on it and the service around it.
 //!
-//! Left out because only Airbnb's own installation uses them: `EngineGraphQLJavaCompat`,
-//! `CoroutineInterop` and `DerivedFieldQueryMetadata`.
-//!
 //! The modules fall into these groups:
 //!
 //! - Executing: `engine`, `execution_input`, `execution_result`, `schema_id`, `engine_schema`.

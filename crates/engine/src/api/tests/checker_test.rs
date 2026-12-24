@@ -41,11 +41,14 @@ fn no_op_factory_has_no_checkers() {
 
 #[test]
 fn metadata_tags() {
-    let mut metadata =
-        CheckerMetadata { checker_name: "Himeji".into(), type_name: "User".into(), field_name: Some("email".into()) };
-    assert_eq!("Himeji:User.email", metadata.to_tag_string());
+    let mut metadata = CheckerMetadata {
+        checker_name: "Permissions".into(),
+        type_name: "User".into(),
+        field_name: Some("email".into()),
+    };
+    assert_eq!("Permissions:User.email", metadata.to_tag_string());
     metadata.field_name = None;
-    assert_eq!("Himeji:User", metadata.to_tag_string());
+    assert_eq!("Permissions:User", metadata.to_tag_string());
 }
 
 struct TestDirectives;
