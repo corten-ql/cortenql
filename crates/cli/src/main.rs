@@ -3,6 +3,7 @@ mod files;
 mod module;
 mod name;
 mod project;
+mod schema;
 
 use std::error::Error;
 use std::path::PathBuf;
