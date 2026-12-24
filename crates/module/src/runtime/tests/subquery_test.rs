@@ -91,7 +91,7 @@ async fn a_query_can_leave_out_all_of_its_fields() {
 async fn queries_cannot_be_deferred_or_invalid() {
     for (query, expected) in [
         ("{ ... @defer { echo { int } } }", "@defer is not allowed in ctx.query or ctx.mutation operations."),
-        ("{ nothing }", "Failed to build QueryPlan for subquery execution"),
+        ("{ nothing }", "subquery execution: Field Query.nothing not found in schema."),
         ("mutation { renameFilm(input: { title: \"a\" }) { title } }", ""),
     ] {
         let module = with_summary(move |ctx| async move {

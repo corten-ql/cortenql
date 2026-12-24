@@ -45,22 +45,26 @@
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
+- No mutation runs after one that makes the answer null. With `mutation { pay ship }`, where `pay` is `Receipt!` and fails or is denied, `ship` still ran, and the client got `data: null` as if nothing had happened. If `pay` can be null, `ship` runs as before.
 - Everything after a mutation sees what it changed. Nodes and required fields were loaded once in a request, so with `mutation { a: rename(name: "A") { name } b: rename(name: "B") { name } }`, `b` had the name `A`. A resolver that read a node with `ctx.query` before it changed it returned the old one too. What was saved was correct. An access check that reads fields also sees them as they are when its mutation starts.
 - Nodes that wait for each other are an error. If the resolver of a node read its own node with `ctx.query`, or two nodes read each other, the request waited forever. Now the read fails and names the node.
 - Resolvers can start at most 100 operations within each other, with `ctx.query`, `ctx.mutation` or references to fields, and one more is an error. Before, a resolver that led to itself overflowed the stack, which ends the whole process. That could happen at 50 operations already, and 100 always fit now.
+- A reference to a root field that leads back to itself, as when the resolver of `latest` returns `ctx.root_field_ref(query::Latest, NoArguments)`, is an error of the fields below it. Before, it overflowed the stack, which ends the whole process. Two fields that refer to each other did the same.
 - A resolver that passes on the failure of its own `ctx.query` keeps the reason, also if a field of that query has the same path as its own. Before, the error was `FieldFetchingException should not be recursively applied for the same field`.
 - A function that gives the variables of required fields runs once for each field. It ran once to load the required fields and again to read them. If it gave something else the second time, or failed, such as one that reads the clock or a database, the request waited forever.
 - A node resolver that gives an object with another ID than the requested one is an error for that node. Before, the client got the data of the other object with the ID that it asked for, for example if a batch mixed up two rows.
 - A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said `hasNextPage: true` without a cursor, so the client could not reach the items after it.
 - `last: 3` with a `before` cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.
+- A batch resolver waits for an object from a reference before the object goes into a batch. Before, a request waited forever if the access check of that object, or the resolver of the node, needed another item of the same batch.
 - A panic in an access check, such as `unwrap()` on a missing user, denies only what it guards. Before, the whole request failed with an `Err` in place of a result.
+- If `ctx.query` or `ctx.mutation` fails, the message has the reason, such as "Field Person.nope not found in schema." Before, it was only "Failed to build QueryPlan for subquery execution" or "Failed to resolve fields during subquery execution".
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as for a client. Before, the resolver failed with "Failed to build QueryPlan for subquery execution".
 - `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
 - A module has only the resolvers, services and fragments of its own crate. Before, it also took those of another crate with the same name: of `src/main.rs` next to `src/lib.rs`, of a test file with the name of the package, and of the module itself if one of its test helpers depends on it. The service then did not start, with "more than one resolver", or used a service of the wrong crate without a word. If `src/main.rs` has a `#[provide]` that the library needs, give the service with `with_service`.
 - A fragment with `#[fragment]` or `with_named_fragments` has to fit the schema, also if no resolver uses it. Before, a mistake in it was found by the first request that used it. Two fragments with one name in one constant are a compile error, where the last one replaced the others without a word. The errors name the module.
 - `#[resolver]` and `#[provide]` understand types that come from a `macro_rules!`, such as `$service:ty`. `#[provide]` took an `Arc<T>` from there for the service itself.
 - `&Arc<T>` as a parameter of a resolver is a compile error that says to take `&T`. Before, it looked for a service of the type `Arc<T>`, and the service did not start.
-- The error for a missing service lists what the module provides, and the error of a function with `#[provide]` says which function failed.
+- The error for a missing service lists what the module provides and the services that it was given, and the error of a function with `#[provide]` says which function failed.
 - `#[resolver]` and `#[provide]` accept a function with lifetimes, a function called `context` or `injector`, and a module that imports a value called `Ok`. They give no warning of their own for a deprecated service.
 - `object` or `query` on the resolver of a mutation is a compile error. Before, the service did not start. Variables next to an empty `object` or `query` are a compile error too, where they were ignored.
 - The compiler says which context a resolver needs, also for batches and nodes, and that `#[cfg]` belongs on the function and not on a parameter.
@@ -85,12 +89,13 @@
 - With `cortenql::build()` in a `build.rs`, the types of a new `schema` folder are there as soon as the module is compiled again, as without a `build.rs`. Before, they were missing until something else made Cargo run the `build.rs`.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
+- `cortenql add module` leaves `src/main.rs` as it is if it has several calls of `compose`, and says what to add. Before, it added the module to the first one, which could be a service for something else.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
 - The install script names the file that the shell reads, which is `~/.zshrc` on a Mac. It fails if the program does not run, and says so if another `cortenql` comes first in the `PATH`.
 - A service made with `cortenql new` says which port it cannot use, and why. The program `cortenql` for Windows needs no library of Visual C++ anymore.
 - `cortenql new` refuses a folder that a Cargo workspace above it takes for a member. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
 - The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
-- `cortenql add module` leaves `src/main.rs` as it is if it has several calls of `compose`, and says what to add. Before, it added the module to the first one, which could be a service for something else.
+- A mutation in a type with `@namespaceType` can call `ctx.mutation`, like one that is directly in `Mutation`. It did not compile there. `#[resolver(query = "...")]` and `ctx.query_value()` compiled instead, although such a service did not start or the call failed. Now they do not compile either.
 
 ## 0.1.0 - 2026-12-24
 

@@ -12,6 +12,8 @@ A mutation is a field of `Mutation`, and its resolver is an ordinary [field reso
 
 The mutations of one request run one after the other, in the order of the request, as GraphQL demands. Their selections are resolved like those of queries.
 
+If a mutation fails and its type in the schema is non-null, such as `Book!`, the whole answer is null, and the mutations after it do not run. What the ones before it did stays done. With a type that can be null, such as `Book`, only that field is null, and the next mutation runs. The same holds for the mutations in an object with `@namespaceType`: if one of them makes that object null, the others in it do not run.
+
 To return an object that others own, or that has more fields than you have at hand, return a [reference to the node](nodes.md): `ctx.node_ref(..)`. Its resolver runs after the change and sees it, also if the node was loaded before in the same request.
 
 ## Run other operations
