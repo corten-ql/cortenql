@@ -28,7 +28,7 @@ impl Source {
 /// The schema files of the app that this package is part of, in an order that is the same for all its modules.
 ///
 /// The modules of an app are the packages in its folder `modules`, and the app can have a `schema` folder too. A
-/// package that is not in a folder `modules` is an app itself.
+/// package that is not in a folder `modules` of another package is an app itself.
 pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
     let (server_dir, packages) = find_packages(manifest_dir);
     let mut sources = Vec::new();
@@ -54,8 +54,10 @@ pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
 fn find_packages(manifest_dir: &Path) -> (&Path, Vec<PathBuf>) {
     // The folder `modules` that this package is in, if it is in one.
     let modules_dir = manifest_dir.parent().filter(|parent| parent.file_name().is_some_and(|name| name == "modules"));
-    // A package that is not a module is a server itself.
-    let server_dir = modules_dir.and_then(Path::parent).unwrap_or(manifest_dir);
+    // A package that is not a module is a server itself. The folder can also just be called `modules`, and then what is
+    // next to the package has nothing to do with it.
+    let server_dir = modules_dir.and_then(Path::parent).filter(|server_dir| server_dir.join("Cargo.toml").is_file());
+    let server_dir = server_dir.unwrap_or(manifest_dir);
     // The server first, then its modules in the order of their names.
     let mut packages = vec![server_dir.to_owned()];
     if let Ok(entries) = std::fs::read_dir(server_dir.join("modules")) {
@@ -102,6 +104,20 @@ fn path_to_package(package: &Path, manifest_dir: &Path, server_dir: &Path) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_package_has_modules() {
+        let app = std::env::temp_dir().join(format!("cortenql-sources-{}", std::process::id()));
+        let (films, planets) = (app.join("modules/films"), app.join("modules/planets"));
+        for module in [&films, &planets] {
+            std::fs::create_dir_all(module).unwrap();
+            std::fs::write(module.join("Cargo.toml"), "").unwrap();
+        }
+        assert_eq!(find_packages(&films), (&*films, vec![films.clone()]));
+        std::fs::write(app.join("Cargo.toml"), "").unwrap();
+        assert_eq!(find_packages(&films), (&*app, vec![app.clone(), films.clone(), planets]));
+        std::fs::remove_dir_all(&app).unwrap();
+    }
 
     #[test]
     fn the_path_to_a_package_starts_at_the_package_that_is_compiled() {
