@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use syn::visit::{self, Visit};
-use syn::{Expr, ExprCall};
+use syn::{Attribute, Expr, ExprCall, ExprPath, ItemMod};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 use crate::files::{fill, open, read, replace, write, write_new};
@@ -141,12 +141,13 @@ fn dependencies(manifest: &DocumentMut) -> impl Iterator<Item = (&str, Option<&s
         .map(|(name, item)| (name, item.get("package").and_then(Item::as_str)))
 }
 
-/// The source of the app with the module as the first one in `compose([..])`, or nothing if the call is not there.
+/// The source of the app with the module as the first one in `compose([..])`. Nothing if the call is not there, or if
+/// there are several calls, because only the author knows which one is the service.
 /// The first place is the only one that needs no look at what else is in the list.
 fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
-    let mut list = ComposedList(None);
-    list.visit_file(&syn::parse_file(source).ok()?);
-    let bracket = list.0?;
+    let mut calls = ComposeCalls(Vec::new());
+    calls.visit_file(&syn::parse_file(source).ok()?);
+    let [Some(bracket)] = &calls.0[..] else { return None };
     // The positions are wrong if the file starts with something that is not Rust, which syn leaves out.
     if source.get(bracket.clone()) != Some("[") {
         return None;
@@ -163,17 +164,29 @@ fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
     Some(format!("{before}{indentation}{crate_name}::module(){comma}{space}{after}"))
 }
 
-/// Finds the first call of `compose` with a list, and keeps where the bracket of the list is in the source.
-struct ComposedList(Option<Range<usize>>);
+/// The calls of `compose` outside of tests. For one with a list, where the bracket of the list is in the source.
+struct ComposeCalls(Vec<Option<Range<usize>>>);
 
-impl<'ast> Visit<'ast> for ComposedList {
+impl<'ast> Visit<'ast> for ComposeCalls {
     fn visit_expr_call(&mut self, call: &'ast ExprCall) {
-        if let (Expr::Path(function), Some(Expr::Array(modules))) = (&*call.func, call.args.first()) {
-            if self.0.is_none() && function.path.segments.last().is_some_and(|name| name.ident == "compose") {
-                self.0 = Some(modules.bracket_token.span.open().byte_range());
-            }
+        let is_compose =
+            |function: &ExprPath| function.path.segments.last().is_some_and(|name| name.ident == "compose");
+        if matches!(&*call.func, Expr::Path(function) if is_compose(function)) {
+            self.0.push(match call.args.first() {
+                Some(Expr::Array(modules)) => Some(modules.bracket_token.span.open().byte_range()),
+                _ => None,
+            });
         }
         visit::visit_expr_call(self, call);
+    }
+    fn visit_item_mod(&mut self, module: &'ast ItemMod) {
+        let is_test = |attribute: &Attribute| {
+            attribute.path().is_ident("cfg")
+                && attribute.parse_args::<syn::Path>().is_ok_and(|path| path.is_ident("test"))
+        };
+        if !module.attrs.iter().any(is_test) {
+            visit::visit_item_mod(self, module);
+        }
     }
 }
 
