@@ -5,12 +5,6 @@ use serde_json::json;
 
 use super::harness::*;
 use super::selective_helpers::*;
-use crate::runtime::mat::MatSettings;
-
-/// A module as a service has it, where no resolver is called again.
-fn once(sdl: &str) -> Module {
-    module(sdl).config(|config| config.mat = MatSettings { is_enabled: false })
-}
 
 /// What the calls of a resolver were told, one text for each call.
 type Told = Arc<Mutex<Vec<String>>>;
@@ -51,7 +45,7 @@ async fn resolvers_and_checkers_below_the_object() {
     let full = Resolver::new(|call| async move { call.object.json("first") });
     let label = Resolver::new(|call| async move { call.object.json("name") });
     let is_open = Checker::new(|_, data| data["team"].json("isOpen").map(|_| ()));
-    let engine = once(sdl)
+    let engine = module(sdl)
         .field("Query.user", user)
         .field("User.full", full.object(required("User", "first last")))
         .field("Team.label", label.object(required("Team", "name")))
@@ -85,7 +79,7 @@ async fn resolvers_next_to_the_object_and_far_away() {
     let (user, told) = giving_told("User", json!({ "name": "Ada", "email": "a@b", "age": 36 }));
     let greeting = Resolver::new(|call| async move { child(&call.object, "user")?.json("name") });
     let is_mine = Resolver::new(|call| async move { child(&call.query, "user")?.json("email") });
-    let engine = once(sdl)
+    let engine = module(sdl)
         .field("Query.user", user)
         .field("Query.greeting", greeting.object(required("Query", "user { name }")))
         .field(
@@ -113,7 +107,7 @@ async fn parent_fields_need_something_of_the_object_around() {
     let (user, told) = giving_told("User", json!({ "name": "Ada", "post": { "title": "t" } }));
     let by = Resolver::new(|call| async move { child(&call.object, "author")?.json("name") });
     let engine =
-        once(sdl).field("Query.user", user).field("Post.by", by.object(required("Post", "author { name }"))).engine();
+        module(sdl).field("Query.user", user).field("Post.by", by.object(required("Post", "author { name }"))).engine();
     engine.assert_data("{ user { post { by } } }", json!({ "user": { "post": { "by": "Ada" } } })).await;
     assert_told(&told, &["post { by } name"]);
 }
@@ -145,7 +139,7 @@ async fn arguments_that_are_known_before_the_call() {
         required("Product", r#"price(currency: "USD")"#),
         required("Product", "price(currency: $c)").argument("c", "currency"),
     ] {
-        let engine = once(PRODUCT)
+        let engine = module(PRODUCT)
             .field("Query.product", product())
             .field("Product.label", price_label().object(label))
             .engine();
@@ -169,7 +163,7 @@ async fn arguments_that_depend_on_data() {
             Ok(json!({ "c": context.object_data.json("home")? }))
         });
     let engine =
-        once(PRODUCT).field("Query.product", product()).field("Product.label", price_label().object(label)).engine();
+        module(PRODUCT).field("Query.product", product()).field("Product.label", price_label().object(label)).engine();
     let result = engine.run("{ product { label } }").await;
     assert_eq!(json!({ "product": { "label": null } }), data(&result));
     let errors = errors(&result);
@@ -194,7 +188,7 @@ async fn nodes_behind_an_interface() {
         })
     };
     let read = |field: &'static str| Resolver::new(move |call| async move { call.object.json(field) });
-    let engine = once(sdl)
+    let engine = module(sdl)
         .field("Query.all", Resolver::new(|call| async move { Ok(vec![call.node("Cat", "1"), call.node("Dog", "2")]) }))
         .field("Cat.label", read("name").object(required("Cat", "name")))
         .field("Dog.label", read("title").object(required("Dog", "title")))
@@ -214,7 +208,7 @@ async fn checker_that_reads_its_own_type() {
     let sdl = "extend type Query { user: User } type User { name: String, friend: User, level: Int }";
     let (user, told) = giving_told("User", json!({ "name": "Ada", "friend": { "level": 2 } }));
     let checker = Checker::new(|_, data| child(&data["user"], "friend")?.int("level").map(|_| ()));
-    let engine = once(sdl)
+    let engine = module(sdl)
         .field("Query.user", user)
         .type_checker("User", checker.requiring("user", required("User", "friend { level }")))
         .engine();
@@ -232,7 +226,7 @@ async fn queries_of_resolvers() {
         Resolver::new(
             |call| async move { child(&call.run_query("user { full }", json!({})).await?, "user")?.json("full") },
         );
-    let engine = once(sdl)
+    let engine = module(sdl)
         .field("Query.user", user)
         .field("User.full", full.object(required("User", "first")))
         .field("Query.both", both)

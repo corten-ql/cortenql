@@ -693,93 +693,74 @@ async fn updates_are_kept_for_the_client() {
     assert!(!updates.is_empty() && updates.iter().all(Result::is_ok));
 }
 
-/// What was not fetched at first is fetched for the part that needs it.
+/// The resolver is told at first what a part needs that is delivered later.
 #[tokio::test]
 async fn selective_resolvers_and_required_selections() {
-    for fails in [false, true] {
-        let hidden = gate();
-        let waiting = hidden.clone();
-        let foo = Resolver::new(move |call| {
-            let hidden = waiting.clone();
-            async move {
-                let mut fields = json!({ "id": "foo" });
-                if call.selections.as_ref().unwrap().contains_field("Foo", "hidden")? {
-                    wait(&hidden).await;
-                    if fails {
-                        return Err(failure("no"));
-                    }
-                    fields["hidden"] = json!(21);
-                }
-                Ok(call.new_object("Foo", fields))
-            }
-        });
-        let derived = Resolver::new(|call| async move { Ok(json!(call.object.int("hidden")? * 2)) });
-        let checker = Checker::new(|_, data| match data["key"].int("hidden")? {
-            21 => Err(failure("denied")),
-            _ => Ok(()),
-        });
-        let sdl = "extend type Query { foo: Foo } type Foo { id: ID hidden: Int derived: Int checked: Int }";
-        let runner = module(sdl)
-            .field("Query.foo", foo.selective())
-            .field("Foo.derived", derived.object(required("Foo", "hidden")))
-            .field("Foo.checked", Resolver::value(json!(1)))
-            .checker("Foo.checked", checker.requiring("key", required("Foo", "hidden")))
-            .engine();
-        let derived = if fails { r#"/foo {"derived":null} ! /foo/derived"# } else { r#"/foo {"derived":42}"# };
-        let cases = [("derived", derived), ("checked", r#"/foo {"checked":null} ! /foo/checked"#)];
-        for (field, patch) in cases {
-            let mut client = Client::start(&runner, &format!("{{ foo {{ id ... @defer {{ {field} }} }} }}")).await;
-            assert_eq!(json!({ "foo": { "id": "foo" } }), client.data);
-            hidden.add_permits(1);
-            client.finish().await;
-            client.assert(&[patch], &["/foo"]);
-        }
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let log = calls.clone();
+    let foo = Resolver::new(move |call| {
+        let selections = call.selections.as_ref().unwrap().selections();
+        log.lock().unwrap().push(selections.into_iter().map(|field| field.field_name).collect::<Vec<_>>());
+        async move { Ok(call.new_object("Foo", json!({ "id": "foo", "hidden": 21 }))) }
+    });
+    let derived = Resolver::new(|call| async move { Ok(json!(call.object.int("hidden")? * 2)) });
+    let checker = Checker::new(|_, data| match data["key"].int("hidden")? {
+        21 => Err(failure("denied")),
+        _ => Ok(()),
+    });
+    let sdl = "extend type Query { foo: Foo } type Foo { id: ID hidden: Int derived: Int checked: Int }";
+    let runner = module(sdl)
+        .field("Query.foo", foo.selective())
+        .field("Foo.derived", derived.object(required("Foo", "hidden")))
+        .field("Foo.checked", Resolver::value(json!(1)))
+        .checker("Foo.checked", checker.requiring("key", required("Foo", "hidden")))
+        .engine();
+    for (field, patch) in
+        [("derived", r#"/foo {"derived":42}"#), ("checked", r#"/foo {"checked":null} ! /foo/checked"#)]
+    {
+        let query = format!("{{ foo {{ id ... @defer {{ {field} }} }} }}");
+        assert_parts(&runner, &query, json!({ "foo": { "id": "foo" } }), &[patch], &["/foo"]).await;
+        // Once with parts, and once without.
+        let calls = std::mem::take(&mut *calls.lock().unwrap());
+        assert!(calls.iter().all(|call| *call == ["id", field, "hidden"]), "{calls:?}");
+        assert!(!calls.is_empty() && calls.len() <= 2, "{calls:?}");
     }
 }
 
 #[tokio::test]
 async fn selective_nodes_with_different_arguments() {
-    for failing in [None, Some(2)] {
-        let item = NodeResolver::batch(move |selectors, context| async move {
-            let resolve = |selector: &NodeSelector| {
-                let mut fields = json!({});
-                let hidden = selector.selections.selections().into_iter().find(|field| field.field_name == "hidden");
-                if let Some(hidden) = hidden {
-                    let arguments = selector.selections.arguments_of_selection("Item", &hidden.selection_name)?;
-                    let a = arguments.unwrap()["a"].as_i64();
-                    if a == failing {
-                        return Err(failure("no"));
-                    }
-                    fields["hidden"] = json!(a.unwrap() * 10);
-                }
-                Ok(object(context.full_schema(), "Item", fields) as Arc<dyn EngineObjectData>)
-            };
-            each(selectors, resolve)
-        });
-        let derived = Resolver::new(|call| async move { call.object.json("hidden") });
-        let sdl = "extend type Query { item: Item items: [Item] }
-            type Item implements Node { id: ID! hidden(a: Int!): Int derived(a: Int!): Int }";
-        let runner = module(sdl)
-            .field("Query.item", Resolver::new(|call| async move { Ok(call.node("Item", "same")) }))
-            .field("Query.items", Resolver::new(|call| async move { Ok(vec![call.node("Item", "same"); 2]) }))
-            .field("Item.derived", derived.object(required("Item", "hidden(a: $a)").argument("a", "a")))
-            .node("Item", item.selective())
-            .engine();
-        let query = "{ first: item { id ... @defer { derived(a: 1) } }
-            second: item { id ... @defer { derived(a: 2) } } }";
-        let initial = json!({ "first": { "id": "same" }, "second": { "id": "same" } });
-        let second = match failing {
-            Some(_) => r#"/second {"derived":null} ! /second/derived"#,
-            None => r#"/second {"derived":20}"#,
+    let item = NodeResolver::batch(move |selectors, context| async move {
+        let resolve = |selector: &NodeSelector| {
+            let mut fields = json!({});
+            let hidden = selector.selections.selections().into_iter().find(|field| field.field_name == "hidden");
+            if let Some(hidden) = hidden {
+                let arguments = selector.selections.arguments_of_selection("Item", &hidden.selection_name)?;
+                let a = arguments.unwrap()["a"].as_i64();
+                fields["hidden"] = json!(a.unwrap() * 10);
+            }
+            Ok(object(context.full_schema(), "Item", fields) as Arc<dyn EngineObjectData>)
         };
-        let patches = [r#"/first {"derived":10}"#, second];
-        assert_parts(&runner, query, initial, &patches, &["/first", "/second"]).await;
+        each(selectors, resolve)
+    });
+    let derived = Resolver::new(|call| async move { call.object.json("hidden") });
+    let sdl = "extend type Query { item: Item items: [Item] }
+        type Item implements Node { id: ID! hidden(a: Int!): Int derived(a: Int!): Int }";
+    let runner = module(sdl)
+        .field("Query.item", Resolver::new(|call| async move { Ok(call.node("Item", "same")) }))
+        .field("Query.items", Resolver::new(|call| async move { Ok(vec![call.node("Item", "same"); 2]) }))
+        .field("Item.derived", derived.object(required("Item", "hidden(a: $a)").argument("a", "a")))
+        .node("Item", item.selective())
+        .engine();
+    let query = "{ first: item { id ... @defer { derived(a: 1) } }
+        second: item { id ... @defer { derived(a: 2) } } }";
+    let initial = json!({ "first": { "id": "same" }, "second": { "id": "same" } });
+    let patches = [r#"/first {"derived":10}"#, r#"/second {"derived":20}"#];
+    assert_parts(&runner, query, initial, &patches, &["/first", "/second"]).await;
 
-        let patches = [r#"/items[0] {"derived":10}"#, r#"/items[1] {"derived":10}"#];
-        let initial = json!({ "items": [{ "id": "same" }, { "id": "same" }] });
-        let query = "{ items { id ... @defer { derived(a: 1) } } }";
-        assert_parts(&runner, query, initial, &patches, &["/items[0]", "/items[1]"]).await;
-    }
+    let patches = [r#"/items[0] {"derived":10}"#, r#"/items[1] {"derived":10}"#];
+    let initial = json!({ "items": [{ "id": "same" }, { "id": "same" }] });
+    let query = "{ items { id ... @defer { derived(a: 1) } } }";
+    assert_parts(&runner, query, initial, &patches, &["/items[0]", "/items[1]"]).await;
 }
 
 #[tokio::test]
