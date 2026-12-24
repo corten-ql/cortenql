@@ -251,7 +251,7 @@ These are the Rust-specific properties. They run on every case from 6.1 and 6.3 
 Round trips and differentials for code that has no engine around it: global ID encode/decode; offset cursor codec; scalar parse/serialize; `values_resolver`; scope transformation (the scoped schema is a valid schema, is a subset, and printing then parsing it is stable); SDL print/parse; `key_tree`, `ledger`, `covers`, `plan_filter` of MAT (covers is reflexive and transitive; a plan filtered by what was returned plus what was returned covers the plan). `cargo-fuzz` targets for: document parse + validate, variable coercion from arbitrary JSON, global ID decode, cursor decode, SDL parse + schema build. None may panic.
 
 ### 6.9 The public surface (`facade.rs`)
-A small number of cases run through `cortenql::compose`, `#[resolver]` and generated types instead of the adapter, using a fixed schema with generated worlds and operations, to cover `tenant_runtime` and `tenant_api` (typed contexts, argument access, connections and pagination helpers, global IDs). Random schemas cannot go here because the macros run at compile time.
+A small number of cases run through `cortenql::compose`, `#[resolver]` and generated types instead of the adapter, using a fixed schema with generated worlds and operations, to cover `cortenql_module` (typed contexts, argument access, connections and pagination helpers, global IDs). Random schemas cannot go here because the macros run at compile time.
 
 ## 7. Tools outside the properties
 

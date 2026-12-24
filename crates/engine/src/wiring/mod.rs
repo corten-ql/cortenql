@@ -2,13 +2,14 @@
 //!
 //! `schema_factory` loads the schema, `builtin_resolvers` adds the resolvers that every service has, and
 //! `engine_factory` creates an engine (`engine_impl`) for each schema that clients see, configured by
-//! `engine_configuration`. `document_provider` parses and validates the documents of clients.
+//! `engine_configuration`. `subscription` executes an operation again for each event. `document_provider` parses and validates the documents of clients.
 pub mod builtin_resolvers;
 pub mod document_provider;
 pub mod engine_configuration;
 pub mod engine_factory;
 pub(crate) mod engine_impl;
 pub mod schema_factory;
+mod subscription;
 
 #[cfg(test)]
 mod tests;

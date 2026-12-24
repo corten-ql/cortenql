@@ -77,7 +77,7 @@ mod tests {
         for arguments in [r#""query.graphqls", "film.graphqls""#, r#""query.graphqls", "film.graphqls","#] {
             let code = package.expand(arguments).unwrap();
             assert!(code.contains("pub struct Film ="), "{code}");
-            assert!(code.contains(":: cortenql :: tenant_api :: graphql_object !"), "{code}");
+            assert!(code.contains(":: cortenql :: module :: api :: graphql_object !"), "{code}");
             let (query, film) = (code.find("\"query.graphqls\"").unwrap(), code.find("\"film.graphqls\"").unwrap());
             assert!(query < film && code.matches("include_str !").count() == 2, "{code}");
             assert!(code.contains("\"/\" , \"query.graphqls\")) , \"\\n\" ,"), "{code}");

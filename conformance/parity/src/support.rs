@@ -2,10 +2,10 @@
 use std::future::Future;
 
 use cortenql::errors::throwable::IllegalStateException;
+use cortenql::module::api::reflect::CompositeOutput;
+use cortenql::module::api::resolver::ResolverField;
+use cortenql::module::api::selection_set::SelectionSet;
 pub(crate) use cortenql::prelude::*;
-use cortenql::tenant_api::reflect::CompositeOutput;
-use cortenql::tenant_api::resolver::ResolverField;
-use cortenql::tenant_api::selection_set::SelectionSet;
 use cortenql::IllegalArgumentException;
 
 pub(crate) use crate::schema::*;

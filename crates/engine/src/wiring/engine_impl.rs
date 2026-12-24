@@ -3,9 +3,10 @@
 //!
 //! The work itself is in `runtime`. This module prepares the state of a request and the parameters of
 //! each execution, and implements the `Engine` trait of `api` on top of that.
+use std::future::Future;
 use std::sync::Arc;
 
-use apollo_compiler::ast::OperationType as RootType;
+use apollo_compiler::ast::{Document, OperationType as RootType};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
@@ -22,6 +23,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
+use crate::api::graphql_error::GraphQLError;
 use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::query_plan_execution_condition::always_execute;
 use crate::api::required_selection_set::RequiredSelectionSet;
@@ -36,7 +38,8 @@ use crate::runtime::execution::field_resolution_result::EngineResult;
 use crate::runtime::execution::field_resolver::{fetch_object, resolve_shallow_field_result, ExecutionMode};
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionParameters, PlanParameters};
-use crate::runtime::execution::{execute, OperationRequest};
+use crate::runtime::execution::subscription::SubscriptionStep;
+use crate::runtime::execution::{execute, find_operation, OperationRequest};
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
 use crate::runtime::instrumentation::tagged_metric::TaggedMetricInstrumentation;
 use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
@@ -75,6 +78,37 @@ struct Shared {
     instrumentation: Arc<dyn Instrumentation>,
 }
 
+/// Runs `execution` between the hooks of the instrumentation for a whole request.
+pub(super) async fn instrumented(
+    input: &ExecutionInput,
+    instrumentation: &Arc<dyn Instrumentation>,
+    execution: impl Future<Output = Outcome<EngineExecutionResult>>,
+) -> Outcome<EngineExecutionResult> {
+    let observation = instrumentation.begin_execution(input)?;
+    dispatched(&observation)?;
+    let result = execution.await;
+    completed(&observation, result.as_ref().map(EngineExecutionResult::result))?;
+    Ok(match result? {
+        EngineExecutionResult::Complete(result) => {
+            EngineExecutionResult::Complete(instrumentation.instrument_execution_result(result, input).await?)
+        }
+        EngineExecutionResult::Incremental(mut result) => {
+            let initial = std::mem::take(&mut result.initial_result);
+            result.initial_result = instrumentation.instrument_execution_result(initial, input).await?;
+            EngineExecutionResult::Incremental(result)
+        }
+        // The result of each event goes through the instrumentation on its own.
+        subscription @ EngineExecutionResult::Subscription(_) => subscription,
+    })
+}
+
+/// A valid document of a client, ready to be executed.
+pub(super) struct Operation {
+    document: Arc<Document>,
+    /// Whether it asks about the schema.
+    is_introspective: bool,
+}
+
 impl EngineImpl {
     /// An engine for `schema`. If the configuration has a meter registry, the instrumentation for
     /// metrics runs before the configured one.
@@ -110,27 +144,20 @@ impl EngineImpl {
     /// Executes an operation inside the instrumentation, which can replace the input and the result.
     /// Of an incremental result, only the initial part goes through the instrumentation here.
     async fn execute_input(&self, input: ExecutionInput, is_incremental: bool) -> Outcome<EngineExecutionResult> {
-        let shared = &self.0.instrumentation;
-        let instrumentation = shared.for_request(&input)?.unwrap_or_else(|| shared.clone());
+        let instrumentation = self.instrumentation_for(&input)?;
         let input = instrumentation.instrument_execution_input(input)?;
-        let observation = instrumentation.begin_execution(&input)?;
-        dispatched(&observation)?;
-        let result = self.execute_operation(&input, &instrumentation, is_incremental).await;
-        completed(&observation, result.as_ref().map(EngineExecutionResult::result))?;
-        Ok(match result? {
-            EngineExecutionResult::Complete(result) => {
-                EngineExecutionResult::Complete(instrumentation.instrument_execution_result(result, &input).await?)
-            }
-            EngineExecutionResult::Incremental(mut result) => {
-                let initial = std::mem::take(&mut result.initial_result);
-                result.initial_result = instrumentation.instrument_execution_result(initial, &input).await?;
-                EngineExecutionResult::Incremental(result)
-            }
-        })
+        instrumented(&input, &instrumentation, self.execute_operation(&input, &instrumentation, is_incremental)).await
+    }
+
+    /// The instrumentation for one execution of `input`.
+    pub(super) fn instrumentation_for(&self, input: &ExecutionInput) -> Outcome<Arc<dyn Instrumentation>> {
+        let shared = &self.0.instrumentation;
+        Ok(shared.for_request(input)?.unwrap_or_else(|| shared.clone()))
     }
 
     /// Gets the validated document from the provider and executes it. Syntax errors, validation errors
-    /// and introspection that is not allowed give a result without `data`.
+    /// and introspection that is not allowed give a result without `data`. So does a subscription, unless
+    /// `is_incremental` says that the caller can take several results.
     async fn execute_operation(
         &self,
         input: &ExecutionInput,
@@ -149,10 +176,32 @@ impl EngineImpl {
             return failed(errors);
         }
 
+        let operation = Operation { document, is_introspective };
+        let definition = find_operation(&operation.document, input.operation_name());
+        if definition.is_ok_and(|definition| definition.operation_type == RootType::Subscription) {
+            if !is_incremental {
+                let message = "This is a subscription, and only one result can be returned here";
+                return failed(vec![GraphQLError::new(message)]);
+            }
+            return self.start_subscription(input, instrumentation, operation).await;
+        }
+        self.execute_document(input, instrumentation, &operation, is_incremental, None).await
+    }
+
+    /// Executes an operation of a valid document. `subscription` says what to do if it is a subscription.
+    pub(super) async fn execute_document(
+        &self,
+        input: &ExecutionInput,
+        instrumentation: &Arc<dyn Instrumentation>,
+        operation: &Operation,
+        is_incremental: bool,
+        subscription: Option<Arc<SubscriptionStep>>,
+    ) -> Outcome<EngineExecutionResult> {
+        let shared = &self.0;
         execute(OperationRequest {
-            request: self.request_state(input, is_introspective, is_incremental),
+            request: self.request_state(input, operation.is_introspective, is_incremental, subscription),
             query: input.operation_text().into(),
-            document,
+            document: operation.document.clone(),
             operation_name: input.operation_name().map(str::to_owned),
             variables: input.variables().clone(),
             root: EngineValue::Null,
@@ -173,6 +222,7 @@ impl EngineImpl {
         input: &ExecutionInput,
         is_introspective: bool,
         incremental_execution_enabled: bool,
+        subscription: Option<Arc<SubscriptionStep>>,
     ) -> Arc<RequestState> {
         let Shared { config, dispatcher_registry, schema, full_schema, selection_set_factory, .. } = &*self.0;
         Arc::new(RequestState {
@@ -187,6 +237,7 @@ impl EngineImpl {
             missing_field_reporter: config.resolver_error_reporter.clone(),
             missing_field_errors_enabled: config.missing_field_errors_enabled,
             incremental_execution_enabled,
+            subscription,
             mat: config.mat.clone(),
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             global_id_codec: config.global_id_codec.clone(),

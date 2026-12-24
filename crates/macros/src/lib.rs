@@ -1,8 +1,8 @@
 //! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver),
 //! [`#[provide]`](macro@provide) and [`#[fragment]`](macro@fragment).
 //!
-//! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::tenant_api` and
-//! `::cortenql::tenant_runtime`. The `cortenql` package provides this library name by default. If you rename
+//! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::module::api` and
+//! `::cortenql::module::runtime`. The `cortenql` package provides this library name by default. If you rename
 //! the dependency to `graph`, add `extern crate graph as cortenql;` at your crate root.
 mod fragment;
 mod function;
@@ -128,7 +128,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// ```
 ///
 /// A generic function is a compile error. For a generic resolver, implement one of the traits in
-/// `cortenql::tenant_api::resolver`, and add it with the methods of `TenantModule`.
+/// `cortenql::module::api::resolver`, and add it with the methods of `TenantModule`.
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
     function::expand(arguments.into(), item.into()).into()

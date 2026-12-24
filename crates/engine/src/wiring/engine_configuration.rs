@@ -8,7 +8,7 @@ use crate::api::resolver_error_builder::NoopResolverErrorBuilder;
 use crate::api::resolver_instrumentation::{CortenQLResolverInstrumentation, DefaultResolverInstrumentation};
 use crate::runtime::instrumentation::{Instrumentation, NoInstrumentation};
 use crate::runtime::mat::MatSettings;
-use crate::runtime::query_plan::cached::MeterRegistry;
+use crate::runtime::query_plan::cached::{MeterRegistry, DEFAULT_MAXIMUM_BYTES};
 use crate::runtime::resolvers::exception_handler::{CortenQLDataFetcherExceptionHandler, DataFetcherExceptionHandler};
 
 /// What all engines of a service share. Upstream reads the `*_enabled` settings from a flag manager.
@@ -26,6 +26,8 @@ pub struct EngineConfiguration {
     pub data_fetcher_exception_handler: Arc<dyn DataFetcherExceptionHandler>,
     /// For the cache of query plans, and for the time that requests, operations and fields with a resolver take.
     pub meter_registry: Option<MeterRegistry>,
+    /// About how much memory the cache of query plans may take, in bytes.
+    pub query_plan_cache_bytes: u64,
     /// Whether `meter_registry` also gets the time of fields without a resolver. This is slow for large responses.
     pub metrics_for_every_field: bool,
     /// Several can be combined with `ChainedInstrumentation`.
@@ -46,6 +48,7 @@ impl Default for EngineConfiguration {
                 error_builder: Arc::new(NoopResolverErrorBuilder),
             }),
             meter_registry: None,
+            query_plan_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             metrics_for_every_field: false,
             instrumentation: Arc::new(NoInstrumentation),
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),

@@ -6,10 +6,9 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
-| `cortenql` | what consumers import: the prelude, tenants and their composition | codegen, engine, errors, graphql, macros, service, tenant_api, tenant_runtime |
+| `cortenql` | what consumers import: the prelude, tenants and their composition | codegen, engine, errors, graphql, macros, module, service |
 | `service` | startup, the schema registry, scopes, the request API | engine, errors, graphql |
-| `tenant_runtime` | registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros, tenant_api |
-| `tenant_api` | resolver traits, contexts, support for generated types | engine, errors, graphql |
+| `module` | `api`: resolver traits, contexts, support for generated types. `runtime`: registration, services, adapters from resolvers to the engine | engine, errors, graphql, macros |
 | `engine` | planning, execution, batching, wiring | errors, graphql |
 | `graphql` | SDL, the schema model, coercion, validation, scopes | errors |
 | `errors` | the shared errors | none |
@@ -34,7 +33,8 @@ These are the normal dependencies; tests may use more. `python3 .github/scripts/
 What follows from them:
 
 - The engine knows nothing about services, tenants or examples. It sees resolvers as executors behind traits in `cortenql_engine::api`.
-- The service does not depend on the crates that tenants are written with.
+- The service does not depend on the crate that modules are written with.
+- In `module`, `runtime` uses `api` and not the other way around. No tool checks this one.
 - Code generation runs on the build host only: `codegen` is reached through the proc-macro crate or a build script, never at run time. `cortenql` depends on it only to give build scripts `cortenql::build`, so that a service needs no other framework crate.
 - No framework package depends on an example.
 - The oracles of `conformance/model` cannot share a mistake with the engine, since they share no code with it.
@@ -56,18 +56,20 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 ## What happens to a request
 
 1. **Service.** `CortenQL::execute` picks the schema for the `SchemaId` of the request. Each schema of a scope has its own engine, and all of them share the full schema for resolvers.
-2. **Document.** The engine parses and validates the operation against the client's schema. Prepared documents are cached by their text.
-3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached.
+2. **Document.** The engine parses and validates the operation against the client's schema. Valid documents are cached by their text, up to an estimated number of bytes.
+3. **Plan.** `runtime::query_plan` turns the operation into a plan: the fields to resolve, and for each resolver the *required selections* it declared, as child plans. Plans are cached in the same way.
 4. **Execution.** `runtime::execution` walks the plan. Each object has a result store (`object_data`) where a field is resolved once, however many resolvers and selections need it. Fields of one level start together; a field waits only for what its resolver requires.
 5. **Resolvers.** `runtime::resolvers` calls the executors of tenant modules. Calls to the same resolver that start in the same tick are collected into one batch (`dataloader`). All of this runs in one Tokio task per request. Node references are resolved by the node resolver of their type, again in batches.
 6. **Completion.** Values are checked against the schema, errors get their path and location, and nulls move up to the nearest nullable field.
 7. **Result.** Without `@defer` there is one result. With it, `runtime::incremental` delivers an initial result and then updates as deferred groups finish.
 
+A subscription goes through this once to start: its resolver returns a stream of events, and there is no result yet. For each event, `wiring::subscription` then executes the operation again from step 4, as a request of its own with the event as the value of the subscription field. So each event has new data loaders, and the access checks run again.
+
 ## Inside the engine
 
 | Module | Concern |
 | --- | --- |
-| `api` | the traits and values that the service and the tenant runtime use |
+| `api` | the traits and values that the service and the `runtime` of the module crate use |
 | `runtime::query_plan` | building and caching plans |
 | `runtime::select` | selection sets as resolvers see them |
 | `runtime::execution` | walking the plan, completing values, collecting errors |

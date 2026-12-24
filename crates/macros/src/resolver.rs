@@ -135,7 +135,7 @@ impl ResolverArguments {
             return Ok(());
         }
         let text = name.to_string();
-        self.variables.push((name, quote!(::cortenql::tenant_api::resolver::Variable::#constructor(#text, #path))));
+        self.variables.push((name, quote!(::cortenql::module::api::resolver::Variable::#constructor(#text, #path))));
         Ok(())
     }
 
@@ -151,11 +151,11 @@ impl ResolverArguments {
         let variables = self.variables.iter().map(|(_, variable)| variable);
         let types = self.computed.iter().map(|(name, _, ty)| format!("{name}: {}", ty.value()));
         let types = quote!(&[#(#types),*]);
-        let api = quote!(::cortenql::tenant_api::resolver);
+        let api = quote!(::cortenql::module::api::resolver);
         // With the span of the function, also for the path of `new`, the compiler reports a wrong signature there.
         let provider = self.provider.iter().map(|function| {
             quote_spanned!(function.span()=>
-                ::cortenql::tenant_api::resolver::VariablesProvider::new(#types, #function))
+                ::cortenql::module::api::resolver::VariablesProvider::new(#types, #function))
         });
         Ok(quote! {
             fn requires(&self) -> #api::Requirements<<#target as #api::ResolverField>::Arguments> {
@@ -187,7 +187,7 @@ mod tests {
                 max = computed("Int!"),),
             provider = Self::variables,
         };
-        let api = quote!(::cortenql::tenant_api::resolver);
+        let api = quote!(::cortenql::module::api::resolver);
         let expected = quote! {
             fn requires(&self) -> #api::Requirements<<character::Profile as #api::ResolverField>::Arguments> {
                 #api::Requirements::default().and_object("id name").and_query("films { title }")
