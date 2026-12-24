@@ -58,7 +58,7 @@ type Character implements Node @scope(to: ["default"]) @resolver(isBatching: tru
   edited: String
 
   """
-  Determines if the character is an adult (18 years or older) based on birth year.
+  Determines if the character is an adult (older than 21 years) based on birth year. Null if that is not known.
   """
   isAdult: Boolean @resolver
 
@@ -111,6 +111,13 @@ type Character implements Node @scope(to: ["default"]) @resolver(isBatching: tru
   Formatted character description using field variables (demonstrates @Variable with fromField)
   """
   formattedDescription(format: String = "default"): String @resolver
+}
+
+extend type Planet @scope(to: ["default"]) {
+  """
+  The residents of this planet.
+  """
+  residents(limit: Int): [Character!] @resolver
 }
 
 extend type Query @scope(to: ["default"]) {

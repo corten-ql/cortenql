@@ -67,11 +67,6 @@ type Planet implements Node @scope(to: ["default"]) @resolver(isBatching: true) 
   climates: [String]
 
   """
-  The residents of this planet.
-  """
-  residents(limit: Int): [Character!] @resolver
-
-  """
   The films that this planet has appeared in.
   """
   films(limit: Int): [Film!] @resolver
