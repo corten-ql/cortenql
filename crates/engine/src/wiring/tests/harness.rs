@@ -2,7 +2,7 @@
 //! Kotlin: `EngineTestModule`, `MockTenantModuleDSL` and `QueryRunner`.
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
@@ -38,6 +38,8 @@ use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{from_selection_set_variables, ResolveContext, VariablesResolver};
 use crate::api::{ExecutionInput, JsonMap};
+use crate::runtime::execution::parameters::ExecutionParameters;
+pub use crate::runtime::execution::probe::{Probe, Step};
 use crate::runtime::mat::MatSettings;
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers, NodeExecutors};
@@ -127,6 +129,47 @@ pub fn child(data: &SyncData, name: &str) -> Outcome<SyncData> {
         other => Err(failure(format!("{name} is not an object but {other:?}"))),
     }
 }
+/// Writes down for which fields or objects the engine takes a step.
+#[derive(Clone, Default)]
+pub struct Steps(Arc<Mutex<Vec<String>>>);
+impl Steps {
+    /// A probe that writes down what `describe` makes of the steps of one kind.
+    pub fn probe(
+        &self,
+        wanted: Step,
+        describe: impl Fn(&ExecutionParameters) -> Outcome<String> + Send + Sync + 'static,
+    ) -> Probe {
+        let steps = self.0.clone();
+        let on_step = move |step, parameters: &Arc<ExecutionParameters>| {
+            if step == wanted {
+                steps.lock().unwrap().push(describe(parameters)?);
+            }
+            Ok(())
+        };
+        Probe { on_step: Some(Arc::new(on_step)), ..Default::default() }
+    }
+    /// A probe that writes down the paths of the steps of one kind.
+    pub fn paths(&self, wanted: Step) -> Probe {
+        self.probe(wanted, |parameters| Ok(parameters.path().to_string()))
+    }
+    pub fn get(&self) -> Vec<String> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// A probe that keeps the objects that the field at `path` is read from.
+pub fn sources(path: &'static str) -> (Arc<Mutex<Vec<EngineValue>>>, Probe) {
+    let sources = Arc::new(Mutex::new(Vec::new()));
+    let seen = sources.clone();
+    let on_step = move |step, parameters: &Arc<ExecutionParameters>| {
+        if step == Step::FetchField && parameters.path().to_string() == path {
+            seen.lock().unwrap().push(parameters.source.clone());
+        }
+        Ok(())
+    };
+    (sources, Probe { on_step: Some(Arc::new(on_step)), ..Default::default() })
+}
+
 /// The object, if it can be read without waiting.
 pub fn sync(data: &Arc<dyn EngineObjectData>) -> Option<SyncData> {
     data.as_sync().is_some().then(|| Arc::new(SharedSync(data.clone())) as SyncData)

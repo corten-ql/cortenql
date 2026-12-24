@@ -433,26 +433,29 @@ struct Attributions {
     required_by: Mutex<BTreeMap<String, Vec<String>>>,
     resolved_by: Mutex<BTreeMap<String, String>>,
 }
-fn coordinate(parameters: &ExecutionParameters) -> Outcome<String> {
-    let step = &parameters.step_info;
-    Ok(format!("{}.{}", step.object_type()?.name, step.field_definition()?.name))
-}
-impl Instrumentation for Attributions {
-    fn begin_field_execution(
-        &self,
-        parameters: &ExecutionParameters,
-    ) -> Outcome<Observation<Arc<FieldResolutionResult>>> {
-        let attribution = parameters.plan.attribution.as_ref().and_then(|attribution| attribution.to_tag_string());
-        let attribution = attribution.unwrap_or("none").to_owned();
-        self.required_by.lock().unwrap().entry(coordinate(parameters)?).or_default().push(attribution);
-        Ok(None)
+impl Attributions {
+    fn probe(self: &Arc<Self>) -> Probe {
+        let attributions = self.clone();
+        let on_step = move |step, parameters: &Arc<ExecutionParameters>| {
+            attributions.see(step, parameters);
+            Ok(())
+        };
+        Probe { every_field_has_a_result: true, on_step: Some(Arc::new(on_step)), ..Probe::default() }
     }
-    fn begin_field_fetching(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Observation<EngineValue>> {
-        if let Some(metadata) = environment.resolver_metadata() {
-            let coordinate = coordinate(&environment.parameters)?;
-            self.resolved_by.lock().unwrap().insert(coordinate, metadata.name.clone());
+    fn see(&self, step: Step, parameters: &Arc<ExecutionParameters>) {
+        let info = &parameters.step_info;
+        let field = || format!("{}.{}", info.object_type().unwrap().name, info.field_definition().unwrap().name);
+        if step == Step::ExecuteField {
+            let attribution = parameters.plan.attribution.as_ref().and_then(|attribution| attribution.to_tag_string());
+            let attribution = attribution.unwrap_or("none").to_owned();
+            self.required_by.lock().unwrap().entry(field()).or_default().push(attribution);
         }
-        Ok(None)
+        if step == Step::FetchField {
+            let environment = DataFetchingEnvironment::new(parameters).unwrap();
+            if let Some(metadata) = environment.resolver_metadata() {
+                self.resolved_by.lock().unwrap().insert(field(), metadata.name.clone());
+            }
+        }
     }
 }
 
@@ -478,7 +481,7 @@ async fn fields_know_what_they_are_needed_for() {
             .field("Query.id", Resolver::value(json!("1")).named("id-resolver"))
             .field("Query.first", needs_id("first-resolver"))
             .field("Query.second", needs_id("second-resolver"))
-            .config(|config| config.instrumentation = attributions.clone())
+            .config(|config| config.probe = attributions.probe())
             .engine();
         assert!(runner.run(query).await.errors.is_empty());
         let required_by = |field| {
@@ -510,7 +513,7 @@ async fn fields_know_whose_resolver_gave_them() {
         .field("Foo.value", value.named("value").object(required("Foo", "bar { value }")))
         .field("Foo.bar", bar.named("bar"))
         .field("Bar.value", Resolver::value(json!("from the bar")).named("bar-value"))
-        .config(|config| config.instrumentation = attributions.clone())
+        .config(|config| config.probe = attributions.probe())
         .engine();
     let expected = json!({"text": "from the bar", "foo": {"plain": "plain"}});
     runner.assert_data("{ text foo { plain } }", expected).await;

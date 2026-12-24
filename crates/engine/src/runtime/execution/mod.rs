@@ -43,6 +43,8 @@ pub(crate) mod introspection;
 pub(crate) mod object_engine_result;
 pub(crate) mod parameters;
 pub(crate) mod plain_fields;
+#[cfg(test)]
+pub mod probe;
 pub(crate) mod request_scope;
 pub(crate) mod step_info;
 pub(crate) mod subscription;
@@ -214,7 +216,7 @@ async fn execute_root_selection_set(parameters: &Arc<ExecutionParameters>, mode:
         let scope = parameters.scope().clone();
         scope.start(async move { fetch_object(&parameters, mode)?.wait().await })
     };
-    if !parameters.constants.can_deliver_in_parts && !parameters.constants.instrumentation.observes_fields() {
+    if !parameters.constants.can_deliver_in_parts && !plain_fields::every_field_has_a_result(parameters) {
         // There is only one result, so it is made when every value is there. Completion then does not have to make a
         // future for each of them. After a failure it starts at once, since a null above can make the others needless.
         select(Box::pin(fetching.clone().wait()), Box::pin(parameters.request.first_failure())).await;

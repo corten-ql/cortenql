@@ -563,9 +563,10 @@ async fn object_of_another_type_instead_of_the_required_fields() {
 #[tokio::test]
 async fn instrumentation() {
     // The object that was returned is the source of its fields.
-    let recording = Arc::new(Recording::default());
+    let (sources, probe) = sources("/foo/x");
+    let probe = Probe { every_field_has_a_result: true, ..probe };
     let returned = Arc::new(Mutex::new(None));
-    let (instrumentation, keep) = (recording.clone(), returned.clone());
+    let keep = returned.clone();
     let foo = selective(move |call| {
         let foo = call.new_object("Foo", json!({ "x": 2 }));
         *keep.lock().unwrap() = Some(foo.clone());
@@ -573,13 +574,13 @@ async fn instrumentation() {
     });
     let engine = module("extend type Query { foo: Foo } type Foo { x: Int }")
         .field("Query.foo", foo)
-        .config(|config| config.instrumentation = instrumentation)
+        .config(|config| config.probe = probe)
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    let x = recording.fields("/foo/x");
-    assert_eq!(1, x.len());
+    let sources = sources.lock().unwrap().clone();
+    assert_eq!(1, sources.len());
     let returned = returned.lock().unwrap().take();
-    let (EngineValue::Object(source), Some(EngineValue::Object(returned))) = (&x[0].subject.1, returned) else {
+    let (EngineValue::Object(source), Some(EngineValue::Object(returned))) = (&sources[0], returned) else {
         panic!("not objects");
     };
     assert!(std::ptr::addr_eq(Arc::as_ptr(source), Arc::as_ptr(&returned)));

@@ -584,9 +584,10 @@ async fn instrumentation() {
     assert!(types.contains(&Some(AttributionType::Resolver)), "{types:?}");
 
     // The reference is the source of the fields.
-    let recording = Arc::new(Recording::default());
+    let (sources, probe) = sources("/foo/x");
+    let probe = Probe { every_field_has_a_result: true, ..probe };
     let returned = Arc::new(Mutex::new(None));
-    let (instrumentation, keep) = (recording.clone(), returned.clone());
+    let keep = returned.clone();
     let foo = Resolver::new(move |call| {
         let node = call.node("Foo", "foo");
         *keep.lock().unwrap() = Some(node.clone());
@@ -595,15 +596,15 @@ async fn instrumentation() {
     let engine = module(FOO)
         .field("Query.foo", foo)
         .node("Foo", giving(json!({ "x": 2 })))
-        .config(|config| config.instrumentation = instrumentation)
+        .config(|config| config.probe = probe)
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    let x = recording.fields("/foo/x");
-    assert_eq!(1, x.len());
+    let sources = sources.lock().unwrap().clone();
+    assert_eq!(1, sources.len());
     let returned = returned.lock().unwrap().take();
-    let (EngineValue::NodeReference(source), Some(EngineValue::NodeReference(returned))) = (&x[0].subject.1, returned)
+    let (EngineValue::NodeReference(source), Some(EngineValue::NodeReference(returned))) = (&sources[0], returned)
     else {
-        panic!("not references: {:?}", x[0].subject.1);
+        panic!("not references: {:?}", sources[0]);
     };
     assert!(std::ptr::addr_eq(Arc::as_ptr(source), Arc::as_ptr(&returned)));
 }

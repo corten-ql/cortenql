@@ -39,6 +39,9 @@ pub struct EngineConfiguration {
     pub resolver_instrumentation: Arc<dyn CortenQLResolverInstrumentation>,
     /// Shared by all module APIs, so they can read each other's IDs. The default is the standard format.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
+    /// What a test wants to see or change.
+    #[cfg(test)]
+    pub probe: crate::runtime::execution::probe::Probe,
 }
 impl Default for EngineConfiguration {
     fn default() -> Self {
@@ -57,6 +60,8 @@ impl Default for EngineConfiguration {
             instrumentation: Arc::new(NoInstrumentation),
             resolver_instrumentation: Arc::new(DefaultResolverInstrumentation),
             global_id_codec: Arc::new(GlobalIDCodecDefault),
+            #[cfg(test)]
+            probe: Default::default(),
         }
     }
 }

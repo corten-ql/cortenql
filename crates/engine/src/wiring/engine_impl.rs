@@ -234,6 +234,8 @@ impl EngineImpl {
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             global_id_codec: config.global_id_codec.clone(),
             caches: Default::default(),
+            #[cfg(test)]
+            probe: config.probe.clone(),
         })
     }
 

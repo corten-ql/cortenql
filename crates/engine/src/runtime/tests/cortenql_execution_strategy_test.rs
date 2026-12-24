@@ -14,6 +14,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
 use crate::runtime::execution::field_resolution_result::FieldResolutionResult;
 use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::execution::probe::Step;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 use crate::runtime::resolvers::data_fetcher::{DataFetcherResult, DataFetchingEnvironment};
 use crate::runtime::value::Outcome;
@@ -37,22 +38,6 @@ async fn fields_without_a_fetcher_are_read_from_the_source() {
     assert_eq!(json!({"a": {"bar": [1, 2], "__typename": "Foo"}, "missing": null}), data);
 }
 
-type BeginCompleteObject = Box<dyn Fn(&ExecutionParameters) + Send + Sync>;
-struct CompletionProbe {
-    object: BeginCompleteObject,
-    field: BeginCompleteObject,
-}
-impl Instrumentation for CompletionProbe {
-    fn begin_complete_object(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
-        (self.object)(parameters);
-        Ok(None)
-    }
-    fn begin_field_completion(&self, parameters: &ExecutionParameters) -> Outcome<Observation<JsonValue>> {
-        (self.field)(parameters);
-        Ok(None)
-    }
-}
-
 /// Upstream also tests this for mutations and subscriptions, with incremental delivery. Without it,
 /// these complete nothing until all their fields are fetched.
 #[tokio::test]
@@ -61,22 +46,18 @@ async fn an_operation_without_defer_waits_for_sibling_fields_before_completing_o
     let (completion_started, slow) = (Signal::<()>::default(), Signal::<EngineValue>::default());
     let was_resolved = Arc::new(Mutex::new(None));
     let slow_value = slow.clone();
-    let mut setup = Setup::new(sdl)
-        .fetch_value("Query.item", json!({"fast": 1}))
-        .fetch("Item.slow", move |_| Ok(slow_value.value()));
     let (started, probed, is_resolved) = (completion_started.clone(), slow.clone(), was_resolved.clone());
-    setup.instrumentation = Arc::new(CompletionProbe {
-        object: Box::new(move |parameters| {
-            if parameters.path().to_string() == "/item" {
-                started.set(Ok(()));
+    let setup = Setup::new(sdl)
+        .fetch_value("Query.item", json!({"fast": 1}))
+        .fetch("Item.slow", move |_| Ok(slow_value.value()))
+        .on_step(move |step, parameters| {
+            match (step, &*parameters.path().to_string()) {
+                (Step::CompleteObject, "/item") => started.set(Ok(())),
+                (Step::CompleteField, "/item/fast") => *is_resolved.lock().unwrap() = Some(probed.is_set()),
+                _ => {}
             }
-        }),
-        field: Box::new(move |parameters| {
-            if parameters.path().to_string() == "/item/fast" {
-                *is_resolved.lock().unwrap() = Some(probed.is_set());
-            }
-        }),
-    });
+            Ok(())
+        });
     let execution = setup.start("{ item { fast slow } }");
     let started = completion_started.value().wait();
     tokio::time::timeout(Duration::from_secs(5), started).await.expect("not started").unwrap();

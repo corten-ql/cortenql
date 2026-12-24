@@ -157,9 +157,16 @@ impl Shape {
 /// Whether every field needs a result: if somebody observes them, in a child plan (resolvers read the results of its
 /// fields), or if the operation has a `@defer`.
 fn needs_results(parameters: &ExecutionParameters) -> bool {
-    parameters.is_child_plan
-        || parameters.constants.can_deliver_in_parts
-        || parameters.constants.instrumentation.observes_fields()
+    parameters.is_child_plan || parameters.constants.can_deliver_in_parts || every_field_has_a_result(parameters)
+}
+
+/// Whether somebody observes the fields, or a test wants the usual way for all of them.
+pub(super) fn every_field_has_a_result(parameters: &ExecutionParameters) -> bool {
+    #[cfg(test)]
+    if parameters.request.probe.every_field_has_a_result {
+        return true;
+    }
+    parameters.constants.instrumentation.observes_fields()
 }
 
 /// The value of the current field, or an item of it, if everything selected in it is plain.
