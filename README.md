@@ -49,6 +49,14 @@ The command `cortenql` writes the files of a new service, and of each module tha
 cargo install --git https://github.com/corten-ql/cortenql cortenql-cli
 ```
 
+Releases after 0.1.0 have the program ready to use, so that it installs in a second. On Linux, WSL and macOS, the script puts it into `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/corten-ql/cortenql/main/tools/install.sh | sh
+```
+
+With Homebrew it is `brew install corten-ql/tap/cortenql`, and for Windows there is a zip file with each release.
+
 Create a service and run it. It has one module, `greetings`:
 
 ```sh
