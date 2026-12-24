@@ -331,7 +331,13 @@ fn clients_with_scopes() {
         let observed = result.and_then(|result| result).map_err(|problem| problem.to_string())?;
         let with_view = |problem: String| format!("{problem}\nfor {selected:?} of\n{}", scoping.to_sdl(&case.schema));
         if is_allowed {
-            compare(&reference::execute(case), &observed).map_err(with_view)?;
+            let mut expected = reference::execute(case);
+            // A variable can have a value that the view hides. Then the request is an error for this client.
+            let for_client = reference::execute(&Case { schema: view, ..case.clone() });
+            if for_client.data.is_none() {
+                expected = for_client;
+            }
+            compare(&expected, &observed).map_err(with_view)?;
             return Ok(Some("allowed"));
         }
         let is_rejected = observed.data.is_none() && observed.errors.iter().all(|(_, e)| *e == ErrorKind::Request);
