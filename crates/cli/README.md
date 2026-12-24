@@ -24,6 +24,6 @@ Add another module from any folder of the service:
 cortenql add module films
 ```
 
-This creates the crate `modules/films`, adds it to the dependencies in `Cargo.toml`, and adds `films::module()` to `compose` in `src/main.rs`. If the command refuses a name, it has changed nothing.
+This creates the crate `modules/films`, adds it to the dependencies in `Cargo.toml`, and adds `films::module()` to `compose` in `src/main.rs`. If the command fails, it has changed nothing.
 
 [cortenql.dev](https://cortenql.dev) explains how to write a schema and resolvers. This Apache-2.0 licensed project is a port of [Airbnb Viaduct](https://github.com/airbnb/viaduct) and is not affiliated with or endorsed by Airbnb.
