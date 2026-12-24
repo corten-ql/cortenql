@@ -19,6 +19,7 @@ use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::JsonMap;
+use crate::runtime::execution::field_resolver::FailedItem;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 
 /// The built-in resolvers for the fields that the schema has. Modules can not have resolvers for the
@@ -85,7 +86,8 @@ fn namespace_fields(schema: &EngineSchema) -> Result<Vec<(Name, Name, GraphQLObj
 enum Kind {
     /// `Query.node`: a reference to the node whose global ID is the `id` argument.
     Node,
-    /// `Query.nodes`: a reference for each global ID in the `ids` argument, in the same order.
+    /// `Query.nodes`: a reference for each global ID in the `ids` argument, in the same order. An ID that is wrong
+    /// is an error at its place.
     Nodes,
     /// Namespaces have no data of their own.
     Namespace(GraphQLObjectType),
@@ -112,8 +114,9 @@ impl BuiltinResolver {
                     let message = "Expected 'ids' argument to be a list. This should never occur.";
                     return Err(IllegalArgumentException(message.into()).into());
                 };
-                let nodes = ids.iter().map(|id| node_reference(Some(id), context));
-                Ok(nodes.collect::<Result<Vec<_>, _>>()?.into())
+                // A client can have an old ID, which must not cost it the other nodes.
+                let node = |id| node_reference(Some(id), context).unwrap_or_else(FailedItem::value);
+                Ok(ids.iter().map(node).collect::<Vec<_>>().into())
             }
             Kind::Namespace(object_type) => {
                 let data = ResolvedEngineObjectData::new(object_type.clone(), Default::default());

@@ -93,9 +93,30 @@ fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static 
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if refuses_only(cortenql, "is an ID of the type", is_id_of_other_type) {
         Some("CortenQL refuses a global ID of another type, and Viaduct gives it to the resolver")
+    } else if keeps_other_nodes(viaduct, cortenql) {
+        Some("A wrong ID in `nodes` is an error of its item, and Viaduct fails the whole list")
     } else {
         None
     }
+}
+
+/// Whether Viaduct has an error about a wrong ID at a list, and CortenQL has the same one at an item of that list.
+fn keeps_other_nodes(viaduct: &Value, cortenql: &Value) -> bool {
+    let (theirs, ours) = (whole(&by_value(viaduct)), whole(&by_value(cortenql)));
+    let errors = |answer: &Value| answer["errors"].as_array().cloned().unwrap_or_default();
+    let ours = errors(&ours);
+    errors(&theirs).iter().any(|error| {
+        let is_about_id = error["message"].as_str().is_some_and(|message| {
+            message.contains("Failed to deserialize GlobalID") || message.contains("Expected GlobalId")
+        });
+        is_about_id
+            && ours.iter().filter(|our| our["message"] == error["message"]).any(|our| {
+                let (item, list) = (our["path"].as_array(), error["path"].as_array());
+                item.zip(list).is_some_and(|(item, list)| {
+                    item.split_last().is_some_and(|(index, path)| index.is_number() && path == &list[..])
+                })
+            })
+    })
 }
 
 /// Whether the answer has errors with the text, and all of them are right.
