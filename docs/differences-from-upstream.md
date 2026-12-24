@@ -46,6 +46,8 @@ Builders of generated types collect the first error and report it from `build()`
 - The error codes are `CORTENQL_INTERNAL_ENGINE_EXCEPTION`, `CORTENQL_FIELD_FETCHING_EXCEPTION` and `CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD`. Upstream's start with `VIADUCT_`, so a client that matches on them has to know which service it talks to.
 - Syntax errors have other texts, because the parser is another one.
 - An operation name `""` counts as no name when introspection is checked.
+- The variables of a request have to fit the schema of the client, as the rest of the document does. The ported code checked them against the full schema.
+- `__schema` and `__type` answer from the schema of the client at any depth. The ported code used the full schema below a field that returns `Query`.
 - Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.
 - A result that is still pending is a future, which makes progress while something waits for it. Upstream has a `Deferred` with callbacks. Work that has to go on by itself is a task of the `RequestScope`.
 - Every 16 levels of nested objects, fetching and completing go on in a task of their own, so that deep queries do not overflow the stack. On the JVM such a request fails with a `StackOverflowError`; here it would end the process.
