@@ -20,13 +20,11 @@ use moka::notification::RemovalCause;
 use moka::sync::Cache;
 
 use super::factory::{
-    build_document_plan, build_selections_plan, build_top_level_required_plan, DocumentKey, Parameters,
-    QueryPlanFactory, RequiredPlans,
+    build_document_plan, build_selections_plan, DocumentKey, Parameters, QueryPlanFactory, RequiredPlans,
 };
 use super::QueryPlan;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::runtime::cache_weight::{plan_weight, text_key, Weighed};
 
 /// How many bytes of plans the default `CachedQueryPlanFactory` keeps: those of about 5,000 small queries.
@@ -159,14 +157,6 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
             return Ok(cached);
         }
         Ok(Arc::new(QueryPlan { attribution, ..(*cached).clone() }))
-    }
-
-    fn build_from_required_selection_set(
-        &self,
-        parameters: &Parameters,
-        required: &RequiredSelectionSet,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
-        build_top_level_required_plan(parameters, &self.required_plans, required)
     }
 }
 

@@ -111,14 +111,6 @@ pub trait QueryPlanFactory: Send + Sync {
         attribution: Option<ExecutionAttribution>,
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
-    /// The plan for a required selection set. Keeps the variable resolvers and the attribution of
-    /// the required selections.
-    fn build_from_required_selection_set(
-        &self,
-        parameters: &Parameters,
-        required: &RequiredSelectionSet,
-    ) -> Result<Arc<QueryPlan>, Throwable>;
-
     /// The plan for the selections that a resolver was given or made, with `fragments` for the
     /// spreads in them. Fails if nothing is selected.
     fn build_from_selections(
@@ -162,13 +154,6 @@ impl QueryPlanFactory for DefaultQueryPlanFactory {
         attribution: Option<ExecutionAttribution>,
     ) -> Result<Arc<QueryPlan>, Throwable> {
         build_selections_plan(parameters, selections, attribution, &Arc::default())
-    }
-    fn build_from_required_selection_set(
-        &self,
-        parameters: &Parameters,
-        required: &RequiredSelectionSet,
-    ) -> Result<Arc<QueryPlan>, Throwable> {
-        build_top_level_required_plan(parameters, &Arc::default(), required)
     }
 }
 
@@ -294,8 +279,9 @@ impl RequiredPlans {
     }
 }
 
-/// Like [`build_required_plan`] when nothing else is being built, so it always gives a plan.
-pub(super) fn build_top_level_required_plan(
+/// Like [`build_required_plan`] when nothing else is being built, so it always gives a plan. It has the variable
+/// resolvers and the attribution of the required selections.
+pub(crate) fn build_top_level_required_plan(
     parameters: &Parameters,
     plans: &Arc<RequiredPlans>,
     required: &RequiredSelectionSet,

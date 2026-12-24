@@ -32,7 +32,8 @@ use crate::runtime::query_plan::cached::{
     CACHE_SIZE_METRIC_NAME, DEFAULT_MAXIMUM_BYTES,
 };
 use crate::runtime::query_plan::factory::{
-    build_document_plan, DefaultQueryPlanFactory, DocumentKey, Parameters, QueryPlanFactory,
+    build_document_plan, build_top_level_required_plan, DefaultQueryPlanFactory, DocumentKey, Parameters,
+    QueryPlanFactory,
 };
 use crate::runtime::query_plan::{
     flatten_index, Field, FragmentSpread, InlineFragment, NoChildPlans, QueryPlan, QueryPlanIndex, Selection,
@@ -486,11 +487,9 @@ fn impossible_fragments_are_left_out() {
                type Bar implements Shared { x: Int, y: Int, z: Int }";
     let fixture = Fixture::new(sdl, registry);
     let required = fixture.parameters.registry.for_field("Foo", "x").remove(0);
-    for factory in [&DefaultQueryPlanFactory as &dyn QueryPlanFactory, &CachedQueryPlanFactory::default()] {
-        let plan = factory.build_from_required_selection_set(&fixture.parameters, &required).unwrap();
-        assert_eq!(Some(required.id()), plan.required_selection_set_id);
-        assert_eq!("Foo{on Shared{}}", describe(&plan, &fixture.parameters.schema));
-    }
+    let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
+    assert_eq!(Some(required.id()), plan.required_selection_set_id);
+    assert_eq!("Foo{on Shared{}}", describe(&plan, &fixture.parameters.schema));
 }
 
 struct CountingResolver {
@@ -781,7 +780,7 @@ fn plans_are_freed() {
     // A plan that outlives the set it was built in builds what it needs again.
     let fixture = Fixture::new(sdl, registry());
     let required = fixture.parameters.registry.for_type_checker("X").remove(0);
-    let plan = DefaultQueryPlanFactory.build_from_required_selection_set(&fixture.parameters, &required).unwrap();
+    let plan = build_top_level_required_plan(&fixture.parameters, &Arc::default(), &required).unwrap();
     let again = field(&plan.selection_set, "y").field_type_child_plans.plans_for("X").unwrap();
     assert_eq!(Some(required.id()), again[0].required_selection_set_id);
 }
