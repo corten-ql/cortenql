@@ -4,9 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::values::{self, Position};
 use super::{used_variables, Draw, GenConfig};
 use crate::case::{
-    Case, CheckerSpec, Condition, ConditionKind, Denies, FieldSelection, FieldSpec, InputSpec, InputValue, NodeSpec,
-    RequiredVariable, Requirement, SchemaSpec, Selection, TypeKind, TypeRef, TypeSpec, VariableSource, WorldValue,
-    MUTATION, QUERY,
+    is_root, Case, CheckerSpec, Condition, ConditionKind, Denies, FieldSelection, FieldSpec, InputSpec, InputValue,
+    NodeSpec, RequiredVariable, Requirement, SchemaSpec, Selection, TypeKind, TypeRef, TypeSpec, VariableSource,
+    WorldValue, QUERY,
 };
 use crate::validity::overlap;
 
@@ -19,7 +19,7 @@ pub fn nodes(config: &GenConfig, schema: &mut SchemaSpec, draw: &mut Draw) -> Ve
     let mut nodes = Vec::new();
     for ty in &mut schema.types {
         let TypeKind::Object { fields, implements } = &mut ty.kind else { continue };
-        let is_node = draw.chance(config.node_weight) && ![QUERY, MUTATION, "PageInfo"].contains(&&ty.name[..]);
+        let is_node = draw.chance(config.node_weight) && !is_root(&ty.name) && ty.name != "PageInfo";
         match fields.iter().find(|field| field.name == "id") {
             _ if !is_node => continue,
             Some(field) if *field != id => continue,
@@ -55,7 +55,7 @@ pub fn generate(config: &GenConfig, case: &mut Case, draw: &mut Draw) {
 
     let mut checked: Vec<(String, Option<FieldSpec>)> = Vec::new();
     for name in case.schema.objects() {
-        if name != QUERY && name != MUTATION && draw.chance(config.checker_weight) {
+        if !is_root(name) && draw.chance(config.checker_weight) {
             checked.push((name.to_owned(), None));
         }
         for field in case.schema.fields(name) {
@@ -104,7 +104,7 @@ pub fn generate(config: &GenConfig, case: &mut Case, draw: &mut Draw) {
     for (on, field) in checked {
         let mut requires = Requirement::default();
         let type_name = on.split('.').next().expect("there is a first part");
-        if draw.chance(0.6) && type_name != QUERY && type_name != MUTATION {
+        if draw.chance(0.6) && !is_root(type_name) {
             let arguments = field.map(|field| field.arguments).unwrap_or_default();
             // The checker of a type only reads plain leaves, since it applies wherever the type is.
             let (limit, depth) = ranks.get(&on).map_or((0, 1), |rank| (*rank, 3));
