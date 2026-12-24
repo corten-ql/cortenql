@@ -77,15 +77,20 @@ fn wrong_values_fail_when_they_are_read() {
 }
 
 #[test]
-fn ids_of_types_that_are_no_nodes() {
-    let id = |type_name: &str| {
-        let text = GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "1");
-        context().deserialize_global_id::<Film>(&text)
-    };
-    assert_eq!(GlobalID::new("1"), id("Film").unwrap());
-    assert_error("is not a NodeObject", id("Statistics"));
-    assert_error("is not a NodeObject", id("Character"));
-    assert_error("is not a NodeObject", id("Nothing"));
+fn an_id_must_be_of_the_type_that_is_expected() {
+    let text = |type_name: &str| GlobalIDCodec::serialize(&GlobalIDCodecDefault, type_name, "1");
+    let film = |type_name: &str| context().deserialize_global_id::<Film>(&text(type_name));
+    assert_eq!(GlobalID::new("1"), film("Film").unwrap());
+    for other in ["Droid", "Statistics", "Character", "Nothing"] {
+        assert_usage_error(&format!("is an ID of the type {other} and not of Film"), film(other));
+    }
+    let character = |type_name: &str| context().deserialize_global_id::<Character>(&text(type_name));
+    assert_eq!("Droid", character("Droid").unwrap().type_name());
+    assert_usage_error("is an ID of the type Film and not of Character", character("Film"));
+
+    // As a client sends it.
+    let filter = from_data::<SearchFilter>(&context(), &map(json!({ "ids": [text("Droid"), text("Film")] }))).unwrap();
+    assert_usage_error("is an ID of the type Film", filter.ids());
 }
 
 #[test]

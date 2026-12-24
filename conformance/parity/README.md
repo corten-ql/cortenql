@@ -59,7 +59,8 @@ and `1.5`), the names of packages and of the product. A few differences are know
   the specification says.
 - **Fragments that contain themselves**: Viaduct gives no response, since its stack overflows. CortenQL answers with the
   validation error.
-- **A global ID of another type**, where the field expects an author: both refuse it, with other words.
+- **A global ID of another type**, where the field expects an author: CortenQL refuses it. Viaduct gives it to the
+  resolver, which fails in some other way or answers with the wrong object.
 - **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
 - **A null in `@skip` or `@include`**: CortenQL takes it for false. Viaduct gives no response, or `data: null` without an
   error that says why, if it runs a selective resolver of a list again.
