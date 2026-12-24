@@ -82,7 +82,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
                 member.name(),
                 union.name()
             );
-            context.report_error("NAMESPACE_TYPE_IN_UNION", message, SchemaLocation::new(&[union.name()]));
+            context.report_error("NAMESPACE_TYPE_IN_UNION", message, SchemaLocation::of_type(union));
         }
     }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
@@ -107,7 +107,7 @@ impl ValidationRule for NamespaceTypeConstraintsRule {
                 let all: Vec<_> = users.iter().map(|field| field.coordinate()).collect();
                 format!("{start} referenced by {}: {}.", users.len(), all.join(", "))
             };
-            context.report_error("NAMESPACE_TYPE_PARENT_COUNT_NOT_ONE", message, SchemaLocation::new(&[name]));
+            context.report_error("NAMESPACE_TYPE_PARENT_COUNT_NOT_ONE", message, SchemaLocation::of_type(object));
         }
         // Up through the only parent of each namespace. Where one does not have a single parent is reported there.
         let (mut current, mut path) = (object, vec![]);

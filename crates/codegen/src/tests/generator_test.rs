@@ -105,12 +105,15 @@ fn descriptions_have_no_characters_that_rust_refuses() {
 
 #[test]
 fn mutations_can_neither_be_batched_nor_selective() {
-    let expected = "@resolver(isBatching: true) is not supported on mutation field Mutation.a";
+    let expected = "@resolver(isBatching: true) is not supported on mutation field Mutation.a at schema.graphqls:1:53";
     let batched = "extend type Query { a: Int } extend type Mutation { a: Int @resolver(isBatching: true) }";
     assert_eq!(expected, error(batched));
     let namespace = "extend type Query { a: Int } extend type Mutation { films: Films }
         type Films @namespaceType { a: Film @resolver(isSelective: true) } type Film { a: Int }";
-    assert_eq!("@resolver(isSelective: true) is not supported on mutation field Films.a", error(namespace));
+    assert_eq!(
+        "@resolver(isSelective: true) is not supported on mutation field Films.a at schema.graphqls:2:37",
+        error(namespace)
+    );
 }
 
 #[test]
@@ -120,7 +123,9 @@ fn subscriptions_have_a_kind_of_resolver_of_their_own() {
     assert!(code.contains("SubscriptionField for subscription::A"), "{code}");
     assert!(!code.contains("UnbatchedField") && !code.contains("HasObjectValue"), "{code}");
     for option in ["isBatching", "isSelective"] {
-        let expected = format!("@resolver({option}: true) is not supported on subscription field Subscription.a");
+        let expected = format!(
+            "@resolver({option}: true) is not supported on subscription field Subscription.a at schema.graphqls:1:57"
+        );
         assert_eq!(expected, error(&sdl.replace("@resolver", &format!("@resolver({option}: true)"))));
     }
 }

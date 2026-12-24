@@ -4,7 +4,7 @@ use crate::schema::validation::parent_field_constraints_rule::ParentFieldConstra
 fn check(sdl: &str, expected: &[Expected<'_>]) {
     let sdl = format!(
         "directive @parent on FIELD_DEFINITION | INPUT_FIELD_DEFINITION
-         directive @resolver(selective: Boolean = false, isSelective: Boolean = false) on FIELD_DEFINITION | OBJECT
+         directive @resolver on FIELD_DEFINITION | OBJECT
          {sdl}"
     );
     assert_errors(&validate(ParentFieldConstraintsRule::default(), &schema(&sdl)), expected, &sdl);

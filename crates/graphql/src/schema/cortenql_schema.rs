@@ -314,10 +314,15 @@ impl CortenQLSchema {
 fn check_references(data: &SchemaData) -> Result<(), Throwable> {
     let state = |message: String| Throwable::from(IllegalStateException::new(message));
     let argument = |message: String| Throwable::from(IllegalArgumentException::new(message));
-    let kind_of =
-        |name: &str| data.types.get(name).map(|def| def.kind).ok_or_else(|| state(format!("Type not found: {name}")));
-    let check_kind = |names: &[String], kind, owner: &str| {
-        names.iter().try_for_each(|name| match kind_of(name)? {
+    // `owner` is the part that refers to the type, and `file` the one that it is in.
+    let kind_of = |name: &str, owner: &str, file: &Option<String>| {
+        data.types.get(name).map(|def| def.kind).ok_or_else(|| {
+            let file = file.as_ref().map(|file| format!(" in {file}")).unwrap_or_default();
+            state(format!("Type not found: {name}, which {owner} refers to{file}"))
+        })
+    };
+    let check_kind = |names: &[String], kind, owner: &str, file: &Option<String>| {
+        names.iter().try_for_each(|name| match kind_of(name, owner, file)? {
             actual if actual == kind => Ok(()),
             actual => Err(state(format!("{name} in {owner} is of kind {actual:?} instead of {kind:?}"))),
         })
@@ -326,9 +331,9 @@ fn check_references(data: &SchemaData) -> Result<(), Throwable> {
         let unknown = directives.iter().find(|applied| !data.directives.contains_key(&applied.name));
         unknown.map_or(Ok(()), |it| Err(state(format!("Directive @{} not found in schema.", it.name))))
     };
-    let check_args = |args: &[ArgData]| {
+    let check_args = |args: &[ArgData], owner: &str, file: &Option<String>| {
         args.iter().try_for_each(|arg| {
-            kind_of(&arg.ty.base_type)?;
+            kind_of(&arg.ty.base_type, owner, file)?;
             check_directives(&arg.applied_directives)
         })
     };
@@ -337,24 +342,22 @@ fn check_references(data: &SchemaData) -> Result<(), Throwable> {
             return Err(argument(format!("Types must have at least one extension ({}).", def.name)));
         }
         for extension in &def.extensions {
+            let file = &extension.source_name;
             check_directives(&extension.applied_directives)?;
-            check_kind(&extension.supers, TypeDefKind::Interface, &def.name)?;
-            check_kind(&extension.union_members, TypeDefKind::Object, &def.name)?;
+            check_kind(&extension.supers, TypeDefKind::Interface, &def.name, file)?;
+            check_kind(&extension.union_members, TypeDefKind::Object, &def.name, file)?;
             for field in &extension.fields {
-                let ty = &field.ty.base_type;
-                if !data.types.contains_key(ty) {
-                    return Err(state(format!(
-                        "Type not found: {ty}, which is the type of {}.{}",
-                        def.name, field.name
-                    )));
-                }
+                let coordinate = format!("{}.{}", def.name, field.name);
+                kind_of(&field.ty.base_type, &coordinate, file)?;
                 check_directives(&field.applied_directives)?;
-                check_args(&field.args)?;
+                check_args(&field.args, &coordinate, file)?;
             }
             extension.enum_values.iter().try_for_each(|value| check_directives(&value.applied_directives))?;
         }
     }
-    data.directives.values().try_for_each(|directive| check_args(&directive.args))?;
+    data.directives.values().try_for_each(|directive| {
+        check_args(&directive.args, &format!("@{}", directive.name), &directive.source_name)
+    })?;
     for (root, usual) in
         [(&data.query_type, "Query"), (&data.mutation_type, "Mutation"), (&data.subscription_type, "Subscription")]
     {
