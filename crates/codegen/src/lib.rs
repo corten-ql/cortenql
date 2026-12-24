@@ -116,7 +116,7 @@ pub fn generate_with_sdl(sources: &[Source]) -> Result<String, String> {
     ))
 }
 
-/// The code for one schema text. It refers to `cortenql_tenant_api` directly, as the tests of the crates need it.
+/// The code for one schema text. It refers to `cortenql_module` directly, as the tests of the crates need it.
 pub fn generate_from_sdl(sdl: &str) -> Result<String, Throwable> {
     generate(&with_defaults(TypeDefinitionRegistry::parse(sdl, "schema.graphqls")?)?)
 }

@@ -1,0 +1,120 @@
+// Ported from KotlinSubqueryExecutionContractTest.kt and EngineExecutionContextWrapperImplTest.kt
+use crate::api::variables::Variables;
+
+use super::starwars::*;
+use super::*;
+
+/// `Query.film` has the number of its ID as title. `Film.summary` is up to the test.
+fn with_summary<O>(resolve: impl Fn(FieldContext<film::Summary>) -> O + Send + Sync + 'static) -> TenantModule
+where
+    O: Future<Output = Result<Option<String>>> + Send + 'static,
+{
+    module()
+        .field::<query::Film, _>(|ctx| async move {
+            let id = ctx.arguments().id()?;
+            let title = id.internal_id().to_owned();
+            Film::builder(&ctx).id(id).title(title).build().map(Some)
+        })
+        .field::<film::Summary, _>(resolve)
+}
+fn summary() -> String {
+    format!("{{ film(id: \"{}\") {{ summary }} }}", global_id("Film", "1"))
+}
+
+#[tokio::test]
+async fn a_query_with_variables() {
+    let module = with_summary(|ctx| async move {
+        let variables = Variables::new().with("id", ctx.global_id_for::<Film>("7"));
+        let query = "query ($id: ID!) { film(id: $id) { ...F } } fragment F on Film { title }";
+        let query: Query = ctx.query(query, variables).await?;
+        query.film()?.map(|film| film.title_or_throw()).transpose()
+    });
+    assert_eq!(json!({ "film": { "summary": "7" } }), data(module, &summary()).await);
+}
+
+#[tokio::test]
+async fn named_fragments_can_be_used_in_queries() {
+    let module = with_summary(|ctx| async move {
+        let variables = Variables::new().with("id", ctx.global_id_for::<Film>("8"));
+        let query: Query = ctx.query("query ($id: ID!) { film(id: $id) { ...Title } }", variables).await?;
+        query.film()?.map(|film| film.title_or_throw()).transpose()
+    });
+    let module = module.with_named_fragments("fragment Title on Film { title }");
+    assert_eq!(json!({ "film": { "summary": "8" } }), data(module, &summary()).await);
+}
+
+#[tokio::test]
+async fn failures_within_a_query_are_failures_of_its_fields() {
+    let module = with_summary(|ctx| async move {
+        let query: Query = ctx.query("{ heroes { name } echo { int } }", Variables::new()).await?;
+        assert!(query.echo()?.is_none());
+        let error = query.echo_or_throw().err().unwrap();
+        Ok(Some(error.to_string()))
+    });
+    let module = module
+        .field::<query::Heroes, _>(|_| async { Ok(vec![]) })
+        .field::<query::Echo, _>(|_| async { Err(failure("no echo")) });
+    let data = data(module, &summary()).await;
+    let text = data["film"]["summary"].as_str().unwrap();
+    assert!(text.contains("no echo"), "{text}");
+}
+
+#[tokio::test]
+async fn queries_cannot_be_deferred_or_invalid() {
+    for (query, expected) in [
+        ("{ ... @defer { echo { int } } }", "@defer is not allowed in ctx.query or ctx.mutation operations."),
+        ("{ nothing }", "Failed to build QueryPlan for subquery execution"),
+        ("mutation { renameFilm(input: { title: \"a\" }) { title } }", ""),
+    ] {
+        let module = with_summary(move |ctx| async move {
+            ctx.query::<Query>(query, Variables::new()).await?;
+            Ok(None)
+        });
+        let Response { errors, .. } = run(module, &summary()).await;
+        assert_eq!(1, errors.len(), "{query}");
+        assert!(errors[0].contains(expected), "{errors:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_mutation_can_run_another_one() {
+    let titles = Log::default();
+    let seen = titles.clone();
+    let module = module().field::<mutation::RenameFilm, _>(move |ctx| {
+        let seen = seen.clone();
+        async move {
+            let input = ctx.arguments().input()?;
+            let Some(title) = input.title()? else {
+                let by_id = input.by_id()?.unwrap();
+                let input = RenameFilmInput::builder(&ctx).title(by_id.title()?).build()?;
+                let mutation = "mutation ($input: RenameFilmInput!) { renameFilm(input: $input) { title } }";
+                let mutation: Mutation = ctx.mutation(mutation, Variables::new().with("input", input)).await?;
+                return mutation.rename_film();
+            };
+            seen.add(title.clone());
+            Film::builder(&ctx).title(title).build().map(Some)
+        }
+    });
+    let id = global_id("Film", "1");
+    let input = format!("{{ byId: {{ id: \"{id}\", title: \"B\" }} }}");
+    let mutation = format!("mutation {{ renameFilm(input: {input}) {{ title }} }}");
+    assert_eq!(json!({ "renameFilm": { "title": "B" } }), data(module, &mutation).await);
+    assert_eq!(["B"], titles.take()[..]);
+}
+
+#[tokio::test]
+async fn a_reference_to_a_field_of_a_namespace() {
+    let module = module()
+        .field::<query::Film, _>(|ctx| async move {
+            let arguments = StatisticsLatestFilmArguments::builder(&ctx).episode(Episode::Jedi).build()?;
+            let film = ctx.root_field_ref(statistics::LatestFilm, arguments)?;
+            assert!(film.title().unwrap_err().to_string().contains("unresolved root field reference"));
+            Ok(Some(film))
+        })
+        .field::<statistics::LatestFilm, _>(|ctx| async move {
+            let title = format!("latest {:?}", ctx.arguments().episode()?);
+            Film::builder(&ctx).title(title).build().map(Some)
+        });
+    let query = format!("{{ film(id: \"{}\") {{ title }} }}", global_id("Film", "1"));
+    assert_eq!(json!({ "film": { "title": "latest Some(Jedi)" } }), data(module, &query).await);
+}

@@ -12,7 +12,7 @@ Upstream gives another answer, so parity alone says to change the port. All are 
 | --- | --- | --- |
 | 004 negative zero ID | `-0` as an `ID` becomes `"0"` | `crates/graphql/src/scalars.rs`, `parse_literal` |
 | 005 DateTime offset | `+0200` without a colon is refused | `crates/graphql/src/temporal.rs`, `parse_date_time` |
-| 008 codec details, first row only | A cursor with incomplete padding is refused, as global IDs already are | `crates/tenant_api/src/support/offset_cursor_codec.rs` |
+| 008 codec details, first row only | A cursor with incomplete padding is refused, as global IDs already are | `crates/module/src/api/support/offset_cursor_codec.rs` |
 | 009 default values, first part | Defaults that do not fit their type are refused when the schema is read, as graphql-java's `DefaultValuesAreValid` does | `GraphQLSchema::make_unexecutable_schema` |
 | 010 panic in schema error | A schema mistake with non-ASCII text is reported, not a panic. Use `Diagnostic::to_json` as `document_provider.rs` does | `GraphQLSchema::make_unexecutable_schema` |
 | 024 messages of scalars, three rows | The messages for `BigInteger`, `BigDecimal` and `Float` match graphql-java | `crates/graphql/src/scalars.rs` |
