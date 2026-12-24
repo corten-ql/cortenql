@@ -57,6 +57,7 @@
 - With `schema { query: Q }`, a type that happens to be called `Subscription` or `Mutation` is an ordinary type while compiling, as it is when the service starts.
 - A type called `Int`, `Float`, `String`, `Boolean` or `ID` is an error. Before, it was left out without a message. A scalar whose name differs from a built-in one only in upper and lower case, such as `scalar date`, is an error while compiling and not only when the service starts.
 - A `class` in `@backingData` that is not a Rust type, or that has no path, such as `"Cast"` instead of `"crate::films::Cast"`, is an error that names the field. Before, the error was in generated code or did not say where it was.
+- More mistakes in a schema name the file, the line and the column: two types with one name, a default value of the wrong type, `type Query` without `extend`, a type that CortenQL defines itself, and a query in a schema file. For two types with one name, the message has both places.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
