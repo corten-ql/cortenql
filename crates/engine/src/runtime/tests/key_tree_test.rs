@@ -1,13 +1,12 @@
 // Ported from KeyTreeTest.kt and MatPathTest.kt.
 use std::hash::{BuildHasher, RandomState};
-use std::sync::Arc;
 
 use serde_json::json;
-use FilterResult::{Drop, KeepAndRecurse, KeepWithoutChildren};
+use FilterResult::{Drop, KeepAndRecurse};
 
 use super::{key, key_with, name};
 use crate::runtime::execution::object_engine_result::Key;
-use crate::runtime::mat::{and, or, DropAll, Fields, FilterResult, KeepAll, KeyTree, KeyTreeFilter, MatPath, Segment};
+use crate::runtime::mat::{Fields, FilterResult, KeepAll, KeyTree, MatPath, Segment};
 
 /// Later entries for the same type are added to it.
 pub fn tree<const N: usize>(entries: [(&str, Key, KeyTree); N]) -> KeyTree {
@@ -227,6 +226,9 @@ fn paths() {
     assert!(tree.subtree_at(&missing).is_empty());
 }
 
+fn drop_all(_: &apollo_compiler::Name, _: &Key, _: bool) -> FilterResult {
+    Drop
+}
 fn drop_a(_: &apollo_compiler::Name, key: &Key, _: bool) -> FilterResult {
     if *key.name() == "a" {
         Drop
@@ -238,21 +240,12 @@ fn drop_a(_: &apollo_compiler::Name, key: &Key, _: bool) -> FilterResult {
 #[test]
 fn filter() {
     let nested = |fields: &[&str]| tree([("Foo", key("b"), leaves("Bar", fields))]);
-    assert!(KeyTree::empty().filter(&DropAll).is_empty());
+    assert!(KeyTree::empty().filter(&drop_all).is_empty());
     assert_eq!(leaves("Foo", &["b"]), leaves("Foo", &["a", "b"]).filter(&drop_a));
-    assert_eq!(leaves("Foo", &[]), leaves("Foo", &["a", "b"]).filter(&DropAll));
+    assert_eq!(leaves("Foo", &[]), leaves("Foo", &["a", "b"]).filter(&drop_all));
     assert_eq!(nested(&[]), nested(&["a"]).filter(&drop_a));
     assert_eq!(nested(&["b"]), nested(&["a", "b"]).filter(&drop_a));
     assert_eq!(leaves("Foo", &[]), tree([("Foo", key("a"), leaves("Bar", &["c"]))]).filter(&drop_a));
-
-    let both = tree([("Foo", key("b"), leaves("Bar", &["a", "b"])), ("Foo", key("c"), leaves("Bar", &["a", "b"]))]);
-    let stop_at_b = |_: &apollo_compiler::Name, key: &Key, top_level: bool| match top_level && *key.name() == "b" {
-        true => KeepWithoutChildren,
-        false => KeepAndRecurse,
-    };
-    let stopped = |below| tree([("Foo", key("b"), KeyTree::empty()), ("Foo", key("c"), below)]);
-    assert_eq!(stopped(leaves("Bar", &["a", "b"])), both.filter(&stop_at_b));
-    assert_eq!(stopped(leaves("Bar", &["b"])), both.filter(&*and(Arc::new(drop_a), Arc::new(stop_at_b))));
 }
 
 #[test]
@@ -268,21 +261,6 @@ fn filter_shares_what_stays() {
     let filtered = found.filter(&drop_top_a);
     assert!(!filtered.contains_key("Foo", &key("a")));
     assert!(filtered.subtree_for_key("Foo", &key("b")).same(&found.subtree_for_key("Foo", &key("b"))));
-    let leaf = leaves("Foo", &["a"]);
-    assert!(leaf.filter(&|_: &_, _: &Key, _| KeepWithoutChildren).same(&leaf));
-}
-
-#[test]
-fn combined_filters() {
-    let constant = |result| -> Arc<dyn KeyTreeFilter> { Arc::new(move |_: &_, _: &Key, _| result) };
-    let results = [Drop, KeepWithoutChildren, KeepAndRecurse];
-    for left in results {
-        for right in results {
-            let apply = |filter: Arc<dyn KeyTreeFilter>| filter.apply(&name("Foo"), &key("a"), true);
-            assert_eq!(left.min(right), apply(and(constant(left), constant(right))));
-            assert_eq!(left.max(right), apply(or(constant(left), constant(right))));
-        }
-    }
 }
 
 #[test]
