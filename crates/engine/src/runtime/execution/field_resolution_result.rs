@@ -11,7 +11,6 @@ use cortenql_errors::throwable::CortenQLException;
 
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
-use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::field_resolver::PlainList;
 use crate::runtime::execution::object_engine_result::{FieldCell, ObjectEngineResult};
 
@@ -50,8 +49,6 @@ pub struct FetchedValue {
     pub value: EngineValue,
     /// Errors that the data fetcher returned with the value.
     pub errors: Vec<GraphQLError>,
-    /// The context for the fields below: from the data fetcher, or else the one of the field.
-    pub local_context: CompositeLocalContext,
 }
 
 /// The result of fetching a field or a list item, as it is stored in the raw value slot.
@@ -61,8 +58,6 @@ pub struct FieldResolutionResult {
     pub engine_result: EngineResult,
     /// Errors that came with the value. Completion adds them to the response.
     pub errors: Vec<GraphQLError>,
-    /// The context for the fields below this one.
-    pub local_context: CompositeLocalContext,
     /// The value from the data fetcher. It is the source of the fields below.
     pub original_source: EngineValue,
 }
@@ -73,12 +68,7 @@ impl FieldResolutionResult {
     }
     /// A result with what came along with a fetched value. The fetched value becomes the original source.
     pub fn from_fetched_value(engine_result: EngineResult, fetched: FetchedValue) -> Self {
-        Self {
-            engine_result,
-            errors: fetched.errors,
-            local_context: fetched.local_context,
-            original_source: fetched.value,
-        }
+        Self { engine_result, errors: fetched.errors, original_source: fetched.value }
     }
 }
 

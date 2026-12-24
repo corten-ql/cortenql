@@ -2,9 +2,8 @@
 //!
 //! `ExecutionParameters` are passed to every step of `field_resolver` and `field_completer`. They hold
 //! what belongs to the request (`RequestState`), what belongs to the operation (`Constants`) and what
-//! changes from place to place: the current object and its results, the plan and selection set, the
-//! path and type (`ExecutionStepInfo`), and the local context. Each move makes new parameters with a
-//! `for_...` method and records where it came from in `ExecutionOrigin`, so that the caller and the
+//! changes from place to place: the current object and its results, the plan and selection set, and the
+//! path and type (`ExecutionStepInfo`). Each move makes new parameters with a `for_...` method and records where it came from in `ExecutionOrigin`, so that the caller and the
 //! enclosing objects can be found again.
 use std::any::Any;
 use std::sync::Arc;
@@ -18,14 +17,12 @@ use crate::api::engine_execution_context::{ExecutionHandle, FieldExecutionScope}
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
-use crate::api::error_reporter::ErrorReporter;
 use crate::api::exceptions::SubqueryExecutionException;
 use crate::api::execution_attribution::{AttributionType, ExecutionAttribution};
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedCollectSubfields, CollectedField};
-use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;
 use crate::runtime::execution::field_helpers::ResolverSelections;
@@ -118,19 +115,8 @@ pub struct OperationContext {
     pub coerced_variables: Arc<JsonMap>,
     /// Whether a null that is not allowed makes the object around it null.
     pub propagates_nulls: bool,
-    /// The local context at the root. Plans on the query type start with it again.
-    pub local_context: CompositeLocalContext,
     /// What the fields of the root type are read from.
     pub root: EngineValue,
-}
-
-/// Added to the local context of an object that a resolver returned, so that fields missing from
-/// it can be reported.
-pub struct ResolverOutputContext {
-    /// Receives the reports of missing fields.
-    pub error_reporter: Arc<dyn ErrorReporter>,
-    /// The request's setting of the same name, copied from `RequestState`.
-    pub missing_field_errors_enabled: bool,
 }
 
 /// What a `@parent` field resolves to. The engine goes on with the parameters of that object.
@@ -180,8 +166,9 @@ pub struct ExecutionParameters {
     pub plan: Arc<PlanParameters>,
     /// The results of the object whose fields are executed.
     pub current_object_engine_result: ObjectEngineResult,
-    /// What resolvers above this place passed down to the ones below.
-    pub local_context: CompositeLocalContext,
+    /// Whether a resolver returned the current object, or one around it. A field that is missing from the object
+    /// is reported then.
+    pub is_from_resolver: bool,
     /// The value that the fields are read from.
     pub source: EngineValue,
     /// The path, the type and the field of this place.
@@ -377,7 +364,6 @@ impl ExecutionParameters {
         self: &Arc<Self>,
         field: &CollectedField,
         engine_result: &ObjectEngineResult,
-        local_context: &CompositeLocalContext,
         source: &EngineValue,
     ) -> Result<Arc<Self>, Throwable> {
         if !matches!(self.origin, ExecutionOrigin::Field(_)) {
@@ -386,46 +372,30 @@ impl ExecutionParameters {
         Ok(Arc::new(Self {
             current_object_engine_result: engine_result.clone(),
             step_info: self.step_info.with_object_type(&engine_result.object_type().name),
-            local_context: match self.resolver_output_context(field, source)? {
-                Some(output) => local_context.with::<ResolverOutputContext>(output),
-                None => local_context.clone(),
-            },
+            is_from_resolver: self.is_from_resolver || self.is_resolver_output(field, source)?,
             source: source.clone(),
             selection_set: selection_set(field)?,
             origin: ExecutionOrigin::ObjectTraversal(self.clone()),
             ..Self::clone(self)
         }))
     }
-    /// The context for reporting missing fields, if the object was returned by a field or node resolver.
-    fn resolver_output_context(
-        &self,
-        field: &CollectedField,
-        source: &EngineValue,
-    ) -> Result<Option<ResolverOutputContext>, Throwable> {
+    /// Whether the value of the field was returned by a field or node resolver.
+    fn is_resolver_output(&self, field: &CollectedField, source: &EngineValue) -> Result<bool, Throwable> {
         let registry = &self.request.dispatcher_registry;
-        let is_resolver_output = match as_node(source) {
+        Ok(match as_node(source) {
             Some(node) => registry.node_resolver(&node.object_type().name).is_some(),
             None => registry.field_resolver(&self.step_info.object_type()?.name, field.field_name()).is_some(),
-        };
-        Ok(is_resolver_output.then(|| ResolverOutputContext {
-            error_reporter: self.request.missing_field_reporter.clone(),
-            missing_field_errors_enabled: self.request.missing_field_errors_enabled,
-        }))
+        })
     }
 
     /// Goes from a `@parent` field to the object that contains the current one. `parent` are the
     /// parameters of that object; its results, source and origin are used with the selections of `field`.
-    pub fn for_parent_field_traversal(
-        &self,
-        field: &CollectedField,
-        parent: &Self,
-        local_context: &CompositeLocalContext,
-    ) -> Result<Arc<Self>, Throwable> {
+    pub fn for_parent_field_traversal(&self, field: &CollectedField, parent: &Self) -> Result<Arc<Self>, Throwable> {
         let engine_result = parent.current_object_engine_result.clone();
         Ok(Arc::new(Self {
             step_info: self.step_info.with_object_type(&engine_result.object_type().name),
             current_object_engine_result: engine_result,
-            local_context: local_context.clone(),
+            is_from_resolver: parent.is_from_resolver,
             source: parent.source.clone(),
             selection_set: selection_set(field)?,
             origin: parent.origin.clone(),
@@ -492,8 +462,7 @@ impl ExecutionParameters {
     /// Goes to the root of another plan, such as one for required selections. It has its own errors.
     ///
     /// `variables` are the resolved variables of the plan and `target` says where its results go. A
-    /// plan on the query type starts at the root path with the root value and local context of the
-    /// operation. Other plans stay at the path of the current object. `@defer` does not apply in it.
+    /// plan on the query type starts at the root path with the root value of the operation. Other plans stay at the path of the current object. `@defer` does not apply in it.
     pub fn for_child_plan(
         self: &Arc<Self>,
         plan: &Arc<QueryPlan>,
@@ -534,7 +503,7 @@ impl ExecutionParameters {
             selection_set: plan.selection_set.clone(),
             step_info,
             current_object_engine_result: current,
-            local_context: if is_query_plan { &operation.local_context } else { &self.local_context }.clone(),
+            is_from_resolver: !is_query_plan && self.is_from_resolver,
             source: match &target {
                 _ if is_query_plan => operation.root.clone(),
                 ChildQueryPlanTarget::ResolvedFieldObjectResult { source, .. } => source.clone(),
