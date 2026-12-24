@@ -6,6 +6,9 @@
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
 
+### Added
+- `CortenQL::respond` executes an operation and gives an `HttpResponse`: a content type, and the body as a stream that any web framework can send. A client that accepts `multipart/mixed` gets the parts with `@defer` as soon as they are ready, and any other client gets one JSON object as before.
+
 ### Changed
 - The stream of `reactive_execute` borrows neither the service nor the schema ID, so a web server can send it as the body of a response.
 
