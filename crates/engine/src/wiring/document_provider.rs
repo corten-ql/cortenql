@@ -1,5 +1,5 @@
 //! Parses and validates the documents of clients.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use apollo_compiler::ast::{Definition, Document, OperationDefinition, OperationType, Selection};
@@ -75,9 +75,11 @@ pub(crate) fn parse_and_validate(
 
     let observation = instrumentation.begin_validation(input, &document)?;
     dispatched(&observation)?;
-    let errors = validate_document(schema.schema(), &document);
-    let errors = errors.into_iter().chain(validate_incremental_directives(&document, schema));
-    let errors: Vec<_> = errors.map(to_graph_ql_error).collect();
+    let mut errors = validate_document(schema.schema(), &document);
+    if !errors.iter().any(|error| error.error_type.is_limit()) {
+        errors.extend(validate_incremental_directives(&document, schema));
+    }
+    let errors: Vec<_> = errors.into_iter().map(to_graph_ql_error).collect();
     completed(&observation, Ok(&errors))?;
     Ok(PreparsedDocument { errors: errors.into(), document: Some(document) })
 }
@@ -128,6 +130,9 @@ struct Introspections {
 impl Introspections {
     /// `None` if a fragment does not exist.
     fn of(operation: &OperationDefinition, document: &Document) -> Option<Self> {
+        let fragments = document.definitions.iter().filter_map(Definition::as_fragment_definition);
+        // If a name is used twice, the first fragment counts.
+        let fragments: HashMap<_, _> = fragments.rev().map(|fragment| (&fragment.name, fragment)).collect();
         let mut found = Self::default();
         let mut visited = HashSet::new();
         let mut pending: Vec<&Selection> = operation.selection_set.iter().collect();
@@ -141,8 +146,7 @@ impl Introspections {
                 }
                 Selection::InlineFragment(fragment) => pending.extend(&fragment.selection_set),
                 Selection::FragmentSpread(spread) if visited.insert(&spread.fragment_name) => {
-                    let mut fragments = document.definitions.iter().filter_map(Definition::as_fragment_definition);
-                    pending.extend(&fragments.find(|fragment| fragment.name == spread.fragment_name)?.selection_set);
+                    pending.extend(&fragments.get(&spread.fragment_name)?.selection_set);
                 }
                 Selection::FragmentSpread(_) => {}
             }
