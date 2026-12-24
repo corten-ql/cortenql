@@ -189,9 +189,7 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
             };
         }
     }
-    let is_supplied_by_parent = parameters.resolution_policy == ResolutionPolicy::ParentManaged
-        || object.mat_source().is_some_and(|source| source.supplies_field(object_type, field_name));
-    if !is_supplied_by_parent {
+    if parameters.resolution_policy != ResolutionPolicy::ParentManaged {
         if let Some(resolver) = resolver() {
             return resolver;
         }

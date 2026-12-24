@@ -13,7 +13,7 @@ use crate::api::batch_execution_context::invocation_context_for;
 use crate::api::caller::Caller;
 use crate::api::engine_object_data::EngineObjectData;
 use crate::api::engine_selection_set::EngineSelection;
-use crate::api::engine_value::{EngineValue, ParentManagedValue, ParentSuppliedValue, StandardResolutionValue};
+use crate::api::engine_value::{EngineValue, ParentManagedValue, StandardResolutionValue};
 use crate::api::error_reporter::Metadata;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
@@ -268,12 +268,11 @@ async fn assert_parent_runs_again(
     });
     let not_used = || Resolver::new(|_| async { Err::<JsonValue, _>(failure("the parent has this")) });
     let sdl = "extend type Query { foo: Foo }
-        type Foo { bar: Bar, own: String }
+        type Foo { bar: Bar }
         type Bar { visible: String, missing: String }";
     let mut module = module(sdl)
         .field("Query.foo", foo.selective())
         .field("Bar.missing", not_used())
-        .value("Foo.own", json!("own-resolver"))
         .checker("Bar.visible", checker.requiring("required", required("Bar", "missing")));
     if let Some(nested) = nested {
         module = module.field("Foo.bar", nested);
@@ -293,16 +292,6 @@ async fn parents_run_again_for_fields_they_give() {
     let expected = json!({ "foo": { "bar": { "visible": "parent-visible" } } });
     for nested in [None, Some(failing()), Some(failing().selective())] {
         assert_parent_runs_again(managed, nested, query, expected.clone()).await;
-    }
-    let supplied = |value| {
-        let value =
-            ParentSuppliedValue::new(value, |object_type, field| !(object_type.name == "Foo" && field == "own"))?;
-        Ok(EngineValue::ParentSupplied(value))
-    };
-    let query = "{ foo { own bar { visible } } }";
-    let expected = json!({ "foo": { "own": "own-resolver", "bar": { "visible": "parent-visible" } } });
-    for nested in [failing(), failing().selective()] {
-        assert_parent_runs_again(supplied, Some(nested), query, expected.clone()).await;
     }
 }
 
@@ -341,7 +330,7 @@ async fn parents_do_not_run_again_for_fields_with_standard_resolution() {
 
 /// Each item only has to have the fields of its own type.
 #[tokio::test]
-async fn supplied_items_of_different_types() {
+async fn items_of_different_types() {
     let calls = Count::default();
     let count = calls.clone();
     let search = Resolver::new(move |call| {
@@ -358,13 +347,8 @@ async fn supplied_items_of_different_types() {
         if count.next() > 0 {
             edges.reverse();
         }
-        let connection = call.new_object("Connection", json!({ "edges": edges }));
-        let value = ParentSuppliedValue::new(connection, |object_type, _| {
-            ["Content", "Metadata", "A", "B"].contains(&object_type.name.as_str())
-        });
-        std::future::ready(Ok(EngineValue::ParentSupplied(value.unwrap())))
+        std::future::ready(Ok(call.new_object("Connection", json!({ "edges": edges }))))
     });
-    let failing = || Resolver::new(|_| async { Err::<JsonValue, _>(failure("the parent has this")) });
     let expecting = |field: &'static str, value: &'static str| {
         Checker::new(move |_, data| {
             assert_eq!(value, data["required"].text(field)?);
@@ -381,9 +365,6 @@ async fn supplied_items_of_different_types() {
         type B { article: String, reference: String }";
     let engine = module(sdl)
         .field("Query.search", search.selective())
-        .field("Content.id", failing())
-        .field("Content.metadata", failing())
-        .field("Content.contentObject", failing())
         .checker("A.chunk", expecting("id", "a").requiring("required", required("A", "id")))
         .checker("B.article", expecting("reference", "reference").requiring("required", required("B", "reference")))
         .engine();

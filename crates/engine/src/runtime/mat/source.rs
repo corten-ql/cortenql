@@ -26,9 +26,6 @@ pub enum MatSource {
     },
 }
 
-/// Whether the value that a ledger was created for supplies this field on this type.
-pub type SuppliedFields = Arc<dyn Fn(&GraphQLObjectType, &str) -> bool + Send + Sync>;
-
 /// The source of an object that has its own ledger.
 #[derive(Clone)]
 pub struct LedgerMatSource {
@@ -40,18 +37,15 @@ pub struct LedgerMatSource {
     pub root_node_id: Option<String>,
     /// How the fields of the object are resolved.
     pub field_resolution_policy: ResolutionPolicy,
-    /// The fields that the value supplies although they have a resolver. `None` if there are none.
-    pub supplied_fields: Option<SuppliedFields>,
 }
 impl LedgerMatSource {
-    /// A source that is responsible for all fields, with the standard policy, no node ID and no supplied fields.
+    /// A source that is responsible for all fields, with the standard policy and no node ID.
     pub fn new(ledger: Arc<dyn MatLedger>) -> Self {
         Self {
             ledger,
             mat_filter: Arc::new(KeepAll),
             root_node_id: None,
             field_resolution_policy: ResolutionPolicy::Standard,
-            supplied_fields: None,
         }
     }
 }
@@ -91,20 +85,6 @@ impl MatSource {
     pub fn clear(&self) {
         if let Self::Ledger(source) = self {
             source.ledger.clear();
-        }
-    }
-
-    /// Whether the value behind the ledger supplies this field. False if the ledger has no supplied fields.
-    pub fn supplies_field(&self, object_type: &GraphQLObjectType, field_name: &str) -> bool {
-        let mut source = self;
-        loop {
-            match source {
-                Self::Ledger(ledger) => {
-                    let supplied = ledger.supplied_fields.as_ref();
-                    return supplied.is_some_and(|is_supplied| is_supplied(object_type, field_name));
-                }
-                Self::Embedded { parent, .. } => source = parent,
-            }
         }
     }
 }
