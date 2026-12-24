@@ -8,7 +8,7 @@ Metrics, traces and logs do not belong into resolvers. The engine calls hooks ar
 {{#include ../../snippets/src/instrumentation.rs:instrumentation}}
 ```
 
-The hook gets the resolver as a function and returns another one, which can do something before and after. Others are called when a batch starts and when a resolver waits for a required field. All of them have a default that does nothing.
+The hook gets the resolver as a function and returns another one, which can do something before and after.
 
 ## Get every failure
 

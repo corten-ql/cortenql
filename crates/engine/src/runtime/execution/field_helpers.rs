@@ -14,7 +14,6 @@ use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::variables_resolver::ResolveContext;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::{
@@ -218,8 +217,6 @@ pub struct VariableSource {
     pub current_result: ObjectEngineResult,
     /// The result of the query type, for selections on it.
     pub query_result: ObjectEngineResult,
-    /// Observes what the variables resolvers read.
-    pub instrumentation: Option<ResolverInstrumentationContext>,
 }
 impl VariableSource {
     /// Runs the variables resolvers of the plan one after the other, and coerces what they give to the
@@ -257,9 +254,8 @@ impl VariableSource {
         let reader = Reader {
             error_message: "missing from variable RSS",
             skip_access_check: required.is_some_and(|required| required.for_checker()),
-            instrumentation: self.instrumentation.as_ref(),
         };
-        Ok(Arc::new(reader.read(result, selections.as_ref(), None).await?))
+        Ok(Arc::new(reader.read(result, selections.as_ref()).await?))
     }
 
     /// The selections with the values of their variables, which are resolved first. Fails before execution

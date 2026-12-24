@@ -1,14 +1,12 @@
 // Ported from SyncEngineObjectDataFactoryTest.kt. Upstream builds most results from a map, here they are
 // written field by field.
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use cortenql_errors::throwable::Throwable;
-use futures_util::poll;
 use serde_json::{json, Value as JsonValue};
 
 use super::execution_test_helpers::error;
-use super::execution_test_helpers::Signal;
 use super::object_engine_result_test::Denied;
 use super::{failure, key, key_with, object_type, schema, select, TestException};
 use crate::api::checker_result::CheckerResult;
@@ -17,15 +15,9 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::graphql_error::GraphQLError;
-use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, FetchSelectionInstrumentation, InstrumentFetchSelectionParameters,
-    InstrumentationState, NoState, ResolverInstrumentationContext,
-};
-use crate::api::result_path::ResultPath;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue};
 use crate::runtime::object_data::sync::{Reader, SyncProxyEngineObjectData};
-use crate::runtime::value::cancellation;
 use crate::runtime::value::Value;
 
 type Slot = Value<SlotValue>;
@@ -63,25 +55,24 @@ fn child(schema: &EngineSchema, name: &str) -> EngineResult {
     EngineResult::Object(object(schema, "Child", vec![(key("name"), leaf(json!(name)), allowed())]))
 }
 
-const READER: Reader<'static> = Reader { error_message: "error", skip_access_check: false, instrumentation: None };
+const READER: Reader<'static> = Reader { error_message: "error", skip_access_check: false };
 
 async fn read(
     reader: &Reader<'_>,
     object: &ObjectEngineResult,
     schema: &EngineSchema,
     selections: &str,
-    path: Option<&ResultPath>,
 ) -> SyncProxyEngineObjectData {
     let type_name = object.object_type().name.as_str();
     let variables = json!({"n": 1});
     let selections: Arc<dyn EngineSelectionSet> = Arc::new(select(schema, type_name, selections, variables));
-    reader.read(object, Some(&selections), path).await.unwrap()
+    reader.read(object, Some(&selections)).await.unwrap()
 }
 /// Reads one field of `Query`.
 async fn read_x(reader: &Reader<'_>, raw: Slot, check: Slot) -> Result<EngineValue, Throwable> {
     let schema = schema(SDL);
     let object = object(&schema, "Query", vec![(key("x"), raw, check)]);
-    read(reader, &object, &schema, "x", None).await.get("x")
+    read(reader, &object, &schema, "x").await.get("x")
 }
 fn json_of(value: Result<EngineValue, Throwable>) -> JsonValue {
     value.unwrap().to_json().unwrap()
@@ -97,7 +88,7 @@ fn child_of(data: &dyn SyncEngineObjectData, name: &str) -> Arc<dyn EngineObject
 async fn fields_of_objects() {
     let schema = schema(SDL);
     let nothing = object(&schema, "Query", vec![]);
-    let data = READER.read(&nothing, None, None).await.unwrap();
+    let data = READER.read(&nothing, None).await.unwrap();
     assert!(data.get_selections().unwrap().is_empty());
     assert!(data.get("x").unwrap_err().to_string().contains("error"));
 
@@ -112,7 +103,7 @@ async fn fields_of_objects() {
     ];
     let object = object(&schema, "Query", fields);
     let selections = "x other: x y many(n: $n) more: many(n: 2, all: true) child { child { name } }";
-    let data = read(&READER, &object, &schema, selections, None).await;
+    let data = read(&READER, &object, &schema, selections).await;
     let values = ["x", "other", "y", "many", "more"].map(|name| json_of(data.get(name)));
     assert_eq!([json!(1), json!(2), json!(null), json!(3), json!(4)], values);
     assert_eq!(["x", "other", "y", "many", "more", "child"], data.get_selections().unwrap()[..]);
@@ -121,7 +112,7 @@ async fn fields_of_objects() {
     assert_eq!(json!("b"), json_of(innermost.as_sync().unwrap().get("name")));
 
     // Only what is selected can be read, under its own name.
-    let data = read(&READER, &object, &schema, "other: x", None).await;
+    let data = read(&READER, &object, &schema, "other: x").await;
     assert_eq!(json!(2), json_of(data.get("other")));
     assert_eq!(["other"], data.get_selections().unwrap()[..]);
     assert!(data.get("x").is_err());
@@ -144,7 +135,7 @@ async fn failures_are_kept_for_the_one_who_reads_the_field() {
     let fields =
         vec![(key("list"), list(items), allowed()), (key("x"), leaf(json!(1)), allowed()), (key("y"), raw, allowed())];
     let object = object(&schema, "Query", fields);
-    let data = read(&READER, &object, &schema, "list x y", None).await;
+    let data = read(&READER, &object, &schema, "list x y").await;
     assert_eq!(json!(1), json_of(data.get("x")));
     assert!(data.get("y").is_err() && data.is_present("y"));
     let failure = failure::<FieldErrorsException>(data.get("list"));
@@ -159,9 +150,9 @@ async fn a_directive_of_the_field_can_allow_what_was_denied() {
         (key("list"), list(vec![item(leaf(json!(2)), denied())]), allowed()),
     ];
     let object = object(&schema, "Query", fields);
-    let data = read(&READER, &object, &schema, "x @bypassPolicyCheck list @bypassPolicyCheck", None).await;
+    let data = read(&READER, &object, &schema, "x @bypassPolicyCheck list @bypassPolicyCheck").await;
     assert_eq!((json!(1), json!([2])), (json_of(data.get("x")), json_of(data.get("list"))));
-    let data = read(&READER, &object, &schema, "x list", None).await;
+    let data = read(&READER, &object, &schema, "x list").await;
     failure::<TestException>(data.get("x"));
     failure::<TestException>(data.get("list"));
 }
@@ -173,101 +164,4 @@ async fn checks_can_be_skipped() {
     assert_eq!(json!(1), json_of(read_x(&skipping, leaf(json!(1)), check()).await));
     let waiting = read_x(&READER, leaf(json!(1)), check());
     assert!(tokio::time::timeout(Duration::from_millis(50), waiting).await.is_err());
-}
-
-#[derive(Default)]
-struct Recorder {
-    started: Mutex<Vec<String>>,
-    finished: Mutex<Vec<(String, Option<Throwable>)>>,
-}
-/// Kept apart because the callbacks need to own the recorder.
-struct Recording(Arc<Recorder>);
-impl CortenQLResolverInstrumentation for Recording {
-    fn begin_fetch_selection(
-        &self,
-        parameters: &InstrumentFetchSelectionParameters,
-        _: Option<&Arc<dyn InstrumentationState>>,
-    ) -> FetchSelectionInstrumentation {
-        let InstrumentFetchSelectionParameters { selection, parent_type_name, result_path } = parameters;
-        let path = result_path.as_ref().map(ToString::to_string).unwrap_or_default();
-        let place = format!("{}.{selection} {path}", parent_type_name.as_deref().unwrap());
-        self.0.started.lock().unwrap().push(place);
-        let (recorder, selection) = (self.0.clone(), selection.clone());
-        Box::new(move |failure| recorder.finished.lock().unwrap().push((selection, failure.cloned())))
-    }
-}
-fn recording() -> (Arc<Recorder>, ResolverInstrumentationContext) {
-    let recorder = Arc::new(Recorder::default());
-    let instrumentation = Arc::new(Recording(recorder.clone()));
-    (recorder, ResolverInstrumentationContext { instrumentation, state: Arc::new(NoState) })
-}
-
-#[tokio::test]
-async fn selections_are_observed_with_their_paths() {
-    let schema = schema(SDL);
-    let items = ["a", "b"].map(|name| item(result(child(&schema, name)), allowed()));
-    let inner = object(&schema, "Child", vec![(key("child"), result(child(&schema, "c")), allowed())]);
-    let fields = vec![
-        (key("children"), list(items.into()), allowed()),
-        (key("child"), result(EngineResult::Object(inner)), allowed()),
-    ];
-    let object = object(&schema, "Query", fields);
-    let selections = "children { name } child { child { name } }";
-    let path = ResultPath::root().segment("query");
-    for (path, expected) in [
-        (
-            Some(&path),
-            [
-                "Query.children /query/children",
-                "Query.child /query/child",
-                "Child.name /query/children[0]/name",
-                "Child.name /query/children[1]/name",
-                "Child.child /query/child/child",
-                "Child.name /query/child/child/name",
-            ],
-        ),
-        (None, ["Query.children ", "Query.child ", "Child.name ", "Child.name ", "Child.child ", "Child.name "]),
-    ] {
-        let (recorder, context) = recording();
-        let reader = Reader { instrumentation: Some(&context), ..READER };
-        read(&reader, &object, &schema, selections, path).await;
-        assert_eq!(expected, recorder.started.lock().unwrap()[..]);
-        assert_eq!(6, recorder.finished.lock().unwrap().len());
-    }
-}
-
-#[tokio::test]
-async fn observers_learn_when_the_values_are_there() {
-    let failed = error("slot failed");
-    for outcome in [Ok(json!(1)), Err(failed.clone()), Err(cancellation("slot cancelled"))] {
-        let (recorder, context) = recording();
-        let reader = Reader { instrumentation: Some(&context), ..READER };
-        let raw = Signal::default();
-        let reading = read_x(&reader, raw.value(), allowed());
-        let mut reading = std::pin::pin!(reading);
-        assert!(poll!(&mut reading).is_pending());
-        assert_eq!(1, recorder.started.lock().unwrap().len());
-        assert!(recorder.finished.lock().unwrap().is_empty());
-        match &outcome {
-            Ok(value) => {
-                let Value::Ready(value) = leaf(value.clone()) else { unreachable!() };
-                raw.set(Ok(value));
-            }
-            Err(failure) => raw.set(Err(failure.clone())),
-        }
-        let value = reading.await;
-        let finished = recorder.finished.lock().unwrap();
-        let [(selection, cause)] = &finished[..] else { panic!("expected one call") };
-        assert_eq!("x", selection);
-        match outcome {
-            Ok(expected) => {
-                assert_eq!(expected, json_of(value));
-                assert!(cause.is_none());
-            }
-            Err(failure) if failure.is_cancellation() => {
-                assert!(value.unwrap_err().is_cancellation() && cause.as_ref().unwrap().is_cancellation());
-            }
-            Err(failure) => assert!(failure.same(&value.unwrap_err()) && failure.same(cause.as_ref().unwrap())),
-        }
-    }
 }

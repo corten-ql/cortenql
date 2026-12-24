@@ -14,7 +14,6 @@ use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::resolver_metadata::ResolverMetadata;
 use crate::api::variable_definitions::{VariableFromArgumentDefinitions, VariableFromFieldDefinitions};
 use crate::api::JsonMap;
@@ -104,6 +103,5 @@ pub trait FieldResolverExecutor: Send + Sync {
         &'a self,
         selectors: &'a [Arc<FieldSelector>],
         context: &'a Arc<dyn EngineExecutionContext>,
-        instrumentation_context: Option<&'a ResolverInstrumentationContext>,
     ) -> BoxFuture<'a, Result<FieldResults, Throwable>>;
 }

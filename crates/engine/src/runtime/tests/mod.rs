@@ -17,7 +17,6 @@ mod field_value_test;
 mod incremental_delivery_test;
 mod incremental_directive_validation_test;
 mod index_test;
-mod instrumented_engine_object_data_test;
 mod key_tree_test;
 mod ledger_reader_test;
 mod mat_helpers_test;

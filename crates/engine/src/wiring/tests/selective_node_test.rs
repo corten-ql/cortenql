@@ -11,7 +11,7 @@ use crate::api::execution_attribution::AttributionType;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
 use crate::api::resolver_instrumentation::{
-    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, InstrumentationState, ResolverFunction,
+    CortenQLResolverInstrumentation, InstrumentExecuteResolverParameters, ResolverFunction,
 };
 
 /// `Foo` nodes with those of the fields that are selected.
@@ -327,7 +327,6 @@ impl CortenQLResolverInstrumentation for CountNodes {
         &'a self,
         resolver: ResolverFunction<'a>,
         parameters: &'a InstrumentExecuteResolverParameters,
-        _state: Option<&'a Arc<dyn InstrumentationState>>,
     ) -> ResolverFunction<'a> {
         if parameters.resolver_metadata.name == "Node:Foo" {
             self.0.next();
