@@ -199,6 +199,37 @@ async fn the_selections_of_a_checker_are_not_checked() {
     runner.assert_data("{ baz { id } }", json!({"baz": {"id": "1"}})).await;
 }
 
+/// Only what somebody else asks for is checked, so a checker can read its own type. A client that selects the same
+/// is still refused, also in a list.
+#[tokio::test]
+async fn a_checker_that_reads_its_own_type() {
+    let sdl = "extend type Query { me: User } type User { name: String boss: User team: [User] }";
+    let loads = Arc::new(AtomicUsize::new(0));
+    let counted = loads.clone();
+    let boss = Resolver::new(move |call| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        async move { Ok(call.new_object("User", json!({"name": "Eve"}))) }
+    });
+    let checker = Checker::new(|_, data| match (data["own"].text("name")?.as_str(), &data["others"]) {
+        ("Eve", _) => Err(failure("not Eve")),
+        (_, others) => child(others, "boss")?.text("name").map(|_| ()),
+    });
+    let others = required("User", "boss { name } team { name }");
+    let engine = module(sdl)
+        .object("Query.me", json!({"name": "Ada", "team": [{"name": "Eve"}]}))
+        .field("User.boss", boss)
+        .type_checker("User", checker.requiring("own", required("User", "name")).requiring("others", others))
+        .engine();
+
+    engine.assert_data("{ me { name } }", json!({"me": {"name": "Ada"}})).await;
+    assert_eq!(1, loads.load(Ordering::SeqCst));
+
+    let result = engine.run("{ me { name boss { name } team { name } } }").await;
+    assert_eq!(json!({"me": {"name": "Ada", "boss": null, "team": [null]}}), data(&result));
+    let expected = ["/me/boss: IllegalStateException: not Eve", "/me/team[0]: IllegalStateException: not Eve"];
+    assert_eq!(expected.map(str::to_owned).to_vec(), errors(&result));
+}
+
 #[tokio::test]
 async fn a_denied_mutation_does_not_run() {
     let runs = Arc::new(AtomicUsize::new(0));
