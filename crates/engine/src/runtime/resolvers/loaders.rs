@@ -28,6 +28,7 @@ use crate::api::variable_definitions::VariableFromArgumentDefinitions;
 use crate::api::variables_resolver::from_selection_set_variables;
 use crate::api::JsonMap;
 use crate::dataloader::loader::{BatchLoader, DataLoader, Loaded};
+use crate::dataloader::waits::{CallId, Waits};
 use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
 use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
@@ -44,9 +45,13 @@ type ObjectData = Arc<dyn EngineObjectData>;
 /// `batch_contexts` puts them into the right map. Fails if the batch is empty.
 fn batch_context<K: Clone + Eq + Hash>(
     batch: IndexMap<K, Context>,
+    call: CallId,
     batch_contexts: impl FnOnce(HashMap<K, Context>) -> BatchContexts,
 ) -> Result<(Vec<K>, Context), Throwable> {
     let keys: Vec<_> = batch.keys().cloned().collect();
+    for context in batch.values() {
+        EngineExecutionContextImpl::of(context)?.set_call(call);
+    }
     let first = batch.values().next().cloned();
     let first = first.ok_or_else(|| illegal_state("A batch must have keys".into()))?;
     if keys.len() == 1 {
@@ -54,7 +59,13 @@ fn batch_context<K: Clone + Eq + Hash>(
     }
     let contexts = batch_contexts(batch.into_iter().collect());
     let context = EngineExecutionContextImpl::of(&first)?.for_batch(contexts);
+    context.set_call(call);
     Ok((keys, Arc::new(context)))
+}
+
+/// The call whose resolver executes the selections that this context is in.
+fn caller(context: &Context) -> Option<CallId> {
+    EngineExecutionContextImpl::of(context).ok()?.execution.as_ref()?.plan.for_call
 }
 
 /// Calls `batch_resolve` of a field resolver for the selectors of one batch.
@@ -70,16 +81,23 @@ impl BatchLoader for FieldBatchLoader {
     fn load_batch(
         &self,
         batch: IndexMap<Self::Key, Context>,
+        call: CallId,
     ) -> BoxFuture<'_, Loaded<Arc<FieldSelector>, Self::Value>> {
         async move {
             let contexts = |fields| BatchContexts { fields, ..BatchContexts::default() };
-            let (selectors, context) = batch_context(batch, contexts)?;
+            let (selectors, context) = batch_context(batch, call, contexts)?;
             Ok(self.0.batch_resolve(&selectors, &context).await?.into_iter().collect())
         }
         .boxed()
     }
     fn is_batching(&self) -> bool {
         self.0.is_batching()
+    }
+    fn caller(&self, context: &Context) -> Option<CallId> {
+        caller(context)
+    }
+    fn describe(&self, _selector: &Arc<FieldSelector>) -> String {
+        format!("The field {}", self.0.resolver_id())
     }
     fn cache_key(&self, selector: &Arc<FieldSelector>) -> Arc<FieldSelector> {
         selector.clone()
@@ -95,8 +113,9 @@ pub struct FieldDataLoader {
 }
 impl FieldDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
-    pub fn new(resolver: Arc<dyn FieldResolverExecutor>) -> Self {
-        Self { resolver_id: resolver.resolver_id().to_owned(), loader: DataLoader::new(FieldBatchLoader(resolver)) }
+    pub fn new(resolver: Arc<dyn FieldResolverExecutor>, waits: Arc<Waits>) -> Self {
+        let resolver_id = resolver.resolver_id().to_owned();
+        Self { resolver_id, loader: DataLoader::new(FieldBatchLoader(resolver), waits) }
     }
     /// Resolves the field for one selector, in a batch with the other loads of the same tick.
     ///
@@ -119,16 +138,26 @@ impl BatchLoader for NodeBatchLoader {
     /// The global id of the node.
     type CacheKey = String;
 
-    fn load_batch(&self, batch: IndexMap<NodeSelector, Context>) -> BoxFuture<'_, Loaded<NodeSelector, Self::Value>> {
+    fn load_batch(
+        &self,
+        batch: IndexMap<NodeSelector, Context>,
+        call: CallId,
+    ) -> BoxFuture<'_, Loaded<NodeSelector, Self::Value>> {
         async move {
             let contexts = |nodes| BatchContexts { nodes, ..BatchContexts::default() };
-            let (selectors, context) = batch_context(batch, contexts)?;
+            let (selectors, context) = batch_context(batch, call, contexts)?;
             Ok(self.0.resolve(&selectors, &context).await?.into_iter().collect())
         }
         .boxed()
     }
     fn is_batching(&self) -> bool {
         self.0.is_batching()
+    }
+    fn caller(&self, context: &Context) -> Option<CallId> {
+        caller(context)
+    }
+    fn describe(&self, selector: &NodeSelector) -> String {
+        format!("The {} with the ID {}", self.0.type_name(), selector.id)
     }
     fn cache_key(&self, selector: &NodeSelector) -> String {
         selector.id.clone()
@@ -146,8 +175,8 @@ impl BatchLoader for NodeBatchLoader {
 pub struct NodeDataLoader(DataLoader<NodeBatchLoader>);
 impl NodeDataLoader {
     /// Creates the loader of `resolver`. Its cache lives as long as the loader, so use one per request.
-    pub fn new(resolver: Arc<dyn NodeResolverExecutor>) -> Self {
-        Self(DataLoader::new(NodeBatchLoader(resolver)))
+    pub fn new(resolver: Arc<dyn NodeResolverExecutor>, waits: Arc<Waits>) -> Self {
+        Self(DataLoader::new(NodeBatchLoader(resolver), waits))
     }
     /// Resolves one node, in a batch with the other loads of the same tick.
     ///
