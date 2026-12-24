@@ -287,8 +287,11 @@ async fn fragments_in_constants_belong_to_their_module() {
 #[test]
 fn missing_services_are_named() {
     let error = team::module(Services::default().with(Arc::new(Prefix("Dr. ")))).err().unwrap();
-    let expected = "Resolver human_node needs a dyn cortenql_module::runtime::tests::registration_test::Names, which \
-                    is not in the services and which the module does not provide";
+    let path = "cortenql_module::runtime::tests::registration_test";
+    let expected = format!(
+        "Resolver human_node needs a dyn {path}::Names, which is not in the services and which the module does not \
+         provide. The services are: {path}::Prefix"
+    );
     assert_eq!(expected, (*error).to_string());
 }
 
