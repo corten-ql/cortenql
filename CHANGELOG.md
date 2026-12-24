@@ -48,6 +48,9 @@
 - `#[resolver]` and `#[provide]` understand types that come from a `macro_rules!`, such as `$service:ty`. `#[provide]` took an `Arc<T>` from there for the service itself.
 - `&Arc<T>` as a parameter of a resolver is a compile error that says to take `&T`. Before, it looked for a service of the type `Arc<T>`, and the service did not start.
 - The error for a missing service lists what the module provides, and the error of a function with `#[provide]` says which function failed.
+- `#[resolver]` and `#[provide]` accept a function with lifetimes, a function called `context` or `injector`, and a module that imports a value called `Ok`. They give no warning of their own for a deprecated service.
+- `object` or `query` on the resolver of a mutation is a compile error. Before, the service did not start. Variables next to an empty `object` or `query` are a compile error too, where they were ignored.
+- The compiler says which context a resolver needs, also for batches and nodes, and that `#[cfg]` belongs on the function and not on a parameter.
 - A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
 - A type with `@namespaceType` that contains itself, as in `type Films @namespaceType { films: Films }`, is an error that names the fields. Before, the compiler never finished.
 - A schema without a query field compiles, as in an app whose first module only has types. The query type gets the field `_` then, for which the generated code was not valid. A schema can use the name `_` itself too: in Rust it is `__`.

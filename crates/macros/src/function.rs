@@ -8,7 +8,7 @@ use syn::spanned::Spanned;
 use syn::{Error, FnArg, GenericArgument, Index, Item, ItemFn, PathArguments, PathSegment, Result, ReturnType, Type};
 
 use crate::resolver::{Requires, ResolverArguments};
-use crate::types::plain;
+use crate::types::{always_there, only_lifetimes, plain};
 
 /// The last name of a path with one type as its argument, and that type: `FieldContext` and `query::Books`.
 fn generic(ty: &Type) -> Option<(&PathSegment, &Type)> {
@@ -59,6 +59,10 @@ impl<'a> Kind<'a> {
 fn service(ty: &Type, member: &Index) -> Result<(Tokens, Tokens)> {
     match plain(ty) {
         Type::Reference(reference) if reference.mutability.is_none() => {
+            if let Some(lifetime) = reference.lifetime.as_ref().filter(|lifetime| lifetime.ident == "static") {
+                let message = "a resolver borrows a service for one call: take `&T`, or `Arc<T>` to keep it for longer";
+                return Err(Error::new_spanned(lifetime, message));
+            }
             let service = plain(&reference.elem);
             if generic(service).is_some_and(|(outer, _)| outer.ident == "Arc") {
                 let message =
@@ -99,12 +103,10 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     if signature.asyncness.is_none() {
         return Err(Error::new_spanned(signature.fn_token, "a resolver is an `async fn`"));
     }
-    if !signature.generics.params.is_empty() {
-        let message = "a generic function cannot be registered by #[resolver], use Resolvers instead";
-        return Err(Error::new_spanned(&signature.generics, message));
-    }
+    let message = "a generic function cannot be registered by #[resolver], use Resolvers instead";
+    only_lifetimes(&signature.generics, message)?;
     let mut parameters = signature.inputs.iter().map(|parameter| match parameter {
-        FnArg::Typed(parameter) => Ok(&*parameter.ty),
+        FnArg::Typed(parameter) => always_there(&parameter.attrs).map(|()| &*parameter.ty),
         FnArg::Receiver(_) => Err(Error::new_spanned(parameter, "#[resolver] needs a function outside an impl")),
     });
     let first =
@@ -126,10 +128,12 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
     let Kind { resolver_trait, method, register, target, requires } = kind;
     let requires = syn::parse2::<ResolverArguments>(arguments)?.requires(target, requires)?;
     let text = name.unraw().to_string();
-    let services = if members.is_empty() { quote!(_) } else { quote!(services) };
-    // In a block of its own, so that each function can have a struct with the same name.
+    let services = if members.is_empty() { quote!(_) } else { quote!(__services) };
+    // In a block of its own, so that each function can have a struct with the same name. The names with `__` cannot hide
+    // the function, or be hidden by a constant. A deprecated service is reported in the function, and not again here.
     Ok(quote! {
         #function
+        #[allow(deprecated)]
         const _: () = {
             struct __Resolver(#(#types),*);
             impl ::cortenql::module::api::resolver::#resolver_trait<#target> for __Resolver {
@@ -137,15 +141,15 @@ fn expand_function(arguments: Tokens, function: &ItemFn) -> Result<Tokens> {
                     ::core::concat!(::core::module_path!(), "::", #text)
                 }
                 #requires
-                async fn #method(&self, context: #context) -> #output {
-                    #name(context, #(#values),*).await
+                async fn #method(&self, __context: #context) -> #output {
+                    #name(__context, #(#values),*).await
                 }
             }
             ::cortenql::module::runtime::registration::inventory::submit! {
                 ::cortenql::module::runtime::registration::Registration::new(
                     ::cortenql::module::runtime::__cortenql_registration_path!(),
-                    |module, #services| Ok(module.#register::<#target, _>(
-                        __Resolver { #(#members: services.require(#text)?),* }
+                    |__module, #services| ::core::result::Result::Ok(__module.#register::<#target, _>(
+                        __Resolver { #(#members: __services.require(#text)?),* }
                     )),
                 )
             }
@@ -175,15 +179,19 @@ mod tests {
                     ::core::concat!(::core::module_path!(), "::", "books")
                 }
                 fn requires(&self) -> #api::Requirements<<query::Books as #api::ResolverField>::Arguments> {
+                    const _: () = #api::can_require_fields::<query::Books>();
                     #api::Requirements::default().and_object("id")
                 }
-                async fn resolve(&self, context: FieldContext<query::Books>) -> Result<i32> {
-                    books(context, &*self.0, ::std::sync::Arc::clone(&self.1)).await
+                async fn resolve(&self, __context: FieldContext<query::Books>) -> Result<i32> {
+                    books(__context, &*self.0, ::std::sync::Arc::clone(&self.1)).await
                 }
             }
         };
-        assert!(code.starts_with(&format!("{} const _ : () = {{ {block}", quote!(#function))), "{code}");
-        assert!(code.contains(r#"__Resolver { 0 : services . require ("books") ? , 1 : services"#), "{code}");
+        assert!(
+            code.starts_with(&format!("{} # [allow (deprecated)] const _ : () = {{ {block}", quote!(#function))),
+            "{code}"
+        );
+        assert!(code.contains(r#"__Resolver { 0 : __services . require ("books") ? , 1 : __services"#), "{code}");
     }
     #[test]
     fn the_first_parameter_decides_about_the_trait() {
@@ -195,7 +203,7 @@ mod tests {
         ] {
             let code = expanded(parse_quote!(async fn books(context: #context) -> Result<i32> {}));
             assert!(code.contains(&format!(":: {expected}")), "{code}");
-            assert!(code.contains(&format!("module . {register} :: <")), "{code}");
+            assert!(code.contains(&format!("__module . {register} :: <")), "{code}");
         }
     }
     #[test]
@@ -271,6 +279,18 @@ mod tests {
                     async fn books(ctx: FieldContext<query::Books>, all: &Arc<Books>) -> Result<i32> {}
                 ),
                 "take `&T`",
+            ),
+            (
+                quote!(
+                    async fn books(ctx: FieldContext<query::Books>, all: &'static Books) -> Result<i32> {}
+                ),
+                "borrows a service for one call",
+            ),
+            (
+                quote!(
+                    async fn books(ctx: FieldContext<query::Books>, #[cfg(test)] all: &Books) -> Result<i32> {}
+                ),
+                "#[cfg] does not work on a parameter",
             ),
             (
                 quote!(

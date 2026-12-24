@@ -30,11 +30,22 @@ pub trait ResolverField: OutputField {
 )]
 pub trait UnbatchedField: ResolverField {}
 /// A field with `@resolver(isBatching: true)`.
+#[diagnostic::on_unimplemented(
+    message = "the resolver of `{Self}` cannot have a `BatchFieldContext`",
+    note = "a field with `@resolver` needs `isBatching: true` in the schema for it, and a `FieldContext` without it"
+)]
 pub trait BatchedField: ResolverField {}
 /// A field with `@resolver(isSelective: true)`, whose resolver can look at the selections.
 pub trait SelectiveField: ResolverField {}
 /// A field that is not a mutation, so that its resolver can require other fields.
+#[diagnostic::on_unimplemented(
+    message = "the resolver of the mutation `{Self}` cannot require fields, and has no object to read",
+    note = "use `ctx.query` in the resolver, with the fields that it needs"
+)]
 pub trait HasObjectValue: ResolverField<Parent: Object> {}
+/// Used by `#[resolver(object = "...")]`, to refuse it on a mutation.
+#[doc(hidden)]
+pub const fn can_require_fields<F: HasObjectValue>() {}
 /// A field of the mutation type.
 pub trait MutationField: ResolverField {}
 #[diagnostic::on_unimplemented(message = "`{Self}` is not a field of the subscription type")]
@@ -47,8 +58,18 @@ pub trait ResolverNode: NodeObject {
     const IS_SELECTIVE: bool;
 }
 /// A type whose resolver gets one ID at a time.
+#[diagnostic::on_unimplemented(
+    message = "the resolver of `{Self}` cannot have a `NodeContext`",
+    note = "it has to be a type with `@resolver` that implements `Node`. With `isBatching: true`, it needs a \
+            `BatchNodeContext`"
+)]
 pub trait UnbatchedNode: ResolverNode {}
 /// A type with `@resolver(isBatching: true)`.
+#[diagnostic::on_unimplemented(
+    message = "the resolver of `{Self}` cannot have a `BatchNodeContext`",
+    note = "it has to be a type with `@resolver(isBatching: true)` that implements `Node`. Without `isBatching`, it \
+            needs a `NodeContext`"
+)]
 pub trait BatchedNode: ResolverNode {}
 /// A type with `@resolver(isSelective: true)`, whose resolver can look at the selections.
 pub trait SelectiveNode: ResolverNode {}
