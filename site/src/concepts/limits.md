@@ -14,6 +14,8 @@ A fragment counts wherever it is used, since that is how often its fields can be
 
 If your clients are not all your own, set the first two to a bit more than what your largest real query needs.
 
+The memory for remembered queries counts for each schema. A third of it is for parsed queries, and each [scope](scopes.md) that clients use has that third for itself. The rest is shared. With the default and ten scopes, that is up to 640 MiB for parsed queries and 128 MiB for the rest.
+
 ## What you still have to do
 
 - **Limit your lists.** A query for the friends of friends of friends is small, and it multiplies the lengths of three lists. Give long lists a largest page, as in [Connections and pages](connections.md).
