@@ -869,8 +869,5 @@ fn build_from_selections() {
     assert_eq!(2, mixed.selection_set.selections.len());
     let (user, item) = (build("User", "id", json!({})).unwrap(), build("Item", "id", json!({})).unwrap());
     assert!(*user.parent_type() == "User" && *item.parent_type() == "Item");
-    let error = failure::<IllegalArgumentException>(build("Query", "user @skip(if: true) { id }", json!({})));
-    assert_eq!("Empty EngineSelectionSet is not supported for subquery execution", (*error).to_string());
-    let empty = ParsedSelections::empty("Query");
-    failure::<IllegalArgumentException>(factory.build_from_parsed_selections(&parameters, &empty, None));
+    build("Query", "user @skip(if: true) { id }", json!({})).unwrap();
 }

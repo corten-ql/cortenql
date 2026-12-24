@@ -19,7 +19,7 @@ use apollo_compiler::ast::{self, Definition, Document, OperationType};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::value_extensions::collect_variable_references;
@@ -102,8 +102,7 @@ pub trait QueryPlanFactory: Send + Sync {
     /// The plan for selections on a type, with the fragments they spread, as for a subquery of a
     /// resolver. The plan gets this attribution, not that of the parameters.
     ///
-    /// Fails if nothing is selected or if the type is not an object, interface or union type of the
-    /// schema.
+    /// Fails if the type is not an object, interface or union type of the schema.
     fn build_from_parsed_selections(
         &self,
         parameters: &Parameters,
@@ -112,7 +111,7 @@ pub trait QueryPlanFactory: Send + Sync {
     ) -> Result<Arc<QueryPlan>, Throwable>;
 
     /// The plan for the selections that a resolver was given or made, with `fragments` for the
-    /// spreads in them. Fails if nothing is selected.
+    /// spreads in them. If `@skip` or `@include` leaves out everything, the plan gives an empty object.
     fn build_from_selections(
         &self,
         parameters: &Parameters,
@@ -120,10 +119,6 @@ pub trait QueryPlanFactory: Send + Sync {
         attribution: Option<ExecutionAttribution>,
         fragments: &FragmentDefinitions,
     ) -> Result<Arc<QueryPlan>, Throwable> {
-        if selections.is_empty() {
-            let message = "Empty EngineSelectionSet is not supported for subquery execution";
-            return Err(IllegalArgumentException(message.into()).into());
-        }
         let parsed = ParsedSelections {
             type_name: selections.type_name().to_owned(),
             selections: selections.to_executable_selection_set()?,
@@ -202,18 +197,13 @@ pub(crate) fn build_document_plan(
     )
 }
 
-/// Builds the plan for selections on a type that are not part of a document. Fails if there are
-/// none.
+/// Builds the plan for selections on a type that are not part of a document.
 pub(super) fn build_selections_plan(
     parameters: &Parameters,
     selections: &ParsedSelections,
     attribution: Option<ExecutionAttribution>,
     required_plans: &Arc<RequiredPlans>,
 ) -> Result<Arc<QueryPlan>, Throwable> {
-    if selections.selections.is_empty() {
-        let message = "Empty selections cannot be executed";
-        return Err(IllegalArgumentException(message.into()).into());
-    }
     let parent_type = composite_type(&parameters.schema, &selections.type_name)?;
     let fragments = Arc::new(selections.fragments.clone());
     QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut Vec::new()).build(

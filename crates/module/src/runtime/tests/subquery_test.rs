@@ -78,6 +78,16 @@ async fn failures_within_a_query_are_failures_of_its_fields() {
 }
 
 #[tokio::test]
+async fn a_query_can_leave_out_all_of_its_fields() {
+    let module = with_summary(|ctx| async move {
+        let query = "query ($more: Boolean!) { echo @include(if: $more) { int } }";
+        let query: Query = ctx.query(query, Variables::new().with("more", false)).await?;
+        Ok(Some(format!("nothing: {}", query.echo()?.is_none())))
+    });
+    assert_eq!(json!({ "film": { "summary": "nothing: true" } }), data(module, &summary()).await);
+}
+
+#[tokio::test]
 async fn queries_cannot_be_deferred_or_invalid() {
     for (query, expected) in [
         ("{ ... @defer { echo { int } } }", "@defer is not allowed in ctx.query or ctx.mutation operations."),
