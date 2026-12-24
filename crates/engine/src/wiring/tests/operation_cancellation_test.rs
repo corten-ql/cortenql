@@ -44,7 +44,7 @@ impl Event {
     }
 }
 
-/// Work of a tenant that waits until it is released.
+/// Work of a module that waits until it is released.
 #[derive(Default)]
 struct Work {
     entered: Event,
@@ -135,7 +135,7 @@ const SITES: &str = "extend type Query { plain: Int checked: Int item: Item echo
     type Widget implements Node { id: ID! x: Int }";
 
 #[tokio::test]
-async fn cancels_every_kind_of_tenant_code() {
+async fn cancels_every_kind_of_module_code() {
     for (query, change) in [
         ("{ plain }", (|module, work| module.field("Query.plain", waiting(work))) as fn(Module, &Arc<Work>) -> Module),
         ("{ batched }", |module, work| module.field("Query.batched", waiting_batch(work))),
@@ -344,7 +344,7 @@ async fn a_batch_that_waits_is_never_dispatched_after_cancellation() {
 }
 
 #[tokio::test]
-async fn tasks_of_the_tenant_keep_running() {
+async fn tasks_of_the_module_keep_running() {
     let (work, own) = (Arc::new(Work::default()), Arc::new(Work::default()));
     let task = Arc::new(Mutex::new(None));
     let (waiting, launched, handle) = (work.clone(), own.clone(), task.clone());

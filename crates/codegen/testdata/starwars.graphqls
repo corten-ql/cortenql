@@ -1,4 +1,4 @@
-# The schema that the tests of the tenant crates use.
+# The schema that the tests of `cortenql_module` use.
 extend type Query {
   film(id: ID! @idOf(type: "Film")): Film @resolver
   films(first: Int, after: String, last: Int, before: String): FilmConnection @resolver

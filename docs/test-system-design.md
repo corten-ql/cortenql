@@ -297,7 +297,7 @@ Each is one pull request and is useful alone.
 | 1 | Both crates; `Case`; generators for curated schemas, worlds, operations without Viaduct features; oracle A; `spec.rs`; corpus and replay; panic and timeout checks from 6.7 | the existing random test's findings are reproduced by `spec.rs`; 10 canaries in execution and collection are caught |
 | 2 | Random schemas with all scalars, inputs, `@oneOf`; coercion sub-properties; `validation.rs`; 6.8 round trips and fuzz targets | canaries in `validation.rs`, `scalars.rs`, `values_resolver.rs` are caught |
 | 3 | Behaviours with required selections, variables, nodes, batching; witnesses and journal; oracle B rules 1–4, 7; `cortenql.rs` | canaries in `resolvers`, `select`, `query_plan`, `dataloader` are caught |
-| 4 | Checkers (rule 5), selective and MAT (rule 6), subqueries, root field references, `@parent`; startup validation 6.6 | canaries in `access_check_runner`, `mat`, `tenant_loading` are caught |
+| 4 | Checkers (rule 5), selective and MAT (rule 6), subqueries, root field references, `@parent`; startup validation 6.6 | canaries in `access_check_runner`, `mat`, `module_loading` are caught |
 | 5 | `metamorphic.rs`; schedules, cancellation, leaks, depth, isolation, order (rest of 6.7) | canaries for a missing wake, a strong cycle, a held lock and a `HashMap` order are caught |
 | 6 | `@defer` (6.5), `@scope` (rule 8), introspection oracle, `facade.rs` | canaries in `incremental` and scope transformation are caught |
 | 7 | `tools/jvm-oracle`, goldens, `jvm_golden.rs`; resolve every `UNVERIFIED` rule | goldens for every feature of sections 4 and 6 exist; differences are in `findings/` or in `docs/differences-from-upstream.md` |

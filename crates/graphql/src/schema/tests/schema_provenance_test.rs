@@ -5,11 +5,11 @@ fn owner_and_generator_are_told_apart() {
     let parse = |path: &str| SchemaProvenance::parse(Some(path)).unwrap();
     let source = parse("cortenql/schema/plugin/dev.example.plugin/source/nested/directives.graphqls");
     assert_eq!(source.supplying_plugin(), Some("dev.example.plugin"));
-    assert_eq!(source.tenant_module(), None);
+    assert_eq!(source.module(), None);
     assert_eq!(source.relative_path, "nested/directives.graphqls");
     let generated = parse("cortenql/schema/module/catalog.types/generated/dev.example.generator/types.graphqls");
     assert_eq!(generated.owner.as_deref(), Some("catalog.types"));
-    assert_eq!(generated.tenant_module().as_deref(), Some("catalog/types"));
+    assert_eq!(generated.module().as_deref(), Some("catalog/types"));
     assert_eq!(generated.supplying_plugin(), Some("dev.example.generator"));
     assert_eq!(parse("cortenql/schema/application/source/common/query.graphqls").supplying_plugin(), None);
 }

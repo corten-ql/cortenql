@@ -43,6 +43,6 @@ fn assert_error<T>(expected: &str, result: Result<T, Throwable>) {
 #[track_caller]
 fn assert_usage_error<T>(expected: &str, result: Result<T, Throwable>) {
     let error = result.err().expect("should fail");
-    assert!(error.is_tenant_usage(), "{error}");
+    assert!(error.is_usage_error(), "{error}");
     assert_error::<T>(expected, Err(error));
 }

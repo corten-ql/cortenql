@@ -1,8 +1,8 @@
 //! The error types of the framework, and the wrappers that decide who is to blame for a failure.
 //!
-//! Code at the border between the framework and tenant code runs inside one of the `handle_*` functions.
+//! Code at the border between the framework and module code runs inside one of the `handle_*` functions.
 //! A failure that is already classified passes through unchanged. Any other failure is wrapped: in a
-//! [`FrameworkException`] when framework code ran, or in a [`TenantResolverException`] when a resolver ran.
+//! [`FrameworkException`] when framework code ran, or in a [`ResolverException`] when a resolver ran.
 //! [`null_on_data_failure`] is for callers that treat a failed field as a missing value.
 //
 // Ported from core/shared/errors/src/main/kotlin/viaduct/errors/Exceptions.kt
@@ -54,25 +54,25 @@ macro_rules! message_and_cause_exception {
 }
 
 message_and_cause_exception! {
-    /// An error due to framework code that must not be attributed to tenant code.
+    /// An error due to framework code that must not be attributed to module code.
     FrameworkException { is_passthrough }
 }
 message_and_cause_exception! {
-    /// An error due to invalid usage of the tenant API by tenant code.
-    TenantUsageException { is_tenant, is_tenant_usage }
+    /// An error due to invalid usage of the module API by module code.
+    UsageException { is_module_error, is_usage_error }
 }
 
-/// Wraps a non-framework failure raised while executing a specific tenant resolver.
+/// Wraps a non-framework failure raised while executing a specific resolver.
 #[derive(Debug, Clone)]
-pub struct TenantResolverException {
-    /// The failure of the resolver. A `TenantResolverException` here means that this resolver called another
+pub struct ResolverException {
+    /// The failure of the resolver. A `ResolverException` here means that this resolver called another
     /// resolver, which failed.
     pub cause: Throwable,
     /// The resolver that failed, such as `User.fullName`.
     pub resolver: String,
 }
 
-impl TenantResolverException {
+impl ResolverException {
     /// Wraps `cause` as a failure of `resolver`.
     pub fn new(cause: Throwable, resolver: impl Into<String>) -> Self {
         Self { cause, resolver: resolver.into() }
@@ -91,13 +91,13 @@ impl TenantResolverException {
 }
 
 /// Shows the cause, with its class name, as the message.
-impl fmt::Display for TenantResolverException {
+impl fmt::Display for ResolverException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.cause.fmt(f)
     }
 }
-impl std::error::Error for TenantResolverException {}
-impl CortenQLException for TenantResolverException {
+impl std::error::Error for ResolverException {}
+impl CortenQLException for ResolverException {
     fn is_passthrough(&self) -> bool {
         true
     }
@@ -136,7 +136,7 @@ impl FieldError {
     }
 }
 
-/// Raised when a tenant resolver reads a field that was set to an error state.
+/// Raised when a resolver reads a field that was set to an error state.
 /// The field errors must never be dropped by re-wrapping this exception.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ErroneousFieldException {
@@ -157,7 +157,7 @@ impl fmt::Display for ErroneousFieldException {
 }
 impl std::error::Error for ErroneousFieldException {}
 impl CortenQLException for ErroneousFieldException {
-    fn is_tenant(&self) -> bool {
+    fn is_module_error(&self) -> bool {
         true
     }
     fn is_data_failure(&self) -> bool {
@@ -165,17 +165,17 @@ impl CortenQLException for ErroneousFieldException {
     }
 }
 
-/// Leaves a classified error (passthrough or tenant) as it is, and wraps any other in a [`FrameworkException`]
+/// Leaves a classified error (passthrough or module) as it is, and wraps any other in a [`FrameworkException`]
 /// with the message `"{message} ({e})"`.
 fn attributed_to_framework(message: &str, e: Throwable) -> Throwable {
-    if e.is_passthrough() || e.is_tenant() {
+    if e.is_passthrough() || e.is_module_error() {
         e
     } else {
         FrameworkException::new(format!("{message} ({e})"), Some(e)).into()
     }
 }
 
-/// Wraps entry points into the tenant API. Any failure is attributed to the
+/// Wraps entry points into the module API. Any failure is attributed to the
 /// framework unless it has already been classified.
 ///
 /// Panics are not caught: upstream catches `Exception` here, not `Error`.
@@ -198,12 +198,12 @@ pub async fn handle_framework_errors_async<T>(
     block.await.map_err(|e| attributed_to_framework(message, e))
 }
 
-/// Turns data-side failures into `None`. Tenant bugs, framework bugs and
+/// Turns data-side failures into `None`. Module bugs, framework bugs and
 /// cancellation propagate.
 pub fn null_on_data_failure<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<Option<T>, Throwable> {
     match block() {
         Ok(value) => Ok(Some(value)),
-        Err(e) if e.is_cancellation() || e.is_tenant_usage() => Err(e),
+        Err(e) if e.is_cancellation() || e.is_usage_error() => Err(e),
         Err(e) => match cancellation_in_passthrough_chain(&e) {
             Some(cancellation) => Err(cancellation),
             None if has_data_failure_in_passthrough_chain(&e) => Ok(None),
@@ -227,15 +227,15 @@ fn cancellation_in_passthrough_chain(exception: &Throwable) -> Option<Throwable>
     None
 }
 
-/// Whether the chain of causes reaches a data failure or tenant error through passthrough errors only.
-/// A tenant usage error on the way makes it false: that is a bug, not missing data.
+/// Whether the chain of causes reaches a data failure or module error through passthrough errors only.
+/// A module usage error on the way makes it false: that is a bug, not missing data.
 fn has_data_failure_in_passthrough_chain(exception: &Throwable) -> bool {
     let mut current = Some(exception);
     while let Some(e) = current {
-        if e.is_tenant_usage() {
+        if e.is_usage_error() {
             return false;
         }
-        if e.is_data_failure() || e.is_tenant() {
+        if e.is_data_failure() || e.is_module_error() {
             return true;
         }
         if !e.is_passthrough() {
@@ -246,23 +246,23 @@ fn has_data_failure_in_passthrough_chain(exception: &Throwable) -> bool {
     false
 }
 
-/// Wraps calls into tenant code. Any failure, including a panic, is attributed to
-/// the tenant unless it has already been classified.
-pub fn handle_tenant_errors<T>(op_name: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
-    result_of_tenant_call(block).map_err(|e| attributed_to_tenant(e, op_name))
+/// Wraps calls into module code. Any failure, including a panic, is attributed to
+/// the module unless it has already been classified.
+pub fn handle_module_errors<T>(op_name: &str, block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+    result_of_module_call(block).map_err(|e| attributed_to_module(e, op_name))
 }
 
-/// The asynchronous form of [`handle_tenant_errors`]: awaits `block`, catches a panic at any poll, and wraps an
-/// unclassified failure in a [`TenantResolverException`] for the resolver `op_name`.
-pub async fn handle_tenant_errors_async<T>(
+/// The asynchronous form of [`handle_module_errors`]: awaits `block`, catches a panic at any poll, and wraps an
+/// unclassified failure in a [`ResolverException`] for the resolver `op_name`.
+pub async fn handle_module_errors_async<T>(
     op_name: &str,
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
-    result_of_tenant_call_async(block).await.map_err(|e| attributed_to_tenant(e, op_name))
+    result_of_module_call_async(block).await.map_err(|e| attributed_to_module(e, op_name))
 }
 
-/// Returns any failure of tenant code unchanged. A panic becomes a [`PanicException`].
-pub async fn result_of_tenant_call_async<T>(block: impl Future<Output = Result<T, Throwable>>) -> Result<T, Throwable> {
+/// Returns any failure of module code unchanged. A panic becomes a [`PanicException`].
+pub async fn result_of_module_call_async<T>(block: impl Future<Output = Result<T, Throwable>>) -> Result<T, Throwable> {
     let mut block = pin!(block);
     std::future::poll_fn(move |cx| {
         // After a panic the future is never polled again, so no broken state is observed.
@@ -274,34 +274,32 @@ pub async fn result_of_tenant_call_async<T>(block: impl Future<Output = Result<T
     .await
 }
 
-/// Runs tenant code and returns its failure unchanged. A panic becomes a [`PanicException`].
-fn result_of_tenant_call<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
+/// Runs module code and returns its failure unchanged. A panic becomes a [`PanicException`].
+fn result_of_module_call<T>(block: impl FnOnce() -> Result<T, Throwable>) -> Result<T, Throwable> {
     catch_unwind(AssertUnwindSafe(block)).unwrap_or_else(|payload| Err(PanicException::from_payload(payload)))
 }
 
-/// Leaves a passthrough error as it is, and wraps any other in a [`TenantResolverException`] for `op_name`.
-fn attributed_to_tenant(e: Throwable, op_name: &str) -> Throwable {
+/// Leaves a passthrough error as it is, and wraps any other in a [`ResolverException`] for `op_name`.
+fn attributed_to_module(e: Throwable, op_name: &str) -> Throwable {
     if e.is_passthrough() {
         e
     } else {
-        TenantResolverException::new(e, op_name).into()
+        ResolverException::new(e, op_name).into()
     }
 }
 
-/// Like [`handle_tenant_errors_async`], but tenant exceptions also stay unwrapped.
-pub async fn handle_tenant_errors_result_async<T>(
+/// Like [`handle_module_errors_async`], but module exceptions also stay unwrapped.
+pub async fn handle_module_errors_result_async<T>(
     op_name: &str,
     block: impl Future<Output = Result<T, Throwable>>,
 ) -> Result<T, Throwable> {
-    result_of_tenant_call_async(block).await.map_err(
-        |e| {
-            if e.is_tenant() {
-                e
-            } else {
-                attributed_to_tenant(e, op_name)
-            }
-        },
-    )
+    result_of_module_call_async(block).await.map_err(|e| {
+        if e.is_module_error() {
+            e
+        } else {
+            attributed_to_module(e, op_name)
+        }
+    })
 }
 
 /// Upstream has no test source set in this module, so these cases are derived
@@ -322,7 +320,7 @@ mod tests {
         Throwable::message("boom")
     }
     fn usage() -> Throwable {
-        TenantUsageException::new("misuse", None).into()
+        UsageException::new("misuse", None).into()
     }
 
     #[test]
@@ -331,7 +329,7 @@ mod tests {
         let f = e.downcast_ref::<FrameworkException>().unwrap();
         assert_eq!("ctx (MessageException: boom)", f.message);
         assert!(f.cause.is_some());
-        for original in [usage(), e.clone(), TenantResolverException::new(plain(), "A.b").into()] {
+        for original in [usage(), e.clone(), ResolverException::new(plain(), "A.b").into()] {
             let out = handle_framework_errors::<()>("x", || Err(original.clone())).unwrap_err();
             assert!(out.same(&original));
         }
@@ -347,26 +345,26 @@ mod tests {
     }
 
     #[test]
-    fn tenant_failures_and_panics_are_attributed() {
-        let e = handle_tenant_errors::<()>("A.b", || Err(usage())).unwrap_err();
-        assert_eq!("A.b", e.downcast_ref::<TenantResolverException>().unwrap().resolver);
-        let e = handle_tenant_errors::<()>("A.b", || panic!("bug")).unwrap_err();
-        let t = e.downcast_ref::<TenantResolverException>().unwrap();
+    fn module_failures_and_panics_are_attributed() {
+        let e = handle_module_errors::<()>("A.b", || Err(usage())).unwrap_err();
+        assert_eq!("A.b", e.downcast_ref::<ResolverException>().unwrap().resolver);
+        let e = handle_module_errors::<()>("A.b", || panic!("bug")).unwrap_err();
+        let t = e.downcast_ref::<ResolverException>().unwrap();
         assert_eq!("bug", t.cause.downcast_ref::<PanicException>().unwrap().0);
         let framework: Throwable = FrameworkException::new("f", None).into();
-        let e = handle_tenant_errors::<()>("A.b", || Err(framework.clone())).unwrap_err();
+        let e = handle_module_errors::<()>("A.b", || Err(framework.clone())).unwrap_err();
         assert!(e.same(&framework));
-        let e = ready(handle_tenant_errors_async::<()>("A.b", async { panic!("bug") }));
-        assert!(e.unwrap_err().is::<TenantResolverException>());
+        let e = ready(handle_module_errors_async::<()>("A.b", async { panic!("bug") }));
+        assert!(e.unwrap_err().is::<ResolverException>());
     }
 
     #[test]
-    fn result_variant_leaves_tenant_exceptions_unwrapped() {
+    fn result_variant_leaves_module_exceptions_unwrapped() {
         let original = usage();
-        let e = ready(handle_tenant_errors_result_async::<()>("A.b", async { Err(original.clone()) }));
+        let e = ready(handle_module_errors_result_async::<()>("A.b", async { Err(original.clone()) }));
         assert!(e.unwrap_err().same(&original));
-        let e = ready(handle_tenant_errors_result_async::<()>("A.b", async { Err(plain()) }));
-        assert!(e.unwrap_err().is::<TenantResolverException>());
+        let e = ready(handle_module_errors_result_async::<()>("A.b", async { Err(plain()) }));
+        assert!(e.unwrap_err().is::<ResolverException>());
     }
 
     #[test]
@@ -387,8 +385,8 @@ mod tests {
 
     #[test]
     fn resolver_call_chain_lists_outermost_first() {
-        let inner = TenantResolverException::new(plain(), "User.firstName");
-        let outer = TenantResolverException::new(inner.into(), "User.fullName");
+        let inner = ResolverException::new(plain(), "User.firstName");
+        let outer = ResolverException::new(inner.into(), "User.fullName");
         assert_eq!("User.fullName > User.firstName", outer.resolvers_call_chain());
     }
 }

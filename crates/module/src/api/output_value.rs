@@ -1,7 +1,7 @@
 //! [`OutputValue`]: the conversion between Rust values and the values of the fields of objects.
 use apollo_compiler::ast::Type;
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_errors::exceptions::TenantUsageException;
+use cortenql_errors::exceptions::UsageException;
 use cortenql_errors::throwable::Throwable;
 
 use crate::api::context::Context;
@@ -35,9 +35,9 @@ pub trait OutputValue: Sized + Send {
     }
 }
 
-/// A `TenantUsageException` with this message: the module's code used the API in an invalid way.
+/// A `UsageException` with this message: the module's code used the API in an invalid way.
 pub(crate) fn usage_error(message: String) -> Throwable {
-    TenantUsageException::new(message, None).into()
+    UsageException::new(message, None).into()
 }
 
 /// The error for null where the type does not allow it.

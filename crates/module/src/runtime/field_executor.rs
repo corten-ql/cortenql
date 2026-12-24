@@ -25,14 +25,14 @@ use cortenql_engine::api::field_resolver_executor::{FieldResolverExecutor, Field
 use cortenql_engine::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
 use cortenql_engine::api::required_selection_set_support::{build_required_selection_sets, AssemblyInput};
 use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType, TenantModuleMetadata};
+use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::api::variable_definitions::{
     VariableFromArgumentDefinitions, VariableFromFieldDefinitions, VariableFromFunctionDefinitions,
 };
 use cortenql_engine::api::variables_resolver::VariablesResolver;
 use cortenql_errors::exceptions::{
-    handle_tenant_errors_async, ErroneousFieldException, TenantResolverException, TenantUsageException,
+    handle_module_errors_async, ErroneousFieldException, ResolverException, UsageException,
 };
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
@@ -89,7 +89,7 @@ impl<F: ResolverField, I: FieldInvoker<F>> FieldExecutor<F, I> {
         variables: Vec<SelectionSetVariable>,
         variables_provider: Option<VariablesProvider<F::Arguments>>,
         fragments: Arc<FragmentDefinitions>,
-        module: TenantModuleMetadata,
+        module: ModuleMetadata,
     ) -> Result<Self, Throwable> {
         let name = I::resolver_name();
         let parse = |type_name: &str, fragment: Option<&str>| {
@@ -225,7 +225,7 @@ impl<F: UnbatchedField, R: FieldResolver<F>> FieldInvoker<F> for Unbatched<R> {
         let selector = single(selectors)?;
         let resolve = async {
             let context = executor.context(context, selector)?;
-            let value = handle_tenant_errors_async(R::resolver_name(), async { self.0.resolve(context.clone()).await });
+            let value = handle_module_errors_async(R::resolver_name(), async { self.0.resolve(context.clone()).await });
             value.await?.to_engine(&context)
         };
         Ok(FieldResults::from_iter([(selector.clone(), resolve.await)]))
@@ -258,13 +258,13 @@ impl<F: SubscriptionField, R: SubscriptionResolver<F>> FieldInvoker<F> for Subsc
             let context = ResolverContext::new(context.clone(), executor.fragments.clone());
             let context = SubscriptionContext::<F>::new(context, selector)?;
             let events =
-                handle_tenant_errors_async(R::resolver_name(), async { self.0.subscribe(context.clone()).await })
+                handle_module_errors_async(R::resolver_name(), async { self.0.subscribe(context.clone()).await })
                     .await?;
             context.stream_runs();
             let events = stream::try_unfold((events, context), |(mut events, context)| async {
                 // The stream is code of the module too, and it can panic.
                 let next = async { events.next().await.transpose() };
-                let Some(event) = handle_tenant_errors_async(R::resolver_name(), next).await? else { return Ok(None) };
+                let Some(event) = handle_module_errors_async(R::resolver_name(), next).await? else { return Ok(None) };
                 Ok(Some((event.to_engine(&context)?, (events, context))))
             });
             Ok(EventSource::value(events.boxed()))
@@ -313,7 +313,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
             .map(|selector| executor.context(&invocation_context_for(context, &**selector)?, selector))
             .collect();
         let contexts = contexts?;
-        let results = handle_tenant_errors_async(R::resolver_name(), async {
+        let results = handle_module_errors_async(R::resolver_name(), async {
             if let Some(it) = instrumentation {
                 it.instrumentation.on_batch_resolver_invocation(metadata, count, Some(&it.state));
             }
@@ -326,7 +326,7 @@ impl<F: BatchedField, R: BatchFieldResolver<F>> FieldInvoker<F> for Batched<R> {
                  returned {} elements",
                 results.len()
             );
-            return Err(TenantResolverException::new(TenantUsageException::new(message, None).into(), id).into());
+            return Err(ResolverException::new(UsageException::new(message, None).into(), id).into());
         }
         let results = results.into_iter().zip(&contexts).map(|(value, context)| -> Result<EngineValue, Throwable> {
             value.and_then(|value| value.to_engine(context)).map_err(|error| attributed_to_resolver(error, id))
@@ -347,6 +347,6 @@ pub(crate) fn attributed_to_resolver(error: Throwable, resolver: &str) -> Throwa
     if error.is_passthrough() || error.is::<ErroneousFieldException>() {
         error
     } else {
-        TenantResolverException::new(error, resolver).into()
+        ResolverException::new(error, resolver).into()
     }
 }

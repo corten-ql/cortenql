@@ -7,20 +7,20 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::TenantModuleException;
+use crate::api::exceptions::ModuleException;
 use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
-use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
-use crate::runtime::tenant_loading::checker_validators::{
+use crate::runtime::module_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
 };
-use crate::runtime::tenant_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use crate::runtime::tenant_loading::executor_validator::ExecutorValidator;
-use crate::runtime::tenant_loading::missing_resolver_validator::{MissingResolverValidator, MissingResolversException};
-use crate::runtime::tenant_loading::module_resolvers::ModuleResolvers;
-use crate::runtime::tenant_loading::required_selection_set_graph::RequiredSelectionsCycleException;
-use crate::runtime::tenant_loading::required_selections_validators::RequiredSelectionsAreInvalid;
-use crate::runtime::tenant_loading::resolver_validators::SelectiveResolverOnMutationException;
-use crate::runtime::tenant_loading::validator::{Invalid, Unvalidated};
+use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
+use crate::runtime::module_loading::executor_validator::ExecutorValidator;
+use crate::runtime::module_loading::missing_resolver_validator::{MissingResolverValidator, MissingResolversException};
+use crate::runtime::module_loading::module_resolvers::ModuleResolvers;
+use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
+use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
+use crate::runtime::module_loading::resolver_validators::SelectiveResolverOnMutationException;
+use crate::runtime::module_loading::validator::{Invalid, Unvalidated};
+use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tests::failure;
 
 /// The resolvers of a module by their ID, which is `Type.field` or `Type`.
@@ -33,14 +33,14 @@ impl Executors {
         match self.0.get(id) {
             Some(resolver) => Ok(Arc::new(resolver.clone())),
             None if id == BROKEN => Err(IllegalArgumentException("Test exception".into()).into()),
-            None => Err(TenantModuleException::new("Test exception", None).into()),
+            None => Err(ModuleException::new("Test exception", None).into()),
         }
     }
 }
 /// A module of the resolvers with these IDs, which `executors` creates.
-fn module_of(tenant: &str, ids: &[&str], executors: Executors) -> ModuleResolvers {
+fn module_of(name: &str, ids: &[&str], executors: Executors) -> ModuleResolvers {
     let executors = Arc::new(executors);
-    ids.iter().fold(ModuleResolvers::new(tenant), |module, id| {
+    ids.iter().fold(ModuleResolvers::new(name), |module, id| {
         let (id, executors) = (id.to_string(), executors.clone());
         match id.split_once('.') {
             Some((type_name, field_name)) => {
@@ -51,10 +51,10 @@ fn module_of(tenant: &str, ids: &[&str], executors: Executors) -> ModuleResolver
         }
     })
 }
-fn module(tenant: &str, resolvers: Vec<TestResolver>) -> ModuleResolvers {
+fn module(name: &str, resolvers: Vec<TestResolver>) -> ModuleResolvers {
     let ids: Vec<&str> = resolvers.iter().map(|resolver| resolver.id.as_str()).collect();
     let executors = Executors(resolvers.iter().map(|resolver| (resolver.id.clone(), resolver.clone())).collect());
-    module_of(tenant, &ids, executors)
+    module_of(name, &ids, executors)
 }
 fn resolvers(ids: &[&str]) -> Vec<TestResolver> {
     ids.iter().map(|id| TestResolver::new(id)).collect()
@@ -153,8 +153,8 @@ fn two_resolvers_for_the_same_coordinate() {
     assert_contains(&error, &["Duplicate node resolver for Foo"]);
 
     let schema = schema(SCHEMA);
-    let [tenant, builtin] = modules("Foo.a");
-    let error = failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[tenant], &[builtin]));
+    let [module, builtin] = modules("Foo.a");
+    let error = failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[module], &[builtin]));
     assert_contains(&error, &["Cannot replace built-in field resolver for Foo.a: registration from module "]);
 }
 

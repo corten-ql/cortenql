@@ -15,17 +15,13 @@ pub struct ResolverMetadata {
     pub name: String,
     /// What the resolver resolves.
     pub resolver_type: ResolverType,
-    /// From the tenant module this resolver belongs to, if available.
-    pub tenant_metadata: Option<TenantModuleMetadata>,
+    /// From the module this resolver belongs to, if available.
+    pub module_metadata: Option<ModuleMetadata>,
 }
 impl ResolverMetadata {
     /// The metadata of a resolver.
-    pub fn new(
-        name: impl Into<String>,
-        resolver_type: ResolverType,
-        tenant_metadata: Option<TenantModuleMetadata>,
-    ) -> Self {
-        Self { name: name.into(), resolver_type, tenant_metadata }
+    pub fn new(name: impl Into<String>, resolver_type: ResolverType, module_metadata: Option<ModuleMetadata>) -> Self {
+        Self { name: name.into(), resolver_type, module_metadata }
     }
     /// The metadata of a mock resolver.
     #[cfg(test)]
@@ -34,9 +30,9 @@ impl ResolverMetadata {
     }
 }
 
-/// Describes a tenant module.
+/// Describes a module.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
-pub struct TenantModuleMetadata {
-    /// The name of the tenant project, such as "catalog".
+pub struct ModuleMetadata {
+    /// The name of the module, such as "catalog".
     pub name: Option<String>,
 }

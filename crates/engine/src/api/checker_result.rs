@@ -1,4 +1,4 @@
-//! The outcome of an access check, and the error type that tenant APIs implement for a denial.
+//! The outcome of an access check, and the error type that module APIs implement for a denial.
 use std::any::Any;
 use std::fmt;
 use std::sync::Arc;
@@ -19,7 +19,7 @@ pub enum CheckerResult {
     Error(Arc<dyn CheckerError>),
 }
 
-/// A failed access check. Implemented by tenant APIs.
+/// A failed access check. Implemented by module APIs.
 pub trait CheckerError: Any + Send + Sync {
     /// The failure as a [`Throwable`]. This is what the field fails with.
     fn error(&self) -> Throwable;

@@ -19,7 +19,7 @@ pub struct AssemblyInput {
     pub query_selections: Option<ParsedSelections>,
     /// The variables of the selections that come from arguments or fields.
     pub variables: Vec<SelectionSetVariable>,
-    /// Resolvers that provide further variables, such as those that a function of the tenant computes.
+    /// Resolvers that provide further variables, such as those that a function of the module computes.
     pub provider_resolvers: Vec<Arc<dyn VariablesResolver>>,
     /// What the query plans for the selections are attributed to.
     pub attribution: Option<ExecutionAttribution>,

@@ -12,7 +12,7 @@ use cortenql_engine::api::required_selection_set_support::parse_variable_type_en
 use cortenql_engine::api::variable_definitions::VariableFromFunctionDefinitions;
 use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
 use cortenql_engine::api::JsonMap;
-use cortenql_errors::exceptions::handle_tenant_errors_async;
+use cortenql_errors::exceptions::handle_module_errors_async;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 
@@ -40,7 +40,7 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
         let context = Context::from_engine(&**context);
         let provider_context = VariablesContext::new(context.clone(), arguments)?;
         let variables =
-            handle_tenant_errors_async("VariablesProvider", async { self.provider.provide(provider_context).await });
+            handle_module_errors_async("VariablesProvider", async { self.provider.provide(provider_context).await });
         let variables = variables.await?.into_data(&context)?;
         let extra: Vec<_> = variables.keys().filter(|name| !self.names.contains(*name)).map(String::as_str).collect();
         let missing: Vec<_> =
