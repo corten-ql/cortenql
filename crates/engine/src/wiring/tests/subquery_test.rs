@@ -420,3 +420,46 @@ async fn a_subquery_fails_without_a_variable_that_it_needs() {
         assert_eq!((Value::Null, 1), (value, errors.len()), "{selections}: {errors:?}");
     }
 }
+
+/// `down` runs itself one level lower, through a query, a mutation or a reference to a root field.
+fn countdown() -> Runner {
+    let sdl = "extend type Query { down(left: Int!): Int refer(left: Int!): Thing } type Thing { x: Int }
+        extend type Mutation { down(left: Int!): Int }";
+    let down = |is_mutation: bool| {
+        Resolver::new(move |call| async move {
+            let left = call.args.int("left")?;
+            if left == 0 {
+                return Ok(json!(0));
+            }
+            let text = format!("down(left: {})", left - 1);
+            let data = match is_mutation {
+                true => call.run_mutation(&text, json!({})).await?,
+                false => call.run_query(&text, json!({})).await?,
+            };
+            Ok(json!(data.int("down")? + 1))
+        })
+    };
+    let refer = Resolver::new(|call| async move {
+        Ok(match call.args.int("left")? {
+            0 => call.new_object("Thing", json!({ "x": 1 })),
+            left => call.root_field("Thing", "refer", json!({ "left": left - 1 })),
+        })
+    });
+    let module = module(sdl).field("Query.down", down(false)).field("Mutation.down", down(true));
+    module.field("Query.refer", refer).engine()
+}
+
+/// Runs on a thread of a test, which has a stack of 2 MB like those of tokio.
+#[tokio::test]
+async fn resolvers_can_nest_operations_up_to_a_limit() {
+    let runner = countdown();
+    for operation in ["query", "mutation"] {
+        let query = |left: i32| format!("{operation} {{ down(left: {left}) }}");
+        runner.assert_data(&query(100), json!({ "down": 100 })).await;
+        let errors = errors(&runner.run(&query(1_000_000)).await);
+        assert!(errors[0].contains("100 operations within each other"), "{errors:?}");
+    }
+    runner.assert_data("{ refer(left: 99) { x } }", json!({ "refer": { "x": 1 } })).await;
+    let errors = errors(&runner.run("{ refer(left: 1000000) { x } }").await);
+    assert!(errors[0].contains("100 operations within each other"), "{errors:?}");
+}

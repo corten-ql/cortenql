@@ -54,9 +54,8 @@ excludes = ["lost_circle"]
 
 [[finding]]
 id = "014-same-key"
-title = "The error of a required field is lost if its key is the one of the field that requires it"
-cases = ["014-same-key.json"]
-excludes = ["same_key"]
+title = "The Kotlin engine loses the error of a required field if its key is the one of the field that requires it"
+examples = ["jvm: 014-same-key"]
 
 [[finding]]
 id = "016-failing-field-in-selective-result"
