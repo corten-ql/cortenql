@@ -1,0 +1,24 @@
+//! The app: it composes the modules and serves them over HTTP. The schema and the resolvers are in `modules`.
+mod server;
+
+use std::error::Error;
+
+use cortenql::prelude::*;
+
+/// Builds the service from its modules.
+async fn create_cortenql() -> Result<CortenQL> {
+    compose([greetings::module()])?.build().await
+}
+
+#[tokio::main]
+async fn main() -> std::result::Result<(), Box<dyn Error>> {
+    let port: u16 = std::env::args()
+        .nth(1)
+        .map_or(Ok(8080), |port| port.parse())?;
+    let cortenql = create_cortenql().await.map_err(|error| error.to_string())?;
+    // Only reachable from this computer.
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    println!("GraphiQL: http://localhost:{port}/graphiql");
+    println!("GraphQL:  http://localhost:{port}/graphql");
+    Ok(axum::serve(listener, server::router(cortenql)).await?)
+}

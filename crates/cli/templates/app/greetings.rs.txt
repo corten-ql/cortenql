@@ -1,0 +1,15 @@
+//! The greetings. Their schema is every file in the folder `schema`.
+use cortenql::prelude::*;
+use schema::query;
+
+cortenql::module!();
+
+#[resolver]
+async fn greeting(_: FieldContext<query::Greeting>) -> FieldResult<query::Greeting> {
+    Ok("Hello, World!".into())
+}
+
+#[resolver]
+async fn greet(ctx: FieldContext<query::Greet>) -> FieldResult<query::Greet> {
+    Ok(format!("Hello, {}!", ctx.arguments().name()?))
+}

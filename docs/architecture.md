@@ -2,7 +2,7 @@
 
 ## Crates
 
-Framework packages live directly under `crates/`. A directory `x` holds the package `cortenql_x`, except for the facade in `crates/cortenql`. Its package and its library are `cortenql`.
+Framework packages live directly under `crates/`. A directory `x` holds the package `cortenql_x`, except for two. The facade in `crates/cortenql` has the package and the library `cortenql`. The command line tool in `crates/cli` has the package `cortenql-cli` and the program `cortenql`.
 
 | Directory | Owns | Direct dependencies within the framework |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ Framework packages live directly under `crates/`. A directory `x` holds the pack
 | `errors` | the shared errors | none |
 | `macros` | `schema!` and `#[resolver]`, which run in the compiler | codegen |
 | `codegen` | the generator of Rust types, for the macros and for build scripts | errors, graphql |
+| `cli` | the command `cortenql`, and the templates of what it creates | none |
 
 ### Not part of the framework
 

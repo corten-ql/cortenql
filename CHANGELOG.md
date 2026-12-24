@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- The command `cortenql`. `cortenql new my-app` creates a service that runs right away, and `cortenql add module films` adds a module to it. Install it with `cargo install --git https://github.com/corten-ql/cortenql cortenql-cli`.
 - `cortenql::module!()`, which makes a crate a module of the service with one line. The schema is every file in its folder `schema`, and it finds the resolvers. It replaces `mod schema`, `tenant_module!` and `pub fn module()`.
 - `Tenant::with_service`, `Tenant::with_named_fragments` and `CortenQLBuilder::with_scopes`.
 - `schema!()` without files takes every file in the folder `schema` of the package. In a package in a folder `modules` it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.

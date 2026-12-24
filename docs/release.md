@@ -28,7 +28,7 @@ Run the [workspace tests and the consumer check](../CONTRIBUTING.md) and confirm
 
 ## What a package has
 
-Every package under `crates/` is published. The examples, `conformance/`, `site/snippets` and the fuzz targets have `publish = false`.
+Every package under `crates/` is published, except for the command line tool in `crates/cli` for now. The examples, `conformance/`, `site/snippets` and the fuzz targets have `publish = false`.
 
 Services depend on `cortenql`. The other eight packages are only there because crates.io needs every dependency of a package. Their README, `docs/internal-crates.md`, says that. Build scripts may use `cortenql_codegen` directly.
 

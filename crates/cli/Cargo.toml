@@ -1,0 +1,26 @@
+[package]
+name = "cortenql-cli"
+description = "The command cortenql, which creates CortenQL services and adds modules to them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "cortenql"
+path = "src/main.rs"
+# Its pages would overwrite those of the library `cortenql`.
+doc = false
+
+[dependencies]
+clap = { version = "4.5", features = ["derive"] }
+toml_edit = "0.25"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
