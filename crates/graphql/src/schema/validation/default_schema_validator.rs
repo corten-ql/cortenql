@@ -5,10 +5,6 @@ use super::connection_rules::{
     ConnectionArgumentsNullabilityRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule,
     ConnectionTypeStructureRule, StrictConnectionPageInfoRule,
 };
-use super::module_rules::{
-    ApplicationOnlyDefinitionsRule, CrossModuleExtensionFieldsResolverRule, NoCrossModuleInputExtensionsRule,
-    PageInfoLocationRule, MODULE_PATH_PREFIX,
-};
 use super::namespace_type_constraints_rule::NamespaceTypeConstraintsRule;
 use super::parent_field_constraints_rule::ParentFieldConstraintsRule;
 use super::scope_directives_rule::ScopeDirectivesRule;
@@ -32,12 +28,10 @@ fn allowed_scalars() -> NoCustomScalarsRule {
 /// Only in strict mode does it check that `PageInfo` implements nothing and is in no union. Checks of
 /// `@scope` across the schema need `validate_scope_consistency`.
 pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: bool) -> SchemaValidator {
-    let module_path_prefix = || MODULE_PATH_PREFIX.to_owned();
     let mut rules: Vec<Box<dyn ValidationRule>> = vec![
         Box::new(SubscriptionFieldsRule),
         Box::new(allowed_scalars()),
         Box::new(PluginScalarReferencesRule),
-        Box::new(ApplicationOnlyDefinitionsRule { module_path_prefix: module_path_prefix() }),
         Box::new(BackingDataFieldsRule),
         Box::new(IdOfTypeValidationRule),
         Box::new(NamespaceTypeConstraintsRule::default()),
@@ -50,14 +44,11 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
     if is_strict {
         rules.push(Box::new(StrictConnectionPageInfoRule));
     }
-    let more: [Box<dyn ValidationRule>; 9] = [
+    let more: [Box<dyn ValidationRule>; 6] = [
         Box::new(ConnectionArgumentsNullabilityRule),
-        Box::new(NoCrossModuleInputExtensionsRule { module_path_prefix: module_path_prefix() }),
         Box::new(StructuralDirectivesOnBaseTypeRule),
-        Box::new(CrossModuleExtensionFieldsResolverRule { module_path_prefix: module_path_prefix() }),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
-        Box::new(PageInfoLocationRule { module_path_prefix: module_path_prefix() }),
         Box::new(ScopeDirectivesRule { validate_scope_consistency }),
         Box::new(NodeInterfaceIdConsistencyRule),
     ];
@@ -87,7 +78,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
     ]])
 });
 
-/// For the schema that an application adds to CortenQL's own. Does not look at modules.
+/// For the schema that an application adds to CortenQL's own.
 pub fn validate_schema_extensions(schema: &CortenQLSchema) -> Vec<SchemaValidationError> {
     SCHEMA_EXTENSIONS_VALIDATOR.validate(schema)
 }

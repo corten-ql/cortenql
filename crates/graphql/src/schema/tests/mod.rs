@@ -4,7 +4,6 @@ mod cortenql_schema_test;
 mod default_schema_validator_test;
 mod invariants_test;
 mod literal_test;
-mod module_rules_test;
 mod namespace_type_constraints_rule_test;
 mod parent_field_constraints_rule_test;
 mod schema_definition_reconciler_test;
