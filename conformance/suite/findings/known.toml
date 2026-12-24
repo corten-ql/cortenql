@@ -113,3 +113,9 @@ id = "034-check-within-a-check"
 title = "A check whose result does not matter can run without the fields of a selective resolver that it requires"
 cases = ["034-check-within-a-check.json"]
 excludes = ["check_within_a_check"]
+
+[[finding]]
+id = "035-variable-in-list-of-json"
+title = "A variable of any type can be in a list for a `JSON`, as in graphql-java"
+examples = ["validation: 035-variable-in-list-of-json.graphql"]
+excludes = ["variable_in_list_of_json"]
