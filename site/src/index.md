@@ -29,7 +29,7 @@
 
 ## How it works
 
-Each team owns a *tenant*: a part of the schema and the resolvers for it. The service puts the tenants together. For every request, CortenQL plans which resolvers have to run, collects what can be fetched together into batches, and puts the response together.
+Each team owns a *module*: a part of the schema and the resolvers for it. The service puts the modules together. For every request, CortenQL plans which resolvers have to run, collects what can be fetched together into batches, and puts the response together.
 
 `module!` reads the schema while the code compiles, so a resolver for a field that does not exist, or with the wrong type, is a compile error. A field that has no resolver stops the service when it starts, and not a request later.
 
@@ -37,7 +37,7 @@ Each team owns a *tenant*: a part of the schema and the resolvers for it. The se
 
 <div class="cq-cards">
 <a class="cq-card" href="getting-started.html"><i>&gt;_</i><b>Getting started</b><span>Install it and build a small app, on one page.</span></a>
-<a class="cq-card" href="concepts/index.html"><i>{}</i><b>Documentation</b><span>The schema, tenants, resolvers, batching and the rest, one page each.</span></a>
+<a class="cq-card" href="concepts/index.html"><i>{}</i><b>Documentation</b><span>The schema, modules, resolvers, batching and the rest, one page each.</span></a>
 <a class="cq-card" href="examples/index.html"><i>ex</i><b>Examples</b><span>From a starter for the command line to a blog with a database.</span></a>
 <a class="cq-card" href="api-reference.html"><i>fn</i><b>API reference</b><span>Every public item of the <code>cortenql</code> crate.</span></a>
 <a class="cq-card" href="when-to-use.html"><i>?</i><b>Why CortenQL</b><span>What it is good at, how it compares, and when something else fits better.</span></a>

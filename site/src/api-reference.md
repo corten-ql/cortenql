@@ -15,7 +15,7 @@ The reference is made from the same commit as these pages. The reference of each
 | To do this | Look at |
 | --- | --- |
 | Make a crate a module, with the types of its schema | [`module!`](api:cortenql/macro.module.html) |
-| Put a service together | [`compose`](api:cortenql/fn.compose.html), [`Tenant`](api:cortenql/struct.Tenant.html), [`CortenQLBuilder`](api:cortenql/struct.CortenQLBuilder.html) |
+| Put a service together | [`compose`](api:cortenql/fn.compose.html), [`Module`](api:cortenql/struct.Module.html), [`CortenQLBuilder`](api:cortenql/struct.CortenQLBuilder.html) |
 | Execute operations | [`CortenQL::execute`](api:cortenql/struct.CortenQL.html#method.execute), [`ExecutionInput`](api:cortenql/struct.ExecutionInput.html), [`SchemaId`](api:cortenql/enum.SchemaId.html) |
 | Write resolvers | [`#[resolver]`](api:cortenql/attr.resolver.html), [`#[provide]`](api:cortenql/attr.provide.html), [`#[fragment]`](api:cortenql/attr.fragment.html) |
 | Use what a resolver gets | [`FieldContext`](api:cortenql/prelude/struct.FieldContext.html), [`NodeContext`](api:cortenql/prelude/struct.NodeContext.html), [`BatchFieldContext`](api:cortenql/prelude/type.BatchFieldContext.html), [`BatchNodeContext`](api:cortenql/prelude/type.BatchNodeContext.html) |

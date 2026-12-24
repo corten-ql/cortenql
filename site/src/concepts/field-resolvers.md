@@ -33,7 +33,7 @@ What a resolver needs, such as a database or a client for another service, is a 
 {{#include ../../snippets/src/fields.rs:module}}
 ```
 
-A module has one service of each type. Two tenants can each have their own. If a service is missing, `tenant_module!` fails and names the resolver.
+A module has one service of each type. Two modules can each have their own. If a service is missing, `resolvers!` fails and names the resolver.
 
 ### What a module provides itself
 
