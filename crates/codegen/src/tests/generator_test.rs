@@ -90,6 +90,7 @@ fn only_code_in_another_language_keeps_it() {
         ("````\n```\na\n```\n````\n```\nb\n```", "````text|```|a|```|````|```text|b|```"),
         ("> ```\n> a\n> ```\n- ```\n  b\n  ```", "> ```text|> a|> ```|- ```text|b|```"),
         ("```rust\na\n```\n```graphql\nb\n```\n```c``` d", "```rust,ignore|a|```|```graphql|b|```|```c``` d"),
+        ("```no_run\na\n```\n```edition2021\nb\n```", "```no_run,ignore|a|```|```edition2021,ignore|b|```"),
     ] {
         let code = generate(&format!("extend type Query {{ \"\"\"\n{description}\n\"\"\" a: Int }}"));
         let expected: String = expected.split('|').map(|line| format!("    /// {line}\n")).collect();
@@ -152,6 +153,17 @@ fn id_of_needs_a_node_type() {
 fn backing_data_needs_the_rust_type() {
     let expected = "Backing data field a must have @backingData directive defined in schema.";
     assert_eq!(expected, error("extend type Query { a: BackingData }"));
+}
+
+#[test]
+fn types_do_not_hide_the_names_that_other_code_needs() {
+    let code = generate(
+        r#"type Vec { a: BackingData @backingData(class: "Vec<my::Vec, Option<Box<u8>>>") } type Box { a: Int }
+        extend type Query { a: Cortenql b: Std } type Cortenql { a: Int } type Std { a: Int }"#,
+    );
+    let class = "BackingData<::std::vec::Vec<my::Vec, Option<::std::boxed::Box<u8>>>>";
+    assert!(code.contains(class), "{code}");
+    assert!(code.contains("pub mod cortenql_ {") && code.contains("pub mod std_ {"), "{code}");
 }
 
 #[test]
