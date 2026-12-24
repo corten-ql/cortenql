@@ -1,6 +1,6 @@
 //! Rules for types with `@connection` and `@edge`, after the Relay Connection specification.
 use super::{SchemaLocation, ValidationContext, ValidationRule};
-use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef};
+use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef, TypeExpr};
 
 /// Whether the type has `@connection`.
 fn is_connection(def: TypeDef<'_>) -> bool {
@@ -11,12 +11,16 @@ fn page_info_of(connection: TypeDef<'_>) -> Option<TypeDef<'_>> {
     let field = connection.field("pageInfo").filter(|_| is_connection(connection))?;
     Some(field.base_type()).filter(|def| def.is_object())
 }
+/// Whether the type is a text in Rust, as cursors are.
+fn is_text(ty: &TypeExpr) -> bool {
+    !ty.is_list() && ["String", "ID"].contains(&ty.base_type.as_str())
+}
 /// The names in single quotes, separated by commas.
 fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     names.into_iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
 }
 
-/// A `@connection` type needs `edges` of an `@edge` type and a non-null `pageInfo`.
+/// A `@connection` type needs `edges`, a list of an `@edge` type, and a non-null `pageInfo`.
 pub struct ConnectionTypeStructureRule;
 impl ValidationRule for ConnectionTypeStructureRule {
     fn id(&self) -> &'static str {
@@ -46,6 +50,13 @@ impl ValidationRule for ConnectionTypeStructureRule {
                     );
                     context.report_error("CONNECTION_EDGES_TYPE_NOT_EDGE", message, SchemaLocation::of_field(edges));
                 }
+                if edges.ty().list_nullable.len() != 1 {
+                    let message = format!(
+                        "@connection type '{name}' must have a list of edges, such as edges: [{}].",
+                        edge.name()
+                    );
+                    context.report_error("CONNECTION_EDGES_NOT_A_LIST", message, SchemaLocation::of_field(edges));
+                }
             }
         }
         match object.field("pageInfo") {
@@ -67,22 +78,34 @@ impl ValidationRule for ConnectionTypeStructureRule {
     }
 }
 
-/// An `@edge` type needs a `node`.
+/// An `@edge` type needs a `node`, and a `cursor` that is a text.
 pub struct ConnectionEdgeStructureRule;
 impl ValidationRule for ConnectionEdgeStructureRule {
     fn id(&self) -> &'static str {
         "ConnectionEdgeStructure"
     }
     fn description(&self) -> &'static str {
-        "@edge types must have a 'node' field"
+        "@edge types must have a 'node' field and a 'cursor' field of type String"
     }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
-        if object.has_applied_directive("edge") && object.field("node").is_none() {
-            context.report_error(
-                "EDGE_MISSING_NODE_FIELD",
-                format!("@edge type '{}' must have a 'node' field.", object.name()),
-                SchemaLocation::of_type(object),
-            );
+        if !object.has_applied_directive("edge") {
+            return;
+        }
+        let name = object.name();
+        if object.field("node").is_none() {
+            let message = format!("@edge type '{name}' must have a 'node' field.");
+            context.report_error("EDGE_MISSING_NODE_FIELD", message, SchemaLocation::of_type(object));
+        }
+        match object.field("cursor") {
+            None => {
+                let message = format!("@edge type '{name}' must have a 'cursor' field, such as cursor: String!.");
+                context.report_error("EDGE_MISSING_CURSOR_FIELD", message, SchemaLocation::of_type(object));
+            }
+            Some(cursor) if !is_text(cursor.ty()) => {
+                let message = format!("@edge type '{name}' must have a 'cursor' field of type String or ID.");
+                context.report_error("EDGE_CURSOR_NOT_A_STRING", message, SchemaLocation::of_field(cursor));
+            }
+            Some(_) => {}
         }
     }
 }
@@ -178,26 +201,37 @@ impl ValidationRule for StrictConnectionPageInfoRule {
     }
 }
 
-/// The pagination arguments of a field that returns a connection are nullable.
-pub struct ConnectionArgumentsNullabilityRule;
-impl ValidationRule for ConnectionArgumentsNullabilityRule {
+/// The pagination arguments of a field that returns a connection are nullable, and of the usual types.
+pub struct ConnectionArgumentsRule;
+impl ValidationRule for ConnectionArgumentsRule {
     fn id(&self) -> &'static str {
-        "ConnectionArgumentsNullability"
+        "ConnectionArguments"
     }
     fn description(&self) -> &'static str {
-        "Pagination arguments (first, after, last, before) on @connection-returning fields must be nullable"
+        "Pagination arguments on @connection-returning fields must be nullable, first and last of type Int, after \
+         and before of type String"
     }
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
-        let is_pagination = ["first", "after", "last", "before"].contains(&arg.name());
-        if is_pagination && is_connection(field.base_type()) && !arg.ty().is_nullable() {
+        let ty = arg.ty();
+        let (expected, fits) = match arg.name() {
+            "first" | "last" => ("Int", !ty.is_list() && ty.base_type == "Int"),
+            "after" | "before" => ("String", is_text(ty)),
+            _ => return,
+        };
+        if !is_connection(field.base_type()) {
+            return;
+        }
+        let start = format!("Connection argument '{}' on field '{}' must be", arg.name(), field.coordinate());
+        let location = || SchemaLocation::of_field_arg(field, arg);
+        if !ty.is_nullable() {
             let message = format!(
-                "Connection argument '{}' on field '{}' must be nullable to satisfy the ConnectionArguments \
-                 interface, but it is declared as non-null.",
-                arg.name(),
-                field.coordinate()
+                "{start} nullable to satisfy the ConnectionArguments interface, but it is declared as non-null."
             );
-            let location = SchemaLocation::of_field_arg(field, arg);
-            context.report_error("CONNECTION_ARG_MUST_BE_NULLABLE", message, location);
+            context.report_error("CONNECTION_ARG_MUST_BE_NULLABLE", message, location());
+        }
+        if !fits {
+            let message = format!("{start} of type {expected}.");
+            context.report_error("CONNECTION_ARG_HAS_WRONG_TYPE", message, location());
         }
     }
 }

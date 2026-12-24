@@ -49,6 +49,7 @@
 - `cargo test` does not run code in the descriptions of a schema anymore if it is in `~~~`, in more than three backticks, in a quote or a list, or marked as `rust`. A description with a single `\r`, or with a character that changes the direction of text, compiles.
 - The types of `module!` give no warnings, also if they are in the file of a `build.rs`. Some names of a schema, such as `a__b`, gave some.
 - Mistakes with `@parent` are errors while compiling, such as `owner: Int @parent`, a list, or a parent type that does not contain the object. Before, they compiled, and each request that needed the field failed. `@inaccessible` on a field that is from an interface is an error with a clear message too. Before, the service did not start, and the message was about a missing field.
+- A connection of the wrong shape is an error that names the field: `first` or `last` that is not an `Int`, `after` or `before` that is not a `String`, `edges` without a list, and an edge without a `cursor` of type `String`. Before, the error was in generated code, or every request failed.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.

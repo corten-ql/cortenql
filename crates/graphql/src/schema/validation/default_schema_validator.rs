@@ -2,8 +2,8 @@
 use std::sync::LazyLock;
 
 use super::connection_rules::{
-    ConnectionArgumentsNullabilityRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule,
-    ConnectionTypeStructureRule, StrictConnectionPageInfoRule,
+    ConnectionArgumentsRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule, ConnectionTypeStructureRule,
+    StrictConnectionPageInfoRule,
 };
 use super::namespace_type_constraints_rule::NamespaceTypeConstraintsRule;
 use super::parent_field_constraints_rule::ParentFieldConstraintsRule;
@@ -44,7 +44,7 @@ pub fn default_schema_validator(is_strict: bool, validate_scope_consistency: boo
         rules.push(Box::new(StrictConnectionPageInfoRule));
     }
     let more: [Box<dyn ValidationRule>; 6] = [
-        Box::new(ConnectionArgumentsNullabilityRule),
+        Box::new(ConnectionArgumentsRule),
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
@@ -69,7 +69,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(ConnectionEdgeStructureRule),
         Box::new(ConnectionPageInfoRule),
         Box::new(StrictConnectionPageInfoRule),
-        Box::new(ConnectionArgumentsNullabilityRule),
+        Box::new(ConnectionArgumentsRule),
         Box::new(StructuralDirectivesOnBaseTypeRule),
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
