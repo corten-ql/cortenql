@@ -24,9 +24,9 @@ use crate::runtime::value::Value;
 fn object(is_pending: bool) -> ObjectEngineResult {
     let object_type = object_type(&plain_schema("type Query { test: String }"), "Query");
     if is_pending {
-        ObjectEngineResult::new_pending(object_type, None)
+        ObjectEngineResult::new_pending(object_type)
     } else {
-        ObjectEngineResult::new(object_type, None)
+        ObjectEngineResult::new(object_type)
     }
 }
 fn raw(value: serde_json::Value) -> Arc<FieldResolutionResult> {

@@ -20,7 +20,6 @@ use crate::api::JsonMap;
 use crate::runtime::cell::Cell;
 pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
-use crate::runtime::mat::MatSource;
 use crate::runtime::value::{Outcome, Value};
 
 /// Identifies a field of an object: its name, alias and coerced arguments. Cheap to clone.
@@ -88,8 +87,6 @@ pub struct ObjectEngineResult(Arc<Inner>);
 /// The shared state of an `ObjectEngineResult`.
 struct Inner {
     object_type: GraphQLObjectType,
-    /// How missing fields of the object can be fetched, for objects of selective resolvers.
-    mat_source: Option<Arc<MatSource>>,
     /// The cells of the fields that were asked for so far.
     cells: Mutex<HashMap<Key, FieldCell>>,
     /// What a pending object was resolved to, see [`ObjectEngineResult::data`].
@@ -111,32 +108,27 @@ pub enum LazyResolutionResult {
 
 impl ObjectEngineResult {
     /// An object that is resolved.
-    pub fn new(object_type: GraphQLObjectType, mat_source: Option<Arc<MatSource>>) -> Self {
-        Self::with_state(object_type, mat_source, SetOnce::new_with(Some(Ok(LazyResolutionResult::Value))))
+    pub fn new(object_type: GraphQLObjectType) -> Self {
+        Self::with_state(object_type, SetOnce::new_with(Some(Ok(LazyResolutionResult::Value))))
     }
 
     /// An object that is yet to be resolved. One of `resolve_to_value`, `resolve_to_data`,
     /// `resolve_to_null` and `resolve_exceptionally` has to be called for it.
-    pub fn new_pending(object_type: GraphQLObjectType, mat_source: Option<Arc<MatSource>>) -> Self {
-        Self::with_state(object_type, mat_source, SetOnce::new())
+    pub fn new_pending(object_type: GraphQLObjectType) -> Self {
+        Self::with_state(object_type, SetOnce::new())
     }
     fn with_state(
         object_type: GraphQLObjectType,
-        mat_source: Option<Arc<MatSource>>,
         lazy_resolution_state: SetOnce<Outcome<LazyResolutionResult>>,
     ) -> Self {
         let (cells, field_resolution_state) = (Mutex::default(), SetOnce::new());
         let data = Mutex::default();
-        Self(Arc::new(Inner { object_type, mat_source, cells, data, lazy_resolution_state, field_resolution_state }))
+        Self(Arc::new(Inner { object_type, cells, data, lazy_resolution_state, field_resolution_state }))
     }
 
     /// The concrete type of the object.
     pub fn object_type(&self) -> &GraphQLObjectType {
         &self.0.object_type
-    }
-    /// How missing fields of this object can be fetched, if it has such a source.
-    pub fn mat_source(&self) -> Option<&Arc<MatSource>> {
-        self.0.mat_source.as_ref()
     }
     /// The data that the fields of this object are read from, if it was resolved with
     /// [`resolve_to_data`](Self::resolve_to_data).
@@ -216,12 +208,9 @@ impl ObjectEngineResult {
         cells.entry(key.clone()).or_default().clone()
     }
 
-    /// Forgets the fields of this object and what was materialized for it, at the end of the request. The object
+    /// Forgets the fields of this object at the end of the request. The object
     /// can contain itself, in which case nothing else frees it.
     pub fn clear(&self) {
-        if let Some(source) = self.mat_source() {
-            source.clear();
-        }
         // Dropping the fields can run code of modules, so not under the lock.
         let cells = std::mem::take(&mut *self.0.cells.lock().unwrap_or_else(PoisonError::into_inner));
         let data = self.0.data.lock().unwrap_or_else(PoisonError::into_inner).take();

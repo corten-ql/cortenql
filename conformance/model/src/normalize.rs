@@ -136,7 +136,7 @@ fn compare_calls(expected: &Response, observed: &Observed) -> Result<(), String>
 /// it has finished.
 fn check_order_of_mutation(expected: &Response, observed: &Observed) -> Result<(), String> {
     // The engine does not wait for what nothing needs, if that is a node or a required selection. See finding
-    // 012. A selective resolver can run again for such a thing.
+    // 012. A node with a selective resolver can be loaded again for such a thing.
     let is_detached = |coordinate: &str, arguments: &serde_json::Map<String, JsonValue>| {
         let is_it = |call: &&Call| call.coordinate == coordinate && call.arguments == *arguments;
         expected.calls.iter().filter(is_it).any(|call| call.is_detached || call.is_repeatable)

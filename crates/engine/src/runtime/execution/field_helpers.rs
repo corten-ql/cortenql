@@ -24,12 +24,11 @@ use crate::runtime::execution::field_resolution_result::FetchedValue;
 use crate::runtime::execution::needed_fields::Told;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
-use crate::runtime::mat::{MatSource, PlanContext};
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::object_data::sync::Reader;
-use crate::runtime::query_plan::{QueryPlan, SelectionSet};
+use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
-use crate::runtime::select::{is_composite, ExecutionSelectionSet};
+use crate::runtime::select::is_composite;
 use crate::runtime::value::Outcome;
 
 /// The fields to execute on the current object, which is of type `object_type`.
@@ -86,20 +85,15 @@ pub(crate) fn collect_context(parameters: &ExecutionParameters) -> CollectContex
 pub(crate) fn is_engine_managed_field(parameters: &ExecutionParameters, field: &CollectedField) -> bool {
     field.field_name() == "__typename" || (field.field_name() == "id" && knows_node_id(parameters))
 }
-/// Whether the current object is a `Node` that came from a node reference or from a materialization with
-/// a node ID, and its `id` field has neither a resolver nor a checker.
+/// Whether the current object is a `Node` that came from a node reference, and its `id` field has neither a resolver nor a checker.
 fn knows_node_id(parameters: &ExecutionParameters) -> bool {
     let object = &parameters.current_object_engine_result;
     let object_type = object.object_type();
     if !object_type.implements_interfaces.contains("Node") {
         return false;
     }
-    let is_from_ledger = || match object.mat_source().map(|source| &**source) {
-        Some(MatSource::Ledger(source)) => source.root_node_id.is_some(),
-        _ => false,
-    };
     let registry = &parameters.request.dispatcher_registry;
-    (as_node(&parameters.source).is_some() || is_from_ledger())
+    as_node(&parameters.source).is_some()
         && registry.field_resolver(&object_type.name, "id").is_none()
         && registry.field_checker(&object_type.name, "id").is_none()
 }
@@ -121,8 +115,7 @@ pub fn to_fetched_value(value: EngineValue) -> FetchedValue {
 
 /// What is selected on the current field, as its resolver sees it, or `None` if its type has no fields.
 ///
-/// For selective resolvers the selections know the plan, so that the resolver can find out which of them it
-/// owns. Otherwise they are made from the selections of all occurrences of the field, with the fragments
+/// They are made from the selections of all occurrences of the field, with the fragments
 /// and variables of the scope of `context`. A selective resolver is also told what others need of its object.
 pub fn engine_selection_set(
     parameters: &ExecutionParameters,
@@ -131,15 +124,6 @@ pub fn engine_selection_set(
     let type_name = parameters.step_info.ty.inner_named_type();
     if !parameters.schema().schema().types.get(type_name).is_some_and(is_composite) {
         return Ok(None);
-    }
-    if parameters.request.mat.is_enabled {
-        // The selections must know the plan, to find out which of them the resolver owns.
-        let type_name = parameters.step_info.field_definition()?.ty.inner_named_type();
-        let selections = parameters.field()?.selection_set()?.cloned();
-        let selections = selections.unwrap_or_else(|| Arc::new(SelectionSet::new(type_name.clone(), Vec::new())));
-        let plan = Some(parameters.plan.query_plan.clone());
-        let selections = ExecutionSelectionSet::create(&PlanContext::new(parameters), type_name, selections, plan)?;
-        return Ok(Some(Arc::new(selections)));
     }
     let (field, scope) = (parameters.field()?, context.field_scope());
     let variables = if scope.variables.is_empty() { &parameters.plan.coerced_variables } else { &scope.variables };

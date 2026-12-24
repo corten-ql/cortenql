@@ -5,7 +5,7 @@
 //! the `@skip` and `@include` conditions that apply to it, and fields that are certainly dropped
 //! are only remembered by their result key. The selections below a field stay as syntax until
 //! they are asked for. `Context` holds what all levels share: variables, fragments and the schema.
-//! `ExecutionSelectionSet` and `ProjectedEngineSelectionSet` reuse the helpers of this file.
+//! `ProjectedEngineSelectionSet` reuses the helpers of this file.
 use std::any::Any;
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections}
 use cortenql_graphql::type_relations::GraphQLTypeRelation;
 use cortenql_graphql::values_resolver::argument_values;
 
-use super::extensions::to_document;
+use super::extensions::{to_document, typename_syntax};
 use super::field_selection_directives::FieldSelectionDirectives;
 use super::projected_engine_selection_set::ProjectedEngineSelectionSet;
 use crate::api::engine_schema::EngineSchema;
@@ -28,7 +28,6 @@ use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, Fiel
 use crate::api::fragment::Fragment;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{Constraints, Ctx};
-use crate::runtime::mat::typename_syntax;
 
 /// What all selections within one request or required selection set share.
 pub(crate) struct Context {

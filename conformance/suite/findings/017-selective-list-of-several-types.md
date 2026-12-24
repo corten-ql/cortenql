@@ -23,4 +23,8 @@ Ported faithfully: `crates/engine/src/runtime/mat/plan_filter.rs`, `PlanFilter::
 
 ## Effect on generation
 
-`known.toml` excludes `mixed_list_in_selective_result`: if a resolver is selective, all objects of a list have the same type.
+`known.toml` excluded `mixed_list_in_selective_result`: if a resolver is selective, all objects of a list have the same type.
+
+## The code is gone
+
+A selective resolver is not called a second time any more: it is told everything that is needed of its object before the first call (`crates/engine/src/runtime/execution/needed_fields.rs`). So the `Obj2` is only asked for what is selected on it. `known.toml` lists the recorded answer of the Kotlin engine, since that one has none. Nothing is left out of generation any more.

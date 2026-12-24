@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::case::MUTATION;
 use crate::case::{
-    Behaviour, Case, FieldSelection, FragmentDefinition, ObjectId, OperationDefinition, Requirement, Selection,
-    TypeKind, TypeRef, WorldValue,
+    is_root, print_arguments, Behaviour, Case, FieldSelection, Requirement, Selection, TypeKind, TypeRef,
+    VariableSource,
 };
 
 /// A nullable variable where null is not allowed, which a default makes valid, gets the value null.
@@ -27,8 +27,9 @@ pub const LOST_CIRCLE: &str = "lost_circle";
 pub const SAME_KEY: &str = "same_key";
 /// There is a selective resolver, and an object fails when a field with objects is read.
 pub const FAILING_FIELD_IN_SELECTIVE_RESULT: &str = "failing_field_in_selective_result";
-/// There is a selective resolver, and a list has objects of several types.
-pub const MIXED_LIST_IN_SELECTIVE_RESULT: &str = "mixed_list_in_selective_result";
+/// There is a selective resolver, and an object from it can be asked for one field with several arguments, or with some
+/// that depend on data.
+pub const DIFFERENT_ARGUMENTS_IN_SELECTIVE_RESULT: &str = "different_arguments_in_selective_result";
 /// There is a selective resolver, and a field requires something whose object can come from a field with the same name.
 pub const REQUIREMENT_OF_FIELD_IN_ITSELF: &str = "requirement_of_field_in_itself";
 /// Resolvers give references, and an object can be without any selection.
@@ -46,7 +47,7 @@ pub const EXCLUDABLE: &[&str] = &[
     LOST_CIRCLE,
     SAME_KEY,
     FAILING_FIELD_IN_SELECTIVE_RESULT,
-    MIXED_LIST_IN_SELECTIVE_RESULT,
+    DIFFERENT_ARGUMENTS_IN_SELECTIVE_RESULT,
     REQUIREMENT_OF_FIELD_IN_ITSELF,
     REFERENCE_WITHOUT_SELECTIONS,
     SUBQUERY_WITH_EMPTY_OBJECT,
@@ -57,8 +58,8 @@ type Correction = fn(&mut Case) -> bool;
 /// The features that can be taken out of a finished case, in the order in which that is done.
 pub const CORRECTIONS: &[(&str, Correction)] = &[
     (FAILING_FIELD_IN_SELECTIVE_RESULT, correct_failures),
-    (MIXED_LIST_IN_SELECTIVE_RESULT, correct_lists),
     (REQUIREMENT_OF_FIELD_IN_ITSELF, correct_recursion),
+    (DIFFERENT_ARGUMENTS_IN_SELECTIVE_RESULT, correct_arguments),
     (SAME_KEY, correct_keys),
     (WRONG_ITEM, correct_items),
     (REFERENCE_WITHOUT_SELECTIONS, correct_references),
@@ -166,28 +167,6 @@ fn correct_failures(case: &mut Case) -> bool {
     is_changed
 }
 
-/// Puts the first object of such a list in place of those of other types. Says whether there were any.
-fn correct_lists(case: &mut Case) -> bool {
-    fn visit(value: &mut WorldValue, first: &mut Option<ObjectId>) -> bool {
-        match value {
-            WorldValue::List(items) => items.iter_mut().fold(false, |is_changed, item| visit(item, first) | is_changed),
-            WorldValue::Object(id) => {
-                let first = first.get_or_insert_with(|| id.clone());
-                let is_changed = first.type_name != id.type_name;
-                if is_changed {
-                    id.clone_from(first);
-                }
-                is_changed
-            }
-            WorldValue::Null | WorldValue::Scalar(_) => false,
-        }
-    }
-    if !is_selective(case) {
-        return false;
-    }
-    let values = case.world.objects.iter_mut().flat_map(|object| object.fields.values_mut());
-    values.fold(false, |is_changed, value| visit(value, &mut None) | is_changed)
-}
 /// Takes such requirements away. Says whether there were any.
 fn correct_recursion(case: &mut Case) -> bool {
     if !is_selective(case) {
@@ -207,39 +186,59 @@ fn correct_recursion(case: &mut Case) -> bool {
     }
     is_changed
 }
-/// Finding 020: the time that a selective resolver takes grows with the product of how often the fields around a field
-/// are repeated. Nothing else ends such a case, so this is always left out.
-pub fn limit_repetition(case: &mut Case) {
-    const LIMIT: usize = 8;
-    let operations = &case.operation;
-    let repeats = |operation: &OperationDefinition| copies(&[&operation.selections], &operations.fragments) > LIMIT;
-    if is_selective(case) && operations.operations.iter().any(repeats) {
+/// Makes no resolver selective in such a case. Says whether there was one.
+fn correct_arguments(case: &mut Case) -> bool {
+    let is_changed = is_selective(case) && has_different_arguments(case);
+    if is_changed {
         make_unselective(case);
     }
+    is_changed
 }
-/// How many times the most repeated field is there, if each occurrence of a field gets everything that all of them
-/// select.
-fn copies(sets: &[&Vec<Selection>], fragments: &[FragmentDefinition]) -> usize {
-    fn collect<'a>(
-        selections: &'a [Selection],
-        fragments: &'a [FragmentDefinition],
-        fields: &mut BTreeMap<&'a str, Vec<&'a Vec<Selection>>>,
-    ) {
+/// Whether a field without resolver can be there with arguments that its object was not asked for: with others than
+/// somewhere else, or with a variable that has its value from another field. This only looks at names, so it can
+/// also be true if the fields are on different objects.
+fn has_different_arguments(case: &Case) -> bool {
+    /// Adds the arguments of all fields that have any. Variables are different in each document.
+    fn collect(selections: &[Selection], document: usize, fields: &mut BTreeMap<String, BTreeSet<String>>) {
         for selection in selections {
             match selection {
-                Selection::Field(field) if field.selections.is_empty() => {}
-                Selection::Field(field) => fields.entry(field.key()).or_default().push(&field.selections),
-                Selection::Inline { selections, .. } => collect(selections, fragments, fields),
-                Selection::Spread { fragment, .. } => {
-                    let found = fragments.iter().find(|candidate| candidate.name == *fragment);
-                    found.into_iter().for_each(|found| collect(&found.selections, fragments, fields));
+                Selection::Field(field) => {
+                    let mut text = print_arguments(&field.arguments);
+                    let mut has_variables = false;
+                    field.arguments.iter().for_each(|(_, value)| value.variables(&mut |_| has_variables = true));
+                    if has_variables {
+                        text = format!("{text} in {document}");
+                    }
+                    fields.entry(field.name.clone()).or_default().insert(text);
+                    collect(&field.selections, document, fields);
                 }
+                Selection::Inline { selections, .. } => collect(selections, document, fields),
+                Selection::Spread { .. } => {}
             }
         }
     }
     let mut fields = BTreeMap::new();
-    sets.iter().for_each(|selections| collect(selections, fragments, &mut fields));
-    fields.values().map(|below| below.len() * copies(below, fragments)).max().unwrap_or(1)
+    let operations = case.operation.operations.iter().map(|operation| &operation.selections);
+    let fragments = case.operation.fragments.iter().map(|fragment| &fragment.selections);
+    operations.chain(fragments).for_each(|selections| collect(selections, 0, &mut fields));
+    let resolvers = case.resolvers.iter().map(|resolver| &resolver.requires);
+    let requires: Vec<_> = resolvers.chain(case.checkers.iter().map(|checker| &checker.requires)).collect();
+    for (index, requires) in requires.iter().enumerate() {
+        [&requires.object, &requires.query].iter().for_each(|set| collect(set, index + 1, &mut fields));
+    }
+    let depends_on_data = |document: &str| {
+        let requires = document.parse::<usize>().ok().and_then(|document| requires.get(document.checked_sub(1)?));
+        requires.is_some_and(|it| it.variables.iter().any(|it| matches!(it.from, VariableSource::Object(_))))
+    };
+    let types = || case.schema.objects().filter(|name| !is_root(name));
+    fields.iter().any(|(name, arguments)| {
+        let is_data = |ty: &str| {
+            let field = case.schema.field(ty, name);
+            field.is_some_and(|field| !field.arguments.is_empty()) && !case.has_resolver(ty, name)
+        };
+        let is_known = |text: &String| !text.rsplit_once(" in ").is_some_and(|(_, document)| depends_on_data(document));
+        types().any(is_data) && (arguments.len() > 1 || !arguments.iter().all(is_known))
+    })
 }
 fn make_unselective(case: &mut Case) {
     case.resolvers.iter_mut().for_each(|resolver| resolver.is_selective = false);

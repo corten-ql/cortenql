@@ -209,7 +209,6 @@ impl EngineImpl {
             missing_field_errors_enabled: config.missing_field_errors_enabled,
             incremental_execution_enabled,
             subscription,
-            mat: config.mat,
             engine: Arc::new(RequestEngine { engine: self.clone(), as_engine: Arc::new(self.clone()) }),
             global_id_codec: config.global_id_codec.clone(),
             caches: Default::default(),
@@ -255,7 +254,7 @@ impl EngineImpl {
             )));
         }
         let new_result = |object_type: &GraphQLObjectType| {
-            let result = ObjectEngineResult::new(object_type.clone(), None);
+            let result = ObjectEngineResult::new(object_type.clone());
             parameters.request.add_result(&result);
             result
         };
