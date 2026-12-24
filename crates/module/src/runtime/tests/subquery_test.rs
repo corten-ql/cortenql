@@ -146,3 +146,31 @@ async fn a_reference_to_a_field_of_a_namespace() {
     let query = format!("{{ film(id: \"{}\") {{ title }} }}", global_id("Film", "1"));
     assert_eq!(json!({ "film": { "title": "latest Some(Jedi)" } }), data(module, &query).await);
 }
+
+/// The client asks for fields, and the query of the resolver can have called them something else.
+#[tokio::test]
+async fn an_object_of_a_query_can_be_the_answer() {
+    let film = |query: &'static str, change: fn(Film) -> Result<Film>| {
+        let module = module()
+            .field::<query::Film, _>(move |ctx| async move {
+                let result: Query = ctx.query(query, Variables::new()).await?;
+                let film = result.statistics()?.map(|statistics| statistics.latest_film_or_throw()).transpose()?;
+                film.flatten().map(change).transpose()
+            })
+            .field::<statistics::LatestFilm, _>(|ctx| async move {
+                Film::builder(&ctx).title("A").type_("B").build().map(Some)
+            });
+        let request = format!("{{ film(id: \"{}\") {{ title type }} }}", global_id("Film", "1"));
+        async move { run(module, &request).await }
+    };
+    let swapped = "{ statistics { latestFilm { type: title title: type } } }";
+    let expected = json!({ "film": { "title": "A", "type": "B" } });
+    assert_eq!(expected, film(swapped, Ok).await.data);
+    let changed = film(swapped, |film| film.to_builder().title("C").build()).await;
+    assert_eq!(json!({ "film": { "title": "C", "type": "B" } }), changed.data);
+
+    let result = film("{ statistics { latestFilm { type: title } } }", Ok).await;
+    assert_eq!(json!({ "film": { "title": "A", "type": null } }), result.data);
+    let error = &result.errors[0];
+    assert!(error.contains("type"), "{error}");
+}

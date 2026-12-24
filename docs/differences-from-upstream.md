@@ -64,6 +64,7 @@ Builders of generated types collect the first error and report it from `build()`
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as the specification says. Upstream fails.
 - If a field fails because of a field with the same path, as a required field or in `ctx.query`, the error has the reason. Upstream has an internal error in its place.
 - Operations that resolvers start can be at most 100 within each other. Upstream has no limit.
+- A resolver can return an object that the engine gave it, such as one from `ctx.query`. Its fields are found by name and arguments, and one that was not selected is an error. Upstream finds them by alias, and gives null for the others.
 - If a node resolver sets another ID than the requested one, that node is an error. Upstream answers with the requested ID and the data of the other object.
 - The ID of a node of another type is refused for an argument or a field with `@idOf`. Upstream passes it to the resolver, whose `internalID` is then that of the other object.
 - An object or an enum value that the schema of the client does not have is an error in the response. Upstream answers with it, since it only checks the query against that schema.
