@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::exceptions::{TenantResolverException, TenantUsageException};
+use cortenql_errors::exceptions::{ResolverException, UsageException};
 use cortenql_errors::throwable::{CancellationException, IllegalStateException, Throwable};
 use tokio::sync::Barrier;
 use tokio::time::timeout;
@@ -49,9 +49,9 @@ async fn every_context_needs_one_result() {
         let invoke = |_| std::future::ready(lowercase(returned.clone()));
         for result in execute_node_batch(inputs(&["A", "B"]), "Node", invoke, Ok).await {
             let error = result.unwrap_err();
-            let error = error.downcast_ref::<TenantResolverException>().unwrap();
+            let error = error.downcast_ref::<ResolverException>().unwrap();
             assert_eq!("Node", error.resolver);
-            assert!(error.cause.is::<TenantUsageException>());
+            assert!(error.cause.is::<UsageException>());
             assert!(error.cause.to_string().contains(problem), "{}", error.cause);
         }
     }
@@ -68,7 +68,7 @@ async fn a_failing_batch_does_not_affect_others() {
         let results = execute_node_batch(inputs(&["A1", "B1", "A2", "B2"]), "Node", invoke, Ok).await;
         assert_eq!(("a1", "b1"), (results[0].as_deref().unwrap(), results[1].as_deref().unwrap()));
         for result in &results[2..] {
-            let error = result.as_ref().unwrap_err().downcast_ref::<TenantResolverException>().unwrap();
+            let error = result.as_ref().unwrap_err().downcast_ref::<ResolverException>().unwrap();
             assert!(error.cause.same(&failure));
         }
     }

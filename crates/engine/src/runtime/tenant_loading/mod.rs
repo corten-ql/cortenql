@@ -13,7 +13,7 @@
 //!    `variable_validators`. `missing_resolver_validator` can also demand a resolver for everything that is
 //!    marked with `@resolver`.
 //!
-//! The first failure stops the build of the service. Only a module that fails with a `TenantModuleException`
+//! The first failure stops the build of the service. Only a module that fails with a `ModuleException`
 //! is skipped with a warning.
 use std::fmt;
 

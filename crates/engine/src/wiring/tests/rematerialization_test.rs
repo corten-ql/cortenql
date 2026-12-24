@@ -2,7 +2,7 @@
 // SelectiveNodeExecutionContractTest.kt
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::exceptions::TenantResolverException;
+use cortenql_errors::exceptions::ResolverException;
 use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 use serde_json::{json, Value as JsonValue};
@@ -76,7 +76,7 @@ async fn failures_are_classified_by_the_embedder() {
         assert_eq!("not found", (*reported[0]).to_string());
     };
     // Runtimes of tenants say which resolver failed.
-    let not_found = || Throwable::from(TenantResolverException::new(failure("not found"), "Foo"));
+    let not_found = || Throwable::from(ResolverException::new(failure("not found"), "Foo"));
     for source in SOURCES {
         // The second call fails.
         let (reported, handler) = classifying("not found");

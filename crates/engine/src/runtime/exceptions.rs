@@ -6,7 +6,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use cortenql_errors::exceptions::TenantResolverException;
+use cortenql_errors::exceptions::ResolverException;
 use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 use cortenql_graphql::scalars::{CoercingException, CoercionStage};
 use cortenql_graphql::source_location::SourceLocation;
@@ -102,10 +102,10 @@ pub fn unwrap_concurrency_wrappers(exception: &Throwable) -> &Throwable {
     unwrap_exception(exception, &|e| e.is_cancellation())
 }
 /// The exception that a resolver actually failed with: the cause below cancellations and the wrappers
-/// `TenantResolverException` and `FieldFetchingException`.
+/// `ResolverException` and `FieldFetchingException`.
 pub fn unwrap_exception_for_error(exception: &Throwable) -> &Throwable {
     unwrap_exception(exception, &|e| {
-        e.is_cancellation() || e.is::<TenantResolverException>() || e.is::<FieldFetchingException>()
+        e.is_cancellation() || e.is::<ResolverException>() || e.is::<FieldFetchingException>()
     })
 }
 /// Follows the causes while `is_wrapper` holds. Stops at a wrapper that has no cause.

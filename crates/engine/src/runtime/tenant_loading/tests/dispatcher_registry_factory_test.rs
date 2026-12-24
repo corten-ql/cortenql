@@ -7,7 +7,7 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use super::{assert_contains, schema, TestChecker, TestResolver};
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory};
 use crate::api::engine_schema::EngineSchema;
-use crate::api::exceptions::TenantModuleException;
+use crate::api::exceptions::ModuleException;
 use crate::api::resolver_instrumentation::DefaultResolverInstrumentation;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tenant_loading::checker_validators::{
@@ -33,7 +33,7 @@ impl Executors {
         match self.0.get(id) {
             Some(resolver) => Ok(Arc::new(resolver.clone())),
             None if id == BROKEN => Err(IllegalArgumentException("Test exception".into()).into()),
-            None => Err(TenantModuleException::new("Test exception", None).into()),
+            None => Err(ModuleException::new("Test exception", None).into()),
         }
     }
 }
