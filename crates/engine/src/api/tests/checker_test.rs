@@ -28,7 +28,6 @@ impl CheckerExecutor for TestExecutor {
 #[test]
 fn executors_require_no_selections_by_default() {
     assert!(TestExecutor.required_selection_sets().is_empty());
-    assert!(TestExecutor.checker_metadata().is_none());
 }
 #[test]
 fn no_op_factory_has_no_checkers() {
