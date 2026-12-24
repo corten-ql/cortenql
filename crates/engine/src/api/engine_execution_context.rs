@@ -18,7 +18,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_input::RequestContext;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::options::ResolveSelectionSetOptions;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::resolver_metadata::ResolverType;
 use crate::api::JsonMap;
 
@@ -97,8 +96,6 @@ pub struct FieldExecutionScope {
     pub fragments: Arc<FragmentDefinitions>,
     /// The coerced variables of the current query plan.
     pub variables: Arc<JsonMap>,
-    /// Set by the value of the parent field.
-    pub resolution_policy: ResolutionPolicy,
     /// What kind of work this is: an operation, a resolver or a policy check.
     pub attribution: ExecutionAttribution,
     /// Which resolver asked for this work, if any. Do not use this for authorization, because the

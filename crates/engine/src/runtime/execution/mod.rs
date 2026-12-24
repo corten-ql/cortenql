@@ -66,7 +66,6 @@ use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::api::JsonMap;
 use crate::runtime::execution::composite_local_context::CompositeLocalContext;
 use crate::runtime::execution::context::{Release, RequestState};
@@ -323,7 +322,6 @@ fn root_parameters(
         source: operation.root,
         origin: ExecutionOrigin::Root,
         field: None,
-        resolution_policy: ResolutionPolicy::Standard,
         mat_batch_depth: 0,
         defer_usages: Arc::default(),
         defer_map: DeferMap::default(),

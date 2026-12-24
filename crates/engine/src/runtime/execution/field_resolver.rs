@@ -24,12 +24,11 @@ use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::RequiredSelectionSetId;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::runtime::exceptions::{FieldFetchingException, InternalEngineException, UnresolvedTypeException};
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_helpers::{
     collect_fields, engine_selection_set, find_required_plan, illegal_state, needs_new_stack, result_key,
-    to_fetched_value, unwrap_resolution_value, VariableSource,
+    to_fetched_value, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{FieldCell, Key, ObjectEngineResult, SlotValue, RAW_VALUE_SLOT};
@@ -40,7 +39,7 @@ use crate::runtime::incremental::defer::ExecutionPlan;
 use crate::runtime::instrumentation::{completed, dispatched, NodeFetchingParameters, Observation};
 use crate::runtime::mat::{
     embedded_mat_source, is_field_mat_backed, is_node_mat_backed, node_initial_resolution_filter, selected_key_tree,
-    FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat, SuppliedFields,
+    FieldMat, KeyTree, LedgerReader, MatParameters, MatSource, NodeMat,
 };
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData, NodeEngineObjectDataImpl};
 use crate::runtime::query_plan::QueryPlan;
@@ -150,24 +149,16 @@ fn prepare_reader(parameters: &Arc<ExecutionParameters>) -> Outcome<Value<Option
         reader => reader,
     };
     // Most fields came with the object, so that there is nothing to wait for.
-    let prepared = selected_key_tree(parameters).and_then(|shape| {
-        let prepared = MatParameters::create_if_ready(object, &shape, parameters)?;
-        Ok((shape, prepared))
-    });
-    let (shape, prepared) = match prepared {
-        Ok((shape, prepared)) => (shape, prepared),
+    let prepared = selected_key_tree(parameters).and_then(|shape| MatParameters::create(object, &shape, parameters));
+    let prepared = match prepared {
+        Ok(prepared) => prepared,
         Err(failure) => return Ok(Value::from_outcome(or_failed(Err(failure)).map(Some))),
     };
-    if let Some(prepared) = prepared.as_ref().filter(|prepared| prepared.ledger.covers(&prepared.requested_shape)) {
+    if prepared.ledger.covers(&prepared.requested_shape) {
         return Ok(Value::Ready(Some(prepared.reader())));
     }
-    let parameters = parameters.clone();
-    Ok(parameters.scope().clone().start(async move {
+    Ok(parameters.scope().start(async move {
         let materialize = async {
-            let prepared = match prepared {
-                Some(prepared) => prepared,
-                None => MatParameters::create(&parameters.current_object_engine_result, &shape, &parameters).await?,
-            };
             let handle: Arc<dyn ExecutionHandle> = prepared.parameters.clone();
             prepared.ledger.ensure_coverage(&prepared.requested_shape, &handle).await?;
             Ok(prepared.reader())
@@ -751,9 +742,8 @@ fn resolution_result(
     };
     let builder = ResultBuilder { parameters: parameters.clone() };
     let field_type = field_type.clone();
-    let policy = parameters.resolution_policy;
     fetched
-        .and_then(move |fetched| builder.build(&field_type, fetched, policy, &[]))?
+        .and_then(move |fetched| builder.build(&field_type, fetched, &[]))?
         .or_else(move |failure| Ok(Value::Failed(locate(failure))))
 }
 
@@ -776,8 +766,7 @@ pub struct PlainList {
 impl PlainList {
     /// One cell per item. Everybody gets the same ones.
     pub fn cells(&self) -> Outcome<Arc<[FieldCell]>> {
-        let policy = ResolutionPolicy::Standard;
-        self.cells.get_or_init(|| self.builder.cells(&self.item_type, &self.items, policy, &self.indices)).clone()
+        self.cells.get_or_init(|| self.builder.cells(&self.item_type, &self.items, &self.indices)).clone()
     }
     /// The number of items.
     pub fn len(&self) -> usize {
@@ -793,34 +782,17 @@ struct ResultBuilder {
 }
 impl ResultBuilder {
     /// Builds the result for a value of type `ty`. `indices` tell where the value is, if it is in a list.
-    /// A value that names its own resolution policy replaces `policy` for itself and what is below it.
-    fn build(
-        &self,
-        ty: &Type,
-        fetched: FetchedValue,
-        policy: ResolutionPolicy,
-        indices: &[usize],
-    ) -> Outcome<FieldResult> {
-        let (value, policy) = unwrap_resolution_value(&fetched.value, policy);
-        let value = value.clone();
-        self.engine_result(ty, &value, &fetched, policy, indices)?.map(move |engine_result| {
-            let fetched = FetchedValue { value, ..fetched };
-            Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched, policy)))
-        })
+    fn build(&self, ty: &Type, fetched: FetchedValue, indices: &[usize]) -> Outcome<FieldResult> {
+        self.engine_result(ty, &fetched, indices)?
+            .map(move |engine_result| Ok(Arc::new(FieldResolutionResult::from_fetched_value(engine_result, fetched))))
     }
 
     /// Chooses the kind of result by the type and the value: null, a leaf, a list of cells or an object.
     ///
     /// Fails if a list type has a value that is not a list, if the value of an abstract type is not an
     /// object, or if that object's type is not a possible type of the abstract type.
-    fn engine_result(
-        &self,
-        ty: &Type,
-        value: &EngineValue,
-        fetched: &FetchedValue,
-        policy: ResolutionPolicy,
-        indices: &[usize],
-    ) -> Outcome<Value<EngineResult>> {
+    fn engine_result(&self, ty: &Type, fetched: &FetchedValue, indices: &[usize]) -> Outcome<Value<EngineResult>> {
+        let value = &fetched.value;
         if value.is_null() {
             // The type of a field comes without its non-null.
             if ty.is_non_null() || (indices.is_empty() && self.parameters.step_info.ty.is_non_null()) {
@@ -838,7 +810,7 @@ impl ResultBuilder {
                 let EngineValue::List(items) = value else {
                     return Err(illegal_state(format!("Expected data to be an Iterable, was {}.", kind_of(value))));
                 };
-                return Ok(Value::Ready(match self.can_be_plain(policy)? {
+                return Ok(Value::Ready(match self.can_be_plain()? {
                     true => EngineResult::PlainList(Arc::new(PlainList {
                         builder: self.clone(),
                         item_type: (**item_type).clone(),
@@ -846,7 +818,7 @@ impl ResultBuilder {
                         indices: indices.to_vec(),
                         cells: OnceLock::new(),
                     })),
-                    false => EngineResult::List(self.cells(item_type, items, policy, indices)?),
+                    false => EngineResult::List(self.cells(item_type, items, indices)?),
                 }));
             }
         };
@@ -877,30 +849,23 @@ impl ResultBuilder {
             }
             _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
         };
-        self.object(object_type, value, fetched, policy, indices)?.map(|object| Ok(EngineResult::Object(object)))
+        self.object(object_type, fetched, indices)?.map(|object| Ok(EngineResult::Object(object)))
     }
 
     /// Whether the items of a list in the value may be written without cells. They may not if the objects could be
     /// asked for more fields later, which `object` finds out for each of them.
-    fn can_be_plain(&self, policy: ResolutionPolicy) -> Outcome<bool> {
+    fn can_be_plain(&self) -> Outcome<bool> {
         let (parameters, field) = (&*self.parameters, self.parameters.field()?);
-        Ok(policy == ResolutionPolicy::Standard
-            && parameters.current_object_engine_result.mat_source().is_none()
+        Ok(parameters.current_object_engine_result.mat_source().is_none()
             && PlainValue::new(parameters, field).is_some()
             && !is_field_mat_backed(parameters, field)?)
     }
 
     /// The cells of the items of a list, in their order.
-    fn cells(
-        &self,
-        item_type: &Type,
-        items: &[EngineValue],
-        policy: ResolutionPolicy,
-        indices: &[usize],
-    ) -> Outcome<Arc<[FieldCell]>> {
+    fn cells(&self, item_type: &Type, items: &[EngineValue], indices: &[usize]) -> Outcome<Arc<[FieldCell]>> {
         let cells = items.iter().enumerate().map(|(index, item)| {
             let indices: Vec<_> = indices.iter().copied().chain([index]).collect();
-            self.item(item_type, item, policy, &indices)
+            self.item(item_type, item, &indices)
         });
         cells.collect()
     }
@@ -914,33 +879,24 @@ impl ResultBuilder {
     fn object(
         &self,
         object_type: GraphQLObjectType,
-        value: &EngineValue,
         fetched: &FetchedValue,
-        policy: ResolutionPolicy,
         indices: &[usize],
     ) -> Outcome<Value<ObjectEngineResult>> {
         let parameters = &self.parameters;
         let field = parameters.field()?;
-        let data = as_object_data(value);
+        let data = as_object_data(&fetched.value);
         let mat_source = match data.as_ref().and_then(LazyEngineObjectData::of) {
             Some(LazyEngineObjectData::Node(node)) if is_node_mat_backed(parameters, &object_type.name) => {
-                return Ok(resolve_selective_node(parameters, object_type, node, value, fetched, policy));
+                return Ok(resolve_selective_node(parameters, object_type, node, fetched));
             }
             Some(lazy) => return Ok(Value::Ready(resolve_lazy_object(parameters, object_type, lazy))),
             None => match &data {
                 Some(data) if !parameters.request.mat.field_value_reader.supports_materialization(&**data) => None,
                 Some(data) if is_field_mat_backed(parameters, field)? => {
-                    let supplied: Option<SuppliedFields> = match &fetched.value {
-                        EngineValue::ParentSupplied(supplied) => {
-                            let supplied = supplied.clone();
-                            Some(Arc::new(move |object_type, name| supplied.is_supplied(object_type, name)))
-                        }
-                        _ => None,
-                    };
-                    let source = FieldMat::source_for(parameters, data, policy, indices.to_vec(), supplied)?;
+                    let source = FieldMat::source_for(parameters, data, indices.to_vec())?;
                     Some(Arc::new(source))
                 }
-                _ => embedded_mat_source(parameters, field, &object_type, indices, policy)?,
+                _ => embedded_mat_source(parameters, field, &object_type, indices)?,
             },
         };
         let result = ObjectEngineResult::new(object_type, mat_source);
@@ -951,16 +907,10 @@ impl ResultBuilder {
     /// The cell of a list item, with its result and the access check of its type. If the item does not fit
     /// the type, the cell has the failure.
     /// The access check only starts when the item is known.
-    fn item(
-        &self,
-        item_type: &Type,
-        item: &EngineValue,
-        policy: ResolutionPolicy,
-        indices: &[usize],
-    ) -> Outcome<FieldCell> {
+    fn item(&self, item_type: &Type, item: &EngineValue, indices: &[usize]) -> Outcome<FieldCell> {
         let fetched = to_fetched_value(&self.parameters, item.clone());
         // A wrong item is only an error of itself, unlike upstream, where the whole list fails.
-        let result = self.build(item_type, fetched, policy, indices).unwrap_or_else(|failure| {
+        let result = self.build(item_type, fetched, indices).unwrap_or_else(|failure| {
             self.parameters.request.note_failure();
             Value::Failed(failure)
         });
@@ -993,9 +943,6 @@ pub(crate) fn kind_of(value: &EngineValue) -> &'static str {
         EngineValue::Object(_) => "an object",
         EngineValue::NodeReference(_) => "a node reference",
         EngineValue::RootFieldReference(_) => "a root field reference",
-        EngineValue::ParentManaged(_) => "a ParentManagedValue",
-        EngineValue::StandardResolution(_) => "a StandardResolutionValue",
-        EngineValue::ParentSupplied(_) => "a ParentSuppliedValue",
         EngineValue::Opaque(_) => "an opaque value",
     }
 }
@@ -1029,18 +976,16 @@ fn resolve_selective_node(
     parameters: &Arc<ExecutionParameters>,
     object_type: GraphQLObjectType,
     node: Arc<NodeEngineObjectDataImpl>,
-    value: &EngineValue,
     fetched: &FetchedValue,
-    policy: ResolutionPolicy,
 ) -> Value<ObjectEngineResult> {
     let (source, ledger) = NodeMat::source_for(parameters, &node);
     let result = ObjectEngineResult::new_pending(object_type.clone(), Some(Arc::new(source)));
     parameters.request.add_result(&result);
-    let (parameters, value, context) = (parameters.clone(), value.clone(), fetched.local_context.clone());
+    let (parameters, value, context) = (parameters.clone(), fetched.value.clone(), fetched.local_context.clone());
     parameters.scope().clone().start(async move {
         let resolve = async {
             let field = parameters.field()?;
-            let traversal = parameters.for_object_traversal(field, &result, &context, &value, policy)?;
+            let traversal = parameters.for_object_traversal(field, &result, &context, &value)?;
             let shape = selected_key_tree(&traversal)?.filter(&node_initial_resolution_filter);
             let shape = shape.without_empty_type_branches();
             if shape.is_empty() {
@@ -1170,14 +1115,13 @@ fn fetch_nested_object(
             }
         }
         (EngineResult::Object(object), _) => {
-            let (context, policy) = (&result.local_context, result.resolution_policy);
-            let source = &result.original_source;
+            let (context, source) = (&result.local_context, &result.original_source);
             let object_parameters = if is_parent_field(parameters.step_info.field_definition()?) {
                 let parent = ParentFieldValue::of(source)
                     .ok_or_else(|| illegal_state(format!("Expected ParentFieldValue but got {}", kind_of(source))))?;
-                parameters.for_parent_field_traversal(field, &parent.parameters, context, policy)?
+                parameters.for_parent_field_traversal(field, &parent.parameters, context)?
             } else {
-                parameters.for_object_traversal(field, object, context, source, policy)?
+                parameters.for_object_traversal(field, object, context, source)?
             };
             let mode = mode_for(parameters, object.object_type());
             if !needs_new_stack(parameters) {

@@ -81,9 +81,6 @@ pub trait MatLedger: Send + Sync {
         Ok(None)
     }
 
-    /// The selections of the object at `path` in all materializations together.
-    fn subtree_at<'a>(&'a self, path: &'a MatPath) -> BoxFuture<'a, Outcome<KeyTree>>;
-
     /// Whether these selections are known to be materialized. If this is false they may still be,
     /// which only [`ensure_coverage`](Self::ensure_coverage) finds out.
     fn covers(&self, _requested: &KeyTree) -> bool {

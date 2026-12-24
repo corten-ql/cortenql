@@ -15,7 +15,6 @@ use super::{
 use crate::api::engine_execution_context::ExecutionHandle;
 use crate::api::engine_object_data::{EngineObject, NodeReference};
 use crate::api::engine_selection_set::EngineSelectionSet;
-use crate::api::resolution_policy::ResolutionPolicy;
 use crate::runtime::execution::field_resolver::{prepare_plan_launch, with_node_observation};
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::object_data::lazy::NodeEngineObjectDataImpl;
@@ -76,7 +75,6 @@ impl NodeMat {
             selections: output.clone(),
             filter: self.filter.clone(),
             reader: selection.request.mat.field_value_reader.clone(),
-            policy: ResolutionPolicy::Standard,
         };
         let coverage = output.plus(&finder.find(Some(&data)).await?);
         let launch_after_record = prepare_plan_launch(selection, &plan, shape)?;
