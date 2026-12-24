@@ -10,6 +10,7 @@ use crate::api::support::node_batch::{execute_node_batch, NodeBatchContext};
 use cortenql_engine::api::batch_execution_context::invocation_context_for;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::engine_object_data::EngineObjectData;
+use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::node_resolver_executor::{NodeResolverExecutor, NodeResults, NodeSelector};
 use cortenql_engine::api::resolver_metadata::{ModuleMetadata, ResolverMetadata, ResolverType};
 use cortenql_errors::exceptions::{handle_module_errors_async, FrameworkException, ResolverException, UsageException};
@@ -81,10 +82,38 @@ impl<T: ResolverNode, I: NodeInvoker<T>> NodeResolverExecutor for NodeExecutor<T
     ) -> BoxFuture<'a, Result<NodeResults, Throwable>> {
         async move {
             let results = self.invoker.invoke(self, selectors, context).await?;
-            Ok(selectors.iter().cloned().zip(results).collect())
+            let check = |(selector, result): (&NodeSelector, NodeResult)| {
+                let codec = context.global_id_codec();
+                (selector.clone(), result.and_then(|node| with_requested_id(node, &selector.id, T::NAME, &**codec)))
+            };
+            Ok(selectors.iter().zip(results).map(check).collect())
         }
         .boxed()
     }
+}
+
+/// Fails if the resolver set an ID that is not the requested one. The client always gets the requested ID, so without
+/// this it would get the data of another object with it.
+fn with_requested_id(
+    node: Arc<dyn EngineObjectData>,
+    requested: &str,
+    type_name: &str,
+    codec: &dyn GlobalIDCodec,
+) -> NodeResult {
+    // Without an ID, there is nothing to compare.
+    let id = node.as_sync().and_then(|data| data.get_or_null("id").ok()).and_then(|id| id.to_json());
+    let Some(id) = id.as_ref().and_then(|id| id.as_str()).filter(|id| *id != requested) else { return Ok(node) };
+    // One ID can be written in several ways.
+    let is_same = match (codec.deserialize(id), codec.deserialize(requested)) {
+        (Ok(id), Ok(requested)) => id.type_name == requested.type_name && id.local_id == requested.local_id,
+        _ => false,
+    };
+    if is_same {
+        return Ok(node);
+    }
+    let message =
+        format!("The node resolver for {type_name} was asked for the ID {requested} and gave the object {id}");
+    Err(ResolverException::new(UsageException::new(message, None).into(), type_name).into())
 }
 
 /// Only an object that was built can be the result of a node resolver.
