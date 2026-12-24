@@ -91,6 +91,8 @@ fn redefinitions_and_queries_are_rejected() {
     let error = |sdl: &str| TypeDefinitionRegistry::parse(sdl, "test").err().unwrap().to_string();
     assert!(error("type A { x: Int } type A { y: Int }").contains("tried to redefine existing 'A' type"));
     assert!(error("directive @d on OBJECT directive @d on OBJECT").contains("directive 'd'"));
+    assert!(error("type Int { a: String }").contains("Int is a scalar of GraphQL"));
+    assert!(error("extend enum String { A }").contains("String is a scalar of GraphQL"));
     assert!(error("query { x }").contains("non schema definition language"));
     assert!(!error("type A {").is_empty());
 }

@@ -128,6 +128,13 @@ impl TypeDefinitionRegistry {
             }
             definition => {
                 let name = definition.name().expect("type definitions are named").clone();
+                let is_scalar =
+                    matches!(definition, Definition::ScalarTypeDefinition(_) | Definition::ScalarTypeExtension(_));
+                // Without this, the definition would be left out when the schema is built, without a message.
+                if !is_scalar && GRAPHQL_SPECIFICATION_SCALARS.contains(&name.as_str()) {
+                    let message = format!("{name} is a scalar of GraphQL, so no other type can have this name");
+                    return Err(SchemaProblem::new(message).into());
+                }
                 if definition.is_extension_definition() {
                     self.extensions.entry(name).or_default().push(definition);
                 } else if self.types.contains_key(&name) {
