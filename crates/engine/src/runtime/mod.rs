@@ -21,8 +21,6 @@ pub(crate) mod cell;
 pub(crate) mod constraints;
 pub(crate) mod exceptions;
 pub(crate) mod execution;
-#[cfg(test)]
-pub(crate) mod field_predicate;
 pub(crate) mod incremental;
 pub(crate) mod index;
 pub mod instrumentation;

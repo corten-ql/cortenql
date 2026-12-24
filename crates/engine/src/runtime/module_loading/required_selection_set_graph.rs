@@ -49,9 +49,6 @@ pub struct RequiredSelectionSetGraph {
     resolvers: IndexMap<TypeOrFieldCoordinate, Vec<usize>>,
     /// Like `resolvers`, for the nodes of checkers.
     checkers: IndexMap<TypeOrFieldCoordinate, Vec<usize>>,
-    /// Who selects a coordinate, also if there is no node at that coordinate yet. The flag is
-    /// whether it is a checker.
-    selectors: IndexMap<TypeOrFieldCoordinate, IndexSet<(TypeOrFieldCoordinate, bool)>>,
 }
 impl RequiredSelectionSetGraph {
     /// Adds a selection set of the resolver of the field at `coordinate`.
@@ -72,9 +69,6 @@ impl RequiredSelectionSetGraph {
             return;
         }
         here.push(self.nodes.len());
-        for target in &selected {
-            self.selectors.entry(target.clone()).or_default().insert((coordinate.clone(), is_checker));
-        }
         self.nodes.push(GraphNode { coordinate, is_checker, selected });
     }
 
@@ -88,39 +82,6 @@ impl RequiredSelectionSetGraph {
             }
         }
         Ok(())
-    }
-
-    /// What a new node at `coordinate` must not select if the graph is to stay acyclic.
-    ///
-    /// This treats all nodes of one kind at a coordinate as one, so it may return too much.
-    #[cfg(test)]
-    pub(crate) fn blocked_coordinates(&self, coordinate: &TypeOrFieldCoordinate, is_checker: bool) -> Coordinates {
-        let itself = (!is_checker).then(|| coordinate.clone());
-        // Selecting an ancestor closes a cycle if that gives an edge to it.
-        let ancestors = self.ancestors(coordinate, is_checker).into_iter();
-        let blocked = ancestors.filter(|(ancestor, by_checker)| has_edge(is_checker, ancestor, *by_checker));
-        itself.into_iter().chain(blocked.map(|(ancestor, _)| ancestor)).collect()
-    }
-
-    /// Who leads to this node, or would if the node existed. Leaves out the node itself.
-    #[cfg(test)]
-    fn ancestors(
-        &self,
-        coordinate: &TypeOrFieldCoordinate,
-        is_checker: bool,
-    ) -> IndexSet<(TypeOrFieldCoordinate, bool)> {
-        let target = (coordinate.clone(), is_checker);
-        let mut ancestors = IndexSet::default();
-        let mut queue = std::collections::VecDeque::from([target.clone()]);
-        while let Some((selected, to_checker)) = queue.pop_front() {
-            for selector in self.selectors.get(&selected).into_iter().flatten() {
-                let leads_here = *selector != target && has_edge(selector.1, &selected, to_checker);
-                if leads_here && ancestors.insert(selector.clone()) {
-                    queue.push_back(selector.clone());
-                }
-            }
-        }
-        ancestors
     }
 }
 
