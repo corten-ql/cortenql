@@ -1,10 +1,12 @@
-# Tenants and composition
+# Modules and composition
 
-A *tenant* is one team's part of the service: some schema files, the resolvers for them, and nothing else. The program that runs the service, the *host*, only lists the tenants.
+A *module* is one team's part of the service: some schema files, the resolvers for them, and nothing else. The program that runs the service, the *host*, only lists the modules.
+
+Rust uses the word too: there, a module is what `mod books;` makes, a part of a crate. On these pages, a module is a CortenQL module, and the other one is called a *Rust module*.
 
 ## A module
 
-In a real service each tenant is a library crate in the folder `modules`, a *module*:
+In a real service each module is a library crate in the folder `modules`:
 
 ```text
 my-app/
@@ -21,39 +23,39 @@ One line in `lib.rs` makes the crate a module: `cortenql::module!();`. It reads 
 
 To add a module to an app, run `cortenql add module films`. It creates the crate `modules/films`, adds it to the dependencies of the app, and adds `films::module()` to `compose`. Nothing else changes.
 
-The name of the crate identifies the tenant in errors and metrics.
+The name of the crate identifies the module in errors and metrics.
 
 The types exist only in the compiler. If you want to open them as a file, a `build.rs` can write it: see [Where the generated code is](schema.md#where-the-generated-code-is).
 
 ## By hand
 
-The parts of `module!` also work alone, for example for several small tenants in one crate:
+The parts of `module!` also work alone, for example for several small modules in one crate:
 
 ```rust,ignore
-{{#include ../../snippets/src/tenants.rs:books}}
+{{#include ../../snippets/src/modules.rs:books}}
 ```
 
-`schema!` generates the types of the files that you list. `tenant_module!` collects every `#[resolver]` in the Rust module it is called in and in the modules below.
+`schema!` generates the types of the files that you list. `resolvers!` collects every `#[resolver]` in the Rust module it is called in and in the Rust modules below.
 
 ## The host
 
 ```rust,ignore
-{{#include ../../snippets/src/tenants.rs:host}}
+{{#include ../../snippets/src/modules.rs:host}}
 ```
 
-Both tenants add to the same `Query`, and a client sees one schema:
+Both modules add to the same `Query`, and a client sees one schema:
 
 ```graphql
-{{#include ../../snippets/requests/tenants.graphql}}
+{{#include ../../snippets/requests/modules.graphql}}
 ```
 
 ```json
-{{#include ../../snippets/requests/tenants.json}}
+{{#include ../../snippets/requests/modules.json}}
 ```
 
-Leave a tenant out of the list, and its fields are gone from the schema. Nothing else has to change.
+Leave a module out of the list, and its fields are gone from the schema. Nothing else has to change.
 
-`build()` checks that the parts fit: every field with `@resolver` has exactly one resolver, no two tenants define the same thing, and everything that resolvers [require](required-selections.md) exists. A service that starts has passed these checks.
+`build()` checks that the parts fit: every field with `@resolver` has exactly one resolver, no two modules define the same thing, and everything that resolvers [require](required-selections.md) exists. A service that starts has passed these checks.
 
 ## When types refer to each other
 

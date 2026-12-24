@@ -1,7 +1,7 @@
 use super::starwars::*;
 use super::*;
 use crate::runtime::registration::Services;
-use crate::runtime::{fragment, provide, resolver, tenant_module};
+use crate::runtime::{fragment, provide, resolver, resolvers};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 trait Names: Send + Sync {
@@ -20,8 +20,8 @@ struct Prefix(&'static str);
 mod team {
     use super::*;
 
-    pub fn module(services: Services) -> Result<TenantModule> {
-        tenant_module!("team", services)
+    pub fn module(services: Services) -> Result<Resolvers> {
+        resolvers!("team", services)
     }
 
     #[resolver]
@@ -60,8 +60,8 @@ mod team {
 mod summaries {
     use super::*;
 
-    pub fn module() -> Result<TenantModule> {
-        tenant_module!("summaries")
+    pub fn module() -> Result<Resolvers> {
+        resolvers!("summaries")
     }
 
     #[fragment]
@@ -89,8 +89,8 @@ mod summaries {
 mod strangers {
     use super::*;
 
-    pub fn module() -> Result<TenantModule> {
-        tenant_module!("strangers")
+    pub fn module() -> Result<Resolvers> {
+        resolvers!("strangers")
     }
 
     #[resolver(object = "...Basics")]
@@ -102,8 +102,8 @@ mod strangers {
 mod provided {
     use super::*;
 
-    pub fn module(services: Services) -> Result<TenantModule> {
-        tenant_module!("provided", services)
+    pub fn module(services: Services) -> Result<Resolvers> {
+        resolvers!("provided", services)
     }
 
     /// How often the greeting was made. The test gives it.
@@ -165,8 +165,8 @@ mod unprovided {
     pub mod twice {
         use super::*;
 
-        pub fn module() -> Result<TenantModule> {
-            tenant_module!("twice")
+        pub fn module() -> Result<Resolvers> {
+            resolvers!("twice")
         }
         #[provide]
         fn one() -> Count {
@@ -181,8 +181,8 @@ mod unprovided {
     pub mod circle {
         use super::*;
 
-        pub fn module() -> Result<TenantModule> {
-            tenant_module!("circle")
+        pub fn module() -> Result<Resolvers> {
+            resolvers!("circle")
         }
         #[provide]
         fn count(seed: Arc<u8>) -> Count {
@@ -197,8 +197,8 @@ mod unprovided {
     pub mod orphan {
         use super::*;
 
-        pub fn module() -> Result<TenantModule> {
-            tenant_module!("orphan")
+        pub fn module() -> Result<Resolvers> {
+            resolvers!("orphan")
         }
         #[provide]
         fn count(seed: Arc<u8>) -> Count {
@@ -211,8 +211,8 @@ mod unprovided {
 mod team_two {
     use super::*;
 
-    pub fn module() -> Result<TenantModule> {
-        tenant_module!("team-two")
+    pub fn module() -> Result<Resolvers> {
+        resolvers!("team-two")
     }
 
     #[resolver]
@@ -289,7 +289,7 @@ async fn a_given_service_is_used_in_place_of_a_provided_one() {
 #[test]
 fn services_that_cannot_be_made_are_named() {
     let count = "cortenql_module::runtime::tests::registration_test::unprovided::Count";
-    let message = |module: Result<TenantModule>| (*module.err().unwrap()).to_string();
+    let message = |module: Result<Resolvers>| (*module.err().unwrap()).to_string();
     let twice = format!("Resolver film_count needs a {count}, which the module provides more than once");
     assert_eq!(twice, message(unprovided::twice::module()));
     let circle = format!("Provided services need each other in a circle: {count} needs u8 needs {count}");

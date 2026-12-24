@@ -12,7 +12,7 @@ Most GraphQL services start with one team and one schema, and that works well. I
 
 | You want | CortenQL gives you |
 | --- | --- |
-| Clear ownership | Each team has a [tenant](concepts/tenants.md): a crate of its own with its part of the schema and its resolvers. Leaving out a tenant removes its fields, and nothing else changes. |
+| Clear ownership | Each team has a [module](concepts/modules.md): a crate of its own with its part of the schema and its resolvers. Leaving out a module removes its fields, and nothing else changes. |
 | Data of another team, without its code | A resolver [requires fields](concepts/required-selections.md) of the schema. The engine resolves them first, whoever implements them. |
 | One place that loads an object | A [node resolver](concepts/nodes.md) for each type. Everybody else refers to the object by its ID. |
 | One call for a list | A [batch resolver](concepts/batching.md) gets all items at once. |
@@ -26,14 +26,14 @@ These ideas are not new. They are those of [Viaduct](project/viaduct.md), which 
 | | A library that derives the schema from Rust types | A gateway in front of several GraphQL services | CortenQL |
 | --- | --- | --- | --- |
 | The schema is written as | Rust types and attributes | GraphQL files, one set for each service | GraphQL files, one part for each team |
-| Teams are separated by | modules of one program, by agreement | services and the network | crates, one tenant each |
+| Teams are separated by | modules of one program, by agreement | services and the network | crates, one module each |
 | Data of another team comes from | a call to its code | another request through the gateway | fields that the resolver requires |
 | It runs as | one program | a gateway and a service for each team | one program |
 
 ## When something else is better
 
-- **A small service of one team.** Schema files, tenants and generated types have a cost that pays off with many contributors. A library that derives the schema from Rust types is simpler.
-- **Resolvers in several languages or processes.** All tenants of a service are Rust crates in one program. CortenQL is not a gateway.
+- **A small service of one team.** Schema files, modules of their own and generated types have a cost that pays off with many contributors. A library that derives the schema from Rust types is simpler.
+- **Resolvers in several languages or processes.** All modules of a service are Rust crates in one program. CortenQL is not a gateway.
 - **Subscriptions without work of your own.** A service can have them, and `reactive_execute` gives a result for each event. Sending these to the clients is up to your server.
 - **Production, today.** The engine follows one that Airbnb runs, and it is [tested against it](project/correctness.md), but this port is at version 0.1 and has not been used in production.
 

@@ -1,4 +1,4 @@
-//! [`TenantModule`]: the resolvers of one tenant, and how they become what the engine loads.
+//! [`Resolvers`]: the resolvers of one module, and how they become what the engine loads.
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -33,10 +33,10 @@ type CreateField = Arc<dyn Fn(&ModuleInfo) -> Result<Arc<dyn FieldResolverExecut
 /// Creates the executor of a node resolver.
 type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Send + Sync>;
 
-/// The resolvers of one tenant: a list of resolvers for fields and node types, and the named fragments they
+/// The resolvers of one module: a list of resolvers for fields and node types, and the named fragments they
 /// share.
 ///
-/// Normally made with [`tenant_module!`](crate::tenant_module!), which finds the resolvers that have
+/// Normally made with [`resolvers!`](crate::resolvers!), which finds the resolvers that have
 /// `#[resolver]`. A type that implements one of the traits in `crate::api::resolver` can also be added by
 /// hand. That is for generic resolvers and for tests.
 ///
@@ -44,16 +44,16 @@ type CreateNode = Arc<dyn Fn(&ModuleInfo) -> Arc<dyn NodeResolverExecutor> + Sen
 ///
 /// ```ignore
 /// // With `#[resolver]` on the resolvers:
-/// pub fn module(catalog: Arc<Catalog>) -> Result<TenantModule> {
-///     tenant_module!("products", Services::default().with(catalog))
+/// pub fn module(catalog: Arc<Catalog>) -> Result<Resolvers> {
+///     resolvers!("products", Services::default().with(catalog))
 /// }
 ///
 /// // By hand:
-/// TenantModule::new("starwars").with_node(CharacterResolver { database }).with_field(FilmCount)
+/// Resolvers::new("starwars").with_node(CharacterResolver { database }).with_field(FilmCount)
 /// ```
 #[derive(Clone)]
-pub struct TenantModule {
-    /// The name of the tenant, for logs and the attribution of errors.
+pub struct Resolvers {
+    /// The name of the module, for logs and the attribution of errors.
     name: String,
     /// The field resolvers, by type and field name.
     fields: Vec<(String, String, CreateField)>,
@@ -63,12 +63,12 @@ pub struct TenantModule {
     named_fragments: Vec<String>,
 }
 
-impl TenantModule {
-    /// A module without resolvers. `name` identifies the tenant in logs and in the attribution of errors.
+impl Resolvers {
+    /// A module without resolvers. `name` identifies the module in logs and in the attribution of errors.
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into(), fields: vec![], nodes: vec![], named_fragments: vec![] }
     }
-    /// The name that the module was created with. It identifies the tenant in errors and in metrics.
+    /// The name that the module was created with. It identifies the module in errors and in metrics.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -96,7 +96,7 @@ impl TenantModule {
         self.add_node::<T, _>(Batched(Arc::new(resolver)))
     }
     /// Adds a document of fragments that all operations and required selections of the module can use by name.
-    /// Can be called several times. `tenant_module!` calls it for each constant with `#[fragment]`. The document is parsed by [`resolvers`](Self::resolvers).
+    /// Can be called several times. `resolvers!` calls it for each constant with `#[fragment]`. The document is parsed by [`resolvers`](Self::resolvers).
     pub fn with_named_fragments(mut self, document: impl Into<String>) -> Self {
         self.named_fragments.push(document.into());
         self
@@ -200,12 +200,12 @@ fn selection_set_variable(variable: Variable) -> SelectionSetVariable {
 }
 
 /// The resolvers of these modules, for `Builder::with_modules` of the service. Fails with the first error of
-/// [`TenantModule::resolvers`].
+/// [`Resolvers::resolvers`].
 ///
 /// ```ignore
 /// let builder = CortenQL::builder().with_schema_configuration(schema);
 /// builder.with_modules(load_modules([resolvers::module()?])?).build().await
 /// ```
-pub fn load_modules(modules: impl IntoIterator<Item = TenantModule>) -> Result<Vec<ModuleResolvers>, Throwable> {
-    modules.into_iter().map(TenantModule::resolvers).collect()
+pub fn load_modules(modules: impl IntoIterator<Item = Resolvers>) -> Result<Vec<ModuleResolvers>, Throwable> {
+    modules.into_iter().map(Resolvers::resolvers).collect()
 }

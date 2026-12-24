@@ -53,7 +53,7 @@ impl<T> GlobalID<T> {
     pub fn type_name(&self) -> &str {
         &self.type_name
     }
-    /// The ID within the type, as the tenant that owns the type defines it, such as a database key.
+    /// The ID within the type, as the module that owns the type defines it, such as a database key.
     pub fn internal_id(&self) -> &str {
         &self.internal_id
     }

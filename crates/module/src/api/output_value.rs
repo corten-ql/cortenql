@@ -35,7 +35,7 @@ pub trait OutputValue: Sized + Send {
     }
 }
 
-/// A `TenantUsageException` with this message: the tenant's code used the API in an invalid way.
+/// A `TenantUsageException` with this message: the module's code used the API in an invalid way.
 pub(crate) fn usage_error(message: String) -> Throwable {
     TenantUsageException::new(message, None).into()
 }

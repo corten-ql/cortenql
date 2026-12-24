@@ -1,19 +1,19 @@
-//! The page about tenants. In a real service, both modules are crates.
+//! The page about modules. In a real service, both modules are crates.
 use cortenql::prelude::*;
 
-/// The tenant of the team that owns the books.
+/// The module of the team that owns the books.
 // ANCHOR: books
 pub mod books {
     use cortenql::prelude::*;
 
     mod generated {
-        cortenql::schema!("schemas/tenants_books.graphqls");
+        cortenql::schema!("schemas/modules_books.graphqls");
     }
     use generated::query;
 
-    /// What the host gets to see of this tenant.
-    pub fn tenant() -> Result<Tenant> {
-        Ok(Tenant::new(generated::SDL, tenant_module!("books")?))
+    /// What the host gets to see of this module.
+    pub fn module() -> Result<Module> {
+        Ok(Module::new(generated::SDL, resolvers!("books")?))
     }
 
     #[resolver]
@@ -23,18 +23,18 @@ pub mod books {
 }
 // ANCHOR_END: books
 
-/// The tenant of the team that organizes readings.
+/// The module of the team that organizes readings.
 pub mod events {
     use cortenql::prelude::*;
 
     mod generated {
-        cortenql::schema!("schemas/tenants_events.graphqls");
+        cortenql::schema!("schemas/modules_events.graphqls");
     }
     use generated::query;
 
-    /// What the host gets to see of this tenant.
-    pub fn tenant() -> Result<Tenant> {
-        Ok(Tenant::new(generated::SDL, tenant_module!("events")?))
+    /// What the host gets to see of this module.
+    pub fn module() -> Result<Module> {
+        Ok(Module::new(generated::SDL, resolvers!("events")?))
     }
 
     #[resolver]
@@ -44,13 +44,13 @@ pub mod events {
 }
 
 // ANCHOR: host
-/// The host lists the tenants that it serves.
+/// The host lists the modules that it serves.
 pub async fn service() -> Result<CortenQL> {
-    compose([books::tenant()?, events::tenant()?])?.build().await
+    compose([books::module()?, events::module()?])?.build().await
 }
 // ANCHOR_END: host
 
 /// The same service without the events.
 pub async fn books_only() -> Result<CortenQL> {
-    compose([books::tenant()?])?.build().await
+    compose([books::module()?])?.build().await
 }

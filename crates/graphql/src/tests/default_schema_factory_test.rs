@@ -15,7 +15,6 @@ const STRICT: AddDefaults = AddDefaults {
     include_node_queries: IncludeNodeSchema::IfUsed,
     force_add_root_types: false,
     allow_existing: false,
-    airbnb_mode_enabled: false,
 };
 const ALLOW_EXISTING: AddDefaults = AddDefaults { allow_existing: true, ..STRICT };
 
@@ -271,9 +270,6 @@ fn validates_an_existing_page_info_type() {
 
     let extra = sdl(&[&full[..], &["totalCount: Int"]].concat());
     check(&extra, &["extra fields: 'totalCount'"]);
-    let airbnb_mode = AddDefaults { airbnb_mode_enabled: true, ..ALLOW_EXISTING };
-    try_defaults(&extra, airbnb_mode).unwrap();
-    assert_rejected(&replaced(0, ""), airbnb_mode, &["hasNextPage"]);
 }
 
 #[test]

@@ -33,7 +33,7 @@ use syn::{parse_macro_input, Error, LitStr, Token};
 /// compiler: nothing is written to the sources. Cargo builds the crate again when one of the files changes or is
 /// removed. It does not see a file that is new in a folder until a source file of the crate changes too; in a
 /// debug build, `compose` fails and says so. `SDL` is the text of the files in their order, each followed by a newline,
-/// and it is what a `Tenant` gives to the service.
+/// and it is what a `Module` gives to the service.
 ///
 /// It is a compile error if a file cannot be read or the schema is not valid; the message names the file. Call
 /// the macro once in a module, since each call defines `SDL`.
@@ -68,7 +68,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
     quote!(::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/schema.rs"));).into()
 }
 
-/// Makes a function a resolver, which `cortenql::module!` and `tenant_module!` find. Goes on an `async fn`.
+/// Makes a function a resolver, which `cortenql::module!` and `resolvers!` find. Goes on an `async fn`.
 ///
 /// The first parameter says what the function resolves:
 ///
@@ -103,7 +103,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 ///
 /// The function is not changed, so Rust code can call it as well. The attribute writes a struct with the services, whose
 /// `impl` of the trait calls the function, and adds an entry to a list that the linker collects, with the path of the
-/// Rust module, so that `tenant_module!` can take the resolvers of its module.
+/// Rust module, so that `resolvers!` can take the resolvers of its module.
 ///
 /// ```ignore
 /// #[resolver]
@@ -128,7 +128,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// ```
 ///
 /// A generic function is a compile error. For a generic resolver, implement one of the traits in
-/// `cortenql::module::api::resolver`, and add it with the methods of `TenantModule`.
+/// `cortenql::module::api::resolver`, and add it with the methods of `Resolvers`.
 #[proc_macro_attribute]
 pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
     function::expand(arguments.into(), item.into()).into()
@@ -140,7 +140,7 @@ pub fn resolver(arguments: TokenStream, item: TokenStream) -> TokenStream {
 ///
 /// The constant itself is not changed, so Rust code can use it as well. The attribute adds an entry to a list that
 /// the linker collects, with the path of the Rust module, in the same way as [`#[resolver]`](macro@resolver).
-/// `cortenql::module!` and `tenant_module!` take the entries of their module, so a fragment is only known to the
+/// `cortenql::module!` and `resolvers!` take the entries of their module, so a fragment is only known to the
 /// module it is written in.
 ///
 /// A syntax mistake in a string literal is a compile error. A field that the type does not have, and two
