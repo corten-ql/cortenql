@@ -140,7 +140,7 @@ Shrinking order: fewer root fields, shallower selections, fewer fragments, fewer
 
 ### A. Specification executor
 
-`reference::execute(schema, world_with_behaviours_resolved, operation, variables) -> Response`. A direct transcription of the GraphQL specification (October 2021 plus `@oneOf`): CoerceVariableValues, CollectFields, ExecuteField, CompleteValue, null propagation, serial execution of mutations, response key order. Written for clarity, synchronous, recursive, no caching, no plan. Start from the `Reference` struct of the existing test and extend it; do not read `crates/engine/src/runtime/execution/` while writing it. Upstream differs from the specification in what it accepts for variables (`LegacyInputInterceptor`) and in how it turns scalars into text. There the oracle follows upstream, as recorded from graphql-java in `conformance/suite/golden/`.
+`reference::execute(schema, world_with_behaviours_resolved, operation, variables) -> Response`. A direct transcription of the GraphQL specification (October 2021 plus `@oneOf`): CoerceVariableValues, CollectFields, ExecuteField, CompleteValue, null propagation, serial execution of mutations, response key order. Written for clarity, synchronous, recursive, no caching, no plan. Start from the `Reference` struct of the existing test and extend it; do not read `crates/engine/src/runtime/execution/` while writing it. Upstream differs from the specification in how it turns scalars into text. There the oracle follows upstream, as recorded from graphql-java in `conformance/suite/golden/`.
 
 Introspection is not transcribed. `apollo-compiler` executes introspection itself (`apollo_compiler::introspection`); use that as the oracle for `__schema` and `__type`, against the client schema of the request.
 

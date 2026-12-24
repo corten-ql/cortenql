@@ -89,9 +89,7 @@ examples = ["jvm: 022-subquery-with-empty-object"]
 id = "024-messages-of-scalars"
 title = "A few messages about scalars are not those of graphql-java"
 examples = [
-    'scalar: Float variable "1e400"',
     'scalar: Time parseValue "10:00:00+19:00"',
-    'scalar: Time variable "10:00:00+19:00"',
     'scalar: Time serialize "10:00:00+19:00"',
 ]
 

@@ -23,7 +23,6 @@ use crate::runtime::execution::collect_fields::{
 };
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_resolution_result::FetchedValue;
-use crate::runtime::execution::legacy_input_interceptor::legacy_input_interceptor;
 use crate::runtime::execution::object_engine_result::{Key, ObjectEngineResult};
 use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters};
 use crate::runtime::mat::{MatSource, PlanContext};
@@ -255,8 +254,7 @@ impl VariableSource {
                 raw.extend(resolver.resolve(&resolve_context, &context).await?);
             }
             let schema = self.context.full_schema().schema();
-            coerce_variable_values(schema, &plan.variable_definitions, &raw, Some(legacy_input_interceptor))
-                .map(Arc::new)
+            coerce_variable_values(schema, &plan.variable_definitions, &raw, None).map(Arc::new)
         }
         .boxed()
     }

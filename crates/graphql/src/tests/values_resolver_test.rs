@@ -147,6 +147,8 @@ fn invalid_variables() {
         ),
         ("$v: Color", json!({ "v": "BLUE" }), "Invalid input for enum 'Color'. No value found for name 'BLUE'"),
         ("$v: String", json!({ "v": 1 }), "Expected a String input, but it was a 'Integer'"),
+        ("$v: Boolean", json!({ "v": "true" }), "Expected a Boolean input, but it was a 'String'"),
+        ("$v: Float", json!({ "v": "1.2" }), "Expected a Number input, but it was a 'String'"),
     ] {
         let error = coerce_variables(definitions, raw).unwrap_err();
         assert!(error.is::<InvalidVariableException>(), "{definitions}");
