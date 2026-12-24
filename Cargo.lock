@@ -346,6 +346,8 @@ version = "0.1.0"
 dependencies = [
  "apollo-parser",
  "clap",
+ "proc-macro2",
+ "syn 2.0.119",
  "tempfile",
  "toml_edit",
 ]
