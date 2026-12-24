@@ -4,23 +4,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use cortenql_errors::throwable::Throwable;
 use futures_util::StreamExt;
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::Semaphore;
 
 use super::harness::*;
 use crate::api::engine_object_data::EngineObjectData;
-use crate::api::execution_result::{
-    EngineExecutionResult, ExecutionResult, IncrementalEntry, IncrementalUpdate, PendingEntry, UpdateStream,
-};
+use crate::api::execution_result::{EngineExecutionResult, IncrementalEntry, PendingEntry, UpdateStream};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::node_resolver_executor::NodeSelector;
 use crate::api::resolver_error::PathSegment;
 use crate::api::result_path::ResultPath;
-use crate::api::ExecutionInput;
-use crate::runtime::execution::parameters::ExecutionParameters;
-use crate::runtime::instrumentation::{IncrementalObserver, Instrumentation};
 
 const SDL: &str = "extend type Query { hero: Hero a: A g: G }
     type Hero { id: ID name: String nonNullName: String! friends: [Friend] nested: Nested other: Nested }
@@ -880,152 +874,4 @@ async fn requests_without_parts() {
     let result = runner.run_incrementally("{ hero { unknown } ... @defer { a { some } } }", json!({})).await;
     let EngineExecutionResult::Complete(result) = result else { panic!("expected errors") };
     assert_eq!((None, 1), (result.data, result.errors.len()));
-}
-
-/// Writes down what a client gets, and can change it.
-#[derive(Default, Clone)]
-struct Recording {
-    log: Arc<Mutex<Vec<String>>>,
-    cannot_observe: bool,
-    change: Option<fn(&mut ExecutionResult, &ResultPath) -> Outcome<()>>,
-}
-impl Instrumentation for Recording {
-    fn begin_incremental_execution(&self, _: &ExecutionParameters) -> Outcome<Option<Arc<dyn IncrementalObserver>>> {
-        self.log.lock().unwrap().push("begin".into());
-        if self.cannot_observe {
-            return Err(failure("no"));
-        }
-        Ok(Some(Arc::new(self.clone())))
-    }
-    fn instrument_execution_group_result(
-        &self,
-        mut result: ExecutionResult,
-        parameters: &ExecutionParameters,
-    ) -> Outcome<ExecutionResult> {
-        if let Some(change) = self.change {
-            change(&mut result, parameters.path())?;
-        }
-        Ok(result)
-    }
-}
-impl IncrementalObserver for Recording {
-    fn on_initial_result(&self, result: &ExecutionResult, pending: &[PendingEntry]) {
-        self.log.lock().unwrap().push(format!("initial {} {}", data(result), pending.len()));
-    }
-    fn on_update(&self, update: &IncrementalUpdate) {
-        self.log.lock().unwrap().push(format!("update {}", update.has_next));
-    }
-    fn on_completed(&self, failure: Option<&Throwable>) {
-        let end = failure.map_or("success", |failure| if failure.is_cancellation() { "cancelled" } else { "failure" });
-        self.log.lock().unwrap().push(format!("completed {end}"));
-    }
-}
-impl Recording {
-    fn engine(&self, module: Module) -> Runner {
-        let recording = Arc::new(self.clone());
-        module.config(|config| config.instrumentation = recording).engine()
-    }
-    fn take(&self) -> Vec<String> {
-        std::mem::take(&mut *self.log.lock().unwrap())
-    }
-}
-
-#[tokio::test]
-async fn observers() {
-    let recording = Recording::default();
-    let name = gate();
-    let runner = recording.engine(fixture().field("Hero.name", behind(&name, "Luke")));
-    let query = "{ hero { id ... @defer { name } } }";
-    let mut client = Client::start(&runner, query).await;
-    let initial = r#"initial {"hero":{"id":"1"}} 1"#;
-    assert_eq!(["begin", initial], recording.take()[..]);
-    name.add_permits(1);
-    client.finish().await;
-    assert_eq!(["update false", "completed success"], recording.take()[..]);
-
-    // The client goes away.
-    drop(Client::start(&runner, query).await);
-    let is_done = async {
-        while recording.log.lock().unwrap().len() < 3 {
-            tokio::task::yield_now().await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), is_done).await.expect("the request goes on");
-    assert_eq!(["begin", initial, "completed cancelled"], recording.take()[..]);
-
-    // Nothing is deferred.
-    Client::start(&runner, "{ hero { id } }").await;
-    assert_eq!(["begin", r#"initial {"hero":{"id":"1"}} 0"#, "completed success"], recording.take()[..]);
-    runner.run("{ hero { id ... @defer { friends { id } } } }").await;
-    assert!(recording.take().is_empty());
-
-    // Results are delivered even if they cannot be observed.
-    let recording = Recording { cannot_observe: true, ..Default::default() };
-    let runner = recording.engine(fixture());
-    assert_parts(&runner, query, json!({ "hero": { "id": "1" } }), &[r#"/hero {"name":"Luke"}"#], &["/hero"]).await;
-    assert_eq!(["begin"], recording.take()[..]);
-}
-
-#[tokio::test]
-async fn instrumented_parts() {
-    let engine = |change| Recording { change: Some(change), ..Default::default() }.engine(fixture());
-    let query = "{ hero { id
-        ... @defer(label: \"a\") { name nested { name ... @defer(label: \"b\") { deeper { foo } } } }
-        ... @defer(label: \"c\") { friends { id } } } }";
-    let initial = json!({ "hero": { "id": "1" } });
-    let friends = r#"/hero {"friends":[{"id":"2"},{"id":"3"},{"id":"4"}]}"#;
-
-    // Nothing is delivered below what was removed.
-    let runner = engine(|result, path| {
-        if let (false, Some(data)) = (path.is_root(), &mut result.data) {
-            if data.contains_key("nested") {
-                data.insert("nested".into(), JsonValue::Null);
-                data.insert("more".into(), json!(1));
-            }
-        }
-        Ok(())
-    });
-    let patches = [r#"/hero {"name":"Luke","nested":null,"more":1}"#, friends];
-    let mut client = Client::start(&runner, query).await;
-    assert_eq!(initial, client.data);
-    client.finish().await;
-    client.assert(&patches, &["/hero a", "/hero c"]);
-
-    // A failure is about one group.
-    let runner = engine(|result, _| match &result.data {
-        Some(data) if data.contains_key("nested") => Err(failure("no")),
-        _ => Ok(()),
-    });
-    assert_parts(&runner, query, initial, &[friends], &["/hero a ! /hero", "/hero c"]).await;
-}
-
-/// Instrumentation also sees the first part, if others follow.
-#[tokio::test]
-async fn instrumented_first_parts() {
-    let engine = |change| Recording { change: Some(change), ..Default::default() }.engine(fixture());
-    let query = "{ a { some } hero { id ... @defer { name } } }";
-    // Nothing is left to deliver later.
-    let runner = engine(|result, _| {
-        result.data.as_mut().unwrap().shift_remove("hero");
-        Ok(())
-    });
-    let result = runner.run_incrementally(query, json!({})).await;
-    let EngineExecutionResult::Complete(result) = result else { panic!("expected a complete result") };
-    assert_eq!(json!({ "a": { "some": "some" } }), data(&result));
-
-    let input = || ExecutionInput::builder().operation_text(query).build().unwrap();
-    let cases: [(fn(&mut ExecutionResult, &ResultPath) -> Outcome<()>, &str); 2] = [
-        (
-            |result, _| {
-                let _: () = result.data = None;
-                Ok(())
-            },
-            "must contain errors",
-        ),
-        (|_, _| Err(failure("broken hook")), "broken hook"),
-    ];
-    for (change, message) in cases {
-        let failure = engine(change).engine.execute(input(), true).await.expect_err("the request fails");
-        assert!(format!("{failure:?}").contains(message), "{failure:?}");
-    }
 }

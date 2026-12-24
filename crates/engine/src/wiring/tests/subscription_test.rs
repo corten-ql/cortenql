@@ -11,7 +11,6 @@ use super::harness::*;
 use crate::api::engine_value::EngineValue;
 use crate::api::event_source::EventSource;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult, SubscriptionResults};
-use crate::api::graphql_error::GraphQLError;
 use crate::api::ExecutionInput;
 use crate::runtime::instrumentation::{Instrumentation, Observation, Observer};
 
@@ -171,7 +170,6 @@ async fn a_failure_of_the_events_is_the_last_result() {
 /// Counts the requests, and how many of them have errors.
 #[derive(Default)]
 struct Counting {
-    parsed: AtomicUsize,
     executed: AtomicUsize,
     failed: Arc<AtomicUsize>,
 }
@@ -187,27 +185,19 @@ impl Instrumentation for Counting {
         self.executed.fetch_add(1, SeqCst);
         Ok(Some(Arc::new(CountErrors(self.failed.clone()))))
     }
-    fn begin_validation(
-        &self,
-        _: &ExecutionInput,
-        _: &Arc<apollo_compiler::ast::Document>,
-    ) -> Outcome<Observation<Vec<GraphQLError>>> {
-        self.parsed.fetch_add(1, SeqCst);
-        Ok(None)
-    }
 }
 
 #[tokio::test]
 async fn the_start_and_each_event_are_measured() {
     let (books, counting) = (Books::default(), Arc::new(Counting::default()));
     let runner = books.runner(|module| module.config(|config| config.instrumentation = counting.clone()));
-    let counts = || [&counting.parsed, &counting.executed, &*counting.failed].map(|count| count.load(SeqCst));
+    let counts = || [&counting.executed, &*counting.failed].map(|count| count.load(SeqCst));
     let mut results = start(&runner, "subscription { count }").await;
-    assert_eq!([1, 1, 0], counts());
+    assert_eq!([1, 0], counts());
     books.send(Ok(json!(1)));
     next(&mut results).await.unwrap();
-    assert_eq!([1, 2, 0], counts());
+    assert_eq!([2, 0], counts());
     books.send(Ok(json!(null)));
     next(&mut results).await.unwrap();
-    assert_eq!([1, 3, 1], counts());
+    assert_eq!([3, 1], counts());
 }

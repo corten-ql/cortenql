@@ -12,7 +12,6 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::ExecutionInput;
 use crate::runtime::incremental::directive_validation::validate_incremental_directives;
-use crate::runtime::instrumentation::{completed, dispatched, Instrumentation};
 use crate::wiring::query_limits::QueryLimits;
 
 /// The result of something that fails only if an instrumentation or the engine itself fails.
@@ -55,28 +54,18 @@ impl PreparsedDocumentProvider for NoOpPreparsedDocumentProvider {
 }
 
 /// Parses the operation text and validates the document against `schema`, including the rules for
-/// `@defer` and the limits. Both steps are reported to the instrumentation.
-///
-/// What is wrong with the document is in the result. `Err` only if the instrumentation fails.
+/// `@defer` and the limits. What is wrong with the document is in the result.
 pub(crate) fn parse_and_validate(
     schema: &EngineSchema,
     limits: &QueryLimits,
     input: &ExecutionInput,
-    instrumentation: &dyn Instrumentation,
-) -> Outcome<PreparsedDocument> {
-    let observation = instrumentation.begin_parse(input)?;
-    dispatched(&observation)?;
+) -> PreparsedDocument {
     let document = match parse(input.operation_text()) {
         Ok(document) => document,
         Err(error) => {
-            completed(&observation, Err(&Throwable::message(error.message.clone())))?;
-            return Ok(PreparsedDocument { document: None, errors: [error].into() });
+            return PreparsedDocument { document: None, errors: [error].into() };
         }
     };
-    completed(&observation, Ok(&document))?;
-
-    let observation = instrumentation.begin_validation(input, &document)?;
-    dispatched(&observation)?;
     let mut errors = validate_document(schema.schema(), &document);
     if !errors.iter().any(|error| error.error_type.is_limit()) {
         errors.extend(validate_incremental_directives(&document, schema));
@@ -85,8 +74,7 @@ pub(crate) fn parse_and_validate(
         errors.extend(limits.check(&document));
     }
     let errors: Vec<_> = errors.into_iter().map(to_graph_ql_error).collect();
-    completed(&observation, Ok(&errors))?;
-    Ok(PreparsedDocument { errors: errors.into(), document: Some(document) })
+    PreparsedDocument { errors: errors.into(), document: Some(document) }
 }
 
 /// Parses the text of an operation. A document without definitions is a syntax error, and of several

@@ -7,10 +7,8 @@ use serde_json::{json, Value as JsonValue};
 use super::harness::*;
 use super::selective_helpers::*;
 use crate::api::engine_value::EngineValue;
-use crate::api::execution_attribution::AttributionType;
 use crate::api::global_id_codec::GlobalIDCodec;
 use crate::api::global_id_codec_default::GlobalIDCodecDefault;
-use crate::runtime::instrumentation::{Call, Instrumentation, ResolverCall};
 
 /// `Foo` nodes with those of the fields that are selected.
 fn giving(fields: JsonValue) -> NodeResolver {
@@ -318,21 +316,10 @@ async fn skipped_selections_do_not_hide_required_ones() {
     engine.assert_data("{ b }", json!({ "b": 60 })).await;
 }
 
-/// Counts the node resolvers that run.
-struct CountNodes(Count);
-impl Instrumentation for CountNodes {
-    fn around_resolver<'a>(&'a self, resolver: ResolverCall<'a>, call: Call<'a, EngineValue>) -> Call<'a, EngineValue> {
-        if resolver.metadata.name == "Node:Foo" {
-            self.0.next();
-        }
-        call
-    }
-}
-
 #[tokio::test]
 async fn a_node_is_resolved_once() {
-    let (calls, instrumented) = (Count::default(), Count::default());
-    let (count, instrumentation) = (calls.clone(), CountNodes(instrumented.clone()));
+    let (calls, recording) = (Count::default(), Arc::new(Recording::default()));
+    let (count, instrumentation) = (calls.clone(), recording.clone());
     let foo = selective_node("Foo", move |_, _| {
         count.next();
         Ok(json!({ "x": 1 }))
@@ -340,10 +327,10 @@ async fn a_node_is_resolved_once() {
     let engine = module(FOO)
         .field("Query.foo", refer("Foo", "foo"))
         .node("Foo", foo)
-        .config(|config| config.instrumentation = Arc::new(instrumentation))
+        .config(|config| config.instrumentation = instrumentation)
         .engine();
     engine.assert_data("{ foo { x } }", json!({ "foo": { "x": 1 } })).await;
-    assert_eq!((1, 1), (calls.get(), instrumented.get()));
+    assert_eq!((1, 1), (calls.get(), recording.calls("Node:Foo").len()));
 
     // With the selections of all occurrences.
     let seen = Arc::new(Mutex::new(vec![]));
@@ -570,12 +557,7 @@ async fn instrumentation() {
         .config(|config| config.instrumentation = instrumentation)
         .engine();
     engine.assert_data("query FetchFoo { foo { x } }", json!({ "foo": { "x": 2 } })).await;
-    let nodes = recording.nodes("Foo");
-    assert_eq!(vec![None, None], nodes.iter().map(|node| node.failure()).collect::<Vec<_>>());
-    let required_by = |index: usize| nodes[index].subject.required_by.as_ref().unwrap().attribution_type();
-    let types = [required_by(0), required_by(1)];
-    assert!(types.contains(&Some(AttributionType::Operation)), "{types:?}");
-    assert!(types.contains(&Some(AttributionType::Resolver)), "{types:?}");
+    assert_eq!(vec![None, None], recording.calls("Node:Foo"));
 
     // The reference is the source of the fields.
     let (sources, probe) = sources("/foo/x");

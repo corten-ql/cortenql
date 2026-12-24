@@ -76,8 +76,10 @@ One `Instrumentation` with per-request state from `for_request` replaces the cha
 
 There is no separate instrumentation of resolvers: `around_resolver` is a hook of `Instrumentation`. The state for each call and the hooks for the size of a batch and for reads of required fields are not there.
 
-If no instrumentation observes fields, the engine writes fields that it only reads from memory straight into the response, without a result, parameters or hooks for each of them. The items of a list from a resolver only get theirs if somebody needs them, such as a resolver that requires the list. Upstream always creates these. The response is the same.
+There are no hooks for parsing, validation, objects, fields, lists, nodes, access checks and the parts of a `@defer`.
 
-In that case it also completes the response after fetching, unless something fails or the operation has a `@defer`. Upstream always completes while it fetches.
+The engine writes fields that it only reads from memory straight into the response, without a result or parameters for each of them. The items of a list from a resolver only get theirs if somebody needs them, such as a resolver that requires the list. Upstream always creates these. The response is the same.
+
+It also completes the response after fetching, unless something fails or the operation has a `@defer`. Upstream always completes while it fetches.
 
 The histogram `cortenql.field` has the calls of the resolvers of fields, without the access checks and the fields that they wait for. Upstream times the fetch of every field.

@@ -186,7 +186,7 @@ impl CortenQLBuilder {
     }
     /// Observes requests, for example for metrics, tracing or logs.
     ///
-    /// Several can be combined with `ChainedInstrumentation`. See `observes_fields` for what it costs.
+    /// Several can be combined with `ChainedInstrumentation`.
     pub fn with_instrumentation(mut self, instrumentation: Arc<dyn Instrumentation>) -> Self {
         self.engine_configuration.instrumentation = instrumentation;
         self
