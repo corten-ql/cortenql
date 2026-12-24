@@ -260,7 +260,7 @@ impl NodeInterfaceIdConsistencyRule {
                 def.name(),
                 parent = parent.name()
             );
-            context.report_error("NODE_INTERFACE_ID_INCONSISTENT", message, SchemaLocation::new(&[def.name()]));
+            context.report_error("NODE_INTERFACE_ID_INCONSISTENT", message, SchemaLocation::of_type(def));
         }
     }
 }

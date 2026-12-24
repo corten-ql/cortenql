@@ -185,7 +185,8 @@ impl Told {
                 if !types.insert(&occurrence.on) {
                     continue;
                 }
-                if let Some(below) = needed.object {
+                // Another type can have a field with this name that is an object, while this one has nothing below it.
+                if let Some(below) = needed.object.filter(|_| !syntax.selection_set.is_empty()) {
                     let schema = field.schema().schema();
                     let definition = schema.type_field(&occurrence.on, name).ok();
                     let below = definition

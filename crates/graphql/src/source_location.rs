@@ -48,7 +48,7 @@ pub(crate) fn line_and_column(span: SourceSpan, sources: &SourceMap) -> Option<(
 }
 
 /// Where the span starts, for the end of an error message: ` at film.graphqls:3:1`. Empty if that is not known.
-pub(crate) fn at(span: Option<SourceSpan>, sources: &SourceMap) -> String {
+pub fn at(span: Option<SourceSpan>, sources: &SourceMap) -> String {
     let place = span.and_then(|span| {
         let (line, column) = line_and_column(span, sources)?;
         Some(format!(" at {}:{line}:{column}", sources.get(&span.file_id())?.path().display()))
