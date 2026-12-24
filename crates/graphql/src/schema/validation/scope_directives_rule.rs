@@ -1,4 +1,4 @@
-//! Rules for `@scope` and `@tenantLocal`.
+//! Rules for `@scope` and `@inaccessible`.
 use std::collections::BTreeSet;
 
 use super::{SchemaLocation, ValidationContext, ValidationRule};
@@ -9,7 +9,7 @@ const PRIVATE_SUFFIX: &str = ":private";
 /// The scope that stands for all scopes.
 const WILDCARD: &str = "*";
 
-/// A field with `@tenantLocal` is in an object, not from an interface, and returns a scalar.
+/// A field with `@inaccessible` is in an object, not from an interface, and returns a scalar.
 ///
 /// With `validate_scope_consistency`, also: extensions do not add scopes to a type, the extension of a
 /// union has exactly the scopes that the union shares with the new member, and an object or interface
@@ -23,31 +23,31 @@ impl ValidationRule for ScopeDirectivesRule {
         "ScopeDirectives"
     }
     fn description(&self) -> &'static str {
-        "Validates @scope and @tenantLocal directives and scoped schema membership consistency"
+        "Validates @scope and @inaccessible directives and scoped schema membership consistency"
     }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
-        if !field.has_applied_directive("tenantLocal") {
+        if !field.has_applied_directive("inaccessible") {
             return;
         }
-        let start = format!("Field {} has @tenantLocal but", field.coordinate());
+        let start = format!("Field {} has @inaccessible but", field.coordinate());
         let mut report = |code, rest: &str| {
             context.report_error(code, format!("{start} {rest}"), SchemaLocation::of_field(field));
         };
         if field.containing_def().is_interface() {
-            let rest = "is declared on an interface. @tenantLocal is not allowed on interface fields.";
-            report("TENANT_LOCAL_INTERFACE_FIELD", rest);
+            let rest = "is declared on an interface. @inaccessible is not allowed on interface fields.";
+            report("INACCESSIBLE_INTERFACE_FIELD", rest);
         }
         if field.is_override() {
             let rest =
-                "implements an interface field. @tenantLocal is not allowed on fields inherited from interfaces.";
-            report("TENANT_LOCAL_IMPLEMENTED_INTERFACE_FIELD", rest);
+                "implements an interface field. @inaccessible is not allowed on fields inherited from interfaces.";
+            report("INACCESSIBLE_IMPLEMENTED_INTERFACE_FIELD", rest);
         }
         if field.base_type().kind() != TypeDefKind::Scalar {
             let rest = format!(
-                "returns non-scalar type {}. @tenantLocal fields may only return scalar or BackingData types.",
+                "returns non-scalar type {}. @inaccessible fields may only return scalar or BackingData types.",
                 field.base_type().name()
             );
-            report("TENANT_LOCAL_FIELD_TYPE_NOT_SCALAR", &rest);
+            report("INACCESSIBLE_FIELD_TYPE_NOT_SCALAR", &rest);
         }
     }
     fn visit_type_def<'s>(&self, context: &mut ValidationContext<'s>, def: TypeDef<'s>) {
@@ -122,7 +122,7 @@ fn check_output_record<'s>(context: &mut ValidationContext<'s>, def: TypeDef<'s>
         }
         seen.push(scope);
         let is_declared_in_scope = |field: Field<'_>| {
-            !is_tenant_local(field) && includes_scope(field.containing_extension().applied_directives(), scope)
+            !is_inaccessible(field) && includes_scope(field.containing_extension().applied_directives(), scope)
         };
         if !def.fields().any(is_declared_in_scope) {
             let message = format!("{keyword} {name} declares scope {scope} but has no fields in that scope");
@@ -157,11 +157,11 @@ fn check_output_record<'s>(context: &mut ValidationContext<'s>, def: TypeDef<'s>
 
 /// An extension without `@scope` may only add fields that are in no scope at all.
 fn check_needs_no_scope(context: &mut ValidationContext<'_>, extension: Extension<'_>, keyword: &str) {
-    let fields: Vec<_> = extension.fields().filter(|field| !is_tenant_local(*field)).map(Field::name).collect();
+    let fields: Vec<_> = extension.fields().filter(|field| !is_inaccessible(*field)).map(Field::name).collect();
     let interfaces: Vec<_> = extension.supers().map(TypeDef::name).collect();
     let mut added = vec![];
     if !fields.is_empty() {
-        added.push(format!("non-tenant-local field(s): [{}]", fields.join(", ")));
+        added.push(format!("accessible field(s): [{}]", fields.join(", ")));
     }
     if !interfaces.is_empty() {
         added.push(format!("implemented interface(s): [{}]", interfaces.join(", ")));
@@ -183,11 +183,11 @@ fn check_interface_fields_are_in_scope(
     interface: TypeDef<'_>,
     scopes: &[&str],
 ) {
-    for declared in interface.fields().filter(|field| !is_tenant_local(*field)) {
+    for declared in interface.fields().filter(|field| !is_inaccessible(*field)) {
         let Some(field) = def.field(declared.name()) else { continue };
         for scope in scopes {
             let base_type = field.base_type();
-            let is_in_scope = !is_tenant_local(field)
+            let is_in_scope = !is_inaccessible(field)
                 && includes_scope(field.containing_extension().applied_directives(), scope)
                 && (base_type.kind() == TypeDefKind::Scalar || includes_scope(base_type.applied_directives(), scope));
             if !is_in_scope {
@@ -209,8 +209,8 @@ fn location_of(extension: Extension<'_>) -> SchemaLocation {
 }
 
 /// Whether the field is never in a scoped schema.
-fn is_tenant_local(field: Field<'_>) -> bool {
-    field.has_applied_directive("tenantLocal")
+fn is_inaccessible(field: Field<'_>) -> bool {
+    field.has_applied_directive("inaccessible")
         || field.has_applied_directive("parent")
         || field.base_type().name() == "BackingData"
 }

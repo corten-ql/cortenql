@@ -32,8 +32,8 @@ import viaduct.api.testing.featureapp.KotlinFeatureAppTestContractBase
 @TestSchema(
     """
 KOTLIN
-    # The class for backing data is the only thing with another name.
-    sed 's/crate::books::StatsData/viaduct.tenant.parity.StatsData/' "$here"/../schema/*.graphqls
+    # The class for backing data and the directive that hides a field have other names.
+    sed 's/crate::books::StatsData/viaduct.tenant.parity.StatsData/; s/@inaccessible/@tenantLocal/' "$here"/../schema/*.graphqls
     cat <<'KOTLIN'
 """
 )
