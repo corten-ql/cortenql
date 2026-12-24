@@ -1,5 +1,5 @@
 //! Compares the answers of the two apps to the same request.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use base64::prelude::{Engine as _, BASE64_URL_SAFE, BASE64_URL_SAFE_NO_PAD};
 use serde_json::{json, Map, Value};
@@ -15,8 +15,8 @@ pub enum Verdict {
     Different(String),
 }
 
-/// Compares what Viaduct answered with what CortenQL answered.
-pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
+/// Compares what Viaduct answered to the request with what CortenQL answered.
+pub fn compare(request: &Value, viaduct: &Value, cortenql: &Value) -> Verdict {
     if let Some(reason) = known(viaduct, cortenql) {
         return Verdict::Known(reason);
     }
@@ -38,8 +38,14 @@ pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
     }
     parts.push(("deferred parts", expected["pending"].to_string(), actual["pending"].to_string()));
     parts.retain(|(_, expected, actual)| expected != actual);
+    let all = |seen: &[String], hidden: &[String]| [seen, hidden].concat().into_iter().collect::<BTreeSet<_>>();
+    let has_same_errors = all(&expected_errors, &expected_hidden) == all(&actual_errors, &actual_hidden);
     match parts.into_iter().next() {
         None => Verdict::Same,
+        // An error would say why there is a null. Without one, both have the same errors.
+        Some(("data", ..)) if request["runs_again"] == true && has_null_condition(request) && has_same_errors => {
+            Verdict::Known("Viaduct loses a node without an error for a null in `@skip` or `@include`")
+        }
         Some((part, theirs, ours)) => {
             // The errors say why something else differs.
             let messages = |whole: &Value| {
@@ -86,6 +92,13 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Whether a variable of a `@skip` or an `@include` is null.
+fn has_null_condition(request: &Value) -> bool {
+    let query = request["query"].as_str().unwrap_or_default();
+    let mut variables = request["variables"].as_object().into_iter().flatten();
+    variables.any(|(name, value)| value.is_null() && query.contains(&format!("(if: ${name})")))
 }
 
 /// The response, or the failure if there is none, with the log.
