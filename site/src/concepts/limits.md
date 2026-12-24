@@ -6,11 +6,14 @@ A client decides what a query asks for, and a small query can ask for a lot. The
 | --- | --- | --- |
 | fields of an operation | 10,000 | `with_max_query_fields` |
 | fields nested in each other | about 600 | `with_max_query_depth` |
+| memory for the arguments of an operation | 32 MiB | `with_max_argument_bytes` |
 | questions about the schema | allowed, up to 500 fields | `with_introspection(false)` refuses them |
 | work to check a query | a fraction of a second | none |
 | memory for remembered queries | about 192 MiB | `with_query_cache_bytes` |
 
 A fragment counts wherever it is used, since that is how often its fields can be in the response. The items of a list do not count, because nobody knows how many there are before the resolver ran.
+
+Every field gets a copy of its arguments. So a variable counts wherever it is used, and a text of 1 MB that is used 40 times is too much. If clients send large files as text, raise this limit.
 
 If your clients are not all your own, set the first two to a bit more than what your largest real query needs.
 
