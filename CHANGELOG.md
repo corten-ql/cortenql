@@ -93,6 +93,7 @@
 - With `cortenql::build()` in a `build.rs`, the types of a new `schema` folder are there as soon as the module is compiled again, as without a `build.rs`. Before, they were missing until something else made Cargo run the `build.rs`.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
+- `cortenql add module` leaves `src/main.rs` as it is if it has several calls of `compose`, and says what to add. Before, it added the module to the first one, which could be a service for something else.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
 - The install script names the file that the shell reads, which is `~/.zshrc` on a Mac. It fails if the program does not run, and says so if another `cortenql` comes first in the `PATH`.
 - A service made with `cortenql new` says which port it cannot use, and why. The program `cortenql` for Windows needs no library of Visual C++ anymore.
