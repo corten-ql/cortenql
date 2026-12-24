@@ -25,7 +25,6 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::GraphQLError;
 use crate::api::options::{CompleteSelectionSetOptions, ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
-use crate::api::query_plan_execution_condition::always_execute;
 use crate::api::required_selection_set::RequiredSelectionSet;
 use crate::api::resolver_instrumentation::ResolverInstrumentationContext;
 use crate::api::{ExecutionInput, JsonMap};
@@ -332,7 +331,6 @@ impl EngineImpl {
                 &self.plan_parameters(),
                 &**selection_set,
                 Some(attribution),
-                always_execute(),
                 &FragmentDefinitions::default(),
             )?;
             parent.for_child_plan(&plan, Arc::new(selection_set.variables()?), target)
