@@ -50,6 +50,13 @@ pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
     Ok(sources)
 }
 
+/// The paths of what [`find_sources`] finds, as one text. [`build`](crate::build) gives it to `module!`, which compares
+/// it to see whether there are files that the build script did not know of.
+pub fn source_list(manifest_dir: &Path) -> Result<String, String> {
+    let paths: Vec<_> = find_sources(manifest_dir)?.into_iter().map(|source| source.path).collect();
+    Ok(paths.join("|"))
+}
+
 /// The folder of the app that this package is part of, and the folders of all its packages.
 fn find_packages(manifest_dir: &Path) -> (&Path, Vec<PathBuf>) {
     // The folder `modules` that this package is in, if it is in one.
@@ -71,7 +78,8 @@ fn find_packages(manifest_dir: &Path) -> (&Path, Vec<PathBuf>) {
 /// What Cargo has to watch, so that the types of this package are generated again when they change.
 ///
 /// Cargo looks at everything in a folder. A folder that does not exist counts as changed in every build, so only those
-/// that are there are in the list. The `Cargo.toml` of the app is in it because a new module gets a line there.
+/// that are there are in the list. The `Cargo.toml` of the app is in it because a new module gets a line there. For other
+/// new folders see [`source_list`].
 pub(crate) fn watched_paths(manifest_dir: &Path) -> Vec<PathBuf> {
     let (server_dir, packages) = find_packages(manifest_dir);
     let schema_dirs = packages.iter().map(|package| package.join("schema")).filter(|schema_dir| schema_dir.is_dir());
