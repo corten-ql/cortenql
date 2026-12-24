@@ -37,10 +37,11 @@
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
 
 ### Fixed
+- `ctx.query` and `ctx.mutation` with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.
+- A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
-- A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in `interface Named { name(size: Int = 1): String }` with `type User implements Named { name(size: Int): String }`.
 
 ## 0.1.0 - 2026-12-24
 

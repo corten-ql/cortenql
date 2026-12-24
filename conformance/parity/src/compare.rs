@@ -15,13 +15,20 @@ pub enum Verdict {
     Different(String),
 }
 
-/// Compares what Viaduct answered with what CortenQL answered.
-pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
+/// Compares what Viaduct answered to the request with what CortenQL answered.
+pub fn compare(request: &Value, viaduct: &Value, cortenql: &Value) -> Verdict {
     if let Some(reason) = known(viaduct, cortenql) {
         return Verdict::Known(reason);
     }
     let (expected, actual) = (whole(&by_value(viaduct)), whole(&by_value(cortenql)));
     let ((expected_errors, expected_hidden), (actual_errors, actual_hidden)) = (errors(&expected), errors(&actual));
+    // An error that only Viaduct has would say why it has no data. It can lack some of ours, for fields that it lost too.
+    let mut their_errors = expected_errors.iter().chain(&expected_hidden);
+    let has_no_reason = their_errors.all(|error| actual_errors.contains(error) || actual_hidden.contains(error));
+    let loses_all_data = expected["failure"].is_null() && expected["data"].is_null() && !actual["data"].is_null();
+    if loses_all_data && has_no_reason && request["runs_again"] == true && has_null_condition(request) {
+        return Verdict::Known("Viaduct loses all data without an error for a null in `@skip` or `@include`");
+    }
     // As text, since the order of the fields matters too.
     let mut parts = vec![
         ("failure", expected["failure"].to_string(), actual["failure"].to_string()),
@@ -40,8 +47,16 @@ pub fn compare(viaduct: &Value, cortenql: &Value) -> Verdict {
     parts.retain(|(_, expected, actual)| expected != actual);
     match parts.into_iter().next() {
         None => Verdict::Same,
-        Some((part, expected, actual)) => {
-            Verdict::Different(format!("{part}\n    Viaduct:  {expected}\n    CortenQL: {actual}"))
+        Some((part, theirs, ours)) => {
+            // The errors say why something else differs.
+            let messages = |whole: &Value| {
+                let errors = whole["errors"].as_array().into_iter().flatten();
+                errors.map(|error| format!("\n      {} at {}", error["message"], error["path"])).collect::<String>()
+            };
+            let (their_errors, our_errors) = (messages(&expected), messages(&actual));
+            Verdict::Different(format!(
+                "{part}\n    Viaduct:  {theirs}{their_errors}\n    CortenQL: {ours}{our_errors}"
+            ))
         }
     }
 }
@@ -78,6 +93,13 @@ fn known(viaduct: &Value, cortenql: &Value) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// Whether a variable of a `@skip` or an `@include` is null.
+fn has_null_condition(request: &Value) -> bool {
+    let query = request["query"].as_str().unwrap_or_default();
+    let mut variables = request["variables"].as_object().into_iter().flatten();
+    variables.any(|(name, value)| value.is_null() && query.contains(&format!("(if: ${name})")))
 }
 
 /// The response, or the failure if there is none, with the log.
