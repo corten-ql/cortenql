@@ -25,8 +25,11 @@ pub trait Engine: Send + Sync {
         false
     }
 
-    /// Executes an operation. With `incremental_execution`, parts marked with `@defer` can arrive
-    /// later. Otherwise the result is complete, as if there were no `@defer`.
+    /// Executes an operation. With `incremental_execution`, there can be several results: parts marked with `@defer`
+    /// can arrive later, and a subscription gives a result for each event.
+    ///
+    /// Otherwise there is one complete result, as if there were no `@defer`. That of a subscription is an error, and
+    /// its resolver is not called.
     fn execute(
         &self,
         execution_input: ExecutionInput,

@@ -63,6 +63,8 @@ Each module of an app is a package in its folder `modules`, with SDL in a folder
 6. **Completion.** Values are checked against the schema, errors get their path and location, and nulls move up to the nearest nullable field.
 7. **Result.** Without `@defer` there is one result. With it, `runtime::incremental` delivers an initial result and then updates as deferred groups finish.
 
+A subscription goes through this once to start: its resolver returns a stream of events, and there is no result yet. For each event, `wiring::subscription` then executes the operation again from step 4, as a request of its own with the event as the value of the subscription field. So each event has new data loaders, and the access checks run again.
+
 ## Inside the engine
 
 | Module | Concern |

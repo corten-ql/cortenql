@@ -668,10 +668,14 @@ fn fetch_raw_value(
         }
     };
     let is_observed = observation.is_some();
+    let subscription = parameters.request.subscription.clone();
     let raw = match gate {
         None => fetch()?,
         Some(check) => check.then(move |check| match check_failure(check) {
             Some(failure) => {
+                if let Some(step) = subscription {
+                    step.refuse();
+                }
                 complete_or_log(&observation, Err(&failure));
                 Ok(Value::Ready((EngineValue::Null, None)))
             }

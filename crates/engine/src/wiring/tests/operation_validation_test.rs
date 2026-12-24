@@ -36,9 +36,10 @@ async fn directives_on_operations() {
     let sdl = "directive @metadata(tag: String!) on QUERY | MUTATION | SUBSCRIPTION
         directive @fieldOnly on FIELD
         extend type Query { value: Int } extend type Mutation { value: Int } extend type Subscription { value: Int }";
-    let runner = ["Query.value", "Mutation.value", "Subscription.value"]
+    let runner = ["Query.value", "Mutation.value"]
         .into_iter()
         .fold(module(sdl), |module, coordinate| module.field(coordinate, counting(&calls, json!(9))))
+        .field("Subscription.value", counting(&calls, json!(9)).as_event())
         .engine();
     for operation in ["query", "mutation", "subscription"] {
         let query = format!("{operation}($tag: String!) @metadata(tag: $tag) {{ value }}");
@@ -123,17 +124,19 @@ fn items(calls: &Arc<AtomicUsize>) -> Runner {
         let other = call.new_object("OtherItem", json!({"value": 2}));
         Ok(vec![call.new_object("Item", json!({})), other, Value::Null.into()])
     });
-    ["Query", "Mutation", "Admin", "Subscription"]
-        .map(|type_name| format!("{type_name}.item"))
+    let module = ["Query.item", "Mutation.item", "Admin.item"]
         .into_iter()
-        .chain(["requiredItem", "abstractItem", "unionItem"].map(|field| format!("Subscription.{field}")))
-        .fold(module(ITEMS), |module, coordinate| module.field(&coordinate, item(&coordinate)))
+        .fold(module(ITEMS), |module, coordinate| module.field(coordinate, item(coordinate)));
+    ["item", "requiredItem", "abstractItem", "unionItem"]
+        .map(|field| format!("Subscription.{field}"))
+        .into_iter()
+        .fold(module, |module, coordinate| module.field(&coordinate, item(&coordinate).as_event()))
         .value("Item.value", json!(1))
         .field("Item.child", Resolver::new(|call| async move { Ok(call.new_object("Item", json!({}))) }))
-        .field("Subscription.items", list)
-        .value("Subscription.nullItem", Value::Null)
-        .value("Subscription.emptyItems", json!([]))
-        .value("Subscription.nullItems", Value::Null)
+        .field("Subscription.items", list.as_event())
+        .field("Subscription.nullItem", Resolver::value(Value::Null).as_event())
+        .field("Subscription.emptyItems", Resolver::value(json!([])).as_event())
+        .field("Subscription.nullItems", Resolver::value(Value::Null).as_event())
         .engine()
 }
 

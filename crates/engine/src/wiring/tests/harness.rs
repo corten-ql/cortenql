@@ -10,7 +10,8 @@ use cortenql_errors::throwable::{IllegalStateException, Throwable};
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
 use cortenql_graphql::graphql_schema::GraphQLSchema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
-use futures_util::future::{BoxFuture, FutureExt};
+use futures_util::future::{ready, BoxFuture, FutureExt};
+use futures_util::stream::{self, StreamExt};
 use serde_json::Value as JsonValue;
 
 use crate::api::checker_executor::{CheckerExecutor, CheckerExecutorFactory, CheckerSelectionSets, CheckerType};
@@ -22,6 +23,7 @@ use crate::api::engine_object_data::{EngineObjectData, RootFieldReference, SyncE
 use crate::api::engine_schema::{EngineSchema, FullSchema};
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
+use crate::api::event_source::EventSource;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::field_resolver_executor::{FieldResolverExecutor, FieldResults, FieldSelector};
@@ -367,6 +369,16 @@ impl Resolver {
                 .boxed()
             }),
         )
+    }
+    /// For a subscription field, whose only event is the value of this resolver.
+    pub fn as_event(self) -> Self {
+        let resolve = self.resolve.clone();
+        let resolve = move |selectors, context| {
+            let results = resolve(selectors, context);
+            let event = |value: EngineValue| EventSource::value(stream::once(ready(Ok(value))).boxed());
+            async move { Ok(results.await?.into_iter().map(|(key, value)| (key, value.map(event))).collect()) }.boxed()
+        };
+        Self { resolve: Arc::new(resolve), ..self }
     }
     /// Always gives this value.
     pub fn value(value: impl Into<EngineValue>) -> Self {
@@ -720,11 +732,17 @@ impl Runner {
         let input = ExecutionInput::builder().operation_text(query).variables(map(variables));
         self.run_input(input.build().unwrap()).await
     }
+    /// The result of a subscription is that of its first event.
     pub async fn run_input(&self, input: ExecutionInput) -> ExecutionResult {
-        let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, false)).await;
+        let is_subscription = input.operation_text().starts_with("subscription");
+        let result = tokio::time::timeout(Duration::from_secs(10), self.engine.execute(input, is_subscription)).await;
         match result.expect("the execution hangs").unwrap() {
             EngineExecutionResult::Complete(result) => result,
-            EngineExecutionResult::Incremental(_) => panic!("expected a complete result"),
+            EngineExecutionResult::Subscription(mut results) => {
+                let first = tokio::time::timeout(Duration::from_secs(10), results.next()).await;
+                first.expect("the event hangs").expect("there is an event").unwrap()
+            }
+            _ => panic!("expected a complete result"),
         }
     }
     /// For a client that accepts deferred parts later.
