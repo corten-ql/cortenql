@@ -45,7 +45,7 @@ Here the app gives the prices to the module. Often a module can make a service w
 
 A resolver takes it as a parameter, as before. The parameters of a function with `#[provide]` are services too, so one service can be made of others. Each is made once, when the first resolver needs it.
 
-A service that the app gives is used in place of a provided one of the same type. That is how a test puts a fake in, and how an app passes what only it can make, such as a database connection that needs its configuration.
+A service that the app gives is used in place of a provided one of the same type. That is how a test puts a fake in, and how an app passes what only it can make, such as a database connection that needs its configuration. The service does not start if the app gives something that nothing in the module needs. If a resolver takes a `&dyn Names`, the app has to give an `Arc<dyn Names>`: `let names: Arc<dyn Names> = Arc::new(Fake);`.
 
 Things that belong to a single request, such as who is asking, are not services. They come [with the request](access-checks.md#what-a-request-carries).
 

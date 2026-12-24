@@ -45,6 +45,8 @@
 - `CortenQLBuilder::allow_subscriptions` is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.
 - A selective resolver sees all fields that are needed of its object, also those that other resolvers and access checks require. Before, it saw only what the client selected. If it left out a field that a resolver needed, that was an error, unless `MatSettings` let the resolver run again.
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both. This also holds if the object comes through a reference to a root field.
+- If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
+- A module does not start with a service that nothing in it needs. The message names the services that it does need. Such a service is mostly there as the wrong type: with `with_service(Arc::new(FakeMailer))` in a test, a module that needs an `Arc<dyn Mailer>` used its own, real one. If you give all modules the same services, give each only what it needs.
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
@@ -113,7 +115,7 @@
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
 - The install script names the file that the shell reads, which is `~/.zshrc` on a Mac. It fails if the program does not run, and says so if another `cortenql` comes first in the `PATH`.
 - A service made with `cortenql new` says which port it cannot use, and why. The program `cortenql` for Windows needs no library of Visual C++ anymore.
-- `cortenql new` refuses a folder that a Cargo workspace above it takes for a member. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
+- `cortenql new` refuses a folder that a Cargo workspace above it takes for a member, also with a pattern such as `app?` or `**`. Several `cortenql add module` can run at the same time, and the list of modules keeps the format of `cargo fmt`.
 - The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
 - A mutation in a type with `@namespaceType` can call `ctx.mutation`, like one that is directly in `Mutation`. It did not compile there. `#[resolver(query = "...")]` and `ctx.query_value()` compiled instead, although such a service did not start or the call failed. Now they do not compile either.
 - An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.

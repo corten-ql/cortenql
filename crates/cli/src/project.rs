@@ -1,5 +1,5 @@
 //! `cortenql new`: a service with one module that runs right away.
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 use crate::files::{fill, write_new};
 use crate::{name, Result};
@@ -54,10 +54,12 @@ fn check_workspaces(parent: &Path, name: &str) -> Result<()> {
         let path = folder.join("Cargo.toml");
         let manifest = std::fs::read_to_string(&path).unwrap_or_default();
         let manifest = manifest.parse::<toml_edit::DocumentMut>().unwrap_or_default();
-        let has = |key: &str, fits: fn(&Path, &str) -> bool| {
+        let has = |key: &str, fits: fn(&Path, &Path) -> bool| {
             let paths = manifest.get("workspace").and_then(|workspace| workspace.get(key)?.as_array());
             let within = service.strip_prefix(folder).unwrap_or(&service);
-            paths.is_some_and(|paths| paths.iter().filter_map(|path| path.as_str()).any(|path| fits(within, path)))
+            paths.is_some_and(|paths| {
+                paths.iter().filter_map(|path| path.as_str()).any(|path| fits(within, &shortest(path)))
+            })
         };
         if has("members", fits_pattern) && !has("exclude", |service, excluded| service.starts_with(excluded)) {
             let path = path.display();
@@ -71,17 +73,25 @@ fn check_workspaces(parent: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Whether a path fits a member of a workspace such as `crates/*`. A `*` stands for any text in the name of a folder.
-fn fits_pattern(path: &Path, pattern: &str) -> bool {
-    let pattern = Path::new(pattern.trim_start_matches("./"));
-    path.components().count() == pattern.components().count()
-        && path.iter().zip(pattern).all(|(name, pattern)| {
-            let (Some(name), Some(pattern)) = (name.to_str(), pattern.to_str()) else { return false };
-            match pattern.split_once('*') {
-                Some((start, end)) => name.len() >= pattern.len() - 1 && name.starts_with(start) && name.ends_with(end),
-                None => name == pattern,
+/// Whether a path fits a member of a workspace such as `crates/*`, with the rules of Cargo.
+fn fits_pattern(path: &Path, pattern: &Path) -> bool {
+    let options = glob::MatchOptions { require_literal_separator: true, ..Default::default() };
+    let pattern = pattern.to_str().and_then(|pattern| glob::Pattern::new(pattern).ok());
+    pattern.is_some_and(|pattern| pattern.matches_path_with(path, options))
+}
+
+/// `apps/my-app` for `./apps/../apps/my-app`.
+fn shortest(path: &str) -> PathBuf {
+    Path::new(path).components().fold(PathBuf::new(), |mut shortest, component| {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir if shortest.file_name().is_some() => {
+                shortest.pop();
             }
-        })
+            component => shortest.push(component),
+        }
+        shortest
+    })
 }
 
 /// Whether a folder has the crate `cortenql`, and not the repository around it or another crate.
@@ -111,8 +121,12 @@ mod tests {
             ("members = ['./apps/*']", false),
             ("members = ['apps/my-*', 'x']", false),
             ("members = ['apps/my-app']", false),
+            ("members = ['app?/my-ap[a-z]']", false),
+            ("members = ['a*/*-*']", false),
+            ("members = ['**/my-app']", false),
+            ("members = ['x/../apps/my-app']", false),
             ("members = ['*', 'apps/other']", true),
-            ("members = ['apps/*']\nexclude = ['apps/my-app']", true),
+            ("members = ['apps/*']\nexclude = ['./apps/my-app']", true),
         ] {
             std::fs::write(folder.path().join("Cargo.toml"), format!("[workspace]\n{workspace}")).unwrap();
             assert_eq!(is_created, create(&apps, "my-app", None).is_ok(), "{workspace}");
