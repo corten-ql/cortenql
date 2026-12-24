@@ -10,6 +10,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Creates the service in a new folder of `parent`, and says how to run it.
 pub fn create(parent: &Path, name: &str, cortenql_path: Option<&Path>) -> Result<String> {
     name::check_service(name)?;
+    check_workspaces(parent, name)?;
     let cortenql = match cortenql_path {
         Some(path) => {
             if !has_cortenql(path) {
@@ -45,6 +46,44 @@ To add a module, run `cortenql add module films` in the folder."
     ))
 }
 
+/// Refuses a service that a workspace in a folder above takes for one of its members. It is a workspace itself, and
+/// Cargo refuses both if one is in the other.
+fn check_workspaces(parent: &Path, name: &str) -> Result<()> {
+    let service = std::path::absolute(parent)?.join(name);
+    for folder in service.ancestors().skip(1) {
+        let path = folder.join("Cargo.toml");
+        let manifest = std::fs::read_to_string(&path).unwrap_or_default();
+        let manifest = manifest.parse::<toml_edit::DocumentMut>().unwrap_or_default();
+        let has = |key: &str, fits: fn(&Path, &str) -> bool| {
+            let paths = manifest.get("workspace").and_then(|workspace| workspace.get(key)?.as_array());
+            let within = service.strip_prefix(folder).unwrap_or(&service);
+            paths.is_some_and(|paths| paths.iter().filter_map(|path| path.as_str()).any(|path| fits(within, path)))
+        };
+        if has("members", fits_pattern) && !has("exclude", |service, excluded| service.starts_with(excluded)) {
+            let path = path.display();
+            return Err(format!(
+                "the workspace of {path} has {name} as a member, but a service is a workspace itself. \
+                 Add its folder to `exclude` there, or create it somewhere else"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Whether a path fits a member of a workspace such as `crates/*`. A `*` stands for any text in the name of a folder.
+fn fits_pattern(path: &Path, pattern: &str) -> bool {
+    let pattern = Path::new(pattern.trim_start_matches("./"));
+    path.components().count() == pattern.components().count()
+        && path.iter().zip(pattern).all(|(name, pattern)| {
+            let (Some(name), Some(pattern)) = (name.to_str(), pattern.to_str()) else { return false };
+            match pattern.split_once('*') {
+                Some((start, end)) => name.len() >= pattern.len() - 1 && name.starts_with(start) && name.ends_with(end),
+                None => name == pattern,
+            }
+        })
+}
+
 /// Whether a folder has the crate `cortenql`, and not the repository around it or another crate.
 fn has_cortenql(folder: &Path) -> bool {
     let manifest = std::fs::read_to_string(folder.join("Cargo.toml")).unwrap_or_default();
@@ -61,6 +100,24 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         create(folder.path(), "my-app", None).unwrap();
         assert!(create(folder.path(), "my-app", None).unwrap_err().to_string().contains("already there"));
+    }
+
+    #[test]
+    fn a_workspace_does_not_take_the_service() {
+        let folder = tempfile::tempdir().unwrap();
+        let apps = folder.path().join("apps");
+        std::fs::create_dir(&apps).unwrap();
+        for (workspace, is_created) in [
+            ("members = ['./apps/*']", false),
+            ("members = ['apps/my-*', 'x']", false),
+            ("members = ['apps/my-app']", false),
+            ("members = ['*', 'apps/other']", true),
+            ("members = ['apps/*']\nexclude = ['apps/my-app']", true),
+        ] {
+            std::fs::write(folder.path().join("Cargo.toml"), format!("[workspace]\n{workspace}")).unwrap();
+            assert_eq!(is_created, create(&apps, "my-app", None).is_ok(), "{workspace}");
+            let _ = std::fs::remove_dir_all(apps.join("my-app"));
+        }
     }
 
     #[test]
