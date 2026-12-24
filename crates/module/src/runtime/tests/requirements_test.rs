@@ -251,6 +251,7 @@ async fn mistakes_in_named_fragments_are_found_at_startup() {
         ("fragment A on Nope { title }", "Nope"),
         ("fragment A on Film { ...A }", "Fragment cycles not allowed"),
         ("fragment A on Film { title } fragment A on Film { type }", "more than one fragment named 'A'"),
+        ("fragment Main on Film { title }", "a fragment named 'Main'"),
         ("fragment A on Film { title", "a named fragment with a mistake: InvalidSyntaxException"),
         ("{ film { title } }", "something else among its named fragments"),
     ] {
