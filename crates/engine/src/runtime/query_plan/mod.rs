@@ -29,7 +29,6 @@ use std::sync::{Arc, OnceLock};
 use crate::api::coordinate::Coordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::execution_attribution::ExecutionAttribution;
-use crate::api::query_plan_execution_condition::QueryPlanExecutionCondition;
 use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::variables_resolver::VariablesResolver;
 use apollo_compiler::ast;
@@ -64,8 +63,6 @@ pub struct QueryPlan {
     /// Who this plan runs for, for observability. `None` for a client's operation unless the caller
     /// passed one.
     pub attribution: Option<ExecutionAttribution>,
-    /// Decides at execution time whether this plan runs.
-    pub execution_condition: Arc<dyn QueryPlanExecutionCondition>,
     /// The definitions of the variables that the kept selections can use, with types inferred from
     /// where they are used. Variables that only occur in selections that were left out are not here.
     pub variable_definitions: Vec<ast::VariableDefinition>,

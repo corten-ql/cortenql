@@ -12,7 +12,6 @@ use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::document_parser::parse_document;
 use crate::api::engine_execution_context::{EngineExecutionContext, FieldExecutionScope};
 use crate::api::node_resolver_executor::NodeSelector;
-use crate::api::query_plan_execution_condition::{AlwaysExecute, QueryPlanExecutionCondition};
 use crate::api::resolver_metadata::ResolverType;
 
 fn node(id: &str) -> NodeSelector {
@@ -67,14 +66,4 @@ fn field_selection_combines_merged_fields_with_the_scope() {
     assert_eq!(merged_field, selection.selections);
     assert!(Arc::ptr_eq(&scope.fragments, &selection.fragments));
     assert!(Arc::ptr_eq(&scope.variables, &selection.variables));
-}
-
-#[test]
-fn execution_conditions() {
-    let environment = StubEnvironment { context: context(), merged_field: Vec::new() };
-    let only_for_fields = |environment: Option<&dyn CortenQLDataFetchingEnvironment>| environment.is_some();
-    assert!(AlwaysExecute.should_execute(None));
-    assert!(AlwaysExecute.should_execute(Some(&environment)));
-    assert!(!only_for_fields.should_execute(None));
-    assert!(only_for_fields.should_execute(Some(&environment)));
 }

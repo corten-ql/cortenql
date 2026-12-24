@@ -3,13 +3,6 @@ use crate::api::caller::Caller;
 use crate::api::engine::OperationType;
 use crate::api::execution_attribution::ExecutionAttribution;
 
-/// How already resolved fields are completed into a result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CompleteSelectionSetOptions {
-    /// Whether this is a field type plan, which gets its parent step info in a different way.
-    pub is_field_type_plan: bool,
-}
-
 /// How selections are executed for a resolver. The default is a query with the default attribution.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ResolveSelectionSetOptions {

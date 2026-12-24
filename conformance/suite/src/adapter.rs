@@ -30,7 +30,7 @@ use cortenql_engine::api::options::ResolveSelectionSetOptions;
 use cortenql_engine::api::required_selection_set::RequiredSelectionSet;
 use cortenql_engine::api::resolver_error::PathSegment;
 use cortenql_engine::api::resolver_instrumentation::ResolverInstrumentationContext;
-use cortenql_engine::api::resolver_metadata::ResolverMetadata;
+use cortenql_engine::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::api::selections_parser::parse_selections;
 use cortenql_engine::api::variables_resolver::from_selection_set_variables;
@@ -137,7 +137,7 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
                 type_name: ty.name.clone(),
                 field: field.name.clone(),
                 coordinate: format!("{}.{}", ty.name, field.name),
-                metadata: ResolverMetadata::for_mock("conformance"),
+                metadata: ResolverMetadata::new("conformance", ResolverType::Field, None),
                 requires: Required::new(&ty.name, &requires, false)?,
                 subquery,
                 is_batching: spec.is_some_and(|spec| spec.is_batching),
@@ -147,13 +147,14 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
         }
     }
     for name in case.schema.objects().filter(|_| case.is_by_reference) {
-        let (shared, metadata) = (shared.clone(), ResolverMetadata::for_mock("conformance"));
+        let (shared, metadata) = (shared.clone(), ResolverMetadata::new("conformance", ResolverType::Field, None));
         let referred = Referred { shared, type_name: name.to_owned(), metadata };
         resolvers.push(((QUERY.to_owned(), format!("{REFERENCE}{name}")), Arc::new(referred)));
     }
     let mut nodes: NodeExecutors = Vec::new();
     for spec in &case.nodes {
-        let (shared, spec, metadata) = (shared.clone(), spec.clone(), ResolverMetadata::for_mock("conformance"));
+        let (shared, spec, metadata) =
+            (shared.clone(), spec.clone(), ResolverMetadata::new("conformance", ResolverType::Node, None));
         nodes.push((spec.type_name.clone(), Arc::new(NodeResolver { shared, spec, metadata })));
     }
     let mut checkers = Checkers(HashMap::new());

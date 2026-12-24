@@ -12,7 +12,6 @@ use cortenql_graphql::parsed_selections::ParsedSelections;
 
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::print::print_selections;
-use crate::api::query_plan_execution_condition::{always_execute, QueryPlanExecutionCondition};
 use crate::api::variables_resolver::VariablesResolver;
 
 /// Unique for every [`RequiredSelectionSet`] of this process.
@@ -26,10 +25,9 @@ pub struct RequiredSelectionSet {
     variables_resolvers: Vec<Arc<dyn VariablesResolver>>,
     for_checker: bool,
     attribution: Option<ExecutionAttribution>,
-    execution_condition: Arc<dyn QueryPlanExecutionCondition>,
 }
 impl RequiredSelectionSet {
-    /// With the default attribution, and always executed. Fails with an
+    /// With the default attribution. Fails with an
     /// [`UnboundVariablesException`] if the selections use a variable that no resolver provides.
     pub fn new(
         selections: ParsedSelections,
@@ -49,17 +47,11 @@ impl RequiredSelectionSet {
             variables_resolvers,
             for_checker,
             attribution: Some(ExecutionAttribution::default()),
-            execution_condition: always_execute(),
         })
     }
     /// What the query plans for these selections are attributed to. `None` removes the attribution.
     pub fn with_attribution(mut self, attribution: Option<ExecutionAttribution>) -> Self {
         self.attribution = attribution;
-        self
-    }
-    /// Decides at runtime whether the query plans for these selections execute.
-    pub fn with_execution_condition(mut self, condition: Arc<dyn QueryPlanExecutionCondition>) -> Self {
-        self.execution_condition = condition;
         self
     }
     /// Identifies this set. Two sets are equal if they have the same id.
@@ -81,10 +73,6 @@ impl RequiredSelectionSet {
     /// What the query plans for these selections are attributed to.
     pub fn attribution(&self) -> Option<&ExecutionAttribution> {
         self.attribution.as_ref()
-    }
-    /// Decides at runtime whether the query plans for these selections execute.
-    pub fn execution_condition(&self) -> &Arc<dyn QueryPlanExecutionCondition> {
-        &self.execution_condition
     }
 }
 /// Compares by identity, as upstream.
