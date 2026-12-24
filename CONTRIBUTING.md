@@ -46,7 +46,7 @@ To try an example with the framework of the checkout, or to measure it, replace 
 cargo bench -p tutorials --config 'patch.crates-io.cortenql.path="../crates/cortenql"'
 ```
 
-This changes `examples/Cargo.lock`. Do not commit that: `git restore Cargo.lock` takes it back. After a release, the examples move to the new version, as [the release steps](docs/release.md) say.
+This changes `examples/Cargo.lock`. Do not commit that: `git restore Cargo.lock` takes it back. An example that uses something that has changed since its release does not compile like this. After a release, the examples move to the new version, as [the release steps](docs/release.md) say.
 
 ## Generated code in the tests
 
