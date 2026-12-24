@@ -1,0 +1,224 @@
+//! What a selective resolver is told: everything that is needed of its object, before its only call.
+use std::sync::{Arc, Mutex};
+
+use serde_json::json;
+
+use super::harness::*;
+use super::selective_helpers::*;
+use crate::runtime::mat::MatSettings;
+
+/// A module as a service has it, where no resolver is called again.
+fn once(sdl: &str) -> Module {
+    module(sdl).config(|config| config.mat = MatSettings { is_enabled: false })
+}
+
+/// What the calls of a resolver were told, one text for each call.
+type Told = Arc<Mutex<Vec<String>>>;
+
+/// The selections as the client could have written them.
+fn text(selections: &Selections) -> String {
+    let text = selections.print_as_field_set().unwrap();
+    let words: Vec<_> = text.split_whitespace().collect();
+    let words = words.strip_prefix(&["...", "on", selections.type_name(), "{"]).unwrap();
+    words.strip_suffix(&["}"]).unwrap().join(" ")
+}
+
+/// A selective resolver that gives those of the fields that it is told about.
+fn giving_told(type_name: &'static str, fields: serde_json::Value) -> (Resolver, Told) {
+    let told = Told::default();
+    let calls = told.clone();
+    let resolver = Resolver::new(move |call| {
+        let selections = call.selections.as_ref().unwrap();
+        calls.lock().unwrap().push(text(selections));
+        let fields = pick(selections, type_name, fields.clone());
+        std::future::ready(Ok(call.new_object(type_name, fields)))
+    });
+    (resolver.selective(), told)
+}
+fn assert_told(told: &Told, expected: &[&str]) {
+    assert_eq!(expected, *told.lock().unwrap());
+    told.lock().unwrap().clear();
+}
+
+#[tokio::test]
+async fn resolvers_and_checkers_below_the_object() {
+    let sdl = "extend type Query { user: User }
+        type User { first: String, last: String, full: String, secret: String, level: Int, team: Team }
+        type Team { name: String, label: String, isOpen: Boolean }";
+    let team = json!({ "name": "blue", "isOpen": true });
+    let (user, told) =
+        giving_told("User", json!({ "first": "Ada", "last": "L", "secret": "s", "level": 3, "team": team }));
+    let full = Resolver::new(|call| async move { call.object.json("first") });
+    let label = Resolver::new(|call| async move { call.object.json("name") });
+    let is_open = Checker::new(|_, data| data["team"].json("isOpen").map(|_| ()));
+    let engine = once(sdl)
+        .field("Query.user", user)
+        .field("User.full", full.object(required("User", "first last")))
+        .field("Team.label", label.object(required("Team", "name")))
+        .checker(
+            "User.secret",
+            Checker::new(|_, data| data["user"].int("level").map(|_| ())).requiring("user", required("User", "level")),
+        )
+        .type_checker("Team", is_open.requiring("team", required("Team", "isOpen")))
+        .engine();
+
+    // Without required selections the resolver gets what the client wrote.
+    engine.assert_data("{ user { first } }", json!({ "user": { "first": "Ada" } })).await;
+    assert_told(&told, &["first"]);
+    engine.assert_data("{ user { full } }", json!({ "user": { "full": "Ada" } })).await;
+    assert_told(&told, &["full first last"]);
+    engine.assert_data("{ user { secret } }", json!({ "user": { "secret": "s" } })).await;
+    assert_told(&told, &["secret level"]);
+    engine.assert_data("{ user { team { label } } }", json!({ "user": { "team": { "label": "blue" } } })).await;
+    assert_told(&told, &["team { label isOpen name }"]);
+    // What is skipped requires nothing.
+    let query = "query ($no: Boolean! = false) { user { first full @include(if: $no) } }";
+    engine.assert_data(query, json!({ "user": { "first": "Ada" } })).await;
+    assert_told(&told, &["first"]);
+}
+
+#[tokio::test]
+async fn resolvers_next_to_the_object_and_far_away() {
+    let sdl = "extend type Query { user: User, greeting: String, posts: [Post] }
+        type User { name: String, email: String, age: Int }
+        type Post { title: String, isMine: String }";
+    let (user, told) = giving_told("User", json!({ "name": "Ada", "email": "a@b", "age": 36 }));
+    let greeting = Resolver::new(|call| async move { child(&call.object, "user")?.json("name") });
+    let is_mine = Resolver::new(|call| async move { child(&call.query, "user")?.json("email") });
+    let engine = once(sdl)
+        .field("Query.user", user)
+        .field("Query.greeting", greeting.object(required("Query", "user { name }")))
+        .field(
+            "Query.posts",
+            Resolver::new(|call| async move { Ok(vec![call.new_object("Post", json!({ "title": "t" })); 2]) }),
+        )
+        .field("Post.isMine", is_mine.query(required("Query", "user { email }")))
+        .engine();
+    let expected =
+        json!({ "user": { "age": 36 }, "greeting": "Ada", "posts": [{ "isMine": "a@b" }, { "isMine": "a@b" }] });
+    engine.assert_data("{ user { age } greeting posts { isMine } }", expected).await;
+    assert_told(&told, &["age name email"]);
+    // An alias has a result of its own, which nobody else reads.
+    engine.assert_data("{ mine: user { age } greeting }", json!({ "mine": { "age": 36 }, "greeting": "Ada" })).await;
+    let mut calls = std::mem::take(&mut *told.lock().unwrap());
+    calls.sort();
+    assert_eq!(vec!["age", "name"], calls);
+}
+
+#[tokio::test]
+async fn parent_fields_need_something_of_the_object_around() {
+    let sdl = "extend type Query { user: User }
+        type User { name: String, post: Post }
+        type Post { author: User @parent, title: String, by: String }";
+    let (user, told) = giving_told("User", json!({ "name": "Ada", "post": { "title": "t" } }));
+    let by = Resolver::new(|call| async move { child(&call.object, "author")?.json("name") });
+    let engine =
+        once(sdl).field("Query.user", user).field("Post.by", by.object(required("Post", "author { name }"))).engine();
+    engine.assert_data("{ user { post { by } } }", json!({ "user": { "post": { "by": "Ada" } } })).await;
+    assert_told(&told, &["post { by } name"]);
+}
+
+const PRODUCT: &str = "extend type Query { product: Product }
+    type Product { price(currency: String!): Int, label(currency: String! = \"USD\"): Int, home: String }";
+
+/// A product that costs one more for each letter of the currency, if the resolver is told which one.
+fn product() -> Resolver {
+    Resolver::new(|call| {
+        let selections = call.selections.as_ref().unwrap();
+        let price = selections.selections().into_iter().find(|field| field.field_name == "price");
+        let mut fields = json!({ "home": "EUR" });
+        if let Some(price) = price {
+            let arguments = selections.arguments_of_selection("Product", &price.selection_name).unwrap().unwrap();
+            fields["price"] = json!(if arguments["currency"] == "USD" { 100 } else { 90 });
+        }
+        std::future::ready(Ok(call.new_object("Product", fields)))
+    })
+    .selective()
+}
+fn price_label() -> Resolver {
+    Resolver::new(|call| async move { call.object.json("price") })
+}
+
+#[tokio::test]
+async fn arguments_that_are_known_before_the_call() {
+    for label in [
+        required("Product", r#"price(currency: "USD")"#),
+        required("Product", "price(currency: $c)").argument("c", "currency"),
+    ] {
+        let engine = once(PRODUCT)
+            .field("Query.product", product())
+            .field("Product.label", price_label().object(label))
+            .engine();
+        engine.assert_data("{ product { label } }", json!({ "product": { "label": 100 } })).await;
+        let same = r#"query ($c: String!) { product { price(currency: $c) label } }"#;
+        let result = engine.run_with(same, json!({ "c": "USD" })).await;
+        assert_eq!((json!({ "product": { "price": 100, "label": 100 } }), vec![]), (data(&result), errors(&result)));
+    }
+}
+
+/// The type of the node is only known with the node, so each resolver gets the fields of its type.
+#[tokio::test]
+async fn nodes_behind_an_interface() {
+    let sdl = "extend type Query { all: [Named] }
+        interface Named { label: String }
+        type Cat implements Named & Node { id: ID!, label: String, name: String, lives: Int }
+        type Dog implements Named & Node { id: ID!, label: String, title: String }";
+    let told = Told::default();
+    let node = |type_name: &'static str, fields: serde_json::Value| {
+        let told = told.clone();
+        selective_node(type_name, move |_, selections| {
+            let of_type = selections.selection_set_for_type(type_name)?;
+            let names: Vec<_> = of_type.selections().into_iter().map(|field| field.field_name).collect();
+            told.lock().unwrap().push(format!("{type_name}: {}", names.join(" ")));
+            Ok(pick(selections, type_name, fields.clone()))
+        })
+    };
+    let read = |field: &'static str| Resolver::new(move |call| async move { call.object.json(field) });
+    let engine = once(sdl)
+        .field("Query.all", Resolver::new(|call| async move { Ok(vec![call.node("Cat", "1"), call.node("Dog", "2")]) }))
+        .field("Cat.label", read("name").object(required("Cat", "name")))
+        .field("Dog.label", read("title").object(required("Dog", "title")))
+        .node("Cat", node("Cat", json!({ "name": "Tom", "lives": 9 })))
+        .node("Dog", node("Dog", json!({ "title": "Rex" })))
+        .engine();
+    let expected = json!({ "all": [{ "label": "Tom" }, { "label": "Rex" }] });
+    engine.assert_data("{ all { label } }", expected).await;
+    let mut calls = std::mem::take(&mut *told.lock().unwrap());
+    calls.sort();
+    assert_eq!(vec!["Cat: label name", "Dog: label title"], calls);
+}
+
+/// A checker can read the type that it checks, for example of a friend. What it reads is not checked, so this ends.
+#[tokio::test]
+async fn checker_that_reads_its_own_type() {
+    let sdl = "extend type Query { user: User } type User { name: String, friend: User, level: Int }";
+    let (user, told) = giving_told("User", json!({ "name": "Ada", "friend": { "level": 2 } }));
+    let checker = Checker::new(|_, data| child(&data["user"], "friend")?.int("level").map(|_| ()));
+    let engine = once(sdl)
+        .field("Query.user", user)
+        .type_checker("User", checker.requiring("user", required("User", "friend { level }")))
+        .engine();
+    engine.assert_data("{ user { name } }", json!({ "user": { "name": "Ada" } })).await;
+    assert_told(&told, &["name friend { level }"]);
+}
+
+/// The query of a resolver has results of its own, and so has what its fields need.
+#[tokio::test]
+async fn queries_of_resolvers() {
+    let sdl = "extend type Query { user: User, both: String } type User { first: String, full: String, age: Int }";
+    let (user, told) = giving_told("User", json!({ "first": "Ada", "age": 36 }));
+    let full = Resolver::new(|call| async move { call.object.json("first") });
+    let both =
+        Resolver::new(
+            |call| async move { child(&call.run_query("user { full }", json!({})).await?, "user")?.json("full") },
+        );
+    let engine = once(sdl)
+        .field("Query.user", user)
+        .field("User.full", full.object(required("User", "first")))
+        .field("Query.both", both)
+        .engine();
+    engine.assert_data("{ user { age } both }", json!({ "user": { "age": 36 }, "both": "Ada" })).await;
+    let mut calls = std::mem::take(&mut *told.lock().unwrap());
+    calls.sort();
+    assert_eq!(vec!["age", "full first"], calls);
+}

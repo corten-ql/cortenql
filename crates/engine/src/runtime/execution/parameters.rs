@@ -6,7 +6,7 @@
 //! path and type (`ExecutionStepInfo`). Each move makes new parameters with a `for_...` method and records where it came from in `ExecutionOrigin`, so that the caller and the
 //! enclosing objects can be found again.
 use std::any::Any;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::OperationType;
 use apollo_compiler::Name;
@@ -26,6 +26,7 @@ use crate::runtime::execution::collect_fields::{CachedCollectFields, CachedColle
 use crate::runtime::execution::context::{EngineExecutionContextImpl, RequestState};
 use crate::runtime::execution::error_accumulator::ErrorAccumulator;
 use crate::runtime::execution::field_helpers::ResolverSelections;
+use crate::runtime::execution::needed_fields::NeededFields;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::request_scope::RequestScope;
 use crate::runtime::execution::step_info::ExecutionStepInfo;
@@ -148,6 +149,8 @@ pub struct PlanParameters {
     pub attribution: Option<ExecutionAttribution>,
     /// Replaces the caller that follows from the origin.
     pub caller_override: Option<Caller>,
+    /// What is needed of each object, if this is the plan of an operation and a selective resolver asked for it.
+    pub needed_fields: Arc<OnceLock<Arc<NeededFields>>>,
 }
 
 /// The state of an execution at one place: a field, a list item, an object or the root of a plan.
@@ -496,6 +499,7 @@ impl ExecutionParameters {
                 error_accumulator: Arc::default(),
                 attribution: plan.attribution.clone(),
                 caller_override: self.plan.caller_override.clone(),
+                needed_fields: Arc::default(),
             }),
             selection_set: plan.selection_set.clone(),
             step_info,
