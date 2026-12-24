@@ -28,10 +28,16 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }},${{ matrix.other }}
+      # With the rustup of the machine and no action of somebody else, whose code could end up in the programs.
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.target }} ${{ matrix.other }}
       - name: Build
+        env:
+          # Without this, the program needs a library of Visual C++ that not every Windows has.
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
         run: |
           for target in ${{ matrix.target }} ${{ matrix.other }}; do
             cargo build --release --locked -p cortenql-cli --target "$target"
@@ -43,6 +49,10 @@ jobs:
           "$program" new my-app
           cd my-app
           "$program" add module films
+      - name: The program for Windows needs no library of Visual C++
+        if: runner.os == 'Windows'
+        run: |
+          if grep -qi vcruntime target/${{ matrix.target }}/release/cortenql.exe; then echo "It needs one"; exit 1; fi
       - name: Pack
         run: |
           for target in ${{ matrix.target }} ${{ matrix.other }}; do
@@ -105,7 +115,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: actions/download-artifact@v4
         with:
           name: release

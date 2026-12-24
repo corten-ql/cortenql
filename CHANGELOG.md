@@ -53,6 +53,7 @@
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql new` refuses names that Cargo or Windows cannot use, such as `build` and `con`.
 - The install script names the file that the shell reads, which is `~/.zshrc` on a Mac. It fails if the program does not run, and says so if another `cortenql` comes first in the `PATH`.
+- A service made with `cortenql new` says which port it cannot use, and why. The program `cortenql` for Windows needs no library of Visual C++ anymore.
 
 ## 0.1.0 - 2026-12-24
 

@@ -20,7 +20,7 @@ Open http://localhost:8080/graphiql and send `{ greet(name: "World") }`. The `da
 {"greet":"Hello, World!"}
 ```
 
-**3. Change the schema** in `modules/greetings/schema/greetings.graphqls`. Every `.graphqls` file in the folder `schema` is found by itself, and `@resolver` marks the fields that have code.
+**3. Look at the schema** in `modules/greetings/schema/greetings.graphqls`. Every `.graphqls` file in the folder `schema` is found by itself, and `@resolver` marks the fields that have code. This is the field that you sent:
 
 ```graphql
 extend type Query {
@@ -28,7 +28,7 @@ extend type Query {
 }
 ```
 
-**4. Change the resolvers** in `modules/greetings/src/lib.rs`. `cortenql::module!()` makes the Rust types from the schema and finds your resolvers.
+**4. Look at its resolver** in `modules/greetings/src/lib.rs`. `cortenql::module!()` makes the Rust types from the schema and finds your resolvers. For a field of your own, add it to the schema with `@resolver`, and write a function like this one:
 
 ```rust
 #[resolver]

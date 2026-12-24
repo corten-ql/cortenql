@@ -12,12 +12,14 @@ async fn create_cortenql() -> Result<CortenQL> {
 
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn Error>> {
-    let port: u16 = std::env::args()
-        .nth(1)
-        .map_or(Ok(8080), |port| port.parse())?;
+    let port = std::env::args().nth(1).unwrap_or("8080".into());
+    let port: u16 = port.parse().map_err(|_| format!("{port} is not a port"))?;
     let cortenql = create_cortenql().await.map_err(|error| error.to_string())?;
     // Only reachable from this computer.
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|error| format!("cannot use port {port}: {error}"))?;
+    let port = listener.local_addr()?.port();
     println!("GraphiQL: http://localhost:{port}/graphiql");
     println!("GraphQL:  http://localhost:{port}/graphql");
     Ok(axum::serve(listener, server::router(cortenql)).await?)
