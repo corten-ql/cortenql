@@ -117,6 +117,33 @@ async fn a_variable_counts_wherever_it_is_used() {
 }
 
 #[tokio::test]
+async fn default_values_count_as_well() {
+    let long = "x".repeat(1_000);
+    let schema = format!(
+        r#"extend type Query {{ a(all: [In], own: String = "{long}"): Int, b(one: In): Int }}
+        input In {{ text: String = "{long}", below: In }}"#
+    );
+    let resolver = || Resolver::new(|_| async { Ok(json!(1)) });
+    let engine = |bytes| {
+        let module = module(&schema).field("Query.a", resolver()).field("Query.b", resolver());
+        module.config(|c| c.query_limits.max_argument_bytes = bytes).engine()
+    };
+    for query in [
+        "{ a(all: [{}, {}, {}, {}, {}, {}, {}, {}, {}]) }".to_owned(),
+        "{ b(one: { below: { below: { below: { below: { below: { below: { below: { below: { below: {} } } } } } } } } }) }".to_owned(),
+        format!("{{ {} }}", (0..10).map(|i| format!("a{i}: a ")).collect::<String>()),
+        format!("{{ {} }} fragment F on Query {{ b(one: {{}}) }}", "x: __typename ...F ".repeat(10)),
+    ] {
+        let refused = engine(9_999).run(&query).await;
+        assert!(errors(&refused)[0].contains("and only 9999 are allowed"), "{query}: {:?}", errors(&refused));
+        let accepted = engine(12_500).run(&query).await;
+        assert!(errors(&accepted).is_empty(), "{query}: {:?}", errors(&accepted));
+    }
+    // A default value that is not used does not count.
+    engine(9_999).assert_data(r#"{ b(one: { text: "short" }) }"#, json!({ "b": 1 })).await;
+}
+
+#[tokio::test]
 async fn queries_that_ask_for_too_much_are_refused() {
     let engine = |change: fn(&mut QueryLimits)| {
         let module = module("extend type Query { a: Int nested: Nested } type Nested { query: Query }");

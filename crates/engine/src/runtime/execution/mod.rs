@@ -154,7 +154,9 @@ fn excessive_arguments(
 ) -> Option<GraphQLError> {
     let maximum = operation.max_argument_bytes;
     let fragments = FragmentDefinitions::of_document(&operation.document);
-    let bytes = ArgumentSize::new(&fragments, variables).selections(&definition.selection_set);
+    let schema = operation.request.active_schema.schema();
+    let root = schema.root_operation(definition.operation_type)?;
+    let bytes = ArgumentSize::new(schema, &fragments, variables).selections(root, &definition.selection_set);
     (bytes > maximum).then(|| GraphQLError {
         error_type: ErrorClassification::VALIDATION_ERROR,
         ..GraphQLError::new(format!(
