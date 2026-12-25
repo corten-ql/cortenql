@@ -24,6 +24,7 @@ use crate::api::graphql_error::GraphQLError;
 use crate::api::options::{ResolveRootFieldReferenceOptions, ResolveSelectionSetOptions};
 use crate::api::{ExecutionInput, JsonMap};
 use crate::hashing::sha256_hash;
+use crate::runtime::execution::check_waits::Awaited;
 use crate::runtime::execution::context::{RequestState, RuntimeEngine};
 use crate::runtime::execution::field_helpers::collect_fields;
 use crate::runtime::execution::field_resolution_result::EngineResult;
@@ -347,6 +348,7 @@ impl EngineImpl {
             return Err(IllegalArgumentException("rootFieldPath must not be empty".into()).into());
         };
         let caller_override = options.caller.or_else(|| parent.plan.caller_override.clone());
+        let place = parent;
         let parent = parent.for_operation()?;
         let parent = parent.with_plan(PlanParameters { caller_override, ..PlanParameters::clone(&parent.plan) });
         // In the query result of the request, so that other references in the namespace share it.
@@ -387,6 +389,9 @@ impl EngineImpl {
             return Err(IllegalArgumentException(message).into());
         };
         let field_parameters = object_parameters.for_field(&owner_type, field)?;
+        let waiting = place.field.is_some().then(|| Awaited::value(place)).transpose()?;
+        let waits = &place.request.caches.check_waits;
+        let _waiting = waits.wait(waiting.into_iter().collect(), Awaited::check(&field_parameters)?)?;
         // The value can be another reference, so this needs a new stack as well.
         let (scope, field) = (field_parameters.scope().clone(), field.clone());
         let resolved = async move { resolve_shallow_field_result(&field_parameters, &field).await };
