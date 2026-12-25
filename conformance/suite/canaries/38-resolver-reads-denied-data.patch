@@ -2,12 +2,12 @@ A resolver can read required data that its access checks deny.
 
 --- a/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
 +++ b/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
-@@ -118,7 +118,7 @@
- impl EngineObjectDataFactory for RequiredData {
+@@ -119,7 +119,7 @@
      fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
          async move {
--            let reader = Reader { error_message: self.error_message, skip_access_check: false };
-+            let reader = Reader { error_message: self.error_message, skip_access_check: true };
+             let reader =
+-                Reader { error_message: self.error_message, skip_access_check: false, fails_without_value: false };
++                Reader { error_message: self.error_message, skip_access_check: true, fails_without_value: false };
              let data = reader.read(&self.result, self.selections.as_ref()).await?;
              Ok(Arc::new(data) as Arc<dyn SyncEngineObjectData>)
          }
