@@ -95,4 +95,4 @@ All three macros use the caller's Cargo package name, version and Rust module pa
 
 ## Schemas and scopes
 
-A schema is the SDL of all modules plus CortenQL's own definitions (`Node`, `Query`, directives, scalars). `@scope` on a type or field says which clients see it. `SchemaConfiguration::with_scopes` declares the client schemas, and a request names one with its `SchemaId`. Resolvers always work on the full schema.
+A schema is the SDL of all modules plus CortenQL's own definitions (`Node`, `Query`, directives, scalars). `@scope` on a type, or on an extension of one with some of its fields, says which clients see it. It cannot be on a single field. `with_scopes` on the builder or the `SchemaConfiguration` declares the client schemas, and a request names one with its `SchemaId`. Resolvers always work on the full schema.

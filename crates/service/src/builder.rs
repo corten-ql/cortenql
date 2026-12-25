@@ -234,6 +234,9 @@ impl CortenQLBuilder {
     }
 
     /// Uses the schemas of another service, also those that are not built yet. Everything else is new.
+    ///
+    /// The schema and the scopes that were set on this builder are not used, also not those of
+    /// [`with_scopes`](Self::with_scopes). For other scopes, use [`build`](Self::build).
     pub async fn build_with_reused_schemas(self, existing: &CortenQL) -> Result<CortenQL, Throwable> {
         self.build_with(existing.engine_registry().schemas().clone()).await
     }
