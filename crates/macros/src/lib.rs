@@ -177,9 +177,9 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 ///   are services too, each an `Arc`, so one service can be made of others. Write `Arc` and `Result` with these names:
 ///   the attribute does not know what another name for them stands for, and takes it for the service itself.
 ///
-/// A resolver finds the service by its type `T`, as it finds one that was given with `with_service`. A module
+/// A resolver finds the service by its type `T`, as it finds one that the app gives with `compose(...)?.provide(...)`. A module
 /// can provide each type once. The service is made when the first resolver needs it, and all resolvers of the
-/// module share it. What the app gives with `with_service` is used in place of a provided service of the same type,
+/// module share it. What the app gives is used in place of a provided service of the same type,
 /// so a test can replace one.
 ///
 /// The item itself is not changed. The attribute adds an entry to a list that the linker collects, with the
@@ -188,7 +188,7 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// The service does not start if a resolver needs a type that is neither given nor provided, if the module
 /// provides a type twice, or if provided services need each other in a circle. A function cannot be `async`,
 /// because modules are put together before anything runs: what needs to wait, such as a database connection, is
-/// made by the app and given with `with_service`.
+/// made by the app and given with `provide`.
 ///
 /// ```ignore
 /// #[provide]

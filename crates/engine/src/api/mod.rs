@@ -9,6 +9,7 @@
 //!   `engine_value`.
 //! - Required selections: `required_selection_set`, `required_selection_set_support`, `selections_parser`,
 //!   `selection_set_variable`.
+//! - What resolvers share, such as a database: `services`.
 //! - Errors and observability: `graphql_error`, `resolver_error`, `error_reporter`.
 //!
 //! The hooks around requests, operations and resolvers are in `runtime::instrumentation`.
@@ -52,6 +53,7 @@ pub mod result_path;
 pub mod schema_id;
 pub mod selection_set_variable;
 pub mod selections_parser;
+pub mod services;
 pub mod variable_definitions;
 pub mod variables_resolver;
 

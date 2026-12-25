@@ -14,6 +14,6 @@ async fn another_book(_: FieldContext<query::Book>) -> FieldResult<query::Book> 
 #[tokio::test]
 async fn the_module_has_only_its_own_resolvers() {
     let news = Arc::new(BookNews(broadcast::channel(1).0));
-    let service = compose([module().with_service(news).with_service(Arc::<Loads>::default())]);
-    service.unwrap().build().await.unwrap();
+    let service = compose([module()]).unwrap().provide(news).provide(Arc::<Loads>::default());
+    service.build().await.unwrap();
 }

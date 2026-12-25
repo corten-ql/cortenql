@@ -23,8 +23,11 @@ impl App {
         let checks = AccessChecks::new().field(subscription::Countdown, move |_: &Context| {
             may.load(SeqCst).then_some(()).ok_or_else(|| Throwable::message("not for you"))
         });
-        let module = module().with_service(news.clone()).with_service(loads.clone());
-        let builder = compose([module]).unwrap().with_checker_executor_factory(Arc::new(checks));
+        let builder = compose([module()])
+            .unwrap()
+            .provide(news.clone())
+            .provide(loads.clone())
+            .with_checker_executor_factory(Arc::new(checks));
         Self { cortenql: builder.build().await.unwrap(), news, loads, may_count }
     }
     /// The responses that a client gets.
