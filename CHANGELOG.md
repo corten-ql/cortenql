@@ -27,6 +27,7 @@
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
 - `with_introspection(false)` on the builder refuses `__schema` and `__type` in the queries of clients.
 - Subscriptions. A field of `extend type Subscription` has `@resolver`, and its resolver gets a `SubscriptionContext` and returns a stream, as in `Ok(news.changes(id).map(move |id| ctx.node_ref(&id)).boxed())`. With `partial_response(true)` on the input, `execute` gives an `OperationResult` with `is_subscription()`, and its `into_payloads` has a result for each event. Each one sees new data, and the access checks run again.
+- `ctx.arguments().check_page_size(100)?` in the resolver of a connection refuses a request for a page with more than 100 items.
 - The GraphiQL page runs subscriptions, if the server sends the events as server-sent events. It loads a fixed version of each package now, because the newest ones do not work together.
 
 ### Changed
@@ -71,6 +72,7 @@
 - `input_from_json` checks nested inputs too: a missing required field or a wrong `@oneOf` was only found when the value was read.
 - `object_from_json` reads what `object_to_json` wrote if the type has a required field with backing data. It refused the `null` that stands for it.
 - `"10:15+01:99".parse::<OffsetTime>()` is an error, and a very large offset no longer panics in a debug build. The times of clients were always checked.
+- A page that starts at the largest position that a cursor can have, 2147483647, no longer panics in a debug build.
 - An object that is copied with `to_builder()` tens of thousands of times in a row no longer overflows the stack, which stopped the process.
 - A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said `hasNextPage: true` without a cursor, so the client could not reach the items after it.
 - `last: 3` with a `before` cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.

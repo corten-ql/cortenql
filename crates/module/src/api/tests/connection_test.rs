@@ -97,6 +97,25 @@ fn a_page_without_visible_items_leads_to_the_next_one() {
 }
 
 #[test]
+fn a_page_has_limits() {
+    for (page, error) in [
+        (arguments().first(3), None),
+        (arguments().first(4), Some("first must be at most 3, got: 4")),
+        (arguments().last(i32::MAX), Some("last must be at most 3, got: 2147483647")),
+    ] {
+        let result = page.build().unwrap().check_page_size(3);
+        assert_eq!(error, result.err().map(|error| (*error).to_string()).as_deref());
+    }
+}
+
+#[test]
+fn a_page_can_start_at_the_last_position() {
+    let last_position = OffsetLimit { offset: i32::MAX, limit: 5 };
+    let page = FilmConnection::builder(&context()).from_slice_at(last_position, ["a", "b"], false, film).build();
+    assert_eq!(1, page.unwrap().edges().unwrap().unwrap().len());
+}
+
+#[test]
 fn edges_need_a_cursor() {
     let edge = FilmEdge::builder(&context()).node(film("a").unwrap()).build().unwrap();
     let connection = FilmConnection::builder(&context()).from_edges(vec![edge], false, false);
