@@ -2,9 +2,9 @@ The engine panics when a resolver fails, and goes on.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -644,6 +644,7 @@
+@@ -612,6 +612,7 @@
          Ok(match value {
-             Ok((value, _)) => Value::Ready(to_fetched_value(&parameters, value)),
+             Ok(value) => Value::Ready(to_fetched_value(value)),
              Err(failure) => {
 +                let _ = std::panic::catch_unwind(|| panic!("canary"));
                  let location = field_location(&parameters, &field);

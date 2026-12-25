@@ -2,8 +2,8 @@ An object that has to wait for its fields never tells that they are fetched.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -126,7 +126,9 @@
-     };
+@@ -108,7 +108,9 @@
+     let dispatch = dispatch_fields(parameters, mode)?;
      let object = parameters.current_object_engine_result.clone();
      let resolved = dispatch.shallow.clone().then(move |_| {
 -        object.set_fields_resolved();

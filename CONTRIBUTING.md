@@ -11,14 +11,15 @@ cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-Two scripts check what the tests cannot:
+Three scripts check what the tests cannot:
 
 ```sh
-bash .github/scripts/check_consumer.sh         # a created service outside the repository, incremental builds, compile errors
-python3 .github/scripts/check_boundaries.py    # which package may depend on which
+bash .github/scripts/check_consumer.sh                   # a created service outside the repository, incremental builds, compile errors
+python3 .github/scripts/check_boundaries.py              # which package may depend on which
+python3 conformance/suite/canaries/run.py --only-apply   # the planted bugs still fit the code
 ```
 
-The first one fails if a project needs more than the `cortenql` crate. CI runs the format check, clippy, the tests, the docs and these two on every push.
+The first one fails if a project needs more than the `cortenql` crate. CI runs the format check, clippy, the tests, the docs and these three on every push.
 
 ## Where things go
 
