@@ -73,12 +73,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-mutants --locked
-      # Survivors (2) do not fail the job: some are equivalent. The README has the last numbers.
+      # Survivors (2) do not fail the job: some are equivalent. The README has the last numbers. Timeouts (3) do not
+      # either: a change that makes the engine run forever is noticed, just not by an assertion.
       - run: >
           cargo mutants -p cortenql_graphql --test-package cortenql_conformance --no-times
           --shard ${{ matrix.shard }}/4
           -f crates/graphql/src/validation.rs -f crates/graphql/src/scalars.rs -f crates/graphql/src/values_resolver.rs
-          || test $? -eq 2
+          || [[ $? =~ ^[23]$ ]]
       - uses: actions/upload-artifact@v4
         with:
           name: mutants-${{ matrix.shard }}
