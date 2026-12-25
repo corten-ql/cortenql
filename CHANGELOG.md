@@ -24,7 +24,7 @@
 - With `with_meter_registry`, only the first 500 names of operations have metrics of their own, and all others share the name `(other)`. Clients choose these names, so one that sent a new name with each request could fill the memory of the process.
 - A query of a kilobyte can no longer keep the server busy for minutes. If it selected a field on an interface and on a type that implements it, the engine wrote everything below twice for a selective resolver, at each level again. Now it is written once, and a resolver that would be told about more than 50,000 fields gives an error.
 
-- The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB.
+- The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB. The default values of arguments and of the fields of input objects count too, also if the query leaves them out: 29 KB with many `{}` could take 4 GB.
 - A `BigInteger` with an exponent, such as `1e20`, can have at most 500 zeros added to it. Before, it was 10,000, so a list of 100,000 short numbers took 4.4 GB. Longer numbers can still be sent with all their digits.
 
 ### Added
