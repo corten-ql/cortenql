@@ -2,12 +2,12 @@ A fragment can only be spread where every object of its type fits, not where som
 
 --- a/crates/graphql/src/validation.rs
 +++ b/crates/graphql/src/validation.rs
-@@ -1002,7 +1002,7 @@
-             return false;
+@@ -1052,7 +1052,7 @@
+             return *known;
          }
-         match (self.possible_types(a), self.possible_types(b)) {
+         let is_disjoint = match (self.possible_types(a), self.possible_types(b)) {
 -            (Some(a), Some(b)) => a.is_disjoint(&b),
 +            (Some(a), Some(b)) => !a.is_subset(&b),
              _ => false,
-         }
-     }
+         };
+         self.disjoint_types.insert(types, is_disjoint);

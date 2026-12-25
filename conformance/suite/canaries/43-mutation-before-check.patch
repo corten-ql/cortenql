@@ -2,12 +2,12 @@ A mutation runs while its access check is still running.
 
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
-@@ -535,7 +535,7 @@
-     let field_check = field_check(parameters, environment)?;
+@@ -542,7 +542,7 @@
+     let field_check = start_field_check(parameters, field, environment)?;
      // A mutation must not run without access. Other fields are fetched while the check runs.
      let is_gated = is_mutation_or_subscription_field(parameters)?;
 -    let gate = is_gated.then(|| field_check.clone());
 +    let gate = (is_gated && field_check.get_completed().is_err()).then(|| field_check.clone());
-     let fetcher = match ledger {
-         Some(ledger) => Arc::new(ledger),
-         None => data_fetcher_for(parameters, field.field_name()),
+     let mut fetched = fetch_value(parameters, field, environment, gate)?;
+     if is_gated && field.field_name() != "__typename" {
+         let request = parameters.request.clone();
