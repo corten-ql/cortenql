@@ -105,6 +105,15 @@ pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> O
     Ok(Key::new(field.field_name().clone(), field.alias().cloned(), parameters.step_info.arguments()?))
 }
 
+/// Like [`result_key`], but also gives a field with invalid arguments a key, for the cell that has the failure. The
+/// failure is part of the key, under a name that no argument can have.
+pub fn result_or_failure_key(parameters: &ExecutionParameters, field: &CollectedField) -> Key {
+    result_key(parameters, field).unwrap_or_else(|failure| {
+        let arguments = JsonMap::from_iter([("".into(), failure.to_string().into())]);
+        Key::new(field.field_name().clone(), field.alias().cloned(), arguments)
+    })
+}
+
 /// Unpacks what a data fetcher returned. A `DataFetcherResult` gives its data and errors. Any other value is the
 /// data itself.
 pub fn to_fetched_value(value: EngineValue) -> FetchedValue {

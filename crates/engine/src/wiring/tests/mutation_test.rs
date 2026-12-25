@@ -171,6 +171,31 @@ async fn no_mutation_runs_after_a_failure_that_makes_the_answer_null() {
     }
 }
 
+/// Its arguments are not even looked at, as if it was not there.
+#[tokio::test]
+async fn a_skipped_mutation_with_invalid_arguments_has_no_error() {
+    let sdl = "extend type Mutation { fails: Int! late: Int! maybe: Int set(value: Int! = 1): Int ok: Int }";
+    let failing = |delay| {
+        Resolver::new(move |_| async move {
+            tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+            Err::<Value, _>(failure("it broke"))
+        })
+    };
+    let one = || Resolver::new(|_| async { Ok(json!(1)) });
+    let module = module(sdl).field("Mutation.fails", failing(0)).field("Mutation.late", failing(5));
+    let module = module.field("Mutation.maybe", failing(5)).field("Mutation.set", one()).field("Mutation.ok", one());
+    let engine = module.engine();
+    for (first, expected, errors) in [
+        ("fails", Value::Null, vec!["/fails"]),
+        ("late", Value::Null, vec!["/late"]),
+        ("maybe", json!({ "maybe": null, "set": null, "ok": 1 }), vec!["/maybe", "/set"]),
+    ] {
+        let query = format!("mutation($none: Int) {{ {first} set(value: $none) ok }}");
+        let result = engine.run_with(&query, json!({ "none": null })).await;
+        assert_eq!((expected, errors), (data(&result), as_text(&error_paths(&result))), "{query}");
+    }
+}
+
 #[tokio::test]
 async fn the_next_mutation_runs_after_a_failure_that_the_schema_allows() {
     let (data, errors, calls, _) = run_mutations("mutation { maybe box { value } ok }", false).await;
