@@ -38,6 +38,9 @@ use crate::schema_registry::SchemaRegistry;
 type CheckerExecutorFactoryCreator =
     Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync>;
 
+/// Makes the resolvers of modules when the service is built.
+type ModuleSource = Arc<dyn Fn() -> Result<Vec<ModuleResolvers>, Throwable> + Send + Sync>;
+
 /// The settings of a service. Create one with `CortenQL::builder()`.
 ///
 /// It needs at least its schema ([`with_schema_configuration`](Self::with_schema_configuration)), and normally
@@ -66,6 +69,8 @@ pub struct CortenQLBuilder {
     document_provider_factory: Option<DocumentProviderFactory>,
     document_cache_bytes: u64,
     modules: Vec<ModuleResolvers>,
+    /// Where `compose` has its modules.
+    module_source: Option<ModuleSource>,
     has_builtin_resolvers: bool,
     checker_executor_factory_creators: Vec<CheckerExecutorFactoryCreator>,
     lenient_resolver_validation: bool,
@@ -81,6 +86,7 @@ impl Default for CortenQLBuilder {
             document_provider_factory: None,
             document_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             modules: Vec::new(),
+            module_source: None,
             has_builtin_resolvers: true,
             checker_executor_factory_creators: Vec::new(),
             lenient_resolver_validation: false,
@@ -104,6 +110,15 @@ impl CortenQLBuilder {
     /// several times.
     pub fn with_modules(mut self, modules: impl IntoIterator<Item = ModuleResolvers>) -> Self {
         self.modules.extend(modules);
+        self
+    }
+    /// Used by `compose`: `create` is called in `build`, and its failure fails the build.
+    #[doc(hidden)]
+    pub fn with_module_source(
+        mut self,
+        create: impl Fn() -> Result<Vec<ModuleResolvers>, Throwable> + Send + Sync + 'static,
+    ) -> Self {
+        self.module_source = Some(Arc::new(create));
         self
     }
     /// Turns off the resolvers for `Query.node`, `Query.nodes` and the fields of namespace types. Not
@@ -242,7 +257,10 @@ impl CortenQLBuilder {
     }
 
     /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
-    async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
+    async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
+        if let Some(create) = self.module_source.take() {
+            self.modules.extend(create()?);
+        }
         let full_schema = schemas.full_schema().clone();
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let checkers = self.checker_executor_factory_creators.iter().map(|create| create(&full_schema));
