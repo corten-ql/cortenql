@@ -5,27 +5,33 @@ use crate::api::context::Context;
 use crate::api::input::Arguments;
 use crate::api::resolver::VariablesProvider;
 use crate::api::resolver_context::VariablesContext;
-use apollo_compiler::collections::IndexSet;
+use apollo_compiler::ast::Type;
+use apollo_compiler::collections::{IndexMap, IndexSet};
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
 use cortenql_engine::api::required_selection_set_support::parse_variable_type_entries;
 use cortenql_engine::api::variables_resolver::{ResolveContext, VariablesResolver};
 use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::handle_module_errors_async;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
 use futures_util::future::{BoxFuture, FutureExt};
 
 /// Computes variables with a function of the module.
 pub(crate) struct VariablesProviderExecutor<A> {
     /// The function of the module with the types of its variables.
     provider: VariablesProvider<A>,
-    /// The names of the variables that the provider declares.
-    names: IndexSet<String>,
+    /// The variables that the provider declares, with their types.
+    types: IndexMap<String, Type>,
 }
 impl<A: Arguments> VariablesProviderExecutor<A> {
-    /// Fails if a declared type, such as `"first: Int"`, does not parse.
+    /// Fails if a declared type, such as `"first: Int"`, does not parse. Whether it fits is checked with the schema.
     pub fn new(provider: VariablesProvider<A>) -> Result<Self, Throwable> {
-        let names = parse_variable_type_entries(provider.types())?.into_keys().collect();
-        Ok(Self { provider, names })
+        let parse = |(name, text): (String, String)| match Type::parse(&text, "type") {
+            // The parser ignores what follows the type.
+            Ok(ty) if ty.to_string() == text.replace(' ', "") => Ok((name, ty)),
+            _ => Err(IllegalArgumentException(format!("The variable '{name}' has the invalid type '{text}'"))),
+        };
+        let types = parse_variable_type_entries(provider.types())?.into_iter().map(parse).collect::<Result<_, _>>()?;
+        Ok(Self { provider, types })
     }
 
     /// Calls the provider with the arguments of the field. Fails if it fails, and with an `IllegalStateException`
@@ -40,9 +46,10 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
         let variables =
             handle_module_errors_async("VariablesProvider", async { self.provider.provide(provider_context).await });
         let variables = variables.await?.into_data(&context)?;
-        let extra: Vec<_> = variables.keys().filter(|name| !self.names.contains(*name)).map(String::as_str).collect();
+        let extra: Vec<_> =
+            variables.keys().filter(|name| !self.types.contains_key(*name)).map(String::as_str).collect();
         let missing: Vec<_> =
-            self.names.iter().filter(|name| !variables.contains_key(*name)).map(String::as_str).collect();
+            self.types.keys().filter(|name| !variables.contains_key(*name)).map(String::as_str).collect();
         if !extra.is_empty() || !missing.is_empty() {
             return Err(IllegalStateException(format!(
                 "VariablesProvider returned invalid variables. Extra keys: {}. Missing keys: {}.",
@@ -56,7 +63,10 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
 }
 impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
     fn variable_names(&self) -> IndexSet<String> {
-        self.names.clone()
+        self.types.keys().cloned().collect()
+    }
+    fn declared_types(&self) -> IndexMap<String, Type> {
+        self.types.clone()
     }
     fn resolve<'a>(
         &'a self,
