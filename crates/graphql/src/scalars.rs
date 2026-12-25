@@ -502,9 +502,10 @@ fn decimal(text: &str) -> Option<String> {
     Some(format!("{sign}{integer}{point}{fraction}{exponent}"))
 }
 
-/// The digits of a decimal that is a whole number. Gives up on absurdly long ones.
+/// The digits of a decimal that is a whole number. An exponent can add at most 500 zeros. With more, a
+/// list of short numbers like `1e10000` would fill the memory.
 fn exact_integer(text: &str) -> Option<String> {
-    const MAX_ZEROS: usize = 10_000;
+    const MAX_ZEROS: usize = 500;
     let Decimal { negative, integer, fraction, exponent } = Decimal::parse(text)?;
     let digits = format!("{integer}{fraction}");
     let significant = digits.trim_end_matches('0');
@@ -513,7 +514,7 @@ fn exact_integer(text: &str) -> Option<String> {
     }
     // The value is `significant` times ten to the power of `zeros`.
     let zeros = exponent as i64 + integer.len() as i64 - significant.len() as i64;
-    let zeros = usize::try_from(zeros).ok().filter(|zeros| *zeros <= MAX_ZEROS)?;
+    let zeros = usize::try_from(zeros).ok().filter(|zeros| significant.len() + zeros <= digits.len() + MAX_ZEROS)?;
     let sign = if negative { "-" } else { "" };
     Some(format!("{sign}{}{}", significant.trim_start_matches('0'), "0".repeat(zeros)))
 }
