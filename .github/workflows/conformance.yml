@@ -34,13 +34,17 @@ jobs:
           path: conformance/suite/corpus
 
   canaries:
-    name: The suite notices planted bugs
+    name: The suite notices planted bugs (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: python3 conformance/suite/canaries/run.py
+      - run: python3 conformance/suite/canaries/run.py --shard ${{ matrix.shard }}
 
   fuzz:
     name: Fuzz ${{ matrix.target }}
@@ -57,19 +61,25 @@ jobs:
         working-directory: conformance/suite
 
   mutants:
-    name: Mutation testing
+    name: Mutation testing (${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        # cargo-mutants counts them from 0.
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo install cargo-mutants --locked
-      # Survivors do not fail the job: some are equivalent. The README has the last numbers.
+      # Survivors (2) do not fail the job: some are equivalent. The README has the last numbers.
       - run: >
           cargo mutants -p cortenql_graphql --test-package cortenql_conformance --no-times
+          --shard ${{ matrix.shard }}/4
           -f crates/graphql/src/validation.rs -f crates/graphql/src/scalars.rs -f crates/graphql/src/values_resolver.rs
           || test $? -eq 2
       - uses: actions/upload-artifact@v4
         with:
-          name: mutants
+          name: mutants-${{ matrix.shard }}
           path: mutants.out
