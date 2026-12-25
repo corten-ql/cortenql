@@ -22,6 +22,7 @@
 - A query of a kilobyte can no longer keep the server busy for minutes. If it selected a field on an interface and on a type that implements it, the engine wrote everything below twice for a selective resolver, at each level again. Now it is written once, and a resolver that would be told about more than 50,000 fields gives an error.
 
 - The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB.
+- A `BigInteger` with an exponent, such as `1e20`, can have at most 500 zeros added to it. Before, it was 10,000, so a list of 100,000 short numbers took 4.4 GB. Longer numbers can still be sent with all their digits.
 
 ### Added
 - `execute` can give a partial result. With `ExecutionInput::builder().partial_response(true)`, the parts with `@defer` come later: `is_partial()` says that some follow, and `into_payloads()` gives each one when it is ready. Without it, the result is complete as before.
