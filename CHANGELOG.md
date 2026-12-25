@@ -139,6 +139,9 @@
 - `@resolver(isSelective: true)` on a field whose type is a scalar or an enum is an error. It had no effect, since nothing can be selected there. Remove `isSelective` from such a field.
 - A service does not start if a default value for `@idOf` is not the ID of such a node, as in `id: ID = "x" @idOf(type: "Film")`. Before, each request that used the default failed.
 
+### Known bugs
+- A request can wait forever if two rare things come together: access checks of your own (`CheckerExecutorFactory`) that read objects whose checks lead back to each other, and a batch resolver of which one item needs another through such a check. `AccessChecks` reads no fields, so it is not affected. Most circles of this kind are an error already. A timeout for requests in the server ends the others. In a random test made for such circles, 2 of 30,000 setups waited forever.
+
 ## 0.1.0 - 2026-12-24
 
 The first release on crates.io. It is unstable: the API will change between 0.1 versions, and it has not been used in production. The changes are those since the pre-release below.
