@@ -247,7 +247,7 @@ impl CortenQLBuilder {
     }
     /// Reports fields that are missing from the output of a resolver as errors. By default the client only gets null.
     ///
-    /// An access check that requires a missing field always denies access.
+    /// An access check that requires a missing field always denies access, and a resolver that reads one always fails.
     pub fn with_missing_field_errors(mut self, is_enabled: bool) -> Self {
         self.engine_configuration.missing_field_errors_enabled = is_enabled;
         self
