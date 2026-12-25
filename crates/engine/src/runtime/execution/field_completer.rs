@@ -25,7 +25,7 @@ use crate::runtime::exceptions::{FieldCompletionException, NonNullableFieldWasNu
 use crate::runtime::execution::collect_fields::{Collected, CollectedField, CollectedFields};
 use crate::runtime::execution::context::RequestState;
 use crate::runtime::execution::field_helpers::{
-    collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_key,
+    collect_fields, illegal_state, is_engine_managed_field, needs_new_stack, result_or_failure_key,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldResolutionResult};
 use crate::runtime::execution::field_resolver::{
@@ -256,15 +256,12 @@ struct FetchedField {
     check: Value<SlotValue>,
 }
 impl FetchedField {
-    /// Looks up the slots of the field in the current object. Does not wait for them. A field with invalid
-    /// arguments has no slots and is failed.
+    /// Looks up the slots of the field in the current object. Does not wait for them.
     fn new(object_parameters: &Arc<ExecutionParameters>, field: &Arc<CollectedField>) -> Outcome<Self> {
         let object = &object_parameters.current_object_engine_result;
         let parameters = object_parameters.for_field(object.object_type(), field)?;
-        let (raw, check) = match result_key(&parameters, field) {
-            Ok(key) => (object.get_value(&key, RAW_VALUE_SLOT), object.get_value(&key, ACCESS_CHECK_SLOT)),
-            Err(failure) => (Value::Failed(failure), Value::Ready(SlotValue::Null)),
-        };
+        let key = result_or_failure_key(&parameters, field);
+        let (raw, check) = (object.get_value(&key, RAW_VALUE_SLOT), object.get_value(&key, ACCESS_CHECK_SLOT));
         Ok(Self { field: field.clone(), raw, check, parameters })
     }
     /// Completes the field, with its access check. A field that was skipped is null without an error, since the one
