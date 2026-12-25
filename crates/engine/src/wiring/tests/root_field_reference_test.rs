@@ -350,3 +350,86 @@ async fn references_that_lead_in_a_circle_are_errors() {
         assert!(errors.iter().all(|error| error.contains("leads to itself")), "{errors:?}");
     }
 }
+
+/// The check of each user reads the boss, and the boss is a reference to a user.
+#[tokio::test]
+async fn checks_that_need_each_other_through_references_are_errors() {
+    let sdl = "type User { name: String bossId: Int boss: User }
+        extend type Query { me(id: Int): User user(id: Int): User }";
+    // The first two are the boss of each other, the third one is their own boss, and the last one has none.
+    let user = Resolver::new(|call| async move {
+        let id = call.args.int("id")?;
+        let boss = [2, 1, 3, 5].get(id as usize - 1);
+        Ok(call.new_object("User", json!({"name": format!("user {id}"), "bossId": boss})))
+    });
+    let boss = Resolver::new(|call| async move {
+        Ok(match call.object.get("bossId")? {
+            EngineValue::Null => EngineValue::Null,
+            _ => call.root_field("User", "user", json!({"id": call.object.int("bossId")?})),
+        })
+    });
+    let me = Resolver::new(|call| async move { Ok(call.root_field("User", "user", call.args.clone().into())) });
+    let checker = Checker::new(|_, data| data["user"].get("boss").map(|_| ()));
+    let runner = module(sdl)
+        .field("Query.me", me)
+        .field("Query.user", user)
+        .field("User.boss", boss.object(required("User", "bossId")))
+        .type_checker("User", checker.requiring("user", required("User", "boss { name }")))
+        .engine();
+    let queries = [
+        "me(id: $id) { name }",
+        "me(id: $id) { name boss { name } }",
+        "a: me(id: $id) { name } b: user(id: $id) { name } c: me(id: 1) { name }",
+    ];
+    for (id, query) in (1..=3).flat_map(|id| queries.map(|query| (id, query))) {
+        let result = runner.run_with(&format!("query($id: Int) {{ {query} }}"), json!({ "id": id })).await;
+        let errors = errors(&result);
+        let is_expected = |error: &String| error.contains("only there after the same check");
+        assert!(!errors.is_empty() && errors.iter().all(is_expected), "{errors:?}");
+        assert!(data(&result).as_object().unwrap().values().all(JsonValue::is_null));
+    }
+    runner.assert_data("{ me(id: 4) { name } }", json!({"me": {"name": "user 4"}})).await;
+}
+
+/// The check reads the viewer, who is the user that is checked, and somebody asked for the viewer before.
+#[tokio::test]
+async fn a_check_that_needs_a_field_with_the_checked_object_is_an_error() {
+    let user_of = |data: &SyncData| match data.get("page") {
+        Ok(page) => child(data, "page")?.get("viewer").map(|_| drop(page)),
+        Err(_) => data.get("user").map(|_| ()),
+    };
+    for requires in ["user: viewer { name }", "user: all { name }", "page { viewer { name } }"] {
+        let sdl = "type User { name: String } type Page { viewer: User }
+            extend type Query { viewer: User all: [User] user: User page: Page }";
+        let all = Resolver::new(|call| async move { Ok(vec![call.root_field("User", "user", json!({}))]) });
+        let runner = module(sdl)
+            .object("Query.page", json!({}))
+            .object("Query.user", json!({"name": "Ada"}))
+            .field("Page.viewer", refer("User", "viewer"))
+            .field("Query.viewer", refer("User", "user"))
+            .field("Query.all", all)
+            .type_checker(
+                "User",
+                Checker::new(move |_, data| user_of(&data["query"])).requiring("query", required("Query", requires)),
+            )
+            .engine();
+        for query in
+            ["{ viewer { name } }", "{ all { name } }", "{ page { viewer { name } } viewer { name } all { name } }"]
+        {
+            let errors = errors(&runner.run(query).await);
+            let is_expected = |error: &String| error.contains("only there after the same check");
+            assert!(!errors.is_empty() && errors.iter().all(is_expected), "{requires} {query} {errors:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_check_of_a_leaf_can_need_a_reference() {
+    let runner = module("type User { name: String age: Int } extend type Query { me: User viewer: User user: User }")
+        .object("Query.me", json!({"age": 36}))
+        .object("Query.user", json!({"name": "Ada"}))
+        .field("Query.viewer", refer("User", "user"))
+        .checker("User.age", Checker::allowing().requiring("query", required("Query", "viewer { name }")))
+        .engine();
+    runner.assert_data("{ me { age } }", json!({"me": {"age": 36}})).await;
+}

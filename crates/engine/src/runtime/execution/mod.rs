@@ -27,10 +27,12 @@
 //!
 //! # Other parts
 //!
+//! - `check_waits` finds access checks that wait for each other.
 //! - `context` has the state of a request and the `EngineExecutionContextImpl` that module code sees.
 //! - `field_helpers` has steps that fetching and completing share, and the variables of child plans.
 //! - `subscription` starts a subscription, and gives each of its events to an execution of its own.
 //! - `introspection` answers `__schema`, `__type` and `__typename`.
+pub(crate) mod check_waits;
 pub(crate) mod collect_fields;
 pub(crate) mod context;
 pub(crate) mod error_accumulator;
