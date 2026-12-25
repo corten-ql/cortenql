@@ -62,6 +62,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - name: Planted bugs of the conformance suite still fit the code
+        run: python3 conformance/suite/canaries/run.py --only-apply
       - name: Package boundaries
         run: python3 .github/scripts/check_boundaries.py
       - name: Consumer outside of the workspace, incremental builds and compile errors
