@@ -36,6 +36,9 @@ pub trait CheckerExecutor: Send + Sync {
     }
     /// Runs the check. `object_data` has the data for the required selections, by the same keys.
     ///
+    /// Reading a field from it fails if there is no value: if the field failed, if a resolver left it out of its
+    /// object, or if it is null and its type does not allow that. Pass the failure on, so that access is denied.
+    ///
     /// It helps clients to distinguish a check that denied access from one that could not be
     /// performed, so use different errors for them.
     fn execute<'a>(
