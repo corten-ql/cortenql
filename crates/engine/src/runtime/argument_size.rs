@@ -5,7 +5,7 @@
 //! values of input fields: `{}` is two characters, but the resolver gets every field that has a default.
 use std::collections::HashMap;
 
-use apollo_compiler::ast::{Argument, InputValueDefinition, Selection, Value};
+use apollo_compiler::ast::{Argument, InputValueDefinition, Selection, Value, VariableDefinition};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node, Schema};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
@@ -33,6 +33,37 @@ impl<'a> ArgumentSize<'a> {
     pub fn new(schema: &'a Schema, fragments: &'a FragmentDefinitions, variables: &'a JsonMap) -> Self {
         let variables = variables.iter().map(|(name, value)| (name.as_str(), json_bytes(value))).collect();
         Self { schema, fragments, variables, known: HashMap::new(), defaults: HashMap::new() }
+    }
+
+    /// The bytes that the values of the variables will take, each of them once. They are measured as the client sent
+    /// them, because coercing them adds the default values. What does not fit its type is refused there.
+    pub fn sent_variables(&mut self, definitions: &'a [Node<VariableDefinition>], sent: &JsonMap) -> usize {
+        sum(definitions.iter().map(|definition| {
+            let ty = definition.ty.inner_named_type();
+            match (sent.get(definition.name.as_str()), &definition.default_value) {
+                (Some(value), _) => self.sent(value, ty),
+                (None, Some(default)) => self.default(default, ty),
+                (None, None) => 0,
+            }
+        }))
+    }
+    fn sent(&mut self, value: &JsonValue, ty: &'a Name) -> usize {
+        let content = match (value, self.schema.types.get(ty)) {
+            (JsonValue::Array(items), _) => sum(items.iter().map(|item| self.sent(item, ty))),
+            (JsonValue::Object(fields), Some(ExtendedType::InputObject(input))) => {
+                sum(input.fields.values().map(|field| {
+                    let ty = field.ty.inner_named_type();
+                    let value = match (fields.get(field.name.as_str()), &field.default_value) {
+                        (Some(value), _) => self.sent(value, ty),
+                        (None, Some(default)) => self.default(default, ty),
+                        (None, None) => return 0,
+                    };
+                    sum([ENTRY, field.name.len(), value])
+                }))
+            }
+            _ => return json_bytes(value),
+        };
+        sum([size_of::<JsonValue>(), content])
     }
 
     /// The bytes that the arguments of the fields take, with every fragment written out where it is spread. `on` is the
