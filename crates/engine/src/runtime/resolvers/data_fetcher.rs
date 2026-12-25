@@ -285,6 +285,8 @@ fn value_or_missing(
 ) -> Outcome<EngineValue> {
     match value {
         Ok(value) => Ok(value.unwrap_or_else(|| missing_field(environment, told))),
+        // The resolver returned an object that it had read itself, where the field was missing already.
+        Err(failure) if failure.is::<ResolverOutputMissingFieldException>() => Ok(missing_result(environment, failure)),
         Err(failure) => Err(failure),
     }
 }

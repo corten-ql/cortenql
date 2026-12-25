@@ -103,6 +103,26 @@ async fn a_check_queries_the_field() {
     assert_fails(&engine, "{ isUserHidden }", json!({ "isUserHidden": null }), "/isUserHidden", MISSING).await;
 }
 
+/// The resolver returns an object that it has queried. The field was missing there already.
+#[tokio::test]
+async fn an_object_is_passed_on_without_the_field() {
+    let pass_on = |call: Call| async move { call.run_query("user { name isHidden }", json!({})).await?.get("user") };
+    let module = || {
+        module(&format!("{SDL} extend type Query {{ same: User }}"))
+            .object("Query.user", json!({ "name": "Ada", "secret": "s" }))
+            .field("Query.same", Resolver::new(pass_on))
+            .checker("User.secret", unless_hidden())
+            .config(|config| config.missing_field_errors_enabled = false)
+    };
+    let engine = module().engine();
+    // For the client, it stays a null.
+    engine.assert_data("{ same { name isHidden } }", json!({ "same": { "name": "Ada", "isHidden": null } })).await;
+    let expected = json!({ "same": { "name": "Ada", "secret": null } });
+    let result = engine.run("{ same { name secret } }").await;
+    assert_eq!(expected, data(&result));
+    assert_eq!(vec!["/same/secret"], error_paths(&result));
+}
+
 #[tokio::test]
 async fn a_null_that_the_schema_does_not_allow() {
     let sdl = "extend type Query { user: User }
