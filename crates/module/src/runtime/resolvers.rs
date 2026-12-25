@@ -16,6 +16,7 @@ use cortenql_engine::api::selection_set_variable::SelectionSetVariable;
 use cortenql_engine::runtime::module_loading::module_resolvers::{CreateExecutor, ModuleResolvers};
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
 use log::info;
 
 use crate::runtime::field_executor::{Batched, FieldExecutor, FieldInvoker, Subscribing, Unbatched};
@@ -144,7 +145,7 @@ impl Resolvers {
     /// The resolvers as the engine takes them.
     ///
     /// Fails with an `IllegalArgumentException` if the named fragments do not parse, if something among them is not a
-    /// fragment, or if the module has two fragments with one name or two resolvers for one field or node type. The
+    /// fragment or is called `Main`, or if the module has two fragments with one name or two resolvers for one field or node type. The
     /// executors are only created when the service is built. Fragments and required selections that do not fit the schema
     /// are found then.
     pub fn resolvers(self) -> Result<ModuleResolvers, Throwable> {
@@ -157,6 +158,12 @@ impl Resolvers {
                 let Some(fragment) = definition.as_fragment_definition() else {
                     return Err(error(format!("something else among its named fragments: {definition}")).into());
                 };
+                if fragment.name == ENTRY_POINT_FRAGMENT_NAME {
+                    let message =
+                        "a fragment named 'Main', which is the name of the selections that use it. Give it another \
+                                   name";
+                    return Err(error(message.to_owned()).into());
+                }
                 // The second one would replace the first without a word.
                 if !names.insert(fragment.name.clone()) {
                     return Err(error(format!("more than one fragment named '{}'", fragment.name)).into());

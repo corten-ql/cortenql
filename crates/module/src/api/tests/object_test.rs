@@ -100,7 +100,7 @@ fn objects_of_another_type() {
         it.put("characters", EngineValue::List(vec![EngineValue::from(film.base().engine_object().clone())].into()));
         it.put("director", json!("a"));
     });
-    assert_error("Expected value to be a subtype of Character, got Film", film.characters());
+    assert_error("Expected value to be a subtype of Character, got Film. If Film is one", film.characters());
     assert_error("Expected value to be an instance of EngineObjectData", film.director());
 }
 

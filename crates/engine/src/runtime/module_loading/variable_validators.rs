@@ -290,6 +290,41 @@ impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesHaveValidP
     }
 }
 
+/// Validates that the type that a module declares for a computed variable fits everywhere the variable is used.
+pub struct DeclaredTypesFitTheirUsages {
+    schema: EngineSchema,
+}
+impl DeclaredTypesFitTheirUsages {
+    /// Creates the validator for `schema`.
+    pub fn new(schema: EngineSchema) -> Self {
+        Self { schema }
+    }
+}
+impl Validator<RequiredSelectionsValidationCtx> for DeclaredTypesFitTheirUsages {
+    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
+        for required in context.required_selection_sets() {
+            let types: IndexMap<_, _> =
+                required.variables_resolvers().iter().flat_map(|resolver| resolver.declared_types()).collect();
+            if types.is_empty() {
+                continue;
+            }
+            for (name, usages) in variable_usages(&self.schema, &required)? {
+                let Some(ty) = types.get(name.as_str()) else { continue };
+                let misfit =
+                    usages.iter().find(|usage| !are_types_compatible((*usage).into(), TypeInfo::new(ty.clone())));
+                if let Some(usage) = misfit {
+                    let subject = Subject { coordinate: &context.coordinate, variable: &name };
+                    return Err(subject.invalid(format!(
+                        "Type mismatch: the variable is declared as '{ty}' but is used in {} expecting type '{}'",
+                        usage.context_string, usage.ty
+                    )));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `@skip` and `@include` can not depend on a variable from a field.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FromFieldVariablesAreNotConditions;

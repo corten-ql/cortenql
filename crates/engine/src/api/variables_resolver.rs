@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
+use apollo_compiler::ast::Type;
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, IllegalStateException, Throwable};
 use cortenql_graphql::parsed_selections::ParsedSelections;
@@ -27,6 +28,11 @@ use crate::api::JsonMap;
 pub trait VariablesResolver: Any + Send + Sync {
     /// The variables that this resolver provides.
     fn variable_names(&self) -> IndexSet<String>;
+
+    /// The types that the module declares for the variables, if it does.
+    fn declared_types(&self) -> IndexMap<String, Type> {
+        IndexMap::default()
+    }
 
     /// What [`resolve`](Self::resolve) needs to find in the object data.
     fn required_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
@@ -107,6 +113,9 @@ pub struct Validated {
 impl VariablesResolver for Validated {
     fn variable_names(&self) -> IndexSet<String> {
         self.delegate.variable_names()
+    }
+    fn declared_types(&self) -> IndexMap<String, Type> {
+        self.delegate.declared_types()
     }
     fn required_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
         self.delegate.required_selection_set()

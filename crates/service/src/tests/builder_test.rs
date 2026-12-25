@@ -100,6 +100,7 @@ async fn builtin_resolvers_can_not_be_replaced() {
     let wrapped = "type Listings @namespaceType { name: String }  extend type Query { listings: [Listings] }";
     let (message, cause) = build_error(build(wrapped).await);
     assert!(message.starts_with("Invalid DispatcherRegistryFactory configuration."), "{message}");
+    assert!(message.contains("wrapped namespace type"), "{message}");
     assert!(cause.unwrap().to_string().contains("wrapped namespace type"));
 }
 

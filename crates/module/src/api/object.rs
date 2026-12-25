@@ -175,10 +175,14 @@ pub trait Object: CompositeOutput + OutputValue + Clone + Sync {
     }
 }
 
-/// The error for an object whose type is not one that an interface or union type can have.
+/// The error for an object whose type is not one that an interface or union type can have, as far as the module of the
+/// generated type knows.
 #[doc(hidden)]
 pub fn not_a_subtype(type_name: &str, actual: &str) -> Throwable {
-    IllegalArgumentException(format!("Expected value to be a subtype of {type_name}, got {actual}")).into()
+    IllegalArgumentException(format!(
+        "Expected value to be a subtype of {type_name}, got {actual}. If {actual} is one in the schema, this module was \
+         compiled without it"
+    )).into()
 }
 
 /// Wraps a value of the engine as the generated type `T`. Fails with an `IllegalArgumentException` if it has
