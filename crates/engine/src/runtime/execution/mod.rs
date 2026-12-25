@@ -82,7 +82,7 @@ use crate::runtime::execution::parameters::{
     Constants, ExecutionOrigin, ExecutionParameters, OperationContext, PlanParameters,
 };
 use crate::runtime::execution::request_scope::RequestScope;
-use crate::runtime::execution::step_info::ExecutionStepInfo;
+use crate::runtime::execution::step_info::{ExecutionStepInfo, HIDDEN_FIELD_IS_REQUIRED};
 use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery};
 use crate::runtime::instrumentation::OperationCall;
@@ -179,7 +179,13 @@ fn coerce_variables(operation: &OperationRequest, definition: &OperationDefiniti
     if scoped_schema == active_schema {
         return Ok(variables);
     }
-    coerce(active_schema)
+    coerce(active_schema).map_err(|failure| match failure.downcast_ref::<InvalidVariableException>() {
+        // Everything that the client can see is there, so the message would name what it cannot see.
+        Some(invalid) if invalid.coerced_null => {
+            InvalidVariableException { message: HIDDEN_FIELD_IS_REQUIRED.into(), ..invalid.clone() }.into()
+        }
+        _ => failure,
+    })
 }
 
 /// Executes the operation in `scope`. Gives the complete result, or `None` if parts of it are deferred:
