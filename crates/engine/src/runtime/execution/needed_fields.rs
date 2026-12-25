@@ -200,6 +200,10 @@ impl Told {
         let NeededObject { fields, arguments, .. } = &self.needed.objects[object];
         let mut selections = Vec::new();
         for ((name, _), needed) in fields {
+            #[cfg(test)]
+            if field.request.probe.forgotten.contains(name.as_str()) {
+                continue;
+            }
             let mut by_type = IndexMap::default();
             for occurrence in &needed.occurrences {
                 let told = |object_type: &Name| arguments.get(&(name.clone(), object_type.clone()));

@@ -830,7 +830,7 @@ impl<'a> Reference<'a> {
                     value.and_then(|value| {
                         let of_value =
                             self.check_for_reader(is_checked, |this| this.check_value(&value, &own, denial, path));
-                        self.read_unless_denied(of_value, &value, &fields, &own, is_checked, path)
+                        self.read_unless_denied(of_value, &definition.ty, &value, &fields, &own, is_checked, path)
                             .map_err(|(Unreadable::Itself(kind) | Unreadable::Below(kind))| kind)
                     })
                 }
@@ -857,6 +857,7 @@ impl<'a> Reference<'a> {
     fn read_unless_denied(
         &mut self,
         denial: Verdict,
+        ty: &TypeRef,
         value: &WorldValue,
         fields: &[Collected<'a>],
         place: &Place,
@@ -866,19 +867,28 @@ impl<'a> Reference<'a> {
         if let Some(denial) = denial {
             self.saw(if denial.is_for_clients_only { "checker.lets_resolver_read" } else { "checker.denies_resolver" });
             if !denial.is_for_clients_only {
-                let _ = self.hidden(|this| this.read_unless_denied(None, value, fields, place, is_checked, path));
+                let _ = self.hidden(|this| this.read_unless_denied(None, ty, value, fields, place, is_checked, path));
                 return Err(Unreadable::Itself(denial.kind));
             }
         }
         match value {
+            // A checker must not take it for a value. What a checker reads is not checked itself.
+            WorldValue::Null if !is_checked && ty.is_non_null() => {
+                self.saw("checker.reads_forbidden_null");
+                Err(Unreadable::Itself(ErrorKind::NonNull))
+            }
             WorldValue::Null => Ok(JsonValue::Null),
             WorldValue::Scalar(value) => Ok(value.clone()),
             WorldValue::List(items) => {
+                let item_type = match ty.nullable() {
+                    TypeRef::List(item_type) => item_type,
+                    other => other,
+                };
                 let mut read = Vec::new();
                 for (index, item) in items.iter().enumerate() {
                     let own = format!("{place}[{index}]");
                     let denial = self.check_for_reader(is_checked, |this| this.check_value(item, &own, None, path));
-                    read.push(self.read_unless_denied(denial, item, fields, &own, is_checked, path));
+                    read.push(self.read_unless_denied(denial, item_type, item, fields, &own, is_checked, path));
                 }
                 // A list with an item that is an error is one too. That something in an item fails is only seen later.
                 if let Some(Err(itself)) = read.iter().find(|item| matches!(item, Err(Unreadable::Itself(_)))) {

@@ -1,5 +1,5 @@
 //! Lets tests look into an execution, and change parts of it. The library does not contain this.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::api::engine_value::EngineValue;
@@ -34,6 +34,8 @@ pub struct Probe {
     pub fetchers: HashMap<(String, String), Fetcher>,
     /// Whether no field is written straight into the response, not even one that is only read from memory.
     pub every_field_has_a_result: bool,
+    /// The names of fields that a selective resolver is not told about, as if the engine had a mistake there.
+    pub forgotten: HashSet<&'static str>,
     /// Told about each step.
     pub on_step: Option<OnStep>,
 }

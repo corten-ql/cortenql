@@ -245,7 +245,9 @@ impl CortenQLBuilder {
         self.engine_configuration.global_id_codec = codec;
         self
     }
-    /// Reports fields that are missing from the output of a resolver as errors.
+    /// Reports fields that are missing from the output of a resolver as errors. By default the client only gets null.
+    ///
+    /// An access check that requires a missing field always denies access.
     pub fn with_missing_field_errors(mut self, is_enabled: bool) -> Self {
         self.engine_configuration.missing_field_errors_enabled = is_enabled;
         self

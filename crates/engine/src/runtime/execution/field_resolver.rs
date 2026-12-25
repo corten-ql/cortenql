@@ -622,8 +622,11 @@ fn to_fetched(
 /// Why an access check does not allow access, if so.
 pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
     match check {
+        // Nothing guards the field.
+        Ok(SlotValue::Null) | Ok(SlotValue::Checker(CheckerResult::Success)) => None,
         Ok(SlotValue::Checker(CheckerResult::Error(error))) => Some(error.error()),
-        Ok(_) => None,
+        // Whatever else is there, nobody allowed access.
+        Ok(SlotValue::Raw(_) | SlotValue::Skipped) => Some(illegal_state("Expected the result of an access check")),
         Err(failure) => Some(failure),
     }
 }

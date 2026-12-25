@@ -52,6 +52,8 @@ use crate::observe::Journal;
 const FAILURE: &str = "requested failure: ";
 /// Begins the names of the root fields that give an object by its id.
 const REFERENCE: &str = "the_";
+/// What the engine says if a checker cannot read what it requires.
+const UNREADABLE: &str = "An access check could not read a value that it requires";
 /// Begins the message of every checker that denies access.
 const DENIAL: &str = "access denied: ";
 
@@ -596,7 +598,9 @@ impl SyncEngineObjectData for Object {
 pub fn classify(error: &GraphQLError) -> (Path, ErrorKind) {
     let segments = error.path.iter().flat_map(|path| path.to_vec());
     let path = Path(segments.map(to_segment).collect());
-    let kind = if error.error_type == ErrorClassification::NULL_VALUE_IN_NON_NULLABLE_FIELD {
+    let is_null = error.error_type == ErrorClassification::NULL_VALUE_IN_NON_NULLABLE_FIELD;
+    // The objects of a case have all their fields, so a checker can only miss a value that must not be null.
+    let kind = if is_null || error.message.contains(UNREADABLE) {
         ErrorKind::NonNull
     } else if error.message.contains(DENIAL) {
         ErrorKind::Checker

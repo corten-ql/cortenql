@@ -65,6 +65,8 @@ about it:
   with it the answer. This counts only if both have the same error, at the list and at an item of it.
 - **A global ID of another type**, where the field expects an author: CortenQL refuses it. Viaduct gives it to the
   resolver, which fails in some other way or answers with the wrong object.
+- **A field that a check requires and a resolver left out**: CortenQL denies access with an error. In Viaduct the check
+  reads null. This counts only for `failItems`, which gives a review without its rating.
 - **A node that is read again after a mutation**: CortenQL loads it again in the same request, since the mutation can have
   changed it. Viaduct answers with what it loaded before. The log of a request with mutations has each node once.
 - **A reference to a root field with nothing selected in it**: Viaduct refuses it, CortenQL does not.
