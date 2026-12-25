@@ -52,7 +52,7 @@ A proxy between the server and the client can hold the response back until it is
 ## Good to know
 
 - `partial_response` is off by default. Then `@defer` has no effect, and the result is complete.
-- `partial_response` came after version 0.1.0.
+- `partial_response` needs version 0.2.0 or newer.
 - Dropping the result or the stream of payloads cancels what is left of the request.
 - The GraphQL specification does not have `@defer` yet. The payloads have the format of the current draft, which clients call `incrementalSpec=v0.2` and which can still change.
 - The operations that a resolver runs itself with `ctx.query` cannot use `@defer`.

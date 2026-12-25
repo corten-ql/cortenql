@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-25
+
+Subscriptions, partial results with `@defer`, one word for a module, and many fixes. If you use 0.1.0, update: the changes under Security are not in it. The API has breaking changes, which are under Changed. A service whose modules use `module!` and `#[resolver]` compiles with few of them.
+
 ### Security
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
