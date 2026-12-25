@@ -88,6 +88,7 @@ macro_rules! module {
 ///     Ok(cortenql::Module::new(generated::SDL, cortenql::resolvers!("characters")?))
 /// }
 /// ```
+#[derive(Clone)]
 pub struct Module {
     sdl: &'static str,
     resolvers: Resolvers,
@@ -97,6 +98,7 @@ pub struct Module {
 }
 
 /// The package that called [`module!`](crate::module!).
+#[derive(Clone, Copy)]
 struct Package {
     /// The folder of its `Cargo.toml` on the computer that built it.
     directory: &'static str,
@@ -171,22 +173,27 @@ impl Module {
         self.sdl
     }
 
+    /// Fails if the module has a mistake that shows without its resolvers.
+    fn check(&self) -> Result<()> {
+        match &self.package {
+            Some(package) if cfg!(debug_assertions) => package.check_schema_files(self.name()),
+            None if !self.services.is_empty() => {
+                let message = format!(
+                    "Module '{}' has its resolvers already: give its services to resolvers!, not to with_service",
+                    self.name()
+                );
+                Err(IllegalArgumentException(message).into())
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// The resolvers of the module, which are made now if they were not yet.
     fn into_resolvers(self) -> Result<Resolvers> {
-        let Some(package) = &self.package else {
-            if self.services.is_empty() {
-                return Ok(self.resolvers);
-            }
-            let message = format!(
-                "Module '{}' has its resolvers already: give its services to resolvers!, not to with_service",
-                self.name()
-            );
-            return Err(IllegalArgumentException(message).into());
-        };
-        if cfg!(debug_assertions) {
-            package.check_schema_files(self.name())?;
+        match self.package {
+            Some(package) => register(self.resolvers, package.rust_module, &self.services),
+            None => Ok(self.resolvers),
         }
-        register(self.resolvers, package.rust_module, &self.services)
     }
 }
 
@@ -197,39 +204,41 @@ impl Module {
 /// `with_scopes` or instrumentation can follow before `build()`. Calling `with_schema_configuration` on
 /// it replaces the composed schema.
 ///
-/// Fails if two modules have the same name, with that name in the message, if a resolver needs a service that its
-/// module does not have, and if a module has two resolvers for one field or node. What needs the whole schema is
-/// found by `build()`: a definition that two modules both have, a field that two modules both resolve, and a
-/// field with `@resolver` that nobody resolves.
+/// Fails if two modules have the same name, with that name in the message. Everything else is found by `build()`,
+/// which makes the resolvers: a service that a resolver needs and that is not there, a definition that two modules both
+/// have, a field that has two resolvers, and a field with `@resolver` that nobody resolves.
 ///
 /// ```ignore
 /// let service = compose([characters::module(), planets::module()])?.build().await?;
 /// ```
 pub fn compose(modules: impl IntoIterator<Item = Module>) -> Result<CortenQLBuilder> {
-    let (schema, resolvers) = combine(modules)?;
-    Ok(CortenQL::builder()
-        .with_schema_configuration(SchemaConfiguration::from_sdl(schema))
-        .with_modules(load_modules(resolvers)?))
+    let modules: Vec<_> = modules.into_iter().collect();
+    let schema = combined_schema(&modules)?;
+    Ok(CortenQL::builder().with_schema_configuration(SchemaConfiguration::from_sdl(schema)).with_module_source(
+        move || {
+            let resolvers = modules.iter().cloned().map(Module::into_resolvers);
+            load_modules(resolvers.collect::<Result<Vec<_>>>()?)
+        },
+    ))
 }
 
-/// The schema and the resolvers of the modules, in their order.
-fn combine(modules: impl IntoIterator<Item = Module>) -> Result<(String, Vec<Resolvers>)> {
+/// The schemas of the modules, in their order. Fails if two have one name.
+fn combined_schema(modules: &[Module]) -> Result<String> {
     let mut schema = String::new();
-    let mut resolvers = Vec::new();
     let mut names = HashSet::new();
     for module in modules {
-        if !names.insert(module.name().to_owned()) {
+        if !names.insert(module.name()) {
             let message = format!(
                 "Module '{}' is composed more than once: each needs a name of its own, which is that of its package or in resolvers!",
                 module.name()
             );
             return Err(IllegalArgumentException(message).into());
         }
+        module.check()?;
         schema.push_str(module.sdl);
         schema.push('\n');
-        resolvers.push(module.into_resolvers()?);
     }
-    Ok((schema, resolvers))
+    Ok(schema)
 }
 
 #[cfg(test)]
@@ -241,24 +250,21 @@ mod tests {
     }
 
     #[test]
-    fn schemas_and_resolvers_keep_the_order_of_the_modules() {
+    fn schemas_keep_the_order_of_the_modules() {
         // The first schema ends with a comment and no line break.
-        let (schema, resolvers) =
-            combine([module("b", "type B { b: Int }\n# b"), module("a", "type A { a: Int }")]).unwrap();
-        assert_eq!("type B { b: Int }\n# b\ntype A { a: Int }\n", schema);
-        assert_eq!(vec!["b", "a"], resolvers.iter().map(Resolvers::name).collect::<Vec<_>>());
+        let schema = combined_schema(&[module("b", "type B { b: Int }\n# b"), module("a", "type A { a: Int }")]);
+        assert_eq!("type B { b: Int }\n# b\ntype A { a: Int }\n", schema.unwrap());
     }
 
     #[test]
     fn a_module_cannot_be_there_twice() {
-        let error = combine([module("films", ""), module("planets", ""), module("films", "")]).err().unwrap();
+        let error = compose([module("films", ""), module("planets", ""), module("films", "")]).err().unwrap();
         assert!(error.to_string().contains("Module 'films' is composed more than once"), "{error}");
-        assert!(compose([module("films", ""), module("films", "")]).is_err());
     }
 
     #[test]
     fn services_come_too_late_for_resolvers_that_are_made() {
-        let error = combine([module("films", "").with_service(Arc::new(1))]).err().unwrap();
+        let error = compose([module("films", "").with_service(Arc::new(1))]).err().unwrap();
         assert!(error.to_string().contains("give its services to resolvers!"), "{error}");
     }
 
@@ -270,7 +276,7 @@ mod tests {
             Module::__of_package("films", directory, rust_module, "", files)
         };
         let without = &["schema/books.graphqls", "schema/characters.graphqls", "schema/clash.graphqls"];
-        let error = combine([films(directory, without)]).err().unwrap();
+        let error = compose([films(directory, without)]).err().unwrap();
         assert!(error.to_string().contains("built without its schema file schema/functions.graphqls"), "{error}");
         let all = &[
             "schema/books.graphqls",
@@ -282,8 +288,8 @@ mod tests {
             "schema/requirements.graphqls",
             "schema/types.graphqls",
         ];
-        assert!(combine([films(directory, all)]).is_ok());
+        assert!(compose([films(directory, all)]).is_ok());
         // Where the program was not built, there are no sources.
-        assert!(combine([films("/missing", &[])]).is_ok());
+        assert!(compose([films("/missing", &[])]).is_ok());
     }
 }
