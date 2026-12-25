@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+pub use cortenql_engine::api::services::Services;
 use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 
 use crate::runtime::resolvers::Resolvers;
@@ -77,7 +78,7 @@ impl Fragments {
 }
 inventory::collect!(Fragments);
 
-/// A service as it is kept: an `Arc<T>`.
+/// A service that a module made: an `Arc<T>`.
 type Service = Box<dyn Any + Send + Sync>;
 
 /// Made by `#[provide]`: how a module makes the service of one type.
@@ -160,7 +161,7 @@ impl Injector<'_> {
                     format!(". {what}: {}", names.join(", "))
                 }
             };
-            let given = list("The services are", self.given.0.values().map(|it| it.type_name).collect());
+            let given = list("The services are", self.given.types().map(|(_, name)| name).collect());
             let provided = list("It provides", provided().map(|it| (it.type_name)()).collect());
             return error(format!(
                 "{wanted_by} needs a {name}, which is not in the services and which the module does not provide\
@@ -190,7 +191,7 @@ impl Injector<'_> {
     /// uses its own in its place, such as the real one in a test that gives a fake.
     fn check_given(&self, module: &str) -> Result<(), Throwable> {
         let needed = self.needed.borrow();
-        let unused = self.given.0.iter().filter(|(id, _)| !needed.contains_key(id)).map(|(_, it)| it.type_name);
+        let unused = self.given.types().filter(|(id, _)| !needed.contains_key(id)).map(|(_, name)| name);
         let Some(name) = unused.min() else { return Ok(()) };
         let mut names: Vec<_> = needed.values().copied().collect();
         names.sort_unstable();
@@ -218,58 +219,6 @@ impl std::error::Error for ProviderFailed {}
 impl CortenQLException for ProviderFailed {
     fn throwable_cause(&self) -> Option<&Throwable> {
         Some(&self.cause)
-    }
-}
-
-/// What is given to the resolvers of a module from outside, such as a database or a client. There is one service
-/// of each type.
-///
-/// A service is an `Arc<T>`, and `T` is its key. A parameter `database: &Database` or
-/// `database: Arc<Database>` of a resolver gets the service that was added as an `Arc<Database>`. `T` can be a trait
-/// object: add an `Arc<dyn Trait>`, and take it as `&dyn Trait`. `dyn Trait + Send + Sync` is another type than
-/// `dyn Trait`, so write it in both places or in none.
-///
-/// What a module can make itself needs no entry here: put `#[provide]` on the struct or on the function that
-/// makes it. A service that is given here is used in place of a provided one of the same type. The module does not start
-/// with a service that nothing in it needs.
-///
-/// ```ignore
-/// pub fn module() -> Result<Resolvers> {
-///     let client: Arc<dyn ExternalDataClient> = Arc::new(FilmArchive);
-///     let services = Services::default()
-///         .with(client)
-///         .with(Arc::new(Characters::default()))
-///         .with(Arc::new(Cast::default()))
-///         .with(Arc::new(data::films()));
-///     Ok(resolvers!("filmography", services)?.with_named_fragments(FRAGMENTS))
-/// }
-///
-/// #[resolver]
-/// async fn all_characters(
-///     ctx: FieldContext<query::AllCharacters>,
-///     characters: &Characters,
-/// ) -> FieldResult<query::AllCharacters> { ... }
-/// ```
-#[derive(Default)]
-pub struct Services(HashMap<TypeId, Given>);
-/// A service that was given, with the name of its type for messages.
-struct Given {
-    type_name: &'static str,
-    service: Service,
-}
-impl Services {
-    /// Adds a service. Replaces an earlier service of the same type.
-    pub fn with<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
-        self.0.insert(TypeId::of::<T>(), Given { type_name: type_name::<T>(), service: Box::new(service) });
-        self
-    }
-    /// Whether nothing was added.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-    /// The service of type `T`, or `None` if none was added.
-    pub fn get<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        self.0.get(&TypeId::of::<T>())?.service.downcast_ref::<Arc<T>>().cloned()
     }
 }
 
