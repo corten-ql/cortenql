@@ -145,6 +145,11 @@ impl ObjectEngineResult {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Tells this object from all others that exist at the same time.
+    pub fn address(&self) -> usize {
+        Arc::as_ptr(&self.0) as usize
+    }
+
     /// Ready when all fields of this object are fetched, though maybe not those of nested
     /// objects. Completion starts after that, so it finds ready values in the cells.
     pub fn fields_resolved(&self) -> Value<()> {
