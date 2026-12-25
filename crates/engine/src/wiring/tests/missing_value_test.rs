@@ -87,3 +87,22 @@ async fn a_variable_of_a_check_comes_from_the_field() {
         .engine();
     assert_fails(&engine, "{ user { secret } }", json!({ "user": { "secret": null } }), "/user/secret", MISSING).await;
 }
+
+#[tokio::test]
+async fn a_null_that_the_schema_does_not_allow() {
+    let sdl = "extend type Query { user: User }
+        type User { secret: String, isHidden: Boolean!, groups: [String!] }";
+    let run = |field: &'static str, value| {
+        let checker = Checker::new(move |_, data| data["user"].get(field).map(|_| ()));
+        module(sdl)
+            .object("Query.user", json!({ "secret": "s", field: value }))
+            .checker("User.secret", checker.requiring("user", required("User", field)))
+            .engine()
+    };
+    let expected = json!({ "user": { "secret": null } });
+    for (field, value) in [("isHidden", json!(null)), ("groups", json!(["a", null]))] {
+        let engine = run(field, value);
+        assert_fails(&engine, "{ user { secret } }", expected.clone(), "/user/secret", MISSING).await;
+    }
+    run("groups", json!(null)).assert_data("{ user { secret } }", json!({ "user": { "secret": "s" } })).await;
+}
