@@ -7,6 +7,7 @@ use cortenql_engine::api::error_reporter::ErrorReporter;
 use cortenql_engine::api::exceptions::GraphQLBuildError;
 use cortenql_engine::api::global_id_codec::GlobalIDCodec;
 use cortenql_engine::api::resolver_error_builder::{NoopResolverErrorBuilder, ResolverErrorBuilder};
+use cortenql_engine::api::services::Services;
 use cortenql_engine::runtime::instrumentation::Instrumentation;
 use cortenql_engine::runtime::module_loading::default_id_validator::{
     validate_default_ids, InvalidDefaultGlobalIDException,
@@ -38,6 +39,9 @@ use crate::schema_registry::SchemaRegistry;
 type CheckerExecutorFactoryCreator =
     Arc<dyn Fn(&EngineSchema) -> Result<Arc<dyn CheckerExecutorFactory>, Throwable> + Send + Sync>;
 
+/// Makes the resolvers of modules when the service is built, with what the app gives them.
+type ModuleSource = Arc<dyn Fn(&Services) -> Result<Vec<ModuleResolvers>, Throwable> + Send + Sync>;
+
 /// The settings of a service. Create one with `CortenQL::builder()`.
 ///
 /// It needs at least its schema ([`with_schema_configuration`](Self::with_schema_configuration)), and normally
@@ -66,6 +70,10 @@ pub struct CortenQLBuilder {
     document_provider_factory: Option<DocumentProviderFactory>,
     document_cache_bytes: u64,
     modules: Vec<ModuleResolvers>,
+    /// Where `compose` has its modules.
+    module_source: Option<ModuleSource>,
+    /// What the app gives to those modules.
+    services: Services,
     has_builtin_resolvers: bool,
     checker_executor_factory_creators: Vec<CheckerExecutorFactoryCreator>,
     lenient_resolver_validation: bool,
@@ -81,6 +89,8 @@ impl Default for CortenQLBuilder {
             document_provider_factory: None,
             document_cache_bytes: DEFAULT_MAXIMUM_BYTES,
             modules: Vec::new(),
+            module_source: None,
+            services: Services::default(),
             has_builtin_resolvers: true,
             checker_executor_factory_creators: Vec::new(),
             lenient_resolver_validation: false,
@@ -104,6 +114,31 @@ impl CortenQLBuilder {
     /// several times.
     pub fn with_modules(mut self, modules: impl IntoIterator<Item = ModuleResolvers>) -> Self {
         self.modules.extend(modules);
+        self
+    }
+    /// Gives a service to the resolvers of all modules, such as a database. A resolver takes it as a parameter,
+    /// `database: &Database`. There is one service of each type, and a second one replaces the first.
+    ///
+    /// It is used in place of what a module makes for this type with `#[provide]`, so a test can give a fake. For a
+    /// resolver that takes a `&dyn Mailer`, give an `Arc<dyn Mailer>`: `let mailer: Arc<dyn Mailer> = Arc::new(Fake);`.
+    ///
+    /// Only for modules that are made by `module!`, and `build` fails if none of them needs the service. The resolvers
+    /// of a module that is put together by hand have theirs from `resolvers!`.
+    ///
+    /// ```ignore
+    /// let service = compose([accounts::module(), posts::module()])?.provide(database).build().await?;
+    /// ```
+    pub fn provide<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
+        self.services = self.services.with(service);
+        self
+    }
+    /// Used by `compose`: `create` is called in `build`, and its failure fails the build.
+    #[doc(hidden)]
+    pub fn with_module_source(
+        mut self,
+        create: impl Fn(&Services) -> Result<Vec<ModuleResolvers>, Throwable> + Send + Sync + 'static,
+    ) -> Self {
+        self.module_source = Some(Arc::new(create));
         self
     }
     /// Turns off the resolvers for `Query.node`, `Query.nodes` and the fields of namespace types. Not
@@ -242,7 +277,13 @@ impl CortenQLBuilder {
     }
 
     /// Creates the dispatchers for the resolvers and the registry of engines over `schemas`.
-    async fn build_with(self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
+    async fn build_with(mut self, schemas: Arc<SchemaRegistry>) -> Result<CortenQL, Throwable> {
+        if let Some(create) = self.module_source.take() {
+            self.modules.extend(create(&self.services)?);
+        } else if let Some((_, name)) = self.services.types().next() {
+            let message = format!("Nothing takes the {name} given with provide: only the modules of compose do");
+            return Err(IllegalArgumentException(message).into());
+        }
         let full_schema = schemas.full_schema().clone();
         validate_default_ids(&full_schema, &*self.engine_configuration.global_id_codec).map_err(to_build_error)?;
         let checkers = self.checker_executor_factory_creators.iter().map(|create| create(&full_schema));
