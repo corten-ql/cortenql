@@ -20,6 +20,7 @@ use crate::api::resolved_engine_object_data::TypeInfo;
 use crate::api::JsonMap;
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
+use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::object_engine_result::{
     resolver_checker_failure, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
@@ -37,6 +38,9 @@ pub struct SyncProxyEngineObjectData {
     renamed: Vec<RenamedSelection>,
     /// Absent because of `@skip` or `@include`. These read as null.
     conditionally_excluded: IndexSet<String>,
+    /// Why a selection has no value, although it reads as null. If a resolver returns this object, access checks have
+    /// to know.
+    missing: IndexMap<String, Throwable>,
 }
 /// A selection that is not just the name of a field.
 struct RenamedSelection {
@@ -57,7 +61,8 @@ impl SyncProxyEngineObjectData {
         error_message: Option<String>,
         conditionally_excluded: IndexSet<String>,
     ) -> Self {
-        Self { object_type, data, error_message, renamed: Vec::new(), conditionally_excluded }
+        let (renamed, missing) = Default::default();
+        Self { object_type, data, error_message, renamed, conditionally_excluded, missing }
     }
     /// The error for a selection that the object does not have.
     fn unset(&self, selection: &str) -> Throwable {
@@ -106,17 +111,21 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
         self.data.contains_key(selection) || self.conditionally_excluded.contains(selection)
     }
     /// A resolver that returns an object from `ctx.query` can have left out a field, or asked for it with other
-    /// arguments. A null would hide that, so it is an error.
+    /// arguments. A null would hide that, so it is an error. So is a field that was missing when it was read.
     fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
+        let get = |selection: &str| match self.missing.get(selection) {
+            Some(missing) => Err(missing.clone()),
+            None => self.get(selection).map(Some),
+        };
         let mut renamed = self.renamed.iter();
         if let Some(found) =
             renamed.find(|selection| selection.field_name == field_name && selection.arguments == *arguments)
         {
-            return self.get(&found.name).map(Some);
+            return get(&found.name);
         }
         let is_other = self.renamed.iter().any(|selection| selection.name == field_name);
         if arguments.is_empty() && !is_other {
-            return self.get(field_name).map(Some);
+            return get(field_name);
         }
         Err(self.unset(field_name))
     }
@@ -231,15 +240,19 @@ impl Reader<'_> {
         // Waiting for everything at once is cheaper. Failures stay in the cells.
         let _ = Value::wait_all(&all_slots).wait().await;
 
-        let mut data = IndexMap::default();
+        let (mut data, mut missing) = (IndexMap::default(), IndexMap::default());
         for state in states {
             let value = self.read_cell(&state.cell, &state, &state.definition.ty).await?;
+            if matches!(value, Ok(EngineValue::Null)) {
+                let raw = state.cell.fetch(RAW_VALUE_SLOT).await.and_then(raw_result);
+                missing.extend(raw.ok().and_then(|raw| Some((state.name.clone(), raw.missing.clone()?))));
+            }
             data.insert(state.name, value);
         }
         let excluded = projected.conditionally_excluded_result_keys();
         let error_message = Some(self.error_message.to_owned());
         let object = SyncProxyEngineObjectData::new(object_type.clone(), data, error_message, excluded);
-        Ok(SyncProxyEngineObjectData { renamed, ..object })
+        Ok(SyncProxyEngineObjectData { renamed, missing, ..object })
     }
 
     /// The value in the cell of a field or of a list item, with what is below it.
