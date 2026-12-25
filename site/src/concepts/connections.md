@@ -24,6 +24,8 @@ The builder of a connection makes the edges, the cursors and the page info from 
 
 The client gets the next page with `after` and the last cursor. `last` and `before` go backwards.
 
+Without `check_page_size`, a client can ask for the whole list with `first: 2147483647`. With it, that is an error that names the maximum.
+
 ## If the list is not in memory
 
 | You have | Use |

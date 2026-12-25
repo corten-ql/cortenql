@@ -154,7 +154,7 @@ pub trait ConnectionBuilder: Sized {
                 )));
             }
             let (mut edges, mut left_out) = (vec![], [None, None]);
-            for (position, item) in (offset..).zip(items.into_iter().take(limit.max(0) as usize)) {
+            for (position, item) in (offset..=i32::MAX).zip(items.into_iter().take(limit.max(0) as usize)) {
                 let Some(node) = build_node(item)? else {
                     let cursor = OffsetCursor::from_offset(position)?.0;
                     left_out = [left_out[0].take().or_else(|| Some(cursor.clone())), Some(cursor)];
