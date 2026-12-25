@@ -298,7 +298,7 @@ impl EngineImpl {
 
         let error_message =
             format!("add it to the selection set provided to Context.{name}() in order to access it from the result");
-        let reader = Reader { error_message: &error_message, skip_access_check: false };
+        let reader = Reader { error_message: &error_message, skip_access_check: false, fails_without_value: false };
         Ok(Arc::new(reader.read(&root_result, Some(selection_set)).await?))
     }
 
@@ -398,7 +398,7 @@ impl EngineImpl {
         let result = scope.start_on_new_stack(resolved).wait().await?;
         let source = &result.original_source;
         if source.is_null() {
-            return Ok(None);
+            return result.missing.clone().map_or(Ok(None), Err);
         }
         as_object_data(source).map(Some).ok_or_else(|| {
             let message = format!("Expected object resolver to return EngineObjectData, found {source:?}");

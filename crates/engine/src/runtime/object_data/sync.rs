@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -135,6 +135,29 @@ pub struct Reader<'a> {
     pub error_message: &'a str,
     /// Whether the results of access checks are left out, so that a field without access still reads.
     pub skip_access_check: bool,
+    /// Whether a value that has to be there is a failure if it is not: a field that a resolver left out of its object.
+    /// Otherwise it reads as null, which an access check could take for a reason to allow access.
+    pub fails_without_value: bool,
+}
+
+/// An access check requires a value that is not there, so nobody can say whether to allow access.
+///
+/// The client gets this error, so the message does not name the field. The client may not even know that it exists.
+#[derive(Debug)]
+pub struct UnreadableForCheckException {
+    /// What is wrong with the value.
+    pub reason: Throwable,
+}
+impl fmt::Display for UnreadableForCheckException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("An access check could not read a value that it requires")
+    }
+}
+impl std::error::Error for UnreadableForCheckException {}
+impl CortenQLException for UnreadableForCheckException {
+    fn throwable_cause(&self) -> Option<&Throwable> {
+        Some(&self.reason)
+    }
 }
 
 /// One selection of an object that is being read.
@@ -238,6 +261,9 @@ impl Reader<'_> {
                 Err(failure) => return Ok(Err(failure)),
             };
             let SlotValue::Raw(raw) = raw else { return Ok(Ok(EngineValue::Null)) };
+            if let Some(missing) = raw.missing.as_ref().filter(|_| self.fails_without_value) {
+                return Ok(Err(UnreadableForCheckException { reason: missing.clone() }.into()));
+            }
             if !raw.errors.is_empty() {
                 return Ok(Err(FieldErrorsException { errors: raw.errors.clone() }.into()));
             }

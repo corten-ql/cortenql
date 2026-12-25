@@ -212,7 +212,11 @@ impl EngineObjectDataFactory for CheckerData {
                 Some(required) => source.result_for(&required.selections().type_name),
                 None => &source.current_result,
             };
-            let reader = Reader { error_message: "missing from checker RSS", skip_access_check: true };
+            let reader = Reader {
+                error_message: "missing from checker RSS",
+                skip_access_check: true,
+                fails_without_value: true,
+            };
             Ok(Arc::new(reader.read(result, selections.as_ref()).await?) as Arc<dyn SyncEngineObjectData>)
         }
         .boxed()
