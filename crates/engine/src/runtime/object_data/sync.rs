@@ -38,9 +38,6 @@ pub struct SyncProxyEngineObjectData {
     renamed: Vec<RenamedSelection>,
     /// Absent because of `@skip` or `@include`. These read as null.
     conditionally_excluded: IndexSet<String>,
-    /// Why a selection has no value, although it reads as null. If a resolver returns this object, access checks have
-    /// to know.
-    missing: IndexMap<String, Throwable>,
 }
 /// A selection that is not just the name of a field.
 struct RenamedSelection {
@@ -61,8 +58,7 @@ impl SyncProxyEngineObjectData {
         error_message: Option<String>,
         conditionally_excluded: IndexSet<String>,
     ) -> Self {
-        let (renamed, missing) = Default::default();
-        Self { object_type, data, error_message, renamed, conditionally_excluded, missing }
+        Self { object_type, data, error_message, renamed: Vec::new(), conditionally_excluded }
     }
     /// The error for a selection that the object does not have.
     fn unset(&self, selection: &str) -> Throwable {
@@ -111,12 +107,9 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
         self.data.contains_key(selection) || self.conditionally_excluded.contains(selection)
     }
     /// A resolver that returns an object from `ctx.query` can have left out a field, or asked for it with other
-    /// arguments. A null would hide that, so it is an error. So is a field that was missing when it was read.
+    /// arguments. A null would hide that, so it is an error.
     fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
-        let get = |selection: &str| match self.missing.get(selection) {
-            Some(missing) => Err(missing.clone()),
-            None => self.get(selection).map(Some),
-        };
+        let get = |selection: &str| self.get(selection).map(Some);
         let mut renamed = self.renamed.iter();
         if let Some(found) =
             renamed.find(|selection| selection.field_name == field_name && selection.arguments == *arguments)
@@ -146,27 +139,30 @@ pub struct Reader<'a> {
     pub error_message: &'a str,
     /// Whether the results of access checks are left out, so that a field without access still reads.
     pub skip_access_check: bool,
-    /// Whether a value that has to be there is a failure if it is not: a field that a resolver left out of its object,
-    /// or a null that the schema does not allow. Otherwise it reads as null, which an access check could take for a
-    /// reason to allow access.
-    pub fails_without_value: bool,
+    /// Whether an access check reads the result. For it, a null that the schema does not allow is a failure, because it
+    /// could take the null for a reason to allow access.
+    pub is_for_check: bool,
 }
 
-/// An access check requires a value that is not there, so nobody can say whether to allow access.
+/// An access check or a resolver requires a value that is not there. With a null in its place, it could allow access or
+/// give a wrong answer.
 ///
 /// The client gets this error, so the message does not name the field. The client may not even know that it exists.
 #[derive(Debug)]
-pub struct UnreadableForCheckException {
+pub struct UnreadableException {
+    /// Whether an access check requires the value, and not a resolver.
+    is_for_check: bool,
     /// What is wrong with the value.
     pub reason: Throwable,
 }
-impl fmt::Display for UnreadableForCheckException {
+impl fmt::Display for UnreadableException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("An access check could not read a value that it requires")
+        let reader = if self.is_for_check { "An access check" } else { "A resolver" };
+        write!(f, "{reader} could not read a value that it requires")
     }
 }
-impl std::error::Error for UnreadableForCheckException {}
-impl CortenQLException for UnreadableForCheckException {
+impl std::error::Error for UnreadableException {}
+impl CortenQLException for UnreadableException {
     fn throwable_cause(&self) -> Option<&Throwable> {
         Some(&self.reason)
     }
@@ -187,6 +183,9 @@ struct SelectionState {
 }
 
 impl Reader<'_> {
+    fn unreadable(&self, reason: Throwable) -> Throwable {
+        UnreadableException { is_for_check: self.is_for_check, reason }.into()
+    }
     /// Reads the selections from the results of an object, and of the objects below it.
     ///
     /// Waits for all selections. Fails only if a selection does not fit the schema. Failures of
@@ -240,19 +239,15 @@ impl Reader<'_> {
         // Waiting for everything at once is cheaper. Failures stay in the cells.
         let _ = Value::wait_all(&all_slots).wait().await;
 
-        let (mut data, mut missing) = (IndexMap::default(), IndexMap::default());
+        let mut data = IndexMap::default();
         for state in states {
             let value = self.read_cell(&state.cell, &state, &state.definition.ty).await?;
-            if matches!(value, Ok(EngineValue::Null)) {
-                let raw = state.cell.fetch(RAW_VALUE_SLOT).await.and_then(raw_result);
-                missing.extend(raw.ok().and_then(|raw| Some((state.name.clone(), raw.missing.clone()?))));
-            }
             data.insert(state.name, value);
         }
         let excluded = projected.conditionally_excluded_result_keys();
         let error_message = Some(self.error_message.to_owned());
         let object = SyncProxyEngineObjectData::new(object_type.clone(), data, error_message, excluded);
-        Ok(SyncProxyEngineObjectData { renamed, missing, ..object })
+        Ok(SyncProxyEngineObjectData { renamed, ..object })
     }
 
     /// The value in the cell of a field or of a list item, with what is below it.
@@ -286,17 +281,17 @@ impl Reader<'_> {
                 Ok(raw) => raw,
                 Err(failure) => return Ok(Err(failure)),
             };
-            if let Some(missing) = raw.missing.as_ref().filter(|_| self.fails_without_value) {
-                return Ok(Err(UnreadableForCheckException { reason: missing.clone() }.into()));
+            if let Some(missing) = &raw.missing {
+                return Ok(Err(self.unreadable(missing.clone())));
             }
             if !raw.errors.is_empty() {
                 return Ok(Err(FieldErrorsException { errors: raw.errors.clone() }.into()));
             }
-            let null = || match self.fails_without_value && ty.is_non_null() {
+            let null = || match self.is_for_check && ty.is_non_null() {
                 true => {
                     let name = &state.definition.name;
                     let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
-                    Err(UnreadableForCheckException { reason: illegal_state(reason) }.into())
+                    Err(self.unreadable(illegal_state(reason)))
                 }
                 false => Ok(EngineValue::Null),
             };

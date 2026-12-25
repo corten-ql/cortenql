@@ -257,7 +257,7 @@ impl EngineImpl {
                 root_type.name
             )));
         }
-        let fails_without_value = parameters.plan.is_for_check;
+        let is_for_check = parameters.plan.is_for_check;
         let parameters = &parameters.for_operation()?;
         let new_result = |object_type: &GraphQLObjectType| {
             let result = ObjectEngineResult::new(object_type.clone());
@@ -299,7 +299,7 @@ impl EngineImpl {
 
         let error_message =
             format!("add it to the selection set provided to Context.{name}() in order to access it from the result");
-        let reader = Reader { error_message: &error_message, skip_access_check: false, fails_without_value };
+        let reader = Reader { error_message: &error_message, skip_access_check: false, is_for_check };
         Ok(Arc::new(reader.read(&root_result, Some(selection_set)).await?))
     }
 
