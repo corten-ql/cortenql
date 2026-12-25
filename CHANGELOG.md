@@ -50,6 +50,8 @@
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both. This also holds if the object comes through a reference to a root field.
 - If a field without a resolver is needed with different arguments, and its object is from a selective resolver, the second one is an error. Before, both had the same value, which was wrong for one of them. The client can do this too, as in `{ product { eur: price(currency: EUR) usd: price(currency: USD) } }`. A resolver on the field gives both.
 - A module does not start with a service that nothing in it needs. The message names the services that it does need. Such a service is mostly there as the wrong type: with `with_service(Arc::new(FakeMailer))` in a test, a module that needs an `Arc<dyn Mailer>` used its own, real one. If you give all modules the same services, give each only what it needs.
+- The type of a computed variable, as in `computed("String!")`, is compared with the places where the variable is used, when the service starts. Before, it could be anything, also a type that does not exist.
+- A named fragment of a module cannot be called `Main`, and neither can one next to an operation in `ctx.query`. The engine gives this name to the selections that use the fragment, so the error was about a fragment that spreads itself.
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 
 ### Fixed
@@ -75,6 +77,7 @@
 - `object_from_json` reads what `object_to_json` wrote if the type has a required field with backing data. It refused the `null` that stands for it.
 - `"10:15+01:99".parse::<OffsetTime>()` is an error, and a very large offset no longer panics in a debug build. The times of clients were always checked.
 - A page that starts at the largest position that a cursor can have, 2147483647, no longer panics in a debug build.
+- An error at startup says what is wrong. For many mistakes, such as a variable from an argument that does not exist, it was only `Invalid DispatcherRegistryFactory configuration`, and the reason was in the source of the error.
 - An object that is copied with `to_builder()` tens of thousands of times in a row no longer overflows the stack, which stopped the process.
 - A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said `hasNextPage: true` without a cursor, so the client could not reach the items after it.
 - `last: 3` with a `before` cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.
