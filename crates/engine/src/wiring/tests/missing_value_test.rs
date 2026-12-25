@@ -89,6 +89,21 @@ async fn a_variable_of_a_check_comes_from_the_field() {
 }
 
 #[tokio::test]
+async fn a_check_queries_the_field() {
+    let checker = Checker::with_context(|_, _, context| async move {
+        let data = execute_selections(&context, "Query", "user { isHidden }", json!({})).await?;
+        is_visible(child(&data, "user")?.get("isHidden")?)
+    });
+    let engine = module(SDL)
+        .object("Query.user", json!({ "name": "Ada" }))
+        .value("Query.isUserHidden", json!(false))
+        .checker("Query.isUserHidden", checker)
+        .config(|config| config.missing_field_errors_enabled = false)
+        .engine();
+    assert_fails(&engine, "{ isUserHidden }", json!({ "isUserHidden": null }), "/isUserHidden", MISSING).await;
+}
+
+#[tokio::test]
 async fn a_null_that_the_schema_does_not_allow() {
     let sdl = "extend type Query { user: User }
         type User { secret: String, isHidden: Boolean!, groups: [String!] }";
