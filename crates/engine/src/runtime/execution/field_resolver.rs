@@ -28,7 +28,7 @@ use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::field_completer::makes_object_null;
 use crate::runtime::execution::field_helpers::{
     collect_fields, engine_selection_set, find_required_plan, illegal_state, needs_new_stack, result_key,
-    to_fetched_value, ResolvedVariables, VariableSource,
+    result_or_failure_key, to_fetched_value, ResolvedVariables, VariableSource,
 };
 use crate::runtime::execution::field_resolution_result::{EngineResult, FetchedValue, FieldResolutionResult};
 use crate::runtime::execution::object_engine_result::{
@@ -282,12 +282,9 @@ fn skip_fields(
     fields: &mut VecDeque<Arc<CollectedField>>,
 ) -> Outcome<()> {
     for field in fields.drain(..) {
-        let field_parameters = parameters.for_field(object_type, &field)?;
-        // A field with invalid arguments has no cell.
-        if let Ok(key) = result_key(&field_parameters, &field) {
-            let skipped = || Ok([Value::Ready(SlotValue::Skipped), Value::Ready(SlotValue::Null)]);
-            parameters.current_object_engine_result.compute_if_absent(&key, skipped)?;
-        }
+        let key = result_or_failure_key(&*parameters.for_field(object_type, &field)?, &field);
+        let skipped = || Ok([Value::Ready(SlotValue::Skipped), Value::Ready(SlotValue::Null)]);
+        parameters.current_object_engine_result.compute_if_absent(&key, skipped)?;
     }
     Ok(())
 }
@@ -296,15 +293,18 @@ fn skip_fields(
 ///
 /// With `resolve_nested` the objects below the field are fetched too.
 ///
-/// Does nothing if the arguments of the field are invalid, such as a null variable for a non-null one. That only
-/// concerns this field, and `field_completer` reports it.
+/// If the arguments of the field are invalid, such as a null variable for a non-null one, the failure is its result.
+/// That only concerns this field, and `field_completer` reports it.
 fn resolve_field(
     parameters: &Arc<ExecutionParameters>,
     field: &Arc<CollectedField>,
     resolve_nested: bool,
 ) -> Outcome<Dispatch<SlotValue>> {
-    if parameters.step_info.arguments().is_err() {
+    if let Err(failure) = parameters.step_info.arguments() {
         parameters.request.note_failure();
+        let key = result_or_failure_key(parameters, field);
+        let failed = || Ok([Value::Failed(failure), Value::Ready(SlotValue::Null)]);
+        parameters.current_object_engine_result.compute_if_absent(&key, failed)?;
         let Dispatch { deep, non_deferred, .. } = Dispatch::done();
         return Ok(Dispatch { shallow: Value::Ready(SlotValue::Null), deep, non_deferred });
     }

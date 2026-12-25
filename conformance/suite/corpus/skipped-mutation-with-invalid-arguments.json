@@ -1,0 +1,213 @@
+{
+  "schema": {
+    "types": [
+      {
+        "name": "Obj0",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "i00",
+                "ty": "[Byte!]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Obj2",
+        "kind": {
+          "Object": {
+            "implements": [
+              "Face1"
+            ],
+            "fields": [
+              {
+                "name": "i10",
+                "ty": "Obj2!"
+              },
+              {
+                "name": "i11",
+                "ty": "Int"
+              },
+              {
+                "name": "f1",
+                "ty": "[Boolean]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Face1",
+        "kind": {
+          "Interface": {
+            "fields": [
+              {
+                "name": "i10",
+                "ty": "Obj2"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Query",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "root",
+                "ty": "[[Obj2]]"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "name": "Mutation",
+        "kind": {
+          "Object": {
+            "fields": [
+              {
+                "name": "q0",
+                "arguments": [
+                  {
+                    "name": "a0",
+                    "ty": "[Int!]!",
+                    "default": {
+                      "List": []
+                    }
+                  }
+                ],
+                "ty": "Obj0"
+              },
+              {
+                "name": "q1",
+                "ty": "Face1!"
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "world": {
+    "objects": [
+      {
+        "id": {
+          "type": "Obj2",
+          "id": "2"
+        },
+        "fields": {
+          "f1": "Null",
+          "i10": {
+            "Object": {
+              "type": "Obj2",
+              "id": "2"
+            }
+          },
+          "i11": {
+            "Scalar": 1
+          }
+        }
+      },
+      {
+        "id": {
+          "type": "Query",
+          "id": "root"
+        },
+        "fields": {
+          "root": "Null"
+        }
+      },
+      {
+        "id": {
+          "type": "Mutation",
+          "id": "root"
+        },
+        "fields": {
+          "q0": "Null",
+          "q1": {
+            "Object": {
+              "type": "Obj2",
+              "id": "2"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "checkers": [
+    {
+      "on": "Obj2.i10",
+      "denies": "Some",
+      "requires": {
+        "object": [
+          {
+            "Field": {
+              "name": "i11"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "operation": {
+    "operations": [
+      {
+        "kind": "Mutation",
+        "variables": [
+          {
+            "name": "v8",
+            "ty": "[Int!]"
+          }
+        ],
+        "selections": [
+          {
+            "Field": {
+              "name": "q1",
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i10",
+                    "selections": [
+                      {
+                        "Field": {
+                          "name": "f1"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "Field": {
+              "name": "q0",
+              "arguments": [
+                [
+                  "a0",
+                  {
+                    "Variable": "v8"
+                  }
+                ]
+              ],
+              "selections": [
+                {
+                  "Field": {
+                    "name": "i00"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "variables": {
+    "v8": null
+  }
+}
