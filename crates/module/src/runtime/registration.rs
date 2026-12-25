@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+pub use cortenql_engine::api::services::Services;
 use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 
 use crate::runtime::resolvers::Resolvers;
@@ -77,7 +78,7 @@ impl Fragments {
 }
 inventory::collect!(Fragments);
 
-/// A service as it is kept: an `Arc<T>`.
+/// A service that a module made: an `Arc<T>`.
 type Service = Box<dyn Any + Send + Sync>;
 
 /// Made by `#[provide]`: how a module makes the service of one type.
@@ -106,6 +107,10 @@ impl Provider {
 }
 inventory::collect!(Provider);
 
+/// The types that resolvers and providers asked for, with their names.
+#[doc(hidden)]
+pub type Needed = RefCell<HashMap<TypeId, &'static str>>;
+
 /// Where the resolvers of one module get their services while the module is put together: first from the
 /// [`Services`] that were given to it, then from what the module provides with `#[provide]`.
 ///
@@ -115,8 +120,7 @@ inventory::collect!(Provider);
 pub struct Injector<'a> {
     rust_module: RustModule,
     given: &'a Services,
-    /// The types that were asked for, with their names.
-    needed: RefCell<HashMap<TypeId, &'static str>>,
+    needed: &'a Needed,
     made: RefCell<HashMap<TypeId, Service>>,
     /// The types that are being made, outermost first. Finds services that need each other in a circle.
     making: RefCell<Vec<(TypeId, &'static str)>>,
@@ -160,7 +164,7 @@ impl Injector<'_> {
                     format!(". {what}: {}", names.join(", "))
                 }
             };
-            let given = list("The services are", self.given.0.values().map(|it| it.type_name).collect());
+            let given = list("The services are", self.given.types().map(|(_, name)| name).collect());
             let provided = list("It provides", provided().map(|it| (it.type_name)()).collect());
             return error(format!(
                 "{wanted_by} needs a {name}, which is not in the services and which the module does not provide\
@@ -185,22 +189,23 @@ impl Injector<'_> {
         self.made.borrow_mut().insert(id, service);
         Ok(made)
     }
+}
 
-    /// Fails if a service was given that nothing asked for. It is most likely there as the wrong type, and the module
-    /// uses its own in its place, such as the real one in a test that gives a fake.
-    fn check_given(&self, module: &str) -> Result<(), Throwable> {
-        let needed = self.needed.borrow();
-        let unused = self.given.0.iter().filter(|(id, _)| !needed.contains_key(id)).map(|(_, it)| it.type_name);
-        let Some(name) = unused.min() else { return Ok(()) };
-        let mut names: Vec<_> = needed.values().copied().collect();
-        names.sort_unstable();
-        let needs = if names.is_empty() { "no services".to_owned() } else { names.join(", ") };
-        Err(IllegalArgumentException(format!(
-            "Module '{module}' was given a {name}, which nothing in it needs. It needs: {needs}. To give it for a trait, write \
-             `let service: Arc<dyn Trait> = Arc::new(..)` first"
-        ))
-        .into())
-    }
+/// Fails if a service was given that nothing asked for. It is most likely there as the wrong type, and a module uses its
+/// own in its place, such as the real one in a test that gives a fake. `given_to` starts the message.
+#[doc(hidden)]
+pub fn check_given(given_to: &str, given: &Services, needed: &Needed) -> Result<(), Throwable> {
+    let needed = needed.borrow();
+    let unused = given.types().filter(|(id, _)| !needed.contains_key(id)).map(|(_, name)| name);
+    let Some(name) = unused.min() else { return Ok(()) };
+    let mut names: Vec<_> = needed.values().copied().collect();
+    names.sort_unstable();
+    let needs = if names.is_empty() { "no services".to_owned() } else { names.join(", ") };
+    Err(IllegalArgumentException(format!(
+        "{given_to} was given a {name}, which nothing in it needs. It needs: {needs}. To give it for a trait, write \
+         `let service: Arc<dyn Trait> = Arc::new(..)` first"
+    ))
+    .into())
 }
 
 /// A function with `#[provide]` returned an error.
@@ -218,58 +223,6 @@ impl std::error::Error for ProviderFailed {}
 impl CortenQLException for ProviderFailed {
     fn throwable_cause(&self) -> Option<&Throwable> {
         Some(&self.cause)
-    }
-}
-
-/// What is given to the resolvers of a module from outside, such as a database or a client. There is one service
-/// of each type.
-///
-/// A service is an `Arc<T>`, and `T` is its key. A parameter `database: &Database` or
-/// `database: Arc<Database>` of a resolver gets the service that was added as an `Arc<Database>`. `T` can be a trait
-/// object: add an `Arc<dyn Trait>`, and take it as `&dyn Trait`. `dyn Trait + Send + Sync` is another type than
-/// `dyn Trait`, so write it in both places or in none.
-///
-/// What a module can make itself needs no entry here: put `#[provide]` on the struct or on the function that
-/// makes it. A service that is given here is used in place of a provided one of the same type. The module does not start
-/// with a service that nothing in it needs.
-///
-/// ```ignore
-/// pub fn module() -> Result<Resolvers> {
-///     let client: Arc<dyn ExternalDataClient> = Arc::new(FilmArchive);
-///     let services = Services::default()
-///         .with(client)
-///         .with(Arc::new(Characters::default()))
-///         .with(Arc::new(Cast::default()))
-///         .with(Arc::new(data::films()));
-///     Ok(resolvers!("filmography", services)?.with_named_fragments(FRAGMENTS))
-/// }
-///
-/// #[resolver]
-/// async fn all_characters(
-///     ctx: FieldContext<query::AllCharacters>,
-///     characters: &Characters,
-/// ) -> FieldResult<query::AllCharacters> { ... }
-/// ```
-#[derive(Default)]
-pub struct Services(HashMap<TypeId, Given>);
-/// A service that was given, with the name of its type for messages.
-struct Given {
-    type_name: &'static str,
-    service: Service,
-}
-impl Services {
-    /// Adds a service. Replaces an earlier service of the same type.
-    pub fn with<T: ?Sized + Send + Sync + 'static>(mut self, service: Arc<T>) -> Self {
-        self.0.insert(TypeId::of::<T>(), Given { type_name: type_name::<T>(), service: Box::new(service) });
-        self
-    }
-    /// Whether nothing was added.
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-    /// The service of type `T`, or `None` if none was added.
-    pub fn get<T: ?Sized + Send + Sync + 'static>(&self) -> Option<Arc<T>> {
-        self.0.get(&TypeId::of::<T>())?.service.downcast_ref::<Arc<T>>().cloned()
     }
 }
 
@@ -333,20 +286,28 @@ macro_rules! __cortenql_registration_path {
 }
 
 /// Adds the fragments and the registrations whose Rust module is `rust_module` or inside it to `module`. Used by
-/// [`resolvers!`] and `cortenql::module!`.
+/// [`resolvers!`].
 #[doc(hidden)]
 pub fn register(module: Resolvers, rust_module: RustModule, services: &Services) -> Result<Resolvers, Throwable> {
+    let needed = Needed::default();
+    let module = register_in(module, rust_module, services, &needed)?;
+    check_given(&format!("Module '{}'", module.name()), services, &needed)?;
+    Ok(module)
+}
+
+/// Like [`register`], for one of several modules that are given the same services. Adds the types that it asks for to
+/// `needed`, for [`check_given`]. Used by `compose`.
+#[doc(hidden)]
+pub fn register_in(
+    module: Resolvers,
+    rust_module: RustModule,
+    services: &Services,
+    needed: &Needed,
+) -> Result<Resolvers, Throwable> {
     let fragments = inventory::iter::<Fragments>().filter(|it| it.rust_module.is_inside(&rust_module));
     let module = fragments.fold(module, |module, it| module.with_named_fragments(it.document));
-    let injector = Injector {
-        rust_module,
-        given: services,
-        needed: RefCell::default(),
-        made: RefCell::default(),
-        making: RefCell::default(),
-    };
-    let registrations = inventory::iter::<Registration>().filter(|it| it.rust_module.is_inside(&rust_module));
-    let module = registrations.into_iter().try_fold(module, |module, it| (it.register)(module, &injector))?;
-    injector.check_given(module.name())?;
-    Ok(module)
+    let injector =
+        Injector { rust_module, given: services, needed, made: RefCell::default(), making: RefCell::default() };
+    let mut registrations = inventory::iter::<Registration>().filter(|it| it.rust_module.is_inside(&rust_module));
+    registrations.try_fold(module, |module, it| (it.register)(module, &injector))
 }

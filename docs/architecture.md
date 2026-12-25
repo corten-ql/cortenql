@@ -85,7 +85,7 @@ A subscription goes through this once to start: its resolver returns a stream of
 
 A `Resolvers` is a list of resolvers with what the engine has to know about each: the field or node type, whether it batches, whether it is selective, and its required selections. `#[resolver]` adds an entry to a list that the linker collects (`inventory`), and `module!` and `resolvers!` take the entries of their Rust module. `load_modules` turns modules into the executors that the engine calls.
 
-Resolvers are ordinary values. What they share, such as a database, comes from the `Services` of their module by type, so two modules can each have a service of the same type.
+Resolvers are ordinary values. What they share, such as a database, is found by its type: first in the `Services` that the app gives to all modules with `provide`, then in what the module makes with `#[provide]`. `build()` of the service makes the resolvers, when everything is given.
 
 All three macros use the caller's Cargo package name, version and Rust module path. The collector selects the exact module and its descendants, so `app::films_extra` is outside `app::films`. Two versions of the same module can coexist. Two sources with identical package name, version and module path still share the same key. Only selected modules contribute resolvers.
 

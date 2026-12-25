@@ -58,5 +58,5 @@ async fn book_node(ctx: NodeContext<Book>, stock: &Stock) -> NodeResult<Book> {
 pub async fn service() -> Result<(CortenQL, Arc<Stock>)> {
     let copies = Mutex::new(HashMap::from([("111".to_owned(), 5), ("222".to_owned(), 3)]));
     let stock = Arc::new(Stock { copies, sold: broadcast::channel(16).0 });
-    Ok((compose([module().with_service(stock.clone())])?.build().await?, stock))
+    Ok((compose([module()])?.provide(stock.clone()).build().await?, stock))
 }
