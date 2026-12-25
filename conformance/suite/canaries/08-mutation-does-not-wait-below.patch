@@ -3,11 +3,11 @@ The next field of a mutation starts when the one before it is fetched, but not w
 --- a/crates/engine/src/runtime/execution/field_resolver.rs
 +++ b/crates/engine/src/runtime/execution/field_resolver.rs
 @@ -247,7 +247,7 @@
-         let mut dispatch = resolve_field(&parameters.for_field(&object_type, &field)?, &field, reader.as_ref(), true)?;
+             resolve_field(&parameters.with_new_query_result().for_field(&object_type, &field)?, &field, true)?;
          // What is deferred goes on while the next field runs.
          dispatch.deep = parameters.scope().drive(dispatch.deep);
 -        let non_deferred = dispatch.non_deferred.clone();
 +        let non_deferred = dispatch.shallow.clone().map(|_| Ok(()))?;
          dispatches.push(dispatch);
-         match non_deferred {
-             Value::Ready(()) => {}
+         // A resolver that runs a mutation reads each field on its own, so there is no object that becomes null.
+         let decides = !fields.is_empty() && !parameters.is_child_plan;

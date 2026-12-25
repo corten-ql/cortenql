@@ -2,7 +2,7 @@ Results that refer to their request are not cleared at its end, so it is never f
 
 --- a/crates/engine/src/runtime/execution/context.rs
 +++ b/crates/engine/src/runtime/execution/context.rs
-@@ -146,8 +146,7 @@
+@@ -165,8 +165,7 @@
      /// Results can refer to the request: through a `@parent` field, or if a resolver returned something that
      /// has its context. Without this, such a cycle would never be freed.
      pub fn release(&self) {
@@ -11,4 +11,4 @@ Results that refer to their request are not cleared at its end, so it is never f
 +        lock(&self.caches.results).clear();
          self.caches.is_released.store(true, SeqCst);
          self.clear_references();
-         lock(&self.caches.field_loaders).clear();
+         self.forget_loaded();

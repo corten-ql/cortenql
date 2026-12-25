@@ -57,7 +57,7 @@ A stable toolchain works too if `RUSTC_BOOTSTRAP=1` is set.
 
 ## Canaries
 
-Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by one to a copy of the repository and requires that a test notices. If a change of the engine makes a patch stale, make the same mistake again in the new code.
+Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by one to a copy of the repository and requires that a test notices. If a change of the engine makes a patch stale, make the same mistake again in the new code. CI finds that in the pull request, with `run.py --only-apply`, which takes a second.
 
 ## Coverage
 
