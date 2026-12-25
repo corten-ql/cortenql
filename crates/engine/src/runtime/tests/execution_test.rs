@@ -445,7 +445,7 @@ async fn a_value_with_an_error_is_checked() {
             .fetch("Query.field", move |environment| {
                 let errors = vec![environment.error("by fetcher")];
                 let data = value.clone().into();
-                Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors }.into()))
+                Ok(crate::runtime::value::Value::Ready(DataFetcherResult { data, errors, missing: None }.into()))
             })
             .field_checker("Query.field", checker);
         let result = setup.run("{ field }").await;
