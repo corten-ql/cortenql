@@ -19,7 +19,7 @@ my-app/
     ...
 ```
 
-One line in `lib.rs` makes the crate a module: `cortenql::module!();`. It reads every file in the folder `schema`, generates the Rust types in `crate::schema`, and collects every `#[resolver]` of the crate. There is no list of files or resolvers to keep up to date. The host lists the modules in `compose([books::module(), authors::module()])`. What resolvers need from the host, such as a database, it adds with `books::module().with_service(database)`, and a resolver takes it as a parameter, `database: &Database`. What a module can make itself has [`#[provide]`](field-resolvers.md#what-a-module-provides-itself) where it is defined, and needs no line in `lib.rs`.
+One line in `lib.rs` makes the crate a module: `cortenql::module!();`. It reads every file in the folder `schema`, generates the Rust types in `crate::schema`, and collects every `#[resolver]` of the crate. There is no list of files or resolvers to keep up to date. The host lists the modules in `compose([books::module(), authors::module()])`. What resolvers need from the host, such as a database, it gives once for all modules, with `compose(modules)?.provide(database)` before `build()`, and a resolver takes it as a parameter, `database: &Database`. What a module can make itself has [`#[provide]`](field-resolvers.md#what-a-module-provides-itself) where it is defined, and needs no line in `lib.rs`.
 
 To add a module to an app, run `cortenql add module films`. It creates the crate `modules/films`, adds it to the dependencies of the app, and adds `films::module()` to `compose`. Nothing else changes.
 

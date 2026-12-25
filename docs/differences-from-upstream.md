@@ -29,7 +29,7 @@ The engine follows upstream at the commit in `NOTICE`: what a query returns, how
 | Upstream | Here |
 | --- | --- |
 | `@Resolver` on a class that extends a generated base class | `#[resolver]` on an async function, whose context names a generated field marker |
-| the injector creates resolvers | what a resolver needs is a parameter, `database: &Database`, found by its type in the module's `Services` |
+| the injector creates resolvers | what a resolver needs is a parameter, `database: &Database`, found by its type in what the app gives or the module makes |
 | `ctx.arguments.name` | `ctx.arguments().name()?` |
 | `getName()` and `getNameOrThrow()` | `name()` and `name_or_throw()`, both returning `Result` |
 | `FieldValue.ofValue` / `ofError` | `Ok` / `Err` |

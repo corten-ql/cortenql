@@ -30,6 +30,11 @@ mod characters {
     pub fn module(answer: &'static str) -> Result<Module> {
         Ok(Module::new(generated::SDL, resolvers!("characters", Services::default().with(Arc::new(Answer(answer))))?))
     }
+    /// As `module!` makes it, so the app gives the answer.
+    pub fn package() -> Module {
+        let rust_module = cortenql::module::runtime::__cortenql_registration_path!();
+        Module::__of_package("characters", "/missing", rust_module, generated::SDL, &[])
+    }
     pub fn without_services() -> Result<Module> {
         Ok(Module::new(generated::SDL, resolvers!("characters")?))
     }
@@ -59,6 +64,11 @@ mod planets {
 
     pub fn module(answer: &'static str) -> Result<Module> {
         Ok(Module::new(generated::SDL, resolvers!("planets", Services::default().with(Arc::new(Answer(answer))))?))
+    }
+    /// As `module!` makes it, so the app gives the answer.
+    pub fn package() -> Module {
+        let rust_module = cortenql::module::runtime::__cortenql_registration_path!();
+        Module::__of_package("planets", "/missing", rust_module, generated::SDL, &[])
     }
 }
 
@@ -99,6 +109,17 @@ async fn modules_answer_one_operation_in_either_order() -> Result<()> {
     assert_eq!(expected, run(&service, "{ hero planet }").await);
     let reversed = compose([planets::module("Alderaan")?, characters::module("Leia")?])?.build().await?;
     assert_eq!(expected, run(&reversed, "{ hero planet }").await);
+    Ok(())
+}
+
+#[tokio::test]
+async fn all_modules_share_what_the_app_gives() -> Result<()> {
+    let app = compose([characters::package(), planets::package()])?;
+    let service = app.clone().provide(Arc::new(Answer("Leia"))).build().await?;
+    let expected = json!({ "data": { "hero": "Leia", "planet": "Leia" } });
+    assert_eq!(expected, run(&service, "{ hero planet }").await);
+    let error = app.build().await.err().unwrap().to_string();
+    assert!(error.contains("Resolver hero needs a compose::Answer"), "{error}");
     Ok(())
 }
 
