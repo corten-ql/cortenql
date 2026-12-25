@@ -5,7 +5,8 @@ Copies the repository to a temporary directory, so the checkout is never changed
 checks that the result compiles, runs the tests of this package, requires that one of them fails, and reverts.
 Run from anywhere: python3 conformance/suite/canaries/run.py [part of a name ...]
 
-With --only-apply it only checks that each patch still fits the code, which takes a second.
+With --only-apply it only checks that each patch still fits the code, which takes a second. With --shard 2/4 it runs
+the second quarter of the patches, so that several machines can share the work.
 """
 import argparse
 import os
@@ -56,6 +57,14 @@ def stale(work, patch):
     return f"no longer fits the code, make the same mistake in the new code\n{result.stderr}" if result.returncode else None
 
 
+def shard(text):
+    """Reads 2/4 as (2, 4)."""
+    number, count = map(int, text.split("/"))
+    if not 1 <= number <= count:
+        raise ValueError(text)
+    return number, count
+
+
 def check(work, patch):
     """Returns what is wrong with the canary, or None, and which tests failed."""
     corpus = set((work / "conformance/suite/corpus").iterdir())
@@ -80,10 +89,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("names", nargs="*", metavar="part of a name")
     parser.add_argument("--only-apply", action="store_true")
+    parser.add_argument("--shard", type=shard, default=(1, 1), metavar="K/N")
     options = parser.parse_args()
     patches = sorted(HERE.glob("*.patch"))
     if options.names:
         patches = [patch for patch in patches if any(part in patch.name for part in options.names)]
+    number, count = options.shard
+    patches = patches[number - 1::count]
     if options.only_apply:
         problems = [f"{patch.stem}: {problem}" for patch in patches if (problem := stale(ROOT, patch))]
         print("\n".join(problems) or f"All {len(patches)} canaries fit the code")
