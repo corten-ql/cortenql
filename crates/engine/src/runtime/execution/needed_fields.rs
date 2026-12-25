@@ -26,7 +26,9 @@ use crate::api::required_selection_set::RequiredSelectionSetId;
 use crate::api::JsonMap;
 use crate::runtime::constraints::{is_conditional_directive, Ctx};
 use crate::runtime::execution::field_helpers::ResolverSelections;
-use crate::runtime::execution::parameters::{ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters};
+use crate::runtime::execution::parameters::{
+    ChildQueryPlanTarget, ExecutionOrigin, ExecutionParameters, PlanParameters,
+};
 use crate::runtime::execution::variable_inliner::VariableInliner;
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::query_plan::{Field, QueryPlan, QueryPlanIndex, Selection, SelectionSet};
@@ -91,6 +93,8 @@ struct Occurrence {
     arguments: Option<ArgumentsByType>,
     /// The plan that selects the field.
     plan: Arc<QueryPlan>,
+    /// The variables that the plan is executed with here. `None` if one of them depends on data.
+    variables: Option<Arc<JsonMap>>,
     /// Whether the field is selected through a `@parent` field, and not where the object itself is selected.
     is_through_parent: bool,
 }
@@ -128,11 +132,21 @@ impl NeededFields {
     }
 
     /// Whether everything that is needed of the object is selected in this plan, where the object is.
-    fn is_selected_in(&self, object: usize, plan: &Arc<QueryPlan>) -> bool {
+    ///
+    /// The same plan with other variables does not count, because they can include other fields.
+    fn is_selected_in(&self, object: usize, plan: &PlanParameters) -> bool {
+        let variables = &plan.coerced_variables;
+        let is_here = |other: &Occurrence| {
+            let has_same_variables = other
+                .variables
+                .as_ref()
+                .is_some_and(|other| Arc::ptr_eq(other, variables) || (other.is_empty() && variables.is_empty()));
+            Arc::ptr_eq(&other.plan, &plan.query_plan) && has_same_variables && !other.is_through_parent
+        };
         let mut todo = vec![object];
         while let Some(object) = todo.pop() {
             for field in self.objects[object].fields.values() {
-                if !field.occurrences.iter().all(|other| Arc::ptr_eq(&other.plan, plan) && !other.is_through_parent) {
+                if !field.occurrences.iter().all(is_here) {
                     return false;
                 }
                 todo.extend(field.object);
@@ -167,7 +181,7 @@ impl Told {
     /// `None` if all of them are selected on the field in its own plan, so that the syntax there is enough. Fails if
     /// there are more than [`MAX_TOLD_FIELDS`].
     pub fn selections(&self, field: &ExecutionParameters, type_name: &Name) -> Outcome<Option<Vec<ast::Selection>>> {
-        if self.needed.is_selected_in(self.object, &field.plan.query_plan) {
+        if self.needed.is_selected_in(self.object, &field.plan) {
             return Ok(None);
         }
         self.syntax(field, self.object, type_name, MAX_LEVELS, &mut 0).map(Some)
@@ -547,6 +561,7 @@ impl<'a> Builder<'a> {
             syntax,
             arguments: arguments.map(|_| by_type),
             plan: todo.plan.clone(),
+            variables: todo.variables.clone(),
             is_through_parent: todo.is_through_parent,
         });
         let Some(set) = &field.selection_set else { return Ok(()) };
