@@ -22,7 +22,7 @@ use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
 use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::object_engine_result::{
-    resolver_checker_failure, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+    resolver_checker_failure, FieldCell, Key, ObjectEngineResult, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::select::is_composite;
 use crate::runtime::value::Value;
@@ -281,7 +281,11 @@ impl Reader<'_> {
                 Ok(raw) => raw,
                 Err(failure) => return Ok(Err(failure)),
             };
-            let SlotValue::Raw(raw) = raw else { return Ok(Ok(EngineValue::Null)) };
+            // A field that was not executed is a failure here, and not a null.
+            let raw = match raw_result(raw) {
+                Ok(raw) => raw,
+                Err(failure) => return Ok(Err(failure)),
+            };
             if let Some(missing) = raw.missing.as_ref().filter(|_| self.fails_without_value) {
                 return Ok(Err(UnreadableForCheckException { reason: missing.clone() }.into()));
             }
