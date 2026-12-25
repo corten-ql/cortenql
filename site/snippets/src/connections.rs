@@ -11,6 +11,7 @@ const TITLES: [&str; 4] = ["Harbour", "Salt", "The Left Door", "Tides"];
 
 #[resolver]
 async fn books(ctx: FieldContext<query::Books>) -> FieldResult<query::Books> {
+    ctx.arguments().check_page_size(100)?;
     BooksConnection::builder(&ctx)
         .total_count(TITLES.len() as i32)
         .from_list(ctx.arguments(), TITLES.to_vec(), DEFAULT_PAGE_SIZE, |title| {
