@@ -9,6 +9,7 @@ mod field_policy_check_test;
 mod from_field_variables_test;
 mod harness;
 mod instrumentation_test;
+mod missing_value_test;
 mod mixed_contracts_test;
 mod module_validation_test;
 mod mutation_test;

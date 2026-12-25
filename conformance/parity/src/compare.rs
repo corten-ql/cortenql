@@ -93,11 +93,19 @@ fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static 
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if refuses_only(cortenql, "is an ID of the type", is_id_of_other_type) {
         Some("CortenQL refuses a global ID of another type, and Viaduct gives it to the resolver")
+    } else if refuses_only(cortenql, "An access check could not read a value", |_| has_review_without_rating(request)) {
+        Some("CortenQL denies access if a check misses a field, and Viaduct lets the check read null")
     } else if keeps_other_nodes(viaduct, cortenql) {
         Some("A wrong ID in `nodes` is an error of its item, and Viaduct fails the whole list")
     } else {
         None
     }
+}
+
+/// Whether the request can lead to the review without a rating, which the check of all reviews requires. Only `failItems`
+/// gives one.
+fn has_review_without_rating(request: &Value) -> bool {
+    request["query"].as_str().is_some_and(|query| query.contains("failItems"))
 }
 
 /// Whether Viaduct has an error about a wrong ID at a list, and CortenQL has the same one at an item of that list.

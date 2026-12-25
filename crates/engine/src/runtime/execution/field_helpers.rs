@@ -28,7 +28,7 @@ use crate::runtime::execution::parameters::{ExecutionOrigin, ExecutionParameters
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::object_data::sync::Reader;
 use crate::runtime::query_plan::QueryPlan;
-use crate::runtime::resolvers::data_fetcher::as_fetcher_result;
+use crate::runtime::resolvers::data_fetcher::{as_fetcher_result, DataFetcherResult};
 use crate::runtime::select::is_composite;
 use crate::runtime::value::Outcome;
 
@@ -118,8 +118,10 @@ pub fn result_or_failure_key(parameters: &ExecutionParameters, field: &Collected
 /// data itself.
 pub fn to_fetched_value(value: EngineValue) -> FetchedValue {
     match as_fetcher_result(&value) {
-        Some(result) => FetchedValue { value: result.data.clone(), errors: result.errors.clone() },
-        None => FetchedValue { value, errors: Vec::new() },
+        Some(DataFetcherResult { data, errors, missing }) => {
+            FetchedValue { value: data.clone(), errors: errors.clone(), missing: missing.clone() }
+        }
+        None => FetchedValue { value, ..FetchedValue::default() },
     }
 }
 
@@ -292,9 +294,11 @@ impl VariableSource {
                 (Some(self.selections(required).await?), self.result_for(&required.selections().type_name))
             }
         };
+        let is_for_checker = required.is_some_and(|required| required.for_checker());
         let reader = Reader {
             error_message: "missing from variable RSS",
-            skip_access_check: required.is_some_and(|required| required.for_checker()),
+            skip_access_check: is_for_checker,
+            fails_without_value: is_for_checker,
         };
         Ok(Arc::new(reader.read(result, selections.as_ref()).await?))
     }
