@@ -2,12 +2,12 @@ Required data is looked up without the arguments of its fields.
 
 --- a/crates/engine/src/runtime/object_data/sync.rs
 +++ b/crates/engine/src/runtime/object_data/sync.rs
-@@ -184,7 +184,7 @@
+@@ -221,7 +221,7 @@
                  let (name, field_name) = (name.clone(), resolved.field_name.to_string());
                  renamed.push(RenamedSelection { name, field_name, arguments: arguments.clone() });
              }
 -            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
 +            let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), { drop(arguments); crate::api::JsonMap::default() });
+             let (definition, subselections) = below(object_type, &resolved.field_name, &name, selections)?;
              let state = SelectionState {
                  cell: result.cell_optimistically(&key),
-                 subselections: subselections(object_type, &resolved.field_name, &name, selections)?,

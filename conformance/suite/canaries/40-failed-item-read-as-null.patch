@@ -2,9 +2,9 @@ A resolver sees null in place of an item of a required list that failed.
 
 --- a/crates/engine/src/runtime/object_data/sync.rs
 +++ b/crates/engine/src/runtime/object_data/sync.rs
-@@ -275,8 +275,7 @@
+@@ -335,8 +335,7 @@
          for cell in cells {
-             match self.read_cell(cell, state).await? {
+             match self.read_cell(cell, state, ty.item_type()).await? {
                  Ok(item) => items.push(item),
 -                // One bad item spoils the list.
 -                Err(failure) => return Ok(Err(failure)),
