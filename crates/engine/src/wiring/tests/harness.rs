@@ -591,7 +591,7 @@ impl NodeResolverExecutor for NodeResolver {
 }
 
 pub type CheckerData = IndexMap<String, SyncData>;
-type Check = Arc<dyn Fn(JsonMap, CheckerData) -> BoxFuture<'static, Outcome<()>> + Send + Sync>;
+type Check = Arc<dyn Fn(JsonMap, CheckerData, Context) -> BoxFuture<'static, Outcome<()>> + Send + Sync>;
 /// Denies access if its function fails.
 pub struct Checker {
     required: CheckerSelectionSets,
@@ -607,7 +607,13 @@ impl Checker {
     where
         F: Future<Output = Outcome<()>> + Send + 'static,
     {
-        let check: Check = Arc::new(move |args, data| check(args, data).boxed());
+        Self::with_context(move |args, data, _| check(args, data))
+    }
+    pub fn with_context<F>(check: impl Fn(JsonMap, CheckerData, Context) -> F + Send + Sync + 'static) -> Self
+    where
+        F: Future<Output = Outcome<()>> + Send + 'static,
+    {
+        let check: Check = Arc::new(move |args, data, context| check(args, data, context).boxed());
         Self { required: Default::default(), check, bypass_directive: None }
     }
     pub fn allowing() -> Self {
@@ -646,11 +652,11 @@ impl CheckerExecutor for Checker {
         &'a self,
         arguments: &'a JsonMap,
         object_data: &'a CheckerData,
-        _context: &'a Context,
+        context: &'a Context,
         _checker_type: CheckerType,
     ) -> BoxFuture<'a, Outcome<CheckerResult>> {
         async move {
-            Ok(match (self.check)(arguments.clone(), object_data.clone()).await {
+            Ok(match (self.check)(arguments.clone(), object_data.clone(), context.clone()).await {
                 Ok(()) => CheckerResult::Success,
                 Err(failure) => CheckerResult::Error(Arc::new(Denied(failure, self.bypass_directive))),
             })

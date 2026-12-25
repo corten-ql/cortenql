@@ -167,6 +167,7 @@ fn execute(
 ) -> Outcome<CheckValue> {
     let mut context = parameters.engine_execution_context();
     context.field_path = Some(environment.parameters.path().clone());
+    context.is_for_check = true;
     let source = VariableSource {
         context: context.clone(),
         arguments: arguments.clone(),
