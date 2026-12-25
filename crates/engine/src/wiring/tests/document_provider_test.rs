@@ -139,6 +139,12 @@ async fn default_values_count_as_well() {
         let accepted = engine(12_500).run(&query).await;
         assert!(errors(&accepted).is_empty(), "{query}: {:?}", errors(&accepted));
     }
+    // Variables are refused before they get their default values.
+    let query = "query($all: [In]) { a(all: $all, own: null) }";
+    let refused = engine(9_999).run_with(query, json!({ "all": vec![json!({}); 10] })).await;
+    assert!(errors(&refused)[0].contains("and only 9999 are allowed"), "{:?}", errors(&refused));
+    let accepted = engine(12_500).run_with(query, json!({ "all": vec![json!({}); 10] })).await;
+    assert!(errors(&accepted).is_empty(), "{:?}", errors(&accepted));
     // A default value that is not used does not count.
     engine(9_999).assert_data(r#"{ b(one: { text: "short" }) }"#, json!({ "b": 1 })).await;
 }

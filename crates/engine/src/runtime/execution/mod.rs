@@ -127,13 +127,24 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
         Ok(definition) => definition.clone(),
         Err(error) => return failed(error),
     };
+    let fragments = FragmentDefinitions::of_document(&operation.document);
+    let schema = operation.request.active_schema.schema();
+    // Before they are coerced, because that adds the default values.
+    let bytes = ArgumentSize::new(schema, &fragments, &JsonMap::new())
+        .sent_variables(&definition.variables, &operation.variables);
+    if let Some(error) = excessive_arguments(&operation, bytes) {
+        return failed(error);
+    }
     let variables = match coerce_variables(&operation, &definition) {
         Ok(variables) => variables,
         Err(failure) => {
             return failed(variable_error(&failure, &operation.document, &definition).ok_or(failure)?);
         }
     };
-    if let Some(error) = excessive_arguments(&operation, &definition, &variables) {
+    let bytes = schema.root_operation(definition.operation_type).map_or(0, |root| {
+        ArgumentSize::new(schema, &fragments, &variables).selections(root, &definition.selection_set)
+    });
+    if let Some(error) = excessive_arguments(&operation, bytes) {
         return failed(error);
     }
     let (delivery, delivered) = delivery();
@@ -146,17 +157,9 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
     delivered.from_request(request.boxed()).await
 }
 
-/// The error for an operation whose arguments take too much memory.
-fn excessive_arguments(
-    operation: &OperationRequest,
-    definition: &OperationDefinition,
-    variables: &JsonMap,
-) -> Option<GraphQLError> {
+/// The error for an operation whose arguments take too much memory: all of them, or first of all its variables.
+fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<GraphQLError> {
     let maximum = operation.max_argument_bytes;
-    let fragments = FragmentDefinitions::of_document(&operation.document);
-    let schema = operation.request.active_schema.schema();
-    let root = schema.root_operation(definition.operation_type)?;
-    let bytes = ArgumentSize::new(schema, &fragments, variables).selections(root, &definition.selection_set);
     (bytes > maximum).then(|| GraphQLError {
         error_type: ErrorClassification::VALIDATION_ERROR,
         ..GraphQLError::new(format!(
