@@ -51,6 +51,9 @@ pub struct DataFetcherResult {
     pub data: EngineValue,
     /// Errors to add to the response for this field.
     pub errors: Vec<GraphQLError>,
+    /// Says that there is no value, so that the null in `data` is not one. An access check that requires the field gets
+    /// this failure.
+    pub missing: Option<Throwable>,
 }
 impl From<DataFetcherResult> for EngineValue {
     fn from(result: DataFetcherResult) -> Self {
@@ -199,9 +202,12 @@ impl DataFetcher for PropertyDataFetcher {
         let source = &environment.parameters.source;
         let field_name = environment.field.field_name();
         if let EngineValue::Scalar(JsonValue::Object(properties)) = source {
-            return Ok(Value::Ready(properties.get(field_name.as_str()).cloned().unwrap_or_default().into()));
+            let value = properties.get(field_name.as_str()).cloned().map(EngineValue::from);
+            return Ok(Value::Ready(value.unwrap_or_else(|| missing_field(environment, ToldArguments::These))));
         }
-        let Some(mut data) = as_object_data(source) else { return Ok(Value::Ready(EngineValue::Null)) };
+        let Some(mut data) = as_object_data(source) else {
+            return Ok(Value::Ready(missing_field(environment, ToldArguments::These)));
+        };
         // The object that a resolver returned for a node does not need to have the id, but the reference has it.
         if field_name != "id" && LazyEngineObjectData::of(&data).is_some() {
             data = environment.parameters.current_object_engine_result.data().unwrap_or(data);
@@ -212,16 +218,14 @@ impl DataFetcher for PropertyDataFetcher {
             return Err(DifferentArgumentsException { object_type, field_name: field_name.to_string() }.into());
         }
         if let Some(sync) = data.as_sync() {
-            let value = sync.get_field(field_name, environment.arguments())?;
-            let missing = || report_missing_field(environment, &sync.object_type().name, told).unwrap_or_default();
-            return Ok(Value::Ready(value.unwrap_or_else(missing)));
+            return value_or_missing(environment, told, sync.get_field(field_name, environment.arguments()))
+                .map(Value::Ready);
         }
         let environment = environment.clone();
         let scope = environment.parameters.scope().clone();
         Ok(scope.start(async move {
-            let value = data.fetch_field(environment.field.field_name(), environment.arguments()).await?;
-            let missing = || report_missing_field(&environment, &data.object_type().name, told).unwrap_or_default();
-            Ok(value.unwrap_or_else(missing))
+            let value = data.fetch_field(environment.field.field_name(), environment.arguments()).await;
+            value_or_missing(&environment, told, value)
         }))
     }
 }
@@ -273,39 +277,54 @@ impl fmt::Display for DifferentArgumentsException {
 impl std::error::Error for DifferentArgumentsException {}
 impl CortenQLException for DifferentArgumentsException {}
 
-/// Reports the field if a resolver is responsible for the object. Gives a value that has an error, if
-/// the request wants that.
-fn report_missing_field(
+/// The value that was read from an object, or what stands for a missing one.
+fn value_or_missing(
     environment: &DataFetchingEnvironment,
-    object_type: &Name,
     told: ToldArguments,
-) -> Option<EngineValue> {
-    if !environment.parameters.is_from_resolver {
-        return None;
+    value: Outcome<Option<EngineValue>>,
+) -> Outcome<EngineValue> {
+    match value {
+        Ok(value) => Ok(value.unwrap_or_else(|| missing_field(environment, told))),
+        // The resolver returned an object that it had read itself, where the field was missing already.
+        Err(failure) if failure.is::<ResolverOutputMissingFieldException>() => Ok(missing_result(environment, failure)),
+        Err(failure) => Err(failure),
     }
+}
+
+/// The result of a field that its object does not have. Reports it if a resolver is responsible for the object.
+fn missing_field(environment: &DataFetchingEnvironment, told: ToldArguments) -> EngineValue {
     let request = &environment.parameters.request;
+    let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
     let field_name = environment.field.field_name().to_string();
     let exception: Throwable = ResolverOutputMissingFieldException {
-        object_type: object_type.to_string(),
+        object_type: object_type.clone(),
         field_name: field_name.clone(),
         depends_on_data: told == ToldArguments::None,
     }
     .into();
-    let message = (*exception).to_string();
-    let metadata = Metadata {
-        field_name: Some(field_name),
-        parent_type: Some(object_type.to_string()),
-        is_framework_error: Some(false),
-        request_context: request.request_context.clone(),
-        ..Metadata::default()
-    };
-    request.missing_field_reporter.report_resolver_error(&exception, &message, &metadata);
-    request.missing_field_errors_enabled.then(|| {
+    if environment.parameters.is_from_resolver {
+        let metadata = Metadata {
+            field_name: Some(field_name),
+            parent_type: Some(object_type),
+            is_framework_error: Some(false),
+            request_context: request.request_context.clone(),
+            ..Metadata::default()
+        };
+        request.missing_field_reporter.report_resolver_error(&exception, &(*exception).to_string(), &metadata);
+    }
+    missing_result(environment, exception)
+}
+
+/// The client gets null, with an error only if the service wants that. An access check always gets `missing`.
+fn missing_result(environment: &DataFetchingEnvironment, missing: Throwable) -> EngineValue {
+    let is_error =
+        environment.parameters.request.missing_field_errors_enabled && environment.parameters.is_from_resolver;
+    let error = is_error.then(|| {
         let code = JsonValue::from(ResolverOutputMissingFieldException::GRAPHQL_ERROR_CODE);
         let extensions = Some(JsonMap::from_iter([("code".to_owned(), code)]));
-        let error = GraphQLError { extensions, ..environment.error(message) };
-        DataFetcherResult { errors: vec![error], ..DataFetcherResult::default() }.into()
-    })
+        GraphQLError { extensions, ..environment.error((*missing).to_string()) }
+    });
+    DataFetcherResult { data: EngineValue::Null, errors: error.into_iter().collect(), missing: Some(missing) }.into()
 }
 
 /// The result that an opaque value is, if any.

@@ -6,9 +6,10 @@
 use std::fmt;
 use std::sync::Arc;
 
+use apollo_compiler::ast::{FieldDefinition, Type};
 use apollo_compiler::collections::{IndexMap, IndexSet};
-use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+use apollo_compiler::{Name, Node};
+use cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, Throwable};
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 
@@ -17,9 +18,11 @@ use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
 use crate::api::engine_value::EngineValue;
 use crate::api::resolved_engine_object_data::TypeInfo;
 use crate::api::JsonMap;
+use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
+use crate::runtime::execution::field_resolver::raw_result;
 use crate::runtime::execution::object_engine_result::{
-    resolver_checker_failure, FieldCell, Key, ObjectEngineResult, SlotValue, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
+    resolver_checker_failure, FieldCell, Key, ObjectEngineResult, ACCESS_CHECK_SLOT, RAW_VALUE_SLOT,
 };
 use crate::runtime::select::is_composite;
 use crate::runtime::value::Value;
@@ -35,6 +38,9 @@ pub struct SyncProxyEngineObjectData {
     renamed: Vec<RenamedSelection>,
     /// Absent because of `@skip` or `@include`. These read as null.
     conditionally_excluded: IndexSet<String>,
+    /// Why a selection has no value, although it reads as null. If a resolver returns this object, access checks have
+    /// to know.
+    missing: IndexMap<String, Throwable>,
 }
 /// A selection that is not just the name of a field.
 struct RenamedSelection {
@@ -55,7 +61,8 @@ impl SyncProxyEngineObjectData {
         error_message: Option<String>,
         conditionally_excluded: IndexSet<String>,
     ) -> Self {
-        Self { object_type, data, error_message, renamed: Vec::new(), conditionally_excluded }
+        let (renamed, missing) = Default::default();
+        Self { object_type, data, error_message, renamed, conditionally_excluded, missing }
     }
     /// The error for a selection that the object does not have.
     fn unset(&self, selection: &str) -> Throwable {
@@ -104,17 +111,21 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
         self.data.contains_key(selection) || self.conditionally_excluded.contains(selection)
     }
     /// A resolver that returns an object from `ctx.query` can have left out a field, or asked for it with other
-    /// arguments. A null would hide that, so it is an error.
+    /// arguments. A null would hide that, so it is an error. So is a field that was missing when it was read.
     fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
+        let get = |selection: &str| match self.missing.get(selection) {
+            Some(missing) => Err(missing.clone()),
+            None => self.get(selection).map(Some),
+        };
         let mut renamed = self.renamed.iter();
         if let Some(found) =
             renamed.find(|selection| selection.field_name == field_name && selection.arguments == *arguments)
         {
-            return self.get(&found.name).map(Some);
+            return get(&found.name);
         }
         let is_other = self.renamed.iter().any(|selection| selection.name == field_name);
         if arguments.is_empty() && !is_other {
-            return self.get(field_name).map(Some);
+            return get(field_name);
         }
         Err(self.unset(field_name))
     }
@@ -135,6 +146,30 @@ pub struct Reader<'a> {
     pub error_message: &'a str,
     /// Whether the results of access checks are left out, so that a field without access still reads.
     pub skip_access_check: bool,
+    /// Whether a value that has to be there is a failure if it is not: a field that a resolver left out of its object,
+    /// or a null that the schema does not allow. Otherwise it reads as null, which an access check could take for a
+    /// reason to allow access.
+    pub fails_without_value: bool,
+}
+
+/// An access check requires a value that is not there, so nobody can say whether to allow access.
+///
+/// The client gets this error, so the message does not name the field. The client may not even know that it exists.
+#[derive(Debug)]
+pub struct UnreadableForCheckException {
+    /// What is wrong with the value.
+    pub reason: Throwable,
+}
+impl fmt::Display for UnreadableForCheckException {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("An access check could not read a value that it requires")
+    }
+}
+impl std::error::Error for UnreadableForCheckException {}
+impl CortenQLException for UnreadableForCheckException {
+    fn throwable_cause(&self) -> Option<&Throwable> {
+        Some(&self.reason)
+    }
 }
 
 /// One selection of an object that is being read.
@@ -143,6 +178,8 @@ struct SelectionState {
     name: String,
     /// The cell of the field in the engine result.
     cell: FieldCell,
+    /// The definition of the field in the schema.
+    definition: Node<FieldDefinition>,
     /// The selections below this one, if its type has fields.
     subselections: Option<Arc<dyn EngineSelectionSet>>,
     /// The directives on the selection, which an access check can look at.
@@ -185,9 +222,11 @@ impl Reader<'_> {
                 renamed.push(RenamedSelection { name, field_name, arguments: arguments.clone() });
             }
             let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
+            let (definition, subselections) = below(object_type, &resolved.field_name, &name, selections)?;
             let state = SelectionState {
                 cell: result.cell_optimistically(&key),
-                subselections: subselections(object_type, &resolved.field_name, &name, selections)?,
+                definition,
+                subselections,
                 directives: selections.field_directives_of_selection(type_name, &name)?,
                 name,
             };
@@ -201,26 +240,31 @@ impl Reader<'_> {
         // Waiting for everything at once is cheaper. Failures stay in the cells.
         let _ = Value::wait_all(&all_slots).wait().await;
 
-        let mut data = IndexMap::default();
+        let (mut data, mut missing) = (IndexMap::default(), IndexMap::default());
         for state in states {
-            let value = self.read_cell(&state.cell, &state).await?;
+            let value = self.read_cell(&state.cell, &state, &state.definition.ty).await?;
+            if matches!(value, Ok(EngineValue::Null)) {
+                let raw = state.cell.fetch(RAW_VALUE_SLOT).await.and_then(raw_result);
+                missing.extend(raw.ok().and_then(|raw| Some((state.name.clone(), raw.missing.clone()?))));
+            }
             data.insert(state.name, value);
         }
         let excluded = projected.conditionally_excluded_result_keys();
         let error_message = Some(self.error_message.to_owned());
         let object = SyncProxyEngineObjectData::new(object_type.clone(), data, error_message, excluded);
-        Ok(SyncProxyEngineObjectData { renamed, ..object })
+        Ok(SyncProxyEngineObjectData { renamed, missing, ..object })
     }
 
     /// The value in the cell of a field or of a list item, with what is below it.
     ///
     /// The outer error is a mistake in the selections. The inner one belongs to the field: the failure of
     /// its access check, its own failure, its GraphQL errors, or those of an item of its list.
-    /// An object that resolved to null reads as null.
+    /// An object that resolved to null reads as null. `ty` is the type of the field or the item.
     fn read_cell<'a>(
         &'a self,
         cell: &'a FieldCell,
         state: &'a SelectionState,
+        ty: &'a Type,
     ) -> BoxFuture<'a, Result<Result<EngineValue, Throwable>, Throwable>> {
         async move {
             // Without access, nobody learns why the field failed.
@@ -237,21 +281,36 @@ impl Reader<'_> {
                 Ok(raw) => raw,
                 Err(failure) => return Ok(Err(failure)),
             };
-            let SlotValue::Raw(raw) = raw else { return Ok(Ok(EngineValue::Null)) };
+            // A field that was not executed is a failure here, and not a null.
+            let raw = match raw_result(raw) {
+                Ok(raw) => raw,
+                Err(failure) => return Ok(Err(failure)),
+            };
+            if let Some(missing) = raw.missing.as_ref().filter(|_| self.fails_without_value) {
+                return Ok(Err(UnreadableForCheckException { reason: missing.clone() }.into()));
+            }
             if !raw.errors.is_empty() {
                 return Ok(Err(FieldErrorsException { errors: raw.errors.clone() }.into()));
             }
+            let null = || match self.fails_without_value && ty.is_non_null() {
+                true => {
+                    let name = &state.definition.name;
+                    let reason = format!("The field `{name}` has a null, which its type `{ty}` does not allow");
+                    Err(UnreadableForCheckException { reason: illegal_state(reason) }.into())
+                }
+                false => Ok(EngineValue::Null),
+            };
             match &raw.engine_result {
-                EngineResult::Null => Ok(Ok(EngineValue::Null)),
+                EngineResult::Null => Ok(null()),
                 EngineResult::Leaf(value) => Ok(Ok(value.clone())),
-                EngineResult::List(cells) => self.read_items(cells, state).await,
-                EngineResult::PlainList(list) => self.read_items(&list.cells()?, state).await,
+                EngineResult::List(cells) => self.read_items(cells, state, ty).await,
+                EngineResult::PlainList(list) => self.read_items(&list.cells()?, state, ty).await,
                 EngineResult::Object(object) => {
                     if let Some(failure) = object.resolved_exception().await {
                         return Ok(Err(failure));
                     }
                     if object.is_resolved_to_null()? {
-                        return Ok(Ok(EngineValue::Null));
+                        return Ok(null());
                     }
                     let selections = state.subselections.as_ref().ok_or_else(|| {
                         let message = "Expected subselections for nested ObjectEngineResultImpl";
@@ -270,10 +329,11 @@ impl Reader<'_> {
         &self,
         cells: &[FieldCell],
         state: &SelectionState,
+        ty: &Type,
     ) -> Result<Result<EngineValue, Throwable>, Throwable> {
         let mut items = Vec::with_capacity(cells.len());
         for cell in cells {
-            match self.read_cell(cell, state).await? {
+            match self.read_cell(cell, state, ty.item_type()).await? {
                 Ok(item) => items.push(item),
                 // One bad item spoils the list.
                 Err(failure) => return Ok(Err(failure)),
@@ -283,21 +343,21 @@ impl Reader<'_> {
     }
 }
 
-/// The selections on a field, if its type can have them.
-fn subselections(
+/// The definition of a field and the selections on it, if its type can have them.
+fn below(
     object_type: &GraphQLObjectType,
     field_name: &str,
     selection_name: &str,
     selections: &Arc<dyn EngineSelectionSet>,
-) -> Result<Option<Arc<dyn EngineSelectionSet>>, Throwable> {
+) -> Result<(Node<FieldDefinition>, Option<Arc<dyn EngineSelectionSet>>), Throwable> {
     let (schema, type_name) = (selections.schema().schema(), &object_type.name);
     let field = schema.type_field(type_name, field_name).map_err(|_| {
         Throwable::from(IllegalArgumentException(format!("Unknown field '{field_name}' on type '{type_name}'")))
     })?;
     if !schema.types.get(field.ty.inner_named_type()).is_some_and(is_composite) {
-        return Ok(None);
+        return Ok((field.node.clone(), None));
     }
-    selections.selection_set_for_selection(type_name, selection_name).map(Some)
+    Ok((field.node.clone(), Some(selections.selection_set_for_selection(type_name, selection_name)?)))
 }
 
 /// Checks that a string is a GraphQL name.
