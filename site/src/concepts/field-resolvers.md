@@ -27,17 +27,19 @@ The resolver is an async function with `#[resolver]`. Its first parameter names 
 
 ## What resolvers share
 
-What a resolver needs, such as a database or a client for another service, is a parameter after the context. `prices: &Prices` above is one of the *services* of the module, found by its type. The app gives it to the module once, and all resolvers share it:
+What a resolver needs, such as a database or a client for another service, is a parameter after the context. `prices: &Prices` above is one of the *services* of the module, found by its type. This module is put together by hand, and gives it to its resolvers:
 
 ```rust,ignore
 {{#include ../../snippets/src/fields.rs:module}}
 ```
 
-A module has one service of each type. Two modules can each have their own. If a service is missing, `resolvers!` fails and names the resolver.
+Modules with `module!` get their services from the app, which gives each one once for all modules: `compose(modules)?.provide(database).build()`. There is one service of each type. If two modules need different ones, such as two databases, give each a type of its own: `struct PostsDatabase(SqlitePool)`.
+
+If a service is missing, the app does not start, and the error names the resolver.
 
 ### What a module provides itself
 
-Here the app gives the prices to the module. Often a module can make a service without any help, and then nobody has to hand it over. Put [`#[provide]`](api:cortenql/attr.provide.html) on the struct, which is then made with `Default`, or on a function that returns the service:
+Often a module can make a service without any help, and then nobody has to hand it over. Put [`#[provide]`](api:cortenql/attr.provide.html) on the struct, which is then made with `Default`, or on a function that returns the service:
 
 ```rust,ignore
 {{#include ../../snippets/src/provided.rs:provide}}
@@ -45,7 +47,7 @@ Here the app gives the prices to the module. Often a module can make a service w
 
 A resolver takes it as a parameter, as before. The parameters of a function with `#[provide]` are services too, so one service can be made of others. Each is made once, when the first resolver needs it.
 
-A service that the app gives is used in place of a provided one of the same type. That is how a test puts a fake in, and how an app passes what only it can make, such as a database connection that needs its configuration. The service does not start if the app gives something that nothing in the module needs. If a resolver takes a `&dyn Names`, the app has to give an `Arc<dyn Names>`: `let names: Arc<dyn Names> = Arc::new(Fake);`.
+A service that the app gives is used in place of a provided one of the same type. That is how a test puts a fake in, and how an app passes what only it can make, such as a database connection that needs its configuration. The service does not start if the app gives something that no module needs. If a resolver takes a `&dyn Names`, the app has to give an `Arc<dyn Names>`: `let names: Arc<dyn Names> = Arc::new(Fake);`.
 
 Things that belong to a single request, such as who is asking, are not services. They come [with the request](access-checks.md#what-a-request-carries).
 
