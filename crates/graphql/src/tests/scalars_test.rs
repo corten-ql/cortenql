@@ -222,6 +222,11 @@ fn small_and_big_numbers() {
     assert_eq!(parse_literal(&BIG_INTEGER, "120.0").unwrap(), json!(120));
     assert_eq!(to_literal(&BIG_INTEGER, number(big)), big);
     assert_fails(parse_literal(&BIG_INTEGER, "1.5"), CoercionStage::ParseLiteral, "Unable to turn AST input");
+    let zeros = |count| number(&format!("1{}", "0".repeat(count)));
+    assert_eq!(BIG_INTEGER.parse_value(&number("1e500")).unwrap(), zeros(500));
+    assert_eq!(BIG_INTEGER.parse_value(&zeros(600)).unwrap(), zeros(600));
+    assert_fails(BIG_INTEGER.parse_value(&number("1e501")), CoercionStage::ParseValue, "Expected type 'BigInteger'");
+    assert_fails(parse_literal(&BIG_INTEGER, "1e501"), CoercionStage::ParseLiteral, "Unable to turn AST input");
 
     let precise = "0.1234567890123456789012345678901234567890";
     assert_eq!(BIG_DECIMAL.parse_value(&json!(precise)).unwrap().to_string(), precise);
