@@ -10,7 +10,7 @@ An engine for GraphQL has many features that each look simple and that interact:
 
 **Answers of the original.** The Kotlin engine was asked 400 requests, 147 of them invalid. Its answers are stored, and CortenQL has to give the same ones, with the same messages in the same places.
 
-**The same app on both.** One app is written twice, in Rust on CortenQL and in Kotlin on the real Viaduct. Every night both get 20,000 random requests with a new seed, and have to give the same answers and call the same resolvers. This also covers what is above the engine, such as resolvers, global IDs, scopes and access checks. [Its README](repo:conformance/parity/README.md) says how it works and which few differences are known.
+**The same app on both.** One app is written twice, in Rust on CortenQL and in Kotlin on the real Viaduct. Every week both get 20,000 random requests with a new seed, and have to give the same answers and call the same resolvers. This also covers what is above the engine, such as resolvers, global IDs, scopes and access checks. [Its README](repo:conformance/parity/README.md) says how it works and which few differences are known.
 
 ## Who tests the tests
 
