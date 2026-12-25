@@ -2,7 +2,7 @@ The results of a field are shared by all its aliases and arguments.
 
 --- a/crates/engine/src/runtime/execution/field_helpers.rs
 +++ b/crates/engine/src/runtime/execution/field_helpers.rs
-@@ -88,7 +88,7 @@
+@@ -102,7 +102,7 @@
  /// The key of the result of a field in its object: name, alias and coerced arguments. The parameters
  /// are those of the field. Fails if the arguments cannot be coerced.
  pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<Key> {
@@ -10,4 +10,4 @@ The results of a field are shared by all its aliases and arguments.
 +    Ok(Key::new(field.field_name().clone(), None, Arc::new(Default::default())))
  }
  
- /// Unpacks what a data fetcher returned. A `DataFetcherResult` gives its data, errors, extensions and
+ /// Like [`result_key`], but also gives a field with invalid arguments a key, for the cell that has the failure. The

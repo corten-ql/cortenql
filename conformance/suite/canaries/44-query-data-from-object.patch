@@ -2,12 +2,12 @@ What a resolver requires of the query is read from its object.
 
 --- a/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
 +++ b/crates/engine/src/runtime/resolvers/resolver_data_fetcher.rs
-@@ -112,7 +112,7 @@
-         path: environment.path().parent().cloned(),
+@@ -85,7 +85,7 @@
+         error_message: "add it to @Resolver's objectValueFragment before accessing it via Context.objectValue",
      });
      let query_value = Arc::new(RequiredData {
 -        result: source.query_result.clone(),
 +        result: source.current_result.clone(),
          selections: selections(&source, dispatcher.query_selection_set()).await?,
          error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
-         path: Some(ResultPath::root()),
+     });

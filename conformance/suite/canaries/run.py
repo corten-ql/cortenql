@@ -4,7 +4,11 @@
 Copies the repository to a temporary directory, so the checkout is never changed. There it applies each patch,
 checks that the result compiles, runs the tests of this package, requires that one of them fails, and reverts.
 Run from anywhere: python3 conformance/suite/canaries/run.py [part of a name ...]
+
+With --only-apply it only checks that each patch still fits the code, which takes a second. With --shard 2/4 it runs
+the second quarter of the patches, so that several machines can share the work.
 """
+import argparse
 import os
 from pathlib import Path
 import re
@@ -47,9 +51,25 @@ def failures(output):
     return caught
 
 
+def stale(work, patch):
+    """Returns why the patch does not fit the code, or None."""
+    result = subprocess.run(["git", "apply", "--check", str(patch)], cwd=work, text=True, stderr=subprocess.PIPE)
+    return f"no longer fits the code, make the same mistake in the new code\n{result.stderr}" if result.returncode else None
+
+
+def shard(text):
+    """Reads 2/4 as (2, 4)."""
+    number, count = map(int, text.split("/"))
+    if not 1 <= number <= count:
+        raise ValueError(text)
+    return number, count
+
+
 def check(work, patch):
     """Returns what is wrong with the canary, or None, and which tests failed."""
     corpus = set((work / "conformance/suite/corpus").iterdir())
+    if problem := stale(work, patch):
+        return problem, []
     subprocess.run(["git", "apply", str(patch)], cwd=work, check=True)
     try:
         compiles, output = run(work, ["--no-run"])
@@ -66,9 +86,20 @@ def check(work, patch):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("names", nargs="*", metavar="part of a name")
+    parser.add_argument("--only-apply", action="store_true")
+    parser.add_argument("--shard", type=shard, default=(1, 1), metavar="K/N")
+    options = parser.parse_args()
     patches = sorted(HERE.glob("*.patch"))
-    if sys.argv[1:]:
-        patches = [patch for patch in patches if any(part in patch.name for part in sys.argv[1:])]
+    if options.names:
+        patches = [patch for patch in patches if any(part in patch.name for part in options.names)]
+    number, count = options.shard
+    patches = patches[number - 1::count]
+    if options.only_apply:
+        problems = [f"{patch.stem}: {problem}" for patch in patches if (problem := stale(ROOT, patch))]
+        print("\n".join(problems) or f"All {len(patches)} canaries fit the code")
+        sys.exit(bool(problems))
     with tempfile.TemporaryDirectory() as temporary:
         work = Path(temporary) / "repository"
         copy_repository(work)
