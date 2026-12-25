@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::harness::*;
 use super::selective_helpers::*;
+use crate::api::variables_resolver::ResolveContext;
 
 /// What the calls of a resolver were told, one text for each call.
 type Told = Arc<Mutex<Vec<String>>>;
@@ -409,4 +410,41 @@ async fn arguments_that_depend_on_the_type() {
     ] {
         engine.assert_data(query, json!({ "all": [{ "price": book }, { "price": film }] })).await;
     }
+}
+
+/// The same required selections include other fields if their variables have other values.
+#[tokio::test]
+async fn conditions_that_differ_between_the_uses_of_a_field() {
+    let sdl = "extend type Query { me: User, page(strict: Boolean!): String, posts: [Post] }
+        type User { name: String, isBlocked: Boolean }
+        type Post { strict: Boolean, isBlocked: Boolean }";
+    let (me, told) = giving_told("User", json!({ "name": "Ada", "isBlocked": true }));
+    let needed = || required("Query", "me { name isBlocked @include(if: $strict) }");
+    let is_open = Checker::new(|_, data| match child(&data["query"], "me")?.json("isBlocked")? {
+        serde_json::Value::Bool(true) => Err(failure("blocked")),
+        _ => Ok(()),
+    });
+    let strict = |context: &ResolveContext| Ok(json!({ "strict": context.object_data.json("strict")? }));
+    let is_blocked = Resolver::new(|call| async move { child(&call.query, "me")?.json("isBlocked") });
+    let engine = module(sdl)
+        .field("Query.me", me)
+        .value("Query.page", json!("text"))
+        .checker("Query.page", is_open.requiring("query", needed().argument("strict", "strict")))
+        .field(
+            "Query.posts",
+            Resolver::new(|call| async move {
+                Ok([false, true].map(|strict| call.new_object("Post", json!({ "strict": strict }))).to_vec())
+            }),
+        )
+        .field(
+            "Post.isBlocked",
+            is_blocked.query(needed().variables_from(&["strict"], required("Post", "strict"), strict)),
+        )
+        .engine();
+    let result = engine.run("{ open: page(strict: false) page(strict: true) }").await;
+    assert_eq!(json!({ "open": "text", "page": null }), data(&result));
+    assert_told(&told, &["name isBlocked"]);
+    let expected = json!({ "posts": [{ "isBlocked": null }, { "isBlocked": true }] });
+    engine.assert_data("{ posts { isBlocked } }", expected).await;
+    assert_told(&told, &["name isBlocked"]);
 }
