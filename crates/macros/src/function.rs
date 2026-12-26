@@ -208,6 +208,13 @@ mod tests {
         }
     }
     #[test]
+    fn a_parameter_can_have_attributes_that_do_not_remove_it() {
+        let code = expanded(parse_quote! {
+            async fn books(ctx: FieldContext<query::Books>, #[cfg_attr(a, allow(unused))] all: &Books) -> Result<i32> {}
+        });
+        assert!(code.contains("struct __Resolver"), "{code}");
+    }
+    #[test]
     fn the_item_stays_after_a_mistake() {
         let function = quote!(
             async fn books(ctx: FieldContext<query::Books>) -> Result<i32> {
@@ -296,6 +303,13 @@ mod tests {
             (
                 quote!(
                     async fn books(ctx: FieldContext<query::Books>, #[cfg(test)] all: &Books) -> Result<i32> {}
+                ),
+                "#[cfg] does not work on a parameter",
+            ),
+            (
+                quote!(
+                    async fn books(ctx: FieldContext<query::Books>, #[cfg_attr(a, cfg(b))] all: &Books) -> Result<i32> {
+                    }
                 ),
                 "#[cfg] does not work on a parameter",
             ),
