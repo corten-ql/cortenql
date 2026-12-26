@@ -3,8 +3,7 @@ use apollo_compiler::Node;
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::default_schema_factory::{
-    add_defaults, get_default_sdl, get_default_sdl_for_files, is_default_scalar, AddDefaults, DefaultDirective,
-    DefaultSdlOptions, IncludeNodeSchema, DEFAULT_SCALARS,
+    add_defaults, is_default_scalar, AddDefaults, DefaultDirective, IncludeNodeSchema, DEFAULT_SCALARS,
 };
 use crate::graphql_schema::GraphQLSchema;
 use crate::tests::registry;
@@ -13,7 +12,6 @@ use crate::type_definition_registry::TypeDefinitionRegistry;
 const STRICT: AddDefaults = AddDefaults {
     include_node_definition: IncludeNodeSchema::IfUsed,
     include_node_queries: IncludeNodeSchema::IfUsed,
-    force_add_root_types: false,
     allow_existing: false,
 };
 const ALLOW_EXISTING: AddDefaults = AddDefaults { allow_existing: true, ..STRICT };
@@ -169,7 +167,7 @@ fn allow_existing_keeps_what_is_there() {
         type Mutation { existingMutation: String }
         type Subscription { existingSubscription: String }
     ";
-    let registry = try_defaults(sdl, AddDefaults { force_add_root_types: true, ..ALLOW_EXISTING }).unwrap();
+    let registry = try_defaults(sdl, ALLOW_EXISTING).unwrap();
     assert!(registry.directive_definition("resolver").unwrap().arguments.is_empty());
     assert_eq!(registry.get_type("Node").unwrap().as_interface_type_definition().unwrap().fields[0].name, "customId");
     for name in ["Query", "Mutation", "Subscription"] {
@@ -207,10 +205,8 @@ fn root_types_follow_their_extensions() {
     let all = ["query: Query", "mutation: Mutation", "subscription: Subscription"];
     assert_eq!(root_operations(&registry), all);
 
-    let forced = AddDefaults { force_add_root_types: true, ..STRICT };
-    let mut registry = try_defaults("", forced).unwrap();
-    assert_eq!(root_operations(&registry), all);
-    add_defaults(&mut registry, AddDefaults { allow_existing: true, ..forced }).unwrap();
+    let mut registry = registry;
+    add_defaults(&mut registry, ALLOW_EXISTING).unwrap();
     assert_eq!(root_operations(&registry), all, "adding the defaults twice changes nothing");
 }
 
@@ -231,14 +227,11 @@ fn node_is_added_when_used() {
 }
 
 #[test]
-fn node_can_be_forced_or_left_out() {
-    let (always, never) = (IncludeNodeSchema::Always, IncludeNodeSchema::Never);
+fn node_can_be_left_out() {
+    let never = IncludeNodeSchema::Never;
     let user = "type User implements Node { id:ID! }";
     let none = AddDefaults { include_node_definition: never, include_node_queries: never, ..STRICT };
     assert_node_schema(&try_defaults(user, none).unwrap(), false);
-    assert_node_schema(&try_defaults("", AddDefaults { include_node_definition: always, ..STRICT }).unwrap(), true);
-    assert_node_schema(&try_defaults("", AddDefaults { include_node_queries: always, ..STRICT }).unwrap(), true);
-
     let no_queries = try_defaults(user, AddDefaults { include_node_queries: never, ..STRICT }).unwrap();
     assert!(no_queries.get_type("Node").is_some());
     assert!(query_node_fields(&no_queries).is_empty());
@@ -287,44 +280,6 @@ fn validates_an_existing_page_info_type() {
 
     let extra = sdl(&[&full[..], &["totalCount: Int"]].concat());
     check(&extra, &["extra fields: 'totalCount'"]);
-}
-
-#[test]
-fn default_sdl_round_trips() {
-    let sdl = get_default_sdl(DefaultSdlOptions::default(), None).unwrap();
-    let parsed = registry(&sdl);
-    for directive in DefaultDirective::VALUES {
-        assert!(parsed.directive_definition(directive.directive_name()).is_some());
-    }
-    for name in ["Query", "Mutation", "Subscription", "PageInfo"] {
-        object(&parsed, name);
-    }
-    assert_node_schema(&parsed, false);
-    GraphQLSchema::make_unexecutable_schema(parsed).unwrap();
-
-    let bare = DefaultSdlOptions { include_page_info: false, include_root_types: false, ..Default::default() };
-    let parsed = registry(&get_default_sdl(bare, None).unwrap());
-    assert!(parsed.get_type("PageInfo").is_none());
-    assert!(parsed.get_type("Query").is_none());
-}
-
-#[test]
-fn default_sdl_complements_existing_files() {
-    let directory = std::env::temp_dir().join(format!("cortenql-default-sdl-{}", std::process::id()));
-    std::fs::create_dir_all(&directory).unwrap();
-    let (existing, defaults) = (directory.join("existing.graphqls"), directory.join("defaults.graphqls"));
-
-    std::fs::write(&existing, "type User implements Node { id:ID! }").unwrap();
-    let sdl = get_default_sdl_for_files(DefaultSdlOptions::default(), &[&existing]).unwrap();
-    assert_node_schema(&registry(&sdl), true);
-
-    std::fs::write(&existing, "extend type Query { x:Int }").unwrap();
-    let sdl = get_default_sdl_for_files(DefaultSdlOptions::default(), &[&existing]).unwrap();
-    std::fs::write(&defaults, sdl).unwrap();
-    let combined = TypeDefinitionRegistry::parse_files(&[&existing, &defaults]).unwrap();
-    std::fs::remove_dir_all(&directory).unwrap();
-    let schema = GraphQLSchema::make_unexecutable_schema(combined).unwrap();
-    assert_eq!(schema.get_object("Query").unwrap().fields.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["x"]);
 }
 
 #[test]
