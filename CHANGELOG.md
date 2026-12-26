@@ -71,6 +71,7 @@
 - The getter and setter of a field called `get`, `getAlias`, `isPresent`, `fromList`, `fromEdges`, `fromSlice` or `objectBuilder` end in an underscore, as in `get_()`. Before, they hid the function of the generated type with the same name.
 
 ### Fixed
+- A variable inside a JSON value keeps its value. In `log(events: [{ kind: $kind }])` it got the type of the whole argument, so `"a"` became `["a"]` if the argument was a list, and null was refused if the argument could not be null. This happened to the variables that a resolver gives to its required selections, and to those of `ctx.query` and `ctx.mutation` without `query { .. }` around the fields.
 - `selected_object_from_json` and `selected_object_to_json` keep all fields if a client selects a field on an interface and on its type, as in `doc { author { name } ... on Post { author { email } } }`. Before, the email was lost without an error.
 - A panic in the error reporter or the error builder of a service no longer loses the whole response. The other fields keep their values, so the client learns that a mutation of the same request has run. If the builder panics, the client gets an error that says so, without the original message, which it may have wanted to hide.
 - `ObjectBuilder::put_alias` refuses an alias that is the name of another field of the type. If a resolver returned such an object, a client that asked for that other field got the value.
