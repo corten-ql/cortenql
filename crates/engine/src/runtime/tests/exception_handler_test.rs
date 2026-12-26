@@ -79,6 +79,22 @@ async fn ordinary_failures() {
     }
 }
 
+/// The message of the panic is only logged, because it can have what the handler was to hide.
+#[tokio::test]
+async fn a_handler_that_panics() {
+    struct Panics;
+    impl DataFetcherExceptionHandler for Panics {
+        fn handle(&self, _: &Throwable, _: &DataFetchingEnvironment) -> Outcome<Vec<GraphQLError>> {
+            panic!("secret")
+        }
+    }
+    let mut setup = Setup::new("type Query { field: String }").fetch("Query.field", |_| Err(error("hidden")));
+    setup.exception_handler = Arc::new(Panics);
+    let errors = setup.run("{ field }").await.errors;
+    let messages: Vec<_> = errors.iter().map(|error| &*error.message).collect();
+    assert_eq!(["Exception while fetching data (/field) : The exception handler panicked"], messages[..]);
+}
+
 /// Upstream mocks the exceptions, and so the text of the class names differs.
 #[tokio::test]
 async fn failures_of_resolvers_and_of_the_framework() {

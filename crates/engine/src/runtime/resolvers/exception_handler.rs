@@ -4,10 +4,11 @@
 //! failure. The handler returns the errors that the response gets for the field.
 //! [`CortenQLDataFetcherExceptionHandler`] is the normal one, and [`SimpleDataFetcherExceptionHandler`] is the
 //! fallback for when a handler fails itself.
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use cortenql_errors::exceptions::{ErroneousFieldException, FrameworkException, ResolverException};
-use cortenql_errors::throwable::Throwable;
+use cortenql_errors::throwable::{PanicException, Throwable};
 use cortenql_graphql::source_location::SourceLocation;
 
 use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
@@ -54,14 +55,31 @@ impl DataFetcherExceptionHandler for CortenQLDataFetcherExceptionHandler {
         let exception = unwrap_exception_for_error(exception);
         let errors = self.errors(exception, environment, &metadata);
         let message = error_message(environment, &metadata);
-        self.error_reporter.report_resolver_error(exception, &message, &metadata);
+        report(&*self.error_reporter, exception, &message, &metadata);
         Ok(errors)
     }
 }
+/// Runs code of the application that handles an error. If it panics, the panic is logged, and the result is an error
+/// that only names `what`. The client can see that error, but the panic can have the message that the code was to hide.
+pub(crate) fn guard_error_handling<T>(what: &str, block: impl FnOnce() -> T) -> Outcome<T> {
+    catch_unwind(AssertUnwindSafe(block)).map_err(|payload| {
+        log::error!("{what} panicked: {}", PanicException::from_payload(payload));
+        Throwable::message(format!("{what} panicked"))
+    })
+}
+
+/// Reports a failure. A panic of the reporter is only logged, because the response does not depend on it.
+pub(crate) fn report(reporter: &dyn ErrorReporter, failure: &Throwable, message: &str, metadata: &Metadata) {
+    let report = || reporter.report_resolver_error(failure, message, metadata);
+    // The guard has logged it.
+    let _ = guard_error_handling("The error reporter", report);
+}
+
 impl CortenQLDataFetcherExceptionHandler {
     /// The errors that the client sees. The first rule that applies wins:
     ///
-    /// 1. what the error builder makes of it, with the path of the field where the builder gave none;
+    /// 1. what the error builder makes of it, with the path of the field where the builder gave none. If the builder
+    ///    panics, an error that says so, without the failure that it may have wanted to hide;
     /// 2. the error that a `FieldFetchingException` carries;
     /// 3. one error per field error of an `ErroneousFieldException`, if it has any;
     /// 4. one error with the class name and message, and the metadata as extensions.
@@ -75,7 +93,12 @@ impl CortenQLDataFetcherExceptionHandler {
             let path = path.map(|path| path.into_iter().fold(ResultPath::root(), |path, next| path.segment(next)));
             Some(path.unwrap_or_else(|| environment.path().clone()))
         };
-        if let Some(errors) = self.error_builder.exception_to_graph_ql_error(exception, metadata) {
+        let build = || self.error_builder.exception_to_graph_ql_error(exception, metadata);
+        let built = match guard_error_handling("The error builder", build) {
+            Ok(built) => built,
+            Err(panic) => return vec![environment.error(panic.to_string())],
+        };
+        if let Some(errors) = built {
             let to_engine_error = |error: crate::api::resolver_error::GraphQLError| GraphQLError {
                 path: path_or_own(error.path),
                 locations: Some(error.locations.unwrap_or_default()),
