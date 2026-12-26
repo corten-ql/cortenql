@@ -651,8 +651,9 @@ fn java_big_decimal(text: &str) -> String {
         "" => "0",
         digits => digits,
     };
-    let scale = fraction.len() as i64 - exponent;
-    let adjusted = digits.len() as i64 - 1 - scale;
+    // The exponent can be the smallest `i64`, so the difference needs more room.
+    let scale = fraction.len() as i128 - i128::from(exponent);
+    let adjusted = digits.len() as i128 - 1 - scale;
     let body = if scale >= 0 && adjusted >= -6 {
         let scale = scale as usize;
         if scale == 0 {
