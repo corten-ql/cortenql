@@ -126,6 +126,14 @@ must_fail "stale marker after the second file changed" "Sidekick"
 sed -i 's/query::Sidekick/query::Companion/g' $module/src/lib.rs
 must_print '{ greeting companion }' '"companion": "Chewbacca"'
 
+echo "== a variable of the user with the name of one of CortenQL"
+restore
+# `module!` learns from a variable with this name that a build script made the types. Here there is none.
+touch $module/src/lib.rs
+CORTENQL_SCHEMA=production cargo check --locked >"$work/out.log" 2>&1 ||
+  { tail -30 "$work/out.log"; echo "FAIL: a variable CORTENQL_SCHEMA of the user breaks module!"; exit 1; }
+echo "ok: a variable CORTENQL_SCHEMA of the user"
+
 echo "== sources that must not compile"
 restore
 rm $module/schema/*
