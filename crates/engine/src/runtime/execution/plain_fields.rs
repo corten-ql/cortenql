@@ -119,12 +119,17 @@ impl Shape {
     }
 
     /// The JSON for a field of `data` that has this shape. Reads the value as `PropertyDataFetcher` does.
-    fn read(&self, schema: &GraphQLSchema, data: &dyn SyncEngineObjectData, name: &str) -> Option<JsonValue> {
+    fn read(
+        &self,
+        schema: &GraphQLSchema,
+        data: &dyn SyncEngineObjectData,
+        [name, key]: [&str; 2],
+    ) -> Option<JsonValue> {
         let ty = match self {
             Self::TypeName(name) => return Some(name.as_str().into()),
             Self::Leaf(ty) | Self::Object(ty, _) => ty,
         };
-        let value = read_field(data, name).ok()??;
+        let value = read_field(data, name, key).ok()??;
         self.write(schema, ty, &value)
     }
 
@@ -145,7 +150,7 @@ impl Shape {
         let data = data.as_sync()?;
         let mut object = JsonMap::with_capacity(fields.len());
         for field in fields {
-            object.insert(field.key.to_string(), field.shape.read(schema, data, &field.name)?);
+            object.insert(field.key.to_string(), field.shape.read(schema, data, [&field.name, &field.key])?);
         }
         Some(JsonValue::Object(object))
     }
@@ -239,7 +244,7 @@ impl<'a> PlainObject<'a> {
         let (Some(shape), Some(data)) = (self.shape(field), self.data.as_sync()) else { return false };
         match shape {
             Shape::TypeName(_) | Shape::Leaf(_) => true,
-            Shape::Object(_, fields) => is_field_in_memory(data, field.field_name(), fields),
+            Shape::Object(_, fields) => is_field_in_memory(data, [field.field_name(), field.response_key()], fields),
         }
     }
 
@@ -253,7 +258,7 @@ impl<'a> PlainObject<'a> {
         self.shape(field)?.read(
             self.parameters.request.scoped_schema.schema(),
             self.data.as_sync()?,
-            field.field_name(),
+            [field.field_name(), field.response_key()],
         )
     }
 }
@@ -278,13 +283,13 @@ fn resolved_object(value: &EngineValue) -> Option<&Arc<dyn EngineObjectData>> {
 }
 
 /// The value of a plain field, which has no arguments. `None` if the object does not have it.
-fn read_field(data: &dyn SyncEngineObjectData, name: &str) -> Result<Option<EngineValue>, Throwable> {
-    data.get_field(name, &JsonMap::new())
+fn read_field(data: &dyn SyncEngineObjectData, name: &str, key: &str) -> Result<Option<EngineValue>, Throwable> {
+    data.get_field(name, &JsonMap::new(), key)
 }
 
 /// Like [`are_in_memory`], for the value of a field.
-fn is_field_in_memory(data: &dyn SyncEngineObjectData, name: &str, fields: &[PlainField]) -> bool {
-    read_field(data, name).is_ok_and(|value| are_in_memory(&value.unwrap_or_default(), fields))
+fn is_field_in_memory(data: &dyn SyncEngineObjectData, [name, key]: [&str; 2], fields: &[PlainField]) -> bool {
+    read_field(data, name, key).is_ok_and(|value| are_in_memory(&value.unwrap_or_default(), fields))
 }
 
 /// Whether the objects in a value, and those selected below them, can all be read at once. Nulls can be.
@@ -295,7 +300,7 @@ fn are_in_memory(value: &EngineValue, fields: &[PlainField]) -> bool {
         value => resolved_object(value).and_then(|data| data.as_sync()).is_some_and(|data| {
             fields.iter().all(|field| match &field.shape {
                 Shape::TypeName(_) | Shape::Leaf(_) => true,
-                Shape::Object(_, below) => is_field_in_memory(data, &field.name, below),
+                Shape::Object(_, below) => is_field_in_memory(data, [&field.name, &field.key], below),
             })
         }),
     }

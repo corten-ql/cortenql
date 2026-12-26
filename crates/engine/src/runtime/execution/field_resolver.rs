@@ -633,7 +633,8 @@ pub(crate) fn check_failure(check: Outcome<SlotValue>) -> Option<Throwable> {
 
 /// A `@parent` field is the object that contains the current one.
 ///
-/// No data fetcher runs: the value refers to the parameters of that object, or is null at the root.
+/// No data fetcher runs: the value refers to the parameters of that object. It is null at the root, and if that object
+/// has another type than the field.
 /// The access check of the field still runs.
 fn fetch_parent_field(
     parameters: &Arc<ExecutionParameters>,
@@ -641,11 +642,17 @@ fn fetch_parent_field(
     environment: &Arc<DataFetchingEnvironment>,
 ) -> Outcome<(FieldResult, CheckValue)> {
     let check = start_field_check(parameters, field, environment)?;
-    let value = match parameters.nearest_object_ancestor()? {
+    let field_type = parameters.step_info.unwrapped_non_null_type();
+    let schema = parameters.schema().schema();
+    let is_parent = |ancestor: &Arc<ExecutionParameters>| {
+        let (expected, found) =
+            (field_type.inner_named_type(), &ancestor.current_object_engine_result.object_type().name);
+        expected == found || schema.is_subtype(expected, found)
+    };
+    let value = match parameters.nearest_object_ancestor()?.filter(is_parent) {
         None => EngineValue::Null,
         Some(ancestor) => EngineValue::Opaque(Arc::new(ParentFieldValue { parameters: ancestor })),
     };
-    let field_type = parameters.step_info.unwrapped_non_null_type();
     let fetched = Value::Ready(to_fetched_value(value));
     Ok((resolution_result(parameters, field, &field_type, fetched)?, check))
 }
@@ -669,7 +676,8 @@ fn resolution_result(
     let builder = ResultBuilder { parameters: parameters.clone() };
     let field_type = field_type.clone();
     fetched
-        .and_then(move |fetched| builder.build(&field_type, fetched, false))?
+        // A failure is that of the value, and must not take the place of the access check.
+        .and_then(move |fetched| Ok(builder.build(&field_type, fetched, false).unwrap_or_else(Value::Failed)))?
         .or_else(move |failure| Ok(Value::Failed(locate(failure))))
 }
 
@@ -764,8 +772,10 @@ impl ResultBuilder {
                 let object_name = &data.object_type().name;
                 let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
                 object_type.cloned().ok_or_else(|| {
-                    let message = format!("Runtime Object type '{object_name}' is not a possible type for '{name}'.");
-                    UnresolvedTypeException(message)
+                    let is_visible = self.parameters.request.scoped_schema.schema().get_object(object_name).is_some();
+                    // A client must not learn the name of a type that its scope hides.
+                    let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
+                    UnresolvedTypeException(format!("Runtime Object type{found} is not a possible type for '{name}'."))
                 })?
             }
             _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
