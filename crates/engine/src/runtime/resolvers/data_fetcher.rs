@@ -220,13 +220,14 @@ impl DataFetcher for PropertyDataFetcher {
             return Err(DifferentArgumentsException { object_type, field_name: field_name.to_string() }.into());
         }
         if let Some(sync) = data.as_sync() {
-            return value_or_missing(environment, told, sync.get_field(field_name, environment.arguments()))
-                .map(Value::Ready);
+            let value = sync.get_field(field_name, environment.arguments(), environment.field.response_key());
+            return value_or_missing(environment, told, value).map(Value::Ready);
         }
         let environment = environment.clone();
         let scope = environment.parameters.scope().clone();
         Ok(scope.start(async move {
-            let value = data.fetch_field(environment.field.field_name(), environment.arguments()).await;
+            let field = &environment.field;
+            let value = data.fetch_field(field.field_name(), environment.arguments(), field.response_key()).await;
             value_or_missing(&environment, told, value)
         }))
     }
