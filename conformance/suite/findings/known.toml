@@ -103,8 +103,8 @@ excludes = ["shape_of_typename"]
 
 [[finding]]
 id = "033-different-arguments-in-selective-result"
-title = "An object from a selective resolver has one value for a field, so another one for other arguments is an error"
-cases = ["033-different-arguments-in-selective-result.json"]
+title = "An object from a selective resolver has one value for a field, whatever the arguments are"
+cases = ["033-arguments-from-data-in-selective-result.json"]
 excludes = ["different_arguments_in_selective_result"]
 
 [[finding]]

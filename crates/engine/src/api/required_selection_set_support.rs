@@ -8,7 +8,7 @@ use cortenql_graphql::parsed_selections::ParsedSelections;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSets};
 use crate::api::selection_set_variable::SelectionSetVariable;
-use crate::api::variables_resolver::{check_disjoint, from_selection_set_variables, validated, VariablesResolver};
+use crate::api::variables_resolver::{check_disjoint, from_selection_set_variables, VariablesResolver};
 
 /// What a resolver declares about its required selections.
 #[derive(Default)]
@@ -56,7 +56,6 @@ pub fn build_required_selection_sets(input: AssemblyInput) -> Result<RequiredSel
         attribution.as_ref(),
     )?);
     check_disjoint(&resolvers)?;
-    let resolvers: Vec<_> = resolvers.into_iter().map(validated).collect();
     let build = |selections: ParsedSelections| -> Result<_, Throwable> {
         let required = RequiredSelectionSet::new(selections, resolvers.clone(), false)?;
         Ok(Arc::new(required.with_attribution(attribution.clone())))

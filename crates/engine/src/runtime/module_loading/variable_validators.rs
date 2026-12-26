@@ -25,7 +25,7 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::RequiredSelectionSet;
-use crate::api::variables_resolver::{FromArgument, FromField, Validated, VariablesResolver};
+use crate::api::variables_resolver::{FromArgument, FromField, VariablesResolver};
 use crate::api::JsonMap;
 use crate::runtime::select::{relation, EngineSelectionSetFactoryImpl};
 
@@ -64,18 +64,9 @@ impl Subject<'_> {
     }
 }
 
-/// The resolver as a `T`, also if it is [`Validated`].
-fn resolver_as<T: VariablesResolver>(resolver: &Arc<dyn VariablesResolver>) -> Option<&T> {
-    let any: &dyn Any = &**resolver;
-    match any.downcast_ref::<Validated>() {
-        Some(validated) => resolver_as(&validated.delegate),
-        None => any.downcast_ref(),
-    }
-}
-
 /// The variables resolvers of `required` that are of the kind `T`.
 fn variables_of<T: VariablesResolver>(required: &RequiredSelectionSet) -> impl Iterator<Item = &T> {
-    required.variables_resolvers().iter().filter_map(resolver_as)
+    required.variables_resolvers().iter().filter_map(|resolver| (&**resolver as &dyn Any).downcast_ref())
 }
 
 /// Where each variable is used in the selections, with the type that is expected there.

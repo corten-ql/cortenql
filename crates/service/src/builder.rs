@@ -258,8 +258,9 @@ impl CortenQLBuilder {
     /// Loads the schema and the modules, and validates them.
     ///
     /// Fails with an `IllegalArgumentException` if there is no schema configuration, with the error of the schema
-    /// if it is invalid, and with a `GraphQLBuildError` if the modules do not fit the schema: a field or type
-    /// with `@resolver` has no resolver (unless validation is lenient), or a required selection is invalid.
+    /// if it is invalid or breaks a rule, such as that a field with arguments has `@resolver`, and with a
+    /// `GraphQLBuildError` if the modules do not fit the schema: a field or type with `@resolver` has no resolver
+    /// (unless validation is lenient), or a required selection is invalid.
     pub async fn build(mut self) -> Result<CortenQL, Throwable> {
         let Some(mut schema_configuration) = self.schema_configuration.take() else {
             let message = "A service needs a schema: call with_schema_configuration";
@@ -326,7 +327,7 @@ impl CortenQLBuilder {
         factory: &DispatcherRegistryFactory,
         schema: &EngineSchema,
     ) -> Result<Arc<DispatcherRegistry>, Throwable> {
-        let builtin = if self.has_builtin_resolvers { builtin_modules(schema)? } else { Vec::new() };
+        let builtin = if self.has_builtin_resolvers { builtin_modules(schema) } else { Vec::new() };
         factory.create(schema, &self.modules, &builtin)
     }
 }

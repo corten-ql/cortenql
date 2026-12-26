@@ -750,7 +750,7 @@ impl Module {
         self.try_engine_for(schema).err().expect("the module is valid")
     }
     fn try_engine_for(self, schema: EngineSchema) -> Outcome<Runner> {
-        let builtin = if self.has_builtin_resolvers { builtin_modules(&self.schema)? } else { vec![] };
+        let builtin = if self.has_builtin_resolvers { builtin_modules(&self.schema) } else { vec![] };
         let module = ModuleResolvers::of_executors("test/module", self.fields, self.nodes);
         let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(self.checkers),
