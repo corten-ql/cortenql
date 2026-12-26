@@ -221,7 +221,8 @@ async fn execute_in(
     };
     let result = instrumentation.around_operation(call, execute.boxed()).await?;
     let (work, fetching) = rest;
-    if work.is_empty() {
+    if work.is_empty() || result.data.is_none() {
+        // Without data, the instrumentation refused the operation after it was executed. Nothing more is delivered.
         return Ok(Some(result));
     }
     let deliver = delivery.deliver(result, work, &parameters.constants.group_ids);

@@ -239,14 +239,25 @@ impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesHaveValidP
     ///
     /// A variable whose path is selected by no selection set, or by more than one, is an error.
     fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        // A variable of one selection set can have its value selected in another one.
+        // The checker of a field does not see the variables and selections of the resolver.
         let all = context.required_selection_sets();
-        let coordinate = &context.coordinate;
+        let (of_checker, of_resolver): (Vec<_>, Vec<_>) = all.into_iter().partition(|required| required.for_checker());
+        self.validate_together(&context.coordinate, &of_resolver)?;
+        self.validate_together(&context.coordinate, &of_checker)
+    }
+}
+impl FromFieldVariablesHaveValidPaths {
+    /// Validates selection sets that share their variables: one can use a variable whose value another one selects.
+    fn validate_together(
+        &self,
+        coordinate: &TypeOrFieldCoordinate,
+        all: &[Arc<RequiredSelectionSet>],
+    ) -> Result<(), Throwable> {
         let mut sources: IndexMap<&str, (&FromField, &RequiredSelectionSet)> = IndexMap::default();
         for variable in all.iter().flat_map(|required| variables_of::<FromField>(required)) {
             let subject = Subject { coordinate, variable: variable.name() };
             let mut selecting = Vec::new();
-            for required in &all {
+            for required in all {
                 if required.selections().filter_to_path(variable.path())?.is_some() {
                     selecting.push(&**required);
                 }
@@ -263,7 +274,7 @@ impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesHaveValidP
             };
         }
         let mut sinks: IndexMap<&str, Vec<VariableUsageInfo>> = IndexMap::default();
-        for required in &all {
+        for required in all {
             for (name, usages) in variable_usages(&self.schema, required)? {
                 if let Some((name, _)) = sources.get_key_value(name.as_str()) {
                     sinks.entry(name).or_default().extend(usages);

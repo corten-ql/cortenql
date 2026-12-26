@@ -24,7 +24,8 @@ struct Subscription {
 }
 
 impl EngineImpl {
-    /// Calls the resolver of the subscription. Gives an ordinary result with the errors if that did not succeed.
+    /// Calls the resolver of the subscription. Gives an ordinary result with the errors if that did not succeed, or if
+    /// the instrumentation refused the operation.
     pub(super) async fn start_subscription(
         &self,
         input: &ExecutionInput,
@@ -33,7 +34,8 @@ impl EngineImpl {
     ) -> Outcome<EngineExecutionResult> {
         let step = SubscriptionStep::start();
         let result = self.execute_document(input, instrumentation, &operation, false, Some(step.clone())).await?;
-        let Some(events) = step.take_events() else { return Ok(result) };
+        let is_refused = !result.result().errors.is_empty();
+        let Some(events) = step.take_events().filter(|_| !is_refused) else { return Ok(result) };
         let subscription = Subscription { engine: self.clone(), input: input.clone(), operation, events };
         let results = stream::unfold(Some(subscription), |subscription| async { subscription?.next().await });
         Ok(EngineExecutionResult::Subscription(results.boxed()))

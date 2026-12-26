@@ -340,6 +340,12 @@ async fn clients_cannot_ask_for_nodes_of_hidden_types() {
     // Resolvers see everything.
     runner.assert_data("{ own }", json!({"own": secret})).await;
     runner.assert_data("{ required }", json!({"required": secret})).await;
+    // Also if the client asks for the same node, which must not get an error for it that tells more.
+    for query in [format!("{{ {selection} required }}"), format!("{{ required {selection} }}")] {
+        let result = runner.run(&query).await;
+        assert_eq!(json!({"node": null, "required": secret}), data(&result), "{query}");
+        assert!(errors(&result).len() == 1 && errors(&result)[0].contains("type in the schema"), "{query}");
+    }
 }
 
 /// Two resolvers share the load of a node, and the one that started it stops waiting.
