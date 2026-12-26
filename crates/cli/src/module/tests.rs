@@ -72,6 +72,18 @@ rustix = \"1\"
 }
 
 #[test]
+fn the_schema_files_are_those_that_cortenql_reads() {
+    let (_folder, app) = service();
+    let schema = app.join("modules/greetings/schema");
+    fs::write(schema.join("._greetings.graphqls"), [0xff]).unwrap();
+    fs::write(schema.join(".old.graphqls"), "extend type Query { films: Int }").unwrap();
+    add(&app, "films").unwrap();
+    fs::rename(schema.join("greetings.graphqls"), schema.join("greetings.graphql")).unwrap();
+    let error = add(&app, "greeting").unwrap_err().to_string();
+    assert!(error.contains("greetings.graphql already has the field"), "{error}");
+}
+
+#[test]
 fn modules_that_are_added_at_the_same_time_are_all_there() {
     let (_folder, app) = service();
     let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
