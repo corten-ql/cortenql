@@ -13,7 +13,7 @@ use crate::runtime::module_loading::executor_validator::RequiredSelectionsValida
 use crate::runtime::module_loading::validator::Validator;
 use crate::runtime::module_loading::variable_validators::{
     FromArgumentVariablesHaveValidPaths, FromFieldVariablesAreNotConditions, FromFieldVariablesHaveValidPaths,
-    InvalidVariableException,
+    InvalidVariableException, VariablesHaveOneType,
 };
 use crate::runtime::tests::mock_registry::MockRegistry;
 use crate::runtime::tests::{failure, map, plain_schema};
@@ -504,4 +504,19 @@ fn conditions_on_other_variables() {
     );
     let error = invalid(validate(MockRegistry::default().field_checker("Query.x", text, variables(text, field()))));
     assert!(error.reason.contains("found in checker required selections"), "{error}");
+}
+
+#[test]
+fn a_variable_for_a_list_and_a_single_value() {
+    let sdl = "type Query { x(id: ID!): Int, one(id: ID): Int, list(ids: [ID!]): Int }";
+    let validate = |selections: &str| {
+        let variables: Variables = vec![Arc::new(FromArgument::new("v", vec!["id".into()]).unwrap())];
+        let mock = MockRegistry::default().field_resolver("Query.x", selections, variables);
+        let context = RequiredSelectionsValidationCtx { coordinate: at("Query.x"), registry: registry(mock) };
+        VariablesHaveOneType::new(plain_schema(sdl)).validate(&context)
+    };
+    validate("one(id: $v), list(ids: [$v])").unwrap();
+    let error = invalid(validate("one(id: $v), list(ids: $v)"));
+    assert_eq!("v", error.variable_name);
+    assert!(error.reason.contains("ID and [ID!] need two variables"), "{error}");
 }

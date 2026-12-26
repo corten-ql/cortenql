@@ -18,7 +18,7 @@ use super::resolver_validators::{ResolverSelectionSetsAreProperlyTyped, Selectiv
 use super::validator::{Unvalidated, Validator};
 use super::variable_validators::{
     DeclaredTypesFitTheirUsages, FromArgumentVariablesHaveValidPaths, FromFieldVariablesAreNotConditions,
-    FromFieldVariablesHaveValidPaths,
+    FromFieldVariablesHaveValidPaths, VariablesHaveOneType,
 };
 use super::TypeOrFieldCoordinate;
 use crate::api::checker_executor::CheckerExecutor;
@@ -123,6 +123,7 @@ impl ExecutorValidator {
             Arc::new(RequiredSelectionsAreAcyclic::new(schema())),
             Arc::new(FromArgumentVariablesHaveValidPaths::new(schema())),
             Arc::new(FromFieldVariablesHaveValidPaths::new(schema())),
+            Arc::new(VariablesHaveOneType::new(schema())),
             Arc::new(FromFieldVariablesAreNotConditions),
             Arc::new(DeclaredTypesFitTheirUsages::new(schema())),
         ];
