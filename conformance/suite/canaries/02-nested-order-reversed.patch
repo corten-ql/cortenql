@@ -2,12 +2,12 @@ The selections of a fragment are collected from the last to the first.
 
 --- a/crates/engine/src/runtime/execution/collect_fields.rs
 +++ b/crates/engine/src/runtime/execution/collect_fields.rs
-@@ -265,7 +265,7 @@
-             };
-             new_usages.extend(new_usage.clone());
-             let usage = new_usage.or(usage);
--            pending.extend(selections.iter().rev().map(|selection| (selection, usage.clone())));
-+            pending.extend(selections.iter().map(|selection| (selection, usage.clone())));
-         }
-         Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))
+@@ -294,7 +294,7 @@
+         };
+         new_usages.extend(new_usage.clone());
+         let usage = new_usage.or(usage);
+-        pending.extend(selections.iter().rev().map(|selection| (selection, usage.clone())));
++        pending.extend(selections.iter().map(|selection| (selection, usage.clone())));
      }
+     Ok(Arc::new(Collected::from_occurrences(occurrences, new_usages, enabled_defer, &ctx.schema)))
+ }
