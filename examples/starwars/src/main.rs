@@ -1,4 +1,4 @@
-//! The Star Wars service of upstream's `demoapps/starwars`: two tenant modules that only know each
+//! The Star Wars service of upstream's `demoapps/starwars`: two modules that only know each
 //! other through the schema, and two schemas for clients.
 mod server;
 #[cfg(test)]
@@ -19,12 +19,7 @@ fn public_with_extras() -> Result<ScopeConfig> {
 
 /// Builds the service with both modules and both schemas for clients.
 async fn create_cortenql() -> Result<CortenQL> {
-    compose([filmography::module(), universe::module()])?
-        .with_scopes([public()?, public_with_extras()?])
-        // Selective resolvers run again if more of their fields are needed.
-        .with_mat_settings(MatSettings { is_enabled: true, ..Default::default() })
-        .build()
-        .await
+    compose([filmography::module(), universe::module()])?.with_scopes([public()?, public_with_extras()?]).build().await
 }
 
 #[tokio::main]
