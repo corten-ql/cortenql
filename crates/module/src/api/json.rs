@@ -229,7 +229,16 @@ impl Mapper<'_> {
     fn object_json(&self, data: &dyn SyncEngineObjectData, selections: Keys) -> Result<JsonMap, Throwable> {
         let mut result = JsonMap::new();
         for key in selections.names().map_or_else(|| data.get_selections(), Ok)? {
-            let Some(field) = selections.field(&key)? else { continue };
+            let field = selections.field(&key)?;
+            // The name would say that it is this field, and a reader would believe it.
+            if selections.selected.is_none() && (field.is_none() || data.is_other_field(&key, &key)) {
+                return Err(usage_error(format!(
+                    "`{key}` of the {} is an alias. Select its fields without aliases to write all of them, or use \
+                     selected_object_to_json",
+                    selections.object.name
+                )));
+            }
+            let Some(field) = field else { continue };
             let value = if selections.selected.is_none() {
                 data.get(&key)?
             } else {
