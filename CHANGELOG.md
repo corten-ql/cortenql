@@ -43,6 +43,7 @@
 - The GraphiQL page runs subscriptions, if the server sends the events as server-sent events. It loads a fixed version of each package now, because the newest ones do not work together.
 
 ### Changed
+- A service does not start if a scope can see a field but not a required argument of it, or an input type but not a required field of it. Its clients could never use them: each request failed, with an error that named the hidden argument. Hide the field from the scope as well, or let the argument be null or have a default value.
 - A variable has to be of the type that it is declared with, as the GraphQL specification says. A request with `"true"` for a `Boolean`, `"5"` for an `Int`, `"1.5"` for a `Float` or `5` for a `String` is now an error. Before, such values were converted, as old versions of graphql-java did. Variables that a resolver gives to its required selections follow the same rule. An `ID` can still be a number, and a `Long` or a `BigDecimal` text.
 - `cortenql_tenant_api` and `cortenql_tenant_runtime` are one package, `cortenql_module`. `cortenql::tenant_api` is now `cortenql::module::api`, and `cortenql::tenant_runtime` is `cortenql::module::runtime`. `cortenql::module::runtime::tenant_module` is `cortenql::module::runtime::resolvers`.
 - A tenant is now called a module, the word that `module!` and `cortenql add module` had already. `Tenant` is `Module`, `TenantModule` is `Resolvers` and `tenant_module!` is `resolvers!`. A service whose modules use `module!` compiles without a change.
