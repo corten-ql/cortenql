@@ -146,6 +146,7 @@
 - A module that provides a service twice with `#[provide]` never starts. Before, it did if nothing needed the service or the app gave one, so a test with a fake passed and the real app failed.
 - `#[fragment]` gives no warning of its own for a deprecated constant, like `#[resolver]` and `#[provide]`.
 - `#[cfg_attr(condition, cfg(...))]` on a parameter of a resolver or a `#[provide]` function gets the same clear error as `#[cfg(...)]`.
+- `module!` works if there is an environment variable `CORTENQL_SCHEMA` that has nothing to do with it. It took it for a sign that a `build.rs` had made the types.
 
 ### Known bugs
 - A request can wait forever if two rare things come together: access checks of your own (`CheckerExecutorFactory`) that read objects whose checks lead back to each other, and a batch resolver of which one item needs another through such a check. `AccessChecks` reads no fields, so it is not affected. Most circles of this kind are an error already. A timeout for requests in the server ends the others. In a random test made for such circles, 2 of 30,000 setups waited forever.
