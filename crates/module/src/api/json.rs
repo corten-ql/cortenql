@@ -5,15 +5,17 @@
 use std::sync::Arc;
 
 use apollo_compiler::ast::{FieldDefinition, Type};
+use apollo_compiler::collections::IndexMap;
 use apollo_compiler::schema::{EnumType, ExtendedType, InputObjectType};
 use apollo_compiler::Name;
 use cortenql_engine::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
 use cortenql_engine::api::engine_selection_set::EngineSelectionSet;
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use cortenql_engine::api::resolved_engine_object_data::{EngineObjectDataBuilder, RenamedSelection};
 use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::{handle_framework_errors, UsageException};
 use cortenql_errors::throwable::Throwable;
+use cortenql_errors::unset_field_exception::UnsetFieldException;
 use cortenql_graphql::scalars::scalar_type;
 use serde_json::Value;
 
@@ -171,8 +173,15 @@ impl Mapper<'_> {
                 let selections = Keys::new(object, selections)?;
                 let mut builder = EngineObjectDataBuilder::from(object.clone());
                 for (key, value) in json {
-                    if let Some((field, selections)) = selections.field(key)? {
-                        builder.put(key.as_str(), self.engine_value(&field, value, selections.as_deref())?);
+                    // Without its arguments, the field fails where it is executed.
+                    let Some(field) = selections.field(key)? else { continue };
+                    let Some(arguments) = field.arguments else { continue };
+                    let value = self.engine_value(&field.ty, value, field.below.as_deref())?;
+                    if field.name == *key && arguments.is_empty() {
+                        builder.put(key.as_str(), value);
+                    } else {
+                        let (name, field_name) = (key.to_owned(), field.name.clone());
+                        builder.put_selection(RenamedSelection { name, field_name, arguments: Some(arguments) }, value);
                     }
                 }
                 Ok(builder.into_object().into())
@@ -219,11 +228,22 @@ impl Mapper<'_> {
     }
     fn object_json(&self, data: &dyn SyncEngineObjectData, selections: Keys) -> Result<JsonMap, Throwable> {
         let mut result = JsonMap::new();
-        for key in data.get_selections()? {
-            if let Some((field, selections)) = selections.field(&key)? {
-                let value = self.json(&field, &data.get(&key)?, selections.as_deref())?;
-                result.insert(key, value);
-            }
+        for key in selections.names().map_or_else(|| data.get_selections(), Ok)? {
+            let Some(field) = selections.field(&key)? else { continue };
+            let value = if selections.selected.is_none() {
+                data.get(&key)?
+            } else {
+                // By field, because the object can have other names than the selections. One of them can even be the
+                // name of another field.
+                let Some(arguments) = field.arguments else { continue };
+                match data.get_field(&field.name, &arguments, &key) {
+                    Ok(Some(value)) => value,
+                    Ok(None) => continue,
+                    Err(error) if error.is::<UnsetFieldException>() => continue,
+                    Err(error) => return Err(error),
+                }
+            };
+            result.insert(key, self.json(&field.ty, &value, field.below.as_deref())?);
         }
         result.insert(TYPENAME.into(), selections.object.name.as_str().into());
         Ok(result)
@@ -281,13 +301,41 @@ impl Mapper<'_> {
 /// Which keys an object has: the names of its fields, or the aliases of selections.
 struct Keys<'a> {
     object: &'a GraphQLObjectType,
-    selections: Option<Arc<dyn EngineSelectionSet>>,
+    selected: Option<Selected>,
 }
-type Field = (Type, Option<Arc<dyn EngineSelectionSet>>);
+struct Selected {
+    selections: Arc<dyn EngineSelectionSet>,
+    /// The name of the field for each key, and whether something is selected below it.
+    fields: IndexMap<String, (String, bool)>,
+}
+/// The field that a key stands for.
+struct Field {
+    name: String,
+    ty: Type,
+    /// `None` if they are not valid.
+    arguments: Option<Arc<JsonMap>>,
+    /// What is selected below it.
+    below: Option<Arc<dyn EngineSelectionSet>>,
+}
 impl<'a> Keys<'a> {
     fn new(object: &'a GraphQLObjectType, selections: Option<&dyn EngineSelectionSet>) -> Result<Self, Throwable> {
-        let selections = selections.map(|it| it.selection_set_for_type(&object.name)).transpose()?;
-        Ok(Self { object, selections })
+        let Some(selections) = selections else { return Ok(Self { object, selected: None }) };
+        let selections = selections.selection_set_for_type(&object.name)?;
+        let mut fields = IndexMap::default();
+        for selection in selections.selections() {
+            // There can be selections of other types that the object could have had.
+            if selection.field_name == TYPENAME || object.fields.contains_key(selection.field_name.as_str()) {
+                fields.entry(selection.selection_name).or_insert((selection.field_name, false));
+            }
+        }
+        for selection in selections.traversable_selections() {
+            fields.entry(selection.selection_name).and_modify(|(_, has_selections)| *has_selections = true);
+        }
+        Ok(Self { object, selected: Some(Selected { selections, fields }) })
+    }
+    /// The keys of the selections, if there are any.
+    fn names(&self) -> Option<Vec<String>> {
+        self.selected.as_ref().map(|selected| selected.fields.keys().cloned().collect())
     }
     /// `None` if there is no such field or selection.
     fn field(&self, key: &str) -> Result<Option<Field>, Throwable> {
@@ -297,14 +345,19 @@ impl<'a> Keys<'a> {
             }
             self.object.fields.get(name).map(|field: &_| FieldDefinition::clone(field).ty)
         };
-        let Some(selections) = &self.selections else { return Ok(type_of(key).map(|ty| (ty, None))) };
-        let traversable = selections.traversable_selections();
-        // Selections of other types that the object could have had.
-        let mut matching = selections.selections().into_iter().filter(|it| it.selection_name == key);
-        let Some(ty) = matching.find_map(|it| type_of(&it.field_name)) else { return Ok(None) };
-        let has_selections = traversable.iter().any(|it| it.selection_name == key);
+        let Some(Selected { selections, fields }) = &self.selected else {
+            let field = |ty| Field { name: key.to_owned(), ty, arguments: Some(Arc::default()), below: None };
+            return Ok(type_of(key).map(field));
+        };
+        let Some((name, has_selections)) = fields.get(key) else { return Ok(None) };
+        let Some(ty) = type_of(name) else { return Ok(None) };
+        let type_name = &self.object.name;
+        let arguments = match name.as_str() {
+            TYPENAME => Some(Arc::default()),
+            _ => selections.arguments_of_selection(type_name, key).ok().map(Option::unwrap_or_default),
+        };
         // Everything that is selected below the key counts, also if a part of it is on an interface of the object.
-        let inner = has_selections.then(|| selections.selection_set_for_selection(&self.object.name, key));
-        Ok(Some((ty, inner.transpose()?)))
+        let below = has_selections.then(|| selections.selection_set_for_selection(type_name, key)).transpose()?;
+        Ok(Some(Field { name: name.clone(), ty, arguments, below }))
     }
 }

@@ -1,5 +1,6 @@
 // Ported from JsonDomainTest.kt, GRTDomainTest.kt and JsonConvTest.kt
 use cortenql_engine::api::engine_selection_set::EngineSelectionSetFactory;
+use cortenql_engine::api::engine_value::EngineValue;
 use cortenql_engine::runtime::select::EngineSelectionSetFactoryImpl;
 
 use super::starwars::*;
@@ -117,11 +118,60 @@ fn selections_decide_the_keys() {
     assert_eq!(expected, selected_object_to_json(&context(), film, &selections).unwrap());
 }
 
+/// A client can name one field like another one. If the engine took the value for that other field, it would skip the
+/// access check of the first one.
+#[test]
+fn aliases_do_not_hide_which_field_it_is() {
+    let selections = select::<Film>("title: type name: title rating");
+    let json = json!({ "title": "secret", "name": "A", "rating": 1.5 });
+    let film = selected_object_from_json(&context(), &json, &selections).unwrap();
+    let EngineObjectRef::Data(data) = film.base().engine_object() else { panic!("is a reference") };
+    let read = |field: &str| data.as_sync().unwrap().get_field(field, &JsonMap::new(), "").unwrap();
+    let expected = [Some(json!("secret").into()), Some(json!("A").into()), Some(json!(1.5).into()), None];
+    assert_eq!(expected, ["type", "title", "rating", "name"].map(read));
+
+    let selections = select::<Film>("title: type");
+    let film = selected_object_from_json(&context(), &json!({ "title": "secret" }), &selections).unwrap();
+    let EngineObjectRef::Data(data) = film.base().engine_object() else { panic!("is a reference") };
+    assert_eq!(None, data.as_sync().unwrap().get_field("title", &JsonMap::new(), "title").unwrap());
+    // Nor does a resolver that reads the title.
+    assert_error("the selection with this name is another field", film.title_or_throw());
+}
+
+/// The names in the selections are of a client. Whoever built the object did not know them.
+#[test]
+fn json_has_the_selected_field_under_each_alias() {
+    let selections = select::<Film>("type: title title: type name: title");
+    let film = Film::builder(&context()).title("A").type_("secret").build().unwrap();
+    let json = selected_object_to_json(&context(), film, &selections).unwrap();
+    assert_eq!(json!({ "type": "A", "title": "secret", "name": "A", "__typename": "Film" }), json);
+}
+
+/// Only this field fails when the engine executes it.
+#[test]
+fn a_field_whose_arguments_are_not_valid_is_left_out() {
+    let sdl = "extend type Query { film: Film } type Film { title: String rating(of: Int! = 1): Float }";
+    let context = context_for(sdl);
+    let factory = EngineSelectionSetFactoryImpl::new(context.schema().clone());
+    let text = "fragment Main on Film { title rating(of: $of) }";
+    let selections = factory.from_text("Film", text, map(json!({ "of": null }))).unwrap();
+    let json = json!({ "title": "A", "rating": 1.5 });
+    let film: Film = selected_object_from_json(&context, &json, &SelectionSet::of(vec![selections])).unwrap();
+    assert_eq!(Some("A".to_owned()), film.title().unwrap());
+    assert_error("rating", film.rating());
+}
+
 #[test]
 fn the_same_field_can_be_selected_twice() {
     let selections = select::<Film>("a: director { name } b: director { homeworld }");
     let human = json!({ "name": "Luke", "homeworld": "Tatooine" });
     let film = selected_object_from_json(&context(), &json!({ "a": human, "b": human }), &selections).unwrap();
+    let EngineObjectRef::Data(data) = film.base().engine_object() else { panic!("is a reference") };
+    for (key, has_name) in [("a", true), ("b", false)] {
+        let director = data.as_sync().unwrap().get_field("director", &JsonMap::new(), key).unwrap();
+        let Some(EngineValue::Object(director)) = director else { panic!("{key} is missing") };
+        assert_eq!(has_name, director.as_sync().unwrap().is_present("name"));
+    }
     let expected = json!({
         "a": { "name": "Luke", "__typename": "Human" },
         "b": { "homeworld": "Tatooine", "__typename": "Human" },

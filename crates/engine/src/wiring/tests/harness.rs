@@ -213,8 +213,8 @@ impl SyncEngineObjectData for SharedSync {
     fn is_present(&self, selection: &str) -> bool {
         self.sync().is_present(selection)
     }
-    fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
-        self.sync().get_field(field_name, arguments)
+    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
+        self.sync().get_field(field_name, arguments, key)
     }
     fn get_selections(&self) -> Result<Vec<String>, Throwable> {
         self.sync().get_selections()

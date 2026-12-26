@@ -6,7 +6,7 @@ use apollo_compiler::ast::{FieldDefinition, Type};
 use apollo_compiler::schema::ExtendedType;
 use cortenql_engine::api::engine_object_data::{EngineObjectData, GraphQLObjectType};
 use cortenql_engine::api::engine_value::EngineValue;
-use cortenql_engine::api::resolved_engine_object_data::EngineObjectDataBuilder;
+use cortenql_engine::api::resolved_engine_object_data::{EngineObjectDataBuilder, RenamedSelection};
 use cortenql_errors::exceptions::{handle_framework_errors, FrameworkException};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::scalars::scalar_type;
@@ -76,7 +76,12 @@ impl<T: Object> ObjectBuilder<T> {
                 }
                 let value = value.to_engine(context)?;
                 check_value(context, field, &field.ty, &value)?;
-                data.put(alias, value);
+                if alias == field_name {
+                    data.put(alias, value);
+                } else {
+                    let (name, field_name) = (alias.to_owned(), field_name.to_owned());
+                    data.put_selection(RenamedSelection { name, field_name, arguments: None }, value);
+                }
                 Ok(())
             })
         });

@@ -20,6 +20,7 @@ use crate::api::resolved_engine_object_data::ResolvedEngineObjectData;
 use crate::api::resolver_metadata::{ResolverMetadata, ResolverType};
 use crate::api::JsonMap;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::field_helpers::is_node_type;
 use crate::runtime::execution::field_resolver::FailedItem;
 use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleResolvers};
 
@@ -146,11 +147,9 @@ fn node_reference(id: Option<&JsonValue>, context: &Arc<dyn EngineExecutionConte
     let object_type = context.full_schema().schema().get_object(&type_name).ok_or_else(not_found)?;
     let execution = EngineExecutionContextImpl::of(context)?.execution.as_ref();
     let is_from_client = execution.is_some_and(|execution| execution.plan.is_from_client);
-    let visible_type = match is_from_client {
-        true => context.scoped_schema().schema().get_object(&type_name).ok_or_else(not_found)?,
-        false => object_type,
-    };
-    if !visible_type.implements_interfaces.iter().any(|interface| interface.name == "Node") {
+    let visible_schema = if is_from_client { context.scoped_schema() } else { &**context.full_schema() };
+    visible_schema.schema().get_object(&type_name).ok_or_else(not_found)?;
+    if !is_node_type(visible_schema, &type_name) {
         return Err(failure(format!("{found} that extends the Node interface")));
     }
     // An ID can be spelled in several ways. The node is loaded once for all of them, and clients that remember objects

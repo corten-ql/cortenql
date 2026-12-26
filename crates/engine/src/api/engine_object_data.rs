@@ -41,16 +41,18 @@ pub trait EngineObjectData: EngineObject {
     fn fetch_or_null<'a>(&'a self, selection: &'a str) -> BoxFuture<'a, Result<EngineValue, Throwable>>;
     /// The selections that this object has.
     fn fetch_selections(&self) -> BoxFuture<'_, Result<Vec<String>, Throwable>>;
-    /// The value of a field of the schema with these arguments, whatever its alias is. `None` if the object does not
-    /// have it. Fails if the object knows that the field was left out by mistake.
+    /// The value of a field of the schema with these arguments, whatever its alias is. If the object has several, that
+    /// of the selection `key`. `None` if the object does not have it. Fails if the object knows that the field was left
+    /// out by mistake.
     fn fetch_field<'a>(
         &'a self,
         field_name: &'a str,
         arguments: &'a JsonMap,
+        key: &'a str,
     ) -> BoxFuture<'a, Result<Option<EngineValue>, Throwable>> {
         async move {
             if let Some(sync) = self.as_sync() {
-                return sync.get_field(field_name, arguments);
+                return sync.get_field(field_name, arguments, key);
             }
             let value = self.fetch_or_null(field_name).await?;
             if !value.is_null() {
@@ -80,9 +82,17 @@ pub trait SyncEngineObjectData: EngineObjectData {
     /// Whether the selection is set, without reading its value. A set selection can still be null
     /// or fail with a field error.
     fn is_present(&self, selection: &str) -> bool;
+    /// Whether a selection of this object has the value of the field with these arguments.
+    fn is_selection_of(&self, selection: &str, field_name: &str, _arguments: &JsonMap) -> bool {
+        selection == field_name
+    }
+    /// Whether a client chose the name of the selection, and it is another field than the one with this name.
+    fn is_other_field(&self, _selection: &str, _field_name: &str) -> bool {
+        false
+    }
     /// See [`fetch_field`](EngineObjectData::fetch_field). An object without aliases has one value for a field, which
     /// is for all arguments.
-    fn get_field(&self, field_name: &str, _arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
+    fn get_field(&self, field_name: &str, _arguments: &JsonMap, _key: &str) -> Result<Option<EngineValue>, Throwable> {
         let value = self.get_or_null(field_name)?;
         Ok((!value.is_null() || self.is_present(field_name)).then_some(value))
     }

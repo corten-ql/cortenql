@@ -542,3 +542,24 @@ async fn checkers_cannot_read_what_is_only_excluded_on_another_type() {
         assert!(message.lock().unwrap().contains("guarded"));
     }
 }
+
+/// The value of the field cannot be used, which is not something that a client without access may know.
+#[tokio::test]
+async fn a_wrong_value_does_not_replace_the_denial() {
+    let sdl = |hidden| {
+        format!(
+            "extend type Query {{ pet: Pet }} interface Pet {{ x: Int }} type Cat implements Pet {{ x: Int }} {hidden}"
+        )
+    };
+    let wrong = |call: Call| async move { Ok(call.new_object("Secret", json!({"x": 1}))) };
+    let module = || module(&sdl("type Secret { x: Int }")).field("Query.pet", Resolver::new(wrong));
+    let (query, expected) = ("{ pet { x } }", json!({"pet": null}));
+    let denied = module().checker("Query.pet", Checker::denying("no access"));
+    assert_denied(denied, query, expected.clone(), "/pet", "no access").await;
+    assert_denied(module(), query, expected, "/pet", "type 'Secret' is not a possible type for 'Pet'").await;
+
+    // The error does not name a type that the client does not see.
+    let result = module().engine_for(schema(&sdl(""))).run(query).await;
+    let [error] = &errors(&result)[..] else { panic!("{:?}", result.errors) };
+    assert!(error.contains("Runtime Object type is not a possible type for 'Pet'"), "{error}");
+}
