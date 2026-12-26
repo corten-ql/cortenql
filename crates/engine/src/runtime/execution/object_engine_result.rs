@@ -22,18 +22,25 @@ pub use crate::runtime::cell::{ACCESS_CHECK_SLOT, RAW_VALUE_SLOT};
 use crate::runtime::execution::field_resolution_result::{FieldErrorsException, FieldResolutionResult};
 use crate::runtime::value::{Outcome, Value};
 
-/// Identifies a field of an object: its name, alias and coerced arguments. Cheap to clone.
+/// Identifies a field of an object: its name, alias and coerced arguments, and whether the value is refused to the client.
+/// Cheap to clone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Key {
     name: Name,
     alias: Option<Name>,
     arguments: Arc<JsonMap>,
+    is_hidden: bool,
 }
 impl Key {
     /// Fields are merged by response key, so an alias that repeats the name makes no difference.
     pub fn new(name: Name, alias: Option<Name>, arguments: impl Into<Arc<JsonMap>>) -> Self {
         let alias = alias.filter(|alias| *alias != name);
-        Self { name, alias, arguments: arguments.into() }
+        Self { name, alias, arguments: arguments.into(), is_hidden: false }
+    }
+    /// The key for a client that must not see the value. What it gets instead has a cell of its own, so that a resolver
+    /// that requires the same field still gets the value.
+    pub fn hidden(self) -> Self {
+        Self { is_hidden: true, ..self }
     }
     /// The name of the field in the schema.
     pub fn name(&self) -> &Name {

@@ -4,13 +4,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use futures_util::future::FutureExt;
-use futures_util::stream::StreamExt;
+use futures_util::stream::{self, StreamExt};
 use metrics_util::debugging::{DebugValue, DebuggingRecorder, Snapshotter};
 use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
 use crate::api::engine_value::EngineValue;
+use crate::api::event_source::EventSource;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult, IncrementalExecutionResult};
+use crate::api::graphql_error::GraphQLError;
 use crate::api::ExecutionInput;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::instrumentation::chained::ChainedInstrumentation;
@@ -376,6 +378,37 @@ async fn operations_and_values_can_be_replaced() {
     with(Some("number")).assert_data("{ number }", json!({"number": 2})).await;
     let result = with(Some("Node:User")).run("{ user { name } }").await;
     assert!(errors(&result)[0].contains("Expected the instrumentation to return an object"), "{:?}", result.errors);
+}
+
+/// Executes each operation, and refuses the client the result.
+struct RefuseAfterwards;
+impl Instrumentation for RefuseAfterwards {
+    fn around_operation<'a>(
+        &'a self,
+        _: OperationCall<'a>,
+        call: Call<'a, ExecutionResult>,
+    ) -> Call<'a, ExecutionResult> {
+        async move {
+            call.await?;
+            Ok(ExecutionResult::from_errors(vec![GraphQLError::new("refused")]))
+        }
+        .boxed()
+    }
+}
+
+#[tokio::test]
+async fn nothing_is_delivered_after_a_refused_operation() {
+    let events = || Resolver::new(|_| async { Ok(EventSource::value(stream::pending().boxed())) });
+    let runner = module("extend type Query { number: Int } extend type Subscription { count: Int }")
+        .value("Query.number", json!(1))
+        .field("Subscription.count", events())
+        .config(|config| config.instrumentation = Arc::new(RefuseAfterwards))
+        .engine();
+    for query in ["{ __typename ... @defer { number } }", "subscription { count }"] {
+        let result = runner.run_incrementally(query, json!({})).await;
+        let EngineExecutionResult::Complete(result) = result else { panic!("{query} goes on") };
+        assert_eq!([": refused"], errors(&result)[..], "{query}");
+    }
 }
 
 /// The updates are a stream, which an instrumentation can follow or change.
