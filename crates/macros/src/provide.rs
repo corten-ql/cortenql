@@ -1,9 +1,9 @@
 //! The expansion of `#[provide]`: the struct or the function as it is, followed by an entry in the list of providers.
-use proc_macro2::{Span, TokenStream as Tokens, TokenTree};
-use quote::{quote, ToTokens};
+use proc_macro2::{Span, TokenStream as Tokens};
+use quote::quote;
 use syn::{Error, FnArg, GenericArgument, Item, PathArguments, Result, ReturnType, Type};
 
-use crate::types::{always_there, only_lifetimes, plain};
+use crate::types::{always_there, has_name, only_lifetimes, plain};
 
 /// The expansion of `#[provide]` on `item`. After a mistake, `item` is still there next to the compile error, so
 /// that code which uses it does not fail as well.
@@ -20,22 +20,6 @@ fn inside<'a>(ty: &'a Type, name: &str) -> Option<&'a Type> {
     match arguments.args.first() {
         Some(GenericArgument::Type(inner)) => Some(inner),
         _ => None,
-    }
-}
-
-/// Fails if the type has an `impl Trait`, which no other code can name.
-fn has_name(ty: &Type) -> Result<()> {
-    fn has_impl(tokens: Tokens) -> bool {
-        tokens.into_iter().any(|token| match token {
-            TokenTree::Ident(name) => name == "impl",
-            TokenTree::Group(group) => has_impl(group.stream()),
-            _ => false,
-        })
-    }
-    let message = "a service is found by its type, so the type needs a name: write `Arc<dyn Trait>` for `impl Trait`";
-    match has_impl(ty.to_token_stream()) {
-        true => Err(Error::new_spanned(ty, message)),
-        false => Ok(()),
     }
 }
 
@@ -68,14 +52,14 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
             let ReturnType::Type(_, output) = &signature.output else {
                 return Err(Error::new_spanned(signature, usage));
             };
-            has_name(output)?;
+            has_name(output, "`Arc<dyn Trait>`")?;
             let name = &signature.ident;
             let arguments = signature.inputs.iter().map(|argument| match argument {
                 FnArg::Typed(parameter) if matches!(plain(&parameter.ty), Type::Reference(_)) => {
                     Err(Error::new_spanned(&parameter.ty, "a service that another one is made of is an `Arc<T>`"))
                 }
                 FnArg::Typed(parameter) => {
-                    has_name(&parameter.ty)?;
+                    has_name(&parameter.ty, "`Arc<dyn Trait>`")?;
                     always_there(&parameter.attrs).map(|()| quote!(__injector.require_for(stringify!(#name))?))
                 }
                 FnArg::Receiver(_) => Err(Error::new_spanned(argument, "#[provide] needs a function outside an impl")),
