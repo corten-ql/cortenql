@@ -79,8 +79,8 @@ impl<T: Object> ObjectBuilder<T> {
                 if alias == field_name {
                     data.put(alias, value);
                 } else {
-                    let (name, field_name) = (alias.to_owned(), field_name.to_owned());
-                    data.put_selection(RenamedSelection { name, field_name, arguments: None }, value);
+                    let field_name = field_name.to_owned();
+                    data.put_selection(alias, RenamedSelection { field_name, arguments: None }, value);
                 }
                 Ok(())
             })
