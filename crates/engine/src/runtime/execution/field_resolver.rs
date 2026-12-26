@@ -430,7 +430,7 @@ fn launch_field_child_plans(
         } else if Some(id) == query_selections {
             ChildQueryPlanTarget::CurrentQueryResult
         } else {
-            parameters.target_for_child_plan(&plan)?
+            parameters.target_for_child_plan(&plan)
         };
         launch_query_plan(parameters, &plan, target, environment.resolved_variables(), &seen)?;
         seen.push(id);
@@ -463,7 +463,7 @@ pub fn launch_query_plan(
         let child_target = match &target {
             ChildQueryPlanTarget::ResolvedFieldObjectResult { .. }
             | ChildQueryPlanTarget::IsolatedRootResults { .. } => target.clone(),
-            _ => parameters.target_for_child_plan(&child)?,
+            _ => parameters.target_for_child_plan(&child),
         };
         launch_query_plan(parameters, &child, child_target, resolved, seen)?;
         seen_here.push(child_id);
@@ -471,7 +471,7 @@ pub fn launch_query_plan(
 
     let (parameters, plan, resolved) = (parameters.clone(), plan.clone(), resolved.clone());
     parameters.scope().clone().launch(async move {
-        let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target)?;
+        let (current_result, query_result) = parameters.child_plan_variable_results(&plan, &target);
         let source = VariableSource {
             context: parameters.engine_execution_context(),
             arguments: match &target {

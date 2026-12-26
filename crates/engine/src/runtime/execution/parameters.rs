@@ -10,7 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::OperationType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalStateException, Throwable};
 
 use crate::api::caller::Caller;
 use crate::api::engine_execution_context::{ExecutionHandle, FieldExecutionScope};
@@ -399,21 +399,11 @@ impl ExecutionParameters {
     }
 
     /// The query result for plans on the query type, otherwise the current object.
-    pub fn target_for_child_plan(&self, plan: &QueryPlan) -> Result<ChildQueryPlanTarget, Throwable> {
-        let object_type = self.object_type_of(plan)?;
-        Ok(match self.is_query_type(object_type) {
+    pub fn target_for_child_plan(&self, plan: &QueryPlan) -> ChildQueryPlanTarget {
+        match self.is_query_type(plan.parent_type()) {
             true => ChildQueryPlanTarget::CurrentQueryResult,
             false => ChildQueryPlanTarget::CurrentObjectResult,
-        })
-    }
-    /// The parent type of a plan. Fails if it is not an object type of the schema.
-    fn object_type_of<'a>(&self, plan: &'a QueryPlan) -> Result<&'a Name, Throwable> {
-        let parent_type = plan.parent_type();
-        if self.schema().schema().get_object(parent_type).is_none() {
-            let message = "Child QueryPlan must have a parent type of GraphQLObjectType";
-            return Err(IllegalArgumentException(message.into()).into());
         }
-        Ok(parent_type)
     }
 
     /// The current object and the query result that the variables of a child plan are read from.
@@ -421,24 +411,20 @@ impl ExecutionParameters {
         &self,
         plan: &QueryPlan,
         target: &ChildQueryPlanTarget,
-    ) -> Result<(ObjectEngineResult, ObjectEngineResult), Throwable> {
-        let results = self.child_plan_results(plan, target)?;
+    ) -> (ObjectEngineResult, ObjectEngineResult) {
+        let results = self.child_plan_results(plan, target);
         let current = match target {
             ChildQueryPlanTarget::ResolvedFieldObjectResult { object_result, .. } => object_result.clone(),
             ChildQueryPlanTarget::IsolatedRootResults { .. } => results.current,
             _ => self.current_object_engine_result.clone(),
         };
-        Ok((current, results.query))
+        (current, results.query)
     }
     /// The results that a child plan with this target writes to and reads the query type from. A plan
     /// on the query type always writes to the query results.
-    fn child_plan_results(
-        &self,
-        plan: &QueryPlan,
-        target: &ChildQueryPlanTarget,
-    ) -> Result<ChildPlanResults, Throwable> {
+    fn child_plan_results(&self, plan: &QueryPlan, target: &ChildQueryPlanTarget) -> ChildPlanResults {
         use ChildQueryPlanTarget::*;
-        let is_query_plan = self.is_query_type(self.object_type_of(plan)?);
+        let is_query_plan = self.is_query_type(plan.parent_type());
         let query = match target {
             IsolatedRootResults { query_result, .. } => query_result,
             _ => &self.plan.query_engine_result,
@@ -451,7 +437,7 @@ impl ExecutionParameters {
             IsolatedRootResults { root_result, .. } => root_result,
             ResolvedFieldObjectResult { object_result, .. } => object_result,
         };
-        Ok(ChildPlanResults { is_query_plan, current: current.clone(), query: query.clone() })
+        ChildPlanResults { is_query_plan, current: current.clone(), query: query.clone() }
     }
 
     /// Goes to the root of another plan, such as one for required selections. It has its own errors.
@@ -464,7 +450,7 @@ impl ExecutionParameters {
         variables: Arc<JsonMap>,
         target: ChildQueryPlanTarget,
     ) -> Result<Arc<Self>, Throwable> {
-        let ChildPlanResults { is_query_plan, current, query } = self.child_plan_results(plan, &target)?;
+        let ChildPlanResults { is_query_plan, current, query } = self.child_plan_results(plan, &target);
         let object_type = plan.parent_type();
         let operation = &self.constants.operation;
         let step_info = if is_query_plan {
