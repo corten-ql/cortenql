@@ -251,6 +251,11 @@ fn plus() {
     for type_name in ["Node", "Foo"] {
         assert_eq!(vec!["id"], type_fields(&add(type_name, "... Frag", "fragment Frag on Node { id }")));
     }
+    // What was found before does not hide what is added.
+    let without = select(&schema(SDL), "Node", "__typename", json!({}));
+    assert!(!without.contains_selection("Node", "other").unwrap());
+    let with = without.plus(&parse_selections("Node", "other: id").unwrap().selections).unwrap();
+    assert!(with.contains_selection("Node", "other").unwrap());
     let empty = select(&schema(SDL), "Node", "__typename @skip(if:true)", json!({}));
     assert!(empty.is_equal(&empty.plus(&[]).unwrap()));
 }
