@@ -71,7 +71,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
 use crate::api::graphql_error::{ErrorClassification, GraphQLError};
 use crate::api::JsonMap;
-use crate::runtime::argument_size::ArgumentSize;
+use crate::runtime::argument_size::{json_bytes, ArgumentSize};
 use crate::runtime::execution::context::{Release, RequestState};
 use crate::runtime::execution::field_completer::{complete_object, CompletedValue};
 use crate::runtime::execution::field_helpers::{collect_fields, illegal_state};
@@ -112,6 +112,11 @@ pub struct OperationRequest {
     /// Turns the failures of data fetchers into errors of the response.
     pub exception_handler: Arc<dyn DataFetcherExceptionHandler>,
 }
+
+/// How many bytes of arguments every operation can have, however small it is.
+const FREE_ARGUMENT_BYTES: usize = 1024 * 1024;
+/// How many more bytes of arguments an operation can have for each byte that the client sent.
+const ARGUMENT_BYTES_PER_BYTE: usize = 8;
 
 /// Executes an operation and gives its result, which is complete or incremental.
 ///
@@ -158,8 +163,12 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
 }
 
 /// The error for an operation whose arguments take too much memory: all of them, or first of all its variables.
+///
+/// Each object of a list, and each type that has the field, can need them again. So a small query is allowed less.
 fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<GraphQLError> {
-    let maximum = operation.max_argument_bytes;
+    let sent = operation.query.len().saturating_add(json_bytes(&operation.variables));
+    let of_sent = sent.saturating_mul(ARGUMENT_BYTES_PER_BYTE).saturating_add(FREE_ARGUMENT_BYTES);
+    let maximum = operation.max_argument_bytes.min(of_sent);
     (bytes > maximum).then(|| GraphQLError {
         error_type: ErrorClassification::VALIDATION_ERROR,
         ..GraphQLError::new(format!(

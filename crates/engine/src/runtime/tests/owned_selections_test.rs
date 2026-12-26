@@ -134,6 +134,20 @@ fn owned_selections_end_at_resolvers() {
     node.check(("User", "id name"), &["User"], "User{name}");
 }
 
+/// Each level is written once for each type.
+#[test]
+fn owned_selections_have_a_largest_size() {
+    let sdl = "type Query { item: Item } interface Item { parent: Item name: String }
+        type A implements Item { parent: Item name: String } type B implements Item { parent: Item name: String }";
+    let project = |levels: usize| {
+        let text = format!("item {{ {} name {}", "parent { ".repeat(levels), "} ".repeat(levels + 1));
+        let set: Set = Arc::new(select(&schema(sdl), "Query", &text, json!({})));
+        project_owned_selections(&set, &registry(&[]), ResolverType::Field).map(|_| ())
+    };
+    project(5).unwrap();
+    assert!(project(40).unwrap_err().to_string().contains("More than 50000 fields are needed"));
+}
+
 #[test]
 fn owned_selections_keep_arguments_and_directives() {
     let text = "selected: address @include(if: true) { first: city(language: \"en\") last: country }";

@@ -41,7 +41,7 @@ const MAX_LEVELS: usize = 100;
 
 /// How many fields a resolver is told about. The same field on two types is written twice, with everything below it, so
 /// a query of a kilobyte could stand for billions.
-const MAX_TOLD_FIELDS: usize = 50_000;
+pub(crate) const MAX_TOLD_FIELDS: usize = 50_000;
 
 /// The name of a field, and its alias if that is another one. Each alias has a result of its own.
 type FieldKey = (Name, Option<Name>);
