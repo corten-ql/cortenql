@@ -201,12 +201,21 @@ pub fn engine_selection_set(
 
 /// Whether the field has a selective resolver, or can lead to a node that has one.
 fn is_resolved_selectively(parameters: &ExecutionParameters) -> Outcome<bool> {
-    let registry = &parameters.request.dispatcher_registry;
-    let resolver = registry.field_resolver(&parameters.step_info.object_type()?.name, parameters.field()?.field_name());
-    if resolver.is_some_and(|resolver| resolver.is_selective()) {
+    let (object_type, field) = (&parameters.step_info.object_type()?.name, parameters.field()?.field_name());
+    is_selective(&parameters.request, object_type, field, parameters.step_info.ty.inner_named_type())
+}
+/// The same for a field of an object type, whose value has the type `value_type`.
+pub(crate) fn is_selective(
+    request: &super::context::RequestState,
+    object_type: &str,
+    field: &str,
+    value_type: &str,
+) -> Outcome<bool> {
+    let registry = &request.dispatcher_registry;
+    if registry.field_resolver(object_type, field).is_some_and(|resolver| resolver.is_selective()) {
         return Ok(true);
     }
-    let types = parameters.schema().rels().possible_object_types(parameters.step_info.ty.inner_named_type())?;
+    let types = request.full_schema.rels().possible_object_types(value_type)?;
     let is_selective = |name| registry.node_resolver(name).is_some_and(|resolver| resolver.is_selective());
     Ok(types.iter().any(|name| is_selective(name)))
 }
