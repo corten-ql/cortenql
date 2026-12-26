@@ -25,11 +25,9 @@ const BACKING_DATA_SCALAR_NAME: &str = "BackingData";
 pub struct ElementScopeMetadata {
     /// The type these scopes belong to.
     pub type_name: String,
-    /// For each scope of the type, the ordinary members visible in it. Every scope of the type has an entry,
-    /// also when it has no members.
+    /// For each scope of the type, the members visible in it. Every scope of the type has an entry, also when it
+    /// has no members. Inaccessible fields are in none.
     pub elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
-    /// Members that only the module itself sees, kept apart from the ordinary ones.
-    pub inaccessible_elements_for_scopes: BTreeMap<String, Vec<ChildKey>>,
 }
 
 impl ElementScopeMetadata {
@@ -114,7 +112,7 @@ impl<'a> ScopeDirectiveParser<'a> {
     }
 
     /// Reads the scopes of a type from its definition and extensions. An extension with neither `@scope` nor
-    /// ordinary members is ignored. The type must have a definition in the registry.
+    /// accessible members is ignored. The type must have a definition in the registry.
     fn read_metadata(&self, name: &str) -> Result<ElementScopeMetadata, Throwable> {
         let registry = self.schema.registry();
         let definition = registry.get_type(name).expect("schema types have a definition");
@@ -126,15 +124,12 @@ impl<'a> ScopeDirectiveParser<'a> {
             ));
         }
         let scopes_for_type = self.scopes_from_directive(definition)?;
-        let (inaccessible, ordinary) = partition_members(definition);
-        let for_every_scope = |members: &[ChildKey]| -> BTreeMap<String, Vec<ChildKey>> {
-            scopes_for_type.iter().map(|scope| (scope.clone(), members.to_vec())).collect()
-        };
-        let mut ordinary_by_scope = for_every_scope(&ordinary);
-        let mut inaccessible_by_scope = for_every_scope(&inaccessible);
+        let members = accessible_members(definition);
+        let mut elements_for_scopes: BTreeMap<String, Vec<ChildKey>> =
+            scopes_for_type.iter().map(|scope| (scope.clone(), members.clone())).collect();
         for extension in extensions {
-            let (inaccessible, ordinary) = partition_members(extension);
-            if ordinary.is_empty() && !extension.directives().has(SCOPE) {
+            let members = accessible_members(extension);
+            if members.is_empty() && !extension.directives().has(SCOPE) {
                 continue;
             }
             let scopes = self.scopes_from_directive(extension)?;
@@ -149,15 +144,10 @@ impl<'a> ScopeDirectiveParser<'a> {
                 ));
             }
             for scope in &scopes {
-                ordinary_by_scope.entry(scope.clone()).or_default().extend_from_slice(&ordinary);
-                inaccessible_by_scope.entry(scope.clone()).or_default().extend_from_slice(&inaccessible);
+                elements_for_scopes.entry(scope.clone()).or_default().extend_from_slice(&members);
             }
         }
-        Ok(ElementScopeMetadata {
-            type_name: name.to_owned(),
-            elements_for_scopes: ordinary_by_scope,
-            inaccessible_elements_for_scopes: inaccessible_by_scope,
-        })
+        Ok(ElementScopeMetadata { type_name: name.to_owned(), elements_for_scopes })
     }
 
     /// The scopes named by the single `@scope` directive on `node`, with `*` expanded to all valid scopes.
@@ -212,11 +202,9 @@ impl<'a> ScopeDirectiveParser<'a> {
     }
 }
 
-/// Inaccessible members first, ordinary ones second.
-fn partition_members(node: &Definition) -> (Vec<ChildKey>, Vec<ChildKey>) {
-    let (inaccessible, ordinary): (Vec<_>, Vec<_>) = members(node).into_iter().partition(is_inaccessible_child);
-    let keys = |children: Vec<SchemaChild>| children.iter().map(SchemaChild::key).collect();
-    (keys(inaccessible), keys(ordinary))
+/// The members that a scope can show: all except inaccessible fields.
+fn accessible_members(node: &Definition) -> Vec<ChildKey> {
+    members(node).iter().filter(|child| !is_inaccessible_child(child)).map(SchemaChild::key).collect()
 }
 
 /// The members a single definition or extension declares.

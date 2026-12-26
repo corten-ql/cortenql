@@ -17,7 +17,7 @@ use crate::schema_scope_validation_error::SchemaScopeValidationError;
 use crate::scope_directive_parser::{is_inaccessible_child, ScopeDirectiveParser};
 use crate::scope_visitors::{
     traverse, FilterChildrenVisitor, FilterInaccessibleFieldsVisitor, SchemaTransformations, TypeRemovalVisitor,
-    ValidateRequiredScopesVisitor, ValidateScopesVisitor,
+    ValidateScopesVisitor,
 };
 use crate::transformations_visitor::transform_registry;
 
@@ -34,7 +34,7 @@ impl ScopeSet {
 /// Whether a schema uses `@scope` at all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaScopingMode {
-    /// The schema has no scopes. Only the full and base views can be built.
+    /// The schema has no scopes. Only the base view can be built.
     Unscoped,
     /// Holds all valid scopes.
     ScopeAware(ScopeSet),
@@ -55,8 +55,6 @@ impl SchemaScopingMode {
 /// Which part of a schema to build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SchemaView {
-    /// Everything, for internal use.
-    Full,
     /// Everything except inaccessible fields.
     Base,
     /// Only what the selected scopes contain.
@@ -93,7 +91,7 @@ pub struct ScopedGraphQLSchema {
     pub filtered: GraphQLSchema,
 }
 
-/// Builds the views of one schema: full, base, or limited to a set of scopes.
+/// Builds the views of one schema: base, or limited to a set of scopes.
 pub struct ScopedSchemaBuilder {
     input_schema: GraphQLSchema,
     scoping_mode: SchemaScopingMode,
@@ -107,8 +105,7 @@ impl ScopedSchemaBuilder {
 
     /// Builds `view`.
     ///
-    /// The full view is the input schema; with a scope-aware mode the root types are first checked to declare
-    /// their scopes. The base view drops inaccessible fields and the types that are left with nothing useful.
+    /// The base view drops inaccessible fields and the types that are left with nothing useful.
     /// A scoped view keeps only the members in the selected scopes, again without inaccessible fields.
     ///
     /// Fails with an `IllegalArgumentException` for a scoped view of an unscoped schema or of scopes that are
@@ -116,32 +113,12 @@ impl ScopedSchemaBuilder {
     /// that is required, and with a
     /// `SchemaProblem` when what is left is not a valid schema.
     pub fn build(&self, view: &SchemaView) -> Result<ScopedGraphQLSchema, Throwable> {
-        self.build_view(view, false)
-    }
-
-    /// A scoped view that keeps the inaccessible fields of those scopes.
-    #[cfg(test)]
-    pub(crate) fn build_scoped_full<S: Into<String>>(
-        &self,
-        scopes: impl IntoIterator<Item = S>,
-    ) -> Result<ScopedGraphQLSchema, Throwable> {
-        self.build_view(&SchemaView::scoped(scopes)?, true)
-    }
-
-    /// Builds `view`. With `include_internal`, inaccessible fields of the selected scopes are kept.
-    fn build_view(&self, view: &SchemaView, include_internal: bool) -> Result<ScopedGraphQLSchema, Throwable> {
         let schema = &self.input_schema;
-        let unchanged = || ScopedGraphQLSchema { original: schema.clone(), filtered: schema.clone() };
         let mut changes = SchemaTransformations::unchanged(schema);
         match view {
-            SchemaView::Full => {
-                if let SchemaScopingMode::ScopeAware(valid) = &self.scoping_mode {
-                    let parser = ScopeDirectiveParser::new(schema, valid.get());
-                    traverse(schema, &mut changes, &mut [&mut ValidateRequiredScopesVisitor(&parser)])?;
-                }
-                return Ok(unchanged());
+            SchemaView::Base if !has_inaccessible_fields(schema) => {
+                return Ok(ScopedGraphQLSchema { original: schema.clone(), filtered: schema.clone() });
             }
-            SchemaView::Base if !has_inaccessible_fields(schema) => return Ok(unchanged()),
             SchemaView::Base => {
                 traverse(schema, &mut changes, &mut [&mut FilterInaccessibleFieldsVisitor, &mut TypeRemovalVisitor])?;
             }
@@ -152,7 +129,6 @@ impl ScopedSchemaBuilder {
                 let mut filter = FilterChildrenVisitor {
                     applied_scopes: scopes.get(),
                     metadata: &|name| parser.metadata_for_type(name),
-                    include_inaccessible_fields: include_internal,
                 };
                 traverse(schema, &mut changes, &mut [&mut validate, &mut filter, &mut TypeRemovalVisitor])?;
             }
@@ -183,7 +159,7 @@ fn check_required_inputs(full: &GraphQLSchema, visible: &GraphQLSchema, view: &S
                 let scopes: Vec<_> = scopes.get().iter().map(|scope| format!("'{scope}'")).collect();
                 format!("Clients with the scopes {}", scopes.join(", "))
             }
-            SchemaView::Full | SchemaView::Base => "Clients".to_owned(),
+            SchemaView::Base => "Clients".to_owned(),
         };
         let message = format!(
             "{clients} can see {owner} but not its required {what} '{}', so they could never use it. Hide {owner} from \
