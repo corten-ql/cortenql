@@ -87,7 +87,7 @@ fn write_object<T: CompositeOutput + OutputValue>(
 pub fn input_from_json<T: InputObject>(context: &Context, json: &Value) -> Result<T, Throwable> {
     handle_framework_errors("Error in input_from_json", || {
         let input_type = T::input_type(context.schema())?;
-        from_data(context, &Mapper { context }.input_data(&input_type, json)?)
+        from_data(context, Mapper { context }.input_data(&input_type, json)?)
     })
 }
 /// Writes an input object as JSON with the fields that were given and a `__typename`, also in nested inputs.

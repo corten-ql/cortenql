@@ -413,7 +413,7 @@ impl Resolver {
             let resolve = resolve.clone();
             async move {
                 let call = Call {
-                    args: selector.arguments.clone(),
+                    args: (*selector.arguments).clone(),
                     object: (selector.sync_object_value_getter)().await?,
                     query: (selector.sync_query_value_getter)().await?,
                     selections: selector.selections.clone(),

@@ -36,10 +36,10 @@ pub struct InputBase {
 }
 impl InputBase {
     /// Fails if a required field is missing. `data` has the internal form of the values.
-    pub fn new(context: &Context, input_type: Node<InputObjectType>, data: JsonMap) -> Result<Self, Throwable> {
+    pub fn new(context: &Context, input_type: Node<InputObjectType>, data: Arc<JsonMap>) -> Result<Self, Throwable> {
         validate_fields(&input_type, &data)
             .map_err(|e| FrameworkException::new(format!("Failed to init {} ({e})", input_type.name), Some(e)))?;
-        Ok(Self { context: context.clone(), input_type, data: Arc::new(data) })
+        Ok(Self { context: context.clone(), input_type, data })
     }
     /// The values by field name, in their internal form. Fields that were not given are missing.
     pub fn data(&self) -> &JsonMap {
@@ -105,8 +105,8 @@ pub trait InputObject: GraphQLType + Clone + Send + Sync {
 
 /// An input object from its data in the internal form. Fails if a required field is missing.
 #[doc(hidden)]
-pub fn from_data<T: InputObject>(context: &Context, data: &JsonMap) -> Result<T, Throwable> {
-    InputBase::new(context, T::input_type(context.schema())?, data.clone()).map(T::from_base)
+pub fn from_data<T: InputObject>(context: &Context, data: impl Into<Arc<JsonMap>>) -> Result<T, Throwable> {
+    InputBase::new(context, T::input_type(context.schema())?, data.into()).map(T::from_base)
 }
 /// An input object from a JSON object in the internal form. Fails with a `UsageException` for other JSON.
 #[doc(hidden)]
@@ -114,13 +114,13 @@ pub fn from_json<T: InputObject>(context: &Context, value: &Value) -> Result<T, 
     let Value::Object(data) = value else {
         return Err(usage_error(format!("Got value {value} for input type {}", T::NAME)));
     };
-    from_data(context, data)
+    from_data(context, data.clone())
 }
 
 /// The arguments of a field.
 pub trait Arguments: Clone + Send + Sync + 'static {
     /// Reads the arguments from their coerced values by name. Fails if a required argument is missing.
-    fn from_data(context: &Context, data: &JsonMap) -> Result<Self, Throwable>;
+    fn from_data(context: &Context, data: Arc<JsonMap>) -> Result<Self, Throwable>;
     /// The values by name, in their internal form.
     fn to_data(&self) -> JsonMap;
 }
@@ -128,7 +128,7 @@ pub trait Arguments: Clone + Send + Sync + 'static {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct NoArguments;
 impl Arguments for NoArguments {
-    fn from_data(_: &Context, _: &JsonMap) -> Result<Self, Throwable> {
+    fn from_data(_: &Context, _: Arc<JsonMap>) -> Result<Self, Throwable> {
         Ok(Self)
     }
     fn to_data(&self) -> JsonMap {
@@ -178,7 +178,7 @@ impl<T: InputObject> InputBuilder<T> {
         let input_type = self.input_type?;
         validate_fields(&input_type, &self.data)
             .map_err(|e| UsageException::new(format!("Failed to build {} ({e})", input_type.name), Some(e)))?;
-        InputBase::new(&self.context, input_type, self.data).map(T::from_base)
+        InputBase::new(&self.context, input_type, self.data.into()).map(T::from_base)
     }
 }
 

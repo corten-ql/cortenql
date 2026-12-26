@@ -129,7 +129,7 @@ impl FieldResolverExecutor for TestResolver {
         async move {
             let mut results = FieldResults::default();
             for selector in selectors {
-                let result = (self.resolve)(selector.arguments.clone(), context.clone()).await;
+                let result = (self.resolve)((*selector.arguments).clone(), context.clone()).await;
                 results.insert(selector.clone(), result);
             }
             Ok(results)
