@@ -11,6 +11,7 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- A resolver can use a typed variable inside a JSON value of its required selections, as in `log(event: { kind: $kind })`. Before, the service did not start, because the type of the variable was compared with `JSON`.
 - `object_to_json` fails for an object that was selected with aliases, and says what to do instead. Before, `{ name: email }` became JSON that gives the email as the name, and any other alias was left out.
 - A selective resolver is told every required field if a field is selected through an interface whose argument has another default value than the type. Before, this only worked for required fields of the same object, and others failed with "A required value could not be read".
 - A reference to a root field that several places share is resolved for each of them if the resolver of the field has `isSelective: true`. Before, the resolver was told only what the first place selects, so a field of another place was null without an error.
