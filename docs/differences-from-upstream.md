@@ -75,6 +75,7 @@ Builders of generated types collect the first error and report it from `build()`
 - If a node resolver sets another ID than the requested one, that node is an error. Upstream answers with the requested ID and the data of the other object.
 - The ID of a node of another type is refused for an argument or a field with `@idOf`. Upstream passes it to the resolver, whose `internalID` is then that of the other object.
 - An object or an enum value that the schema of the client does not have is an error in the response. Upstream answers with it, since it only checks the query against that schema.
+- `node(id:)` in the query of a client only knows the types of the schema of the client. Upstream calls the resolver of a hidden type.
 - A fragment on an interface or a union only applies to the types that have it in the schema of the client. Upstream decides that with the full schema, so a client gets hidden fields if a type implements the interface in another scope.
 - `__schema` and `__type` answer from the schema of the client at any depth. The ported code used the full schema below a field that returns `Query`.
 - `defaultValue` in introspection has no input fields and enum values that the schema of the client does not have. Upstream shows the default as it is in the full schema.
