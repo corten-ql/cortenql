@@ -90,6 +90,14 @@ fn page_info_has_exactly_the_relay_fields() {
             format!("{booleans} startCursor: String! endCursor: String"),
             vec![(non_null_cursor, &["startCursor", "nullable"])],
         ),
+        (
+            format!("{booleans} startCursor: Int endCursor: [String]"),
+            vec![
+                ("PAGE_INFO_CURSOR_NOT_A_STRING", &["startCursor"]),
+                ("PAGE_INFO_CURSOR_NOT_A_STRING", &["endCursor"]),
+            ],
+        ),
+        (format!("hasNextPage: [Boolean]! hasPreviousPage: Boolean! {cursors}"), vec![(not_boolean, &["hasNextPage"])]),
         (format!("{booleans} startCursor: String endCursor: String!"), vec![(non_null_cursor, &["endCursor"])]),
         (
             format!("{booleans} {cursors} totalCount: Int pageSize: Int"),
