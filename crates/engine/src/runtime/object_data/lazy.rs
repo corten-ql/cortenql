@@ -415,12 +415,6 @@ impl ObjectRootFieldReference {
         Ok(result)
     }
 
-    /// The object that the field was resolved to. `None` if it is null or failed, or is not resolved yet.
-    pub fn resolved(&self) -> Option<ObjectData> {
-        let result = self.result.lock().unwrap_or_else(PoisonError::into_inner);
-        result.as_ref()?.as_ref().ok()?.clone()
-    }
-
     /// The first call resolves the field with its selections, and the others wait for it. `None` if
     /// the field is null. The selections of later calls are not used.
     pub async fn resolve_data(

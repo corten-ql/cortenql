@@ -105,60 +105,6 @@ pub fn constant(variables: JsonMap) -> Arc<dyn VariablesResolver> {
     }
 }
 
-/// Fails if the resolver returns other variables than it declares.
-pub struct Validated {
-    /// The resolver that is checked.
-    pub delegate: Arc<dyn VariablesResolver>,
-}
-impl VariablesResolver for Validated {
-    fn variable_names(&self) -> IndexSet<String> {
-        self.delegate.variable_names()
-    }
-    fn declared_types(&self) -> IndexMap<String, Type> {
-        self.delegate.declared_types()
-    }
-    fn required_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>> {
-        self.delegate.required_selection_set()
-    }
-    fn known_values(&self, arguments: &JsonMap) -> Option<JsonMap> {
-        self.delegate.known_values(arguments)
-    }
-    fn resolve<'a>(
-        &'a self,
-        resolve_context: &'a ResolveContext,
-        context: &'a Arc<dyn EngineExecutionContext>,
-    ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
-        async move {
-            let result = self.delegate.resolve(resolve_context, context).await?;
-            let names = self.variable_names();
-            let describe = |label: &str, keys: Vec<&str>| match keys.is_empty() {
-                true => String::new(),
-                false => format!("{label} keys: {}", keys.join(",")),
-            };
-            let extra: Vec<_> = result.keys().filter(|key| !names.contains(*key)).map(String::as_str).collect();
-            let missing: Vec<_> = names.iter().filter(|name| !result.contains_key(*name)).map(String::as_str).collect();
-            if extra.is_empty() && missing.is_empty() {
-                return Ok(result);
-            }
-            let (extra, missing) = (describe("Extra", extra), describe("Missing", missing));
-            let message = format!("VariablesProvider returned invalid variables. {extra} {missing}");
-            Err(IllegalStateException(message).into())
-        }
-        .boxed()
-    }
-}
-
-/// Wraps the resolver in [`Validated`], except for [`Empty`] and [`FromArgument`]. They are always valid, and the second
-/// can have no value.
-pub fn validated(resolver: Arc<dyn VariablesResolver>) -> Arc<dyn VariablesResolver> {
-    let any: &dyn Any = &*resolver;
-    if any.is::<Empty>() || any.is::<FromArgument>() {
-        resolver
-    } else {
-        Arc::new(Validated { delegate: resolver })
-    }
-}
-
 /// Reads one variable from the arguments of the field. If the field did not get the argument, the variable has no value
 /// either, so that default values apply.
 #[derive(Debug, Clone, PartialEq, Eq)]

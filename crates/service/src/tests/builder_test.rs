@@ -9,6 +9,7 @@ use cortenql_engine::api::global_id_codec_default::GlobalIDCodecDefault;
 use cortenql_engine::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use cortenql_engine::wiring::document_provider::NoOpPreparsedDocumentProvider;
 use cortenql_errors::throwable::IllegalArgumentException;
+use cortenql_graphql::graphql_schema::SchemaProblem;
 
 use super::*;
 use crate::engine_registry::INTERNAL_FULL_SCHEMA;
@@ -97,11 +98,25 @@ async fn builtin_resolvers_can_not_be_replaced() {
         .iter()
         .fold(Module::new("test"), |module, field| module.value(&format!("Query.{field}"), json!(null)));
     module.builder(sdl).without_builtin_resolvers().build().await.unwrap();
-    let wrapped = "type Listings @namespaceType { name: String }  extend type Query { listings: [Listings] }";
-    let (message, cause) = build_error(build(wrapped).await);
-    assert!(message.starts_with("Invalid DispatcherRegistryFactory configuration."), "{message}");
-    assert!(message.contains("wrapped namespace type"), "{message}");
-    assert!(cause.unwrap().to_string().contains("wrapped namespace type"));
+}
+
+/// Code generation checks these rules too, but a schema does not have to come from it.
+#[tokio::test]
+async fn schemas_that_break_a_rule_are_refused() {
+    for (sdl, place, problem) in [
+        ("extend type Query { price(copies: Int): Int }", "Query.price", "has arguments but is missing @resolver"),
+        ("extend type Query { a: Int }  extend type Subscription { b: Int }", "Subscription.b", "needs @resolver"),
+        (
+            "type Listings @namespaceType { name: String }  extend type Query { listings: [Listings] }",
+            "Query.listings",
+            "@namespaceType types cannot appear in lists",
+        ),
+    ] {
+        let error = build(sdl).await.err().unwrap_or_else(|| panic!("{sdl} is accepted"));
+        assert!(error.is::<SchemaProblem>(), "{error}");
+        let message = error.to_string();
+        assert!(message.contains(&format!("schema.graphqls:{place}: ")) && message.contains(problem), "{message}");
+    }
 }
 
 #[tokio::test]

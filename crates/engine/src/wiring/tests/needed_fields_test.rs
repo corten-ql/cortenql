@@ -1,7 +1,6 @@
 //! What a selective resolver is told: everything that is needed of its object, before its only call.
 use std::sync::{Arc, Mutex};
 
-use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 
 use super::harness::*;
@@ -112,64 +111,6 @@ async fn parent_fields_need_something_of_the_object_around() {
         module(sdl).field("Query.user", user).field("Post.by", by.object(required("Post", "author { name }"))).engine();
     engine.assert_data("{ user { post { by } } }", json!({ "user": { "post": { "by": "Ada" } } })).await;
     assert_told(&told, &["post { by } name"]);
-}
-
-const PRODUCT: &str = "extend type Query { product: Product }
-    type Product { price(currency: String!): Int, label(currency: String! = \"USD\"): Int, home: String }";
-
-/// A product that costs one more for each letter of the currency, if the resolver is told which one.
-fn product() -> Resolver {
-    Resolver::new(|call| {
-        let selections = call.selections.as_ref().unwrap();
-        let price = selections.selections().into_iter().find(|field| field.field_name == "price");
-        let mut fields = json!({ "home": "EUR" });
-        if let Some(price) = price {
-            let arguments = selections.arguments_of_selection("Product", &price.selection_name).unwrap().unwrap();
-            fields["price"] = json!(if arguments["currency"] == "USD" { 100 } else { 90 });
-        }
-        std::future::ready(Ok(call.new_object("Product", fields)))
-    })
-    .selective()
-}
-fn price_label() -> Resolver {
-    Resolver::new(|call| async move { call.object.json("price") })
-}
-
-#[tokio::test]
-async fn arguments_that_are_known_before_the_call() {
-    for label in [
-        required("Product", r#"price(currency: "USD")"#),
-        required("Product", "price(currency: $c)").argument("c", "currency"),
-    ] {
-        let engine = module(PRODUCT)
-            .field("Query.product", product())
-            .field("Product.label", price_label().object(label))
-            .engine();
-        engine.assert_data("{ product { label } }", json!({ "product": { "label": 100 } })).await;
-        let same = r#"query ($c: String!) { product { price(currency: $c) label } }"#;
-        let result = engine.run_with(same, json!({ "c": "USD" })).await;
-        assert_eq!((json!({ "product": { "price": 100, "label": 100 } }), vec![]), (data(&result), errors(&result)));
-
-        // The object has one price. Before, the label silently had the one in euros.
-        let result = engine.run(r#"{ product { price(currency: "EUR") label } }"#).await;
-        assert_eq!(json!({ "product": { "price": 90, "label": null } }), data(&result));
-        let errors = errors(&result);
-        assert!(errors[0].contains("`Product.price` is needed with different arguments"), "{errors:?}");
-    }
-}
-
-#[tokio::test]
-async fn arguments_that_depend_on_data() {
-    let label =
-        required("Product", "price(currency: $c)").variables_from(&["c"], required("Product", "home"), |context| {
-            Ok(json!({ "c": context.object_data.json("home")? }))
-        });
-    let engine =
-        module(PRODUCT).field("Query.product", product()).field("Product.label", price_label().object(label)).engine();
-    let result = engine.run("{ product { label } }").await;
-    assert_eq!(json!({ "product": { "label": null } }), data(&result));
-    let errors = errors(&result);
-    assert!(errors[0].contains("A required value could not be read"), "{errors:?}");
 }
 
 #[tokio::test]
@@ -303,22 +244,6 @@ async fn a_root_field_behind_a_reference() {
 }
 
 #[tokio::test]
-async fn different_arguments_behind_a_reference_to_a_root_field() {
-    let sdl = format!("{PRODUCT} extend type Query {{ best: Product, first: Product }}");
-    let refer = |path| Resolver::new(move |call| std::future::ready(Ok(call.root_field("Product", path, json!({})))));
-    let engine = module(&sdl)
-        .field("Query.product", product())
-        .field("Query.first", refer("product"))
-        .field("Query.best", refer("first"))
-        .engine();
-    let query = r#"{ best { usd: price(currency: "USD") } }"#;
-    engine.assert_data(query, json!({ "best": { "usd": 100 } })).await;
-    let query = r#"{ best { usd: price(currency: "USD") eur: price(currency: "EUR") } }"#;
-    let expected = json!({ "best": { "usd": 100, "eur": null } });
-    assert_fails(&engine, query, expected, "/best/eur", "different arguments").await;
-}
-
-#[tokio::test]
 async fn types_whose_fields_have_the_same_name() {
     let sdl = "extend type Query { mine: Shelf, shelf: Shelf }
         type Shelf { item: Item }
@@ -375,41 +300,18 @@ async fn the_same_field_on_two_types_at_every_level() {
     assert_eq!(vec![message], errors(&result));
 }
 
-/// An object has one of the types, so each of them can need the field with arguments of its own.
+/// A type can have another default than its interface, and a variable from that argument decides what is required.
 #[tokio::test]
-async fn arguments_that_depend_on_the_type() {
-    let sdl = "extend type Query { all: [Priced] }
-        interface Priced { label: Int price(currency: String! = \"EUR\"): Int }
-        type Book implements Priced { label: Int price(currency: String! = \"USD\"): Int }
-        type Film implements Priced { label: Int price(currency: String! = \"EUR\"): Int }";
-    let all = Resolver::new(|call| async move {
-        let selections = call.selections.as_ref().unwrap();
-        let price = |type_name: &str| {
-            let of_type = selections.selection_set_for_type(type_name)?;
-            let name = of_type.selections().into_iter().find(|field| field.field_name == "price").unwrap();
-            let arguments = of_type.arguments_of_selection(type_name, &name.selection_name)?.unwrap();
-            let price = if arguments["currency"] == "USD" { 100 } else { 90 };
-            Ok::<_, Throwable>(call.new_object(type_name, json!({ "price": price })))
-        };
-        Ok(vec![price("Book")?, price("Film")?])
-    });
-    let engine = module(sdl)
-        .field("Query.all", all.selective())
-        .field("Book.label", price_label().object(required("Book", r#"price(currency: "EUR")"#)))
-        .field("Film.label", price_label().object(required("Film", r#"price(currency: "USD")"#)))
-        .engine();
-    engine.assert_data("{ all { label } }", json!({ "all": [{ "label": 90 }, { "label": 100 }] })).await;
-    // The operation comes first for books, and does not select the price of films.
-    let query = "{ all { ... on Book { price } label } }";
-    let result = engine.run(query).await;
-    assert_eq!(json!({ "all": [{ "price": 100, "label": null }, { "label": 100 }] }), data(&result));
-    for (query, book, film) in [
-        (r#"{ all { ... on Book { price(currency: "EUR") } ... on Film { price(currency: "USD") } } }"#, 90, 100),
-        ("{ all { price } }", 100, 90),
-        (r#"{ all { ... on Film { price(currency: "USD") } ... on Book { price } } }"#, 100, 100),
-    ] {
-        engine.assert_data(query, json!({ "all": [{ "price": book }, { "price": film }] })).await;
-    }
+async fn defaults_of_arguments_that_depend_on_the_type() {
+    let sdl = "extend type Query { item: Priced }
+        interface Priced { price(withTax: Boolean! = false): Int }
+        type Book implements Priced { amount: Int, tax: Int, price(withTax: Boolean! = true): Int }";
+    let (item, told) = giving_told("Book", json!({ "amount": 100, "tax": 7 }));
+    let price = Resolver::new(|call| async move { Ok(json!(call.object.int("amount")? + call.object.int("tax")?)) });
+    let needed = required("Book", "amount tax @include(if: $t)").argument("t", "withTax");
+    let engine = module(sdl).field("Query.item", item).field("Book.price", price.object(needed)).engine();
+    engine.assert_data("{ item { price } }", json!({ "item": { "price": 107 } })).await;
+    assert_told(&told, &["price } ... on Book { amount tax"]);
 }
 
 /// The same required selections include other fields if their variables have other values.

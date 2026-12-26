@@ -9,7 +9,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 use apollo_compiler::ast::{Field, FieldDefinition, Type};
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
-use cortenql_graphql::values_resolver::{argument_values, NonNullableValueCoercedAsNullException};
+use cortenql_graphql::values_resolver::argument_values;
 
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
@@ -48,17 +48,11 @@ struct FieldInfo {
     arguments: Option<Arc<LazyArguments>>,
 }
 
-/// For an input object that lacks a required field that the client cannot see. The client does not get the name of it.
-pub const HIDDEN_FIELD_IS_REQUIRED: &str =
-    "An input object cannot be used, because its type has a required field that is not in this schema";
-
 /// The arguments of a field. The values are only computed if something asks for them.
 struct LazyArguments {
     /// The selection with the arguments as the operation has them.
     field: Node<Field>,
     schema: EngineSchema,
-    /// What the client sees of the schema.
-    scoped_schema: EngineSchema,
     /// The variables that the arguments can refer to.
     variables: Arc<JsonMap>,
     /// The coerced values, or the failure to coerce them, once computed.
@@ -149,7 +143,6 @@ impl ExecutionStepInfo {
             let new = || LazyArguments {
                 field: selected.clone(),
                 schema: parameters.schema().clone(),
-                scoped_schema: parameters.request.scoped_schema.clone(),
                 variables: parameters.plan.coerced_variables.clone(),
                 values: OnceLock::new(),
             };
@@ -214,15 +207,9 @@ impl ExecutionStepInfo {
         static NONE: LazyLock<Arc<JsonMap>> = LazyLock::new(Arc::default);
         let Some(field) = &self.field else { return Ok(NONE.clone()) };
         let Some(arguments) = &field.arguments else { return Ok(NONE.clone()) };
-        let LazyArguments { field: selected, schema, scoped_schema, variables, values } = &**arguments;
-        let coerce = |schema: &EngineSchema| {
-            argument_values(schema.schema(), &field.definition.arguments, &selected.arguments, variables)
-        };
-        let compute = || match coerce(schema) {
-            Err(failure) if failure.is::<NonNullableValueCoercedAsNullException>() && coerce(scoped_schema).is_ok() => {
-                Err(NonNullableValueCoercedAsNullException(HIDDEN_FIELD_IS_REQUIRED.into()).into())
-            }
-            arguments => arguments.map(Arc::new),
+        let LazyArguments { field: selected, schema, variables, values } = &**arguments;
+        let compute = || {
+            argument_values(schema.schema(), &field.definition.arguments, &selected.arguments, variables).map(Arc::new)
         };
         values.get_or_init(compute).clone()
     }

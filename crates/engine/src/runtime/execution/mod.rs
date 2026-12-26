@@ -82,7 +82,7 @@ use crate::runtime::execution::parameters::{
     Constants, ExecutionOrigin, ExecutionParameters, OperationContext, PlanParameters,
 };
 use crate::runtime::execution::request_scope::RequestScope;
-use crate::runtime::execution::step_info::{ExecutionStepInfo, HIDDEN_FIELD_IS_REQUIRED};
+use crate::runtime::execution::step_info::ExecutionStepInfo;
 use crate::runtime::incremental::defer::DeferMap;
 use crate::runtime::incremental::delivery::{delivery, while_fetching, Delivery};
 use crate::runtime::instrumentation::OperationCall;
@@ -186,18 +186,10 @@ fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<Gra
 fn coerce_variables(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<JsonMap> {
     let RequestState { scoped_schema, active_schema, .. } = &*operation.request;
     let definitions = || definition.variables.iter().map(|variable| &**variable);
-    let has_scope = scoped_schema != active_schema;
-    if has_scope {
+    if scoped_schema != active_schema {
         check_variable_values(scoped_schema.schema(), definitions(), &operation.variables)?;
     }
-    let variables = coerce_variable_values(active_schema.schema(), definitions(), &operation.variables);
-    variables.map_err(|failure| match failure.downcast_ref::<InvalidVariableException>() {
-        // Everything that the client can see is there, so the message would name what it cannot see.
-        Some(invalid) if has_scope && invalid.coerced_null => {
-            InvalidVariableException { message: HIDDEN_FIELD_IS_REQUIRED.into(), ..invalid.clone() }.into()
-        }
-        _ => failure,
-    })
+    coerce_variable_values(active_schema.schema(), definitions(), &operation.variables)
 }
 
 /// Executes the operation in `scope`. Gives the complete result, or `None` if parts of it are deferred:
