@@ -125,6 +125,19 @@ async fn a_failed_group_does_not_affect_the_others() {
     .await;
 }
 
+/// The panic used to end the whole batch.
+#[tokio::test]
+async fn a_group_that_panics_does_not_affect_the_others() {
+    with_batch(&TWO_GROUPS, |contexts| async {
+        let results = batch_by_same_selection(contexts, |group| async {
+            assert!(group.contexts.len() < 2, "too many");
+            Ok(all(group.contexts))
+        });
+        assert_eq!(["a: too many", "b: b", "c: too many"], shown(&results.await.unwrap())[..]);
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn a_group_cannot_answer_for_another_one() {
     with_batch(&TWO_GROUPS, |contexts| async {
