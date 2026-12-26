@@ -83,8 +83,8 @@ type Film implements Node @scope(to: ["default"]) @resolver(isSelective: true) {
   characterCountSummary: String @resolver
 
   """
-  Identifies which backing data source produced this Film (demonstrates per-tenant
-  dependency injection: this tenant's resolver is bound to its own ExternalDataClient).
+  Identifies which backing data source produced this Film (demonstrates per-module
+  dependency injection: the resolver of this module is bound to its own ExternalDataClient).
   """
   dataSource: String @resolver
   """
