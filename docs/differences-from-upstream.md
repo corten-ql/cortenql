@@ -74,6 +74,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A wrong ID in `nodes(ids:)` is null with an error at its place, and the other nodes stay. Upstream fails the field, which makes the whole answer null.
 - If a node resolver sets another ID than the requested one, that node is an error. Upstream answers with the requested ID and the data of the other object.
 - The ID of a node of another type is refused for an argument or a field with `@idOf`. Upstream passes it to the resolver, whose `internalID` is then that of the other object.
+- A scope that can see a field but not its required argument, or an input type but not its required field, is an error when the service starts. Upstream starts, and each request of such a client fails.
 - An object or an enum value that the schema of the client does not have is an error in the response. Upstream answers with it, since it only checks the query against that schema.
 - `node(id:)` in the query of a client only knows the types of the schema of the client. Upstream calls the resolver of a hidden type.
 - A fragment on an interface or a union only applies to the types that have it in the schema of the client. Upstream decides that with the full schema, so a client gets hidden fields if a type implements the interface in another scope.
