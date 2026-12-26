@@ -144,6 +144,7 @@
 - A service does not start if a default value for `@idOf` is not the ID of such a node, as in `id: ID = "x" @idOf(type: "Film")`. Before, each request that used the default failed.
 - If the fields that a resolver requires have a mistake, the error that stops the start names the resolver and its field. Before, a message such as `found declarations for unused variables: x` did not say where to look.
 - A module that provides a service twice with `#[provide]` never starts. Before, it did if nothing needed the service or the app gave one, so a test with a fake passed and the real app failed.
+- `#[fragment]` gives no warning of its own for a deprecated constant, like `#[resolver]` and `#[provide]`.
 - `#[cfg_attr(condition, cfg(...))]` on a parameter of a resolver or a `#[provide]` function gets the same clear error as `#[cfg(...)]`.
 
 ### Known bugs

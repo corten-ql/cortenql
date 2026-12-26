@@ -43,13 +43,15 @@ fn entry(arguments: Tokens, item: Tokens) -> Result<Tokens> {
     if name == "_" {
         return Err(Error::new_spanned(name, usage));
     }
+    // A deprecated constant is reported where somebody uses it, and not here.
     Ok(quote! {
-        ::cortenql::module::runtime::registration::inventory::submit! {
+        #[allow(deprecated)]
+        const _: () = { ::cortenql::module::runtime::registration::inventory::submit! {
             ::cortenql::module::runtime::registration::Fragments::new(
                 ::cortenql::module::runtime::__cortenql_registration_path!(),
                 #name,
             )
-        }
+        } };
     })
 }
 
@@ -68,7 +70,7 @@ mod tests {
         let (code, item) = expanded(r#""fragment Title on Film { title }""#);
         assert!(code.starts_with(&item), "{code}");
         assert!(code.contains("registration :: Fragments :: new"), "{code}");
-        assert!(code.ends_with("! () , TITLE ,) }"), "{code}");
+        assert!(code.ends_with("! () , TITLE ,) } } ;"), "{code}");
         // Several fragments, and a value that is not a literal.
         let values = [r#""fragment A on Film { title } fragment B on Film { id }""#, r#"concat!("fragment A", "!")"#];
         for value in values {
