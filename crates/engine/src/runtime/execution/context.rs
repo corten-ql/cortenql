@@ -97,6 +97,8 @@ pub struct RequestCaches {
     pub check_waits: Arc<CheckWaits>,
     /// How many bytes of arguments were copied into the variables of required selections, see `VariableSource::resolve`.
     pub copied_argument_bytes: AtomicUsize,
+    /// How many operations resolvers started deep within others, see `ExecutionParameters::for_operation`.
+    pub nested_operations: AtomicUsize,
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
     /// All references that were resolved, until the request ends.

@@ -6,6 +6,7 @@
 //! path and type (`ExecutionStepInfo`). Each move makes new parameters with a `for_...` method and records where it came from in `ExecutionOrigin`, so that the caller and the
 //! enclosing objects can be found again.
 use std::any::Any;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 
 use apollo_compiler::ast::OperationType;
@@ -39,6 +40,10 @@ use crate::runtime::resolvers::exception_handler::DataFetcherExceptionHandler;
 
 /// How many operations of resolvers can be within each other. One that has no end would take all memory.
 const MAX_OPERATION_DEPTH: usize = 100;
+/// How many operations a request can have that are started within `FREE_OPERATION_DEPTH` others. If a resolver leads to
+/// itself through a list, each level has more of them, and there would be billions before the depth is reached.
+const MAX_NESTED_OPERATIONS: usize = 10_000;
+const FREE_OPERATION_DEPTH: usize = 3;
 
 /// Where a child plan puts its results.
 #[derive(Clone)]
@@ -239,10 +244,14 @@ impl ExecutionParameters {
     /// The same place, for an operation that a resolver executes here. Fails if there are too many within each other.
     pub fn for_operation(&self) -> Result<Arc<Self>, Throwable> {
         let operation_depth = self.plan.operation_depth + 1;
-        if operation_depth > MAX_OPERATION_DEPTH {
+        let nested = &self.request.caches.nested_operations;
+        let is_nested = operation_depth > FREE_OPERATION_DEPTH;
+        let has_too_many = is_nested && nested.fetch_add(1, Ordering::Relaxed) >= MAX_NESTED_OPERATIONS;
+        if operation_depth > MAX_OPERATION_DEPTH || has_too_many {
+            let maximum = if has_too_many { MAX_NESTED_OPERATIONS } else { MAX_OPERATION_DEPTH };
             let message = format!(
-                "Resolvers started more than {MAX_OPERATION_DEPTH} operations within each other. Probably a resolver \
-                 leads to itself, through `ctx.query`, `ctx.mutation` or a reference to a field"
+                "Resolvers started more than {maximum} operations within each other. Probably a resolver leads to \
+                 itself, through `ctx.query`, `ctx.mutation` or a reference to a field"
             );
             return Err(SubqueryExecutionException::new(message, None).into());
         }
