@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ExprCall, ExprPath, ItemMod};
+use syn::{Attribute, Expr, ExprCall, ExprPath, Item as Code, ItemMod, UseTree};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 use crate::files::{fill, open, read, replace, write, write_new};
@@ -40,6 +40,11 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     let main_path = app.join("src/main.rs");
     let old_main = read(&main_path)?;
     let main = add_to_compose(&old_main, &crate_name);
+    if main.is_some() && declares(&old_main, &crate_name) {
+        return Err(
+            format!("src/main.rs already has something with the name `{crate_name}`, which hides the crate").into()
+        );
+    }
 
     let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
     let files = [
@@ -162,6 +167,28 @@ fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
     let comma = if after.trim_start().starts_with(']') { "" } else { "," };
     let indentation = indentation.unwrap_or_default();
     Some(format!("{before}{indentation}{crate_name}::module(){comma}{space}{after}"))
+}
+
+/// Whether a source has a module with this name or gives it to something else, as in `use movies as films`. The name
+/// then means that and not the crate.
+fn declares(source: &str, crate_name: &str) -> bool {
+    fn imports(tree: &UseTree, name: &str) -> bool {
+        match tree {
+            UseTree::Path(path) => imports(&path.tree, name),
+            UseTree::Name(import) => import.ident == name,
+            UseTree::Rename(import) => import.rename == name,
+            UseTree::Group(group) => group.items.iter().any(|tree| imports(tree, name)),
+            UseTree::Glob(_) => false,
+        }
+    }
+    syn::parse_file(source).is_ok_and(|file| {
+        file.items.iter().any(|item| match item {
+            Code::Mod(module) => module.ident == crate_name,
+            Code::Use(import) => imports(&import.tree, crate_name),
+            Code::ExternCrate(import) => import.rename.as_ref().is_some_and(|(_, name)| name == crate_name),
+            _ => false,
+        })
+    })
 }
 
 /// The calls of `compose` outside of tests. For one with a list, where the bracket of the list is in the source.

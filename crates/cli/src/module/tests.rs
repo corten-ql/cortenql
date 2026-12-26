@@ -144,6 +144,27 @@ fn a_module_that_is_a_program_is_not_the_service() {
 }
 
 #[test]
+fn a_name_that_the_app_uses_is_refused() {
+    for (code, is_added) in [
+        ("mod films { pub fn module() {} }", false),
+        ("use std::{fs as films, io};", false),
+        ("use shop::films;", false),
+        ("extern crate std as films;", false),
+        ("mod tests { mod films {} }\nuse shop::films::*;", true),
+    ] {
+        let (_folder, app) = service();
+        let main = text(&app, "src/main.rs") + code;
+        fs::write(app.join("src/main.rs"), &main).unwrap();
+        let added = add(&app, "films");
+        assert_eq!(is_added, added.is_ok(), "{code}");
+        if let Err(error) = added {
+            assert!(error.to_string().contains("which hides the crate"), "{error}");
+            assert_eq!(main, text(&app, "src/main.rs"));
+        }
+    }
+}
+
+#[test]
 fn compose_can_be_written_in_several_ways() {
     for (source, expected) in [
         ("compose([])", Some("compose([films::module()])")),
