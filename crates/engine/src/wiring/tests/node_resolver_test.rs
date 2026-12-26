@@ -1,6 +1,6 @@
 //! Kotlin: `NodeResolverContract`, and the tests about callers of `NodeDataLoaderContract`.
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -296,6 +296,50 @@ async fn builtin_resolvers_find_nodes_by_global_id() {
         assert_eq!(json!({"nodes": [null, {"id": baz}, null]}), data(&result));
         assert_eq!(2, errors(&result).len(), "{:?}", errors(&result));
     }
+}
+
+/// The resolver of a hidden type must not run for a client, and the error must not tell that there is such a type.
+#[tokio::test]
+async fn clients_cannot_ask_for_nodes_of_hidden_types() {
+    let codec = crate::api::global_id_codec_default::GlobalIDCodecDefault;
+    let id = |type_name| crate::api::global_id_codec::GlobalIDCodec::serialize(&codec, type_name, "7");
+    let visible = "extend type Query { own: String required: String } type Baz implements Node { id: ID! }";
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let load_secret = NodeResolver::new(move |_, context| {
+        counter.fetch_add(1, Ordering::SeqCst);
+        async move { Ok(object(context.full_schema(), "Secret", json!({"x": 1}))) }
+    });
+    let secret = id("Secret");
+    let selection = format!(r#"node(id: "{secret}") {{ id }}"#);
+    let selected = selection.clone();
+    let own = Resolver::new(move |call| {
+        let selection = selected.clone();
+        async move { child(&call.run_query(&selection, json!({})).await?, "node")?.json("id") }
+    });
+    let read = Resolver::new(|call| async move { child(&call.object, "node")?.json("id") });
+    let runner = module(&format!("{visible} type Secret implements Node {{ id: ID! x: Int }} type Plain {{ x: Int }}"))
+        .node("Baz", Calls::default().resolver(|_| Ok(json!({}))))
+        .node("Secret", load_secret)
+        .field("Query.own", own)
+        .field("Query.required", read.object(required("Query", &selection)))
+        .engine_for(schema(visible));
+
+    for type_name in ["Secret", "Plain", "Missing"] {
+        let wrong = id(type_name);
+        let query = format!(r#"{{ node(id: "{wrong}") {{ id }} nodes(ids: ["{wrong}", "{}"]) {{ id }} }}"#, id("Baz"));
+        let result = runner.run(&query).await;
+        assert_eq!(json!({"node": null, "nodes": [null, {"id": id("Baz")}]}), data(&result));
+        let message = format!(
+            "IllegalArgumentException: Expected GlobalId \"{wrong}\" with type name '{type_name}' to match a named \
+             object type in the schema"
+        );
+        assert_eq!([format!("/node: {message}"), format!("/nodes[0]: {message}")], errors(&result)[..]);
+    }
+    assert_eq!(0, calls.load(Ordering::SeqCst));
+    // Resolvers see everything.
+    runner.assert_data("{ own }", json!({"own": secret})).await;
+    runner.assert_data("{ required }", json!({"required": secret})).await;
 }
 
 /// Two resolvers share the load of a node, and the one that started it stops waiting.
