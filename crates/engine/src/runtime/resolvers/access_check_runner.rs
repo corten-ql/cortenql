@@ -2,7 +2,7 @@
 //!
 //! A check is started when its field is resolved, and its result is stored next to the value of the field as a
 //! [`CheckValue`]. The selections that a checker requires are read from the object results without their own
-//! checks. Checks go through `instrument_access_check` of the instrumentation and run in the request scope.
+//! checks. Checks run in the request scope.
 use std::sync::Arc;
 
 use apollo_compiler::ast::Type;

@@ -183,7 +183,7 @@ Most unit tests live under `src/tests/` or beside the code they cover. [Facade i
 
 ## Status
 
-Every crate is ported from the Kotlin source, together with its tests:
+The engine and what is above it are ported from the Kotlin source, together with their tests. The macros, the command `cortenql` and subscriptions are new. This runs all tests:
 
 ```sh
 cargo test

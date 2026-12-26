@@ -3,7 +3,7 @@
 //! ```ignore
 //! // build.rs
 //! let out = std::path::Path::new(&std::env::var("OUT_DIR")?).join("schema.rs");
-//! crate::generate_from_files(&["src/schema.graphqls"], &out)?;
+//! cortenql_codegen::generate_from_files(&["src/schema.graphqls"], &out)?;
 //!
 //! // src/lib.rs
 //! #[allow(dead_code)]

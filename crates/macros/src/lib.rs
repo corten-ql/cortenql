@@ -92,9 +92,9 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 /// `Result<String>` is also right for a field of type `String!`.
 ///
 /// Each further parameter is a service, such as a database: a `&T`, or an `Arc<T>` if the function has to keep it. `T`
-/// can be a trait, as in `&dyn Clock`. It gets the service of its type: one that was given to the module, or else one
-/// that the module makes with [`#[provide]`](macro@provide). The services are looked up once, when the module is put
-/// together, and the service does not start if one is missing.
+/// can be a trait, as in `&dyn Clock`. It gets the service of its type: one that the app gives with
+/// `compose(...)?.provide(...)`, or else one that the module makes with [`#[provide]`](macro@provide). The services are
+/// looked up once, when the service is built, and it does not start if one is missing.
 ///
 /// The resolver of a field, except for a mutation or a subscription, can require selections, which the engine resolves
 /// before it runs the resolver:

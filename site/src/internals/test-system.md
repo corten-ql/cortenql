@@ -1,1 +1,1 @@
-{{#document docs/test-system-design.md}}
+{{#document conformance/suite/README.md}}
