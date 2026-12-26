@@ -35,9 +35,10 @@ fn files_without_definitions_are_skipped() {
         ("empty.graphqls", " \n"),
         ("comments.graphqls", "\u{FEFF}, # A source containing only comments\r\n\t# Another comment"),
         ("types.graphqls", "\n\ntype Query { value: String }"),
+        ("carriage_return.graphqls", "# A comment\rtype Film { title: String }\r"),
     ])
     .unwrap();
-    assert_eq!(type_names(&registry), ["Query"]);
+    assert_eq!(type_names(&registry), ["Query", "Film"]);
     assert_eq!(location(registry.get_type("Query").unwrap(), &registry), ("types.graphqls".into(), 3, 1));
 }
 
