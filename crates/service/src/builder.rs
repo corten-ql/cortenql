@@ -188,6 +188,8 @@ impl CortenQLBuilder {
     }
     /// How many bytes the arguments of an operation can take together, by default 32 MiB. Every field gets a copy of its
     /// arguments, so a variable counts wherever it is used. An operation with more is refused with an error.
+    ///
+    /// A client that sends little is allowed less: 1 MiB, and 8 bytes for each byte of the query and its variables.
     pub fn with_max_argument_bytes(mut self, bytes: usize) -> Self {
         self.engine_configuration.query_limits.max_argument_bytes = bytes;
         self
