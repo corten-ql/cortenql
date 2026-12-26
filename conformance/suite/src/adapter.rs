@@ -300,7 +300,7 @@ impl Resolver {
         let (produced, timing) = self.shared.case.resolve(&self.type_name, &self.field, arguments, &read);
         wait(timing).await;
         if let (SUBSCRIPTION, Produced::Value(_)) = (&self.type_name[..], &produced) {
-            return Ok(EventSource::value(self.events(arguments.clone(), context.clone())));
+            return Ok(EventSource::value(self.events((**arguments).clone(), context.clone())));
         }
         let selected = selector.selections.clone().filter(|_| self.is_selective);
         to_result(&self.shared, context, produced, &selected)

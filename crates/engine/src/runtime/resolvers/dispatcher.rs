@@ -49,7 +49,7 @@ pub trait FieldResolverDispatcher: Send + Sync {
     /// `Err` is the failure of the resolver or of the machinery around it.
     fn resolve<'a>(
         &'a self,
-        arguments: JsonMap,
+        arguments: Arc<JsonMap>,
         object_value: Arc<dyn EngineObjectDataFactory>,
         query_value: Arc<dyn EngineObjectDataFactory>,
         selections: Option<Arc<dyn EngineSelectionSet>>,
