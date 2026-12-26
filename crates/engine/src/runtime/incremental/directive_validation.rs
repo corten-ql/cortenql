@@ -7,8 +7,8 @@
 use std::collections::{HashMap, HashSet};
 
 use apollo_compiler::ast::{
-    Definition, Directive, DirectiveList, Document, FragmentDefinition, OperationDefinition, OperationType, Selection,
-    Value,
+    Definition, Directive, DirectiveList, Document, FragmentDefinition, FragmentSpread, OperationDefinition,
+    OperationType, Selection, Value,
 };
 use apollo_compiler::{Name, Node};
 use cortenql_graphql::ast_node::AstNode;
@@ -16,6 +16,7 @@ use cortenql_graphql::source_location::SourceLocation;
 use cortenql_graphql::validation::{ValidationError, ValidationErrorType, MAX_VALIDATION_ERRORS};
 
 use crate::api::engine_schema::EngineSchema;
+use crate::runtime::select::SelectionDirectives;
 
 /// The name of the directive.
 const DEFER: &str = "defer";
@@ -210,71 +211,72 @@ fn validate_root_fields<'a>(
     }
 }
 
-/// A selection that is still to be checked by `validate_subscriptions`.
-struct SubscriptionSelection<'a> {
-    /// The selection to check.
-    selection: &'a Selection,
-    /// The query path of the selection.
-    path: Vec<&'a Name>,
-    /// The spreads that lead here, the innermost first.
-    spreads: Vec<Option<SourceLocation>>,
-    /// Whether no field is between the root of the operation and this selection.
-    at_root: bool,
-}
-
 /// Subscriptions allow `@defer` only if it can be turned off: by its own condition, or because
 /// `@skip` or `@include` can leave out the selection or one around it. What the conditions really
 /// are is checked during execution.
 fn validate_subscriptions<'a>(document: &'a Document, fragments: &Fragments<'a>, errors: &mut Vec<ValidationError>) {
     for operation in operations_of(document, |operation_type| operation_type == OperationType::Subscription) {
-        let mut visited = HashSet::new();
-        let at_root = |selection| SubscriptionSelection { selection, path: vec![], spreads: vec![], at_root: true };
-        let mut pending: Vec<_> = operation.selection_set.iter().rev().map(at_root).collect();
-        while let Some(SubscriptionSelection { selection, mut path, mut spreads, at_root }) = pending.pop() {
-            if is_full(errors) {
+        let (visited, path, spreads) = Default::default();
+        SubscriptionRule { document, fragments, errors, visited, path, spreads }.visit(&operation.selection_set, true);
+    }
+}
+
+/// Walks the selections of one subscription. How deep they are nested was checked before.
+struct SubscriptionRule<'a, 'b> {
+    document: &'a Document,
+    fragments: &'b Fragments<'a>,
+    errors: &'b mut Vec<ValidationError>,
+    /// The fragments that were checked, and whether that was at the root.
+    visited: HashSet<(&'a Name, bool)>,
+    /// The query path of the current selection.
+    path: Vec<&'a Name>,
+    /// The spreads that lead to the current selection.
+    spreads: Vec<&'a Node<FragmentSpread>>,
+}
+impl<'a> SubscriptionRule<'a, '_> {
+    /// `at_root` tells whether no field is between the root of the operation and the selections.
+    fn visit(&mut self, selections: &'a [Selection], at_root: bool) {
+        for selection in selections {
+            if is_full(self.errors) {
                 return;
             }
-            let directives = match selection {
-                Selection::Field(field) => &field.directives,
-                Selection::InlineFragment(fragment) => &fragment.directives,
-                Selection::FragmentSpread(spread) => &spread.directives,
-            };
+            let directives = selection.directives();
             if can_be_excluded(directives) {
                 continue;
             }
-            let is_field = matches!(selection, Selection::Field(_));
-            let defer = directives
-                .get(DEFER)
-                .filter(|defer| !matches!(argument(defer, "if"), Some(Value::Variable(_) | Value::Boolean(false))));
-            // At the root the other rule gives an error already.
-            if let Some(defer) = defer.filter(|_| !at_root && !is_field) {
-                let at = std::iter::once(location(document, defer)).chain(spreads.iter().cloned());
-                let error_type = ValidationErrorType::MisplacedDirective;
-                errors.push(error(error_type, SUBSCRIPTION_DEFER_MESSAGE, at, &path));
+            if !at_root && !matches!(selection, Selection::Field(_)) {
+                self.check(directives);
             }
-            let children = match selection {
+            match selection {
                 Selection::Field(field) => {
-                    path.push(&field.name);
-                    &field.selection_set
+                    self.path.push(&field.name);
+                    self.visit(&field.selection_set, false);
+                    self.path.pop();
                 }
-                Selection::InlineFragment(fragment) => &fragment.selection_set,
+                Selection::InlineFragment(fragment) => self.visit(&fragment.selection_set, at_root),
                 Selection::FragmentSpread(spread) => {
-                    if !visited.insert((&spread.fragment_name, at_root)) {
-                        continue;
+                    let Some(fragment) = self.fragments.get(&spread.fragment_name) else { continue };
+                    if self.visited.insert((&spread.fragment_name, at_root)) {
+                        let path = std::mem::replace(&mut self.path, vec![&fragment.name]);
+                        self.spreads.push(spread);
+                        self.visit(&fragment.selection_set, at_root);
+                        self.spreads.pop();
+                        self.path = path;
                     }
-                    let Some(fragment) = fragments.get(&spread.fragment_name) else { continue };
-                    spreads.insert(0, location(document, spread));
-                    path = vec![&fragment.name];
-                    &fragment.selection_set
                 }
-            };
-            pending.extend(children.iter().rev().map(|selection| SubscriptionSelection {
-                selection,
-                path: path.clone(),
-                spreads: spreads.clone(),
-                at_root: at_root && !is_field,
-            }));
+            }
         }
+    }
+
+    /// Adds an error if the directives have a `@defer` that cannot be turned off.
+    fn check(&mut self, directives: &DirectiveList) {
+        let Some(defer) = directives.get(DEFER) else { return };
+        if matches!(argument(defer, "if"), Some(Value::Variable(_) | Value::Boolean(false))) {
+            return;
+        }
+        let spreads = self.spreads.iter().rev().map(|spread| location(self.document, spread));
+        let at = std::iter::once(location(self.document, defer)).chain(spreads);
+        self.errors.push(error(ValidationErrorType::MisplacedDirective, SUBSCRIPTION_DEFER_MESSAGE, at, &self.path));
     }
 }
 
