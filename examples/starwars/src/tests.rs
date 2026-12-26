@@ -464,13 +464,11 @@ async fn invalid_changes() {
         (add("1", "9999"), "Character with ID 9999 not found"),
         (add("1", "01"), "Character with ID 01 not found"),
         (add("1", "1"), "Character with ID 1 is already in film with ID 1"),
+        (create("a", &id("Character", "6"), &id("Species", "2")), "is an ID of the type Character and not of Planet"),
     ] {
         let error = app.error(Some("admin"), &mutation).await;
         assert!(error.contains(expected), "{error}");
     }
-    // As upstream, the type in an ID is not checked.
-    let chewbacca = app.admin(&create("Chewbacca", &id("Character", "6"), &id("Species", "2"))).await;
-    assert_eq!("Kashyyyk", chewbacca["createCharacter"]["homeworld"]["name"]);
 }
 
 #[tokio::test]

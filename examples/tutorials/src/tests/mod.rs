@@ -6,7 +6,7 @@ mod variables_test;
 use cortenql::prelude::*;
 use serde_json::{json, Value};
 
-async fn start(sdl: &str, module: TenantModule) -> CortenQL {
+async fn start(sdl: &str, module: Resolvers) -> CortenQL {
     let service = crate::start(SchemaConfiguration::from_sdl(sdl), vec![module]).await;
     service.unwrap_or_else(|error| panic!("{error}"))
 }

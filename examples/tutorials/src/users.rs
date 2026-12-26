@@ -27,9 +27,9 @@ impl Database {
     }
 }
 
-/// The tenant module of this tutorial. Its resolvers share the database.
-pub fn module(database: Arc<Database>) -> Result<TenantModule> {
-    tenant_module!("users", Services::default().with(database))
+/// The module of this tutorial. Its resolvers share the database.
+pub fn module(database: Arc<Database>) -> Result<Resolvers> {
+    resolvers!("users", Services::default().with(database))
 }
 
 /// Called for every reference to a user.
