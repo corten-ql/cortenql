@@ -58,6 +58,9 @@ fn documents_that_take_too_much_work_are_refused() {
         }
         text + &format!("fragment F{levels} on Any {{ __typename }}")
     };
+    // Each field on the interface is compared with those of each type.
+    let types =
+        |fields: usize| format!("{{ a {{ {} ... on A {{ next }} ... on B {{ next }} }} }}", "next ".repeat(fields));
     let errors = |text: String| {
         let errors = validate_document(&schema, &parse_document(&text).unwrap());
         Vec::from_iter(errors.into_iter().map(|error| error.error_type))
@@ -65,7 +68,7 @@ fn documents_that_take_too_much_work_are_refused() {
     for text in [operations(100), combinations(8)] {
         assert!(errors(text).is_empty());
     }
-    for text in [operations(2_000), combinations(30)] {
+    for text in [operations(2_000), combinations(30), types(300_000)] {
         assert_eq!([ValidationErrorType::MaxValidationStepsExceeded], errors(text)[..]);
     }
 }

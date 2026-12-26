@@ -1225,7 +1225,11 @@ impl<'a> Validator<'a> {
         }
         for (key, same_key) in fields {
             let path = [path, &[key]].concat();
-            for group in self.group_by_common_parents(same_key) {
+            let (groups, of_abstract) = self.group_by_common_parents(same_key);
+            for mut group in groups {
+                // One at a time, since the fields on an interface are in the group of each type.
+                self.count_steps(of_abstract.len())?;
+                group.extend(of_abstract.iter().map(|(address, field)| (*address, field.clone())));
                 self.count_steps(group.values().map(|field| steps_to_compare(field.field)).sum())?;
                 if !self.checked_parents.insert(addresses(&group)) {
                     continue;
@@ -1243,8 +1247,9 @@ impl<'a> Validator<'a> {
         }
         Ok(())
     }
+    /// The fields of each object type, and those of interfaces and unions, which belong to every one of these groups.
     /// Fields of different object types never meet in a response, so these need not be the same.
-    fn group_by_common_parents(&self, fields: FieldsOfKey<'a>) -> Vec<FieldsOfKey<'a>> {
+    fn group_by_common_parents(&self, fields: FieldsOfKey<'a>) -> (Vec<FieldsOfKey<'a>>, FieldsOfKey<'a>) {
         let mut of_abstract = FieldsOfKey::default();
         let mut of_objects: IndexMap<Name, FieldsOfKey<'a>> = IndexMap::default();
         for (address, field) in &fields {
@@ -1260,13 +1265,9 @@ impl<'a> Validator<'a> {
             }
         }
         if of_objects.is_empty() {
-            return vec![if of_abstract.is_empty() { fields } else { of_abstract }];
+            return (vec![if of_abstract.is_empty() { fields } else { of_abstract }], FieldsOfKey::default());
         }
-        let with_abstract = |mut group: FieldsOfKey<'a>| {
-            group.extend(of_abstract.iter().map(|(address, field)| (*address, field.clone())));
-            group
-        };
-        of_objects.into_values().map(with_abstract).collect()
+        (of_objects.into_values().collect(), of_abstract)
     }
 }
 
