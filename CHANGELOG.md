@@ -76,6 +76,7 @@
 - `ObjectBuilder::put_alias` refuses an alias that is the name of another field of the type. If a resolver returned such an object, a client that asked for that other field got the value.
 - If one group of `batch_by_same_selection`, `batch_by_own_fields` or `batch_by_custom_grouping` panics, only the nodes of that group fail. Before, all nodes of the batch did.
 - A page of a connection that has no items, such as the one before the first cursor, says that there is no next and no previous page. It has no cursors, so a client that trusted `hasNextPage: true` could not ask for that page.
+- A number with the smallest possible exponent, `1e-9223372036854775808`, for an argument of another type such as `Int` gives the usual error in a debug build. Before, the request panicked. Release builds were not affected.
 - A null in a `@oneOf` input is an error also if the client leaves out the brackets of the list, as in `find(by: { id: null })` for `by: [FindBy]`. Before, the resolver got the null.
 - A subscription whose only field is left out by `@skip` or `@include` is refused with an error. Before, the client got an empty object, as if the subscription had started and ended.
 - The response to a request that is refused before it runs, such as one with a syntax error, has no `data`. Before, `execute` gave `"data": null`, so a client could not tell it from a request that ran and failed. `is_data_present()` is false then, as it was for `reactive_execute`.
