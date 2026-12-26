@@ -350,29 +350,31 @@ impl<'a> Generator<'a> {
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
     fn docs(&mut self, indent: &str, description: Option<&str>, fallback: &str) {
-        let description = description.filter(|text| !text.trim().is_empty()).unwrap_or(fallback);
+        let Some(description) = description.filter(|text| !text.trim().is_empty()) else {
+            emit!(self, "{indent}/// {fallback}");
+            return;
+        };
         // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
         let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
         // What the block of code that a line is in started with.
         let mut fence: Option<&str> = None;
         for line in description.lines() {
-            // Without this, indented lines and code would be run as tests of the documentation.
+            // `rustdoc` takes indented lines and code without a language for Rust, and warns that it is not valid.
             let line = line.trim();
             let (marks, language) = code_fence(line).unwrap_or_default();
-            let mut text = format!("{indent}/// {line}");
+            let mut text = line.to_owned();
             match fence {
                 Some(open) if marks.starts_with(open) && language.is_empty() => fence = None,
                 None if !marks.is_empty() => {
                     fence = Some(marks);
                     if language.is_empty() {
                         text += "text";
-                    } else if language.split([',', ' ', '\t']).any(marks_rust) {
-                        text += ",ignore";
                     }
                 }
                 _ => {}
             }
-            emit!(self, "{}", text.trim_end());
+            // `cargo test` runs the code in documentation. Descriptions are not written for that, so it does not see them.
+            emit!(self, "{indent}#[cfg_attr(not(doctest), doc = {text:?})]");
         }
     }
 
@@ -730,13 +732,6 @@ fn code_fence(line: &str) -> Option<(&str, &str)> {
     let (marks, language) = line.split_at(line.len() - line.trim_start_matches(mark).len());
     // Marks of the same kind behind them make it code within a line.
     (marks.len() >= 3 && !language.contains('`')).then_some((marks, language.trim()))
-}
-
-/// Whether a word behind the marks of a block makes it Rust code for `rustdoc`, which would run it as a test.
-fn marks_rust(word: &str) -> bool {
-    matches!(word, "rust" | "no_run" | "should_panic" | "compile_fail" | "test_harness" | "standalone_crate")
-        || word.starts_with("edition")
-        || word.starts_with("ignore-")
 }
 
 /// Whether the character changes the direction in which the text around it is shown.
