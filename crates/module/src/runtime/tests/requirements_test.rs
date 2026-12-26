@@ -77,6 +77,26 @@ async fn soft_getters_give_none_for_failed_fields() {
     assert!(errors.iter().any(|error| error.contains("no characters")), "{errors:?}");
 }
 
+/// A field that failed is `None` for a soft getter. One that another resolver left out is a mistake, which it must show.
+#[tokio::test]
+async fn getters_fail_for_fields_that_another_resolver_left_out() {
+    for is_strict in [false, true] {
+        let module = with_search().field_with::<film::Summary, _>(
+            || Requirements::object("episode"),
+            move |ctx| async move {
+                let film = ctx.object_value().await?;
+                let episode = if is_strict { film.episode_or_throw()? } else { film.episode()? };
+                Ok(Some(format!("{}", episode.is_none())))
+            },
+        );
+        let Response { data, errors } = run(module, &film("episode summary")).await;
+        assert_eq!(json!({ "film": { "episode": null, "summary": null } }), data);
+        assert_eq!(1, errors.len());
+        let expected = "A required value could not be read";
+        assert!(errors[0].starts_with("film.summary: ") && errors[0].contains(expected), "{errors:?}");
+    }
+}
+
 #[tokio::test]
 async fn variables_can_come_from_arguments_and_fields() {
     let module = with_search().field_with::<film::Characters, _>(

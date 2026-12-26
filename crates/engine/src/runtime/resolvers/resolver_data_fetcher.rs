@@ -118,8 +118,7 @@ struct RequiredData {
 impl EngineObjectDataFactory for RequiredData {
     fn create(&self) -> BoxFuture<'_, Result<Arc<dyn SyncEngineObjectData>, Throwable>> {
         async move {
-            let reader =
-                Reader { error_message: self.error_message, skip_access_check: false, fails_without_value: false };
+            let reader = Reader { error_message: self.error_message, skip_access_check: false };
             let data = reader.read(&self.result, self.selections.as_ref()).await?;
             Ok(Arc::new(data) as Arc<dyn SyncEngineObjectData>)
         }

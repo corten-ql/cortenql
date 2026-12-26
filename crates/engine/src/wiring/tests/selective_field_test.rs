@@ -388,9 +388,7 @@ async fn batching_field_supplies_its_own_required_selections() {
         let mut results = vec![];
         for selector in selectors {
             (selector.sync_object_value_getter)().await?.get("y")?;
-            let is_empty = selector.selections.as_ref().unwrap().selections().is_empty();
-            let fields = if is_empty { json!({ "y": 1 }) } else { json!({}) };
-            results.push((selector, Ok(object(context.full_schema(), "Foo", fields).into())));
+            results.push((selector, Ok(object(context.full_schema(), "Foo", json!({ "y": 1 })).into())));
         }
         Ok(results.into_iter().collect())
     });

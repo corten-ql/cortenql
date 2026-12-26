@@ -31,6 +31,7 @@ use crate::runtime::execution::needed_fields::ToldArguments;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
+use crate::runtime::object_data::sync::UnreadableException;
 use crate::runtime::resolvers::dispatcher::FieldResolverDispatcher;
 use crate::runtime::resolvers::exception_handler::report;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
@@ -52,8 +53,8 @@ pub struct DataFetcherResult {
     pub data: EngineValue,
     /// Errors to add to the response for this field.
     pub errors: Vec<GraphQLError>,
-    /// Says that there is no value, so that the null in `data` is not one. An access check that requires the field gets
-    /// this failure.
+    /// Says that there is no value, so that the null in `data` is not one. An access check or a
+    /// resolver that requires the field gets this failure.
     pub missing: Option<Throwable>,
 }
 impl From<DataFetcherResult> for EngineValue {
@@ -287,8 +288,12 @@ fn value_or_missing(
     match value {
         Ok(value) => Ok(value.unwrap_or_else(|| missing_field(environment, told))),
         // The resolver returned an object that it had read itself, where the field was missing already.
-        Err(failure) if failure.is::<ResolverOutputMissingFieldException>() => Ok(missing_result(environment, failure)),
-        Err(failure) => Err(failure),
+        Err(failure) => match failure.downcast_ref::<UnreadableException>() {
+            Some(UnreadableException { reason }) if reason.is::<ResolverOutputMissingFieldException>() => {
+                Ok(missing_result(environment, reason.clone()))
+            }
+            _ => Err(failure),
+        },
     }
 }
 
@@ -316,7 +321,7 @@ fn missing_field(environment: &DataFetchingEnvironment, told: ToldArguments) -> 
     missing_result(environment, exception)
 }
 
-/// The client gets null, with an error only if the service wants that. An access check always gets `missing`.
+/// The client gets null, with an error only if the service wants that. Access checks and resolvers always get `missing`.
 fn missing_result(environment: &DataFetchingEnvironment, missing: Throwable) -> EngineValue {
     let is_error =
         environment.parameters.request.missing_field_errors_enabled && environment.parameters.is_from_resolver;
