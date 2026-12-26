@@ -440,8 +440,8 @@ fn launch_field_child_plans(
 
 /// Executes a plan in the background, after the plans that it depends on.
 ///
-/// Does nothing if the plan is in `seen`. The variables of the plan are resolved in the background before
-/// its fields are fetched. A failure of the plan is only logged.
+/// The plans in `seen` are already launched, so they are left out. The variables of the plan are resolved in the
+/// background before its fields are fetched. A failure of the plan is only logged.
 pub fn launch_query_plan(
     parameters: &Arc<ExecutionParameters>,
     plan: &Arc<QueryPlan>,
@@ -449,11 +449,6 @@ pub fn launch_query_plan(
     resolved: &Arc<ResolvedVariables>,
     seen: &[RequiredSelectionSetId],
 ) -> Outcome<()> {
-    let is_seen = plan.required_selection_set_id.is_some_and(|id| seen.contains(&id));
-    if is_seen {
-        return Ok(());
-    }
-
     let mut seen_here: Vec<_> = seen.iter().copied().chain(plan.required_selection_set_id).collect();
     for &child_id in &plan.child_plan_ids {
         if seen_here.contains(&child_id) {

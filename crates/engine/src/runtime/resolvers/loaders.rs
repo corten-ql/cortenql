@@ -265,9 +265,6 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
     fn is_selective(&self) -> bool {
         self.resolver.is_selective()
     }
-    fn has_required_selection_sets(&self) -> bool {
-        self.resolver.has_required_selection_sets()
-    }
     fn resolver_metadata(&self) -> &ResolverMetadata {
         self.resolver.metadata()
     }
