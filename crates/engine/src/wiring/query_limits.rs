@@ -12,6 +12,10 @@ use crate::runtime::query_size::{is_introspection, Measure};
 /// How many fields of an operation can ask about the schema. The query of GraphiQL has less than 200.
 const MAX_INTROSPECTION_FIELDS: usize = 500;
 
+/// How many fragments of an operation can have `@defer`. Each one is a part of the response of its own, for each item of
+/// a list.
+const MAX_DEFERRED_FRAGMENTS: usize = 100;
+
 /// What a query may ask for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueryLimits {
@@ -64,6 +68,12 @@ impl QueryLimits {
                     size.introspection_fields
                 );
                 (ValidationErrorType::BadFaithIntrospection, message)
+            } else if size.deferred_fragments > MAX_DEFERRED_FRAGMENTS {
+                let message = format!(
+                    "The query defers {} fragments, and only {MAX_DEFERRED_FRAGMENTS} are allowed",
+                    size.deferred_fragments
+                );
+                (ValidationErrorType::MaxQueryFieldsExceeded, message)
             } else {
                 continue;
             };
