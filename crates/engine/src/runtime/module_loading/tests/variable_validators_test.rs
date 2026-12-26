@@ -402,6 +402,26 @@ fn variables_from_fields_of_other_selections() {
 }
 
 #[test]
+fn a_resolver_and_a_checker_can_have_the_same_variable() {
+    let sdl = "type Query { x: Int, y(a: Int!): Int, z: Int!, w: String! }";
+    let validate = |of_checker: &str| {
+        let variables = |selections: &str| {
+            let selections = parse_selections("Query", selections).unwrap();
+            let variable = SelectionSetVariable::from_object_field("var", "z");
+            from_selection_set_variables(Some(&selections), None, &[variable], false, None).unwrap()
+        };
+        let of_resolver = "y(a: $var), z";
+        let mock = MockRegistry::default()
+            .field_resolver("Query.x", of_resolver, variables(of_resolver))
+            .field_checker("Query.x", of_checker, variables(of_checker));
+        let context = RequiredSelectionsValidationCtx { coordinate: at("Query.x"), registry: registry(mock) };
+        FromFieldVariablesHaveValidPaths::new(plain_schema(sdl)).validate(&context)
+    };
+    validate("y(a: $var), z").unwrap();
+    assert!(invalid(validate("y(a: $var), z: w")).reason.contains("Types not compatible"));
+}
+
+#[test]
 fn conditions_on_variables_from_fields() {
     let cases = [
         ("Query.x", Some("y @skip(if: $var), z"), None),
