@@ -80,7 +80,7 @@ pub trait ConnectionBuilder: Sized {
     fn object_builder(&mut self) -> &mut ObjectBuilder<Self::Connection>;
 
     /// Uses edges that already have a cursor. The start and end cursor of the page info are those of the first
-    /// and last edge.
+    /// and last edge. Without edges there is no next page, because there is no cursor to ask for it with.
     ///
     /// `build()` fails if an edge has no cursor.
     fn from_edges(
@@ -96,7 +96,10 @@ pub trait ConnectionBuilder: Sized {
             Ok([start_cursor, end_cursor])
         });
         match cursors {
-            Ok(cursors) => put_page(builder, edges, has_next_page, has_previous_page, cursors),
+            Ok(cursors) => {
+                let has_next_page = has_next_page && !edges.is_empty();
+                put_page(builder, edges, has_next_page, has_previous_page, cursors);
+            }
             Err(error) => builder.fail(error),
         }
         self
