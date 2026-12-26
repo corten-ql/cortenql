@@ -19,7 +19,7 @@ use apollo_compiler::ast::{self, Definition, Document, OperationType};
 use apollo_compiler::collections::{IndexMap, IndexSet};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::value_extensions::collect_variable_references;
@@ -36,6 +36,7 @@ use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::VariablesResolver;
 use crate::runtime::constraints::{conditional_directive_variable_name, is_conditional_directive, Constraints, Ctx};
+use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 
 /// What plans are built for. Cheap to clone.
@@ -214,11 +215,6 @@ pub(super) fn build_selections_plan(
         attribution,
         None,
     )
-}
-
-/// An `IllegalStateException` with this message.
-fn illegal_state(message: impl Into<String>) -> Throwable {
-    IllegalStateException(message.into()).into()
 }
 
 /// The name of this object, interface or union type.
