@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- `ctx.query` and `ctx.mutation` fail if a variable has no value. Before, the argument was left out without a word: after `ctx.query("posts(author: $author)", variables)` with a value for `auther`, the resolver got the posts of everybody. To leave a value out on purpose, declare the variable with a nullable type, as in `query ($author: String) { posts(author: $author) }`. Fields without `query { .. }` around them now also have the types of their values checked.
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
 - `AccessChecks::field` with a field of an interface, such as `character::Name`, guards the field in every type that implements the interface. Before, this compiled, but it had no effect.
