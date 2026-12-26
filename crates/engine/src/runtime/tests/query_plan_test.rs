@@ -638,7 +638,7 @@ impl FieldResolverDispatcher for MockResolver {
     }
     fn resolve<'a>(
         &'a self,
-        _: JsonMap,
+        _: Arc<JsonMap>,
         _: Arc<dyn EngineObjectDataFactory>,
         _: Arc<dyn EngineObjectDataFactory>,
         _: Option<Arc<dyn EngineSelectionSet>>,

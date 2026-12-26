@@ -305,7 +305,7 @@ impl<F: ResolverField> Deref for FieldContext<F> {
 impl<F: ResolverField> FieldContext<F> {
     /// Called by the runtime.
     pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Throwable> {
-        let arguments = F::Arguments::from_data(&resolver, &selector.arguments)?;
+        let arguments = F::Arguments::from_data(&resolver, selector.arguments.clone())?;
         Ok(Self(Arc::new(FieldInner {
             arguments,
             resolver,
@@ -402,7 +402,7 @@ impl<F: SubscriptionField> Deref for SubscriptionContext<F> {
 impl<F: SubscriptionField> SubscriptionContext<F> {
     /// Called by the module runtime.
     pub fn new(resolver: ResolverContext, selector: &FieldSelector) -> Result<Self, Throwable> {
-        let arguments = F::Arguments::from_data(&resolver, &selector.arguments)?;
+        let arguments = F::Arguments::from_data(&resolver, selector.arguments.clone())?;
         Ok(Self(Arc::new(SubscriptionInner { resolver, arguments })))
     }
     /// Called by the module runtime when the resolver has returned its stream. Queries fail from then on.
@@ -505,7 +505,7 @@ pub struct VariablesContext<A> {
 }
 impl<A: Arguments> VariablesContext<A> {
     /// Called by the runtime.
-    pub fn new(context: Context, arguments: &JsonMap) -> Result<Self, Throwable> {
+    pub fn new(context: Context, arguments: Arc<JsonMap>) -> Result<Self, Throwable> {
         let arguments = A::from_data(&context, arguments)?;
         Ok(Self { context, arguments })
     }

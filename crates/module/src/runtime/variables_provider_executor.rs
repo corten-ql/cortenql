@@ -38,7 +38,7 @@ impl<A: Arguments> VariablesProviderExecutor<A> {
     /// if it does not return exactly the declared variables.
     async fn provide(
         &self,
-        arguments: &JsonMap,
+        arguments: Arc<JsonMap>,
         context: &Arc<dyn EngineExecutionContext>,
     ) -> Result<JsonMap, Throwable> {
         let context = Context::from_engine(&**context);
@@ -73,6 +73,6 @@ impl<A: Arguments> VariablesResolver for VariablesProviderExecutor<A> {
         resolve_context: &'a ResolveContext,
         context: &'a Arc<dyn EngineExecutionContext>,
     ) -> BoxFuture<'a, Result<JsonMap, Throwable>> {
-        self.provide(&resolve_context.arguments, context).boxed()
+        self.provide(resolve_context.arguments.clone(), context).boxed()
     }
 }

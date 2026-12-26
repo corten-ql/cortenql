@@ -25,7 +25,7 @@ pub type SyncValueGetter =
 /// One input of a field resolver. Kotlin: `FieldResolverExecutor.Selector`.
 pub struct FieldSelector {
     /// The coerced arguments of the field.
-    pub arguments: JsonMap,
+    pub arguments: Arc<JsonMap>,
     /// What is selected on the field, or `None` if its type cannot have selections.
     pub selections: Option<Arc<dyn EngineSelectionSet>>,
     /// Gives the data for the object selections of the resolver.

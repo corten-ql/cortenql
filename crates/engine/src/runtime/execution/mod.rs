@@ -362,6 +362,7 @@ fn root_parameters(
             attribution: query_plan.attribution.clone(),
             caller_override: None,
             needed_fields: Arc::default(),
+            arguments: Arc::default(),
             for_call: None,
             operation_depth: 0,
             query_plan,

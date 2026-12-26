@@ -5,6 +5,8 @@ use futures_util::future::join_all;
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
+use crate::api::field_resolver_executor::FieldSelector;
+
 use super::harness::*;
 
 /// `Query.items` gives items whose `x` counts up from one.
@@ -38,6 +40,27 @@ async fn items_of_a_list_are_one_batch() {
         each(selectors, |_| Ok(json!(size).into()))
     });
     items(y).assert_data("{ items { x y } }", json!({"items": [{"x": 1, "y": 2}, {"x": 2, "y": 2}]})).await;
+}
+
+/// A list can have thousands of objects, and a request can have megabytes of arguments.
+#[tokio::test]
+async fn the_items_of_a_batch_share_their_arguments() {
+    let comments = Resolver::batch(|selectors, _| async move {
+        let arguments: Vec<_> = selectors.iter().map(|selector| selector.arguments.clone()).collect();
+        let shared = |selector: &Arc<FieldSelector>| {
+            arguments.iter().filter(|other| Arc::ptr_eq(other, &selector.arguments)).count()
+        };
+        each(selectors, |selector| Ok(json!(shared(selector)).into()))
+    });
+    let posts = |call: Call| async move { Ok(vec![call.new_object("Post", json!({})); 3]) };
+    let engine = module("extend type Query { posts: [Post] } type Post { comments(ids: [Int]): Int }")
+        .field("Query.posts", Resolver::new(posts))
+        .field("Post.comments", comments)
+        .engine();
+    let query = "query($id: Int) { posts { comments(ids: [$id, $id]) other: comments(ids: [1]) } }";
+    let result = engine.run_with(query, json!({"id": 3})).await;
+    let post = json!({"comments": 3, "other": 3});
+    assert_eq!(json!({"posts": [post, post, post]}), data(&result));
 }
 
 #[tokio::test]

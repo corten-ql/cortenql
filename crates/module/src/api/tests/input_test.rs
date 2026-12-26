@@ -39,9 +39,9 @@ fn values_are_kept_in_their_internal_form() {
 fn required_fields() {
     let expected = "Failed to build RenameById";
     assert_usage_error(expected, RenameById::builder(&context()).title("a").build());
-    assert_error("Failed to init RenameById", from_data::<RenameById>(&context(), &map(json!({ "title": "a" }))));
+    assert_error("Failed to init RenameById", from_data::<RenameById>(&context(), map(json!({ "title": "a" }))));
     let null = json!({ "id": null, "title": "a" });
-    assert_error("Failed to init RenameById", from_data::<RenameById>(&context(), &map(null)));
+    assert_error("Failed to init RenameById", from_data::<RenameById>(&context(), map(null)));
     let arguments = QuerySearchArguments::builder(&context()).build();
     assert_usage_error("Failed to build Query_Search_Arguments", arguments);
 }
@@ -62,14 +62,14 @@ fn arguments_are_an_input_type_of_their_own() {
     let arguments = QuerySearchArguments::builder(&context()).filter(filter).build().unwrap();
     assert_eq!(10, arguments.limit().unwrap());
     assert_eq!(map(json!({ "filter": {} })), arguments.to_data());
-    let same = QuerySearchArguments::from_data(&context(), &arguments.to_data()).unwrap();
+    let same = QuerySearchArguments::from_data(&context(), arguments.to_data().into()).unwrap();
     assert_eq!(arguments, same);
     assert_ne!(arguments, same.to_builder().limit(3).build().unwrap());
 }
 
 #[test]
 fn wrong_values_fail_when_they_are_read() {
-    let filter = from_data::<SearchFilter>(&context(), &map(json!({ "text": 5, "ids": ["nonsense"], "nested": 1 })));
+    let filter = from_data::<SearchFilter>(&context(), map(json!({ "text": 5, "ids": ["nonsense"], "nested": 1 })));
     let filter = filter.unwrap();
     assert_usage_error("Failed to parse value 5 for scalar type String", filter.text());
     assert_usage_error("Invalid GlobalID: \"nonsense\"", filter.ids());
@@ -89,7 +89,7 @@ fn an_id_must_be_of_the_type_that_is_expected() {
     assert_usage_error("is an ID of the type Film and not of Character", character("Film"));
 
     // As a client sends it.
-    let filter = from_data::<SearchFilter>(&context(), &map(json!({ "ids": [text("Droid"), text("Film")] }))).unwrap();
+    let filter = from_data::<SearchFilter>(&context(), map(json!({ "ids": [text("Droid"), text("Film")] }))).unwrap();
     assert_usage_error("is an ID of the type Film", filter.ids());
 }
 
