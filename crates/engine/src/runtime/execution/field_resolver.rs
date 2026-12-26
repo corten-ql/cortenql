@@ -669,7 +669,8 @@ fn resolution_result(
     let builder = ResultBuilder { parameters: parameters.clone() };
     let field_type = field_type.clone();
     fetched
-        .and_then(move |fetched| builder.build(&field_type, fetched, false))?
+        // A failure is that of the value, and must not take the place of the access check.
+        .and_then(move |fetched| Ok(builder.build(&field_type, fetched, false).unwrap_or_else(Value::Failed)))?
         .or_else(move |failure| Ok(Value::Failed(locate(failure))))
 }
 
@@ -764,8 +765,10 @@ impl ResultBuilder {
                 let object_name = &data.object_type().name;
                 let object_type = schema.get_object(object_name).filter(|_| schema.is_subtype(name, object_name));
                 object_type.cloned().ok_or_else(|| {
-                    let message = format!("Runtime Object type '{object_name}' is not a possible type for '{name}'.");
-                    UnresolvedTypeException(message)
+                    let is_visible = self.parameters.request.scoped_schema.schema().get_object(object_name).is_some();
+                    // A client must not learn the name of a type that its scope hides.
+                    let found = if is_visible { format!(" '{object_name}'") } else { String::new() };
+                    UnresolvedTypeException(format!("Runtime Object type{found} is not a possible type for '{name}'."))
                 })?
             }
             _ => return Err(illegal_state("ObjectEngineResult must wrap a GraphQLObjectType.")),
