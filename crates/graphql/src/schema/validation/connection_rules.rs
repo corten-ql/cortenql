@@ -1,6 +1,7 @@
 //! Rules for types with `@connection` and `@edge`, after the Relay Connection specification.
 use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef, TypeExpr};
+use crate::schema::literal::Literal;
 
 /// Whether the type has `@connection`.
 fn is_connection(def: TypeDef<'_>) -> bool {
@@ -72,6 +73,14 @@ impl ValidationRule for ConnectionTypeStructureRule {
                 );
                 let location = SchemaLocation::of_field(page_info);
                 context.report_error("CONNECTION_PAGE_INFO_MUST_BE_NON_NULL", message, location);
+            }
+            Some(page_info) if page_info.ty().is_list() || !page_info.base_type().is_object() => {
+                let message = format!(
+                    "@connection type '{name}' must have a 'pageInfo' field that is one object, such as \
+                     pageInfo: PageInfo!."
+                );
+                let location = SchemaLocation::of_field(page_info);
+                context.report_error("CONNECTION_PAGE_INFO_NOT_AN_OBJECT", message, location);
             }
             Some(_) => {}
         }
@@ -215,7 +224,8 @@ impl ValidationRule for StrictConnectionPageInfoRule {
     }
 }
 
-/// The pagination arguments of a field that returns a connection are nullable, and of the usual types.
+/// The pagination arguments of a field that returns a connection are nullable, and of the usual types. If a client can
+/// page in both directions, neither has a default value, since a client cannot ask for both at once.
 pub struct ConnectionArgumentsRule;
 impl ValidationRule for ConnectionArgumentsRule {
     fn id(&self) -> &'static str {
@@ -223,7 +233,7 @@ impl ValidationRule for ConnectionArgumentsRule {
     }
     fn description(&self) -> &'static str {
         "Pagination arguments on @connection-returning fields must be nullable, first and last of type Int, after \
-         and before of type String"
+         and before of type String. With both directions they have no default value"
     }
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
         let ty = arg.ty();
@@ -246,6 +256,18 @@ impl ValidationRule for ConnectionArgumentsRule {
         if !fits {
             let message = format!("{start} of type {expected}.");
             context.report_error("CONNECTION_ARG_HAS_WRONG_TYPE", message, location());
+        }
+        let others = match arg.name() {
+            "first" | "after" => ["last", "before"],
+            _ => ["first", "after"],
+        };
+        let has_default = arg.default_value().is_some_and(|value| *value != Literal::Null);
+        if let Some(other) = field.args().map(|arg| arg.name()).find(|name| has_default && others.contains(name)) {
+            let message = format!(
+                "{start} without a default value, because the field also has '{other}'. A client cannot page in both \
+                 directions at once, so every request with '{other}' would fail."
+            );
+            context.report_error("CONNECTION_ARG_HAS_DEFAULT", message, location());
         }
     }
 }
