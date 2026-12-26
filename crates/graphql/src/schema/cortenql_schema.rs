@@ -76,20 +76,6 @@ impl TypeExpr {
         let all = self.list_nullable.iter().chain([&self.base_type_nullable]);
         all.map(|nullable| if *nullable { '?' } else { '!' }).collect()
     }
-    /// The inverse of [`unparse_wrappers`](Self::unparse_wrappers).
-    pub fn parse(wrappers: &str, base_type: impl Into<String>) -> Result<Self, IllegalArgumentException> {
-        let parse = |c| match c {
-            '?' => Ok(true),
-            '!' => Ok(false),
-            _ => Err(IllegalArgumentException::new(format!("Bad wrapper syntax ({wrappers})."))),
-        };
-        let mut nullable = wrappers.chars().map(parse).collect::<Result<Vec<_>, _>>()?;
-        let Some(base_type_nullable) = nullable.pop() else {
-            let message = format!("At least wrapper needed for basetype ({wrappers}).");
-            return Err(IllegalArgumentException::new(message));
-        };
-        Ok(Self { base_type: base_type.into(), base_type_nullable, list_nullable: nullable })
-    }
 }
 impl fmt::Display for TypeExpr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -623,11 +609,6 @@ impl<'s> Field<'s> {
     pub fn default_value(self) -> Option<&'s Literal> {
         self.data.default_value.as_ref()
     }
-    /// The default value, or null for a nullable input field.
-    pub fn effective_default_value(self) -> Option<&'s Literal> {
-        let is_optional = self.ty().is_nullable() && !self.containing_def().kind().is_output();
-        self.default_value().or(is_optional.then_some(&Literal::Null))
-    }
     /// Like `Type.field`.
     pub fn coordinate(self) -> String {
         format!("{}.{}", self.containing_def().name(), self.name())
@@ -682,10 +663,6 @@ impl<'s> Arg<'s> {
     /// The default value that the schema declares.
     pub fn default_value(self) -> Option<&'s Literal> {
         self.data.default_value.as_ref()
-    }
-    /// The default value, or null if the argument is nullable.
-    pub fn effective_default_value(self) -> Option<&'s Literal> {
-        self.default_value().or(self.ty().is_nullable().then_some(&Literal::Null))
     }
 }
 impl<'s> Definition<'s> for Arg<'s> {

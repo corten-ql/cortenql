@@ -157,27 +157,13 @@ pub fn is_default_scalar(name: &str) -> bool {
 }
 
 /// When to add the `Node` interface or the `node` and `nodes` query fields.
-///
-/// Converts from `bool`: `true` is `Always` and `false` is `Never`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum IncludeNodeSchema {
-    /// Add it.
-    Always,
     /// Leave it out.
     Never,
-    /// Add it when either part is set to `Always`, or when an object or interface implements `Node` or has a
-    /// field of that type.
+    /// Add it when an object or interface implements `Node` or has a field of that type.
     #[default]
     IfUsed,
-}
-impl From<bool> for IncludeNodeSchema {
-    fn from(include: bool) -> Self {
-        if include {
-            Self::Always
-        } else {
-            Self::Never
-        }
-    }
 }
 
 /// Options of [`add_defaults`].
@@ -187,68 +173,8 @@ pub struct AddDefaults {
     pub include_node_definition: IncludeNodeSchema,
     /// When to add `Query.node` and `Query.nodes`.
     pub include_node_queries: IncludeNodeSchema,
-    /// Add `Mutation` and `Subscription` even when nothing extends them.
-    pub force_add_root_types: bool,
     /// Keep definitions that already exist instead of rejecting them.
     pub allow_existing: bool,
-}
-
-/// Options of [`get_default_sdl`].
-#[derive(Debug, Clone, Copy)]
-pub struct DefaultSdlOptions {
-    /// When to add the `Node` interface.
-    pub include_node_definition: IncludeNodeSchema,
-    /// When to add `Query.node` and `Query.nodes`.
-    pub include_node_queries: IncludeNodeSchema,
-    /// Whether to add `PageInfo`. An existing `PageInfo` is still checked when this is set.
-    pub include_page_info: bool,
-    /// Whether to add the root types and the `schema` definition. `Mutation` and `Subscription` are then
-    /// added even when nothing extends them.
-    pub include_root_types: bool,
-}
-impl Default for DefaultSdlOptions {
-    fn default() -> Self {
-        Self {
-            include_node_definition: IncludeNodeSchema::IfUsed,
-            include_node_queries: IncludeNodeSchema::IfUsed,
-            include_page_info: true,
-            include_root_types: true,
-        }
-    }
-}
-
-/// The default definitions as SDL, leaving out whatever `existing` already defines.
-///
-/// Directives and scalars are always part of it. With `existing`, a definition that is already there is
-/// skipped. Fails with an `IllegalStateException` when an existing `PageInfo` is not an object type of the
-/// Relay shape, or when a generated definition cannot be added.
-pub fn get_default_sdl(
-    options: DefaultSdlOptions,
-    existing: Option<&TypeDefinitionRegistry>,
-) -> Result<String, Throwable> {
-    let mut building = TypeDefinitionRegistry::new();
-    let empty = TypeDefinitionRegistry::new();
-    let add = AddDefaults {
-        include_node_definition: options.include_node_definition,
-        include_node_queries: options.include_node_queries,
-        force_add_root_types: options.include_root_types,
-        allow_existing: existing.is_some(),
-    };
-    let mut builder = RegistryBuilder { building: &mut building, extant: existing.unwrap_or(&empty), options: add };
-    builder.add_all(options.include_page_info, options.include_root_types)?;
-    Ok(building.to_sdl())
-}
-
-/// Like [`get_default_sdl`], reading the existing definitions from files.
-#[cfg(test)]
-pub(crate) fn get_default_sdl_for_files<P: AsRef<std::path::Path>>(
-    options: DefaultSdlOptions,
-    files: &[P],
-) -> Result<String, Throwable> {
-    if files.is_empty() {
-        return get_default_sdl(options, None);
-    }
-    get_default_sdl(options, Some(&TypeDefinitionRegistry::parse_files(files)?))
 }
 
 /// Adds the default definitions to `registry`.
@@ -258,67 +184,42 @@ pub(crate) fn get_default_sdl_for_files<P: AsRef<std::path::Path>>(
 /// root type. An existing `PageInfo` is accepted if it has the Relay fields. Root types are not added when
 /// the registry has a `schema` definition.
 pub fn add_defaults(registry: &mut TypeDefinitionRegistry, options: AddDefaults) -> Result<(), Throwable> {
-    let extant = TypeDefinitionRegistry::new();
-    RegistryBuilder { building: registry, extant: &extant, options }.add_all(true, true)
+    RegistryBuilder { registry, options }.add_all()
 }
 
-/// Looks definitions up in both registries and adds to `building`.
+/// Looks definitions up in the registry and adds what is missing.
 struct RegistryBuilder<'a> {
-    building: &'a mut TypeDefinitionRegistry,
-    extant: &'a TypeDefinitionRegistry,
+    registry: &'a mut TypeDefinitionRegistry,
     options: AddDefaults,
 }
 
 impl RegistryBuilder<'_> {
     /// Adds each group of defaults in turn: directives, scalars, `PageInfo`, the node fields, `Node`, then
     /// the root types.
-    fn add_all(&mut self, include_page_info: bool, include_root_types: bool) -> Result<(), Throwable> {
-        self.building.add_sources(DEFAULTS.sources());
+    fn add_all(&mut self) -> Result<(), Throwable> {
+        self.registry.add_sources(DEFAULTS.sources());
         self.add_default_directives()?;
         self.add_standard_scalars()?;
-        if include_page_info {
-            self.add_page_info_type()?;
+        self.add_page_info_type()?;
+        if references_node(self.registry) {
+            if self.options.include_node_queries == IncludeNodeSchema::IfUsed {
+                self.add_node_query_fields()?;
+            }
+            if self.options.include_node_definition == IncludeNodeSchema::IfUsed {
+                self.add_node_interface()?;
+            }
         }
-        let (definition, queries) = (self.options.include_node_definition, self.options.include_node_queries);
-        let used = definition == IncludeNodeSchema::Always
-            || queries == IncludeNodeSchema::Always
-            || references_node(self.building)
-            || references_node(self.extant);
-        let included = |include| include == IncludeNodeSchema::Always || include == IncludeNodeSchema::IfUsed && used;
-        if included(queries) {
-            self.add_node_query_fields()?;
-        }
-        if included(definition) {
-            self.add_node_interface()?;
-        }
-        if include_root_types {
-            self.add_root_types()?;
-        }
-        Ok(())
+        self.add_root_types()
     }
 
-    /// The base definition of a type in either registry.
-    fn get_type(&self, name: &str) -> Option<&Definition> {
-        self.building.get_type(name).or_else(|| self.extant.get_type(name))
-    }
-
-    /// Where a part of either registry is, for an error message.
+    /// Where a part of the registry is, for an error message.
     fn place(&self, span: Option<SourceSpan>) -> String {
-        let place = |registry: &TypeDefinitionRegistry| at(span, registry.sources());
-        match place(self.building) {
-            place if !place.is_empty() => place,
-            _ => place(self.extant),
-        }
+        at(span, self.registry.sources())
     }
 
-    /// Whether either registry has an `extend type` for `name`.
-    fn has_object_extensions(&self, name: &str) -> bool {
-        [&*self.building, self.extant].iter().any(|r| r.object_type_extensions(name).next().is_some())
-    }
-
-    /// Copies the default definition of the type `name` into `building`.
+    /// Copies the default definition of the type `name` into the registry.
     fn add_default_type(&mut self, name: &str) -> Result<(), Throwable> {
-        self.building.add(DEFAULTS.get_type(name).expect("the default schema defines it").clone())
+        self.registry.add(DEFAULTS.get_type(name).expect("the default schema defines it").clone())
     }
 
     /// An existing definition is only acceptable with `allow_existing`.
@@ -330,15 +231,13 @@ impl RegistryBuilder<'_> {
         }
     }
 
-    /// Adds each default directive that neither registry defines. An existing one is an error unless allowed.
+    /// Adds each default directive that the registry does not define. An existing one is an error unless allowed.
     fn add_default_directives(&mut self) -> Result<(), Throwable> {
         for directive in DefaultDirective::VALUES {
             let name = directive.directive_name();
-            let registries = [&*self.building, self.extant];
-            let existing = registries.into_iter().find_map(|r| Some((r, r.directive_definition(name)?)));
-            if let Some((registry, definition)) = existing {
+            if let Some(definition) = self.registry.directive_definition(name) {
                 self.reject_unless_allowed(|| {
-                    let location = match registry.source_location(definition.location()) {
+                    let location = match self.registry.source_location(definition.location()) {
                         Some(l) => format!("{}:{}:{}", l.source_name.unwrap_or_default(), l.line, l.column),
                         None => "unknown".to_owned(),
                     };
@@ -351,15 +250,15 @@ impl RegistryBuilder<'_> {
                 continue;
             }
             let definition = DEFAULTS.directive_definition(name).expect("the default schema defines it");
-            self.building.add(Definition::DirectiveDefinition(definition.clone()))?;
+            self.registry.add(Definition::DirectiveDefinition(definition.clone()))?;
         }
         Ok(())
     }
 
-    /// Adds each default scalar that neither registry defines. An existing one is an error unless allowed.
+    /// Adds each default scalar that the registry does not define. An existing one is an error unless allowed.
     fn add_standard_scalars(&mut self) -> Result<(), Throwable> {
         for name in DEFAULT_SCALARS {
-            if let Some(existing) = self.get_type(name) {
+            if let Some(existing) = self.registry.get_type(name) {
                 let place = self.place(existing.location());
                 self.reject_unless_allowed(|| {
                     format!(
@@ -376,7 +275,7 @@ impl RegistryBuilder<'_> {
 
     /// Adds `PageInfo`, or checks the shape of the one that exists.
     fn add_page_info_type(&mut self) -> Result<(), Throwable> {
-        match self.get_type("PageInfo") {
+        match self.registry.get_type("PageInfo") {
             None => self.add_default_type("PageInfo"),
             Some(Definition::ObjectTypeDefinition(existing)) => validate_page_info_type(existing),
             Some(_) => Err(IllegalStateException::new("PageInfo must be an object type").into()),
@@ -385,7 +284,7 @@ impl RegistryBuilder<'_> {
 
     /// Adds the `Node` interface. An existing one is an error unless allowed.
     fn add_node_interface(&mut self) -> Result<(), Throwable> {
-        let Some(existing) = self.get_type("Node") else { return self.add_default_type("Node") };
+        let Some(existing) = self.registry.get_type("Node") else { return self.add_default_type("Node") };
         let place = self.place(existing.location());
         self.reject_unless_allowed(|| {
             format!(
@@ -398,17 +297,15 @@ impl RegistryBuilder<'_> {
     /// Extends the query type with `node` and `nodes`. An existing field of either name, in its definition or an
     /// extension, is an error unless allowed.
     fn add_node_query_fields(&mut self) -> Result<(), Throwable> {
-        let registries = [&*self.building, self.extant];
         // The schema can have a definition, or an extension of it, that calls the query type something else.
-        let definitions = registries.into_iter().filter_map(TypeDefinitionRegistry::schema_definition);
-        let extensions = registries.into_iter().flat_map(TypeDefinitionRegistry::schema_extensions);
-        let operations = definitions.flat_map(|it| &it.root_operations);
-        let query = operations
-            .chain(extensions.flat_map(|it| &it.root_operations))
+        let definitions = self.registry.schema_definition().into_iter().flat_map(|it| &it.root_operations);
+        let extensions = self.registry.schema_extensions().iter().flat_map(|it| &it.root_operations);
+        let query = definitions
+            .chain(extensions)
             .find(|it| it.0 == OperationType::Query)
             .map_or(name!("Query"), |it| it.1.clone());
-        let definition = self.get_type(&query).and_then(Definition::as_object_type_definition);
-        let extensions = registries.into_iter().flat_map(|registry| registry.object_type_extensions(&query));
+        let definition = self.registry.get_type(&query).and_then(Definition::as_object_type_definition);
+        let extensions = self.registry.object_type_extensions(&query);
         let mut fields = definition.into_iter().flat_map(|it| &it.fields).chain(extensions.flat_map(|it| &it.fields));
         let existing = fields.find(|field| field.name == "node" || field.name == "nodes").map(|field| field.location());
         drop(fields);
@@ -425,31 +322,30 @@ impl RegistryBuilder<'_> {
         if extension.name != query {
             extension.make_mut().name = query;
         }
-        self.building.add(Definition::ObjectTypeExtension(extension))
+        self.registry.add(Definition::ObjectTypeExtension(extension))
     }
 
     /// Adds `Query`, `Mutation` and `Subscription` and a `schema` definition that wires the ones added.
-    /// Does nothing when either registry already has a `schema` definition. `Query` is always added;
-    /// the other two only when they have extensions, unless `force_add_root_types` is set.
+    /// Does nothing when the registry already has a `schema` definition. `Query` is always added;
+    /// the other two only when they have extensions.
     fn add_root_types(&mut self) -> Result<(), Throwable> {
-        if self.building.schema_definition().is_some() || self.extant.schema_definition().is_some() {
+        if self.registry.schema_definition().is_some() {
             return Ok(());
         }
-        let if_needed = !self.options.force_add_root_types;
         self.add_root_type("Query", false)?;
         let mut wiring = "query: Query".to_owned();
-        if self.add_root_type("Mutation", if_needed)? {
+        if self.add_root_type("Mutation", true)? {
             wiring += " mutation: Mutation";
         }
-        if self.add_root_type("Subscription", if_needed)? {
+        if self.add_root_type("Subscription", true)? {
             wiring += " subscription: Subscription";
         }
-        self.building.parse_more(&format!("schema {{ {wiring} }}"), SDL_FILENAME)
+        self.registry.parse_more(&format!("schema {{ {wiring} }}"), SDL_FILENAME)
     }
 
     /// Returns whether the type was added. Its extensions provide the fields, if there are any.
     fn add_root_type(&mut self, name: &str, if_needed: bool) -> Result<bool, Throwable> {
-        if let Some(existing) = self.get_type(name) {
+        if let Some(existing) = self.registry.get_type(name) {
             let place = self.place(existing.location());
             self.reject_unless_allowed(|| {
                 format!(
@@ -460,7 +356,7 @@ impl RegistryBuilder<'_> {
             })?;
             return Ok(false);
         }
-        let has_extensions = self.has_object_extensions(name);
+        let has_extensions = self.registry.object_type_extensions(name).next().is_some();
         if if_needed && !has_extensions {
             return Ok(false);
         }
@@ -469,7 +365,7 @@ impl RegistryBuilder<'_> {
         } else {
             r#" { _: String @deprecated(reason: "Dummy field to ensure root type is valid. Do not use.") }"#
         };
-        self.building.parse_more(&format!(r#"type {name} @scope(to: ["*"]){fields}"#), SDL_FILENAME)?;
+        self.registry.parse_more(&format!(r#"type {name} @scope(to: ["*"]){fields}"#), SDL_FILENAME)?;
         Ok(true)
     }
 }

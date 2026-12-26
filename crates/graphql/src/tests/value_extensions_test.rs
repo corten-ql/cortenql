@@ -1,15 +1,12 @@
 use apollo_compiler::ast::{Definition, Document, Type, Value};
 use apollo_compiler::{name, Node};
 use cortenql_errors::throwable::IllegalStateException;
-use serde_json::{json, Value as JsonValue};
 
 use crate::ast_node::{parse_document, AstNode};
 use crate::extensions::is_parent_field;
 use crate::parsed_selections::FragmentDefinitions;
 use crate::tests::{schema, schema_with_defaults};
-use crate::value_extensions::{
-    collect_variable_references, collect_variable_references_following_fragments, raw_value,
-};
+use crate::value_extensions::{collect_variable_references, collect_variable_references_following_fragments};
 use crate::variable_usage_info_visitor::{
     collect_all_variable_usages, collect_variable_definitions, collect_variable_usages, combine_input_types,
 };
@@ -19,31 +16,6 @@ pub(super) fn literal(text: &str) -> Node<Value> {
     let document = parse_document(&format!("{{ field(arg: {text}) }}")).unwrap();
     let operation = document.definitions[0].as_operation_definition().unwrap();
     operation.selection_set[0].as_field().unwrap().arguments[0].value.clone()
-}
-
-#[test]
-fn raw_values() {
-    let variables = json!({ "var1": 42 });
-    let raw = |text: &str| raw_value(&literal(text), variables.as_object().unwrap());
-    let cases = [
-        (r#""string_value""#, json!("string_value")),
-        ("1234", json!(1234)),
-        ("true", json!(true)),
-        ("1.34", json!(1.34)),
-        ("null", JsonValue::Null),
-        ("enum_value", json!("enum_value")),
-        ("$var1", json!(42)),
-        ("$unset", JsonValue::Null),
-        (r#"[1.34, 1234, "string_value"]"#, json!([1.34, 1234, "string_value"])),
-        ("{ floatVal: 1.34, intVal: 1234, refVal: $var1 }", json!({"floatVal": 1.34, "intVal": 1234, "refVal": 42})),
-        // Java narrows numbers without complaint.
-        ("4294967297", json!(1)),
-        ("-2147483649", json!(i32::MAX)),
-        ("0.1234567890123", json!(0.12345679)),
-    ];
-    for (text, expected) in cases {
-        assert_eq!(raw(text), expected, "{text}");
-    }
 }
 
 fn names(references: impl IntoIterator<Item = impl ToString>) -> Vec<String> {

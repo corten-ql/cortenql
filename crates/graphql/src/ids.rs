@@ -1,15 +1,8 @@
 //! Which fields hold global IDs, and of which type.
-use apollo_compiler::ast::{Directive, DirectiveList, FieldDefinition, InputValueDefinition};
-use apollo_compiler::schema::ObjectType;
+use apollo_compiler::ast::{Directive, DirectiveList, InputValueDefinition};
 use apollo_compiler::Node;
 
 const ID_OF: &str = "idOf";
-
-/// True for the `id` field of a `Node` implementation and for any field with `@idOf`.
-pub fn is_global_id(field: &FieldDefinition, parent_type: &ObjectType) -> bool {
-    field.name == "id" && parent_type.implements_interfaces.iter().any(|i| i.name == "Node")
-        || id_of_directive(&field.directives).is_some()
-}
 
 /// Input fields never fall back to the parent type. Panics when `@idOf` is missing.
 pub fn global_id_type_input(field: &InputValueDefinition) -> String {
