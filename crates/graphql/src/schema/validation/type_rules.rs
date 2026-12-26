@@ -135,8 +135,8 @@ const RUST_KEYWORDS: [&str; 36] = [
     "struct", "trait", "true", "type", "unsafe", "use", "where", "while", "yield",
 ];
 
-/// Whether the text can be a type in generated code: a name with its path, which can have others in `<>`, or several
-/// in `()`. The generated code is in a module of its own, so only the types of Rust itself need no path.
+/// Whether the text can be a type in generated code: a name with its path, which can have others in `<>`, or any number
+/// of them in `()`. The generated code is in a module of its own, so only the types of Rust itself need no path.
 fn is_rust_type(class: &str) -> bool {
     after_type(class).is_some_and(str::is_empty)
 }
@@ -144,7 +144,8 @@ fn is_rust_type(class: &str) -> bool {
 fn after_type(text: &str) -> Option<&str> {
     let text = text.trim_start();
     if let Some(types) = text.strip_prefix('(') {
-        return after_types(types, ')');
+        let after_unit = types.trim_start().strip_prefix(')').map(str::trim_start);
+        return after_unit.or_else(|| after_types(types, ')'));
     }
     let mut rest = text.strip_prefix("::").unwrap_or(text);
     let mut names = vec![];
