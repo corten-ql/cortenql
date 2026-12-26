@@ -1151,12 +1151,16 @@ impl<'a> Validator<'a> {
         Ok(fields)
     }
 
+    /// Looks for conflicts in `fields` and in everything below them. `path` leads to them.
     fn find_shape_conflicts(
         &mut self,
         fields: FieldMap<'a>,
         path: &[&Name],
         conflicts: &mut Vec<Conflict<'a>>,
     ) -> Checked {
+        if is_in_circle(path) {
+            return Ok(());
+        }
         for (key, same_key) in fields {
             self.count_steps(same_key.len())?;
             if !self.checked_shapes.insert(addresses(&same_key)) {
@@ -1216,6 +1220,9 @@ impl<'a> Validator<'a> {
         path: &[&Name],
         conflicts: &mut Vec<Conflict<'a>>,
     ) -> Checked {
+        if is_in_circle(path) {
+            return Ok(());
+        }
         for (key, same_key) in fields {
             let path = [path, &[key]].concat();
             for group in self.group_by_common_parents(same_key) {
@@ -1263,6 +1270,12 @@ impl<'a> Validator<'a> {
     }
 }
 
+/// Whether a path is longer than any document allows, so that it goes around in fragments that spread each other. Several
+/// circles of different lengths have so many combinations of fields that following them would overflow the stack. The
+/// document is refused because of the circles anyway.
+fn is_in_circle(path: &[&Name]) -> bool {
+    path.len() > MAX_SELECTION_DEPTH
+}
 fn address(field: &Node<Field>) -> usize {
     std::ptr::from_ref::<Field>(field).addr()
 }

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A small query can no longer end the process of the server. If its fragments spread each other in several circles, 2.5 KB were enough to overflow the stack while the query was checked, before any resolver or access check. Now it only gets the errors about the circles.
 - A client with a scope can no longer read a field that its scope hides through an interface. If a type implements an interface only in an extension for another scope, `... on` that interface gave the fields of the type to everybody, although asking for them directly was refused. Now such a fragment does not apply to the type for a client that does not see that it implements the interface.
 - `ctx.query` and `ctx.mutation` fail if a variable has no value. Before, the argument was left out without a word: after `ctx.query("posts(author: $author)", variables)` with a value for `auther`, the resolver got the posts of everybody. To leave a value out on purpose, declare the variable with a nullable type, as in `query ($author: String) { posts(author: $author) }`. Fields without `query { .. }` around them now also have the types of their values checked.
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.

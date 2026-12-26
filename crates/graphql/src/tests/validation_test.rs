@@ -69,3 +69,21 @@ fn documents_that_take_too_much_work_are_refused() {
         assert_eq!([ValidationErrorType::MaxValidationStepsExceeded], errors(text)[..]);
     }
 }
+
+/// The fields of all circles together are the same again only after as many levels as the product of their lengths.
+#[test]
+fn fragments_in_circles_do_not_overflow_the_stack() {
+    let lengths = [2, 3, 5, 7, 11, 13, 17];
+    let spreads: String = lengths.iter().map(|length| format!("...F{length}_0 ")).collect();
+    let mut text = format!("{{ a {{ {spreads} }} }}");
+    for length in lengths {
+        for i in 0..length {
+            text += &format!(" fragment F{length}_{i} on Query {{ a {{ ...F{length}_{} }} }}", (i + 1) % length);
+        }
+    }
+    let errors = validate_document(&super::schema("type Query { a: Query }"), &parse_document(&text).unwrap());
+    let is_expected = |error: &ValidationError| {
+        matches!(error.error_type, ValidationErrorType::FragmentCycle | ValidationErrorType::SubselectionRequired)
+    };
+    assert!(!errors.is_empty() && errors.iter().all(is_expected), "{errors:?}");
+}
