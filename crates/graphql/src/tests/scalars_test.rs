@@ -228,6 +228,10 @@ fn small_and_big_numbers() {
     assert_fails(BIG_INTEGER.parse_value(&number("1e501")), CoercionStage::ParseValue, "Expected type 'BigInteger'");
     assert_fails(parse_literal(&BIG_INTEGER, "1e501"), CoercionStage::ParseLiteral, "Unable to turn AST input");
 
+    // The smallest exponent that fits in 64 bits.
+    let smallest = "1e-9223372036854775808";
+    assert_fails(parse_literal(&BIG_INTEGER, smallest), CoercionStage::ParseLiteral, "value=1E-9223372036854775808");
+
     let precise = "0.1234567890123456789012345678901234567890";
     assert_eq!(BIG_DECIMAL.parse_value(&json!(precise)).unwrap().to_string(), precise);
     assert_eq!(to_literal(&BIG_DECIMAL, number(precise)), precise);
