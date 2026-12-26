@@ -315,9 +315,9 @@ impl SelectionSet {
 
     /// Puts the selections together in order.
     ///
-    /// The parent types must be the same, or an abstract type with one of its object types. This
-    /// happens if selections reach the same field through an interface and an implementation of it.
-    /// The result is then on the object type. Fails for an empty list.
+    /// The parent types can differ if selections reach the same field through an interface and an implementation of
+    /// it. The result is on the most specific one. The selections of a type that does not include it, as with two
+    /// unrelated interfaces, go in a fragment on their own type. Fails for an empty list.
     pub fn merge(sets: &[Arc<Self>], schema: &EngineSchema) -> Result<Arc<Self>, Throwable> {
         let Some((first, rest)) = sets.split_first() else {
             return Err(IllegalArgumentException("No selection sets to merge".into()).into());
@@ -325,10 +325,25 @@ impl SelectionSet {
         if rest.is_empty() {
             return Ok(first.clone());
         }
-        let mut merged = Self::new(first.parent_type.clone(), Vec::new());
+        let parent_type = rest.iter().fold(&first.parent_type, |narrowest, set| {
+            if includes(narrowest, &set.parent_type, schema) {
+                &set.parent_type
+            } else {
+                narrowest
+            }
+        });
+        let mut merged = Self::new(parent_type.clone(), Vec::new());
         for set in sets {
-            merged.parent_type = merge_parent_types(&merged.parent_type, &set.parent_type, schema)?.clone();
-            merged.selections.extend_from_slice(&set.selections);
+            if includes(&set.parent_type, parent_type, schema) {
+                merged.selections.extend_from_slice(&set.selections);
+            } else {
+                merged.selections.push(Selection::InlineFragment(InlineFragment {
+                    selection_set: set.clone(),
+                    constraints: Constraints::Unconstrained.narrow_to_impls(&set.parent_type, schema)?,
+                    variable_references: Vec::new(),
+                    inline_fragment: None,
+                }));
+            }
             merged.enclosing_variable_references.extend_from_slice(&set.enclosing_variable_references);
             merged.conditionally_excluded_coordinates.extend(set.conditionally_excluded_coordinates.iter().cloned());
         }
@@ -374,20 +389,10 @@ impl SelectionSet {
     }
 }
 
-/// The more specific of two parent types: either one if they are equal, or the object type if the
-/// other is an abstract type that it belongs to. Fails for any other pair.
-fn merge_parent_types<'a>(a: &'a Name, b: &'a Name, schema: &EngineSchema) -> Result<&'a Name, Throwable> {
-    let is_possible = |abstract_type: &Name, object_type: &Name| {
-        schema.schema().get_object(object_type).is_some()
-            && schema.rels().possible_object_types(abstract_type).is_ok_and(|types| types.contains(object_type))
-    };
-    if a == b || is_possible(b, a) {
-        Ok(a)
-    } else if is_possible(a, b) {
-        Ok(b)
-    } else {
-        Err(IllegalArgumentException(format!("Cannot merge selection sets on `{a}` and `{b}`")).into())
-    }
+/// Whether each selection on `wide` is also valid on `narrow`: they are the same type, or `narrow` implements `wide` or
+/// is a member of it.
+fn includes(wide: &Name, narrow: &Name, schema: &EngineSchema) -> bool {
+    wide == narrow || schema.schema().is_subtype(wide, narrow)
 }
 
 /// Converts planned selections back to syntax.
