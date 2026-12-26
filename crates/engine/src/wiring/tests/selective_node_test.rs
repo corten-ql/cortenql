@@ -246,6 +246,43 @@ async fn fragments() {
     engine.assert_data("{ x }", json!({ "x": 1 })).await;
 }
 
+/// A type can give a field a more exact type than its interfaces do, so the selections of one field can be on several.
+#[tokio::test]
+async fn selections_on_different_interfaces() {
+    let sdl = "extend type Query { repo: Repo }
+        interface Named { name: String friend: Named } interface Actor { login: String }
+        interface User implements Actor & Named { name: String friend: Named login: String }
+        type Bot implements User & Actor & Named & Node { id: ID! name: String friend: Bot login: String x: Int }
+        interface Owned { owner: Named } interface Run { owner: Actor } interface Kept { owner: User }
+        type Repo implements Owned & Run & Kept { owner: User }";
+    let bot = json!({ "__typename": "Bot", "name": "Ann", "login": "ann", "x": 1,
+        "friend": { "name": "Bob", "login": "bob", "x": 2 } });
+    let plain = module(sdl).object("Query.repo", json!({ "owner": bot.clone() })).engine();
+    let selective = module(sdl)
+        .object("Query.repo", json!({}))
+        .field("Repo.owner", refer("Bot", "1"))
+        .node("Bot", selective_node("Bot", move |_, selections| Ok(pick(selections, "Bot", bot.clone()))))
+        .engine();
+    for (selections, owner) in [
+        ("... on Owned { owner { name } } ... on Run { owner { login } }", json!({ "name": "Ann", "login": "ann" })),
+        ("... on Run { owner { login } } ... on Kept { owner { name } }", json!({ "login": "ann", "name": "Ann" })),
+        (
+            "... on Run { owner { ... on Bot { x } } } ... on Owned { owner { friend { name } } }
+             ... on Kept { owner { friend { ... on Actor { login } } } }",
+            json!({ "x": 1, "friend": { "name": "Bob", "login": "bob" } }),
+        ),
+        (
+            "... on Run { owner { login @skip(if: true) } } ... on Owned { owner { name @include(if: true) } }",
+            json!({ "name": "Ann" }),
+        ),
+    ] {
+        for engine in [&plain, &selective] {
+            let query = format!("{{ repo {{ {selections} }} }}");
+            engine.assert_data(&query, json!({ "repo": { "owner": owner } })).await;
+        }
+    }
+}
+
 #[tokio::test]
 async fn skipped_selections_do_not_hide_required_ones() {
     // All selections of the client are skipped.

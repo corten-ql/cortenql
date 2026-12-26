@@ -222,8 +222,8 @@ fn contains_defer_directive() {
 #[test]
 fn merge() {
     let schema = plain_schema(
-        "type Query { node: Node, union: U, y: Int } interface Node { id: ID } type A implements Node { id: ID }
-         union U = A",
+        "type Query { node: Node, union: U, y: Int } interface Node { id: ID }
+         interface Named implements Node { id: ID } type A implements Node & Named { id: ID } union U = A",
     );
     let fields = new_set("Query", vec![new_field("x", None)]);
     let show = reference("show", VariableUse::ConditionalDirective);
@@ -251,9 +251,12 @@ fn merge() {
             assert_eq!(sets.iter().map(|set| set.selections.len()).sum::<usize>(), merged.selections.len());
         }
     }
-    let incompatible = ["Node", "Node", "U"].map(|type_name| new_set(type_name, vec![]));
-    let error = failure::<IllegalArgumentException>(SelectionSet::merge(&incompatible, &schema));
-    assert_eq!("Cannot merge selection sets on `Node` and `U`", (*error).to_string());
+    let on = |type_name| new_set(type_name, vec![new_field("id", None)]);
+    let merged = SelectionSet::merge(&["Node", "Named", "Node"].map(on), &schema).unwrap();
+    assert_eq!(("Named", 3), (merged.parent_type.as_str(), merged.selections.len()), "Named implements Node");
+    let merged = SelectionSet::merge(&["Node", "U", "Node"].map(on), &schema).unwrap();
+    assert_eq!(merged.parent_type, "Node");
+    assert_eq!("id ... { ... on U { id } } id", print(&merged.to_ast(schema.schema())));
 }
 
 #[test]
