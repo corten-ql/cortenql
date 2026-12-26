@@ -174,7 +174,7 @@ pub fn engine_for(case: &Case, schema: EngineSchema, visible: EngineSchema) -> R
     let module = ModuleResolvers::of_executors("conformance", resolvers, nodes);
     let factory = DispatcherRegistryFactory {
         checker_executor_factory: Arc::new(checkers),
-        ..DispatcherRegistryFactory::new(&schema)
+        ..DispatcherRegistryFactory::default()
     };
     let registry = factory.create(&schema, &[module], &[])?;
     Ok(EngineFactory::new(FullSchema::from(schema.clone()), EngineConfiguration::default(), registry).create(visible))

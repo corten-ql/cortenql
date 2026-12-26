@@ -5,7 +5,6 @@ mod module_resolvers_test;
 mod required_selection_set_graph_test;
 mod required_selections_validators_test;
 mod type_compatibility_test;
-mod validator_test;
 mod variable_validators_test;
 
 use std::sync::Arc;
@@ -26,8 +25,6 @@ use cortenql_errors::throwable::Throwable;
 use futures_util::future::BoxFuture;
 
 use super::TypeOrFieldCoordinate;
-use crate::runtime::resolvers::dispatcher::RequiredSelectionSetRegistry;
-use crate::runtime::tests::mock_registry::MockRegistry;
 
 type Variables = Vec<Arc<dyn VariablesResolver>>;
 
@@ -144,10 +141,6 @@ impl CheckerExecutor for TestChecker {
     ) -> BoxFuture<'a, Result<CheckerResult, Throwable>> {
         unreachable!("only validated")
     }
-}
-
-fn registry(mock: MockRegistry) -> Arc<dyn RequiredSelectionSetRegistry> {
-    Arc::new(mock)
 }
 
 #[track_caller]

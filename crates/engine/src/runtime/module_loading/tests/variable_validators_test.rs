@@ -5,14 +5,13 @@ use std::sync::Arc;
 use cortenql_errors::throwable::Throwable;
 use serde_json::json;
 
-use super::{at, registry, Variables};
+use super::{at, Variables};
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables, FromArgument, VariablesResolver};
-use crate::runtime::module_loading::executor_validator::RequiredSelectionsValidationCtx;
-use crate::runtime::module_loading::validator::Validator;
+use crate::runtime::module_loading::executor_validator::required_at;
 use crate::runtime::module_loading::variable_validators::{
-    FromArgumentVariablesHaveValidPaths, FromFieldVariablesAreNotConditions, FromFieldVariablesHaveValidPaths,
+    validate_conditions_use_no_fields, validate_variables_from_arguments, validate_variables_from_fields,
     InvalidVariableException,
 };
 use crate::runtime::tests::mock_registry::MockRegistry;
@@ -31,8 +30,8 @@ fn check_arguments(sdl: &str, field: &str, selections: &str, variables: &[(&str,
     };
     let variables = variables.iter().map(variable).collect();
     let mock = MockRegistry::default().field_checker(field, selections, variables);
-    let context = RequiredSelectionsValidationCtx { coordinate: at(field), registry: registry(mock) };
-    FromArgumentVariablesHaveValidPaths::new(plain_schema(sdl)).validate(&context)
+    let coordinate = at(field);
+    validate_variables_from_arguments(&plain_schema(sdl), &coordinate, &required_at(&mock, &coordinate))
 }
 
 type ArgumentCase = (&'static str, &'static str, &'static str, &'static [(&'static str, &'static str)]);
@@ -218,7 +217,7 @@ struct Selections<'a> {
     from_query: &'a [(&'a str, &'a str)],
 }
 impl Selections<'_> {
-    fn context(&self, coordinate: &str) -> RequiredSelectionsValidationCtx {
+    fn mock(&self, coordinate: &str) -> MockRegistry {
         let type_name = at(coordinate).type_name;
         let parse = |type_name: &str, text: Option<&str>| text.map(|text| parse_selections(type_name, text).unwrap());
         let (object, query) = (parse(&type_name, self.object), parse("Query", self.query));
@@ -240,14 +239,22 @@ impl Selections<'_> {
         if let Some(query) = self.query {
             mock = mock.field_resolver_on("Query", coordinate, query, resolvers);
         }
-        RequiredSelectionsValidationCtx { coordinate: at(coordinate), registry: registry(mock) }
+        mock
     }
+}
+fn check_fields(sdl: &str, coordinate: &str, mock: &MockRegistry) -> Result<(), Throwable> {
+    let coordinate = at(coordinate);
+    validate_variables_from_fields(&plain_schema(sdl), &coordinate, &required_at(mock, &coordinate))
+}
+fn check_conditions(coordinate: &str, mock: &MockRegistry) -> Result<(), Throwable> {
+    let coordinate = at(coordinate);
+    validate_conditions_use_no_fields(&coordinate, &required_at(mock, &coordinate))
 }
 
 /// Validates object selections that use the variable `$var`, which has the value at `path`.
 fn check_path(sdl: &str, coordinate: &str, object: &str, path: &str) -> Result<(), Throwable> {
     let selections = Selections { object: Some(object), from_object: &[("var", path)], ..Default::default() };
-    FromFieldVariablesHaveValidPaths::new(plain_schema(sdl)).validate(&selections.context(coordinate))
+    check_fields(sdl, coordinate, &selections.mock(coordinate))
 }
 
 #[test]
@@ -386,7 +393,7 @@ fn invalid_variables_from_fields() {
 #[test]
 fn variables_from_fields_of_other_selections() {
     let validate = |sdl: &str, coordinate: &str, selections: Selections| {
-        FromFieldVariablesHaveValidPaths::new(plain_schema(sdl)).validate(&selections.context(coordinate))
+        check_fields(sdl, coordinate, &selections.mock(coordinate))
     };
     let sdl = "type Query { x: Int, y(a: Int!): Int!, z(c: Int): Query!, w: Int! }
         type Obj { x: Int, y(a: Int!): Int! }";
@@ -430,8 +437,7 @@ fn a_resolver_and_a_checker_can_have_the_same_variable() {
         let mock = MockRegistry::default()
             .field_resolver("Query.x", of_resolver, variables(of_resolver))
             .field_checker("Query.x", of_checker, variables(of_checker));
-        let context = RequiredSelectionsValidationCtx { coordinate: at("Query.x"), registry: registry(mock) };
-        FromFieldVariablesHaveValidPaths::new(plain_schema(sdl)).validate(&context)
+        check_fields(sdl, "Query.x", &mock)
     };
     validate("y(a: $var), z").unwrap();
     assert!(invalid(validate("y(a: $var), z: w")).reason.contains("Types not compatible"));
@@ -455,25 +461,22 @@ fn conditions_on_variables_from_fields() {
     ];
     for (coordinate, object, query) in cases {
         let selections = Selections { object, query, from_object: &[("var", "z")], ..Default::default() };
-        let error = invalid(FromFieldVariablesAreNotConditions.validate(&selections.context(coordinate)));
+        let error = invalid(check_conditions(coordinate, &selections.mock(coordinate)));
         assert_eq!("var", error.variable_name);
     }
     let from_query =
         Selections { query: Some("y @include(if: $var), q"), from_query: &[("var", "q")], ..Default::default() };
-    invalid(FromFieldVariablesAreNotConditions.validate(&from_query.context("Query.x")));
+    invalid(check_conditions("Query.x", &from_query.mock("Query.x")));
 
     for object in ["y(a: $var), z", "y(a: $var) @include(if: true), z @skip(if: false)"] {
         let selections = Selections { object: Some(object), from_object: &[("var", "z")], ..Default::default() };
-        FromFieldVariablesAreNotConditions.validate(&selections.context("Query.x")).unwrap();
+        check_conditions("Query.x", &selections.mock("Query.x")).unwrap();
     }
 }
 
 #[test]
 fn conditions_on_other_variables() {
-    let validate = |mock| {
-        let context = RequiredSelectionsValidationCtx { coordinate: at("Query.x"), registry: registry(mock) };
-        FromFieldVariablesAreNotConditions.validate(&context)
-    };
+    let validate = |mock: MockRegistry| check_conditions("Query.x", &mock);
     let variables = |selections: &str, variable: SelectionSetVariable| -> Variables {
         let selections = parse_selections("Query", selections).unwrap();
         from_selection_set_variables(Some(&selections), None, &[variable], false, None).unwrap()

@@ -7,11 +7,10 @@
 //! 2. `dispatcher_registry_factory::DispatcherRegistryFactory` creates the executors of all modules, asks the
 //!    checker factory for the checkers of every field and object type, and wraps them into the dispatchers of a
 //!    `DispatcherRegistry`.
-//! 3. `executor_validator::ExecutorValidator` then checks every executor and everything that it requires. The
-//!    rules are small `validator::Validator`s: `resolver_validators`, `checker_validators`,
-//!    `required_selections_validators` (with `required_selection_set_graph` for cycles) and
-//!    `variable_validators`. `missing_resolver_validator` can also demand a resolver for everything that is
-//!    marked with `@resolver`.
+//! 3. `executor_validator::validate_executors` then checks every executor and everything that it requires. The
+//!    rules are functions in `resolver_validators`, `checker_validators`, `required_selections_validators` (with
+//!    `required_selection_set_graph` for cycles) and `variable_validators`. `missing_resolver_validator` can also
+//!    demand a resolver for everything that is marked with `@resolver`.
 //!
 //! `default_id_validator` checks the default values in the schema that are global IDs.
 //!
@@ -33,7 +32,6 @@ pub mod required_selection_set_graph;
 pub mod required_selections_validators;
 pub mod resolver_validators;
 mod type_compatibility;
-pub mod validator;
 pub mod variable_validators;
 
 #[cfg(test)]

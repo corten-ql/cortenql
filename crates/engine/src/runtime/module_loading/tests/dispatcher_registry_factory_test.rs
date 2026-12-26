@@ -12,13 +12,11 @@ use crate::runtime::module_loading::checker_validators::{
     CheckerOnParentFieldException, ParentFieldInCheckerSelectionSetException,
 };
 use crate::runtime::module_loading::dispatcher_registry_factory::DispatcherRegistryFactory;
-use crate::runtime::module_loading::executor_validator::ExecutorValidator;
-use crate::runtime::module_loading::missing_resolver_validator::{MissingResolverValidator, MissingResolversException};
+use crate::runtime::module_loading::missing_resolver_validator::MissingResolversException;
 use crate::runtime::module_loading::module_resolvers::ModuleResolvers;
 use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
 use crate::runtime::module_loading::required_selections_validators::RequiredSelectionsAreInvalid;
 use crate::runtime::module_loading::resolver_validators::SelectiveResolverOnMutationException;
-use crate::runtime::module_loading::validator::{Invalid, Unvalidated};
 use crate::runtime::resolvers::dispatcher::{DispatcherRegistry, RequiredSelectionSetRegistry};
 use crate::runtime::tests::failure;
 
@@ -91,12 +89,9 @@ impl CheckerExecutorFactory for Checkers {
 const SCHEMA: &str = "type Foo implements Node { id: ID!, a: Int, b: Int }
     extend type Query { foo: Foo }";
 
-fn factory(schema: &EngineSchema) -> DispatcherRegistryFactory {
-    DispatcherRegistryFactory::new(schema)
-}
 fn create(modules: &[ModuleResolvers]) -> Result<Arc<DispatcherRegistry>, Throwable> {
     let schema = schema(SCHEMA);
-    factory(&schema).create(&schema, modules, &[])
+    DispatcherRegistryFactory::default().create(&schema, modules, &[])
 }
 
 #[test]
@@ -115,7 +110,7 @@ fn registers_resolvers_and_checkers() {
         ("Other.x", Arc::default()),
     ]);
     let checker_executor_factory = Arc::new(Checkers(checkers));
-    let factory = DispatcherRegistryFactory { checker_executor_factory, ..factory(&schema) };
+    let factory = DispatcherRegistryFactory { checker_executor_factory, ..Default::default() };
     let registry = factory.create(&schema, &[first, second, third, module("empty", vec![])], &[]).unwrap();
 
     assert_eq!(2, registry.field_resolvers.len());
@@ -138,7 +133,7 @@ fn modules_that_can_not_be_loaded_are_skipped() {
 
     let schema = schema("extend type Query { broken: Int }");
     let broken = module_of("broken", &[BROKEN], Executors::default());
-    failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[broken], &[]));
+    failure::<IllegalArgumentException>(DispatcherRegistryFactory::default().create(&schema, &[broken], &[]));
 }
 
 #[test]
@@ -153,48 +148,12 @@ fn two_resolvers_for_the_same_coordinate() {
 
     let schema = schema(SCHEMA);
     let [module, builtin] = modules("Foo.a");
-    let error = failure::<IllegalArgumentException>(factory(&schema).create(&schema, &[module], &[builtin]));
+    let error = failure::<IllegalArgumentException>(DispatcherRegistryFactory::default().create(
+        &schema,
+        &[module],
+        &[builtin],
+    ));
     assert_contains(&error, &["Cannot replace built-in field resolver for Foo.a: registration from module "]);
-}
-
-#[test]
-fn every_kind_of_validator_runs() {
-    let schema = schema(SCHEMA);
-    let unvalidated = || ExecutorValidator {
-        node_resolvers: Arc::new(Unvalidated),
-        field_resolvers: Arc::new(Unvalidated),
-        required_selections: Arc::new(Unvalidated),
-        checkers: Arc::new(Unvalidated),
-    };
-    let check = |validator: ExecutorValidator, ids: &[TestResolver], checkers: Arc<Checkers>| {
-        let validator = Arc::new(validator);
-        let factory = DispatcherRegistryFactory { validator, checker_executor_factory: checkers, ..factory(&schema) };
-        factory.create(&schema, &[module("test", ids.to_vec())], &[])
-    };
-    let none = || Arc::new(Checkers::default());
-    let requiring = || TestChecker::requiring(&[("key", "Foo", "b")]);
-    let plain = [TestResolver::new("Foo.a"), TestResolver::new("Foo")];
-    let required = [TestResolver::requiring("Foo.a", "b")];
-    let valid = [required[0].clone(), TestResolver::new("Foo")];
-    check(unvalidated(), &valid, Checkers::one("Foo", requiring())).unwrap();
-
-    let nodes = || ExecutorValidator { node_resolvers: Arc::new(Invalid), ..unvalidated() };
-    let fields = || ExecutorValidator { field_resolvers: Arc::new(Invalid), ..unvalidated() };
-    let selections = || ExecutorValidator { required_selections: Arc::new(Invalid), ..unvalidated() };
-    let checkers = || ExecutorValidator { checkers: Arc::new(Invalid), ..unvalidated() };
-    for (result, what) in [
-        (check(nodes(), &plain, none()), "node resolver"),
-        (check(fields(), &plain, none()), "field resolver"),
-        (check(selections(), &required, none()), "selections of a resolver"),
-        (check(selections(), &[], Checkers::one("Foo.a", requiring())), "selections of a field checker"),
-        (check(selections(), &[], Checkers::one("Foo", requiring())), "selections of a type checker"),
-        (check(checkers(), &[], Checkers::one("Foo.a", TestChecker::default())), "field checker"),
-        (check(checkers(), &[], Checkers::one("Foo", TestChecker::default())), "type checker"),
-    ] {
-        assert!(result.is_err(), "{what}");
-    }
-    // Nothing to validate.
-    check(selections(), &plain, Checkers::one("Foo", TestChecker::default())).unwrap();
 }
 
 #[test]
@@ -204,7 +163,7 @@ fn default_validation_of_resolvers() {
         extend type Mutation { stayFoo: StayFooMutations }
         type StayFooMutations @namespaceType { doThing(id: ID!): String }";
     let schema = schema(sdl);
-    let check = |resolvers| factory(&schema).create(&schema, &[module("test", resolvers)], &[]);
+    let check = |resolvers| DispatcherRegistryFactory::default().create(&schema, &[module("test", resolvers)], &[]);
     let defer = check(vec![TestResolver::requiring("Foo.a", "... on Foo @defer { b }")]);
     assert_contains(&failure::<IllegalArgumentException>(defer), &["@defer", "Foo.a"]);
     let selective = TestResolver { is_selective: true, ..TestResolver::new("StayFooMutations.doThing") };
@@ -220,7 +179,7 @@ fn default_validation_of_checkers() {
     );
     let check = |coordinate, checker| {
         let checker_executor_factory = Checkers::one(coordinate, checker);
-        let factory = DispatcherRegistryFactory { checker_executor_factory, ..factory(&schema) };
+        let factory = DispatcherRegistryFactory { checker_executor_factory, ..Default::default() };
         factory.create(&schema, &[], &[])
     };
     for (coordinate, description) in [("User.id", "Field checker for User.id"), ("User", "Type checker for User")] {
@@ -235,8 +194,10 @@ fn default_validation_of_checkers() {
         "... on Nope { parent { name } }",
         "fragment Main on User { ...F } fragment F on User { friend { ...F } }",
     ] {
-        let checker = TestChecker::requiring(&[("rss", "User", malformed)]);
-        failure::<RequiredSelectionsAreInvalid>(check("User", checker));
+        for coordinate in ["User", "User.id"] {
+            let checker = TestChecker::requiring(&[("rss", "User", malformed)]);
+            failure::<RequiredSelectionsAreInvalid>(check(coordinate, checker));
+        }
     }
 }
 
@@ -254,7 +215,7 @@ fn checkers_that_would_never_run_are_refused() {
         ("Mutation", "the root type Mutation"),
     ] {
         let checker_executor_factory = Checkers::one(coordinate, TestChecker::default());
-        let factory = DispatcherRegistryFactory { checker_executor_factory, ..factory(&schema) };
+        let factory = DispatcherRegistryFactory { checker_executor_factory, ..Default::default() };
         let error = failure::<IllegalArgumentException>(factory.create(&schema, &[], &[]));
         assert_contains(&error, &[&format!("The access check for {expected} would never run.")]);
     }
@@ -263,8 +224,8 @@ fn checkers_that_would_never_run_are_refused() {
 #[test]
 fn missing_resolvers() {
     let schema = schema("type Foo { a: Int @resolver }");
-    let missing_resolver_validator = Arc::new(MissingResolverValidator::new(schema.clone()));
-    let factory = DispatcherRegistryFactory { missing_resolver_validator, ..factory(&schema) };
+    DispatcherRegistryFactory::default().create(&schema, &[], &[]).unwrap();
+    let factory = DispatcherRegistryFactory { allows_missing_resolvers: false, ..Default::default() };
     failure::<MissingResolversException>(factory.create(&schema, &[], &[]));
     factory.create(&schema, &[module("test", resolvers(&["Foo.a"]))], &[]).unwrap();
 }

@@ -1,7 +1,7 @@
 //! Validates the selections that resolvers and checkers require.
 //!
-//! Each rule gets a coordinate and looks at all required selection sets there: those of the resolver and of the
-//! checker of a field, or those of the checker of a type.
+//! Each rule gets a coordinate and all required selection sets there: those of the resolver and of the checker of a
+//! field, or those of the checker of a type.
 use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
@@ -13,9 +13,8 @@ use cortenql_graphql::parsed_selections::ParsedSelections;
 use cortenql_graphql::selections_parser::ENTRY_POINT_FRAGMENT_NAME;
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 
-use super::executor_validator::{required_at, RequiredSelectionsValidationCtx};
+use super::executor_validator::required_at;
 use super::required_selection_set_graph::RequiredSelectionSetGraph;
-use super::validator::Validator;
 use super::TypeOrFieldCoordinate;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::{EngineSelectionSet, EngineSelectionSetFactory};
@@ -27,53 +26,44 @@ use crate::runtime::select::EngineSelectionSetFactoryImpl;
 /// Required selections must not use `@defer`, as they must be available synchronously.
 ///
 /// Also checks the fragments that they use.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RequiredSelectionsDoNotUseDefer;
-impl Validator<RequiredSelectionsValidationCtx> for RequiredSelectionsDoNotUseDefer {
-    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        for required in context.required_selection_sets() {
-            let usages: Vec<_> = required.selections().find_defer_usages().iter().map(ToString::to_string).collect();
-            if !usages.is_empty() {
-                return Err(IllegalArgumentException(format!(
-                    "@defer is not allowed in required selection sets. Required selections for {} must resolve \
-                     synchronously. Found: {}",
-                    context.coordinate,
-                    usages.join(", ")
-                ))
-                .into());
-            }
+pub fn validate_no_defer(
+    coordinate: &TypeOrFieldCoordinate,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<(), Throwable> {
+    for required in all {
+        let usages: Vec<_> = required.selections().find_defer_usages().iter().map(ToString::to_string).collect();
+        if !usages.is_empty() {
+            return Err(IllegalArgumentException(format!(
+                "@defer is not allowed in required selection sets. Required selections for {coordinate} must \
+                 resolve synchronously. Found: {}",
+                usages.join(", ")
+            ))
+            .into());
         }
-        Ok(())
     }
+    Ok(())
 }
 
 /// Required selections must be valid against the schema, like the selections of an operation.
 ///
 /// Fragments that are not used are errors too.
-pub struct RequiredSelectionsAreSchematicallyValid {
-    schema: EngineSchema,
-}
-impl RequiredSelectionsAreSchematicallyValid {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { schema }
-    }
-}
-impl Validator<RequiredSelectionsValidationCtx> for RequiredSelectionsAreSchematicallyValid {
-    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        for required_selection_set in context.required_selection_sets() {
-            let selections = required_selection_set.selections();
-            // There is no operation, so the normal rule finds every fragment unused.
-            let mut errors = validate_document(self.schema.schema(), &selections.to_document());
-            errors.retain(|error| error.error_type != ValidationErrorType::UnusedFragment);
-            errors.extend(unused_fragments(selections));
-            if !errors.is_empty() {
-                let coordinate = context.coordinate.clone();
-                return Err(RequiredSelectionsAreInvalid { coordinate, required_selection_set, errors }.into());
-            }
+pub fn validate_against_schema(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    all: &[Arc<RequiredSelectionSet>],
+) -> Result<(), Throwable> {
+    for required_selection_set in all {
+        let selections = required_selection_set.selections();
+        // There is no operation, so the normal rule finds every fragment unused.
+        let mut errors = validate_document(schema.schema(), &selections.to_document());
+        errors.retain(|error| error.error_type != ValidationErrorType::UnusedFragment);
+        errors.extend(unused_fragments(selections));
+        if !errors.is_empty() {
+            let (coordinate, required_selection_set) = (coordinate.clone(), required_selection_set.clone());
+            return Err(RequiredSelectionsAreInvalid { coordinate, required_selection_set, errors }.into());
         }
-        Ok(())
     }
+    Ok(())
 }
 
 /// The fragments that no fragment uses, except for the one that has the selections.
@@ -138,72 +128,60 @@ impl CortenQLException for RequiredSelectionsAreInvalid {}
 ///
 /// This is strict, and finds cycles that might not be there at runtime. For example, `Obj.x` may not
 /// require `iface { x }` if `Obj` implements the interface, even if `iface` never is an `Obj`.
-pub struct RequiredSelectionsAreAcyclic {
-    schema: EngineSchema,
-    /// Resolves the fragments and type conditions of required selections.
-    selection_set_factory: EngineSelectionSetFactoryImpl,
+pub fn validate_acyclic(
+    schema: &EngineSchema,
+    coordinate: &TypeOrFieldCoordinate,
+    registry: &dyn RequiredSelectionSetRegistry,
+) -> Result<(), Throwable> {
+    let mut builder =
+        GraphBuilder { schema, registry, graph: RequiredSelectionSetGraph::default(), visited: HashSet::new() };
+    builder.add_coordinate(coordinate)?;
+    Ok(builder.graph.assert_acyclic()?)
 }
-impl RequiredSelectionsAreAcyclic {
-    /// Creates the validator for `schema`.
-    pub fn new(schema: EngineSchema) -> Self {
-        Self { selection_set_factory: EngineSelectionSetFactoryImpl::new(schema.clone()), schema }
-    }
 
-    /// The fields that are selected, and the types that they lead to, here and for the variables.
-    /// Interfaces and unions are replaced by their object types.
-    fn collect_from_required(
-        &self,
-        required: &RequiredSelectionSet,
-        coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
-    ) -> Result<(), Throwable> {
-        let selections = self.selection_set_factory.from_parsed(required.selections().clone(), JsonMap::new())?;
-        self.collect_from_selections(&*selections, coordinates)?;
-        let mut nested = required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set());
-        nested.try_for_each(|required| self.collect_from_required(required, coordinates))
-    }
+/// The fields that are selected, and the types that they lead to, here and for the variables.
+/// Interfaces and unions are replaced by their object types.
+fn collect_from_required(
+    schema: &EngineSchema,
+    required: &RequiredSelectionSet,
+    coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
+) -> Result<(), Throwable> {
+    let selections = EngineSelectionSetFactoryImpl::new(schema.clone())
+        .from_parsed(required.selections().clone(), JsonMap::new())?;
+    collect_from_selections(schema, &*selections, coordinates)?;
+    let mut nested = required.variables_resolvers().iter().filter_map(|resolver| resolver.required_selection_set());
+    nested.try_for_each(|required| collect_from_required(schema, required, coordinates))
+}
 
-    /// Adds a field coordinate for each selected field and each object type that can have it, and a type
-    /// coordinate for each object type that a field with subselections can return. Introspection fields are left out.
-    fn collect_from_selections(
-        &self,
-        selections: &dyn EngineSelectionSet,
-        coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
-    ) -> Result<(), Throwable> {
-        let rels = self.schema.rels();
-        for selection in selections.selections() {
-            if !selection.field_name.starts_with("__") {
-                for object in rels.possible_object_types(&selection.type_condition)?.iter() {
-                    coordinates.insert(TypeOrFieldCoordinate::field(object.as_str(), &selection.field_name));
-                }
+/// Adds a field coordinate for each selected field and each object type that can have it, and a type
+/// coordinate for each object type that a field with subselections can return. Introspection fields are left out.
+fn collect_from_selections(
+    schema: &EngineSchema,
+    selections: &dyn EngineSelectionSet,
+    coordinates: &mut IndexSet<TypeOrFieldCoordinate>,
+) -> Result<(), Throwable> {
+    let rels = schema.rels();
+    for selection in selections.selections() {
+        if !selection.field_name.starts_with("__") {
+            for object in rels.possible_object_types(&selection.type_condition)?.iter() {
+                coordinates.insert(TypeOrFieldCoordinate::field(object.as_str(), &selection.field_name));
             }
         }
-        for selection in selections.traversable_selections() {
-            let nested = selections.selection_set_for_field(&selection.type_condition, &selection.field_name)?;
-            for object in rels.possible_object_types(nested.type_name())?.iter() {
-                coordinates.insert(TypeOrFieldCoordinate::of_type(object.as_str()));
-            }
-            self.collect_from_selections(&*nested, coordinates)?;
+    }
+    for selection in selections.traversable_selections() {
+        let nested = selections.selection_set_for_field(&selection.type_condition, &selection.field_name)?;
+        for object in rels.possible_object_types(nested.type_name())?.iter() {
+            coordinates.insert(TypeOrFieldCoordinate::of_type(object.as_str()));
         }
-        Ok(())
+        collect_from_selections(schema, &*nested, coordinates)?;
     }
-}
-impl Validator<RequiredSelectionsValidationCtx> for RequiredSelectionsAreAcyclic {
-    fn validate(&self, context: &RequiredSelectionsValidationCtx) -> Result<(), Throwable> {
-        let mut builder = GraphBuilder {
-            validator: self,
-            registry: &*context.registry,
-            graph: RequiredSelectionSetGraph::default(),
-            visited: HashSet::new(),
-        };
-        builder.add_coordinate(&context.coordinate)?;
-        Ok(builder.graph.assert_acyclic()?)
-    }
+    Ok(())
 }
 
 /// Builds the graph of everything that is reachable from one coordinate.
 struct GraphBuilder<'a> {
-    /// Collects the coordinates that a selection set selects.
-    validator: &'a RequiredSelectionsAreAcyclic,
+    /// Resolves the fragments and type conditions of required selections.
+    schema: &'a EngineSchema,
     /// Finds what is required at a coordinate.
     registry: &'a dyn RequiredSelectionSetRegistry,
     /// The graph so far.
@@ -219,7 +197,7 @@ impl GraphBuilder<'_> {
                 continue;
             }
             let mut selected = IndexSet::default();
-            self.validator.collect_from_required(&required, &mut selected)?;
+            collect_from_required(self.schema, &required, &mut selected)?;
             if required.for_checker() {
                 self.graph.add_checker_node(coordinate.clone(), selected.clone());
             } else {
