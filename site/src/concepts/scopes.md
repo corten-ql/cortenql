@@ -41,3 +41,5 @@ A field outside of the scopes cannot be found by introspection either. Resolvers
 A resolver can also return something that the client must not see: an object of a hidden type where the field has an interface or a union, or a hidden value of an enum. The client then gets null and an error in that place.
 
 If a schema has scopes, all types need them. `@scope(to: ["*"])` is for types that every client may use.
+
+A scope that can see a field must also see its required arguments, and the required fields of the input types that it can see. Otherwise its clients could never use them, so the service does not start.

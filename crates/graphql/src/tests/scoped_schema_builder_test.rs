@@ -73,3 +73,37 @@ fn full_view_preserves_directive_definitions_and_extension_directives() {
         source.registry().type_extensions("Item")[0].directives()
     );
 }
+
+#[test]
+fn a_view_cannot_hide_what_is_required() {
+    let build = |arguments: &str, hidden: &str| {
+        let sdl = format!(
+            r#"directive @scope(to: [String!]!) repeatable on OBJECT | INPUT_OBJECT | ENUM | INTERFACE | UNION
+            type Query @scope(to: ["*"]) {{ report({arguments}): String }}
+            input Options @scope(to: ["*"]) {{ size: Int }}
+            extend input Options @scope(to: ["ADMIN"]) {{ {hidden} }}
+            input Key @scope(to: ["ADMIN"]) {{ x: Int }}"#
+        );
+        let builder =
+            ScopedSchemaBuilder::new(schema(&sdl), SchemaScopingMode::scope_aware(["PUBLIC", "ADMIN"]).unwrap());
+        builder.build(&SchemaView::scoped(["ADMIN"]).unwrap()).unwrap();
+        builder.build(&SchemaView::scoped(["PUBLIC"]).unwrap()).map(|_| ()).map_err(|error| error.to_string())
+    };
+    let argument = "Clients with the scopes 'PUBLIC' can see the field 'Query.report' but not its required argument 'key', \
+                    so they could never use it. Hide the field 'Query.report' from them too, or let the argument be null \
+                    or have a default value.";
+    let field =
+        "Clients with the scopes 'PUBLIC' can see the input type 'Options' but not its required field 'secret', \
+                 so they could never use it.";
+    for (arguments, hidden, expected) in [
+        ("options: Options, key: Key!", "secret: Int", Some(argument)),
+        ("options: Options, key: Key", "secret: Int! = 1", None),
+        ("options: Options, key: Key! = {}", "secret: Int", None),
+        ("options: Options", "secret: Int!", Some(field)),
+    ] {
+        match (expected, build(arguments, hidden)) {
+            (Some(expected), Err(error)) => assert!(error.contains(expected), "{error}"),
+            (expected, result) => assert_eq!((None, Ok(())), (expected, result), "{arguments} | {hidden}"),
+        }
+    }
+}
