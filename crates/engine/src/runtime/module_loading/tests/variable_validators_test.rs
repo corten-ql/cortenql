@@ -224,7 +224,11 @@ impl Selections<'_> {
         let (object, query) = (parse(&type_name, self.object), parse("Query", self.query));
         let objects = self.from_object.iter().map(|(name, path)| SelectionSetVariable::from_object_field(*name, *path));
         let queries = self.from_query.iter().map(|(name, path)| SelectionSetVariable::from_query_field(*name, *path));
-        let variables: Vec<_> = objects.chain(queries).collect();
+        let arguments = ["short", "long"].map(|name| SelectionSetVariable::from_argument(name, name));
+        let is_used = |argument: &SelectionSetVariable| {
+            [self.object, self.query].into_iter().flatten().any(|text| text.contains(&format!("${}", argument.name())))
+        };
+        let variables: Vec<_> = objects.chain(queries).chain(arguments.into_iter().filter(is_used)).collect();
         let resolvers = from_selection_set_variables(object.as_ref(), query.as_ref(), &variables, false, None).unwrap();
         let mut mock = MockRegistry::default();
         if let Some(object) = self.object {
@@ -289,6 +293,8 @@ fn valid_variables_from_fields() {
         ("type Query { y(a: [[Int]]): Int, z: [Int] }", "y(a: $var), z", "z"),
         ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z @skip(if: false)", "z"),
         ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z @include(if: true)", "z"),
+        ("type Query { y(a: Int): Int!, z: Int! }", "y(a: $var), z @include(if: $long)", "z"),
+        ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z, z @include(if: $long)", "z"),
     ];
     for (sdl, selections, path) in cases {
         check_path(sdl, "Query.y", selections, path).unwrap_or_else(|error| panic!("{selections} in {sdl}: {error}"));
@@ -299,6 +305,7 @@ fn valid_variables_from_fields() {
 fn invalid_variables_from_fields() {
     let incompatible = "Types not compatible";
     let lossy = "lossy type condition";
+    let conditional = "select it without a condition";
     let cases = [
         ("type Query { y(a: Int): Int, z: [Query], w: Int }", "y(a: $var), z { w }", "z.w", "Cannot traverse list"),
         ("type Query { y(inp: Inp!): Int, z: Int! } input Inp { w: Int! }", "y(inp: $var), z", "z", incompatible),
@@ -345,6 +352,14 @@ fn invalid_variables_from_fields() {
             lossy,
         ),
         ("type Query { y(a: [Int]): Int, z: [Boolean] }", "y(a: $var), z", "z", incompatible),
+        // A condition can leave the value out, on its way as well.
+        ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z @skip(if: $short)", "z", conditional),
+        (
+            "type Query { y(a: Int!): Int!, z: Query!, w: Int! }",
+            "y(a: $var), z { ... @include(if: $long) { w } }",
+            "z.w",
+            conditional,
+        ),
         ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z @skip(if: true)", "z", "No selection found"),
         ("type Query { y(a: Int!): Int!, z: Int! }", "y(a: $var), z @include(if: false)", "z", "No selection found"),
         (
@@ -384,6 +399,14 @@ fn variables_from_fields_of_other_selections() {
     validate(sdl, "Query.x", same_type).unwrap();
     let other_type = Selections { query: Some("w"), from_query: &[("var", "w")], ..same_type };
     validate(sdl, "Obj.x", other_type).unwrap();
+    // The object and the query can have fields with the same name.
+    let same_path = Selections {
+        object: Some("y(a: $var) w"),
+        query: Some("w"),
+        from_object: &[("var", "w")],
+        ..Default::default()
+    };
+    validate("type Query { w: String } type Obj { x: Int y(a: Int!): Int! w: Int! }", "Obj.x", same_path).unwrap();
     let ambiguous = Selections {
         object: Some("y(a: $var), z(c: 0) { w }"),
         query: Some("z(c: 1) { w }"),

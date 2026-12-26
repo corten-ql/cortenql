@@ -19,6 +19,7 @@ fn check(rule: impl ValidationRule + 'static, sdl: &str, expected: &[Expected<'_
 fn connections_have_edges_and_page_info() {
     let no_edges: Expected = ("CONNECTION_MISSING_EDGES_FIELD", &["MyConnection", "edges"]);
     let no_page_info: Expected = ("CONNECTION_MISSING_PAGE_INFO_FIELD", &["MyConnection", "pageInfo"]);
+    let not_an_object: Expected = ("CONNECTION_PAGE_INFO_NOT_AN_OBJECT", &["MyConnection", "pageInfo: PageInfo!"]);
     for (body, expected) in [
         ("@connection { edges: [MyEdge] pageInfo: PageInfo! }", vec![]),
         ("@connection { pageInfo: PageInfo! }", vec![no_edges]),
@@ -35,6 +36,8 @@ fn connections_have_edges_and_page_info() {
             "@connection { edges: [MyEdge] pageInfo: PageInfo }",
             vec![("CONNECTION_PAGE_INFO_MUST_BE_NON_NULL", &["MyConnection", "non-null"][..])],
         ),
+        ("@connection { edges: [MyEdge] pageInfo: [PageInfo!]! }", vec![not_an_object]),
+        ("@connection { edges: [MyEdge] pageInfo: String! }", vec![not_an_object]),
         ("@connection { name: String }", vec![no_edges, no_page_info]),
         ("{ name: String }", vec![]),
     ] {
@@ -87,6 +90,14 @@ fn page_info_has_exactly_the_relay_fields() {
             format!("{booleans} startCursor: String! endCursor: String"),
             vec![(non_null_cursor, &["startCursor", "nullable"])],
         ),
+        (
+            format!("{booleans} startCursor: Int endCursor: [String]"),
+            vec![
+                ("PAGE_INFO_CURSOR_NOT_A_STRING", &["startCursor"]),
+                ("PAGE_INFO_CURSOR_NOT_A_STRING", &["endCursor"]),
+            ],
+        ),
+        (format!("hasNextPage: [Boolean]! hasPreviousPage: Boolean! {cursors}"), vec![(not_boolean, &["hasNextPage"])]),
         (format!("{booleans} startCursor: String endCursor: String!"), vec![(non_null_cursor, &["endCursor"])]),
         (
             format!("{booleans} {cursors} totalCount: Int pageSize: Int"),
@@ -123,6 +134,7 @@ fn strictly_page_info_is_in_no_interface_or_union() {
 fn pagination_arguments_are_nullable_and_have_the_usual_types() {
     let code = "CONNECTION_ARG_MUST_BE_NULLABLE";
     let wrong_type = "CONNECTION_ARG_HAS_WRONG_TYPE";
+    let default = "CONNECTION_ARG_HAS_DEFAULT";
     for (field, expected) in [
         ("items(first: Int, after: String, last: Int, before: String): MyConnection", vec![]),
         ("items(first: Int!): MyConnection", vec![(code, &["first", "Query.items"][..])]),
@@ -141,6 +153,10 @@ fn pagination_arguments_are_nullable_and_have_the_usual_types() {
             ],
         ),
         ("items(after: ID): MyConnection", vec![]),
+        ("items(first: Int = 10, after: String): MyConnection", vec![]),
+        ("items(first: Int = null, last: Int): MyConnection", vec![]),
+        ("items(first: Int = 10, last: Int): MyConnection", vec![(default, &["first", "Query.items", "'last'"][..])]),
+        ("items(last: Int = 10, after: String): MyConnection", vec![(default, &["last", "'after'"])]),
         (r#"items(after: ID @idOf(type: "Film")): MyConnection"#, vec![(wrong_type, &["after", "without @idOf"])]),
         ("search(first: Int!): String", vec![]),
         ("items(filter: String!): MyConnection", vec![]),
