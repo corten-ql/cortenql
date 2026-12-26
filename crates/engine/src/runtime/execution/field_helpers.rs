@@ -2,6 +2,7 @@
 //! fields an object has, the key of a field's result, and what a fetched value means. Also `VariableSource`,
 //! which computes the variables of child plans.
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
@@ -19,6 +20,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
 use crate::api::variables_resolver::{ResolveContext, VariablesResolver};
 use crate::api::JsonMap;
+use crate::runtime::argument_size::json_bytes;
 use crate::runtime::execution::collect_fields::{CollectContext, Collected, CollectedField, KnownFields};
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_resolution_result::FetchedValue;
@@ -334,8 +336,25 @@ impl VariableSource {
         Ok(self.context.require_execution()?.plan.arguments.variables_of(plan, &self.arguments, compute))
     }
 
+    /// Counts variables that come from arguments, but that the objects of a list do not share, because others of the
+    /// plan come from the object. Fails if they take more memory than all arguments of the operation can.
+    fn count_copy(&self, copied: &JsonMap) -> Outcome<()> {
+        let request = &self.context.request;
+        let (bytes, maximum) = (json_bytes(copied), request.max_argument_bytes);
+        if request.caches.copied_argument_bytes.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes) <= maximum {
+            return Ok(());
+        }
+        Err(illegal_state(format!(
+            "The variables of required selections copy more than {maximum} bytes of arguments, because others of them \
+             come from a field and each object gets its own"
+        )))
+    }
+
     /// Runs one variables resolver.
     async fn run(&self, resolver: &Arc<dyn VariablesResolver>) -> Outcome<JsonMap> {
+        if let Some(known) = resolver.known_values(&self.arguments) {
+            return self.count_copy(&known).map(|()| known);
+        }
         let object_data = self.object_data(resolver.required_selection_set()).await?;
         let resolve_context = ResolveContext { object_data, arguments: self.arguments.clone() };
         let context: Arc<dyn EngineExecutionContext> = Arc::new(self.context.clone());

@@ -103,8 +103,6 @@ pub struct OperationRequest {
     pub operation_name: Option<String>,
     /// The variables as the client sent them, not coerced yet.
     pub variables: JsonMap,
-    /// How many bytes the arguments can take together, where a variable counts for each use.
-    pub max_argument_bytes: usize,
     /// What the fields of the root type are read from if they have no resolver.
     pub root: EngineValue,
     /// Builds the plan of the operation.
@@ -168,7 +166,7 @@ pub async fn execute(operation: OperationRequest) -> Outcome<EngineExecutionResu
 fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<GraphQLError> {
     let sent = operation.query.len().saturating_add(json_bytes(&operation.variables));
     let of_sent = sent.saturating_mul(ARGUMENT_BYTES_PER_BYTE).saturating_add(FREE_ARGUMENT_BYTES);
-    let maximum = operation.max_argument_bytes.min(of_sent);
+    let maximum = operation.request.max_argument_bytes.min(of_sent);
     (bytes > maximum).then(|| GraphQLError {
         error_type: ErrorClassification::VALIDATION_ERROR,
         ..GraphQLError::new(format!(

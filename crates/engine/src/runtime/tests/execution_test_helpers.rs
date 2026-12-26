@@ -193,6 +193,7 @@ impl Setup {
             subscription: None,
             incremental_execution_enabled: false,
             engine: Arc::new(TestEngine(engine)),
+            max_argument_bytes: usize::MAX,
             global_id_codec: Arc::new(GlobalIDCodecDefault),
             caches: Default::default(),
             probe: self.probe.clone(),
@@ -208,7 +209,6 @@ impl Setup {
             operation_name: self.operation_name.clone(),
             variables: map(self.variables.clone()),
             root: self.root.clone().into(),
-            max_argument_bytes: usize::MAX,
             plan_factory: Arc::new(TestPlanFactory(self.required.clone())),
             exception_handler: self.exception_handler.clone(),
         };

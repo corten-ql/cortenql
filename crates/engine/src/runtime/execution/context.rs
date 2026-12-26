@@ -8,7 +8,7 @@
 //! executes itself.
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use cortenql_errors::throwable::{IllegalStateException, Throwable};
@@ -73,6 +73,8 @@ pub struct RequestState {
     pub subscription: Option<Arc<SubscriptionStep>>,
     /// The engine that executes this request, for operations within the operation.
     pub engine: Arc<dyn RuntimeEngine>,
+    /// How many bytes the arguments of the operation can take together, where a variable counts for each use.
+    pub max_argument_bytes: usize,
     /// Encodes and decodes global IDs.
     pub global_id_codec: Arc<dyn GlobalIDCodec>,
     /// The data loaders and results of this request.
@@ -93,6 +95,8 @@ pub struct RequestCaches {
     waits: Arc<Waits>,
     /// What waits for references to root fields.
     pub check_waits: Arc<CheckWaits>,
+    /// How many bytes of arguments were copied into the variables of required selections, see `VariableSource::resolve`.
+    pub copied_argument_bytes: AtomicUsize,
     /// All objects that fields are fetched into.
     results: Mutex<Vec<ObjectEngineResult>>,
     /// All references that were resolved, until the request ends.

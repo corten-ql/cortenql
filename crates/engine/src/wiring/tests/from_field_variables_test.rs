@@ -19,6 +19,10 @@ fn argument(name: &str, path: &str) -> SelectionSetVariable {
 fn echo() -> Resolver {
     Resolver::new(|call| async move { call.args.json("value") })
 }
+/// Gives 1.
+fn one() -> Resolver {
+    Resolver::new(|_| async { Ok(json!(1)) })
+}
 /// Gives `key` of the object in `field`.
 fn read_child(field: &'static str, key: &'static str) -> Resolver {
     Resolver::new(move |call| async move { child(&call.object, field)?.json(key) })
@@ -460,4 +464,36 @@ async fn a_null_becomes_the_whole_list() {
             .engine();
         runner.assert_data("{ x }", json!({ "x": expected })).await;
     }
+}
+
+/// The variables of each object are its own if one of them comes from a field, and the others are copied for it.
+#[tokio::test]
+async fn copies_of_arguments_are_limited() {
+    let sdl =
+        "extend type Query { items: [Item] y(b: Int, text: String): Int } type Item { w: Int x(text: String): Int }";
+    let variables = [object_field("v", "w"), argument("text", "text")];
+    let run = |objects: usize| {
+        let x = one().selecting("Item", "w", "y(b: $v, text: $text)", &variables).unwrap();
+        let engine = module(sdl)
+            .field(
+                "Query.items",
+                Resolver::new(move |call| async move {
+                    Ok((0..objects).map(|i| call.new_object("Item", json!({ "w": i }))).collect::<Vec<_>>())
+                }),
+            )
+            .field("Query.y", one())
+            .field("Item.x", x)
+            .config(|c| c.query_limits.max_argument_bytes = 10_000)
+            .engine();
+        async move {
+            errors(
+                &engine
+                    .run_with("query($t: String) { items { x(text: $t) } }", json!({ "t": "x".repeat(1_000) }))
+                    .await,
+            )
+        }
+    };
+    assert_eq!(Vec::<String>::new(), run(4).await);
+    let errors = run(100).await;
+    assert!(errors[0].contains("copy more than 10000 bytes of arguments"), "{errors:?}");
 }

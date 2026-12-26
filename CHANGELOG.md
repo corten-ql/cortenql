@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- Required selections can copy at most as many bytes of arguments as `with_max_argument_bytes` allows, by default 32 MiB. This is about a resolver that takes one variable from an argument and another one from the object, because each object of a list then has its own copy. Before, a variable of 15 KB for 1,000 objects took 7 GB.
 - A query that reaches the same node through hundreds of required selections no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 21 KB took 44 seconds. After 3 million compared fields in a request, the node is loaded again instead.
 - A field of a list that has a very large argument no longer takes seconds. Before, the whole argument was read several times for each object: 100 KB for 1,000 objects with six such fields took 45 seconds, and now half a second.
 - The limit for the memory of arguments also counts the default value of an input field or an argument if the query gives it a variable that has no value. Before, such a query could take more memory than the limit allows.
