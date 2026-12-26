@@ -10,6 +10,7 @@ use apollo_compiler::ast::{
     Argument, Definition, Directive, Document, Field, FragmentDefinition, FragmentSpread, InlineFragment,
     OperationDefinition, Selection, Value, VariableDefinition,
 };
+use apollo_compiler::validation::DiagnosticList;
 use apollo_compiler::Node;
 use cortenql_errors::throwable::{CortenQLException, Throwable};
 
@@ -28,10 +29,15 @@ impl CortenQLException for InvalidSyntaxException {}
 
 /// Parses `text` as a GraphQL document, without validating it against a schema.
 ///
-/// The source is named `document.graphql` in locations. Fails with an [`InvalidSyntaxException`] that carries
-/// all syntax errors when the text does not parse.
+/// The source is named `document.graphql` in locations. Fails with a [`syntax_error`] when the text does not parse.
 pub fn parse_document(text: &str) -> Result<Document, Throwable> {
-    Document::parse(text, "document.graphql").map_err(|e| InvalidSyntaxException(e.errors.to_string()).into())
+    Document::parse(text, "document.graphql").map_err(|failure| syntax_error(&failure.errors))
+}
+/// An [`InvalidSyntaxException`] with the first error. Each one shows the text around it, so all errors of a text of
+/// 20 KB together can have hundreds of megabytes.
+pub fn syntax_error(errors: &DiagnosticList) -> Throwable {
+    let first = errors.iter().next().map(|error| error.to_string());
+    InvalidSyntaxException(first.unwrap_or_default()).into()
 }
 
 /// A borrowed node of an executable document, of any kind.
