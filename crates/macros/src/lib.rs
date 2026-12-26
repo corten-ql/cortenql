@@ -66,7 +66,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
     let is_current = || {
         let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")?;
         let known = std::env::var("CORTENQL_SCHEMA_SOURCES").ok()?;
-        Some(cortenql_codegen::source_list(std::path::Path::new(&manifest_dir)).ok()? == known)
+        Some(cortenql_codegen::source_fingerprint(std::path::Path::new(&manifest_dir)).ok()? == known)
     };
     if std::env::var_os("CORTENQL_SCHEMA").is_none() || is_current() == Some(false) {
         return schema(input);
