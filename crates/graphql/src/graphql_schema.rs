@@ -62,6 +62,29 @@ fn check_default_values(schema: &Schema) -> Result<(), SchemaProblem> {
     Ok(())
 }
 
+/// Fails if a field of a `@oneOf` input is required or has a default value. A client gives exactly one of the fields,
+/// so with a required one it could never choose another, and a default value would be a second one.
+/// `apollo-compiler` does not know the directive.
+fn check_one_of_fields(schema: &Schema) -> Result<(), SchemaProblem> {
+    let inputs = schema.types.values().filter_map(ExtendedType::as_input_object);
+    for input in inputs.filter(|input| input.directives.has("oneOf")) {
+        for field in input.fields.values() {
+            let problem = match &field.default_value {
+                Some(_) => "cannot have a default value",
+                None if field.ty.is_non_null() => "has to be nullable",
+                None => continue,
+            };
+            return Err(SchemaProblem::new(format!(
+                "The field '{}.{}' {problem}, because a client gives exactly one field of a @oneOf input{}",
+                input.name,
+                field.name,
+                at(field.location(), &schema.sources)
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Fails if the default value of an input field leads back to itself, as in `input I { a: I = {} }`. Such a
 /// value has no end, so filling it in would overflow the stack. Expects that the default values fit their
 /// types. Specification: `InputObjectDefaultValueHasCycle`.
@@ -239,6 +262,7 @@ impl GraphQLSchema {
     /// definitions do not form a valid schema.
     pub fn make_unexecutable_schema(registry: TypeDefinitionRegistry) -> Result<Self, Throwable> {
         let schema = Self::assemble(registry)?;
+        check_one_of_fields(&schema.schema)?;
         check_default_values(&schema.schema)?;
         check_default_cycles(&schema.schema)?;
         Ok(schema)
