@@ -426,15 +426,16 @@ async fn failure_for_one_shape_of_a_node() {
     assert_fails(&engine, "{ a { x(a: 1) } b { x(a: 2) } }", expected, "/b", "selector 2 failed").await;
 }
 
-/// A field that was selected but not returned counts as fetched.
+/// A field that was selected but not returned counts as fetched. The client gets null, and a resolver that requires it an
+/// error.
 #[tokio::test]
 async fn selected_field_that_is_omitted() {
     for source in SOURCES {
         let calls = Count::default();
         let count = calls.clone();
         let x = Resolver::new(|call| async move {
-            let y = call.object.get_or_null("y")?.to_json().and_then(|y| y.as_i64()).unwrap_or(2);
-            Ok(json!(y * 3))
+            call.object.get_or_null("y")?;
+            Ok(json!(6))
         });
         let engine = source
             .module(XY, move |_| {
@@ -444,7 +445,9 @@ async fn selected_field_that_is_omitted() {
             .field("Foo.x", x.object(required("Foo", "y")))
             .config(|config| config.missing_field_errors_enabled = false)
             .engine();
-        engine.assert_data("{ foo { y x } }", json!({ "foo": { "y": null, "x": 6 } })).await;
+        let expected = json!({ "foo": { "y": null, "x": null } });
+        let message = "A required value could not be read";
+        assert_fails(&engine, "{ foo { y x } }", expected, "/foo/x", message).await;
         assert_eq!(1, calls.get());
     }
 }

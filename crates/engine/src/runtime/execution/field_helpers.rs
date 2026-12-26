@@ -295,11 +295,7 @@ impl VariableSource {
             }
         };
         let is_for_checker = required.is_some_and(|required| required.for_checker());
-        let reader = Reader {
-            error_message: "missing from variable RSS",
-            skip_access_check: is_for_checker,
-            fails_without_value: is_for_checker,
-        };
+        let reader = Reader { error_message: "missing from variable RSS", skip_access_check: is_for_checker };
         Ok(Arc::new(reader.read(result, selections.as_ref()).await?))
     }
 

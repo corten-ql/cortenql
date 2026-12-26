@@ -1,7 +1,7 @@
-//! An access check denies access if a value that it requires is not there, whoever forgot the value.
+//! An access check denies access if a value that it requires is not there, whoever forgot the value. A resolver fails.
 //!
 //! The checks here allow access unless they read `true`, so a null in place of the value would open them.
-use serde_json::json;
+use serde_json::{json, Value as JsonValue};
 
 use super::harness::*;
 use super::selective_helpers::*;
@@ -9,7 +9,7 @@ use crate::api::engine_value::EngineValue;
 
 const SDL: &str = "extend type Query { user: User, users: [User], isUserHidden: Boolean }
     type User { name: String, secret: String, isHidden: Boolean, next: User }";
-const MISSING: &str = "An access check could not read a value that it requires";
+const MISSING: &str = "A required value could not be read";
 
 /// Fails only for `true`.
 fn is_visible(is_hidden: EngineValue) -> Outcome<()> {
@@ -126,18 +126,74 @@ async fn an_object_is_passed_on_without_the_field() {
 #[tokio::test]
 async fn a_null_that_the_schema_does_not_allow() {
     let sdl = "extend type Query { user: User }
-        type User { secret: String, isHidden: Boolean!, groups: [String!] }";
+        type User { secret: String, reads: Boolean, isHidden: Boolean!, groups: [String!] }";
     let run = |field: &'static str, value| {
         let checker = Checker::new(move |_, data| data["user"].get(field).map(|_| ()));
+        let reader = Resolver::new(move |call| async move { call.object.get(field).map(|_| json!(true)) });
         module(sdl)
             .object("Query.user", json!({ "secret": "s", field: value }))
             .checker("User.secret", checker.requiring("user", required("User", field)))
+            .field("User.reads", reader.object(required("User", field)))
             .engine()
     };
-    let expected = json!({ "user": { "secret": null } });
     for (field, value) in [("isHidden", json!(null)), ("groups", json!(["a", null]))] {
         let engine = run(field, value);
-        assert_fails(&engine, "{ user { secret } }", expected.clone(), "/user/secret", MISSING).await;
+        assert_fails(&engine, "{ user { secret } }", json!({ "user": { "secret": null } }), "/user/secret", MISSING)
+            .await;
+        assert_fails(&engine, "{ user { reads } }", json!({ "user": { "reads": null } }), "/user/reads", MISSING).await;
     }
-    run("groups", json!(null)).assert_data("{ user { secret } }", json!({ "user": { "secret": "s" } })).await;
+    let expected = json!({ "user": { "secret": "s", "reads": true } });
+    run("groups", json!(null)).assert_data("{ user { secret reads } }", expected).await;
+}
+
+/// Answers for a check whether the user is visible. A null in place of `isHidden` would be a yes.
+fn can_see() -> Resolver {
+    Resolver::new(|call| async move { Ok(json!(is_visible(call.object.get("isHidden")?).is_ok())) })
+        .object(required("User", "isHidden"))
+}
+
+/// Breaks the engine on purpose. The check only requires what another resolver has worked out, so it cannot notice.
+#[tokio::test]
+async fn a_check_requires_the_answer_of_a_resolver_that_misses_the_field() {
+    let sdl = format!("{SDL} extend type User {{ canSee: Boolean }}");
+    let check = || {
+        let checker = Checker::new(|_, data| match data["user"].json("canSee")? {
+            JsonValue::Bool(true) => Ok(()),
+            _ => Err(failure("it is hidden")),
+        });
+        checker.requiring("user", required("User", "canSee"))
+    };
+    for is_broken in [false, true] {
+        let module = || {
+            module(&sdl)
+                .field("Query.user", user())
+                .field("User.canSee", can_see())
+                .checker("User.secret", check())
+                .config(|config| config.probe.forgotten.extend(is_broken.then_some("isHidden")))
+        };
+        let message = if is_broken { MISSING } else { "it is hidden" };
+        for engine in with_and_without_errors(module) {
+            let expected = json!({ "user": { "secret": null } });
+            assert_fails(&engine, "{ user { secret } }", expected, "/user/secret", message).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_resolver_queries_the_field() {
+    let query = |call: Call| async move {
+        let data = call.run_query("user { isHidden }", json!({})).await?;
+        Ok(json!(is_visible(child(&data, "user")?.get("isHidden")?).is_err()))
+    };
+    let run = |user| {
+        module(SDL)
+            .object("Query.user", user)
+            .field("Query.isUserHidden", Resolver::new(query))
+            .config(|config| config.missing_field_errors_enabled = false)
+            .engine()
+    };
+    let (engine, expected) = (run(json!({ "name": "Ada" })), json!({ "isUserHidden": null }));
+    assert_fails(&engine, "{ isUserHidden }", expected, "/isUserHidden", MISSING).await;
+    // Whoever sets a null has decided what the value is.
+    run(json!({ "isHidden": null })).assert_data("{ isUserHidden }", json!({ "isUserHidden": false })).await;
 }
