@@ -408,7 +408,9 @@ impl<'a> Reference<'a> {
     }
     /// `DoesFragmentTypeApply`
     fn does_fragment_type_apply(&mut self, object: &str, on: &str, yes: &'static str, no: &'static str) -> bool {
-        let applies = self.case.schema.is_possible(on, object);
+        // A client cannot learn that an object has a type that is hidden from it.
+        let schema = if self.is_required { &self.case.schema } else { self.visible };
+        let applies = schema.is_possible(on, object);
         self.saw(if applies { yes } else { no });
         self.saw_if(applies && on != object, "condition.on_abstract_type");
         applies
