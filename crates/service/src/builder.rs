@@ -325,7 +325,7 @@ impl CortenQLBuilder {
         factory: &DispatcherRegistryFactory,
         schema: &EngineSchema,
     ) -> Result<Arc<DispatcherRegistry>, Throwable> {
-        let builtin = if self.has_builtin_resolvers { builtin_modules(schema)? } else { Vec::new() };
+        let builtin = if self.has_builtin_resolvers { builtin_modules(schema) } else { Vec::new() };
         factory.create(schema, &self.modules, &builtin)
     }
 }

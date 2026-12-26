@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use apollo_compiler::ast::{OperationType, Type};
+use apollo_compiler::ast::OperationType;
 use apollo_compiler::Name;
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::default_schema_factory::DefaultDirective;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use serde_json::Value as JsonValue;
@@ -26,7 +26,7 @@ use crate::runtime::module_loading::module_resolvers::{FieldExecutors, ModuleRes
 
 /// The built-in resolvers for the fields that the schema has. Modules can not have resolvers for the
 /// same fields.
-pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Throwable> {
+pub fn builtin_modules(schema: &EngineSchema) -> Vec<ModuleResolvers> {
     let (mut query_node, mut namespace_type) = (FieldExecutors::new(), FieldExecutors::new());
     let add = |resolvers: &mut FieldExecutors, parent: &Name, field: &str, name: &str, resolver_type, kind| {
         let resolver = BuiltinResolver {
@@ -44,7 +44,7 @@ pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Th
             add(&mut query_node, &query.name, "nodes", "query-nodes-resolver", ResolverType::Field, Kind::Nodes);
         }
     }
-    for (parent, field, namespace) in namespace_fields(schema)? {
+    for (parent, field, namespace) in namespace_fields(schema) {
         let kind = Kind::Namespace(namespace);
         add(&mut namespace_type, &parent, &field, "namespace-type-resolver", ResolverType::Field, kind);
     }
@@ -52,7 +52,7 @@ pub fn builtin_modules(schema: &EngineSchema) -> Result<Vec<ModuleResolvers>, Th
     let modules = modules.into_iter().filter(|(_, resolvers)| !resolvers.is_empty()).map(|(name, resolvers)| {
         ModuleResolvers::of_executors(format!("cortenql.builtin.{name}"), resolvers, Vec::new())
     });
-    Ok(modules.collect())
+    modules.collect()
 }
 
 /// The query or mutation type of the schema, if it has one.
@@ -61,7 +61,7 @@ fn root_type(schema: &EngineSchema, operation_type: OperationType) -> Option<&Gr
 }
 
 /// The fields that lead from the query and mutation types to namespaces, with the types of these.
-fn namespace_fields(schema: &EngineSchema) -> Result<Vec<(Name, Name, GraphQLObjectType)>, Throwable> {
+fn namespace_fields(schema: &EngineSchema) -> Vec<(Name, Name, GraphQLObjectType)> {
     let directive = DefaultDirective::NamespaceType.directive_name();
     let roots = [OperationType::Mutation, OperationType::Query];
     let mut pending: Vec<_> = roots.into_iter().filter_map(|root| root_type(schema, root)).collect();
@@ -71,17 +71,13 @@ fn namespace_fields(schema: &EngineSchema) -> Result<Vec<(Name, Name, GraphQLObj
         for (name, field) in &parent.fields {
             let namespace = schema.schema().get_object(field.ty.inner_named_type());
             let Some(namespace) = namespace.filter(|object| object.directives.has(directive)) else { continue };
-            if !matches!(field.ty, Type::Named(_)) {
-                let message = format!("Field '{}.{name}' has wrapped namespace type {}", parent.name, namespace.name);
-                return Err(IllegalStateException(message).into());
-            }
             found.push((parent.name.clone(), name.clone(), namespace.clone()));
             if visited.insert(&namespace.name) {
                 pending.push(namespace);
             }
         }
     }
-    Ok(found)
+    found
 }
 
 /// What a built-in resolver does.
