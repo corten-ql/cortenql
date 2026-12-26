@@ -148,6 +148,9 @@ async fn default_values_count_as_well() {
         "{ b(one: { below: { below: { below: { below: { below: { below: { below: { below: { below: {} } } } } } } } } }) }".to_owned(),
         format!("{{ {} }}", (0..10).map(|i| format!("a{i}: a ")).collect::<String>()),
         format!("{{ {} }} fragment F on Query {{ b(one: {{}}) }}", "x: __typename ...F ".repeat(10)),
+        // A variable without a value leaves the default.
+        format!("query($unset: String) {{ a(all: [{}]) }}", "{ text: $unset } ".repeat(9)),
+        format!("query($unset: String) {{ {} }}", (0..10).map(|i| format!("a{i}: a(own: $unset) ")).collect::<String>()),
     ] {
         let refused = engine(9_999).run(&query).await;
         assert!(errors(&refused)[0].contains("and only 9999 are allowed"), "{query}: {:?}", errors(&refused));

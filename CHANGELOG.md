@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- The limit for the memory of arguments also counts the default value of an input field or an argument if the query gives it a variable that has no value. Before, such a query could take more memory than the limit allows.
 - A query that asks for the same node under many names no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 8 KB took more than 30 seconds, because all names were compared with each other. After 100,000 comparisons in a request, the node is loaded again instead.
 - The check of a subscription for `@defer` takes little memory for a deeply nested document. Before, 59 KB took 750 MB, also in a service without subscriptions, because each selection got a copy of the path to it.
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.

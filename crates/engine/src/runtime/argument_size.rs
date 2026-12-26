@@ -103,7 +103,10 @@ impl<'a> ArgumentSize<'a> {
     ) -> usize {
         sum(definitions.into_iter().map(|definition| {
             let ty = definition.ty.inner_named_type();
-            let value = match (written(&definition.name), &definition.default_value) {
+            // A variable that the client did not send leaves the default.
+            let is_set =
+                |value: &&Value| !matches!(value, Value::Variable(name) if !self.variables.contains_key(name.as_str()));
+            let value = match (written(&definition.name).filter(is_set), &definition.default_value) {
                 (Some(value), _) => self.value(value, ty),
                 (None, Some(default)) => self.default(default, ty),
                 (None, None) => return 0,
