@@ -44,7 +44,9 @@ use crate::runtime::execution::probe::Step;
 use crate::runtime::incremental::defer::{new_defer_map, ExecutionPlan};
 use crate::runtime::incremental::directive_validation::SUBSCRIPTION_DEFER_MESSAGE;
 use crate::runtime::resolvers::data_fetcher::{field_location, DataFetchingEnvironment};
-use crate::runtime::resolvers::exception_handler::{DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler};
+use crate::runtime::resolvers::exception_handler::{
+    guard_error_handling, DataFetcherExceptionHandler, SimpleDataFetcherExceptionHandler,
+};
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
 
@@ -359,12 +361,15 @@ fn handle_failures(
     })
 }
 
-/// The errors that the exception handler of the operation makes of a failure. If that handler fails, the
-/// simple one handles its failure instead.
+/// The errors that the exception handler of the operation makes of a failure. If that handler fails or panics,
+/// the simple one handles its failure instead.
 fn handle_failure(failure: &Throwable, parameters: &Arc<ExecutionParameters>) -> Outcome<Vec<GraphQLError>> {
     let environment = DataFetchingEnvironment::of_failure(parameters)?;
-    let handled = parameters.constants.exception_handler.handle(failure, &environment);
-    handled.or_else(|failure| SimpleDataFetcherExceptionHandler.handle(&failure, &environment))
+    let handler = &parameters.constants.exception_handler;
+    let handled = guard_error_handling("The exception handler", || handler.handle(failure, &environment));
+    handled
+        .and_then(|handled| handled)
+        .or_else(|failure| SimpleDataFetcherExceptionHandler.handle(&failure, &environment))
 }
 
 /// Adds the failure to the errors of the response, with the path and location of the field. Gives it
