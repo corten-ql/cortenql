@@ -72,6 +72,20 @@ async fn equal_selections_share_a_call() {
     .await;
 }
 
+/// The work must not be multiplied by the number of aliases at each level, which would take hours here.
+#[tokio::test]
+async fn fields_with_many_aliases_are_compared_quickly() {
+    let nested = (0..6).fold("name".to_owned(), |below, _| {
+        let friends = ["a", "b", "c"].map(|alias| format!("{alias}: friends {{ ... on Human {{ {below} }} }}"));
+        friends.join(" ")
+    });
+    with_batch(&[("a", &nested)], |contexts| async {
+        let results = batch_by_same_selection(contexts, |group| async { Ok(all(group.contexts)) });
+        assert_eq!(1, results.await.unwrap().len());
+    })
+    .await;
+}
+
 #[tokio::test]
 async fn own_fields_ignore_what_is_selected_below_them() {
     with_batch(&NESTED, |contexts| async {
