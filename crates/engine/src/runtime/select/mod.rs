@@ -29,5 +29,5 @@ pub use extensions::*;
 pub use factory::EngineSelectionSetFactoryImpl;
 pub use owned_selections::project_owned_selections;
 pub use projected_engine_selection_set::ProjectedEngineSelectionSet;
-pub(crate) use selection_set::is_composite;
 pub use selection_set::EngineSelectionSetImpl;
+pub(crate) use selection_set::{is_composite, SelectionDirectives};
