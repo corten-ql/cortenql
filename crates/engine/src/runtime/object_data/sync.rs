@@ -16,7 +16,7 @@ use futures_util::future::{ready, BoxFuture, FutureExt};
 use crate::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
 use crate::api::engine_selection_set::{EngineSelectionSet, FieldDirectives};
 use crate::api::engine_value::EngineValue;
-use crate::api::resolved_engine_object_data::{RenamedSelection, TypeInfo};
+use crate::api::resolved_engine_object_data::{find_selection, RenamedSelection, RenamedSelections, TypeInfo};
 use crate::api::JsonMap;
 use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::field_resolution_result::{EngineResult, FieldErrorsException};
@@ -35,7 +35,7 @@ pub struct SyncProxyEngineObjectData {
     /// Says how to fix the read of a field that was not selected.
     error_message: Option<String>,
     /// The selections that have an alias or arguments. All others are called like their field.
-    renamed: Vec<RenamedSelection>,
+    renamed: RenamedSelections,
     /// Absent because of `@skip` or `@include`. These read as null.
     conditionally_excluded: IndexSet<String>,
 }
@@ -49,13 +49,11 @@ impl SyncProxyEngineObjectData {
         error_message: Option<String>,
         conditionally_excluded: IndexSet<String>,
     ) -> Self {
-        Self { object_type, data, error_message, renamed: Vec::new(), conditionally_excluded }
+        Self { object_type, data, error_message, renamed: RenamedSelections::default(), conditionally_excluded }
     }
     /// Whether the field was selected without an alias and arguments.
     fn has_plain(&self, field_name: &str, arguments: &JsonMap) -> bool {
-        arguments.is_empty()
-            && self.is_present(field_name)
-            && !self.renamed.iter().any(|selection| selection.name == field_name)
+        arguments.is_empty() && self.is_present(field_name) && !self.renamed.contains_key(field_name)
     }
     /// The error for a selection that the object does not have.
     fn unset(&self, selection: &str) -> Throwable {
@@ -105,13 +103,13 @@ impl SyncEngineObjectData for SyncProxyEngineObjectData {
     }
     fn is_selection_of(&self, selection: &str, field_name: &str, arguments: &JsonMap) -> bool {
         let is_plain = selection == field_name && self.has_plain(field_name, arguments);
-        is_plain || RenamedSelection::any(&self.renamed, selection, field_name, arguments)
+        is_plain || self.renamed.get(selection).is_some_and(|it| it.is_of(field_name, arguments))
     }
     /// A resolver that returns an object from `ctx.query` can have left out a field, or asked for it with other
     /// arguments. A null would hide that, so it is an error.
     fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
         let has_plain = self.has_plain(field_name, arguments);
-        let selection = RenamedSelection::find(&self.renamed, (field_name, arguments), key, has_plain);
+        let selection = find_selection(&self.renamed, (field_name, arguments), key, has_plain);
         self.get(selection.ok_or_else(|| self.unset(field_name))?).map(Some)
     }
     fn get_selections(&self) -> Result<Vec<String>, Throwable> {
@@ -194,14 +192,14 @@ impl Reader<'_> {
         let object_type = result.object_type();
         let type_name = object_type.name.as_str();
         let projected = selections.selection_set_for_type(type_name)?;
-        let (mut states, mut all_slots, mut renamed) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut states, mut all_slots, mut renamed) = (Vec::new(), Vec::new(), RenamedSelections::default());
         for selection in projected.selections() {
             let name = selection.selection_name;
             let resolved = selections.resolve_selection(type_name, &name)?;
             let arguments = selections.arguments_of_selection(type_name, &name)?.unwrap_or_default();
             if name != resolved.field_name || !arguments.is_empty() {
-                let (name, field_name) = (name.clone(), resolved.field_name.to_string());
-                renamed.push(RenamedSelection { name, field_name, arguments: Some(arguments.clone()) });
+                let field_name = resolved.field_name.to_string();
+                renamed.insert(name.clone(), RenamedSelection { field_name, arguments: Some(arguments.clone()) });
             }
             let key = Key::new(graphql_name(&resolved.field_name)?, Some(graphql_name(&name)?), arguments);
             let (definition, subselections) = below(object_type, &resolved.field_name, &name, selections)?;

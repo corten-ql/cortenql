@@ -430,7 +430,7 @@ impl<'a> Builder<'a> {
             None => (syntax, None),
         };
 
-        for child in &field.child_plans {
+        for child in field.child_plans.iter() {
             let Some(plan) = self.index.get(&child.required_selection_set_id).cloned() else { continue };
             // What a checker reads is not checked.
             if !(todo.plan.is_for_checker && plan.is_for_checker) {

@@ -93,7 +93,7 @@ impl Describe<'_> {
             }
             Selection::Field(field) => {
                 let mut text = format!("{}{condition}", field.result_key);
-                for child in &field.child_plans {
+                for child in field.child_plans.iter() {
                     let (type_name, field_name) = &child.origin_coordinate;
                     let plan = index.get(&child.required_selection_set_id).unwrap();
                     assert_eq!(*plan.parent_type(), child.parent_type);
@@ -183,7 +183,7 @@ fn new_field(key: &str, selection_set: Option<Arc<SelectionSet>>) -> Selection {
         constraints: Constraints::Unconstrained,
         field: syntax.into(),
         selection_set,
-        child_plans: Vec::new(),
+        child_plans: Arc::default(),
         field_type_child_plans: Arc::new(NoChildPlans),
         resolved_by_coordinate: None,
         variable_references: Vec::new(),
@@ -462,6 +462,11 @@ fn child_plans_of_fields() {
     for part in ["<User.id:User{r}>", "<Admin.id:Admin{r}>"] {
         assert!(description.contains(part), "{description}");
     }
+    // Each selection of a field shares them, also in a fragment, which has to know the plans that it needs.
+    let registry = || MockRegistry::default().field_resolver("Query.x", "y", vec![]);
+    let expected = "Query{a<Query.x:Query{y}> b<Query.x:Query{y}> ...F} F:Query{c<Query.x:Query{y}>}";
+    let query = "{ a: x b: x ...F } fragment F on Query { c: x }";
+    assert_eq!(expected, describe_plan("type Query { x: Int, y: Int }", registry(), query));
 }
 
 #[test]

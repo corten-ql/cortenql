@@ -21,6 +21,7 @@ use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::ast_node::AstNode;
+use cortenql_graphql::masked_set::MaskedSet;
 use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::value_extensions::collect_variable_references;
 use cortenql_graphql::variable_usage_info_visitor::collect_variable_definitions;
@@ -389,6 +390,9 @@ struct QueryPlanBuilder<'a> {
     building: &'a mut Vec<RequiredSelectionSetId>,
     /// Shared by all fields of the plan whose value can be an object.
     lazy_child_plans: Arc<dyn FieldTypeChildPlans>,
+    /// The child plans of the fields so far with all plans that they need, by the parent type and name of the field. A
+    /// query can select a field many times, and there is a child plan for each type that implements an interface.
+    child_plans: HashMap<(Name, Name), (Arc<[FieldChildPlan]>, QueryPlanIndex)>,
     /// The fragments that were planned so far, by name.
     planned_fragments: IndexMap<Name, Arc<FragmentDefinition>>,
     /// The fragments that the current selection is in.
@@ -421,6 +425,7 @@ impl<'a> QueryPlanBuilder<'a> {
             required_plans,
             building,
             lazy_child_plans: Arc::new(LazyChildPlans { parameters: parameters.clone(), plans }),
+            child_plans: HashMap::new(),
             planned_fragments: IndexMap::default(),
             active_fragments: Vec::new(),
         }
@@ -502,6 +507,26 @@ impl<'a> QueryPlanBuilder<'a> {
         Ok(result)
     }
 
+    /// The plans for what the resolvers and checkers of a field require on these types, with all plans that they need.
+    fn child_plans(
+        &mut self,
+        parent_types: &MaskedSet<Name>,
+        field_name: &Name,
+    ) -> Result<(Arc<[FieldChildPlan]>, QueryPlanIndex), Throwable> {
+        let mut child_plans = Vec::new();
+        let mut needed = Dependencies::default();
+        for object_type in parent_types.iter() {
+            for required in self.parameters.registry.for_field(object_type, field_name) {
+                child_plans.push(FieldChildPlan {
+                    required_selection_set_id: required.id(),
+                    parent_type: self.plan_required(&required, &mut needed)?,
+                    origin_coordinate: (object_type.to_string(), field_name.to_string()),
+                });
+            }
+        }
+        Ok((child_plans.into(), needed.index))
+    }
+
     /// Plans a field with what is below it and adds it to `result`.
     ///
     /// A field that can never be collected is left out. If that is because of `@skip` or `@include`,
@@ -539,17 +564,15 @@ impl<'a> QueryPlanBuilder<'a> {
 
         let variable_references = variable_references(&field.arguments, &field.directives)?;
         self.plan_variables(&variable_references, dependencies)?;
-        let mut child_plans = Vec::new();
-        for object_type in possible_parent_types.iter() {
-            for required in parameters.registry.for_field(object_type, &field.name) {
-                let parent_type = self.plan_required(&required, dependencies)?;
-                child_plans.push(FieldChildPlan {
-                    required_selection_set_id: required.id(),
-                    parent_type,
-                    origin_coordinate: (object_type.to_string(), field.name.to_string()),
-                });
+        let key = (parent_type.clone(), field.name.clone());
+        let (child_plans, needed) = match self.child_plans.get(&key) {
+            Some(known) => known.clone(),
+            None => {
+                let planned = self.child_plans(possible_parent_types, &field.name)?;
+                self.child_plans.entry(key).or_insert(planned).clone()
             }
-        }
+        };
+        dependencies.index.add(&needed);
         let has_resolver = parameters.dispatcher_registry.field_resolver(parent_type, &field.name).is_some();
         let resolved_by_coordinate = match has_resolver {
             true => Some((parent_type.to_string(), field.name.to_string())),

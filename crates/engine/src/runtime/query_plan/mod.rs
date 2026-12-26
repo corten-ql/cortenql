@@ -206,7 +206,7 @@ pub struct Field {
     pub selection_set: Option<Arc<SelectionSet>>,
     /// The plans for what the resolver and the checkers of this field require, for each object type
     /// that the parent type can have.
-    pub child_plans: Vec<FieldChildPlan>,
+    pub child_plans: Arc<[FieldChildPlan]>,
     /// Gives the plans for the type checkers of the object that the field resolves to.
     pub field_type_child_plans: Arc<dyn FieldTypeChildPlans>,
     /// The field whose resolver produced the object that this field is on, or this field if it has
