@@ -25,6 +25,17 @@ fn nested() {
     assert_covers(false, DEEP, ("Test", "a { b { c { x y } } }"), ("Test", "a { b { c { z } } }"));
 }
 
+/// Each level doubles the work. If it takes too long to find out, the answer is no.
+#[test]
+fn deep_selections_on_interfaces_end() {
+    const ITEMS: &str = "type Test { item: Item } interface Item { parent: Item name: String }
+        type A implements Item { parent: Item name: String } type B implements Item { parent: Item name: String }";
+    let nested = |levels: usize| format!("item {{ {} name {}", "parent { ".repeat(levels), "} ".repeat(levels + 1));
+    for (levels, expected) in [(5, true), (40, false)] {
+        assert_covers(expected, ITEMS, ("Test", &nested(levels)), ("Test", &nested(levels)));
+    }
+}
+
 #[test]
 fn response_keys_and_directives() {
     assert_covers(false, FOO, ("Test", "aliased: foo { a }"), ("Test", "foo { a }"));
