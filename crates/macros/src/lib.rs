@@ -105,8 +105,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 ///   field, or with `object_field` or `query_field` a field that is required. Paths have dots between the names.
 /// - `provider = function`: an async function that computes variables from the arguments of the field. Their source is
 ///   `computed`, with their type, as in `variables(first = computed("Int!"))`. `VariablesProvider` has an example.
-///   The field fails if the function does not return exactly these names. The type is only declared: nothing compares
-///   the value with it.
+///   The field fails if the function does not return exactly these names, or a value that does not have its type.
 ///
 /// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
 /// describes. The build of the service checks it against the schema, and the compiler does not.
