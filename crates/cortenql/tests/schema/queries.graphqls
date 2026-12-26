@@ -1,0 +1,6 @@
+extend type Query {
+  log(events: [JSON!]!): JSON @resolver
+  logOne(event: JSON!): JSON @resolver
+  inList: JSON @resolver
+  nullInside: JSON @resolver
+}
