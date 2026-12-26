@@ -27,9 +27,10 @@ pub fn parse_sources<N: AsRef<str>, C: AsRef<str>>(
     for (name, content) in sources {
         let has_no_code = |line: &str| {
             let code = line.split('#').next().unwrap_or_default();
-            code.chars().all(|c| " \t,\r\u{FEFF}".contains(c))
+            code.chars().all(|c| " \t,\u{FEFF}".contains(c))
         };
-        if !content.as_ref().lines().all(has_no_code) {
+        // A line can also end with a single `\r`.
+        if !content.as_ref().split(['\n', '\r']).all(has_no_code) {
             files.read(name.as_ref(), content.as_ref())?;
         }
     }
