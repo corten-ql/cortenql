@@ -355,6 +355,7 @@ fn root_parameters(
         selection_set: query_plan.selection_set.clone(),
         plan: Arc::new(PlanParameters {
             query_plan_index: query_plan.index(),
+            is_from_client: true,
             coerced_variables,
             query_engine_result: query_result,
             error_accumulator: Arc::default(),
