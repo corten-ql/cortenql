@@ -69,6 +69,12 @@ fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
     assert_eq!(sorted, reversed);
     let (_, reversed) = lines(&fields, &types.iter().rev().copied().collect::<Vec<_>>());
     assert_eq!(sorted, reversed);
+    // The types for the arguments of fields of different types can want the same name too.
+    let types = ["type Film { setTitle(a: Int): Int }", "type FilmSet { title(b: Int): Int }"];
+    let (arguments, sorted) = lines(&["film: Film"], &types);
+    assert_eq!(sorted, lines(&["film: Film"], &[types[1], types[0]]).1);
+    assert!(arguments.contains("pub struct FilmSetTitleArguments = \"Film_SetTitle_Arguments\""), "{arguments}");
+    assert!(arguments.contains("pub struct FilmSetTitleArguments_ = \"FilmSet_Title_Arguments\""), "{arguments}");
     // A name that is the same in Rust stays as it is.
     let getter = |function: &str, field: &str| {
         code.contains(&format!("{function}(&self) -> ::cortenql_module::api::Result<Option<i32>> {{\n        self.0.read(\"{field}\", None)"))
@@ -78,9 +84,24 @@ fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
 }
 
 #[test]
+fn a_field_does_not_hide_a_function_of_its_type() {
+    let code = generate("extend type Query { get(isPresent: Int): Int @resolver fromList: Int objectBuilder: Int }");
+    for function in ["get_", "is_present_", "from_list_", "object_builder_"] {
+        assert!(code.contains(&format!("pub fn {function}(")), "{function} {code}");
+    }
+    assert!(code.contains("self.0.read(\"get\", None)"), "{code}");
+}
+
+/// The attributes for lines of a description.
+fn docs(indent: &str, lines: &[&str]) -> String {
+    lines.iter().map(|line| format!("{indent}#[cfg_attr(not(doctest), doc = {line:?})]\n")).collect()
+}
+
+#[test]
 fn code_in_descriptions_is_not_a_test() {
     let code = generate("extend type Query { \"\"\"\nExample:\n```\na\n```\n\"\"\" a: Int }");
-    assert!(code.contains("    /// Example:\n    /// ```text\n    /// a\n    /// ```\n    ///\n    /// `None` if"));
+    let expected = docs("    ", &["Example:", "```text", "a", "```"]) + "    ///\n    /// `None` if";
+    assert!(code.contains(&expected), "{code}");
 }
 
 #[test]
@@ -89,11 +110,11 @@ fn only_code_in_another_language_keeps_it() {
         ("~~~\na\n```\n~~~\nb", "~~~text|a|```|~~~|b"),
         ("````\n```\na\n```\n````\n```\nb\n```", "````text|```|a|```|````|```text|b|```"),
         ("> ```\n> a\n> ```\n- ```\n  b\n  ```", "> ```text|> a|> ```|- ```text|b|```"),
-        ("```rust\na\n```\n```graphql\nb\n```\n```c``` d", "```rust,ignore|a|```|```graphql|b|```|```c``` d"),
-        ("```no_run\na\n```\n```edition2021\nb\n```", "```no_run,ignore|a|```|```edition2021,ignore|b|```"),
+        ("```rust\na\n```\n```graphql\nb\n```\n```c``` d", "```rust|a|```|```graphql|b|```|```c``` d"),
+        ("```no_run\na\n```\n```edition2021\nb\n```", "```no_run|a|```|```edition2021|b|```"),
     ] {
         let code = generate(&format!("extend type Query {{ \"\"\"\n{description}\n\"\"\" a: Int }}"));
-        let expected: String = expected.split('|').map(|line| format!("    /// {line}\n")).collect();
+        let expected = docs("    ", &expected.split('|').collect::<Vec<_>>());
         assert!(code.contains(&expected), "{expected}{code}");
     }
 }
@@ -101,7 +122,7 @@ fn only_code_in_another_language_keeps_it() {
 #[test]
 fn descriptions_have_no_characters_that_rust_refuses() {
     let code = generate(r#"extend type Query { "a\rb\r\nc \u202Ed\u2069" a: Int }"#);
-    assert!(code.contains("    /// a\n    /// b\n    /// c d\n"), "{code}");
+    assert!(code.contains(&docs("    ", &["a", "b", "c d"])), "{code}");
 }
 
 #[test]
@@ -186,7 +207,7 @@ fn services_get_the_path_of_the_facade_and_texts_of_the_schema_stay_as_they_are(
         cast: BackingData @backingData(class: "crate::cortenql_module::api::Cast")
     }"#;
     let code = generate_from_sources(&[("query.graphqls", sdl)]).unwrap();
-    assert!(code.contains("/// Not ::cortenql_module::api::scalars but a text"), "{code}");
+    assert!(code.contains("doc = \"Not ::cortenql_module::api::scalars but a text\""), "{code}");
     assert!(
         code.contains("::cortenql::module::api::scalars::BackingData<crate::cortenql_module::api::Cast>"),
         "{code}"

@@ -1,4 +1,5 @@
 //! [`find_sources`]: the schema files that the types of a package are generated from.
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use cortenql_graphql::schema_files::schema_files;
@@ -50,11 +51,16 @@ pub fn find_sources(manifest_dir: &Path) -> Result<Vec<Source>, String> {
     Ok(sources)
 }
 
-/// The paths of what [`find_sources`] finds, as one text. [`build`](crate::build) gives it to `module!`, which compares
-/// it to see whether there are files that the build script did not know of.
-pub fn source_list(manifest_dir: &Path) -> Result<String, String> {
+/// A short text that is another one if [`find_sources`] finds other paths. [`build`](crate::build) gives it to `module!`,
+/// which compares it to see whether there are files that the build script did not know of.
+///
+/// It goes through an environment variable of the compiler. The paths themselves can be longer than the system allows
+/// there, and then the compiler does not start.
+pub fn source_fingerprint(manifest_dir: &Path) -> Result<String, String> {
     let paths: Vec<_> = find_sources(manifest_dir)?.into_iter().map(|source| source.path).collect();
-    Ok(paths.join("|"))
+    let mut hasher = DefaultHasher::new();
+    paths.hash(&mut hasher);
+    Ok(format!("{:016x}", hasher.finish()))
 }
 
 /// The folder of the app that this package is part of, and the folders of all its packages.
@@ -79,7 +85,7 @@ fn find_packages(manifest_dir: &Path) -> (&Path, Vec<PathBuf>) {
 ///
 /// Cargo looks at everything in a folder. A folder that does not exist counts as changed in every build, so only those
 /// that are there are in the list. The `Cargo.toml` of the app is in it because a new module gets a line there. For other
-/// new folders see [`source_list`].
+/// new folders see [`source_fingerprint`].
 pub(crate) fn watched_paths(manifest_dir: &Path) -> Vec<PathBuf> {
     let (server_dir, packages) = find_packages(manifest_dir);
     let schema_dirs = packages.iter().map(|package| package.join("schema")).filter(|schema_dir| schema_dir.is_dir());
@@ -124,6 +130,22 @@ mod tests {
         assert_eq!(find_packages(&films), (&*films, vec![films.clone()]));
         std::fs::write(app.join("Cargo.toml"), "").unwrap();
         assert_eq!(find_packages(&films), (&*app, vec![app.clone(), films.clone(), planets]));
+        std::fs::remove_dir_all(&app).unwrap();
+    }
+
+    #[test]
+    fn the_fingerprint_is_short_and_changes_with_the_files() {
+        let app = std::env::temp_dir().join(format!("cortenql-fingerprint-{}", std::process::id()));
+        std::fs::create_dir_all(app.join("schema")).unwrap();
+        let fingerprint = || source_fingerprint(&app).unwrap();
+        let mut seen = vec![fingerprint()];
+        for file in 0..20 {
+            std::fs::write(app.join(format!("schema/{file}.graphqls")), "").unwrap();
+            assert!(!seen.contains(&fingerprint()) && fingerprint().len() == 16);
+            seen.push(fingerprint());
+        }
+        std::fs::write(app.join("schema/0.graphqls"), "type Film { title: String }").unwrap();
+        assert_eq!(seen[20], fingerprint());
         std::fs::remove_dir_all(&app).unwrap();
     }
 
