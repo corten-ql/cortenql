@@ -227,8 +227,6 @@ pub struct EngineExecutionContextImpl {
     pub current_resolver: Option<Caller>,
     /// The field that this context is for, if any.
     pub field_path: Option<ResultPath>,
-    /// Whether an access check uses this context. What it queries fails to read if a value is missing.
-    pub is_for_check: bool,
     /// Set for the context of a batch: the contexts of its inputs.
     batch: Option<Arc<BatchContexts>>,
     /// The call of the resolver that has this context, once it is made.
@@ -254,7 +252,6 @@ impl EngineExecutionContextImpl {
             execution: None,
             current_resolver: None,
             field_path: None,
-            is_for_check: false,
             batch: None,
             call: OnceLock::new(),
             field_scope: OnceLock::new(),
@@ -326,12 +323,8 @@ impl EngineExecutionContextImpl {
     /// The same parameters for what the resolver itself executes, which is for its call.
     fn own_execution(&self) -> Result<Arc<ExecutionParameters>, Throwable> {
         let execution = self.require_execution()?;
-        let (call, is_for_check) = (self.call.get().copied(), self.is_for_check);
-        if call.is_none() && !is_for_check {
-            return Ok(execution.clone());
-        }
-        let for_call = call.or(execution.plan.for_call);
-        Ok(execution.with_plan(PlanParameters { for_call, is_for_check, ..PlanParameters::clone(&execution.plan) }))
+        let Some(call) = self.call.get() else { return Ok(execution.clone()) };
+        Ok(execution.with_plan(PlanParameters { for_call: Some(*call), ..PlanParameters::clone(&execution.plan) }))
     }
 
     /// Resolves the object at a path of fields from the query type, with the attribution of this context.

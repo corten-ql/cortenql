@@ -93,7 +93,7 @@ fn known(request: &Value, viaduct: &Value, cortenql: &Value) -> Option<&'static 
         Some("Viaduct refuses a reference to a root field if nothing is selected in it")
     } else if refuses_only(cortenql, "is an ID of the type", is_id_of_other_type) {
         Some("CortenQL refuses a global ID of another type, and Viaduct gives it to the resolver")
-    } else if refuses_only(cortenql, "An access check could not read a value", |_| has_review_without_rating(request)) {
+    } else if refuses_only(cortenql, "A required value could not be read", |_| has_review_without_rating(request)) {
         Some("CortenQL denies access if a check misses a field, and Viaduct lets the check read null")
     } else if keeps_other_nodes(viaduct, cortenql) {
         Some("A wrong ID in `nodes` is an error of its item, and Viaduct fails the whole list")

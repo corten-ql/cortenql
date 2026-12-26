@@ -2,12 +2,12 @@ The data that a checker requires is itself checked.
 
 --- a/crates/engine/src/runtime/resolvers/access_check_runner.rs
 +++ b/crates/engine/src/runtime/resolvers/access_check_runner.rs
-@@ -214,7 +214,7 @@
+@@ -212,7 +212,7 @@
+                 Some(required) => source.result_for(&required.selections().type_name),
                  None => &source.current_result,
              };
-             let reader =
--                Reader { error_message: "missing from checker RSS", skip_access_check: true, is_for_check: true };
-+                Reader { error_message: "missing from checker RSS", skip_access_check: false, is_for_check: true };
+-            let reader = Reader { error_message: "missing from checker RSS", skip_access_check: true };
++            let reader = Reader { error_message: "missing from checker RSS", skip_access_check: false };
              Ok(Arc::new(reader.read(result, selections.as_ref()).await?) as Arc<dyn SyncEngineObjectData>)
          }
          .boxed()

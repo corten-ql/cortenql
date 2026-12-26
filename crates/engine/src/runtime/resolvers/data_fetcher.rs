@@ -288,7 +288,7 @@ fn value_or_missing(
         Ok(value) => Ok(value.unwrap_or_else(|| missing_field(environment, told))),
         // The resolver returned an object that it had read itself, where the field was missing already.
         Err(failure) => match failure.downcast_ref::<UnreadableException>() {
-            Some(UnreadableException { reason, .. }) if reason.is::<ResolverOutputMissingFieldException>() => {
+            Some(UnreadableException { reason }) if reason.is::<ResolverOutputMissingFieldException>() => {
                 Ok(missing_result(environment, reason.clone()))
             }
             _ => Err(failure),
