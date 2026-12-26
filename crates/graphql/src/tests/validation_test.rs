@@ -58,6 +58,9 @@ fn documents_that_take_too_much_work_are_refused() {
         }
         text + &format!("fragment F{levels} on Any {{ __typename }}")
     };
+    // Each field on the interface is compared with those of each type.
+    let types =
+        |fields: usize| format!("{{ a {{ {} ... on A {{ next }} ... on B {{ next }} }} }}", "next ".repeat(fields));
     let errors = |text: String| {
         let errors = validate_document(&schema, &parse_document(&text).unwrap());
         Vec::from_iter(errors.into_iter().map(|error| error.error_type))
@@ -65,7 +68,25 @@ fn documents_that_take_too_much_work_are_refused() {
     for text in [operations(100), combinations(8)] {
         assert!(errors(text).is_empty());
     }
-    for text in [operations(2_000), combinations(30)] {
+    for text in [operations(2_000), combinations(30), types(300_000)] {
         assert_eq!([ValidationErrorType::MaxValidationStepsExceeded], errors(text)[..]);
     }
+}
+
+/// The fields of all circles together are the same again only after as many levels as the product of their lengths.
+#[test]
+fn fragments_in_circles_do_not_overflow_the_stack() {
+    let lengths = [2, 3, 5, 7, 11, 13, 17];
+    let spreads: String = lengths.iter().map(|length| format!("...F{length}_0 ")).collect();
+    let mut text = format!("{{ a {{ {spreads} }} }}");
+    for length in lengths {
+        for i in 0..length {
+            text += &format!(" fragment F{length}_{i} on Query {{ a {{ ...F{length}_{} }} }}", (i + 1) % length);
+        }
+    }
+    let errors = validate_document(&super::schema("type Query { a: Query }"), &parse_document(&text).unwrap());
+    let is_expected = |error: &ValidationError| {
+        matches!(error.error_type, ValidationErrorType::FragmentCycle | ValidationErrorType::SubselectionRequired)
+    };
+    assert!(!errors.is_empty() && errors.iter().all(is_expected), "{errors:?}");
 }
