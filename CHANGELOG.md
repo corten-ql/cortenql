@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Fixed
+- `ctx.query` and `ctx.mutation` accept a text with one fragment that uses a `#[fragment]` of the module, as the required selections of a resolver do. Before, the fragment had to be called `Main`.
+- A schema file that starts with a comment and whose lines end with a single `\r` is read. Before, it was skipped as if it had only comments.
+
 ## 0.2.0 - 2026-12-26
 
 Subscriptions, partial results with `@defer`, one word for a module, and many fixes. If you use 0.1.0, update: the changes under Security are not in it. The API has breaking changes, which are under Changed. A service whose modules use `module!` and `#[resolver]` needs few changes.
