@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A client with a scope can no longer read a field that its scope hides through an interface. If a type implements an interface only in an extension for another scope, `... on` that interface gave the fields of the type to everybody, although asking for them directly was refused. Now such a fragment does not apply to the type for a client that does not see that it implements the interface.
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
 - `AccessChecks::field` with a field of an interface, such as `character::Name`, guards the field in every type that implements the interface. Before, this compiled, but it had no effect.
