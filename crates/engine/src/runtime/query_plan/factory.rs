@@ -46,15 +46,19 @@ pub struct Parameters {
     /// The schema that the selections are on. It decides which types and fields exist and which
     /// object types an abstract type has.
     pub schema: EngineSchema,
+    /// What the client sees of the schema. In a document, it decides which objects a fragment applies to: an object can
+    /// implement an interface without the client seeing that. By default it is `schema`.
+    pub client_schema: EngineSchema,
     /// Tells what the resolver and the checkers of a field or type require.
     pub registry: Arc<dyn RequiredSelectionSetRegistry>,
     /// Tells which fields have a resolver, for `Field::resolved_by_coordinate`. Empty by default.
     pub dispatcher_registry: Arc<DispatcherRegistry>,
 }
 impl Parameters {
-    /// Parameters with no dispatchers.
+    /// Parameters with no dispatchers, for a client that sees the whole schema.
     pub fn new(query: &str, schema: EngineSchema, registry: Arc<dyn RequiredSelectionSetRegistry>) -> Self {
-        Self { query: query.into(), schema, registry, dispatcher_registry: Arc::default() }
+        let client_schema = schema.clone();
+        Self { query: query.into(), schema, client_schema, registry, dispatcher_registry: Arc::default() }
     }
 }
 
@@ -189,12 +193,10 @@ pub(crate) fn build_document_plan(
             (fragment.selection_set.clone(), composite_type(schema, &fragment.type_condition)?)
         }
     };
-    QueryPlanBuilder::new(parameters, &Arc::new(fragments), &[], required_plans, &mut Vec::new()).build(
-        &selections,
-        parent_type,
-        attribution,
-        None,
-    )
+    let (fragments, mut building) = (Arc::new(fragments), Vec::new());
+    let mut builder = QueryPlanBuilder::new(parameters, &fragments, &[], required_plans, &mut building);
+    builder.fragment_schema = &parameters.client_schema;
+    builder.build(&selections, parent_type, attribution, None)
 }
 
 /// Builds the plan for selections on a type that are not part of a document.
@@ -375,6 +377,9 @@ struct Dependencies {
 /// Builds one plan. The plans that it needs are built by other builders, see `build_required_plan`.
 struct QueryPlanBuilder<'a> {
     parameters: &'a Parameters,
+    /// The schema that decides which objects a fragment applies to: that of the client for a document, and the full one
+    /// for what resolvers and checkers select.
+    fragment_schema: &'a EngineSchema,
     /// The fragment definitions that spreads refer to, as written.
     fragments: &'a Arc<FragmentDefinitions>,
     /// The resolvers for the variables of the required selection set that is planned. Empty for a
@@ -413,6 +418,7 @@ impl<'a> QueryPlanBuilder<'a> {
         };
         Self {
             parameters,
+            fragment_schema: &parameters.schema,
             fragments,
             variables_resolvers,
             resolver_by_variable: variables_resolvers.iter().flat_map(by_variable).collect(),
@@ -599,7 +605,7 @@ impl<'a> QueryPlanBuilder<'a> {
         if is_drop(&by_directives) {
             return self.exclude(&fragment.selection_set, &type_condition, result);
         }
-        let constraints = by_directives.narrow_to_impls(&type_condition, schema)?;
+        let constraints = by_directives.narrow_to_impls(&type_condition, self.fragment_schema)?;
         if is_drop(&constraints) {
             return Ok(());
         }
@@ -641,7 +647,7 @@ impl<'a> QueryPlanBuilder<'a> {
         if is_drop(&by_directives) {
             return self.exclude(&definition.selection_set, &type_condition, result);
         }
-        let constraints = by_directives.narrow_to_impls(&type_condition, &self.parameters.schema)?;
+        let constraints = by_directives.narrow_to_impls(&type_condition, self.fragment_schema)?;
         if is_drop(&constraints) {
             return Ok(());
         }
