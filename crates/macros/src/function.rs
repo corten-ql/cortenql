@@ -8,7 +8,7 @@ use syn::spanned::Spanned;
 use syn::{Error, FnArg, GenericArgument, Index, Item, ItemFn, PathArguments, PathSegment, Result, ReturnType, Type};
 
 use crate::resolver::{Requires, ResolverArguments};
-use crate::types::{always_there, only_lifetimes, plain};
+use crate::types::{always_there, has_name, only_lifetimes, plain};
 
 /// The last name of a path with one type as its argument, and that type: `FieldContext` and `query::Books`.
 fn generic(ty: &Type) -> Option<(&PathSegment, &Type)> {
@@ -57,6 +57,7 @@ impl<'a> Kind<'a> {
 
 /// The type of the field for a parameter that is a service, and how the field `member` is passed to the function.
 fn service(ty: &Type, member: &Index) -> Result<(Tokens, Tokens)> {
+    has_name(ty, "`&dyn Trait` or `Arc<dyn Trait>`")?;
     match plain(ty) {
         Type::Reference(reference) if reference.mutability.is_none() => {
             if let Some(lifetime) = reference.lifetime.as_ref().filter(|lifetime| lifetime.ident == "static") {
@@ -207,6 +208,13 @@ mod tests {
         }
     }
     #[test]
+    fn a_parameter_can_have_attributes_that_do_not_remove_it() {
+        let code = expanded(parse_quote! {
+            async fn books(ctx: FieldContext<query::Books>, #[cfg_attr(a, allow(unused))] all: &Books) -> Result<i32> {}
+        });
+        assert!(code.contains("struct __Resolver"), "{code}");
+    }
+    #[test]
     fn the_item_stays_after_a_mistake() {
         let function = quote!(
             async fn books(ctx: FieldContext<query::Books>) -> Result<i32> {
@@ -288,7 +296,20 @@ mod tests {
             ),
             (
                 quote!(
+                    async fn books(ctx: FieldContext<query::Books>, all: &impl Shelf) -> Result<i32> {}
+                ),
+                "write `&dyn Trait` or `Arc<dyn Trait>` for `impl Trait`",
+            ),
+            (
+                quote!(
                     async fn books(ctx: FieldContext<query::Books>, #[cfg(test)] all: &Books) -> Result<i32> {}
+                ),
+                "#[cfg] does not work on a parameter",
+            ),
+            (
+                quote!(
+                    async fn books(ctx: FieldContext<query::Books>, #[cfg_attr(a, cfg(b))] all: &Books) -> Result<i32> {
+                    }
                 ),
                 "#[cfg] does not work on a parameter",
             ),

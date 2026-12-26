@@ -96,8 +96,10 @@ answer=$(curl -sS --retry 10 --retry-connrefused --retry-delay 1 "http://127.0.0
   { cat "$work/out.log"; echo "FAIL: the created service does not answer"; exit 1; }
 [[ $answer == '{"data":{"greet":"Hello, Ferris!","userAccounts":"Hello from user-accounts!"}}' ]] ||
   { echo "FAIL: the created service answered: $answer"; exit 1; }
+refused=$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/graphiql" -H 'Host: evil.example')
+[[ $refused == 403 ]] || { echo "FAIL: the created service answered for another host: $refused"; exit 1; }
 kill "$server"
-echo "ok: the created service answers for both modules"
+echo "ok: the created service answers for both modules, and only on this computer"
 restore
 # The next step needs a build that knows only the first schema file.
 must_print '{ greeting }' '"greeting": "Hello, World!"'
@@ -125,6 +127,14 @@ sed -i 's/sidekick/companion/' $module/schema/extra.graphqls
 must_fail "stale marker after the second file changed" "Sidekick"
 sed -i 's/query::Sidekick/query::Companion/g' $module/src/lib.rs
 must_print '{ greeting companion }' '"companion": "Chewbacca"'
+
+echo "== a variable of the user with the name of one of CortenQL"
+restore
+# `module!` learns from a variable with this name that a build script made the types. Here there is none.
+touch $module/src/lib.rs
+CORTENQL_SCHEMA=production cargo check --locked >"$work/out.log" 2>&1 ||
+  { tail -30 "$work/out.log"; echo "FAIL: a variable CORTENQL_SCHEMA of the user breaks module!"; exit 1; }
+echo "ok: a variable CORTENQL_SCHEMA of the user"
 
 echo "== sources that must not compile"
 restore

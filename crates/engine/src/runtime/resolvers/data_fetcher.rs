@@ -33,6 +33,7 @@ use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, Subscr
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
 use crate::runtime::object_data::sync::UnreadableException;
 use crate::runtime::resolvers::dispatcher::FieldResolverDispatcher;
+use crate::runtime::resolvers::exception_handler::report;
 use crate::runtime::resolvers::resolver_data_fetcher::ResolverDataFetcher;
 use crate::runtime::value::Outcome;
 use crate::runtime::value::Value;
@@ -315,7 +316,7 @@ fn missing_field(environment: &DataFetchingEnvironment, told: ToldArguments) -> 
             request_context: request.request_context.clone(),
             ..Metadata::default()
         };
-        request.missing_field_reporter.report_resolver_error(&exception, &(*exception).to_string(), &metadata);
+        report(&*request.missing_field_reporter, &exception, &(*exception).to_string(), &metadata);
     }
     missing_result(environment, exception)
 }

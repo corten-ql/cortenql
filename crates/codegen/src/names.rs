@@ -1,9 +1,10 @@
 //! Names of the schema as Rust names.
 use std::collections::HashSet;
 
-/// Besides keywords, this has the names of the functions that all generated types have. `_` is a name in GraphQL, and
-/// that of the field that a query type without fields gets, but not in Rust.
-const RESERVED: [&str; 59] = [
+/// Besides keywords, this has the names of the functions of generated types, also of those that only some types have. A
+/// field with such a name would hide the function. `_` is a name in GraphQL, and that of the field that a query type
+/// without fields gets, but not in Rust.
+const RESERVED: [&str; 69] = [
     "_",
     "abstract",
     "as",
@@ -28,10 +29,19 @@ const RESERVED: [&str; 59] = [
     "final",
     "fn",
     "for",
+    "from_edges",
+    "from_list",
+    "from_slice",
+    "from_slice_at",
     "gen",
+    "get",
+    "get_alias",
+    "get_alias_or_throw",
+    "get_or_throw",
     "if",
     "impl",
     "in",
+    "is_present",
     "let",
     "loop",
     "macro",
@@ -39,6 +49,7 @@ const RESERVED: [&str; 59] = [
     "mod",
     "move",
     "mut",
+    "object_builder",
     "override",
     "priv",
     "pub",

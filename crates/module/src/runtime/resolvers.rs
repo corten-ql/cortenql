@@ -119,7 +119,7 @@ impl Resolvers {
         let variables: Vec<_> = variables.into_iter().filter(|_| has_selections).map(selection_set_variable).collect();
         let create = move |module: &ModuleInfo| -> Result<Arc<dyn FieldResolverExecutor>, Throwable> {
             info!("- Adding field resolver for '{type_name}.{field_name}'");
-            Ok(Arc::new(FieldExecutor::<F, I>::new(
+            let executor = FieldExecutor::<F, I>::new(
                 invoker.clone(),
                 object_fragment.as_deref(),
                 query_fragment.as_deref(),
@@ -127,7 +127,13 @@ impl Resolvers {
                 variables_provider.clone(),
                 module.fragments.clone(),
                 module.metadata.clone(),
-            )?))
+            );
+            let executor = executor.map_err(|error| {
+                let resolver = I::resolver_name();
+                let message = format!("What the resolver {resolver} of {type_name}.{field_name} requires is not valid");
+                IllegalArgumentException(format!("{message}: {}", &*error))
+            })?;
+            Ok(Arc::new(executor))
         };
         self.fields.push((type_name.into(), field_name.into(), Arc::new(create)));
         self

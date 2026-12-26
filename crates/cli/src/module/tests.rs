@@ -72,6 +72,30 @@ rustix = \"1\"
 }
 
 #[test]
+fn the_schema_files_are_those_that_cortenql_reads() {
+    let (_folder, app) = service();
+    let schema = app.join("modules/greetings/schema");
+    fs::write(schema.join("._greetings.graphqls"), [0xff]).unwrap();
+    fs::write(schema.join(".old.graphqls"), "extend type Query { films: Int }").unwrap();
+    add(&app, "films").unwrap();
+    fs::rename(schema.join("greetings.graphqls"), schema.join("greetings.graphql")).unwrap();
+    let error = add(&app, "greeting").unwrap_err().to_string();
+    assert!(error.contains("greetings.graphql already has the field"), "{error}");
+}
+
+#[test]
+fn a_service_with_another_query_type_gets_no_module() {
+    let (_folder, app) = service();
+    let file = app.join("modules/greetings/schema/schema.graphqls");
+    fs::write(&file, "schema { mutation: Change query: Root }").unwrap();
+    let error = add(&app, "films").unwrap_err().to_string();
+    assert!(error.contains("names the query type `Root`"), "{error}");
+    assert!(!app.join("modules/films").exists());
+    fs::write(&file, "schema { query: Query }").unwrap();
+    add(&app, "films").unwrap();
+}
+
+#[test]
 fn modules_that_are_added_at_the_same_time_are_all_there() {
     let (_folder, app) = service();
     let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
@@ -112,11 +136,44 @@ fn a_service_can_be_a_part_of_a_workspace() {
 }
 
 #[test]
+fn another_package_of_the_workspace_keeps_its_name() {
+    let (_folder, app) = service();
+    let other = app.join("modules/films-src");
+    fs::create_dir_all(other.join("src")).unwrap();
+    fs::write(other.join("src/lib.rs"), "").unwrap();
+    fs::write(other.join("Cargo.toml"), "[package]\nname = \"films\"\nversion = \"0.1.0\"").unwrap();
+    let error = add(&app, "films").unwrap_err().to_string();
+    assert!(error.contains("already has a package with the name films") && error.contains("films-src"), "{error}");
+    add(&app, "books").unwrap();
+}
+
+#[test]
 fn a_module_that_is_a_program_is_not_the_service() {
     let (_folder, app) = service();
     fs::write(app.join("modules/greetings/src/main.rs"), "fn main() {}").unwrap();
     add(&app.join("modules/greetings/src"), "films").unwrap();
     assert!(text(&app, "Cargo.toml").contains("films"));
+}
+
+#[test]
+fn a_name_that_the_app_uses_is_refused() {
+    for (code, is_added) in [
+        ("mod films { pub fn module() {} }", false),
+        ("use std::{fs as films, io};", false),
+        ("use shop::films;", false),
+        ("extern crate std as films;", false),
+        ("mod tests { mod films {} }\nuse shop::films::*;", true),
+    ] {
+        let (_folder, app) = service();
+        let main = text(&app, "src/main.rs") + code;
+        fs::write(app.join("src/main.rs"), &main).unwrap();
+        let added = add(&app, "films");
+        assert_eq!(is_added, added.is_ok(), "{code}");
+        if let Err(error) = added {
+            assert!(error.to_string().contains("which hides the crate"), "{error}");
+            assert_eq!(main, text(&app, "src/main.rs"));
+        }
+    }
 }
 
 #[test]

@@ -335,7 +335,8 @@ fn to_build_error(cause: Throwable) -> Throwable {
         (*cause).to_string()
     } else if let Some(invalid) = cause.downcast_ref::<RequiredSelectionsAreInvalid>() {
         let errors: Vec<_> = invalid.errors.iter().map(|error| error.message.as_str()).collect();
-        format!("Found GraphQL validation errors: [{}]", errors.join(", "))
+        let coordinate = &invalid.coordinate;
+        format!("Found GraphQL validation errors in what {coordinate} requires: [{}]", errors.join(", "))
     } else if cause.is::<InvalidDefaultGlobalIDException>() {
         (*cause).to_string()
     } else if cause.is::<IllegalArgumentException>() {

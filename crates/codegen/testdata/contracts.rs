@@ -180,7 +180,7 @@ pub mod custom_query {
 }
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomQuery.greeting`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomQuery.greeting`.")]
     pub struct CustomQueryGreetingArguments = "CustomQuery_Greeting_Arguments", CustomQueryGreetingArgumentsBuilder, arguments of "CustomQuery", "greeting";
 }
 impl CustomQueryGreetingArguments {
@@ -237,7 +237,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::QueriedG
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::QueriedGreeting {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomQuery.inner`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomQuery.inner`.")]
     pub struct CustomQueryInnerArguments = "CustomQuery_Inner_Arguments", CustomQueryInnerArgumentsBuilder, arguments of "CustomQuery", "inner";
 }
 impl CustomQueryInnerArguments {
@@ -269,7 +269,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Inner {}
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Inner {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomQuery.outer`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomQuery.outer`.")]
     pub struct CustomQueryOuterArguments = "CustomQuery_Outer_Arguments", CustomQueryOuterArgumentsBuilder, arguments of "CustomQuery", "outer";
 }
 impl CustomQueryOuterArguments {
@@ -301,7 +301,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Outer {}
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Outer {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomQuery.choose`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomQuery.choose`.")]
     pub struct CustomQueryChooseArguments = "CustomQuery_Choose_Arguments", CustomQueryChooseArgumentsBuilder, arguments of "CustomQuery", "choose";
 }
 impl CustomQueryChooseArguments {
@@ -340,7 +340,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Chosen {
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Chosen {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomQuery.parents`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomQuery.parents`.")]
     pub struct CustomQueryParentsArguments = "CustomQuery_Parents_Arguments", CustomQueryParentsArgumentsBuilder, arguments of "CustomQuery", "parents";
 }
 impl CustomQueryParentsArguments {
@@ -372,7 +372,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_query::Parents 
 impl ::cortenql_module::api::resolver::HasObjectValue for custom_query::Parents {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomQuery.items`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomQuery.items`.")]
     pub struct CustomQueryItemsArguments = "CustomQuery_Items_Arguments", CustomQueryItemsArgumentsBuilder, arguments of "CustomQuery", "items";
 }
 impl CustomQueryItemsArguments {
@@ -457,7 +457,7 @@ pub mod custom_mutation {
 }
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomMutation.save`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomMutation.save`.")]
     pub struct CustomMutationSaveArguments = "CustomMutation_Save_Arguments", CustomMutationSaveArgumentsBuilder, arguments of "CustomMutation", "save";
 }
 impl CustomMutationSaveArguments {
@@ -489,7 +489,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for custom_mutation::Save 
 impl ::cortenql_module::api::resolver::MutationField for custom_mutation::Save {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `CustomMutation.relay`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `CustomMutation.relay`.")]
     pub struct CustomMutationRelayArguments = "CustomMutation_Relay_Arguments", CustomMutationRelayArgumentsBuilder, arguments of "CustomMutation", "relay";
 }
 impl CustomMutationRelayArguments {
@@ -784,12 +784,12 @@ impl ::cortenql_module::api::resolver::BatchedField for item::Value {}
 impl ::cortenql_module::api::resolver::HasObjectValue for item::Value {}
 
 ::cortenql_module::api::graphql_object! {
-    /// Information about pagination in a connection.
-    /// Part of the Relay Connection specification.
+    #[cfg_attr(not(doctest), doc = "Information about pagination in a connection.")]
+    #[cfg_attr(not(doctest), doc = "Part of the Relay Connection specification.")]
     pub struct PageInfo = "PageInfo", PageInfoBuilder;
 }
 impl PageInfo {
-    /// When paginating forwards, are there more items?
+    #[cfg_attr(not(doctest), doc = "When paginating forwards, are there more items?")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -800,7 +800,7 @@ impl PageInfo {
     pub fn has_next_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
         self.0.read_or_throw("hasNextPage", None)
     }
-    /// When paginating backwards, are there more items?
+    #[cfg_attr(not(doctest), doc = "When paginating backwards, are there more items?")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -811,7 +811,7 @@ impl PageInfo {
     pub fn has_previous_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
         self.0.read_or_throw("hasPreviousPage", None)
     }
-    /// When paginating backwards, the cursor to continue.
+    #[cfg_attr(not(doctest), doc = "When paginating backwards, the cursor to continue.")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -822,7 +822,7 @@ impl PageInfo {
     pub fn start_cursor_or_throw(&self) -> ::cortenql_module::api::Result<Option<String>> {
         self.0.read_or_throw("startCursor", None)
     }
-    /// When paginating forwards, the cursor to continue.
+    #[cfg_attr(not(doctest), doc = "When paginating forwards, the cursor to continue.")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.

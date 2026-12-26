@@ -179,6 +179,29 @@ async fn the_error_reporter_hears_of_failed_resolvers() {
     assert!(error.contains("broken"), "{error}");
 }
 
+/// The client used to get no response at all, also if a mutation of the same request had already run.
+#[tokio::test]
+async fn a_panic_while_an_error_is_handled_only_concerns_its_field() {
+    let reporter = |_: &Throwable, _: &str, _: &Metadata| panic!("secret of the reporter");
+    let builder = |_: &Throwable, _: &Metadata| -> Option<Vec<_>> { panic!("secret of the builder") };
+    let service = || {
+        let module = Module::new("test").field("Query.good", |_, _| async { Ok(json!("fine").into()) });
+        let module = module.field("Query.bad", |_, _| async { Err(failure("no luck")) });
+        module.builder("extend type Query { good: String @resolver bad: String @resolver }")
+    };
+    for (service, expected) in [
+        (service().with_resolver_error_reporter(Arc::new(reporter)), "no luck"),
+        (service().with_resolver_error_builder(Arc::new(builder)), "The error builder panicked"),
+    ] {
+        let result = run(&service.build().await.unwrap(), "{ good bad }").await;
+        assert_eq!(json!({"good": "fine", "bad": null}), result["data"]);
+        let [error] = &result["errors"].as_array().unwrap()[..] else { panic!("{result}") };
+        assert_eq!(json!(["bad"]), error["path"]);
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains(expected) && !message.contains("secret"), "{message}");
+    }
+}
+
 #[tokio::test]
 async fn the_error_builder_decides_how_failures_look() {
     let module = Module::new("test").field("Query.field", |_, _| async { Err(failure("secret")) });

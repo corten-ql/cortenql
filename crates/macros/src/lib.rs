@@ -59,16 +59,18 @@ pub fn schema(input: TokenStream) -> TokenStream {
 }
 
 /// The types for `cortenql::module!`: the file that `cortenql::build` wrote in the build script, or the same as
-/// `schema!()` if there is none, or if it was written before a new `schema` folder was there.
+/// `schema!()` if there is none, or if it was written before a new `schema` folder was there. `CORTENQL_SCHEMA` alone
+/// can also be a variable of the user, so the others that Cargo sets with a build script have to be there too.
 #[doc(hidden)]
 #[proc_macro]
 pub fn __module_types(input: TokenStream) -> TokenStream {
     let is_current = || {
         let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")?;
         let known = std::env::var("CORTENQL_SCHEMA_SOURCES").ok()?;
-        Some(cortenql_codegen::source_list(std::path::Path::new(&manifest_dir)).ok()? == known)
+        Some(cortenql_codegen::source_fingerprint(std::path::Path::new(&manifest_dir)).ok()? == known)
     };
-    if std::env::var_os("CORTENQL_SCHEMA").is_none() || is_current() == Some(false) {
+    let built = ["CORTENQL_SCHEMA", "CORTENQL_SCHEMA_SOURCES", "OUT_DIR"];
+    if built.iter().any(|name| std::env::var_os(name).is_none()) || is_current() == Some(false) {
         return schema(input);
     }
     quote!(::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/schema.rs"));).into()
@@ -103,8 +105,7 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
 ///   field, or with `object_field` or `query_field` a field that is required. Paths have dots between the names.
 /// - `provider = function`: an async function that computes variables from the arguments of the field. Their source is
 ///   `computed`, with their type, as in `variables(first = computed("Int!"))`. `VariablesProvider` has an example.
-///   The field fails if the function does not return exactly these names. The type is only declared: nothing compares
-///   the value with it.
+///   The field fails if the function does not return exactly these names, or a value that does not have its type.
 ///
 /// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
 /// describes. The build of the service checks it against the schema, and the compiler does not.
@@ -186,9 +187,9 @@ pub fn fragment(arguments: TokenStream, item: TokenStream) -> TokenStream {
 /// path of the Rust module, in the same way as [`#[resolver]`](macro@resolver).
 ///
 /// The service does not start if a resolver needs a type that is neither given nor provided, if the module
-/// provides a type twice, or if provided services need each other in a circle. A function cannot be `async`,
-/// because modules are put together before anything runs: what needs to wait, such as a database connection, is
-/// made by the app and given with `provide`.
+/// provides a type twice, or if services that a resolver needs need each other in a circle. A function cannot be
+/// `async`, because modules are put together before anything runs: what needs to wait, such as a database connection,
+/// is made by the app and given with `provide`.
 ///
 /// ```ignore
 /// #[provide]

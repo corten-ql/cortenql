@@ -4,7 +4,8 @@ name: Parity with Viaduct
 
 on:
   schedule:
-    - cron: "43 2 * * *"
+    # Mondays.
+    - cron: "43 2 * * 1"
   workflow_dispatch:
     inputs:
       seed:
