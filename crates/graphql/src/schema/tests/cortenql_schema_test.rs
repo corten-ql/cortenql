@@ -298,3 +298,62 @@ fn the_locations_of_a_directive_are_listed_once() {
     let schema = schema("directive @d on OBJECT | ENUM | OBJECT");
     assert_eq!(schema.get_directive("d").unwrap().allowed_locations().len(), 2);
 }
+
+/// Between them they have every kind of definition, in all its forms.
+const SCHEMAS: [&str; 6] = [
+    r#"
+    "what a tag is" directive @tag(value: String = "fallback", other: [Int!], "doc" level: Level! = LOW)
+        repeatable on OBJECT | INTERFACE | UNION | SCALAR | ENUM | ENUM_VALUE | INPUT_OBJECT |
+        INPUT_FIELD_DEFINITION | FIELD_DEFINITION | ARGUMENT_DEFINITION
+    directive @plain on QUERY | FIELD
+    directive @onArg(arg: Int @deprecated(reason: "old")) on SCALAR
+    "a level" enum Level { "low" LOW HIGH @tag(value: "x") @tag }
+    extend enum Level @tag { HIGHER }
+    extend enum Level { HIGHEST @deprecated }
+    type Query @tag(value: null) @tag(other: null) @tag(other: [1, 2]) { level: Level }
+    scalar Date @specifiedBy(url: "https://example.com") @onArg
+    extend scalar Date @tag
+    scalar String scalar Int
+    "#,
+    r#"
+    "an input" input Filter @tag {
+        "text to find" text: String = "a \"quoted\"\n\\ text" ids: [[Int!]]! = [[1, -2], null]
+    }
+    extend input Filter { nested: Filter = { text: "b", ids: [] } @tag none: Int = null ratio: Float = 1.50e3 }
+    extend input Filter @tag
+    input One @oneOf { a: Int b: Boolean }
+    directive @tag on INPUT_OBJECT | INPUT_FIELD_DEFINITION
+    type Query { find("the filter" filter: Filter = { ids: [[]] } @deprecated, flag: Boolean = true): [String!]! }
+    scalar String scalar Int scalar Float scalar Boolean
+    "#,
+    "
+    directive @tag(value: String) repeatable on OBJECT | INTERFACE | UNION
+    interface Item { name: String }
+    interface Named { name: String }
+    type ConcreteItem { name: String }
+    extend type ConcreteItem implements Named @tag(value: \"object\")
+    extend interface Item @tag(value: \"interface\")
+    extend interface Item { size: Int }
+    interface SubItem implements Item & Named { name: String size: Int }
+    union Result = ConcreteItem
+    extend union Result @tag(value: \"union\")
+    extend union Result = Other | Query
+    type Other { name: String }
+    type Query { item: Item result: Result }
+    scalar String scalar Int
+    ",
+    "schema { query: Root mutation: Change } type Root { a: String } type Change { a: String } scalar String",
+    "schema { query: Root } type Root { a: String } type Mutation { a: String } scalar String",
+    "type Query { a: String } type Mutation { a: String } type Subscription { a: String } scalar String",
+];
+
+#[test]
+fn every_kind_of_schema_can_be_read() {
+    let mut parts = include_str!("../../../testdata/schemas.graphqls").split("#== ").skip(1);
+    let base = parts.next().unwrap().split_once('\n').unwrap().1;
+    let schemas: Vec<_> = parts.map(|part| format!("{base}\n# {part}")).collect();
+    assert_eq!(135, schemas.len());
+    for sdl in schemas.into_iter().chain(SCHEMAS.map(Into::into)) {
+        assert!(schema(&sdl).types().count() > 0, "{sdl}");
+    }
+}
