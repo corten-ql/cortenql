@@ -2,8 +2,9 @@ A field that the input object does not have is ignored.
 
 --- a/crates/graphql/src/values_resolver.rs
 +++ b/crates/graphql/src/values_resolver.rs
-@@ -328,6 +328,6 @@
+@@ -375,7 +375,7 @@
      values: &JsonMap,
+     defaults: Defaults,
  ) -> Result<JsonMap, Throwable> {
 -    if let Some(unknown) = values.keys().find(|name| !definition.fields.contains_key(name.as_str())) {
 +    if let Some(unknown) = values.keys().find(|name| name.is_empty() && !definition.fields.contains_key(name.as_str())) {

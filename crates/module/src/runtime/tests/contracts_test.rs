@@ -159,18 +159,15 @@ async fn resolvers_of_excluded_fields_are_not_called() {
     assert_eq!(json!({ "greeting": "Hello, you" }), response.into_data());
 }
 
-/// The argument then has its default. Upstream's first engine does not refuse this for required
-/// variables either.
+/// The argument then has its default.
 #[tokio::test]
 async fn variables_of_queries_that_were_not_supplied() {
-    for name_type in ["String", "String!"] {
-        let module = with_greeting().field::<custom_query::QueriedGreeting, _>(move |ctx| async move {
-            let query = format!("query ($name: {name_type}, $mark: String) {{ greeting(name: $name, mark: $mark) }}");
-            let query: CustomQuery = ctx.query(&query, Variables::new().with("mark", "!".to_owned())).await?;
-            query.greeting_or_throw()
-        });
-        assert_eq!(json!({ "queriedGreeting": "Hello, you!" }), data(module, "{ queriedGreeting }").await);
-    }
+    let module = with_greeting().field::<custom_query::QueriedGreeting, _>(|ctx| async move {
+        let query = "query ($name: String, $mark: String) { greeting(name: $name, mark: $mark) }";
+        let query: CustomQuery = ctx.query(query, Variables::new().with("mark", "!".to_owned())).await?;
+        query.greeting_or_throw()
+    });
+    assert_eq!(json!({ "queriedGreeting": "Hello, you!" }), data(module, "{ queriedGreeting }").await);
 }
 
 /// Each item asks for another greeting, and one of them fails.
