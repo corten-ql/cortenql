@@ -379,25 +379,24 @@ checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
 name = "cortenql"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6033a384fa08c0045f44459b7992ec990803f718ea26ed4ae58ebbdbdf285cfa"
+checksum = "d6e1736f572fca0ba233fd682ec8c8204a3a36a063458485d477fcdc955c2dfc"
 dependencies = [
  "cortenql_codegen",
  "cortenql_engine",
  "cortenql_errors",
  "cortenql_graphql",
  "cortenql_macros",
+ "cortenql_module",
  "cortenql_service",
- "cortenql_tenant_api",
- "cortenql_tenant_runtime",
 ]
 
 [[package]]
 name = "cortenql_codegen"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72579621e08ea621dc5d8b652957bb9185bf270ee7e6ee51f65559c6363b03dd"
+checksum = "75a1a67bf48129ccb12da6a5712bd50ac14502c174a10ed66072486369cf0dab"
 dependencies = [
  "apollo-compiler",
  "cortenql_errors",
@@ -406,9 +405,9 @@ dependencies = [
 
 [[package]]
 name = "cortenql_engine"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a20b665f441628701ffb859397610915195507e4a37498db6ea03e04bb020bd8"
+checksum = "6185c4051046c91df391e9a7ea9fd3a267fdd6e61a574d828daf8fe80b0a2add"
 dependencies = [
  "apollo-compiler",
  "base64",
@@ -429,18 +428,18 @@ dependencies = [
 
 [[package]]
 name = "cortenql_errors"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b45f08595090f5205b77384369a04f5a01b96cf4f4c31bc84eb45c59727fef86"
+checksum = "2021fc34a38b5616b041ae5d8414d99e04d02f81194f8ac9c0a6af4b712f63e6"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "cortenql_graphql"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68ac909b3ebffdcb7cca34c3b6c56454c91d94f40212f6e7eb723264b38dca40"
+checksum = "18570efec7d66f9e10c4018ab6f629a3ee90cbf011ac48e26308f3e951eacf1d"
 dependencies = [
  "apollo-compiler",
  "cortenql_errors",
@@ -451,9 +450,9 @@ dependencies = [
 
 [[package]]
 name = "cortenql_macros"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e00557ada3584b830f3ec023d4036204160df3a8749dd7acf38ceac35fc269c9"
+checksum = "8952cf3f9558a2dd86cf7f1a09e5e8a476efa3264401f9f45c26e396a5fd7ce3"
 dependencies = [
  "apollo-compiler",
  "cortenql_codegen",
@@ -463,10 +462,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "cortenql_service"
-version = "0.1.0"
+name = "cortenql_module"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e0201d0ef50ff175d4b6250d0d550640648310706059928fcf1e5306c12cdeb"
+checksum = "bdc9216c263dfe490985a8c724cab9a2e045653f1489149c680dce57521d8d84"
+dependencies = [
+ "apollo-compiler",
+ "base64",
+ "chrono",
+ "cortenql_engine",
+ "cortenql_errors",
+ "cortenql_graphql",
+ "cortenql_macros",
+ "futures-util",
+ "inventory",
+ "log",
+ "serde_json",
+]
+
+[[package]]
+name = "cortenql_service"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f737c0c348f56e79e779cf25806f3bbac40624a7ee17f2f61b59d1fcfef9e8"
 dependencies = [
  "apollo-compiler",
  "cortenql_engine",
@@ -476,39 +494,6 @@ dependencies = [
  "log",
  "moka",
  "serde_json",
-]
-
-[[package]]
-name = "cortenql_tenant_api"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "62552517b8596bafb172d1d1ee219de24b98188b3274da71320102743b89dd87"
-dependencies = [
- "apollo-compiler",
- "base64",
- "chrono",
- "cortenql_engine",
- "cortenql_errors",
- "cortenql_graphql",
- "futures-util",
- "serde_json",
-]
-
-[[package]]
-name = "cortenql_tenant_runtime"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fadd6067fbf085b9bf30e54cc21d04223dd1cfd78cb9a7d8d36ef9a0796fabd"
-dependencies = [
- "apollo-compiler",
- "cortenql_engine",
- "cortenql_errors",
- "cortenql_graphql",
- "cortenql_macros",
- "cortenql_tenant_api",
- "futures-util",
- "inventory",
- "log",
 ]
 
 [[package]]

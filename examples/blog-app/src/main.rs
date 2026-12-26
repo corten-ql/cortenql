@@ -18,8 +18,11 @@ use config::Config;
 
 /// Builds the service from the modules and the access checks.
 async fn create_cortenql(database: Arc<SqlitePool>) -> Result<CortenQL> {
-    let modules = [accounts::module(), posts::module()].map(|module| module.with_service(database.clone()));
-    compose(modules)?.with_checker_executor_factory(Arc::new(access::checks())).build().await
+    compose([accounts::module(), posts::module()])?
+        .provide(database)
+        .with_checker_executor_factory(Arc::new(access::checks()))
+        .build()
+        .await
 }
 
 #[tokio::main]

@@ -19,9 +19,9 @@ pub fn schemas() -> Result<SchemaConfiguration> {
     ]))
 }
 
-/// The tenant module of this tutorial.
-pub fn module() -> Result<TenantModule> {
-    tenant_module!("orders")
+/// The module of this tutorial.
+pub fn module() -> Result<Resolvers> {
+    resolvers!("orders")
 }
 
 /// A field with the scope `USER`.

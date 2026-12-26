@@ -24,9 +24,9 @@ pub struct Catalog {
     pub stock_calls: AtomicUsize,
 }
 
-/// The tenant module of this tutorial. Its resolvers share the catalog.
-pub fn module(catalog: Arc<Catalog>) -> Result<TenantModule> {
-    tenant_module!("products", Services::default().with(catalog))
+/// The module of this tutorial. Its resolvers share the catalog.
+pub fn module(catalog: Arc<Catalog>) -> Result<Resolvers> {
+    resolvers!("products", Services::default().with(catalog))
 }
 
 /// Refers to products by their IDs. The node resolver loads them.

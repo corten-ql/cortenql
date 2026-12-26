@@ -13,7 +13,7 @@ pub mod users;
 pub mod variables;
 
 /// Starts a service. Fails if the schema is invalid, or if a resolver is missing.
-pub async fn start(schema: SchemaConfiguration, modules: Vec<TenantModule>) -> Result<CortenQL> {
+pub async fn start(schema: SchemaConfiguration, modules: Vec<Resolvers>) -> Result<CortenQL> {
     let builder = CortenQL::builder().with_schema_configuration(schema);
     builder.with_modules(load_modules(modules)?).build().await
 }
