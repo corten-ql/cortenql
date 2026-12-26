@@ -348,6 +348,7 @@ dependencies = [
  "clap",
  "glob",
  "proc-macro2",
+ "serde_json",
  "syn 2.0.119",
  "tempfile",
  "toml_edit",

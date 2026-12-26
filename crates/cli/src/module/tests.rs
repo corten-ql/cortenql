@@ -136,6 +136,18 @@ fn a_service_can_be_a_part_of_a_workspace() {
 }
 
 #[test]
+fn another_package_of_the_workspace_keeps_its_name() {
+    let (_folder, app) = service();
+    let other = app.join("modules/films-src");
+    fs::create_dir_all(other.join("src")).unwrap();
+    fs::write(other.join("src/lib.rs"), "").unwrap();
+    fs::write(other.join("Cargo.toml"), "[package]\nname = \"films\"\nversion = \"0.1.0\"").unwrap();
+    let error = add(&app, "films").unwrap_err().to_string();
+    assert!(error.contains("already has a package with the name films") && error.contains("films-src"), "{error}");
+    add(&app, "books").unwrap();
+}
+
+#[test]
 fn a_module_that_is_a_program_is_not_the_service() {
     let (_folder, app) = service();
     fs::write(app.join("modules/greetings/src/main.rs"), "fn main() {}").unwrap();

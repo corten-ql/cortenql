@@ -22,6 +22,7 @@ apollo-parser = "0.8"
 clap = { version = "4.5", features = ["derive"] }
 glob = "0.3"
 proc-macro2 = { version = "1", features = ["span-locations"] }
+serde_json.workspace = true
 syn = { version = "2", features = ["full", "visit"] }
 toml_edit = "0.25"
 
