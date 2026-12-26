@@ -796,7 +796,7 @@ pub(crate) fn no_selection(selection_name: &str) -> Throwable {
 }
 
 /// Gives the directives of any kind of selection.
-trait SelectionDirectives {
+pub(crate) trait SelectionDirectives {
     /// The directives on the field, spread or inline fragment.
     fn directives(&self) -> &[Node<Directive>];
 }
