@@ -30,7 +30,7 @@ use crate::runtime::execution::field_helpers::ResolverSelections;
 use crate::runtime::execution::needed_fields::NeededFields;
 use crate::runtime::execution::object_engine_result::ObjectEngineResult;
 use crate::runtime::execution::request_scope::RequestScope;
-use crate::runtime::execution::step_info::ExecutionStepInfo;
+use crate::runtime::execution::step_info::{ExecutionStepInfo, SharedArguments};
 use crate::runtime::incremental::defer::{DeferMap, DeferUsageSet, GroupIds};
 use crate::runtime::object_data::lazy::as_node;
 use crate::runtime::query_plan::{QueryPlan, QueryPlanIndex, SelectionSet};
@@ -144,6 +144,8 @@ pub struct PlanParameters {
     pub is_from_client: bool,
     /// The variables of the plan. A child plan has its own.
     pub coerced_variables: Arc<JsonMap>,
+    /// The arguments that follow from the variables.
+    pub arguments: Arc<SharedArguments>,
     /// The results of the query type, for required selections on it.
     pub query_engine_result: ObjectEngineResult,
     /// Collects the errors of the plan. A child plan has its own.
@@ -494,6 +496,7 @@ impl ExecutionParameters {
                 attribution: plan.attribution.clone(),
                 caller_override: self.plan.caller_override.clone(),
                 needed_fields: Arc::default(),
+                arguments: Arc::default(),
                 for_call: self.plan.for_call,
                 operation_depth: self.plan.operation_depth,
             }),

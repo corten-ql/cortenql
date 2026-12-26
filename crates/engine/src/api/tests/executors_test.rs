@@ -27,7 +27,7 @@ fn getter() -> SyncValueGetter {
 }
 fn field(argument: i32, fields: &'static str, object_getter: &SyncValueGetter) -> FieldSelector {
     FieldSelector {
-        arguments: map(json!({ "argument": argument })),
+        arguments: map(json!({ "argument": argument })).into(),
         selections: Some(selections(fields)),
         sync_object_value_getter: object_getter.clone(),
         sync_query_value_getter: getter(),

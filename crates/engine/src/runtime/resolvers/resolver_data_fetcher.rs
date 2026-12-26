@@ -10,7 +10,6 @@ use cortenql_errors::throwable::Throwable;
 use futures_util::future::{BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
-use crate::api::data_fetching_environment::CortenQLDataFetchingEnvironment;
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::SyncEngineObjectData;
 use crate::api::engine_selection_set::EngineSelectionSet;
@@ -90,7 +89,7 @@ async fn resolve(
         error_message: "add it to @Resolver's queryValueFragment before accessing it via Context.queryValue",
     });
     let selected = engine_selection_set(parameters, &context, false)?;
-    let arguments = environment.arguments().clone();
+    let arguments = environment.shared_arguments().clone();
     let context: Arc<dyn EngineExecutionContext> = Arc::new(context);
     dispatcher.resolve(arguments, object_value, query_value, selected, &context).await
 }
