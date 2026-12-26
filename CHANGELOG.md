@@ -162,6 +162,7 @@
 - A client with a scope can leave out an input field whose default is an enum value that the scope hides. If the input was sent as a variable, the whole request failed with an error of the engine, which most servers answer with the status 500.
 - `cortenql add module` refuses a name that would keep the service from building: that of another package in the workspace, and one that `main.rs` uses already, as in `mod films { .. }`. It also looks for fields in schema files that end with `.graphql`, leaves out files that start with a dot, and says so if the query type is not called `Query`.
 - A module of a service can be called `resolvers`. The prelude had something with this name, which hid it.
+- The install script gives no command for `PATH` if the folder has a character such as `'` or `$`, because the command did not work. It also no longer ends with an error after the installation if `HOME` is not set.
 
 ### Known bugs
 - A request can wait forever if two rare things come together: access checks of your own (`CheckerExecutorFactory`) that read objects whose checks lead back to each other, and a batch resolver of which one item needs another through such a check. `AccessChecks` reads no fields, so it is not affected. Most circles of this kind are an error already. A timeout for requests in the server ends the others. In a random test made for such circles, 2 of 30,000 setups waited forever.
