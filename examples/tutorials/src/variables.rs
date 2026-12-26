@@ -10,9 +10,9 @@ pub mod schema {
     include!(concat!(env!("OUT_DIR"), "/variables.rs"));
 }
 
-/// The tenant module of this tutorial.
-pub fn module() -> Result<TenantModule> {
-    tenant_module!("reviews")
+/// The module of this tutorial.
+pub fn module() -> Result<Resolvers> {
+    resolvers!("reviews")
 }
 
 #[resolver]

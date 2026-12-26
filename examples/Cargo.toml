@@ -10,9 +10,9 @@ edition = "2021"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-cortenql = "0.1.0"
+cortenql = "0.2.0"
 # For the build script of the tutorials. Always the version of `cortenql`.
-cortenql_codegen = "0.1.0"
+cortenql_codegen = "0.2.0"
 serde_json = "1"
 
 [workspace.lints.rust]
