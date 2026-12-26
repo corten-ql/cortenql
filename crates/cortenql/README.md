@@ -10,7 +10,7 @@ Use Rust 1.89 or newer. There are no feature flags.
 
 ```toml
 [dependencies]
-cortenql = "0.1"
+cortenql = "0.2"
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 

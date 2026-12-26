@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-26
+
+Subscriptions, partial results with `@defer`, one word for a module, and many fixes. If you use 0.1.0, update: the changes under Security are not in it. The API has breaking changes, which are under Changed. A service whose modules use `module!` and `#[resolver]` needs few changes.
+
 ### Security
 - A text with many syntax errors in `ctx.query` or in required selections only reports the first one. Before, 20 KB took 20 seconds and 800 MB, because each error showed the text around it.
 - The errors about an invalid query are not much longer than the query. Before, each error could repeat all of a long name in it, and conflicting fields below a long name also took memory for each conflict before the first one was reported: a query of 1 MB could take several hundred megabytes. Now validation stops when its messages have 256 KB together. The places in the query that an error names count too.

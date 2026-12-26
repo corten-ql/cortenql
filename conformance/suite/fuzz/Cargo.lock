@@ -175,7 +175,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_codegen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_errors",
@@ -196,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "base64",
@@ -217,14 +217,14 @@ dependencies = [
 
 [[package]]
 name = "cortenql_errors"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "cortenql_graphql"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_errors",
@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_codegen",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_module"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "base64",

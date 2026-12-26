@@ -327,7 +327,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "cortenql"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cortenql_codegen",
  "cortenql_engine",
@@ -342,7 +342,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-parser",
  "clap",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_codegen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_errors",
@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_conformance"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_conformance_model",
@@ -383,7 +383,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_conformance_model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "proptest",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "base64",
@@ -416,14 +416,14 @@ dependencies = [
 
 [[package]]
 name = "cortenql_errors"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "cortenql_graphql"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_errors",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_codegen",
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_module"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "base64",
@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_parity"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "base64",
@@ -478,7 +478,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "apollo-compiler",
  "cortenql_engine",
@@ -493,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "cortenql_subscriptions_test"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cortenql",
  "futures-util",
@@ -571,7 +571,7 @@ dependencies = [
 
 [[package]]
 name = "docs_snippets"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "cortenql",
@@ -583,7 +583,7 @@ dependencies = [
 
 [[package]]
 name = "docs_snippets_subscriptions"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cortenql",
  "futures-util",
