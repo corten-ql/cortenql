@@ -1,5 +1,4 @@
 use super::{get, schema};
-use crate::schema::cortenql_schema::TypeExpr;
 
 /// Every combination of wrappers for lists up to three deep, such as `[[T!]]!`.
 fn all_wrapped_types() -> Vec<(String, String)> {
@@ -33,15 +32,7 @@ fn wrappers_are_read_from_sdl() {
     for (i, (sdl, wrappers)) in all.iter().enumerate() {
         let ty = get(&schema, "T").field(&format!("f{i}")).unwrap().ty();
         assert_eq!(ty.unparse_wrappers(), *wrappers, "{sdl}");
-        assert_eq!(*ty, TypeExpr::parse(wrappers, "T").unwrap(), "{sdl}");
         assert_eq!(ty.is_list(), wrappers.len() > 1, "{sdl}");
         assert_eq!(ty.is_nullable(), wrappers.starts_with('?'), "{sdl}");
-    }
-}
-
-#[test]
-fn malformed_wrappers_are_rejected() {
-    for wrappers in ["", "x", "?x", " ?"] {
-        assert!(TypeExpr::parse(wrappers, "Int").is_err(), "{wrappers}");
     }
 }

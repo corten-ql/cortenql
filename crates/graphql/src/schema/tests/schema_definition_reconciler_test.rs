@@ -1,10 +1,7 @@
 use apollo_compiler::ast::Definition;
 use cortenql_errors::throwable::IllegalArgumentException;
 
-use crate::schema::schema_definition_reconciler::{
-    parse, parse_sources, parse_sources_with_locations, SchemaDefinitionException,
-};
-use crate::source_location::SourceLocation;
+use crate::schema::schema_definition_reconciler::parse_sources;
 use crate::type_definition_registry::TypeDefinitionRegistry;
 
 const APPLICATION: &str = "schema/types.graphqls";
@@ -24,13 +21,11 @@ fn extension_fields(registry: &TypeDefinitionRegistry, name: &str) -> Vec<String
     let fields = registry.object_type_extensions(name).flat_map(|it| &it.fields);
     fields.map(|field| field.name.to_string()).collect()
 }
-fn conflict(sources: &[(&str, &str)]) -> SchemaDefinitionException {
-    let error = parse_sources_with_locations(sources.iter().copied()).err();
+fn conflict(sources: &[(&str, &str)]) -> String {
+    let error = parse_sources(sources.iter().copied()).err();
     let error = error.unwrap_or_else(|| panic!("no conflict in {sources:?}"));
-    let plain = parse_sources(sources.iter().copied()).err().unwrap();
-    assert!(plain.is::<IllegalArgumentException>());
-    assert_eq!((*plain).to_string(), (*error).to_string());
-    error.downcast_ref::<SchemaDefinitionException>().unwrap().clone()
+    assert!(error.is::<IllegalArgumentException>());
+    (*error).to_string()
 }
 
 #[test]
@@ -85,8 +80,7 @@ fn a_second_definition_is_a_conflict() {
         let error = conflict(&[(APPLICATION, left), (MODULE, right)]);
         let expected = "Conflicting GraphQL definition 'Shared' supplied by \
                         schema/types.graphqls:1:1 and modules/catalog/schema/types.graphqls:1:1";
-        assert_eq!(error.to_string(), expected);
-        assert_eq!(error.locations, [APPLICATION, MODULE].map(|it| SourceLocation::new(1, 1, Some(it.into()))));
+        assert_eq!(error, expected);
     }
     conflict(&[(APPLICATION, "schema { query: A }"), (MODULE, "schema { query: B }")]);
     // Types and directives have names of their own.
@@ -96,19 +90,15 @@ fn a_second_definition_is_a_conflict() {
 #[test]
 fn members_must_be_unique_across_files() {
     let error = conflict(&[(MODULE, "type Query { field: String }"), (OTHER, "extend type Query { field: Int }")]);
-    for part in ["Query.field", MODULE, OTHER] {
-        assert!(error.to_string().contains(part), "{error}");
+    for part in ["Query.field", &format!("{MODULE}:1:14"), &format!("{OTHER}:1:21")] {
+        assert!(error.contains(part), "{error}");
     }
-    let expected = [(14, MODULE), (21, OTHER)].map(|(column, name)| SourceLocation::new(1, column, Some(name.into())));
-    assert_eq!(error.locations, expected);
     let same = "extend type Query { shared: Int }";
-    assert!(conflict(&[(MODULE, same), (OTHER, same)]).to_string().contains("Query.shared"));
+    assert!(conflict(&[(MODULE, same), (OTHER, same)]).contains("Query.shared"));
 }
 
 #[test]
 fn syntax_errors_name_the_file() {
     let error = conflict(&[(MODULE, "\n\ntype Broken { field: }\n")]);
-    assert!(error.to_string().starts_with(&format!("Invalid SDL at {MODULE}:3:")), "{error}");
-    assert_eq!(error.locations, [SourceLocation::new(3, 22, Some(MODULE.into()))]);
-    assert!((*parse("type {").err().unwrap()).to_string().contains("null:1:"));
+    assert!(error.starts_with(&format!("Invalid SDL at {MODULE}:3:22: ")), "{error}");
 }

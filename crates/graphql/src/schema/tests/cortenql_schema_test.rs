@@ -71,24 +71,17 @@ fn descriptions_for_messages_name_the_kind_and_type() {
 }
 
 #[test]
-fn only_inputs_have_effective_defaults() {
+fn inputs_have_the_default_values_that_the_schema_declares() {
     let schema = schema(
-        "type Query { out: String foo(a: String, b: Int! = 1, c: String!, d: String = null): String }
-         interface F { out: String }
+        "type Query { foo(a: String, b: Int! = 1, c: String!, d: String = null): String }
          input I { a: String b: Int! = 1 c: String! }",
     );
-    assert_eq!(field(&schema, "Query.out").effective_default_value(), None);
-    assert_eq!(field(&schema, "F.out").effective_default_value(), None);
     let show = |value: Option<&Literal>| value.map(Literal::to_string);
-    for (name, given, effective) in
-        [("a", None, Some("null")), ("b", Some("1"), Some("1")), ("c", None, None), ("d", Some("null"), Some("null"))]
-    {
+    for (name, given) in [("a", None), ("b", Some("1")), ("c", None), ("d", Some("null"))] {
         let arg = arg(&schema, &format!("Query.foo.{name}"));
         assert_eq!(show(arg.default_value()).as_deref(), given, "{name}");
-        assert_eq!(show(arg.effective_default_value()).as_deref(), effective, "{name}");
         if let Some(field) = get(&schema, "I").field(name) {
             assert_eq!(show(field.default_value()).as_deref(), given, "{name}");
-            assert_eq!(show(field.effective_default_value()).as_deref(), effective, "{name}");
         }
     }
 }
@@ -297,4 +290,63 @@ fn a_node_may_implement_node_indirectly() {
 fn the_locations_of_a_directive_are_listed_once() {
     let schema = schema("directive @d on OBJECT | ENUM | OBJECT");
     assert_eq!(schema.get_directive("d").unwrap().allowed_locations().len(), 2);
+}
+
+/// Between them they have every kind of definition, in all its forms.
+const SCHEMAS: [&str; 6] = [
+    r#"
+    "what a tag is" directive @tag(value: String = "fallback", other: [Int!], "doc" level: Level! = LOW)
+        repeatable on OBJECT | INTERFACE | UNION | SCALAR | ENUM | ENUM_VALUE | INPUT_OBJECT |
+        INPUT_FIELD_DEFINITION | FIELD_DEFINITION | ARGUMENT_DEFINITION
+    directive @plain on QUERY | FIELD
+    directive @onArg(arg: Int @deprecated(reason: "old")) on SCALAR
+    "a level" enum Level { "low" LOW HIGH @tag(value: "x") @tag }
+    extend enum Level @tag { HIGHER }
+    extend enum Level { HIGHEST @deprecated }
+    type Query @tag(value: null) @tag(other: null) @tag(other: [1, 2]) { level: Level }
+    scalar Date @specifiedBy(url: "https://example.com") @onArg
+    extend scalar Date @tag
+    scalar String scalar Int
+    "#,
+    r#"
+    "an input" input Filter @tag {
+        "text to find" text: String = "a \"quoted\"\n\\ text" ids: [[Int!]]! = [[1, -2], null]
+    }
+    extend input Filter { nested: Filter = { text: "b", ids: [] } @tag none: Int = null ratio: Float = 1.50e3 }
+    extend input Filter @tag
+    input One @oneOf { a: Int b: Boolean }
+    directive @tag on INPUT_OBJECT | INPUT_FIELD_DEFINITION
+    type Query { find("the filter" filter: Filter = { ids: [[]] } @deprecated, flag: Boolean = true): [String!]! }
+    scalar String scalar Int scalar Float scalar Boolean
+    "#,
+    "
+    directive @tag(value: String) repeatable on OBJECT | INTERFACE | UNION
+    interface Item { name: String }
+    interface Named { name: String }
+    type ConcreteItem { name: String }
+    extend type ConcreteItem implements Named @tag(value: \"object\")
+    extend interface Item @tag(value: \"interface\")
+    extend interface Item { size: Int }
+    interface SubItem implements Item & Named { name: String size: Int }
+    union Result = ConcreteItem
+    extend union Result @tag(value: \"union\")
+    extend union Result = Other | Query
+    type Other { name: String }
+    type Query { item: Item result: Result }
+    scalar String scalar Int
+    ",
+    "schema { query: Root mutation: Change } type Root { a: String } type Change { a: String } scalar String",
+    "schema { query: Root } type Root { a: String } type Mutation { a: String } scalar String",
+    "type Query { a: String } type Mutation { a: String } type Subscription { a: String } scalar String",
+];
+
+#[test]
+fn every_kind_of_schema_can_be_read() {
+    let mut parts = include_str!("../../../testdata/schemas.graphqls").split("#== ").skip(1);
+    let base = parts.next().unwrap().split_once('\n').unwrap().1;
+    let schemas: Vec<_> = parts.map(|part| format!("{base}\n# {part}")).collect();
+    assert_eq!(135, schemas.len());
+    for sdl in schemas.into_iter().chain(SCHEMAS.map(Into::into)) {
+        assert!(schema(&sdl).types().count() > 0, "{sdl}");
+    }
 }

@@ -232,23 +232,9 @@ impl TypeDefinitionRegistry {
 
     /// Renders the registry as SDL.
     pub fn to_sdl(&self) -> String {
-        self.to_sdl_filtered(|_| true, |_| true)
-    }
-
-    /// Like [`Self::to_sdl`], with only the types and directive definitions the predicates accept.
-    pub fn to_sdl_filtered(
-        &self,
-        type_predicate: impl Fn(&Definition) -> bool,
-        directive_predicate: impl Fn(&DirectiveDefinition) -> bool,
-    ) -> String {
         let schema = self.schema_definition.iter().cloned().map(Definition::SchemaDefinition);
-        let directives = self
-            .directive_definitions
-            .values()
-            .filter(|d| directive_predicate(d))
-            .cloned()
-            .map(Definition::DirectiveDefinition);
-        let types = self.type_definitions().into_iter().filter(|d| type_predicate(d)).cloned();
+        let directives = self.directive_definitions.values().cloned().map(Definition::DirectiveDefinition);
+        let types = self.type_definitions().into_iter().cloned();
         let definitions = schema.chain(directives).chain(types).chain(self.extension_definitions());
         definitions.map(|d| format!("{}\n\n", d.to_string().trim_end())).collect()
     }

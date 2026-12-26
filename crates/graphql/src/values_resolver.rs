@@ -318,17 +318,6 @@ fn variable_values<'a>(
     Ok(coerced)
 }
 
-/// The internal value of a value from outside, such as that of a variable.
-///
-/// A single value for a list type becomes a list of one. Input objects get their defaults filled in and
-/// their `@oneOf` rule checked. Fails with a [`NonNullableValueCoercedAsNullException`] for a null where the
-/// type is non-null, with a `CoercingException` at the `ParseValue` stage when a value does not fit, with an
-/// [`InputMapDefinesTooManyFieldsException`] for an unknown input field, and with an `IllegalStateException`
-/// when the type is not an input type of the schema.
-pub fn external_to_internal_value(schema: &Schema, ty: &Type, value: &JsonValue) -> Result<JsonValue, Throwable> {
-    external_value(schema, ty, value, Defaults::FillIn)
-}
-
 fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defaults) -> Result<JsonValue, Throwable> {
     if value.is_null() {
         if ty.is_non_null() {
