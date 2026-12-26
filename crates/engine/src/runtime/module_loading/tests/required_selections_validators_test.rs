@@ -4,27 +4,24 @@ use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use cortenql_graphql::validation::ValidationErrorType::{self, *};
 use serde_json::json;
 
-use super::{assert_contains, at, registry, schema, Variables};
+use super::{assert_contains, at, schema, Variables};
 use crate::api::selection_set_variable::SelectionSetVariable;
 use crate::api::selections_parser::parse_selections;
 use crate::api::variables_resolver::{constant, from_selection_set_variables};
-use crate::runtime::module_loading::executor_validator::RequiredSelectionsValidationCtx;
+use crate::runtime::module_loading::executor_validator::required_at;
 use crate::runtime::module_loading::required_selection_set_graph::RequiredSelectionsCycleException;
 use crate::runtime::module_loading::required_selections_validators::{
-    RequiredSelectionsAreAcyclic, RequiredSelectionsAreInvalid, RequiredSelectionsAreSchematicallyValid,
-    RequiredSelectionsDoNotUseDefer,
+    validate_acyclic, validate_against_schema, validate_no_defer, RequiredSelectionsAreInvalid,
 };
-use crate::runtime::module_loading::validator::Validator;
 use crate::runtime::tests::mock_registry::MockRegistry;
 use crate::runtime::tests::{failure, map, plain_schema};
 
-fn context(coordinate: &str, mock: MockRegistry) -> RequiredSelectionsValidationCtx {
-    RequiredSelectionsValidationCtx { coordinate: at(coordinate), registry: registry(mock) }
-}
-
 #[test]
 fn defer_is_rejected() {
-    let validate = |coordinate, mock| RequiredSelectionsDoNotUseDefer.validate(&context(coordinate, mock));
+    let validate = |coordinate: &str, mock: MockRegistry| {
+        let coordinate = at(coordinate);
+        validate_no_defer(&coordinate, &required_at(&mock, &coordinate))
+    };
     let mock = MockRegistry::default;
     let query = "... on Query @defer { __typename }";
     let error = validate("User.name", mock().field_resolver_on("Query", "User.name", query, vec![]));
@@ -59,7 +56,8 @@ fn validate_schematically(
         true => MockRegistry::default().field_checker(coordinate, selections, variables),
         false => MockRegistry::default().type_checker(coordinate, selections, variables),
     };
-    RequiredSelectionsAreSchematicallyValid::new(schema).validate(&context(coordinate, mock))
+    let coordinate = at(coordinate);
+    validate_against_schema(&schema, &coordinate, &required_at(&mock, &coordinate))
 }
 
 const PARENTS: &str = "type Query { user: User }
@@ -129,11 +127,8 @@ fn schematically_invalid_selections() {
 
 #[track_caller]
 fn validate_cycles(sdl: &str, coordinates: &[&str], mock: MockRegistry) -> Result<(), Throwable> {
-    let validator = RequiredSelectionsAreAcyclic::new(schema(sdl));
-    let registry = registry(mock);
-    coordinates.iter().try_for_each(|coordinate| {
-        validator.validate(&RequiredSelectionsValidationCtx { coordinate: at(coordinate), registry: registry.clone() })
-    })
+    let schema = schema(sdl);
+    coordinates.iter().try_for_each(|coordinate| validate_acyclic(&schema, &at(coordinate), &mock))
 }
 
 /// Checkers start with `check`. `Query for Foo.c` is the resolver of `Foo.c` with selections on `Query`.

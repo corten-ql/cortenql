@@ -754,7 +754,7 @@ impl Module {
         let module = ModuleResolvers::of_executors("test/module", self.fields, self.nodes);
         let factory = DispatcherRegistryFactory {
             checker_executor_factory: Arc::new(self.checkers),
-            ..DispatcherRegistryFactory::new(&self.schema)
+            ..DispatcherRegistryFactory::default()
         };
         let registry = factory.create(&self.schema, &[module], &builtin)?;
         let factory = EngineFactory::new(FullSchema::from(self.schema), self.config, registry);
