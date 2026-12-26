@@ -90,3 +90,22 @@ fn fragments_in_circles_do_not_overflow_the_stack() {
     };
     assert!(!errors.is_empty() && errors.iter().all(is_expected), "{errors:?}");
 }
+
+/// Each error repeats a name of the query, so a query with a long one had an answer that is a hundred times as long.
+#[test]
+fn errors_are_not_much_longer_than_the_query() {
+    let schema = super::schema("type Query { a: Query b: Int c: Int }");
+    let long = "x".repeat(100_000);
+    let conflicts: String = (0..2_000).map(|i| format!("y{i}: b y{i}: c ")).collect();
+    let unknown: String = (0..200).map(|i| format!("{long}{i} ")).collect();
+    for text in [format!("{{ {long}: a {{ {conflicts} }} }}"), format!("{{ {unknown} }}")] {
+        let errors = validate_document(&schema, &parse_document(&text).unwrap());
+        let size: usize = errors.iter().map(|error| error.message.len()).sum();
+        assert!(size < 500_000, "{size}");
+        assert_eq!(ValidationErrorType::MaxValidationErrorsReached, errors.last().unwrap().error_type);
+    }
+    // One error is there in any case.
+    let unknown = "x".repeat(1_000_000);
+    let errors = validate_document(&schema, &parse_document(&format!("{{ {unknown} }}")).unwrap());
+    assert_eq!([ValidationErrorType::FieldUndefined], errors.iter().map(|it| it.error_type).collect::<Vec<_>>()[..]);
+}

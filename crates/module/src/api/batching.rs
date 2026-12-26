@@ -3,6 +3,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
 use std::hash::Hash;
+use std::sync::{Mutex, PoisonError};
 
 use apollo_compiler::collections::IndexMap;
 use cortenql_errors::exceptions::result_of_module_call_async;
@@ -50,7 +51,18 @@ pub async fn batch_by_same_selection<T: SelectiveNode, F>(
 where
     F: Future<Output = Result<NodeResults<T>, Throwable>>,
 {
-    batch_by_custom_grouping(contexts, SelectionSet::structure, resolve).await
+    // The nodes of a list have the same selections, and the structure of those takes the most time here.
+    let known = Mutex::new(Vec::<(SelectionSet<T>, BTreeSet<SelectionStructure>)>::new());
+    let structure = |selections: &SelectionSet<T>| {
+        let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, structure)) = known.iter().find(|(other, _)| other == selections) {
+            return Ok(structure.clone());
+        }
+        let structure = selections.structure()?;
+        known.push((selections.clone(), structure.clone()));
+        Ok(structure)
+    };
+    batch_by_custom_grouping(contexts, structure, resolve).await
 }
 
 /// Calls `resolve` once for each set of contexts that select the same fields on the node. What they
