@@ -1,6 +1,6 @@
 # cortenql_conformance
 
-Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) has the whole plan; the end of this file says what was left out. The package is not published.
+Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) is the plan from before it was built; the end of this file says what was left out. The package is not published.
 
 A *case* is data: a schema, a world of objects, how resolvers behave, a document and its variables. `cortenql_conformance_model` generates cases, shrinks them, and has oracle A, an executor written from the GraphQL specification. It does not know the engine. This crate builds a real engine from a case, runs it, and compares data, errors, resolver calls and the order of mutations.
 
