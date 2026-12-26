@@ -56,6 +56,7 @@
 
 ### Changed
 - Queries, fragments and argument values can nest 250 levels instead of about 600. The memory for errors and nested filters grows with each level, and in a debug build a query of 490 levels ended the process.
+- A service does not start if a `@parent` field has a type that no object above it can have. Before, the field was always null.
 - A service does not start if the `pageInfo` of a `@connection` has another type than `PageInfo`. Before, each request for the page failed.
 
 ## 0.2.0 - 2026-12-26
