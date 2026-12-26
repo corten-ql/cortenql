@@ -14,7 +14,8 @@ pub(super) struct TypeInfo {
     pub ty: Type,
     /// Whether the value is reached through a path that may contain null.
     pub nullable_traversal_path: bool,
-    /// Whether a default argument or input field value can take the place of the value.
+    /// Whether a default argument or input field value can take the place of the value. That only happens if there is no
+    /// value at all. A null does not become the default.
     pub has_default: bool,
 }
 impl TypeInfo {
@@ -51,26 +52,27 @@ impl fmt::Display for TypeInfo {
 /// Whether a value of `variable` can be used at `location`. May be false for some cases where coercion
 /// would succeed.
 ///
-/// The types are compared layer by layer. A null is acceptable where the location is nullable or has a default.
+/// The types are compared layer by layer. A null is acceptable where the location is nullable, or if it has a default:
+/// then the variable must be one that has no value where it could be null, like an argument that the client left out.
 /// A single value is accepted where a list is expected. The named types at the bottom must be equal.
 pub(super) fn are_types_compatible(mut location: TypeInfo, mut variable: TypeInfo) -> bool {
     loop {
         if location.has_default && variable.effectively_nullable() {
-            // The default value is used instead of null.
+            // Without a value, the default is used.
             location = TypeInfo { has_default: false, ..location.unwrap_non_null() };
         } else if location.ty.is_non_null() {
-            let fits_element = location.ty.is_list() && !variable.ty.is_list();
-            if !fits_element {
-                if variable.effectively_nullable() {
-                    return false;
-                }
-                variable = variable.unwrap_non_null();
+            if variable.effectively_nullable() {
+                return false;
             }
+            variable = variable.unwrap_non_null();
             location = location.unwrap_non_null();
         } else if location.ty.is_list() {
             if variable.ty.is_list() {
                 // A nullable path can make the list null, but not its elements.
                 variable = TypeInfo { nullable_traversal_path: false, ..variable.into_item() };
+            } else {
+                // A null becomes the whole list, and only another value becomes an item of it.
+                variable = TypeInfo::new(variable.ty.non_null());
             }
             location = location.into_item();
         } else {
