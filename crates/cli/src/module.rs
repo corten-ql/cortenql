@@ -3,6 +3,7 @@ use std::error::Error;
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
+use std::process::Command;
 
 use syn::visit::{self, Visit};
 use syn::{Attribute, Expr, ExprCall, ExprPath, Item as Code, ItemMod, UseTree};
@@ -22,12 +23,17 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     let app = find_app(folder)
         .ok_or("there is no service here. Go to its folder, or create one with `cortenql new my-app`")?;
 
+    // Before the manifest is locked, because Windows does not let Cargo read it then.
+    let packages = packages(app);
     // Everything that can be refused is checked before the first file is written.
     let manifest_path = app.join("Cargo.toml");
     // The file stays open, so that a second `cortenql add module` starts when this one is done.
     let (manifest_file, old_manifest) = open(&manifest_path)?;
     let manifest = add_dependency(&old_manifest, name)?;
     check_workspace(app, &old_manifest)?;
+    if let Some((_, manifest)) = packages.iter().find(|(package, _)| package == name) {
+        return Err(format!("the workspace already has a package with the name {name}: {manifest}").into());
+    }
     if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
         return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
     }
@@ -106,6 +112,18 @@ fn check_workspace(app: &Path, manifest: &str) -> Result<()> {
         return Ok(());
     }
     Err(missing_framework(&app.join("Cargo.toml")))
+}
+
+/// The names and manifests of all packages in the workspace of the app. Cargo refuses two with one name, also if the
+/// app depends on neither. Empty if Cargo cannot read the workspace, which is not the fault of the new module.
+fn packages(app: &Path) -> Vec<(String, String)> {
+    let mut cargo = Command::new("cargo");
+    cargo.args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(app);
+    let output = cargo.output().map(|output| output.stdout).unwrap_or_default();
+    let metadata: serde_json::Value = serde_json::from_slice(&output).unwrap_or_default();
+    let text = |package: &serde_json::Value, key: &str| Some(package[key].as_str()?.to_owned());
+    let packages = metadata["packages"].as_array().into_iter().flatten();
+    packages.filter_map(|package| Some((text(package, "name")?, text(package, "manifest_path")?))).collect()
 }
 
 fn missing_framework(manifest: &Path) -> Box<dyn Error> {
