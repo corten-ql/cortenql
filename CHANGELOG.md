@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- The objects of a list also share the arguments that a resolver or an access check passes on to the fields it requires, as in `variables(ids = argument("ids"))`. Before, each object had a copy of them, so a query of 15 KB took 3.8 GB for a list of 50 objects. Now it takes 85 MB.
 - A query with a reference to another root field no longer stays in a cache that does not look at its size. The selections of the client below such a field were kept there, so many different large queries could fill the memory.
 - The errors about an invalid query are not much longer than the query. Before, each error could repeat all of a long name in it, and conflicting fields below a long name also took memory for each conflict before the first one was reported: a query of 1 MB could take several hundred megabytes. Now validation stops when its messages have 256 KB together.
 - The objects of a list share the arguments of a field. Before, each object had its own copy, so a query of 15 KB with a variable of 3 KB that it repeats in an argument took 2.3 GB for a list of 50 objects. Now it takes 24 MB. `Arguments::from_data` and `FieldSelector` have the arguments in an `Arc`, which only matters for code that calls them itself.

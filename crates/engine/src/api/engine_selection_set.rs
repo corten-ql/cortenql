@@ -106,7 +106,7 @@ pub trait EngineSelectionSet: Any + Send + Sync {
     /// Whether executing this certainly returns no data, though it may resolve fields.
     fn is_transitively_empty(&self) -> Result<bool, Throwable>;
     /// The coerced arguments of a selection, or `None` if it does not exist.
-    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<JsonMap>, Throwable>;
+    fn arguments_of_selection(&self, type_name: &str, selection_name: &str) -> Result<Option<Arc<JsonMap>>, Throwable>;
     /// The directives on a selection, or `None` if it does not exist.
     fn field_directives_of_selection(
         &self,
