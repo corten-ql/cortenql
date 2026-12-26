@@ -12,7 +12,7 @@ use cortenql_conformance::adapter;
 use cortenql_conformance::corpus::Known;
 use cortenql_conformance::property::check_by;
 use cortenql_conformance::runtime::{on_one_thread, without_panic, NoAnswer, Service};
-use cortenql_conformance_model::case::{Case, SchemaSpec};
+use cortenql_conformance_model::case::{Case, SchemaSpec, TypeKind};
 use cortenql_conformance_model::gen::exclusion::LOST_CIRCLE;
 use cortenql_conformance_model::gen::{schemas, Draw, GenConfig};
 use cortenql_conformance_model::normalize::compare;
@@ -217,6 +217,18 @@ fn has_lost_argument(schema: &SchemaSpec, view: &SchemaSpec) -> bool {
     let mut names = fields.flat_map(|field| &field.arguments).map(|argument| argument.ty.name());
     names.any(|name| schema.get(name).is_some() && view.get(name).is_none())
 }
+/// Whether the view has an input type without a field of it that is required, so that nobody could use the type.
+fn loses_required_field(schema: &SchemaSpec, view: &SchemaSpec) -> bool {
+    view.types.iter().any(|ty| {
+        let (TypeKind::Input { fields: visible, .. }, Some(TypeKind::Input { fields, .. })) =
+            (&ty.kind, schema.get(&ty.name))
+        else {
+            return false;
+        };
+        let mut hidden = fields.iter().filter(|field| visible.iter().all(|other| other.name != field.name));
+        hidden.any(|field| field.ty.is_non_null() && field.default.is_none())
+    })
+}
 fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static str, String> {
     let mut draw = Draw::new(number);
     let scoping = Scoping::generate(&case.schema, &mut draw);
@@ -243,6 +255,12 @@ fn judge_scopes(case: &Case, number: u64, is_excluded: bool) -> Result<&'static 
     let expected = scoping.view(&case.schema, &selected);
     if has_lost_argument(&case.schema, &expected) {
         return Ok("lost_argument");
+    }
+    if loses_required_field(&case.schema, &expected) {
+        return match actual {
+            Ok(_) => Err(with_schema("a view without a required input field is accepted".into())),
+            Err(_) => Ok("lost_field"),
+        };
     }
     let actual = match (actual, expected_shape(&expected)) {
         (Ok(actual), _) => actual,
