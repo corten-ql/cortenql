@@ -89,7 +89,6 @@ The oracle for all of this is graphql-java at the version in upstream's `gradle/
 | Area | Rust | What is generated | Compared with graphql-java |
 | --- | --- | --- | --- |
 | Building a schema from SDL | `type_definition_registry.rs`, `graphql_schema.rs`, `default_schema_factory.rs`, `schema/schema_definition_reconciler.rs`, `schema/validation/` | valid schemas, and schemas with one mistake each: duplicate or missing types, interfaces not implemented, wrong default values, directives in wrong places, extensions that conflict, empty types, reserved names | accepted or refused; for refused ones the kind and message of every error |
-| Printing a schema | `schema/to_document.rs` | every valid schema | the text of `SchemaPrinter`, minus the differences listed in `docs/differences-from-upstream.md` |
 | Traversal and type relations | `query_traverser.rs`, `transformations_visitor.rs`, `type_relations.rs`, `variable_usage_info_visitor.rs` | schemas with documents | the visit order of `QueryTraverser`; possible types, subtype and overlap verdicts |
 | Validation of documents | `validation.rs` | as today, plus every rule of graphql-java's `Validator` by name, each with a case that violates only that rule | error type, message and location of every error (today only 147 invalid requests have messages compared) |
 | Literal and variable coercion | `values_resolver.rs`, `scalars.rs`, `value_extensions.rs` | as today, plus literals in schema defaults and directive arguments | value or error message |
