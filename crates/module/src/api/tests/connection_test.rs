@@ -93,6 +93,10 @@ fn a_page_without_visible_items_leads_to_the_next_one() {
     let cursors = |start, end| [Some(cursor(start)), Some(cursor(end))];
     assert_eq!((0, cursors(2, 3), (true, true)), page(arguments().after(cursor(1)), &items));
     assert_eq!((1, cursors(1, 1), (true, true)), page(arguments().last(2).before(cursor(3)), &items));
+    // Without a cursor there is no way to go on.
+    for beyond in [arguments().before(cursor(0)), arguments().after(cursor(4)), arguments().after(cursor(9))] {
+        assert_eq!((0, [None, None], (false, false)), page(beyond, &items));
+    }
     assert_eq!((0, [None, None], (false, false)), page(arguments(), &[]));
 }
 
