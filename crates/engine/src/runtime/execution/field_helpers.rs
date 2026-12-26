@@ -13,6 +13,7 @@ use tokio::sync::OnceCell;
 
 use crate::api::engine_execution_context::EngineExecutionContext;
 use crate::api::engine_object_data::{GraphQLObjectType, SyncEngineObjectData};
+use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::engine_value::EngineValue;
 use crate::api::required_selection_set::{RequiredSelectionSet, RequiredSelectionSetId};
@@ -101,6 +102,12 @@ fn knows_node_id(parameters: &ExecutionParameters) -> bool {
         && registry.field_checker(&object_type.name, "id").is_none()
 }
 
+/// Whether the schema has an object type with this name that implements `Node`.
+pub fn is_node_type(schema: &EngineSchema, type_name: &str) -> bool {
+    let object_type = schema.schema().get_object(type_name);
+    object_type.is_some_and(|it| it.implements_interfaces.iter().any(|interface| interface.name == "Node"))
+}
+
 /// The key of the result of a field in its object: name, alias and coerced arguments. The parameters
 /// are those of the field. Fails if the arguments cannot be coerced.
 pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> Outcome<Key> {
@@ -109,7 +116,8 @@ pub fn result_key(parameters: &ExecutionParameters, field: &CollectedField) -> O
     let key = Key::new(field.field_name().clone(), field.alias().cloned(), arguments);
     Ok(if is_hidden { key.hidden() } else { key })
 }
-/// Whether this is `node` or `nodes` of the query type, and the client asks for an object of a type that it does not see.
+/// Whether this is `node` or `nodes` of the query type, and the client asks for an object of a type that it does not see
+/// as a node.
 /// The built-in resolver refuses that to the client, but not to a resolver.
 fn asks_for_hidden_node(parameters: &ExecutionParameters, field: &CollectedField, arguments: &JsonMap) -> bool {
     let argument = match field.field_name().as_str() {
@@ -124,7 +132,7 @@ fn asks_for_hidden_node(parameters: &ExecutionParameters, field: &CollectedField
     let query = request.full_schema.schema().schema_definition.query.as_ref();
     let is_hidden = |id: &JsonValue| {
         let id = id.as_str().and_then(|id| request.global_id_codec.deserialize(id).ok());
-        id.is_some_and(|id| request.scoped_schema.schema().get_object(&id.type_name).is_none())
+        id.is_some_and(|id| !is_node_type(&request.scoped_schema, &id.type_name))
     };
     query.is_some_and(|query| query.name == parameters.current_object_engine_result.object_type().name)
         && arguments.get(argument).is_some_and(|ids| match ids {

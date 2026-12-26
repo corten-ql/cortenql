@@ -348,6 +348,26 @@ async fn clients_cannot_ask_for_nodes_of_hidden_types() {
     }
 }
 
+/// Like a hidden type, for a type that the client sees, but not that it is a node.
+#[tokio::test]
+async fn a_node_type_that_is_no_node_for_the_client_is_hidden() {
+    let codec = crate::api::global_id_codec_default::GlobalIDCodecDefault;
+    let id = crate::api::global_id_codec::GlobalIDCodec::serialize(&codec, "Hidden", "7");
+    let selection = format!(r#"node(id: "{id}") {{ id }}"#);
+    let rest = "type Baz implements Node { id: ID! } type Hidden";
+    let sdl = |hidden| format!("extend type Query {{ required: String }} {rest} {hidden} {{ id: ID! }}");
+    let read = Resolver::new(|call| async move { child(&call.object, "node")?.json("id") });
+    let runner = module(&sdl("implements Node"))
+        .node("Baz", Calls::default().resolver(|_| Ok(json!({}))))
+        .node("Hidden", Calls::default().resolver(|_| Ok(json!({}))))
+        .field("Query.required", read.object(required("Query", &selection)))
+        .engine_for(schema(&sdl("")));
+    for query in [format!("{{ {selection} required }}"), format!("{{ required {selection} }}")] {
+        let result = runner.run(&query).await;
+        assert_eq!(json!({"node": null, "required": id}), data(&result), "{query}");
+    }
+}
+
 /// Two resolvers share the load of a node, and the one that started it stops waiting.
 #[tokio::test]
 async fn a_shared_node_is_loaded_again_if_the_first_caller_gives_up() {
