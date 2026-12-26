@@ -41,6 +41,21 @@ async fn provided_values_are_coerced() {
     }
 }
 
+/// It is not of the type of the whole argument, which would make it a list.
+#[tokio::test]
+async fn a_value_inside_json_stays_as_it_is() {
+    for value in [json!("a"), json!(null), json!([1])] {
+        let selections = required("Query", "bar(x: [{ kind: $v }])");
+        let provided = value.clone();
+        let selections = selections.variables(&["v"], move |_| Ok(json!({ "v": provided })));
+        let runner = module("extend type Query { foo: JSON bar(x: [JSON!]!): JSON }")
+            .field("Query.bar", Resolver::new(|call| async move { call.args.json("x") }))
+            .field("Query.foo", Resolver::new(|call| async move { call.object.json("bar") }).object(selections))
+            .engine();
+        runner.assert_data("{ foo }", json!({ "foo": [{ "kind": value }] })).await;
+    }
+}
+
 #[tokio::test]
 async fn an_invalid_value_fails_the_field() {
     let (value, errors) = provide("Date", json!("not-a-date")).await;

@@ -255,6 +255,7 @@ mod tests {
             "schema/functions.graphqls",
             "schema/names.graphqls",
             "schema/planets.graphqls",
+            "schema/queries.graphqls",
             "schema/requirements.graphqls",
             "schema/types.graphqls",
         ];

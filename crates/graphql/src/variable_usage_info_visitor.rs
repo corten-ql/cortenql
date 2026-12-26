@@ -70,7 +70,8 @@ pub(crate) fn collect_variable_usages<'a>(
 
 /// A definition for every variable used in `node`. The types of several usages are combined,
 /// which fails if they are incompatible. See [`combine_input_types`]. A usage in a literal for a scalar only
-/// counts if there is no other one, because every type fits there.
+/// counts if there is no other one, because every type fits there. The variable then has the type of the scalar itself,
+/// without the lists around it, and can be null.
 ///
 /// The type can be nullable where the argument has a default value, which applies if the variable has no value.
 /// The definitions have no default values and no directives, and come in the order the variables are
@@ -85,8 +86,11 @@ pub fn collect_variable_definitions<'a>(
     let define = |(name, usages): (Name, IndexSet<VariableUsageInfo>)| {
         let (free, typed): (Vec<_>, Vec<_>) = usages.into_iter().partition(|usage| usage.in_scalar);
         let mut types = if typed.is_empty() { free } else { typed }.into_iter().map(|usage| {
-            // Without a value, the default one applies.
-            if usage.has_default_value {
+            if usage.in_scalar {
+                // `usage.ty` can be a list, which would put the value into one.
+                Type::Named(usage.ty.inner_named_type().clone())
+            } else if usage.has_default_value {
+                // Without a value, the default one applies.
                 usage.ty.nullable()
             } else {
                 usage.ty
