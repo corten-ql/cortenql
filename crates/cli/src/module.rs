@@ -3,9 +3,10 @@ use std::error::Error;
 use std::fs;
 use std::ops::Range;
 use std::path::Path;
+use std::process::Command;
 
 use syn::visit::{self, Visit};
-use syn::{Attribute, Expr, ExprCall, ExprPath, ItemMod};
+use syn::{Attribute, Expr, ExprCall, ExprPath, Item as Code, ItemMod, UseTree};
 use toml_edit::{DocumentMut, InlineTable, Item, Value};
 
 use crate::files::{fill, open, read, replace, write, write_new};
@@ -22,12 +23,17 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     let app = find_app(folder)
         .ok_or("there is no service here. Go to its folder, or create one with `cortenql new my-app`")?;
 
+    // Before the manifest is locked, because Windows does not let Cargo read it then.
+    let packages = packages(app);
     // Everything that can be refused is checked before the first file is written.
     let manifest_path = app.join("Cargo.toml");
     // The file stays open, so that a second `cortenql add module` starts when this one is done.
     let (manifest_file, old_manifest) = open(&manifest_path)?;
     let manifest = add_dependency(&old_manifest, name)?;
     check_workspace(app, &old_manifest)?;
+    if let Some((_, manifest)) = packages.iter().find(|(package, _)| package == name) {
+        return Err(format!("the workspace already has a package with the name {name}: {manifest}").into());
+    }
     if app.join(format!("src/{crate_name}.rs")).exists() || app.join("src").join(&crate_name).exists() {
         return Err(format!("the app has a file or folder src/{crate_name}, which hides a crate with this name").into());
     }
@@ -40,6 +46,11 @@ pub fn add(folder: &Path, name: &str) -> Result<String> {
     let main_path = app.join("src/main.rs");
     let old_main = read(&main_path)?;
     let main = add_to_compose(&old_main, &crate_name);
+    if main.is_some() && declares(&old_main, &crate_name) {
+        return Err(
+            format!("src/main.rs already has something with the name `{crate_name}`, which hides the crate").into()
+        );
+    }
 
     let values = [("name", name), ("crate", &*crate_name), ("field", &*field), ("marker", &*marker)];
     let files = [
@@ -103,6 +114,18 @@ fn check_workspace(app: &Path, manifest: &str) -> Result<()> {
     Err(missing_framework(&app.join("Cargo.toml")))
 }
 
+/// The names and manifests of all packages in the workspace of the app. Cargo refuses two with one name, also if the
+/// app depends on neither. Empty if Cargo cannot read the workspace, which is not the fault of the new module.
+fn packages(app: &Path) -> Vec<(String, String)> {
+    let mut cargo = Command::new("cargo");
+    cargo.args(["metadata", "--no-deps", "--format-version", "1"]).current_dir(app);
+    let output = cargo.output().map(|output| output.stdout).unwrap_or_default();
+    let metadata: serde_json::Value = serde_json::from_slice(&output).unwrap_or_default();
+    let text = |package: &serde_json::Value, key: &str| Some(package[key].as_str()?.to_owned());
+    let packages = metadata["packages"].as_array().into_iter().flatten();
+    packages.filter_map(|package| Some((text(package, "name")?, text(package, "manifest_path")?))).collect()
+}
+
 fn missing_framework(manifest: &Path) -> Box<dyn Error> {
     let manifest = manifest.display();
     format!("{manifest} has no `cortenql` under [workspace.dependencies]. Add it there, so that the modules can use it")
@@ -162,6 +185,28 @@ fn add_to_compose(source: &str, crate_name: &str) -> Option<String> {
     let comma = if after.trim_start().starts_with(']') { "" } else { "," };
     let indentation = indentation.unwrap_or_default();
     Some(format!("{before}{indentation}{crate_name}::module(){comma}{space}{after}"))
+}
+
+/// Whether a source has a module with this name or gives it to something else, as in `use movies as films`. The name
+/// then means that and not the crate.
+fn declares(source: &str, crate_name: &str) -> bool {
+    fn imports(tree: &UseTree, name: &str) -> bool {
+        match tree {
+            UseTree::Path(path) => imports(&path.tree, name),
+            UseTree::Name(import) => import.ident == name,
+            UseTree::Rename(import) => import.rename == name,
+            UseTree::Group(group) => group.items.iter().any(|tree| imports(tree, name)),
+            UseTree::Glob(_) => false,
+        }
+    }
+    syn::parse_file(source).is_ok_and(|file| {
+        file.items.iter().any(|item| match item {
+            Code::Mod(module) => module.ident == crate_name,
+            Code::Use(import) => imports(&import.tree, crate_name),
+            Code::ExternCrate(import) => import.rename.as_ref().is_some_and(|(_, name)| name == crate_name),
+            _ => false,
+        })
+    })
 }
 
 /// The calls of `compose` outside of tests. For one with a list, where the bracket of the list is in the source.

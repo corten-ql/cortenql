@@ -60,12 +60,12 @@ use apollo_compiler::Node;
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::parsed_selections::FragmentDefinitions;
 use cortenql_graphql::values_resolver::{
-    coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException, OneOfException,
+    check_variable_values, coerce_variable_values, InputMapDefinesTooManyFieldsException, InvalidVariableException,
+    OneOfException,
 };
 use futures_util::future::{select, FutureExt};
 use serde_json::Value as JsonValue;
 
-use crate::api::engine_schema::EngineSchema;
 use crate::api::engine_value::EngineValue;
 use crate::api::execution_attribution::ExecutionAttribution;
 use crate::api::execution_result::{EngineExecutionResult, ExecutionResult};
@@ -173,20 +173,18 @@ fn excessive_arguments(operation: &OperationRequest, bytes: usize) -> Option<Gra
 ///
 /// They have to fit the schema of the client, as the document does: it must not send an input field or an enum
 /// value that it cannot see. The values are then made with the active schema, so that a resolver also gets the
-/// default values of the fields that the client cannot see.
+/// default values that the client cannot see.
 fn coerce_variables(operation: &OperationRequest, definition: &OperationDefinition) -> Outcome<JsonMap> {
     let RequestState { scoped_schema, active_schema, .. } = &*operation.request;
-    let coerce = |schema: &EngineSchema| {
-        let definitions = definition.variables.iter().map(|variable| &**variable);
-        coerce_variable_values(schema.schema(), definitions, &operation.variables)
-    };
-    let variables = coerce(scoped_schema)?;
-    if scoped_schema == active_schema {
-        return Ok(variables);
+    let definitions = || definition.variables.iter().map(|variable| &**variable);
+    let has_scope = scoped_schema != active_schema;
+    if has_scope {
+        check_variable_values(scoped_schema.schema(), definitions(), &operation.variables)?;
     }
-    coerce(active_schema).map_err(|failure| match failure.downcast_ref::<InvalidVariableException>() {
+    let variables = coerce_variable_values(active_schema.schema(), definitions(), &operation.variables);
+    variables.map_err(|failure| match failure.downcast_ref::<InvalidVariableException>() {
         // Everything that the client can see is there, so the message would name what it cannot see.
-        Some(invalid) if invalid.coerced_null => {
+        Some(invalid) if has_scope && invalid.coerced_null => {
             InvalidVariableException { message: HIDDEN_FIELD_IS_REQUIRED.into(), ..invalid.clone() }.into()
         }
         _ => failure,
@@ -324,6 +322,7 @@ fn root_parameters(
     let attribution = ExecutionAttribution::from_operation(operation_name.as_deref());
     let registry = request.dispatcher_registry.clone();
     let plan_parameters = Parameters {
+        client_schema: request.scoped_schema.clone(),
         dispatcher_registry: registry.clone(),
         ..Parameters::new(&operation.query, request.active_schema.clone(), registry)
     };

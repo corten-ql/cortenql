@@ -11,9 +11,9 @@ fn page_info_of(connection: TypeDef<'_>) -> Option<TypeDef<'_>> {
     let field = connection.field("pageInfo").filter(|_| is_connection(connection))?;
     Some(field.base_type()).filter(|def| def.is_object())
 }
-/// Whether the type is a text in Rust, as cursors are.
-fn is_text(ty: &TypeExpr) -> bool {
-    !ty.is_list() && ["String", "ID"].contains(&ty.base_type.as_str())
+/// Whether a part with this type is a text in Rust, as cursors are. With `@idOf` it is the ID of a node.
+fn is_text<'s>(part: impl Definition<'s>, ty: &TypeExpr) -> bool {
+    !ty.is_list() && ["String", "ID"].contains(&ty.base_type.as_str()) && !part.has_applied_directive("idOf")
 }
 /// The names in single quotes, separated by commas.
 fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
@@ -78,7 +78,7 @@ impl ValidationRule for ConnectionTypeStructureRule {
     }
 }
 
-/// An `@edge` type needs a `node`, and a `cursor` that is a text.
+/// An `@edge` type needs a `node` that clients can see, and a `cursor` that is a text.
 pub struct ConnectionEdgeStructureRule;
 impl ValidationRule for ConnectionEdgeStructureRule {
     fn id(&self) -> &'static str {
@@ -92,17 +92,28 @@ impl ValidationRule for ConnectionEdgeStructureRule {
             return;
         }
         let name = object.name();
-        if object.field("node").is_none() {
-            let message = format!("@edge type '{name}' must have a 'node' field.");
-            context.report_error("EDGE_MISSING_NODE_FIELD", message, SchemaLocation::of_type(object));
+        match object.field("node") {
+            None => {
+                let message = format!("@edge type '{name}' must have a 'node' field.");
+                context.report_error("EDGE_MISSING_NODE_FIELD", message, SchemaLocation::of_type(object));
+            }
+            Some(node) if node.base_type().name() == "BackingData" => {
+                let message = format!(
+                    "The 'node' field of @edge type '{name}' cannot be BackingData, which clients and other modules \
+                     do not see."
+                );
+                context.report_error("EDGE_NODE_IS_BACKING_DATA", message, SchemaLocation::of_field(node));
+            }
+            Some(_) => {}
         }
         match object.field("cursor") {
             None => {
                 let message = format!("@edge type '{name}' must have a 'cursor' field, such as cursor: String!.");
                 context.report_error("EDGE_MISSING_CURSOR_FIELD", message, SchemaLocation::of_type(object));
             }
-            Some(cursor) if !is_text(cursor.ty()) => {
-                let message = format!("@edge type '{name}' must have a 'cursor' field of type String or ID.");
+            Some(cursor) if !is_text(cursor, cursor.ty()) => {
+                let message =
+                    format!("@edge type '{name}' must have a 'cursor' field of type String or ID, without @idOf.");
                 context.report_error("EDGE_CURSOR_NOT_A_STRING", message, SchemaLocation::of_field(cursor));
             }
             Some(_) => {}
@@ -218,7 +229,7 @@ impl ValidationRule for ConnectionArgumentsRule {
         let ty = arg.ty();
         let (expected, fits) = match arg.name() {
             "first" | "last" => ("Int", !ty.is_list() && ty.base_type == "Int"),
-            "after" | "before" => ("String", is_text(ty)),
+            "after" | "before" => ("String, or ID without @idOf", is_text(arg, ty)),
             _ => return,
         };
         if !is_connection(field.base_type()) {

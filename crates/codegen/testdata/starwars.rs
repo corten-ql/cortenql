@@ -1,7 +1,7 @@
 // Generated from the GraphQL schema. Do not edit.
 
 ::cortenql_module::api::graphql_object! {
-    /// Is reached through `Query.statistics`.
+    #[cfg_attr(not(doctest), doc = "Is reached through `Query.statistics`.")]
     pub struct Statistics = "Statistics", StatisticsBuilder;
 }
 impl Statistics {
@@ -53,7 +53,7 @@ pub mod statistics {
 }
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Statistics.latestFilm`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Statistics.latestFilm`.")]
     pub struct StatisticsLatestFilmArguments = "Statistics_LatestFilm_Arguments", StatisticsLatestFilmArgumentsBuilder, arguments of "Statistics", "latestFilm";
 }
 impl StatisticsLatestFilmArguments {
@@ -96,9 +96,9 @@ impl ::cortenql_module::api::resolver::UnbatchedField for statistics::FilmCount 
 impl ::cortenql_module::api::resolver::HasObjectValue for statistics::FilmCount {}
 
 ::cortenql_module::api::graphql_object! {
-    /// A film.
-    ///
-    /// It can have several characters.
+    #[cfg_attr(not(doctest), doc = "A film.")]
+    #[cfg_attr(not(doctest), doc = "")]
+    #[cfg_attr(not(doctest), doc = "It can have several characters.")]
     pub struct Film = "Film", FilmBuilder;
 }
 impl Film {
@@ -113,7 +113,7 @@ impl Film {
     pub fn id_or_throw(&self) -> ::cortenql_module::api::Result<::cortenql_module::api::global_id::GlobalID<Film>> {
         self.0.read_or_throw("id", None)
     }
-    /// Never empty.
+    #[cfg_attr(not(doctest), doc = "Never empty.")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -168,7 +168,7 @@ impl Film {
     pub fn characters_or_throw(&self) -> ::cortenql_module::api::Result<Option<Vec<Character>>> {
         self.0.read_or_throw("characters", None)
     }
-    /// The type of the characters.
+    #[cfg_attr(not(doctest), doc = "The type of the characters.")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -300,7 +300,7 @@ pub mod film {
 }
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Film.characters`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Film.characters`.")]
     pub struct FilmCharactersArguments = "Film_Characters_Arguments", FilmCharactersArgumentsBuilder, arguments of "Film", "characters";
 }
 impl FilmCharactersArguments {
@@ -591,7 +591,7 @@ pub mod search_result {
 ::cortenql_module::api::graphql_enum! {
     /// The enum `Episode` of the schema.
     pub enum Episode = "Episode" {
-        /// Episode four.
+        #[cfg_attr(not(doctest), doc = "Episode four.")]
         NewHope = "NEW_HOPE",
         /// `EMPIRE` in the schema.
         Empire = "EMPIRE",
@@ -1283,12 +1283,12 @@ pub mod scalars_input {
 }
 
 ::cortenql_module::api::graphql_object! {
-    /// Information about pagination in a connection.
-    /// Part of the Relay Connection specification.
+    #[cfg_attr(not(doctest), doc = "Information about pagination in a connection.")]
+    #[cfg_attr(not(doctest), doc = "Part of the Relay Connection specification.")]
     pub struct PageInfo = "PageInfo", PageInfoBuilder;
 }
 impl PageInfo {
-    /// When paginating forwards, are there more items?
+    #[cfg_attr(not(doctest), doc = "When paginating forwards, are there more items?")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -1299,7 +1299,7 @@ impl PageInfo {
     pub fn has_next_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
         self.0.read_or_throw("hasNextPage", None)
     }
-    /// When paginating backwards, are there more items?
+    #[cfg_attr(not(doctest), doc = "When paginating backwards, are there more items?")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -1310,7 +1310,7 @@ impl PageInfo {
     pub fn has_previous_page_or_throw(&self) -> ::cortenql_module::api::Result<bool> {
         self.0.read_or_throw("hasPreviousPage", None)
     }
-    /// When paginating backwards, the cursor to continue.
+    #[cfg_attr(not(doctest), doc = "When paginating backwards, the cursor to continue.")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -1321,7 +1321,7 @@ impl PageInfo {
     pub fn start_cursor_or_throw(&self) -> ::cortenql_module::api::Result<Option<::std::string::String>> {
         self.0.read_or_throw("startCursor", None)
     }
-    /// When paginating forwards, the cursor to continue.
+    #[cfg_attr(not(doctest), doc = "When paginating forwards, the cursor to continue.")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -1470,7 +1470,7 @@ impl Query {
     pub fn echo_or_throw(&self) -> ::cortenql_module::api::Result<Option<Scalars>> {
         self.0.read_or_throw("echo", None)
     }
-    /// Fetches an object given its ID
+    #[cfg_attr(not(doctest), doc = "Fetches an object given its ID")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -1481,7 +1481,7 @@ impl Query {
     pub fn node_or_throw(&self) -> ::cortenql_module::api::Result<Option<Node>> {
         self.0.read_or_throw("node", None)
     }
-    /// Fetches objects given their IDs
+    #[cfg_attr(not(doctest), doc = "Fetches objects given their IDs")]
     ///
     /// `None` if the value is null or the field failed.
     /// Fails if the field is not there, as when it was not selected.
@@ -1561,7 +1561,7 @@ pub mod query {
 }
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Query.film`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Query.film`.")]
     pub struct QueryFilmArguments = "Query_Film_Arguments", QueryFilmArgumentsBuilder, arguments of "Query", "film";
 }
 impl QueryFilmArguments {
@@ -1597,7 +1597,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for query::Film {}
 impl ::cortenql_module::api::resolver::HasObjectValue for query::Film {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Query.films`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Query.films`.")]
     pub struct QueryFilmsArguments = "Query_Films_Arguments", QueryFilmsArgumentsBuilder, arguments of "Query", "films";
 }
 impl QueryFilmsArguments {
@@ -1676,7 +1676,7 @@ impl ::cortenql_module::api::resolver::UnbatchedField for query::Films {}
 impl ::cortenql_module::api::resolver::HasObjectValue for query::Films {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Query.search`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Query.search`.")]
     pub struct QuerySearchArguments = "Query_Search_Arguments", QuerySearchArgumentsBuilder, arguments of "Query", "search";
 }
 impl QuerySearchArguments {
@@ -1730,7 +1730,7 @@ impl ::cortenql_module::api::reflect::RootObjectField for query::Statistics {
 }
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Query.echo`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Query.echo`.")]
     pub struct QueryEchoArguments = "Query_Echo_Arguments", QueryEchoArgumentsBuilder, arguments of "Query", "echo";
 }
 impl QueryEchoArguments {
@@ -1766,11 +1766,11 @@ impl ::cortenql_module::api::resolver::UnbatchedField for query::Echo {}
 impl ::cortenql_module::api::resolver::HasObjectValue for query::Echo {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Query.node`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Query.node`.")]
     pub struct QueryNodeArguments = "Query_Node_Arguments", QueryNodeArgumentsBuilder, arguments of "Query", "node";
 }
 impl QueryNodeArguments {
-    /// The ID of an object
+    #[cfg_attr(not(doctest), doc = "The ID of an object")]
     pub fn id(&self) -> ::cortenql_module::api::Result<::std::string::String> {
         self.0.read("id")
     }
@@ -1798,11 +1798,11 @@ impl ::cortenql_module::api::resolver::UnbatchedField for query::Node {}
 impl ::cortenql_module::api::resolver::HasObjectValue for query::Node {}
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Query.nodes`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Query.nodes`.")]
     pub struct QueryNodesArguments = "Query_Nodes_Arguments", QueryNodesArgumentsBuilder, arguments of "Query", "nodes";
 }
 impl QueryNodesArguments {
-    /// The IDs of objects
+    #[cfg_attr(not(doctest), doc = "The IDs of objects")]
     pub fn ids(&self) -> ::cortenql_module::api::Result<Vec<::std::string::String>> {
         self.0.read("ids")
     }
@@ -1865,7 +1865,7 @@ pub mod mutation {
 }
 
 ::cortenql_module::api::graphql_input! {
-    /// The arguments of `Mutation.renameFilm`.
+    #[cfg_attr(not(doctest), doc = "The arguments of `Mutation.renameFilm`.")]
     pub struct MutationRenameFilmArguments = "Mutation_RenameFilm_Arguments", MutationRenameFilmArgumentsBuilder, arguments of "Mutation", "renameFilm";
 }
 impl MutationRenameFilmArguments {

@@ -301,11 +301,10 @@ impl<'a> Keys<'a> {
         let traversable = selections.traversable_selections();
         // Selections of other types that the object could have had.
         let mut matching = selections.selections().into_iter().filter(|it| it.selection_name == key);
-        let Some((selection, ty)) = matching.find_map(|it| type_of(&it.field_name).map(|ty| (it, ty))) else {
-            return Ok(None);
-        };
+        let Some(ty) = matching.find_map(|it| type_of(&it.field_name)) else { return Ok(None) };
         let has_selections = traversable.iter().any(|it| it.selection_name == key);
-        let inner = has_selections.then(|| selections.selection_set_for_selection(&selection.type_condition, key));
+        // Everything that is selected below the key counts, also if a part of it is on an interface of the object.
+        let inner = has_selections.then(|| selections.selection_set_for_selection(&self.object.name, key));
         Ok(Some((ty, inner.transpose()?)))
     }
 }

@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Security
+- A client with a scope can no longer read a field that its scope hides through an interface. If a type implements an interface only in an extension for another scope, `... on` that interface gave the fields of the type to everybody, although asking for them directly was refused. Now such a fragment does not apply to the type for a client that does not see that it implements the interface.
+- `ctx.query` and `ctx.mutation` fail if a variable has no value. Before, the argument was left out without a word: after `ctx.query("posts(author: $author)", variables)` with a value for `auther`, the resolver got the posts of everybody. To leave a value out on purpose, declare the variable with a nullable type, as in `query ($author: String) { posts(author: $author) }`. Fields without `query { .. }` around them now also have the types of their values checked.
 - A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.
 - `__schema` and `__type` always answer from the schema of the client. Below a field that returns `Query`, they showed the types and fields that the scope of the client hides.
 - `AccessChecks::field` with a field of an interface, such as `character::Name`, guards the field in every type that implements the interface. Before, this compiled, but it had no effect.
@@ -28,6 +30,7 @@
 
 - The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. `with_max_argument_bytes` on the builder changes that. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB. The default values of arguments and of the fields of input objects count too, also if the query leaves them out: 29 KB with many `{}` could take 4 GB. Variables are measured before their default values are filled in.
 - A `BigInteger` with an exponent, such as `1e20`, can have at most 500 zeros added to it. Before, it was 10,000, so a list of 100,000 short numbers took 4.4 GB. Longer numbers can still be sent with all their digits.
+- A service made with `cortenql new` answers only requests for `localhost` and `127.0.0.1`. A website could let its own name point to the computer of a developer, and then send queries to the service that runs there. `src/server.rs` has the list of names.
 
 ### Added
 - `compose(modules)?.provide(database)` gives a service to all modules, before `build()`. It is used in place of what a module makes for the same type with `#[provide]`, so a test can give a fake.
@@ -60,8 +63,14 @@
 - The type of a computed variable, as in `computed("String!")`, is compared with the places where the variable is used, when the service starts. Before, it could be anything, also a type that does not exist.
 - A named fragment of a module cannot be called `Main`, and neither can one next to an operation in `ctx.query`. The engine gives this name to the selections that use the fragment, so the error was about a fragment that spreads itself.
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
+- The same goes for the types for arguments. The arguments of `Film.setTitle` and of `FilmSet.title` both want `FilmSetTitleArguments`, and now the first in the alphabet gets it, here `Film`. Before, it was the first in the schema.
+- The getter and setter of a field called `get`, `getAlias`, `isPresent`, `fromList`, `fromEdges`, `fromSlice` or `objectBuilder` end in an underscore, as in `get_()`. Before, they hid the function of the generated type with the same name.
 
 ### Fixed
+- `selected_object_from_json` and `selected_object_to_json` keep all fields if a client selects a field on an interface and on its type, as in `doc { author { name } ... on Post { author { email } } }`. Before, the email was lost without an error.
+- A panic in the error reporter or the error builder of a service no longer loses the whole response. The other fields keep their values, so the client learns that a mutation of the same request has run. If the builder panics, the client gets an error that says so, without the original message, which it may have wanted to hide.
+- `ObjectBuilder::put_alias` refuses an alias that is the name of another field of the type. If a resolver returned such an object, a client that asked for that other field got the value.
+- If one group of `batch_by_same_selection`, `batch_by_own_fields` or `batch_by_custom_grouping` panics, only the nodes of that group fail. Before, all nodes of the batch did.
 - A null in a `@oneOf` input is an error also if the client leaves out the brackets of the list, as in `find(by: { id: null })` for `by: [FindBy]`. Before, the resolver got the null.
 - A subscription whose only field is left out by `@skip` or `@include` is refused with an error. Before, the client got an empty object, as if the subscription had started and ended.
 - The response to a request that is refused before it runs, such as one with a syntax error, has no `data`. Before, `execute` gave `"data": null`, so a client could not tell it from a request that ran and failed. `is_data_present()` is false then, as it was for `reactive_execute`.
@@ -118,16 +127,21 @@
 - The types of `module!` give no warnings, also if they are in the file of a `build.rs`. Some names of a schema, such as `a__b`, gave some.
 - Mistakes with `@parent` are errors while compiling, such as `owner: Int @parent`, a list, or a parent type that does not contain the object. Before, they compiled, and each request that needed the field failed. `@inaccessible` on a field that is from an interface is an error with a clear message too. Before, the service did not start, and the message was about a missing field.
 - A connection of the wrong shape is an error that names the field: `first` or `last` that is not an `Int`, `after` or `before` that is not a `String`, `edges` without a list, and an edge without a `cursor` of type `String`. Before, the error was in generated code, or every request failed.
+- `@idOf` on `after`, `before` or the `cursor` of an edge is an error, and so is an edge whose `node` is `BackingData`. Before, the first gave an error in generated code or an `Invalid GlobalID` in the resolver, and the second an error in every other module of the app.
 - `@idOf` on something other than an `ID` is an error, and so is one on the `id` of a node that names another type. Before, both had no effect. A field also needs the same `@idOf` as in the interfaces of its type, or one for a narrower type. Before, a resolver that read the field through the interface got an error or the encoded text.
 - With `schema { query: Q }`, a type that happens to be called `Subscription` or `Mutation` is an ordinary type while compiling, as it is when the service starts.
 - A type called `Int`, `Float`, `String`, `Boolean` or `ID` is an error. Before, it was left out without a message. A scalar whose name differs from a built-in one only in upper and lower case, such as `scalar date`, is an error while compiling and not only when the service starts.
 - A `class` in `@backingData` that is not a Rust type, or that has no path, such as `"Cast"` instead of `"crate::films::Cast"`, is an error that names the field. Before, the error was in generated code or did not say where it was.
+- The same goes for a `class` such as `"fn"`, `"crate::Cast<>"` or `"crate::Cast(i32)"`, which still gave an error in generated code.
 - More mistakes in a schema name the file, the line and the column: two types with one name, a default value of the wrong type, which is shown as it is in the schema, `type Query` without `extend`, a type that CortenQL defines itself, and a query in a schema file. For two types with one name, the message has both places. The rules of CortenQL name at least the file, also for a `@namespaceType` type that no field returns.
 - With `schema { query: Q }`, types can implement `Node`. The fields `node` and `nodes` are in `Q` then. Before, they were always added to a type called `Query`.
+- The same goes for `extend schema { query: Q }`.
+- A `@oneOf` input with a required field or a default value is an error, as the GraphQL specification says. Before, the service started, and then refused every request that chose another field.
 - A schema file can have only comments.
 - Links in a `schema` folder that go in a circle are left out. Before, a file was there 41 times, or the build did not end.
 - A package in a folder called `modules` is a module of an app only if there is a `Cargo.toml` next to that folder. Before, an app in `~/modules/app` had the types of everything else in `~/modules`.
 - With `cortenql::build()` in a `build.rs`, the types of a new `schema` folder are there as soon as the module is compiled again, as without a `build.rs`. Before, they were missing until something else made Cargo run the `build.rs`.
+- A module with `cortenql::build()` compiles also if its app has thousands of schema files. Before, the paths of all of them went into one environment variable, and with about 2,900 files Linux refused to start the compiler.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql add module` leaves `src/main.rs` as it is if it has several calls of `compose`, and says what to add. Before, it added the module to the first one, which could be a service for something else.
@@ -138,11 +152,21 @@
 - The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
 - A mutation in a type with `@namespaceType` can call `ctx.mutation`, like one that is directly in `Mutation`. It did not compile there. `#[resolver(query = "...")]` and `ctx.query_value()` compiled instead, although such a service did not start or the call failed. Now they do not compile either.
 - An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.
+- `cargo test` runs no code at all in the descriptions of a schema. Before, it still ran some, such as a list item with five spaces before its text, or a block that starts with `{.rust}`. The documentation of `cargo doc` still shows all of it.
 - A type of the schema can be called `Cortenql`, `Std`, `Vec` or `Box`. With the first two, `use schema::*` hid the crates `cortenql` and `std`, so their modules of fields are now `cortenql_` and `std_`. With the others, `@backingData(class: "Vec<...>")` meant the type of the schema.
 - `#[provide]` works in a file with a constant called `error` or `service`.
-- `#[provide]` on a function with `impl Trait` says that the type of a service needs a name. Before, the errors were about generated code.
+- `#[provide]` and `#[resolver]` on a function with `impl Trait` say that the type of a service needs a name. Before, the errors were about generated code.
 - `@resolver(isSelective: true)` on a field whose type is a scalar or an enum is an error. It had no effect, since nothing can be selected there. Remove `isSelective` from such a field.
 - A service does not start if a default value for `@idOf` is not the ID of such a node, as in `id: ID = "x" @idOf(type: "Film")`. Before, each request that used the default failed.
+- If the fields that a resolver requires have a mistake, the error that stops the start names the resolver and its field. Before, a message such as `found declarations for unused variables: x` did not say where to look.
+- A module that provides a service twice with `#[provide]` never starts. Before, it did if nothing needed the service or the app gave one, so a test with a fake passed and the real app failed.
+- `#[fragment]` gives no warning of its own for a deprecated constant, like `#[resolver]` and `#[provide]`.
+- `#[cfg_attr(condition, cfg(...))]` on a parameter of a resolver or a `#[provide]` function gets the same clear error as `#[cfg(...)]`.
+- `module!` works if there is an environment variable `CORTENQL_SCHEMA` that has nothing to do with it. It took it for a sign that a `build.rs` had made the types.
+- A client with a scope can leave out an input field whose default is an enum value that the scope hides. If the input was sent as a variable, the whole request failed with an error of the engine, which most servers answer with the status 500.
+- `cortenql add module` refuses a name that would keep the service from building: that of another package in the workspace, and one that `main.rs` uses already, as in `mod films { .. }`. It also looks for fields in schema files that end with `.graphql`, leaves out files that start with a dot, and says so if the query type is not called `Query`.
+- A module of a service can be called `resolvers`. The prelude had something with this name, which hid it.
+- The install script gives no command for `PATH` if the folder has a character such as `'` or `$`, because the command did not work. It also no longer ends with an error after the installation if `HOME` is not set.
 
 ### Known bugs
 - A request can wait forever if two rare things come together: access checks of your own (`CheckerExecutorFactory`) that read objects whose checks lead back to each other, and a batch resolver of which one item needs another through such a check. `AccessChecks` reads no fields, so it is not affected. Most circles of this kind are an error already. A timeout for requests in the server ends the others. In a random test made for such circles, 2 of 30,000 setups waited forever.

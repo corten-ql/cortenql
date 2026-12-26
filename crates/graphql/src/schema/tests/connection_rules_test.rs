@@ -50,11 +50,15 @@ fn connections_have_edges_and_page_info() {
 fn edges_have_a_node_and_a_cursor() {
     let sdl = "type Good @edge { node: String cursor: String! }  type Plain { cursor: Int }
         type AlsoGood @edge { node: String cursor: ID }  type EdgeA @edge { cursor: String }
-        type EdgeB @edge { node: String }  type EdgeC @edge { node: String cursor: Int! }";
-    let expected: [Expected; 3] = [
+        type EdgeB @edge { node: String }  type EdgeC @edge { node: String cursor: Int! }
+        directive @idOf(type: String!) on FIELD_DEFINITION  scalar BackingData
+        type EdgeD @edge { node: BackingData cursor: ID! @idOf(type: \"Film\") }";
+    let expected: [Expected; 5] = [
         ("EDGE_MISSING_NODE_FIELD", &["EdgeA", "node"]),
         ("EDGE_MISSING_CURSOR_FIELD", &["EdgeB", "cursor"]),
         ("EDGE_CURSOR_NOT_A_STRING", &["EdgeC", "cursor"]),
+        ("EDGE_NODE_IS_BACKING_DATA", &["EdgeD", "node"]),
+        ("EDGE_CURSOR_NOT_A_STRING", &["EdgeD", "without @idOf"]),
     ];
     check(ConnectionEdgeStructureRule, sdl, &expected);
 }
@@ -137,10 +141,14 @@ fn pagination_arguments_are_nullable_and_have_the_usual_types() {
             ],
         ),
         ("items(after: ID): MyConnection", vec![]),
+        (r#"items(after: ID @idOf(type: "Film")): MyConnection"#, vec![(wrong_type, &["after", "without @idOf"])]),
         ("search(first: Int!): String", vec![]),
         ("items(filter: String!): MyConnection", vec![]),
     ] {
-        let sdl = format!("{PAGE_INFO} {CONNECTION} scalar Long  type Query {{ {field} }}");
+        let sdl = format!(
+            "{PAGE_INFO} {CONNECTION} scalar Long  type Query {{ {field} }}
+             directive @idOf(type: String!) on ARGUMENT_DEFINITION"
+        );
         check(ConnectionArgumentsRule, &sdl, &expected);
     }
 }

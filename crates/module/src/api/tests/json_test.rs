@@ -134,6 +134,25 @@ fn the_same_field_can_be_selected_twice() {
     assert_eq!(json!({ "__typename": "Film" }), json);
 }
 
+/// Only what the first of them selects used to be read, so the other fields were lost without an error.
+#[test]
+fn selections_of_an_interface_and_its_type_belong_together() {
+    // The generated types are only used by name, so the interface can have one more field here.
+    let sdl = "interface Character { friend: Human } extend type Query { hero: Character }
+        type Human implements Character { friend: Human name: String homeworld: String }";
+    let context = context_for(sdl);
+    let factory = EngineSelectionSetFactoryImpl::new(context.schema().clone());
+    let (on_interface, on_type) = ("friend { name }", "... on Human { friend { homeworld } }");
+    for text in [format!("{on_interface} {on_type}"), format!("{on_type} {on_interface}")] {
+        let selections = factory.from_text("Character", &text, JsonMap::new()).unwrap();
+        let selections = SelectionSet::<Character>::of(vec![selections]);
+        let friend = json!({ "name": "Luke", "homeworld": "Tatooine", "__typename": "Human" });
+        let json = json!({ "friend": friend, "__typename": "Human" });
+        let hero = selected_object_from_json(&context, &json, &selections).unwrap();
+        assert_eq!(json, selected_object_to_json(&context, hero, &selections).unwrap(), "{text}");
+    }
+}
+
 #[test]
 fn inputs_become_json_and_back() {
     let nested = SearchFilter::builder(&context()).text(None).build().unwrap();

@@ -5,6 +5,7 @@ use std::future::Future;
 use std::hash::Hash;
 
 use apollo_compiler::collections::IndexMap;
+use cortenql_errors::exceptions::result_of_module_call_async;
 use cortenql_errors::throwable::{IllegalArgumentException, Throwable};
 use futures_util::future::join_all;
 
@@ -66,7 +67,7 @@ where
 
 /// Calls `resolve` once for each set of contexts with the same key, concurrently.
 ///
-/// If `resolve` fails for a group, or returns a context that is not in the group, that is the
+/// If `resolve` fails or panics for a group, or returns a context that is not in the group, that is the
 /// result for all contexts of the group. Contexts that `resolve` leaves out stay left out.
 pub async fn batch_by_custom_grouping<T: SelectiveNode, K: Clone + Eq + Hash, F>(
     contexts: Vec<NodeContext<T>>,
@@ -83,7 +84,8 @@ where
     let resolve = &resolve;
     let results = groups.into_iter().map(|(key, contexts)| async move {
         let selections = SelectionSet::any(contexts.iter().map(|context| context.selections()));
-        let results = resolve(Group { contexts: contexts.clone(), key, selections }).await;
+        let group = Group { contexts: contexts.clone(), key, selections };
+        let results = result_of_module_call_async(async { resolve(group).await }).await;
         let allowed: HashSet<_> = contexts.iter().collect();
         let results = results.and_then(|results| {
             if results.keys().all(|context| allowed.contains(context)) {

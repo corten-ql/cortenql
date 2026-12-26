@@ -5,7 +5,7 @@ use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use apollo_compiler::ast::{OperationDefinition, OperationType};
+use apollo_compiler::ast::{OperationDefinition, OperationType, VariableDefinition};
 use cortenql_engine::api::caller::Caller;
 use cortenql_engine::api::document_parser::parse_document;
 use cortenql_engine::api::engine_execution_context::EngineExecutionContext;
@@ -17,11 +17,13 @@ use cortenql_engine::api::resolver_metadata::ResolverType;
 use cortenql_engine::api::JsonMap;
 use cortenql_errors::exceptions::{handle_framework_errors, handle_framework_errors_async};
 use cortenql_errors::throwable::Throwable;
+use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::graphql_schema::GraphQLSchema;
-use cortenql_graphql::parsed_selections::FragmentDefinitions;
+use cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
 use cortenql_graphql::selections_parser::{parse_operation_selections, OperationSelections};
 use cortenql_graphql::validation::{validate_document, ValidationError, ValidationErrorType};
 use cortenql_graphql::values_resolver::coerce_variable_values;
+use cortenql_graphql::variable_usage_info_visitor::collect_variable_definitions;
 
 use crate::api::context::Context;
 use crate::api::global_id::GlobalID;
@@ -69,7 +71,10 @@ impl ResolverContext {
     /// of the module. Only what the operation selects can be read from the result.
     ///
     /// The operation is validated like that of a client, but against the full schema. Fails if it is invalid or uses
-    /// `@defer`, or if `variables` has one that it does not declare or a value of another type.
+    /// `@defer`, or if `variables` has one that it does not declare or a value of another type. Also fails if a variable
+    /// has no value, unless its type is nullable or it has a default value.
+    ///
+    /// The operation can also be only fields, such as `film(id: $id) { title }`. All of their variables need a value.
     ///
     /// ```ignore
     /// let query = "query ($name: String!) {
@@ -133,6 +138,8 @@ impl ResolverContext {
         let mut variables = variables.into_data(self)?;
         if parsed.is_operation {
             complete_variables(schema, parsed.operation(), &mut variables)?;
+        } else {
+            check_undeclared_variables(schema, operation_type, selections, &mut variables)?;
         }
         self.0.engine.engine_selection_set_factory().from_parsed(parsed.selections, variables)
     }
@@ -190,10 +197,7 @@ fn check_operation(
 }
 
 /// Checks the values against their types, as for a client, and adds the default values that the operation declares.
-/// Fails if a variable is not declared.
-///
-/// A value that is missing is no error here, also if its type is not nullable. The argument it is for can have a
-/// default value of its own.
+/// Fails if a variable is not declared, or if one that is not nullable has neither a value nor a default one.
 fn complete_variables(
     schema: &GraphQLSchema,
     operation: &OperationDefinition,
@@ -203,10 +207,53 @@ fn complete_variables(
     if let Some(name) = values.keys().find(|name| !is_declared(name)) {
         return Err(usage_error(format!("There is a value for ${name}, but the operation does not declare it")));
     }
+    let is_missing = |variable: &VariableDefinition| {
+        variable.ty.is_non_null() && variable.default_value.is_none() && !values.contains_key(&*variable.name)
+    };
+    if let Some(variable) = operation.variables.iter().find(|variable| is_missing(variable)) {
+        let VariableDefinition { name, ty, .. } = &**variable;
+        return Err(usage_error(format!("There is no value for ${name}, which the operation declares as {ty}")));
+    }
     let variables = operation.variables.iter().map(|variable| &**variable);
-    let known = variables.filter(|variable| variable.default_value.is_some() || values.contains_key(&*variable.name));
-    *values = coerce_variable_values(schema, known, values)
-        .map_err(|error| usage_error(format!("A value for ctx.{} is wrong: {error}", operation.operation_type)))?;
+    coerce_variables(schema, operation.operation_type, variables, values)
+}
+
+/// Checks the values for fields without an operation around them, which cannot declare their variables. The types are
+/// those of the arguments that use the variables.
+///
+/// The fields must use the same variables that have values. Otherwise a misspelled name would leave out an argument,
+/// such as the one that limits a list to one user.
+fn check_undeclared_variables(
+    schema: &GraphQLSchema,
+    operation_type: OperationType,
+    selections: &ParsedSelections,
+    values: &mut JsonMap,
+) -> Result<(), Throwable> {
+    let ParsedSelections { type_name, selections, fragments } = selections;
+    let variables = collect_variable_definitions(AstNode::SelectionSet(selections), schema, type_name, fragments)?;
+    if let Some(variable) = variables.iter().find(|variable| !values.contains_key(&*variable.name)) {
+        return Err(usage_error(format!(
+            "There is no value for ${name}. To leave it out on purpose, declare it with a nullable type, as in \
+             {operation_type} (${name}: {}) {{ .. }}",
+            variable.ty.as_ref().clone().nullable(),
+            name = variable.name,
+        )));
+    }
+    if let Some(name) = values.keys().find(|name| !variables.iter().any(|variable| variable.name == name.as_str())) {
+        return Err(usage_error(format!("There is a value for ${name}, but the operation does not use it")));
+    }
+    coerce_variables(schema, operation_type, &variables, values)
+}
+
+/// Replaces the values by what they are as values of their types, and adds the default ones.
+fn coerce_variables<'a>(
+    schema: &GraphQLSchema,
+    operation_type: OperationType,
+    variables: impl IntoIterator<Item = &'a VariableDefinition>,
+    values: &mut JsonMap,
+) -> Result<(), Throwable> {
+    *values = coerce_variable_values(schema, variables, values)
+        .map_err(|error| usage_error(format!("A value for ctx.{operation_type} is wrong: {error}")))?;
     Ok(())
 }
 

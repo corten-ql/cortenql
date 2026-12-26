@@ -149,7 +149,7 @@ mod provided {
 mod unprovided {
     use super::*;
 
-    pub struct Count(i32);
+    pub struct Count(pub i32);
     macro_rules! film_count {
         () => {
             #[resolver]
@@ -166,7 +166,10 @@ mod unprovided {
         use super::*;
 
         pub fn module() -> Result<Resolvers> {
-            resolvers!("twice")
+            module_with(Services::default())
+        }
+        pub fn module_with(services: Services) -> Result<Resolvers> {
+            resolvers!("twice", services)
         }
         #[provide]
         fn one() -> Count {
@@ -336,8 +339,11 @@ fn a_given_service_that_nothing_needs_is_refused() {
 fn services_that_cannot_be_made_are_named() {
     let count = "cortenql_module::runtime::tests::registration_test::unprovided::Count";
     let message = |module: Result<Resolvers>| (*module.err().unwrap()).to_string();
-    let twice = format!("Resolver film_count needs a {count}, which the module provides more than once");
+    let twice = format!("Module 'twice' provides a {count} more than once");
     assert_eq!(twice, message(unprovided::twice::module()));
+    // The same in a test that gives a fake.
+    let fake = Services::default().with(Arc::new(unprovided::Count(3)));
+    assert_eq!(twice, message(unprovided::twice::module_with(fake)));
     let circle = format!("Provided services need each other in a circle: {count} needs u8 needs {count}");
     assert_eq!(circle, message(unprovided::circle::module()));
     let orphan = "The provider count needs a u8, which is not in the services and which the module does not provide";
