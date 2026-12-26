@@ -11,7 +11,7 @@ above it too, as an app uses it: resolvers, fragments, variables, global IDs, sc
 
 - **For every pull request**, `cargo test` sends the requests in `golden/` to CortenQL and compares with the answers that
   Viaduct gave. This takes seconds and needs no Java.
-- **Every night**, `.github/workflows/parity.yml` makes 20,000 random requests with a new seed and sends them to both. It
+- **Every Monday**, `.github/workflows/parity.yml` makes 20,000 random requests with a new seed and sends them to both. It
   also runs for pull requests that change this folder, and can be started by hand on the Actions page.
 
 ## To add a request
@@ -37,7 +37,7 @@ The script replaces the answers in the file. Never change an answer by hand.
 
 ## Random requests
 
-The same as every night, with a seed of your choice:
+The same as every Monday, with a seed of your choice:
 
 ```sh
 PARITY_REQUESTS=/tmp/parity.jsonl PARITY_SEED=1 PARITY_COUNT=5000 cargo test -p cortenql_parity --test viaduct
