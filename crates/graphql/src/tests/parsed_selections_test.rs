@@ -201,6 +201,15 @@ fn parse_operation_selections_normalizes_and_adds_reachable_fragments() {
 }
 
 #[test]
+fn a_single_fragment_can_use_known_fragments() {
+    let fragments = known("fragment A on User { id }");
+    let text = "fragment Own on ReadRoot { user { ...A } }";
+    let parsed =
+        parse_operation_selections("ReadRoot", OperationType::Query, text, &fragments, parse_document).unwrap();
+    assert_same_document(&parsed.document, "{ user { ...A } } fragment A on User { id }");
+}
+
+#[test]
 fn parse_operation_selections_passes_on_parser_failures() {
     let failure = Throwable::message("parser failure");
     let fail = |_: &str| Err(failure.clone());

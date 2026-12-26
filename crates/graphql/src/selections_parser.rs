@@ -160,12 +160,14 @@ pub fn parse_operation_selections(
         own_operation = document.definitions.iter().find_map(Definition::as_operation_definition).cloned();
         Ok(document)
     })?;
+    // Which fragment to start from is only about the text itself, and not about the fragments that are added.
+    let own_selections = ParsedSelections::from_document(type_name, &normalized)?;
     let document = inline_reachable_fragments(normalized, known_fragments);
     // Nothing validates these selections, and what walks them later would never end.
     if let Some(circle) = find_circular_spreads(&document) {
         return Err(IllegalArgumentException(format!("A fragment cannot spread itself: {circle}")).into());
     }
-    let selections = ParsedSelections::from_document(type_name, &document)?;
+    let selections = ParsedSelections { fragments: FragmentDefinitions::of_document(&document), ..own_selections };
     let is_operation = own_operation.is_some();
     let mut executable = document;
     let operation = match own_operation {
