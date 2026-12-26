@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::{Field, FieldDefinition, Type};
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::values_resolver::argument_values;
 
 use crate::api::engine_object_data::GraphQLObjectType;
@@ -17,6 +17,7 @@ use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
+use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::query_plan::QueryPlan;
 use crate::runtime::value::Outcome;
@@ -214,12 +215,8 @@ impl ExecutionStepInfo {
         values.get_or_init(compute).clone()
     }
     fn field(&self) -> Result<&FieldInfo, Throwable> {
-        self.field.as_deref().ok_or_else(|| illegal_state("The root of an operation is not a field".into()))
+        self.field.as_deref().ok_or_else(|| illegal_state("The root of an operation is not a field"))
     }
-}
-
-fn illegal_state(message: String) -> Throwable {
-    IllegalStateException(message).into()
 }
 
 impl fmt::Debug for ExecutionStepInfo {
