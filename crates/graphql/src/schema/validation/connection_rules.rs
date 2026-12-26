@@ -24,12 +24,6 @@ fn quoted<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
 /// A `@connection` type needs `edges`, a list of an `@edge` type, and a non-null `pageInfo`.
 pub struct ConnectionTypeStructureRule;
 impl ValidationRule for ConnectionTypeStructureRule {
-    fn id(&self) -> &'static str {
-        "ConnectionTypeStructure"
-    }
-    fn description(&self) -> &'static str {
-        "@connection types must have a valid 'edges' field and a non-null 'pageInfo' field"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         if !is_connection(object) {
             return;
@@ -99,12 +93,6 @@ impl ValidationRule for ConnectionTypeStructureRule {
 /// An `@edge` type needs a `node` that clients can see, and a `cursor` that is a text.
 pub struct ConnectionEdgeStructureRule;
 impl ValidationRule for ConnectionEdgeStructureRule {
-    fn id(&self) -> &'static str {
-        "ConnectionEdgeStructure"
-    }
-    fn description(&self) -> &'static str {
-        "@edge types must have a 'node' field and a 'cursor' field of type String"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         if !object.has_applied_directive("edge") {
             return;
@@ -146,12 +134,6 @@ const PAGE_INFO_FIELDS: [&str; 4] = ["hasNextPage", "hasPreviousPage", "startCur
 /// nullable, since an empty connection has none.
 pub struct ConnectionPageInfoRule;
 impl ValidationRule for ConnectionPageInfoRule {
-    fn id(&self) -> &'static str {
-        "ConnectionPageInfo"
-    }
-    fn description(&self) -> &'static str {
-        "PageInfo types referenced by @connection types must conform to the Relay Connection spec"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         let Some(page_info) = page_info_of(object) else { return };
         let name = page_info.name();
@@ -210,12 +192,6 @@ impl ValidationRule for ConnectionPageInfoRule {
 /// this rule is only for strict validation.
 pub struct StrictConnectionPageInfoRule;
 impl ValidationRule for StrictConnectionPageInfoRule {
-    fn id(&self) -> &'static str {
-        "StrictConnectionPageInfo"
-    }
-    fn description(&self) -> &'static str {
-        "PageInfo types must not implement interfaces or be union members"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         let Some(page_info) = page_info_of(object) else { return };
         let start =
@@ -242,13 +218,6 @@ impl ValidationRule for StrictConnectionPageInfoRule {
 /// page in both directions, neither has a default value, since a client cannot ask for both at once.
 pub struct ConnectionArgumentsRule;
 impl ValidationRule for ConnectionArgumentsRule {
-    fn id(&self) -> &'static str {
-        "ConnectionArguments"
-    }
-    fn description(&self) -> &'static str {
-        "Pagination arguments on @connection-returning fields must be nullable, first and last of type Int, after \
-         and before of type String. With both directions they have no default value"
-    }
     fn visit_field_arg<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>, arg: Arg<'s>) {
         let ty = arg.ty();
         let (expected, fits) = match arg.name() {

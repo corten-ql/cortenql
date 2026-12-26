@@ -9,12 +9,6 @@ use crate::schema::cortenql_schema::{Arg, Definition, Field, TypeDef, TypeDefKin
 /// The fields of the subscription type get their events from a resolver, which is called once for each client.
 pub struct SubscriptionFieldsRule;
 impl ValidationRule for SubscriptionFieldsRule {
-    fn id(&self) -> &'static str {
-        "SubscriptionFields"
-    }
-    fn description(&self) -> &'static str {
-        "Subscription fields must have @resolver"
-    }
     fn visit_schema(&self, context: &mut ValidationContext<'_>) {
         let Some(subscription) = context.schema().subscription_type() else { return };
         for field in subscription.fields().filter(|field| field.name() != "_") {
@@ -38,12 +32,6 @@ impl NoCustomScalarsRule {
     }
 }
 impl ValidationRule for NoCustomScalarsRule {
-    fn id(&self) -> &'static str {
-        "NoCustomScalars"
-    }
-    fn description(&self) -> &'static str {
-        "Only built-in GraphQL scalars are allowed"
-    }
     fn visit_scalar<'s>(&self, context: &mut ValidationContext<'s>, scalar: TypeDef<'s>) {
         if !self.built_in_scalars.contains(scalar.name()) {
             let allowed: Vec<_> = self.built_in_scalars.iter().map(String::as_str).collect();
@@ -61,12 +49,6 @@ impl ValidationRule for NoCustomScalarsRule {
 /// that is not from an interface. The class in the directive is a type of Rust with its path.
 pub struct BackingDataFieldsRule;
 impl ValidationRule for BackingDataFieldsRule {
-    fn id(&self) -> &'static str {
-        "BackingDataFields"
-    }
-    fn description(&self) -> &'static str {
-        "BackingData type and @backingData directive must be used together on object-only fields"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         let has_type = field.base_type().name() == "BackingData";
         let has_directive = field.has_applied_directive("backingData");
@@ -224,12 +206,6 @@ impl IdOfTypeValidationRule {
     }
 }
 impl ValidationRule for IdOfTypeValidationRule {
-    fn id(&self) -> &'static str {
-        "IdOfType"
-    }
-    fn description(&self) -> &'static str {
-        "@idOf must be on an ID, and its type parameter must reference an existing Node type"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         Self::check(context, field, &field.ty().base_type, SchemaLocation::of_field(field));
     }
@@ -242,12 +218,6 @@ impl ValidationRule for IdOfTypeValidationRule {
 /// in an interface and in what implements it. A type may name a node that is narrower than that of its interface.
 pub struct IdOfConsistencyRule;
 impl ValidationRule for IdOfConsistencyRule {
-    fn id(&self) -> &'static str {
-        "IdOfConsistency"
-    }
-    fn description(&self) -> &'static str {
-        "@idOf must fit the id of a Node and the same field of the interfaces"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         let def = field.containing_def();
         if !def.kind().is_output_record() {
@@ -310,12 +280,6 @@ impl NodeInterfaceIdConsistencyRule {
     }
 }
 impl ValidationRule for NodeInterfaceIdConsistencyRule {
-    fn id(&self) -> &'static str {
-        "NodeInterfaceIdConsistency"
-    }
-    fn description(&self) -> &'static str {
-        "Interfaces with an id field that are implemented alongside Node must implement Node"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         Self::check(context, object);
     }
@@ -327,13 +291,6 @@ impl ValidationRule for NodeInterfaceIdConsistencyRule {
 /// `@connection`, `@edge` and `@namespaceType` say what a type is, so an extension cannot have them.
 pub struct StructuralDirectivesOnBaseTypeRule;
 impl ValidationRule for StructuralDirectivesOnBaseTypeRule {
-    fn id(&self) -> &'static str {
-        "StructuralDirectivesOnBaseType"
-    }
-    fn description(&self) -> &'static str {
-        "Structural directives (@connection, @edge, @namespaceType) must be on the base type definition, not on \
-         extend type"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         let name = object.name();
         for extension in object.extensions().skip(1) {
@@ -354,12 +311,6 @@ impl ValidationRule for StructuralDirectivesOnBaseTypeRule {
 /// Each field of an object with arguments has `@resolver`, unless it returns a namespace.
 pub struct FieldArgumentsRequireResolverRule;
 impl ValidationRule for FieldArgumentsRequireResolverRule {
-    fn id(&self) -> &'static str {
-        "FieldArgumentsRequireResolver"
-    }
-    fn description(&self) -> &'static str {
-        "Object fields with arguments must have @resolver"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         if field.containing_def().is_object()
             && field.has_args()
@@ -379,12 +330,6 @@ impl ValidationRule for FieldArgumentsRequireResolverRule {
 /// Resolvers belong to the fields of objects.
 pub struct NoResolverOnInterfaceFieldsRule;
 impl ValidationRule for NoResolverOnInterfaceFieldsRule {
-    fn id(&self) -> &'static str {
-        "NoResolverOnInterfaceFields"
-    }
-    fn description(&self) -> &'static str {
-        "Interface fields cannot declare @resolver"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         if field.containing_def().is_interface() && field.has_applied_directive("resolver") {
             let message = format!(
@@ -400,12 +345,6 @@ impl ValidationRule for NoResolverOnInterfaceFieldsRule {
 /// A selective resolver looks at what is selected on its result, and nothing is on a scalar or an enum.
 pub struct SelectiveResolverNeedsSubfieldsRule;
 impl ValidationRule for SelectiveResolverNeedsSubfieldsRule {
-    fn id(&self) -> &'static str {
-        "SelectiveResolverNeedsSubfields"
-    }
-    fn description(&self) -> &'static str {
-        "@resolver(isSelective: true) is for fields with subfields"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         let resolver = field.applied_directive("resolver");
         let is_selective = resolver.and_then(|resolver| resolver.arguments.get("isSelective")?.as_bool());
@@ -424,12 +363,6 @@ impl ValidationRule for SelectiveResolverNeedsSubfieldsRule {
 /// A node can be loaded by its ID, for which its type needs `@resolver`.
 pub struct NodesRequireResolverRule;
 impl ValidationRule for NodesRequireResolverRule {
-    fn id(&self) -> &'static str {
-        "NodesRequireResolver"
-    }
-    fn description(&self) -> &'static str {
-        "Object types that implement Node must have @resolver"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         if object.is_node() && !object.has_applied_directive("resolver") {
             let name = object.name();
@@ -445,12 +378,6 @@ impl ValidationRule for NodesRequireResolverRule {
 /// `@resolver` on a type is for a `Node`.
 pub struct NoTypeResolverOnNonNodeObjectsRule;
 impl ValidationRule for NoTypeResolverOnNonNodeObjectsRule {
-    fn id(&self) -> &'static str {
-        "NoTypeResolverOnNonNodeObjects"
-    }
-    fn description(&self) -> &'static str {
-        "Type-level @resolver can only be applied to types that implement Node"
-    }
     fn visit_object<'s>(&self, context: &mut ValidationContext<'s>, object: TypeDef<'s>) {
         if object.is_node() {
             return;

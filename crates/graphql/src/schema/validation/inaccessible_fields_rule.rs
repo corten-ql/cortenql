@@ -5,12 +5,6 @@ use crate::schema::cortenql_schema::{Definition, Field};
 /// A field with `@inaccessible` is in an object, and not from an interface.
 pub struct InaccessibleFieldsRule;
 impl ValidationRule for InaccessibleFieldsRule {
-    fn id(&self) -> &'static str {
-        "InaccessibleFields"
-    }
-    fn description(&self) -> &'static str {
-        "@inaccessible fields must be on objects and must not implement a field of an interface"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         if !field.has_applied_directive("inaccessible") {
             return;

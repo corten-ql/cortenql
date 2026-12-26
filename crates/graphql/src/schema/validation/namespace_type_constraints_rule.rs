@@ -31,13 +31,6 @@ fn is_namespace(def: TypeDef<'_>) -> bool {
     def.has_applied_directive("namespaceType")
 }
 impl ValidationRule for NamespaceTypeConstraintsRule {
-    fn id(&self) -> &'static str {
-        "NamespaceTypeConstraints"
-    }
-    fn description(&self) -> &'static str {
-        "@namespaceType types must have no-arg, non-list, nullable fields, a single namespace/root parent, no \
-         conflicting resolver directives, and must not also be @connection or @edge types"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         let def = field.base_type();
         if !is_namespace(def) {

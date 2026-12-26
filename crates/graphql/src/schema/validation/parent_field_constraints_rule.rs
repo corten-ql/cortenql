@@ -18,13 +18,6 @@ impl Default for ParentFieldConstraintsRule {
     }
 }
 impl ValidationRule for ParentFieldConstraintsRule {
-    fn id(&self) -> &'static str {
-        "ParentFieldConstraints"
-    }
-    fn description(&self) -> &'static str {
-        "@parent fields must be declared on object types and be no-arg, non-list composite fields without resolver \
-         directives or incompatible parent producers"
-    }
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         if !field.has_applied_directive("parent") {
             return;
