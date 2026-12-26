@@ -13,7 +13,7 @@ A client decides what a query asks for, and a small query can ask for a lot. The
 
 A fragment counts wherever it is used, since that is how often its fields can be in the response. The items of a list do not count, because nobody knows how many there are before the resolver ran.
 
-Every field gets a copy of its arguments. So a variable counts wherever it is used, and a text of 1 MB that is used 40 times is too much. If clients send large files as text, raise this limit. A client that sends little is allowed less: 1 MiB, and 8 bytes for each byte of the query and its variables.
+Every field gets a copy of its arguments, so a variable counts wherever it is used. A client that sends little is allowed less than the limit: 1 MiB, and 8 bytes for each byte of the query and its variables. So a text of 1 MB can be used about 9 times. If clients have to send more than 32 MiB, raise the limit.
 
 If your clients are not all your own, set the first two to a bit more than what your largest real query needs.
 

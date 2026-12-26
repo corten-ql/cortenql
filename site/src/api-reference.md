@@ -16,10 +16,10 @@ The reference is made from the same commit as these pages. The reference of each
 | --- | --- |
 | Make a crate a module, with the types of its schema | [`module!`](api:cortenql/macro.module.html) |
 | Put a service together | [`compose`](api:cortenql/fn.compose.html), [`Module`](api:cortenql/struct.Module.html), [`CortenQLBuilder`](api:cortenql/struct.CortenQLBuilder.html) |
-| Execute operations | [`CortenQL::execute`](api:cortenql/struct.CortenQL.html#method.execute), [`ExecutionInput`](api:cortenql/struct.ExecutionInput.html), [`SchemaId`](api:cortenql/enum.SchemaId.html) |
+| Execute operations | [`CortenQL::execute`](api:cortenql/struct.CortenQL.html#method.execute), [`ExecutionInput`](api:cortenql/struct.ExecutionInput.html), [`OperationResult`](api:cortenql/struct.OperationResult.html), [`SchemaId`](api:cortenql/enum.SchemaId.html) |
 | Write resolvers | [`#[resolver]`](api:cortenql/attr.resolver.html), [`#[provide]`](api:cortenql/attr.provide.html), [`#[fragment]`](api:cortenql/attr.fragment.html) |
-| Use what a resolver gets | [`FieldContext`](api:cortenql/prelude/struct.FieldContext.html), [`NodeContext`](api:cortenql/prelude/struct.NodeContext.html), [`BatchFieldContext`](api:cortenql/prelude/type.BatchFieldContext.html), [`BatchNodeContext`](api:cortenql/prelude/type.BatchNodeContext.html) |
-| Give the result of a resolver | [`FieldResult`](api:cortenql/prelude/type.FieldResult.html), [`NodeResult`](api:cortenql/prelude/type.NodeResult.html), [`BatchFieldResult`](api:cortenql/prelude/type.BatchFieldResult.html), [`BatchNodeResult`](api:cortenql/prelude/type.BatchNodeResult.html), [`Batch`](api:cortenql/prelude/trait.Batch.html) |
+| Use what a resolver gets | [`FieldContext`](api:cortenql/prelude/struct.FieldContext.html), [`NodeContext`](api:cortenql/prelude/struct.NodeContext.html), [`BatchFieldContext`](api:cortenql/prelude/type.BatchFieldContext.html), [`BatchNodeContext`](api:cortenql/prelude/type.BatchNodeContext.html), [`SubscriptionContext`](api:cortenql/prelude/struct.SubscriptionContext.html) |
+| Give the result of a resolver | [`FieldResult`](api:cortenql/prelude/type.FieldResult.html), [`NodeResult`](api:cortenql/prelude/type.NodeResult.html), [`BatchFieldResult`](api:cortenql/prelude/type.BatchFieldResult.html), [`BatchNodeResult`](api:cortenql/prelude/type.BatchNodeResult.html), [`Batch`](api:cortenql/prelude/trait.Batch.html), [`SubscriptionResult`](api:cortenql/prelude/type.SubscriptionResult.html) |
 | Fail | [`Throwable`](api:cortenql/struct.Throwable.html), [`FieldError`](api:cortenql/struct.FieldError.html) |
 | Guard fields | [`AccessChecks`](api:cortenql/struct.AccessChecks.html) |
 
