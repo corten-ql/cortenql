@@ -276,8 +276,10 @@ impl Validator<RequiredSelectionsValidationCtx> for FromFieldVariablesHaveValidP
             let selections = self.selection_set_factory.from_parsed(source.selections().clone(), JsonMap::new())?;
             let ty = self.variable_type(&subject, selections, variable.path())?;
             for usage in &usages {
-                if !are_types_compatible(usage.into(), ty.clone()) {
-                    let (location, context) = (TypeInfo::from(usage), &usage.context_string);
+                // A field always has a value, so a null of it never becomes the default.
+                let location = TypeInfo { has_default: false, ..usage.into() };
+                if !are_types_compatible(location.clone(), ty.clone()) {
+                    let context = &usage.context_string;
                     let path = variable.path().join(", ");
                     return Err(subject.invalid(format!(
                         "Types not compatible resolvedType {ty} cannot be applied to location {location} of {context} \

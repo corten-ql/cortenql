@@ -25,7 +25,7 @@ fn read_child(field: &'static str, key: &'static str) -> Resolver {
 }
 
 const SDL: &str = "extend type Query {
-        x(a: Int, inp: Inp): JSON y(b: Int, c: Int): JSON z(c: Int! = 2): Int w: Int sum(values: [Int]): JSON
+        x(a: Int, inp: Inp): JSON y(b: Int, c: Int): JSON z(c: Int! = 2): Int w: Int! sum(values: [Int]): JSON
         list: [Int] obj: Obj nothing: Obj
     }
     type Obj { w: Int x: JSON y(b: Int, c: Int): JSON z: Int }
@@ -445,4 +445,19 @@ async fn a_resolver_sees_the_variables_of_its_own_object() {
         .engine();
     let expected = json!({"items": [{"x": {"b": 1}}, {"x": {"b": 2}}, {"x": {"b": 3}}]});
     runner.assert_data("{ items { x } }", expected).await;
+}
+
+#[tokio::test]
+async fn a_null_becomes_the_whole_list() {
+    for (value, expected) in [(json!(null), json!(null)), (json!(3), json!([3]))] {
+        let x = Resolver::new(|call| async move { call.object.json("y") })
+            .selecting("Query", "y(b: $v) z", "", &[object_field("v", "z")])
+            .unwrap();
+        let runner = module("extend type Query { x: JSON y(b: [Int!]): JSON z: Int }")
+            .field("Query.y", Resolver::new(|call| async move { call.args.json("b") }))
+            .value("Query.z", value)
+            .field("Query.x", x)
+            .engine();
+        runner.assert_data("{ x }", json!({ "x": expected })).await;
+    }
 }

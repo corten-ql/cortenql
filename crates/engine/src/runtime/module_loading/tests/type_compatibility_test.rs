@@ -36,7 +36,11 @@ fn types_without_properties() {
         (false, "[Int]", "String"),
         (true, "[[String!]!]!", "String!"),
         (true, "[[String!]!]!", "[String!]!"),
-        (true, "[[String]]!", "String"),
+        (true, "[[String]]!", "String!"),
+        (false, "[[String]]!", "String"),
+        // A null becomes the whole list, not an item of it.
+        (true, "[String!]", "String"),
+        (true, "[[String]!]", "String"),
         (false, "[String!]", "[String]"),
         (false, "[Boolean!]!", "[Boolean!]"),
         (false, "String", "[String]"),
