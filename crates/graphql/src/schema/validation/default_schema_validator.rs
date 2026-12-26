@@ -1,6 +1,8 @@
 //! The sets of rules that CortenQL checks schemas with.
 use std::sync::LazyLock;
 
+use cortenql_errors::throwable::Throwable;
+
 use super::connection_rules::{
     ConnectionArgumentsRule, ConnectionEdgeStructureRule, ConnectionPageInfoRule, ConnectionTypeStructureRule,
     StrictConnectionPageInfoRule,
@@ -16,6 +18,7 @@ use super::type_rules::{
 };
 use super::{SchemaValidationError, SchemaValidator, ValidationRule};
 use crate::default_schema_factory::DEFAULT_SCALARS;
+use crate::graphql_schema::{GraphQLSchema, SchemaProblem};
 use crate::schema::cortenql_schema::CortenQLSchema;
 use crate::type_definition_registry::GRAPHQL_SPECIFICATION_SCALARS;
 
@@ -86,4 +89,19 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
 /// For the schema that an application adds to CortenQL's own.
 pub fn validate_schema_extensions(schema: &CortenQLSchema) -> Vec<SchemaValidationError> {
     SCHEMA_EXTENSIONS_VALIDATOR.validate(schema)
+}
+
+/// Fails if a schema breaks one of the rules that schemas have to follow beyond those of GraphQL, such as that a field
+/// with arguments has `@resolver`. The error names all mistakes, with their places.
+///
+/// Code generation checks each module like this, and a service checks the schema of all modules when it starts. So the
+/// engine does not have to expect a schema that breaks a rule.
+pub fn check_schema(schema: &GraphQLSchema) -> Result<(), Throwable> {
+    let model = CortenQLSchema::from_type_definition_registry(schema.registry())?;
+    let problems = validate_schema_extensions(&model);
+    if problems.is_empty() {
+        return Ok(());
+    }
+    let problems: Vec<_> = problems.iter().map(|it| format!("{}: {}", it.location, it.message)).collect();
+    Err(SchemaProblem::new(problems.join("\n")).into())
 }

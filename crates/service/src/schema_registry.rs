@@ -11,6 +11,7 @@ use cortenql_engine::api::engine_schema::{EngineSchema, FullSchema};
 use cortenql_engine::api::schema_id::SchemaId;
 use cortenql_engine::wiring::schema_factory;
 use cortenql_errors::throwable::{CortenQLException, Throwable};
+use cortenql_graphql::schema::validation::default_schema_validator::check_schema;
 use cortenql_graphql::scoped_schema_builder::ScopedSchemaBuilder;
 use log::info;
 
@@ -60,7 +61,8 @@ pub struct SchemaRegistry {
 impl SchemaRegistry {
     /// Reads and builds the full schema, and the schemas for clients unless they are lazy.
     ///
-    /// Fails if the SDL can not be read or is invalid, or if a schema for clients can not be built.
+    /// Fails if the SDL can not be read, is invalid or breaks a rule of [`check_schema`], or if a schema for clients
+    /// can not be built.
     pub fn new(configuration: &SchemaConfiguration) -> Result<Self, Throwable> {
         let start = Instant::now();
         let full_schema = match &configuration.source {
@@ -68,6 +70,7 @@ impl SchemaRegistry {
             SchemaSource::Files(files) => schema_factory::from_files(files)?,
             SchemaSource::Schema(schema) => schema.clone(),
         };
+        check_schema(full_schema.schema())?;
         info!("Full schema built in {} ms.", start.elapsed().as_millis());
 
         let scopes = &configuration.scopes;
