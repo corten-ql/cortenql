@@ -59,7 +59,8 @@ pub fn schema(input: TokenStream) -> TokenStream {
 }
 
 /// The types for `cortenql::module!`: the file that `cortenql::build` wrote in the build script, or the same as
-/// `schema!()` if there is none, or if it was written before a new `schema` folder was there.
+/// `schema!()` if there is none, or if it was written before a new `schema` folder was there. `CORTENQL_SCHEMA` alone
+/// can also be a variable of the user, so the others that Cargo sets with a build script have to be there too.
 #[doc(hidden)]
 #[proc_macro]
 pub fn __module_types(input: TokenStream) -> TokenStream {
@@ -68,7 +69,8 @@ pub fn __module_types(input: TokenStream) -> TokenStream {
         let known = std::env::var("CORTENQL_SCHEMA_SOURCES").ok()?;
         Some(cortenql_codegen::source_list(std::path::Path::new(&manifest_dir)).ok()? == known)
     };
-    if std::env::var_os("CORTENQL_SCHEMA").is_none() || is_current() == Some(false) {
+    let built = ["CORTENQL_SCHEMA", "CORTENQL_SCHEMA_SOURCES", "OUT_DIR"];
+    if built.iter().any(|name| std::env::var_os(name).is_none()) || is_current() == Some(false) {
         return schema(input);
     }
     quote!(::core::include!(::core::concat!(::core::env!("OUT_DIR"), "/schema.rs"));).into()
