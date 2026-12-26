@@ -47,7 +47,7 @@ static SCHEMA_EXTENSIONS_VALIDATOR: LazyLock<SchemaValidator> = LazyLock::new(||
         Box::new(NoResolverOnInterfaceFieldsRule),
         Box::new(NoTypeResolverOnNonNodeObjectsRule),
         Box::new(SelectiveResolverNeedsSubfieldsRule),
-        Box::new(ScopeDirectivesRule { validate_scope_consistency: false }),
+        Box::new(ScopeDirectivesRule),
         Box::new(NodeInterfaceIdConsistencyRule),
     ]])
 });
