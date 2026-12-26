@@ -119,6 +119,21 @@ fn a_wrong_default_value_is_shown_as_it_is_in_the_schema() {
 }
 
 #[test]
+fn the_fields_of_a_one_of_input_can_all_be_left_out() {
+    let parse =
+        |fields: &str| GraphQLSchema::parse(&format!("type Query {{ a(x: I): Int }}\ninput I {fields}"), "test");
+    for (fields, problem) in [
+        ("@oneOf { a: Int! b: Int }", "'I.a' has to be nullable"),
+        ("@oneOf { b: Int a: Int = 3 }", "'I.a' cannot have a default value"),
+        ("@oneOf { b: Int a: Int! = 3 }", "'I.a' cannot have a default value"),
+    ] {
+        let error = parse(fields).err().unwrap().to_string();
+        assert!(error.contains(problem) && error.contains(" at test:2:"), "{error}");
+    }
+    assert!(parse("@oneOf { a: [Int!] b: Int }").is_ok() && parse("{ a: Int! b: Int = 3 }").is_ok());
+}
+
+#[test]
 fn a_default_value_that_leads_back_to_itself_is_refused() {
     let parse = |inputs: &str| GraphQLSchema::parse(&format!("type Query {{ a(x: A): Int }} {inputs}"), "test");
     for (inputs, fields) in [

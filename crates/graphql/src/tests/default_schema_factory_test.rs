@@ -138,11 +138,15 @@ fn rejects_redefined_defaults() {
 
 #[test]
 fn the_node_fields_are_in_the_query_type_of_the_schema() {
-    let sdl = "schema { query: Q }  type Q { user: User }  type User implements Node { id: ID! }";
-    let registry = with_defaults(&format!("{sdl}  type Query {{ a: Int }}"));
-    assert!(query_node_fields(&registry).is_empty());
-    let schema = GraphQLSchema::make_unexecutable_schema(registry).unwrap();
-    assert!(["user", "node", "nodes"].iter().all(|field| schema.get_object("Q").unwrap().fields.contains_key(*field)));
+    let types =
+        "type Q { user: User }  type User implements Node { id: ID! }  type Query { a: Int }  type M { a: Int }";
+    for definition in ["schema { query: Q }", "schema { mutation: M }  extend schema { query: Q }"] {
+        let registry = with_defaults(&format!("{definition}  {types}"));
+        assert!(query_node_fields(&registry).is_empty());
+        let schema = GraphQLSchema::make_unexecutable_schema(registry).unwrap();
+        let fields = &schema.get_object("Q").unwrap().fields;
+        assert!(["user", "node", "nodes"].iter().all(|field| fields.contains_key(*field)), "{definition}");
+    }
 }
 
 #[test]
