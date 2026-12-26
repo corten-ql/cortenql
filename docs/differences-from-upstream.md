@@ -66,6 +66,7 @@ Builders of generated types collect the first error and report it from `build()`
 - A variable of required selections that comes from an argument has no value if the client leaves the argument out, so the default value of the required field applies. Upstream passes null.
 - The declared type of a computed variable has to exist and to fit where the variable is used. Upstream only checks its form.
 - The operations of `ctx.query` and `ctx.mutation` are validated against the full schema before they run. Upstream only looks up their fields, so it accepts a field with two different arguments, a variable that is not declared, and a mutation in `ctx.query`.
+- A variable of `ctx.query` and `ctx.mutation` needs a value, unless its declared type is nullable or it has a default value. Upstream leaves out the argument, so a misspelled name can turn the list of one user into the list of all.
 - `ctx.query` and `ctx.mutation` give an empty object if `@skip` or `@include` leaves out all of their fields, as the specification says. Upstream fails.
 - If a field fails because of a field with the same path, as a required field or in `ctx.query`, the error has the reason. Upstream has an internal error in its place.
 - Operations that resolvers start can be at most 100 within each other. Upstream has no limit.

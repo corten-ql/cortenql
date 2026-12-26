@@ -52,11 +52,12 @@ async fn introspection_shows_only_what_is_in_scope() {
 #[tokio::test]
 async fn variables_cannot_have_what_is_out_of_scope() {
     let sdl = r#"
-        extend type Query @scope(to: ["PUBLIC", "ADMIN"]) { search(filter: Filter, level: Level): String }
+        extend type Query @scope(to: ["PUBLIC", "ADMIN"]) { search(filter: Filter, level: Level, order: Order): String }
         input Filter @scope(to: ["PUBLIC", "ADMIN"]) { text: String }
         extend input Filter @scope(to: ["ADMIN"]) { deleted: Boolean = false }
         enum Level @scope(to: ["PUBLIC", "ADMIN"]) { LOW }
-        extend enum Level @scope(to: ["ADMIN"]) { SECRET }"#;
+        extend enum Level @scope(to: ["ADMIN"]) { SECRET }
+        input Order @scope(to: ["PUBLIC", "ADMIN"]) { first: Int, level: Level = SECRET }"#;
     let scopes = [scoped("PUBLIC"), scoped("ADMIN")];
     let [public, admin] = scopes.each_ref().map(ScopeConfig::schema_id);
     let configuration = SchemaConfiguration::from_sdl(sdl).with_scopes(scopes);
@@ -64,7 +65,7 @@ async fn variables_cannot_have_what_is_out_of_scope() {
         .field("Query.search", |arguments, _| async move { Ok(json!(json!(arguments).to_string()).into()) });
     let cortenql = module.builder("").with_schema_configuration(configuration).build().await.unwrap();
     let search = async |id: &SchemaId, variables: JsonValue| {
-        let query = "query($filter: Filter, $level: Level) { search(filter: $filter, level: $level) }";
+        let query = "query($filter: Filter, $level: Level, $order: Order) { search(filter: $filter, level: $level, order: $order) }";
         let input = ExecutionInput::builder().operation_text(query).variables(variables.as_object().unwrap().clone());
         let result = cortenql.execute(input.build().unwrap(), id).await.unwrap().to_specification();
         serde_json::from_str::<JsonValue>(result.get("data")?["search"].as_str()?).ok()
@@ -74,9 +75,12 @@ async fn variables_cannot_have_what_is_out_of_scope() {
         assert_eq!(None, search(&public, variables.clone()).await);
         assert_eq!(Some(variables.clone()), search(&admin, variables).await);
     }
-    // The resolver gets the default of a field that the client cannot see.
+    // The resolver gets the default of a field that the client cannot see, and a default that it cannot see.
     let expected = json!({"filter": {"text": "a", "deleted": false}});
     assert_eq!(Some(expected), search(&public, json!({"filter": {"text": "a"}})).await);
+    let expected = json!({"order": {"first": 1, "level": "SECRET"}});
+    assert_eq!(Some(expected), search(&public, json!({"order": {"first": 1}})).await);
+    assert_eq!(None, search(&public, json!({"order": {"level": "SECRET"}})).await);
 }
 
 #[tokio::test]
