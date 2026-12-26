@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A client without access to a field gets the error of the access check also if the value of the field cannot be used, such as an object of a wrong type. Before, it got the error about the value. That error also no longer names a type that the scope of the client hides.
 - `batch_by_same_selection` and `SelectionSet::structure` fail for selections with more than 10,000 fields that have selections of their own. With fragments, a query of a few hundred bytes could have millions of them. The structure of equal selections is also computed once for a batch, and not for each node.
 - The objects of a list also share the arguments that a resolver or an access check passes on to the fields it requires, as in `variables(ids = argument("ids"))`. Before, each object had a copy of them, so a query of 15 KB took 3.8 GB for a list of 50 objects. Now it takes 85 MB.
 - A query with a reference to another root field no longer stays in a cache that does not look at its size. The selections of the client below such a field were kept there, so many different large queries could fill the memory.
