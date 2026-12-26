@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["JsonValue"],"struct":["BackingData","BigDecimal","BigInteger","NaiveDate","OffsetTime"],"type":["UtcDateTime"]};

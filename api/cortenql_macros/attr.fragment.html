@@ -1,0 +1,40 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Makes the fragments in a constant known to the module, so that its resolvers can spread them by name in what they require and in the queries they run. Goes on a `const` of type `&#38;str` that has one or more definitions like `fragment Name on Type { field }`, in any file of the module."><title>fragment in cortenql_macros - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="cortenql_macros" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../theme.css"><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc attr"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<rustdoc-topbar><h2><a href="#">fragment</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../cortenql_macros/index.html">cortenql_<wbr>macros</a><span class="version">0.2.0</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="index.html">cortenql_macros</a></div><h1>Attribute Macro <span class="attr">fragment</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/cortenql_macros/lib.rs.html#169-171">Source</a> </span></div><pre class="rust item-decl"><code>#[fragment]</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Makes the fragments in a constant known to the module, so that its resolvers can spread them by name in what
+they require and in the queries they run. Goes on a <code>const</code> of type <code>&amp;str</code> that has one or more definitions
+like <code>fragment Name on Type { field }</code>, in any file of the module.</p>
+<p>The constant itself is not changed, so Rust code can use it as well. The attribute adds an entry to a list that
+the linker collects, with the path of the Rust module, in the same way as <a href="attr.resolver.html" title="attr cortenql_macros::resolver"><code>#[resolver]</code></a>.
+<code>cortenql::module!</code> and <code>resolvers!</code> take the entries of their module, so a fragment is only known to the
+module it is written in.</p>
+<p>A syntax mistake in a string literal is a compile error, and so are two fragments with one name in it. A field that
+the type does not have, and two fragments with one name in different constants of a module, are found when the
+service starts, also if no resolver uses the fragment. So is a mistake in another value, such as <code>concat!</code>.</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[fragment]
+</span><span class="kw">const </span>CHARACTER_IDENTITY_FIELDS: <span class="kw-2">&amp;</span>str = <span class="string">"fragment CharacterIdentityFields on Character { name birthYear }"</span>;
+
+<span class="attr">#[resolver(object = <span class="string">"fragment _ on Character { ...CharacterIdentityFields }"</span>)]
+</span><span class="kw">async fn </span>display_name(ctx: FieldContext&lt;character::DisplayName&gt;) -&gt; FieldResult&lt;character::DisplayName&gt; {
+    ctx.object_value().<span class="kw">await</span><span class="question-mark">?</span>.name_or_throw()
+}</code></pre></div></div></details></section></div></main></body></html>

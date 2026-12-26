@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["ENTRY_POINT_FRAGMENT_NAME"],"enum":["SelectionsForm"],"fn":["classify","classify_requirement","find_entry_point_fragment","inline_reachable_fragments","is_shorthand_form","normalize_to_fragment_document","parse_operation_selections","wrap_shorthand_as_fragment"],"struct":["OperationSelections"]};

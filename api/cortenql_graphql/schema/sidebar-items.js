@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["cortenql_reverse_schema","cortenql_schema","literal","schema_definition_reconciler","type_definition_registry_decoder","validation"]};

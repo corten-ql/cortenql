@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PathSegment"],"fn":["handle_accessor_errors","handle_framework_errors","handle_framework_errors_async","handle_module_errors_async","handle_module_errors_result_async","null_on_data_failure","result_of_module_call_async"],"struct":["ErroneousFieldException","FieldError","FrameworkException","ResolverException","UsageException"]};

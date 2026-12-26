@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_SCALARS","SDL_FILENAME"],"enum":["DefaultDirective","IncludeNodeSchema"],"fn":["add_defaults","is_default_scalar"],"struct":["AddDefaults"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["build","find_sources","generate","generate_for_module","generate_from_files","generate_from_sdl","generate_from_sources","generate_package","generate_with_sdl","schema_files","source_fingerprint"],"struct":["Source"]};

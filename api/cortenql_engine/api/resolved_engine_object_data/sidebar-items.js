@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["EngineObjectDataBuilder","RenamedSelection","ResolvedEngineObjectData","TypeInfo"]};

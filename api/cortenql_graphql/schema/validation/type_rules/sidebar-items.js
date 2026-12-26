@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["BackingDataFieldsRule","FieldArgumentsRequireResolverRule","IdOfConsistencyRule","IdOfTypeValidationRule","NoCustomScalarsRule","NoResolverOnInterfaceFieldsRule","NoTypeResolverOnNonNodeObjectsRule","NodeInterfaceIdConsistencyRule","SelectiveResolverNeedsSubfieldsRule","StructuralDirectivesOnBaseTypeRule","SubscriptionFieldsRule"]};

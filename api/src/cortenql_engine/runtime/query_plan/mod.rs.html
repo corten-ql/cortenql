@@ -1,0 +1,517 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/engine/src/runtime/query_plan/mod.rs`."><title>mod.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="cortenql_engine" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../../../../theme.css"><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">cortenql_engine/runtime/query_plan/</div>mod.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Query plans: the engine's own form of an operation, ready to execute.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! A [`QueryPlan`] is built once from the syntax of a document, of a subquery or of a required
+<a href=#4 id=4 data-nosnippet>4</a>//! selection set, and is then executed any number of times. It holds what execution would
+<a href=#5 id=5 data-nosnippet>5</a>//! otherwise work out for every request:
+<a href=#6 id=6 data-nosnippet>6</a>//!
+<a href=#7 id=7 data-nosnippet>7</a>//! - a tree of [`SelectionSet`]s whose [`Selection`]s carry `Constraints`: the `@skip` and
+<a href=#8 id=8 data-nosnippet>8</a>//!   `@include` conditions and the object types a selection applies to. Selections that can
+<a href=#9 id=9 data-nosnippet>9</a>//!   never apply are left out when the plan is built;
+<a href=#10 id=10 data-nosnippet>10</a>//! - the fragments that the plan spreads, each planned once ([`Fragments`]);
+<a href=#11 id=11 data-nosnippet>11</a>//! - for every field, the plans of the required selection sets of its resolver and checkers
+<a href=#12 id=12 data-nosnippet>12</a>//!   ([`FieldChildPlan`]), and a lookup for the checkers of the type of its value
+<a href=#13 id=13 data-nosnippet>13</a>//!   ([`FieldTypeChildPlans`]);
+<a href=#14 id=14 data-nosnippet>14</a>//! - a [`QueryPlanIndex`] that finds all those child plans by the id of their required
+<a href=#15 id=15 data-nosnippet>15</a>//!   selection set;
+<a href=#16 id=16 data-nosnippet>16</a>//! - the variables that the selections use, and the resolvers that produce their values.
+<a href=#17 id=17 data-nosnippet>17</a>//!
+<a href=#18 id=18 data-nosnippet>18</a>//! Data flow: `factory` turns syntax into plans (`QueryPlanFactory`), `cached` keeps the plans
+<a href=#19 id=19 data-nosnippet>19</a>//! of documents for later requests, and `runtime::execution` walks a plan: field collection
+<a href=#20 id=20 data-nosnippet>20</a>//! solves the constraints with the variables and the concrete type, and field resolution starts
+<a href=#21 id=21 data-nosnippet>21</a>//! the child plans of a field before its resolver.
+<a href=#22 id=22 data-nosnippet>22</a></span><span class="kw">pub mod </span>cached;
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">pub mod </span>factory;
+<a href=#24 id=24 data-nosnippet>24</a>
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span>std::collections::HashMap;
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span>std::fmt;
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span>std::sync::{Arc, OnceLock};
+<a href=#28 id=28 data-nosnippet>28</a>
+<a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span><span class="kw">crate</span>::api::coordinate::Coordinate;
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span><span class="kw">crate</span>::api::engine_schema::EngineSchema;
+<a href=#31 id=31 data-nosnippet>31</a><span class="kw">use </span><span class="kw">crate</span>::api::execution_attribution::ExecutionAttribution;
+<a href=#32 id=32 data-nosnippet>32</a><span class="kw">use </span><span class="kw">crate</span>::api::required_selection_set::RequiredSelectionSetId;
+<a href=#33 id=33 data-nosnippet>33</a><span class="kw">use </span><span class="kw">crate</span>::api::variables_resolver::VariablesResolver;
+<a href=#34 id=34 data-nosnippet>34</a><span class="kw">use </span>apollo_compiler::ast;
+<a href=#35 id=35 data-nosnippet>35</a><span class="kw">use </span>apollo_compiler::collections::{IndexMap, IndexSet};
+<a href=#36 id=36 data-nosnippet>36</a><span class="kw">use </span>apollo_compiler::{Name, Node, Schema};
+<a href=#37 id=37 data-nosnippet>37</a><span class="kw">use </span>cortenql_errors::throwable::{IllegalArgumentException, Throwable};
+<a href=#38 id=38 data-nosnippet>38</a><span class="kw">use </span>cortenql_graphql::parsed_selections::FragmentDefinitions;
+<a href=#39 id=39 data-nosnippet>39</a>
+<a href=#40 id=40 data-nosnippet>40</a><span class="kw">use </span><span class="kw">crate</span>::runtime::constraints::Constraints;
+<a href=#41 id=41 data-nosnippet>41</a><span class="kw">use </span><span class="kw">crate</span>::runtime::execution::collect_fields::KnownFields;
+<a href=#42 id=42 data-nosnippet>42</a><span class="kw">use </span><span class="kw">crate</span>::runtime::index::Index;
+<a href=#43 id=43 data-nosnippet>43</a>
+<a href=#44 id=44 data-nosnippet>44</a><span class="doccomment">/// Finds the plan that was built for a required selection set.
+<a href=#45 id=45 data-nosnippet>45</a></span><span class="kw">pub type </span>QueryPlanIndex = Index&lt;RequiredSelectionSetId, Arc&lt;QueryPlan&gt;&gt;;
+<a href=#46 id=46 data-nosnippet>46</a>
+<a href=#47 id=47 data-nosnippet>47</a><span class="doccomment">/// What to execute for one operation, fragment, subquery or required selection set.
+<a href=#48 id=48 data-nosnippet>48</a>///
+<a href=#49 id=49 data-nosnippet>49</a>/// A plan is immutable and shared between requests. The plans it depends on are not stored in it
+<a href=#50 id=50 data-nosnippet>50</a>/// directly: fields and fragments name them by id, and [`QueryPlan::index`] finds them.
+<a href=#51 id=51 data-nosnippet>51</a></span><span class="attr">#[derive(Clone)]
+<a href=#52 id=52 data-nosnippet>52</a></span><span class="kw">pub struct </span>QueryPlan {
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// The selections at the root of the plan.
+<a href=#54 id=54 data-nosnippet>54</a>    </span><span class="kw">pub </span>selection_set: Arc&lt;SelectionSet&gt;,
+<a href=#55 id=55 data-nosnippet>55</a>    <span class="doccomment">/// The planned fragments that the selections of this plan spread, directly or through others.
+<a href=#56 id=56 data-nosnippet>56</a>    </span><span class="kw">pub </span>fragments: Fragments,
+<a href=#57 id=57 data-nosnippet>57</a>    <span class="doccomment">/// Produce the values of variables at execution time.
+<a href=#58 id=58 data-nosnippet>58</a>    </span><span class="kw">pub </span>variables_resolvers: Vec&lt;Arc&lt;<span class="kw">dyn </span>VariablesResolver&gt;&gt;,
+<a href=#59 id=59 data-nosnippet>59</a>    <span class="doccomment">/// The required selection sets to resolve before any selection of this plan.
+<a href=#60 id=60 data-nosnippet>60</a>    </span><span class="kw">pub </span>child_plan_ids: Vec&lt;RequiredSelectionSetId&gt;,
+<a href=#61 id=61 data-nosnippet>61</a>    <span class="doccomment">/// The plans below this one, but not this plan itself.
+<a href=#62 id=62 data-nosnippet>62</a>    </span>base_index: QueryPlanIndex,
+<a href=#63 id=63 data-nosnippet>63</a>    <span class="doccomment">/// Who this plan runs for, for observability. `None` for a client's operation unless the caller
+<a href=#64 id=64 data-nosnippet>64</a>    /// passed one.
+<a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">pub </span>attribution: <span class="prelude-ty">Option</span>&lt;ExecutionAttribution&gt;,
+<a href=#66 id=66 data-nosnippet>66</a>    <span class="doccomment">/// The definitions of the variables that the kept selections can use, with types inferred from
+<a href=#67 id=67 data-nosnippet>67</a>    /// where they are used. Variables that only occur in selections that were left out are not here.
+<a href=#68 id=68 data-nosnippet>68</a>    </span><span class="kw">pub </span>variable_definitions: Vec&lt;ast::VariableDefinition&gt;,
+<a href=#69 id=69 data-nosnippet>69</a>    <span class="doccomment">/// The required selection set that this plan is for, if any.
+<a href=#70 id=70 data-nosnippet>70</a>    </span><span class="kw">pub </span>required_selection_set_id: <span class="prelude-ty">Option</span>&lt;RequiredSelectionSetId&gt;,
+<a href=#71 id=71 data-nosnippet>71</a>    <span class="doccomment">/// Whether this is for what an access checker requires. No access checks run on that.
+<a href=#72 id=72 data-nosnippet>72</a>    </span><span class="kw">pub </span>is_for_checker: bool,
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="doccomment">/// The cached answer of [`QueryPlan::contains_defer_directive`].
+<a href=#74 id=74 data-nosnippet>74</a>    </span>contains_defer: OnceLock&lt;bool&gt;,
+<a href=#75 id=75 data-nosnippet>75</a>    <span class="doccomment">/// The cached answer of [`QueryPlan::has_fixed_fields`].
+<a href=#76 id=76 data-nosnippet>76</a>    </span>has_fixed_fields: OnceLock&lt;bool&gt;,
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="doccomment">/// The collected fields of `selection_set`. The copies of a plan share them.
+<a href=#78 id=78 data-nosnippet>78</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) root_fields: Arc&lt;KnownFields&gt;,
+<a href=#79 id=79 data-nosnippet>79</a>}
+<a href=#80 id=80 data-nosnippet>80</a>
+<a href=#81 id=81 data-nosnippet>81</a><span class="kw">impl </span>QueryPlan {
+<a href=#82 id=82 data-nosnippet>82</a>    <span class="doccomment">/// The type that the root selections are on: a root operation type, the type condition of a
+<a href=#83 id=83 data-nosnippet>83</a>    /// fragment, or the type of a subquery or required selection set.
+<a href=#84 id=84 data-nosnippet>84</a>    </span><span class="kw">pub fn </span>parent_type(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>Name {
+<a href=#85 id=85 data-nosnippet>85</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.selection_set.parent_type
+<a href=#86 id=86 data-nosnippet>86</a>    }
+<a href=#87 id=87 data-nosnippet>87</a>
+<a href=#88 id=88 data-nosnippet>88</a>    <span class="doccomment">/// Finds this plan and the plans below it.
+<a href=#89 id=89 data-nosnippet>89</a>    ///
+<a href=#90 id=90 data-nosnippet>90</a>    /// The plan itself is only in the index if it is for a required selection set.
+<a href=#91 id=91 data-nosnippet>91</a>    </span><span class="kw">pub fn </span>index(<span class="self">self</span>: <span class="kw-2">&amp;</span>Arc&lt;<span class="self">Self</span>&gt;) -&gt; QueryPlanIndex {
+<a href=#92 id=92 data-nosnippet>92</a>        <span class="kw">match </span><span class="self">self</span>.required_selection_set_id {
+<a href=#93 id=93 data-nosnippet>93</a>            <span class="prelude-val">None </span>=&gt; <span class="self">self</span>.base_index.clone(),
+<a href=#94 id=94 data-nosnippet>94</a>            <span class="comment">// Not stored in the plan, because it would keep itself alive.
+<a href=#95 id=95 data-nosnippet>95</a>            </span><span class="prelude-val">Some</span>(id) =&gt; <span class="self">self</span>.base_index.merge(<span class="kw-2">&amp;</span>Index::single(id, <span class="self">self</span>.clone())),
+<a href=#96 id=96 data-nosnippet>96</a>        }
+<a href=#97 id=97 data-nosnippet>97</a>    }
+<a href=#98 id=98 data-nosnippet>98</a>
+<a href=#99 id=99 data-nosnippet>99</a>    <span class="doccomment">/// Whether there is a `@defer` in this plan or a fragment it uses, even with `if: false`.
+<a href=#100 id=100 data-nosnippet>100</a>    ///
+<a href=#101 id=101 data-nosnippet>101</a>    /// Child plans are not looked at. The answer is computed once and kept.
+<a href=#102 id=102 data-nosnippet>102</a>    </span><span class="kw">pub fn </span>contains_defer_directive(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#103 id=103 data-nosnippet>103</a>        <span class="kw-2">*</span><span class="self">self</span>.contains_defer.get_or_init(|| {
+<a href=#104 id=104 data-nosnippet>104</a>            <span class="kw">let </span><span class="kw-2">mut </span>fragments = <span class="self">self</span>.fragments.map.values().map(|fragment| <span class="kw-2">&amp;</span>fragment.selection_set);
+<a href=#105 id=105 data-nosnippet>105</a>            <span class="self">self</span>.selection_set.contains_defer_directive() || fragments.any(|set| set.contains_defer_directive())
+<a href=#106 id=106 data-nosnippet>106</a>        })
+<a href=#107 id=107 data-nosnippet>107</a>    }
+<a href=#108 id=108 data-nosnippet>108</a>
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="doccomment">/// Whether each request that runs this plan executes the same fields on an object of a type: no `@skip` or
+<a href=#110 id=110 data-nosnippet>110</a>    /// `@include` has a variable, and there is no `@defer`. Variables in arguments do not matter.
+<a href=#111 id=111 data-nosnippet>111</a>    ///
+<a href=#112 id=112 data-nosnippet>112</a>    /// Child plans are not looked at. The answer is computed once and kept.
+<a href=#113 id=113 data-nosnippet>113</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>has_fixed_fields(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="kw-2">*</span><span class="self">self</span>.has_fixed_fields.get_or_init(|| {
+<a href=#115 id=115 data-nosnippet>115</a>            <span class="kw">let </span><span class="kw-2">mut </span>fragments = <span class="self">self</span>.fragments.map.values();
+<a href=#116 id=116 data-nosnippet>116</a>            !<span class="self">self</span>.contains_defer_directive()
+<a href=#117 id=117 data-nosnippet>117</a>                &amp;&amp; <span class="self">self</span>.selection_set.has_fixed_fields()
+<a href=#118 id=118 data-nosnippet>118</a>                &amp;&amp; fragments.all(|fragment| {
+<a href=#119 id=119 data-nosnippet>119</a>                    are_fixed(<span class="kw-2">&amp;</span>fragment.variable_references) &amp;&amp; fragment.selection_set.has_fixed_fields()
+<a href=#120 id=120 data-nosnippet>120</a>                })
+<a href=#121 id=121 data-nosnippet>121</a>        })
+<a href=#122 id=122 data-nosnippet>122</a>    }
+<a href=#123 id=123 data-nosnippet>123</a>}
+<a href=#124 id=124 data-nosnippet>124</a>
+<a href=#125 id=125 data-nosnippet>125</a><span class="doccomment">/// Whether none of these variables decides if something is selected.
+<a href=#126 id=126 data-nosnippet>126</a></span><span class="kw">fn </span>are_fixed(references: <span class="kw-2">&amp;</span>[SelectionVariableReference]) -&gt; bool {
+<a href=#127 id=127 data-nosnippet>127</a>    references.iter().all(|reference| reference.kind != VariableUse::ConditionalDirective)
+<a href=#128 id=128 data-nosnippet>128</a>}
+<a href=#129 id=129 data-nosnippet>129</a>
+<a href=#130 id=130 data-nosnippet>130</a><span class="doccomment">/// One index with the plans of all these indexes.
+<a href=#131 id=131 data-nosnippet>131</a></span><span class="kw">pub fn </span>flatten_index&lt;<span class="lifetime">'a</span>&gt;(plans: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Arc&lt;QueryPlan&gt;&gt;) -&gt; QueryPlanIndex {
+<a href=#132 id=132 data-nosnippet>132</a>    plans.into_iter().fold(Index::default(), |all, plan| all.merge(<span class="kw-2">&amp;</span>plan.index()))
+<a href=#133 id=133 data-nosnippet>133</a>}
+<a href=#134 id=134 data-nosnippet>134</a>
+<a href=#135 id=135 data-nosnippet>135</a><span class="doccomment">/// Tells where a variable is used, so that this is known at execution time without another look at
+<a href=#136 id=136 data-nosnippet>136</a>/// the syntax. Field collection only needs the variables of conditional directives, for example.
+<a href=#137 id=137 data-nosnippet>137</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+<a href=#138 id=138 data-nosnippet>138</a></span><span class="kw">pub struct </span>SelectionVariableReference {
+<a href=#139 id=139 data-nosnippet>139</a>    <span class="doccomment">/// The name of the variable, without the `$`.
+<a href=#140 id=140 data-nosnippet>140</a>    </span><span class="kw">pub </span>name: Name,
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="doccomment">/// The kind of place that uses the variable.
+<a href=#142 id=142 data-nosnippet>142</a>    </span><span class="kw">pub </span>kind: VariableUse,
+<a href=#143 id=143 data-nosnippet>143</a>}
+<a href=#144 id=144 data-nosnippet>144</a><span class="doccomment">/// Where a selection uses a variable.
+<a href=#145 id=145 data-nosnippet>145</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+<a href=#146 id=146 data-nosnippet>146</a></span><span class="kw">pub enum </span>VariableUse {
+<a href=#147 id=147 data-nosnippet>147</a>    <span class="doccomment">/// In an argument of a field, at any depth of its value.
+<a href=#148 id=148 data-nosnippet>148</a>    </span>FieldArgument,
+<a href=#149 id=149 data-nosnippet>149</a>    <span class="doccomment">/// In `@skip` or `@include`.
+<a href=#150 id=150 data-nosnippet>150</a>    </span>ConditionalDirective,
+<a href=#151 id=151 data-nosnippet>151</a>    <span class="doccomment">/// In an argument of any other directive.
+<a href=#152 id=152 data-nosnippet>152</a>    </span>Directive,
+<a href=#153 id=153 data-nosnippet>153</a>}
+<a href=#154 id=154 data-nosnippet>154</a>
+<a href=#155 id=155 data-nosnippet>155</a><span class="doccomment">/// One planned selection of a [`SelectionSet`].
+<a href=#156 id=156 data-nosnippet>156</a></span><span class="attr">#[derive(Clone)]
+<a href=#157 id=157 data-nosnippet>157</a></span><span class="kw">pub enum </span>Selection {
+<a href=#158 id=158 data-nosnippet>158</a>    <span class="doccomment">/// A field, with what is selected below it and the plans it needs.
+<a href=#159 id=159 data-nosnippet>159</a>    </span>Field(Arc&lt;Field&gt;),
+<a href=#160 id=160 data-nosnippet>160</a>    <span class="doccomment">/// An inline fragment, `... on Type { }` or `... { }`.
+<a href=#161 id=161 data-nosnippet>161</a>    </span>InlineFragment(InlineFragment),
+<a href=#162 id=162 data-nosnippet>162</a>    <span class="doccomment">/// A spread of a named fragment. Its selections are in the [`Fragments`] of the plan.
+<a href=#163 id=163 data-nosnippet>163</a>    </span>FragmentSpread(FragmentSpread),
+<a href=#164 id=164 data-nosnippet>164</a>}
+<a href=#165 id=165 data-nosnippet>165</a><span class="kw">impl </span>Selection {
+<a href=#166 id=166 data-nosnippet>166</a>    <span class="doccomment">/// The conditions under which this selection is executed.
+<a href=#167 id=167 data-nosnippet>167</a>    </span><span class="kw">pub fn </span>constraints(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>Constraints {
+<a href=#168 id=168 data-nosnippet>168</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#169 id=169 data-nosnippet>169</a>            <span class="self">Self</span>::Field(field) =&gt; <span class="kw-2">&amp;</span>field.constraints,
+<a href=#170 id=170 data-nosnippet>170</a>            <span class="self">Self</span>::InlineFragment(fragment) =&gt; <span class="kw-2">&amp;</span>fragment.constraints,
+<a href=#171 id=171 data-nosnippet>171</a>            <span class="self">Self</span>::FragmentSpread(spread) =&gt; <span class="kw-2">&amp;</span>spread.constraints,
+<a href=#172 id=172 data-nosnippet>172</a>        }
+<a href=#173 id=173 data-nosnippet>173</a>    }
+<a href=#174 id=174 data-nosnippet>174</a>    <span class="doccomment">/// The variables that this selection itself uses, in its arguments and directives. Those of the
+<a href=#175 id=175 data-nosnippet>175</a>    /// selections below it and of a spread fragment's definition are not included.
+<a href=#176 id=176 data-nosnippet>176</a>    </span><span class="kw">pub fn </span>variable_references(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[SelectionVariableReference] {
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#178 id=178 data-nosnippet>178</a>            <span class="self">Self</span>::Field(field) =&gt; <span class="kw-2">&amp;</span>field.variable_references,
+<a href=#179 id=179 data-nosnippet>179</a>            <span class="self">Self</span>::InlineFragment(fragment) =&gt; <span class="kw-2">&amp;</span>fragment.variable_references,
+<a href=#180 id=180 data-nosnippet>180</a>            <span class="self">Self</span>::FragmentSpread(spread) =&gt; <span class="kw-2">&amp;</span>spread.variable_references,
+<a href=#181 id=181 data-nosnippet>181</a>        }
+<a href=#182 id=182 data-nosnippet>182</a>    }
+<a href=#183 id=183 data-nosnippet>183</a>    <span class="doccomment">/// The `@defer` on a fragment. `None` for a field and for a fragment that was not made from
+<a href=#184 id=184 data-nosnippet>184</a>    /// syntax.
+<a href=#185 id=185 data-nosnippet>185</a>    </span><span class="kw">pub fn </span>defer_directive(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Node&lt;ast::Directive&gt;&gt; {
+<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#187 id=187 data-nosnippet>187</a>            <span class="self">Self</span>::Field(<span class="kw">_</span>) =&gt; <span class="prelude-val">None</span>,
+<a href=#188 id=188 data-nosnippet>188</a>            <span class="self">Self</span>::InlineFragment(fragment) =&gt; fragment.inline_fragment.as_ref()<span class="question-mark">?</span>.directives.get(<span class="string">"defer"</span>),
+<a href=#189 id=189 data-nosnippet>189</a>            <span class="self">Self</span>::FragmentSpread(spread) =&gt; spread.fragment_spread.as_ref()<span class="question-mark">?</span>.directives.get(<span class="string">"defer"</span>),
+<a href=#190 id=190 data-nosnippet>190</a>        }
+<a href=#191 id=191 data-nosnippet>191</a>    }
+<a href=#192 id=192 data-nosnippet>192</a>}
+<a href=#193 id=193 data-nosnippet>193</a>
+<a href=#194 id=194 data-nosnippet>194</a><span class="doccomment">/// A selected field that was not collected yet. The constraints decide whether it will be.
+<a href=#195 id=195 data-nosnippet>195</a></span><span class="attr">#[derive(Clone)]
+<a href=#196 id=196 data-nosnippet>196</a></span><span class="kw">pub struct </span>Field {
+<a href=#197 id=197 data-nosnippet>197</a>    <span class="doccomment">/// The key of the field in the result: its alias, or else its name.
+<a href=#198 id=198 data-nosnippet>198</a>    </span><span class="kw">pub </span>result_key: Name,
+<a href=#199 id=199 data-nosnippet>199</a>    <span class="doccomment">/// The conditions of the field and of the fragments around it, narrowed to the object types that
+<a href=#200 id=200 data-nosnippet>200</a>    /// the parent type can have.
+<a href=#201 id=201 data-nosnippet>201</a>    </span><span class="kw">pub </span>constraints: Constraints,
+<a href=#202 id=202 data-nosnippet>202</a>    <span class="doccomment">/// The field as it was written, with its arguments and directives. Use `selection_set` and not
+<a href=#203 id=203 data-nosnippet>203</a>    /// the syntax for what is below it.
+<a href=#204 id=204 data-nosnippet>204</a>    </span><span class="kw">pub </span>field: Node&lt;ast::Field&gt;,
+<a href=#205 id=205 data-nosnippet>205</a>    <span class="doccomment">/// What is selected below the field. `None` if nothing is, as for a scalar.
+<a href=#206 id=206 data-nosnippet>206</a>    </span><span class="kw">pub </span>selection_set: <span class="prelude-ty">Option</span>&lt;Arc&lt;SelectionSet&gt;&gt;,
+<a href=#207 id=207 data-nosnippet>207</a>    <span class="doccomment">/// The plans for what the resolver and the checkers of this field require, for each object type
+<a href=#208 id=208 data-nosnippet>208</a>    /// that the parent type can have.
+<a href=#209 id=209 data-nosnippet>209</a>    </span><span class="kw">pub </span>child_plans: Vec&lt;FieldChildPlan&gt;,
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="doccomment">/// Gives the plans for the type checkers of the object that the field resolves to.
+<a href=#211 id=211 data-nosnippet>211</a>    </span><span class="kw">pub </span>field_type_child_plans: Arc&lt;<span class="kw">dyn </span>FieldTypeChildPlans&gt;,
+<a href=#212 id=212 data-nosnippet>212</a>    <span class="doccomment">/// The field whose resolver produced the object that this field is on, or this field if it has
+<a href=#213 id=213 data-nosnippet>213</a>    /// a resolver. Only for observability. Whether a field has a resolver depends on the concrete
+<a href=#214 id=214 data-nosnippet>214</a>    /// type, so that is looked up at execution time.
+<a href=#215 id=215 data-nosnippet>215</a>    </span><span class="kw">pub </span>resolved_by_coordinate: <span class="prelude-ty">Option</span>&lt;Coordinate&gt;,
+<a href=#216 id=216 data-nosnippet>216</a>    <span class="doccomment">/// The variables in the arguments and directives of this field.
+<a href=#217 id=217 data-nosnippet>217</a>    </span><span class="kw">pub </span>variable_references: Vec&lt;SelectionVariableReference&gt;,
+<a href=#218 id=218 data-nosnippet>218</a>}
+<a href=#219 id=219 data-nosnippet>219</a><span class="doccomment">/// Prints the field as it was written.
+<a href=#220 id=220 data-nosnippet>220</a></span><span class="kw">impl </span>fmt::Display <span class="kw">for </span>Field {
+<a href=#221 id=221 data-nosnippet>221</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href=#222 id=222 data-nosnippet>222</a>        <span class="self">self</span>.field.fmt(f)
+<a href=#223 id=223 data-nosnippet>223</a>    }
+<a href=#224 id=224 data-nosnippet>224</a>}
+<a href=#225 id=225 data-nosnippet>225</a>
+<a href=#226 id=226 data-nosnippet>226</a><span class="doccomment">/// A planned inline fragment.
+<a href=#227 id=227 data-nosnippet>227</a></span><span class="attr">#[derive(Clone)]
+<a href=#228 id=228 data-nosnippet>228</a></span><span class="kw">pub struct </span>InlineFragment {
+<a href=#229 id=229 data-nosnippet>229</a>    <span class="doccomment">/// The selections of the fragment. Their parent type is its type condition, or the enclosing
+<a href=#230 id=230 data-nosnippet>230</a>    /// type if it has none.
+<a href=#231 id=231 data-nosnippet>231</a>    </span><span class="kw">pub </span>selection_set: Arc&lt;SelectionSet&gt;,
+<a href=#232 id=232 data-nosnippet>232</a>    <span class="doccomment">/// The conditions of the fragment and of what is around it, narrowed to the object types of its
+<a href=#233 id=233 data-nosnippet>233</a>    /// type condition.
+<a href=#234 id=234 data-nosnippet>234</a>    </span><span class="kw">pub </span>constraints: Constraints,
+<a href=#235 id=235 data-nosnippet>235</a>    <span class="doccomment">/// The variables in the directives of the fragment.
+<a href=#236 id=236 data-nosnippet>236</a>    </span><span class="kw">pub </span>variable_references: Vec&lt;SelectionVariableReference&gt;,
+<a href=#237 id=237 data-nosnippet>237</a>    <span class="doccomment">/// The fragment as it was written, for its directives such as `@defer`. `None` if it was not
+<a href=#238 id=238 data-nosnippet>238</a>    /// made from syntax.
+<a href=#239 id=239 data-nosnippet>239</a>    </span><span class="kw">pub </span>inline_fragment: <span class="prelude-ty">Option</span>&lt;Node&lt;ast::InlineFragment&gt;&gt;,
+<a href=#240 id=240 data-nosnippet>240</a>}
+<a href=#241 id=241 data-nosnippet>241</a>
+<a href=#242 id=242 data-nosnippet>242</a><span class="doccomment">/// A planned spread of a named fragment.
+<a href=#243 id=243 data-nosnippet>243</a></span><span class="attr">#[derive(Clone)]
+<a href=#244 id=244 data-nosnippet>244</a></span><span class="kw">pub struct </span>FragmentSpread {
+<a href=#245 id=245 data-nosnippet>245</a>    <span class="doccomment">/// The name of the fragment. Find its definition in the [`Fragments`] of the plan.
+<a href=#246 id=246 data-nosnippet>246</a>    </span><span class="kw">pub </span>name: Name,
+<a href=#247 id=247 data-nosnippet>247</a>    <span class="doccomment">/// The conditions of the spread and of what is around it, narrowed to the object types of the
+<a href=#248 id=248 data-nosnippet>248</a>    /// fragment's type condition.
+<a href=#249 id=249 data-nosnippet>249</a>    </span><span class="kw">pub </span>constraints: Constraints,
+<a href=#250 id=250 data-nosnippet>250</a>    <span class="doccomment">/// The variables in the directives of the spread.
+<a href=#251 id=251 data-nosnippet>251</a>    </span><span class="kw">pub </span>variable_references: Vec&lt;SelectionVariableReference&gt;,
+<a href=#252 id=252 data-nosnippet>252</a>    <span class="doccomment">/// The spread as it was written, for its directives such as `@defer`. `None` if it was not made
+<a href=#253 id=253 data-nosnippet>253</a>    /// from syntax.
+<a href=#254 id=254 data-nosnippet>254</a>    </span><span class="kw">pub </span>fragment_spread: <span class="prelude-ty">Option</span>&lt;Node&lt;ast::FragmentSpread&gt;&gt;,
+<a href=#255 id=255 data-nosnippet>255</a>}
+<a href=#256 id=256 data-nosnippet>256</a>
+<a href=#257 id=257 data-nosnippet>257</a><span class="doccomment">/// A planned fragment definition. It is planned once on its type condition, whatever spreads it.
+<a href=#258 id=258 data-nosnippet>258</a></span><span class="kw">pub struct </span>FragmentDefinition {
+<a href=#259 id=259 data-nosnippet>259</a>    <span class="doccomment">/// The selections of the fragment, on its type condition.
+<a href=#260 id=260 data-nosnippet>260</a>    </span><span class="kw">pub </span>selection_set: Arc&lt;SelectionSet&gt;,
+<a href=#261 id=261 data-nosnippet>261</a>    <span class="doccomment">/// The definition as it was written.
+<a href=#262 id=262 data-nosnippet>262</a>    </span><span class="kw">pub </span>definition: Node&lt;ast::FragmentDefinition&gt;,
+<a href=#263 id=263 data-nosnippet>263</a>    <span class="doccomment">/// The required selection sets of the variables that the fragment uses. A plan that spreads the
+<a href=#264 id=264 data-nosnippet>264</a>    /// fragment adds them to its own.
+<a href=#265 id=265 data-nosnippet>265</a>    </span><span class="kw">pub </span>child_plan_ids: Vec&lt;RequiredSelectionSetId&gt;,
+<a href=#266 id=266 data-nosnippet>266</a>    <span class="doccomment">/// The variables in the directives of the definition itself.
+<a href=#267 id=267 data-nosnippet>267</a>    </span><span class="kw">pub </span>variable_references: Vec&lt;SelectionVariableReference&gt;,
+<a href=#268 id=268 data-nosnippet>268</a>    <span class="doccomment">/// Finds the plans below this fragment. Those for the variables of a spread are not in here.
+<a href=#269 id=269 data-nosnippet>269</a>    </span><span class="kw">pub </span>index: QueryPlanIndex,
+<a href=#270 id=270 data-nosnippet>270</a>}
+<a href=#271 id=271 data-nosnippet>271</a>
+<a href=#272 id=272 data-nosnippet>272</a><span class="doccomment">/// The fragments of a plan. Cheap to clone.
+<a href=#273 id=273 data-nosnippet>273</a></span><span class="attr">#[derive(Clone, Default)]
+<a href=#274 id=274 data-nosnippet>274</a></span><span class="kw">pub struct </span>Fragments {
+<a href=#275 id=275 data-nosnippet>275</a>    <span class="doccomment">/// The planned fragments by name, in the order in which planning first reached them.
+<a href=#276 id=276 data-nosnippet>276</a>    </span><span class="kw">pub </span>map: Arc&lt;IndexMap&lt;Name, Arc&lt;FragmentDefinition&gt;&gt;&gt;,
+<a href=#277 id=277 data-nosnippet>277</a>    <span class="doccomment">/// All fragments of the document. `map` does not have those that planning left out.
+<a href=#278 id=278 data-nosnippet>278</a>    </span><span class="kw">pub </span>source: Arc&lt;FragmentDefinitions&gt;,
+<a href=#279 id=279 data-nosnippet>279</a>}
+<a href=#280 id=280 data-nosnippet>280</a><span class="kw">impl </span>Fragments {
+<a href=#281 id=281 data-nosnippet>281</a>    <span class="doccomment">/// The planned fragment of this name. `None` if planning left it out, for example because every
+<a href=#282 id=282 data-nosnippet>282</a>    /// spread of it was dropped.
+<a href=#283 id=283 data-nosnippet>283</a>    </span><span class="kw">pub fn </span>get(<span class="kw-2">&amp;</span><span class="self">self</span>, name: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Arc&lt;FragmentDefinition&gt;&gt; {
+<a href=#284 id=284 data-nosnippet>284</a>        <span class="self">self</span>.map.get(name)
+<a href=#285 id=285 data-nosnippet>285</a>    }
+<a href=#286 id=286 data-nosnippet>286</a>}
+<a href=#287 id=287 data-nosnippet>287</a>
+<a href=#288 id=288 data-nosnippet>288</a><span class="doccomment">/// The planned selections on one type.
+<a href=#289 id=289 data-nosnippet>289</a>///
+<a href=#290 id=290 data-nosnippet>290</a>/// Aligned so that the counter of an `Arc` around it is not on the same cache line. All requests share this, and each
+<a href=#291 id=291 data-nosnippet>291</a>/// change of the counter would make the other threads load the data again.
+<a href=#292 id=292 data-nosnippet>292</a></span><span class="attr">#[derive(Clone)]
+<a href=#293 id=293 data-nosnippet>293</a>#[repr(align(<span class="number">64</span>))]
+<a href=#294 id=294 data-nosnippet>294</a></span><span class="kw">pub struct </span>SelectionSet {
+<a href=#295 id=295 data-nosnippet>295</a>    <span class="doccomment">/// The type that the fields directly in here are on.
+<a href=#296 id=296 data-nosnippet>296</a>    </span><span class="kw">pub </span>parent_type: Name,
+<a href=#297 id=297 data-nosnippet>297</a>    <span class="doccomment">/// The selections in document order, without those that can never apply.
+<a href=#298 id=298 data-nosnippet>298</a>    </span><span class="kw">pub </span>selections: Vec&lt;Selection&gt;,
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="doccomment">/// The variables of the selection that this set belongs to, as in `user @include(if: $show) { id }`.
+<a href=#300 id=300 data-nosnippet>300</a>    /// Field collection may start at a nested set, and then it does not see that selection.
+<a href=#301 id=301 data-nosnippet>301</a>    </span><span class="kw">pub </span>enclosing_variable_references: Vec&lt;SelectionVariableReference&gt;,
+<a href=#302 id=302 data-nosnippet>302</a>    <span class="doccomment">/// Result keys that are missing because of `@skip` or `@include`, with the type they are on.
+<a href=#303 id=303 data-nosnippet>303</a>    </span><span class="kw">pub </span>conditionally_excluded_coordinates: IndexSet&lt;Coordinate&gt;,
+<a href=#304 id=304 data-nosnippet>304</a>}
+<a href=#305 id=305 data-nosnippet>305</a><span class="kw">impl </span>SelectionSet {
+<a href=#306 id=306 data-nosnippet>306</a>    <span class="doccomment">/// A set of these selections with no enclosing variables and no excluded coordinates.
+<a href=#307 id=307 data-nosnippet>307</a>    </span><span class="kw">pub fn </span>new(parent_type: Name, selections: Vec&lt;Selection&gt;) -&gt; <span class="self">Self </span>{
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="self">Self </span>{
+<a href=#309 id=309 data-nosnippet>309</a>            parent_type,
+<a href=#310 id=310 data-nosnippet>310</a>            selections,
+<a href=#311 id=311 data-nosnippet>311</a>            enclosing_variable_references: Vec::new(),
+<a href=#312 id=312 data-nosnippet>312</a>            conditionally_excluded_coordinates: IndexSet::default(),
+<a href=#313 id=313 data-nosnippet>313</a>        }
+<a href=#314 id=314 data-nosnippet>314</a>    }
+<a href=#315 id=315 data-nosnippet>315</a>
+<a href=#316 id=316 data-nosnippet>316</a>    <span class="doccomment">/// Puts the selections together in order.
+<a href=#317 id=317 data-nosnippet>317</a>    ///
+<a href=#318 id=318 data-nosnippet>318</a>    /// The parent types can differ if selections reach the same field through an interface and an implementation of
+<a href=#319 id=319 data-nosnippet>319</a>    /// it. The result is on the most specific one. The selections of a type that does not include it, as with two
+<a href=#320 id=320 data-nosnippet>320</a>    /// unrelated interfaces, go in a fragment on their own type. Fails for an empty list.
+<a href=#321 id=321 data-nosnippet>321</a>    </span><span class="kw">pub fn </span>merge(sets: <span class="kw-2">&amp;</span>[Arc&lt;<span class="self">Self</span>&gt;], schema: <span class="kw-2">&amp;</span>EngineSchema) -&gt; <span class="prelude-ty">Result</span>&lt;Arc&lt;<span class="self">Self</span>&gt;, Throwable&gt; {
+<a href=#322 id=322 data-nosnippet>322</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((first, rest)) = sets.split_first() <span class="kw">else </span>{
+<a href=#323 id=323 data-nosnippet>323</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(IllegalArgumentException(<span class="string">"No selection sets to merge"</span>.into()).into());
+<a href=#324 id=324 data-nosnippet>324</a>        };
+<a href=#325 id=325 data-nosnippet>325</a>        <span class="kw">if </span>rest.is_empty() {
+<a href=#326 id=326 data-nosnippet>326</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(first.clone());
+<a href=#327 id=327 data-nosnippet>327</a>        }
+<a href=#328 id=328 data-nosnippet>328</a>        <span class="kw">let </span>parent_type = rest.iter().fold(<span class="kw-2">&amp;</span>first.parent_type, |narrowest, set| {
+<a href=#329 id=329 data-nosnippet>329</a>            <span class="kw">if </span>includes(narrowest, <span class="kw-2">&amp;</span>set.parent_type, schema) {
+<a href=#330 id=330 data-nosnippet>330</a>                <span class="kw-2">&amp;</span>set.parent_type
+<a href=#331 id=331 data-nosnippet>331</a>            } <span class="kw">else </span>{
+<a href=#332 id=332 data-nosnippet>332</a>                narrowest
+<a href=#333 id=333 data-nosnippet>333</a>            }
+<a href=#334 id=334 data-nosnippet>334</a>        });
+<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">let </span><span class="kw-2">mut </span>merged = <span class="self">Self</span>::new(parent_type.clone(), Vec::new());
+<a href=#336 id=336 data-nosnippet>336</a>        <span class="kw">for </span>set <span class="kw">in </span>sets {
+<a href=#337 id=337 data-nosnippet>337</a>            <span class="kw">if </span>includes(<span class="kw-2">&amp;</span>set.parent_type, parent_type, schema) {
+<a href=#338 id=338 data-nosnippet>338</a>                merged.selections.extend_from_slice(<span class="kw-2">&amp;</span>set.selections);
+<a href=#339 id=339 data-nosnippet>339</a>            } <span class="kw">else </span>{
+<a href=#340 id=340 data-nosnippet>340</a>                merged.selections.push(Selection::InlineFragment(InlineFragment {
+<a href=#341 id=341 data-nosnippet>341</a>                    selection_set: set.clone(),
+<a href=#342 id=342 data-nosnippet>342</a>                    constraints: Constraints::Unconstrained.narrow_to_impls(<span class="kw-2">&amp;</span>set.parent_type, schema)<span class="question-mark">?</span>,
+<a href=#343 id=343 data-nosnippet>343</a>                    variable_references: Vec::new(),
+<a href=#344 id=344 data-nosnippet>344</a>                    inline_fragment: <span class="prelude-val">None</span>,
+<a href=#345 id=345 data-nosnippet>345</a>                }));
+<a href=#346 id=346 data-nosnippet>346</a>            }
+<a href=#347 id=347 data-nosnippet>347</a>            merged.enclosing_variable_references.extend_from_slice(<span class="kw-2">&amp;</span>set.enclosing_variable_references);
+<a href=#348 id=348 data-nosnippet>348</a>            merged.conditionally_excluded_coordinates.extend(set.conditionally_excluded_coordinates.iter().cloned());
+<a href=#349 id=349 data-nosnippet>349</a>        }
+<a href=#350 id=350 data-nosnippet>350</a>        <span class="prelude-val">Ok</span>(Arc::new(merged))
+<a href=#351 id=351 data-nosnippet>351</a>    }
+<a href=#352 id=352 data-nosnippet>352</a>
+<a href=#353 id=353 data-nosnippet>353</a>    <span class="doccomment">/// Whether a fragment in this set, at any depth, has `@defer`. Does not look into spread
+<a href=#354 id=354 data-nosnippet>354</a>    /// fragments.
+<a href=#355 id=355 data-nosnippet>355</a>    </span><span class="kw">fn </span>contains_defer_directive(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#356 id=356 data-nosnippet>356</a>        <span class="self">self</span>.selections.iter().any(|selection| {
+<a href=#357 id=357 data-nosnippet>357</a>            <span class="kw">let </span>below = <span class="kw">match </span>selection {
+<a href=#358 id=358 data-nosnippet>358</a>                Selection::Field(field) =&gt; field.selection_set.as_ref(),
+<a href=#359 id=359 data-nosnippet>359</a>                Selection::InlineFragment(fragment) =&gt; <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>fragment.selection_set),
+<a href=#360 id=360 data-nosnippet>360</a>                Selection::FragmentSpread(<span class="kw">_</span>) =&gt; <span class="prelude-val">None</span>,
+<a href=#361 id=361 data-nosnippet>361</a>            };
+<a href=#362 id=362 data-nosnippet>362</a>            selection.defer_directive().is_some() || below.is_some_and(|set| set.contains_defer_directive())
+<a href=#363 id=363 data-nosnippet>363</a>        })
+<a href=#364 id=364 data-nosnippet>364</a>    }
+<a href=#365 id=365 data-nosnippet>365</a>
+<a href=#366 id=366 data-nosnippet>366</a>    <span class="doccomment">/// See [`QueryPlan::has_fixed_fields`]. Spread fragments are not looked at.
+<a href=#367 id=367 data-nosnippet>367</a>    </span><span class="kw">fn </span>has_fixed_fields(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#368 id=368 data-nosnippet>368</a>        are_fixed(<span class="kw-2">&amp;</span><span class="self">self</span>.enclosing_variable_references)
+<a href=#369 id=369 data-nosnippet>369</a>            &amp;&amp; <span class="self">self</span>.selections.iter().all(|selection| {
+<a href=#370 id=370 data-nosnippet>370</a>                <span class="kw">let </span>below = <span class="kw">match </span>selection {
+<a href=#371 id=371 data-nosnippet>371</a>                    Selection::Field(field) =&gt; field.selection_set.as_deref(),
+<a href=#372 id=372 data-nosnippet>372</a>                    Selection::InlineFragment(fragment) =&gt; <span class="prelude-val">Some</span>(<span class="kw-2">&amp;*</span>fragment.selection_set),
+<a href=#373 id=373 data-nosnippet>373</a>                    Selection::FragmentSpread(<span class="kw">_</span>) =&gt; <span class="prelude-val">None</span>,
+<a href=#374 id=374 data-nosnippet>374</a>                };
+<a href=#375 id=375 data-nosnippet>375</a>                are_fixed(selection.variable_references()) &amp;&amp; below.is_none_or(<span class="self">Self</span>::has_fixed_fields)
+<a href=#376 id=376 data-nosnippet>376</a>            })
+<a href=#377 id=377 data-nosnippet>377</a>    }
+<a href=#378 id=378 data-nosnippet>378</a>
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="doccomment">/// These selections as syntax. What is below a field comes from this plan and not from the syntax
+<a href=#380 id=380 data-nosnippet>380</a>    /// that the field was made from.
+<a href=#381 id=381 data-nosnippet>381</a>    </span><span class="kw">pub fn </span>to_ast(<span class="kw-2">&amp;</span><span class="self">self</span>, schema: <span class="kw-2">&amp;</span>Schema) -&gt; Vec&lt;ast::Selection&gt; {
+<a href=#382 id=382 data-nosnippet>382</a>        <span class="self">self</span>.to_ast_within(<span class="kw-2">&amp;</span><span class="self">self</span>.parent_type, schema)
+<a href=#383 id=383 data-nosnippet>383</a>    }
+<a href=#384 id=384 data-nosnippet>384</a>
+<a href=#385 id=385 data-nosnippet>385</a>    <span class="doccomment">/// For use in a field or fragment of another type. If the types differ, the result is wrapped in
+<a href=#386 id=386 data-nosnippet>386</a>    /// `... on` with the type of this set. That may not be necessary, but it does no harm.
+<a href=#387 id=387 data-nosnippet>387</a>    </span><span class="kw">pub fn </span>to_ast_within(<span class="kw-2">&amp;</span><span class="self">self</span>, enclosing_type: <span class="kw-2">&amp;</span>str, schema: <span class="kw-2">&amp;</span>Schema) -&gt; Vec&lt;ast::Selection&gt; {
+<a href=#388 id=388 data-nosnippet>388</a>        ToAst { schema, converted: HashMap::new() }.selection_set(<span class="self">self</span>, enclosing_type)
+<a href=#389 id=389 data-nosnippet>389</a>    }
+<a href=#390 id=390 data-nosnippet>390</a>}
+<a href=#391 id=391 data-nosnippet>391</a>
+<a href=#392 id=392 data-nosnippet>392</a><span class="doccomment">/// Whether each selection on `wide` is also valid on `narrow`: they are the same type, or `narrow` implements `wide` or
+<a href=#393 id=393 data-nosnippet>393</a>/// is a member of it.
+<a href=#394 id=394 data-nosnippet>394</a></span><span class="kw">fn </span>includes(wide: <span class="kw-2">&amp;</span>Name, narrow: <span class="kw-2">&amp;</span>Name, schema: <span class="kw-2">&amp;</span>EngineSchema) -&gt; bool {
+<a href=#395 id=395 data-nosnippet>395</a>    wide == narrow || schema.schema().is_subtype(wide, narrow)
+<a href=#396 id=396 data-nosnippet>396</a>}
+<a href=#397 id=397 data-nosnippet>397</a>
+<a href=#398 id=398 data-nosnippet>398</a><span class="doccomment">/// Converts planned selections back to syntax.
+<a href=#399 id=399 data-nosnippet>399</a></span><span class="kw">struct </span>ToAst&lt;<span class="lifetime">'a</span>&gt; {
+<a href=#400 id=400 data-nosnippet>400</a>    <span class="doccomment">/// Gives the types of fields, to decide where a type condition is needed.
+<a href=#401 id=401 data-nosnippet>401</a>    </span>schema: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Schema,
+<a href=#402 id=402 data-nosnippet>402</a>    <span class="doccomment">/// By the address of the selection set. A set that is used twice gives the same nodes.
+<a href=#403 id=403 data-nosnippet>403</a>    </span>converted: HashMap&lt;<span class="kw-2">*const </span>SelectionSet, Vec&lt;ast::Selection&gt;&gt;,
+<a href=#404 id=404 data-nosnippet>404</a>}
+<a href=#405 id=405 data-nosnippet>405</a><span class="kw">impl </span>ToAst&lt;<span class="lifetime">'_</span>&gt; {
+<a href=#406 id=406 data-nosnippet>406</a>    <span class="doccomment">/// The selections of `set`, wrapped in `... on` with its parent type if that differs from
+<a href=#407 id=407 data-nosnippet>407</a>    /// `enclosing_type`.
+<a href=#408 id=408 data-nosnippet>408</a>    </span><span class="kw">fn </span>selection_set(<span class="kw-2">&amp;mut </span><span class="self">self</span>, set: <span class="kw-2">&amp;</span>SelectionSet, enclosing_type: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;ast::Selection&gt; {
+<a href=#409 id=409 data-nosnippet>409</a>        <span class="kw">let </span>address = std::ptr::from_ref(set);
+<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>converted = <span class="kw">match </span><span class="self">self</span>.converted.get(<span class="kw-2">&amp;</span>address) {
+<a href=#411 id=411 data-nosnippet>411</a>            <span class="prelude-val">Some</span>(converted) =&gt; converted.clone(),
+<a href=#412 id=412 data-nosnippet>412</a>            <span class="prelude-val">None </span>=&gt; {
+<a href=#413 id=413 data-nosnippet>413</a>                <span class="kw">let </span>selections = set.selections.iter();
+<a href=#414 id=414 data-nosnippet>414</a>                <span class="kw">let </span>converted: Vec&lt;<span class="kw">_</span>&gt; =
+<a href=#415 id=415 data-nosnippet>415</a>                    selections.map(|selection| <span class="self">self</span>.selection(selection, <span class="kw-2">&amp;</span>set.parent_type)).collect();
+<a href=#416 id=416 data-nosnippet>416</a>                <span class="self">self</span>.converted.insert(address, converted.clone());
+<a href=#417 id=417 data-nosnippet>417</a>                converted
+<a href=#418 id=418 data-nosnippet>418</a>            }
+<a href=#419 id=419 data-nosnippet>419</a>        };
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">if </span>set.parent_type == enclosing_type {
+<a href=#421 id=421 data-nosnippet>421</a>            <span class="kw">return </span>converted;
+<a href=#422 id=422 data-nosnippet>422</a>        }
+<a href=#423 id=423 data-nosnippet>423</a>        <span class="macro">vec!</span>[ast::Selection::InlineFragment(Node::new(ast::InlineFragment {
+<a href=#424 id=424 data-nosnippet>424</a>            type_condition: <span class="prelude-val">Some</span>(set.parent_type.clone()),
+<a href=#425 id=425 data-nosnippet>425</a>            directives: Default::default(),
+<a href=#426 id=426 data-nosnippet>426</a>            selection_set: converted,
+<a href=#427 id=427 data-nosnippet>427</a>        }))]
+<a href=#428 id=428 data-nosnippet>428</a>    }
+<a href=#429 id=429 data-nosnippet>429</a>
+<a href=#430 id=430 data-nosnippet>430</a>    <span class="doccomment">/// One selection as syntax. A field or inline fragment keeps its written arguments and directives
+<a href=#431 id=431 data-nosnippet>431</a>    /// and gets the planned selections below it. A spread stays a spread.
+<a href=#432 id=432 data-nosnippet>432</a>    </span><span class="kw">fn </span>selection(<span class="kw-2">&amp;mut </span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span>Selection, parent_type: <span class="kw-2">&amp;</span>Name) -&gt; ast::Selection {
+<a href=#433 id=433 data-nosnippet>433</a>        <span class="kw">match </span>selection {
+<a href=#434 id=434 data-nosnippet>434</a>            Selection::Field(field) =&gt; {
+<a href=#435 id=435 data-nosnippet>435</a>                <span class="kw">let </span>selection_set = field.selection_set.as_ref().map_or_else(Vec::new, |set| {
+<a href=#436 id=436 data-nosnippet>436</a>                    <span class="kw">let </span>definition = <span class="self">self</span>.schema.type_field(parent_type, <span class="kw-2">&amp;</span>field.field.name);
+<a href=#437 id=437 data-nosnippet>437</a>                    <span class="kw">let </span>field_type = definition.map_or(<span class="kw-2">&amp;</span>set.parent_type, |field| field.ty.inner_named_type());
+<a href=#438 id=438 data-nosnippet>438</a>                    <span class="self">self</span>.selection_set(set, field_type)
+<a href=#439 id=439 data-nosnippet>439</a>                });
+<a href=#440 id=440 data-nosnippet>440</a>                <span class="kw">let </span><span class="kw-2">mut </span>syntax = field.field.clone();
+<a href=#441 id=441 data-nosnippet>441</a>                <span class="kw">if </span>!selection_set.is_empty() || !syntax.selection_set.is_empty() {
+<a href=#442 id=442 data-nosnippet>442</a>                    syntax.make_mut().selection_set = selection_set;
+<a href=#443 id=443 data-nosnippet>443</a>                }
+<a href=#444 id=444 data-nosnippet>444</a>                ast::Selection::Field(syntax)
+<a href=#445 id=445 data-nosnippet>445</a>            }
+<a href=#446 id=446 data-nosnippet>446</a>            Selection::InlineFragment(fragment) =&gt; {
+<a href=#447 id=447 data-nosnippet>447</a>                <span class="kw">let </span><span class="kw-2">mut </span>syntax = fragment.inline_fragment.clone().unwrap_or_else(|| {
+<a href=#448 id=448 data-nosnippet>448</a>                    Node::new(ast::InlineFragment {
+<a href=#449 id=449 data-nosnippet>449</a>                        type_condition: <span class="prelude-val">None</span>,
+<a href=#450 id=450 data-nosnippet>450</a>                        directives: Default::default(),
+<a href=#451 id=451 data-nosnippet>451</a>                        selection_set: Vec::new(),
+<a href=#452 id=452 data-nosnippet>452</a>                    })
+<a href=#453 id=453 data-nosnippet>453</a>                });
+<a href=#454 id=454 data-nosnippet>454</a>                <span class="kw">let </span>enclosing_type = syntax.type_condition.as_ref().unwrap_or(parent_type);
+<a href=#455 id=455 data-nosnippet>455</a>                <span class="kw">let </span>selection_set = <span class="self">self</span>.selection_set(<span class="kw-2">&amp;</span>fragment.selection_set, enclosing_type);
+<a href=#456 id=456 data-nosnippet>456</a>                syntax.make_mut().selection_set = selection_set;
+<a href=#457 id=457 data-nosnippet>457</a>                ast::Selection::InlineFragment(syntax)
+<a href=#458 id=458 data-nosnippet>458</a>            }
+<a href=#459 id=459 data-nosnippet>459</a>            Selection::FragmentSpread(spread) =&gt; {
+<a href=#460 id=460 data-nosnippet>460</a>                <span class="kw">let </span>new = || ast::FragmentSpread { fragment_name: spread.name.clone(), directives: Default::default() };
+<a href=#461 id=461 data-nosnippet>461</a>                ast::Selection::FragmentSpread(spread.fragment_spread.clone().unwrap_or_else(|| Node::new(new())))
+<a href=#462 id=462 data-nosnippet>462</a>            }
+<a href=#463 id=463 data-nosnippet>463</a>        }
+<a href=#464 id=464 data-nosnippet>464</a>    }
+<a href=#465 id=465 data-nosnippet>465</a>}
+<a href=#466 id=466 data-nosnippet>466</a>
+<a href=#467 id=467 data-nosnippet>467</a><span class="doccomment">/// A plan that a field needs, because its resolver or checker requires selections.
+<a href=#468 id=468 data-nosnippet>468</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#469 id=469 data-nosnippet>469</a></span><span class="kw">pub struct </span>FieldChildPlan {
+<a href=#470 id=470 data-nosnippet>470</a>    <span class="doccomment">/// Find the plan with this in the [`QueryPlanIndex`].
+<a href=#471 id=471 data-nosnippet>471</a>    </span><span class="kw">pub </span>required_selection_set_id: RequiredSelectionSetId,
+<a href=#472 id=472 data-nosnippet>472</a>    <span class="doccomment">/// The type that the plan is on.
+<a href=#473 id=473 data-nosnippet>473</a>    </span><span class="kw">pub </span>parent_type: Name,
+<a href=#474 id=474 data-nosnippet>474</a>    <span class="doccomment">/// The field with the resolver or checker.
+<a href=#475 id=475 data-nosnippet>475</a>    </span><span class="kw">pub </span>origin_coordinate: Coordinate,
+<a href=#476 id=476 data-nosnippet>476</a>}
+<a href=#477 id=477 data-nosnippet>477</a>
+<a href=#478 id=478 data-nosnippet>478</a><span class="doccomment">/// Gives the plans for the type checkers of a field's value.
+<a href=#479 id=479 data-nosnippet>479</a>///
+<a href=#480 id=480 data-nosnippet>480</a>/// This is a lookup and not a map, because an interface can have many implementations, while
+<a href=#481 id=481 data-nosnippet>481</a>/// execution only needs the one that a field resolved to.
+<a href=#482 id=482 data-nosnippet>482</a></span><span class="kw">pub trait </span>FieldTypeChildPlans: Send + Sync {
+<a href=#483 id=483 data-nosnippet>483</a>    <span class="doccomment">/// The plans of what the type checkers of `object_type` require. Empty if it has none.
+<a href=#484 id=484 data-nosnippet>484</a>    ///
+<a href=#485 id=485 data-nosnippet>485</a>    /// Fails if a plan cannot be built.
+<a href=#486 id=486 data-nosnippet>486</a>    </span><span class="kw">fn </span>plans_for(<span class="kw-2">&amp;</span><span class="self">self</span>, object_type: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Arc&lt;QueryPlan&gt;&gt;, Throwable&gt;;
+<a href=#487 id=487 data-nosnippet>487</a>}
+<a href=#488 id=488 data-nosnippet>488</a><span class="doccomment">/// For fields that have no objects as values.
+<a href=#489 id=489 data-nosnippet>489</a></span><span class="kw">pub struct </span>NoChildPlans;
+<a href=#490 id=490 data-nosnippet>490</a><span class="kw">impl </span>FieldTypeChildPlans <span class="kw">for </span>NoChildPlans {
+<a href=#491 id=491 data-nosnippet>491</a>    <span class="kw">fn </span>plans_for(<span class="kw-2">&amp;</span><span class="self">self</span>, _object_type: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;Arc&lt;QueryPlan&gt;&gt;, Throwable&gt; {
+<a href=#492 id=492 data-nosnippet>492</a>        <span class="prelude-val">Ok</span>(Vec::new())
+<a href=#493 id=493 data-nosnippet>493</a>    }
+<a href=#494 id=494 data-nosnippet>494</a>}
+</code></pre></div></section></main></body></html>

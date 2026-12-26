@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["collect_variable_references","collect_variable_references_following_fragments"]};

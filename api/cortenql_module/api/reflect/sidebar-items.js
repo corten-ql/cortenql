@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["NotComposite"],"trait":["CompositeField","CompositeOutput","Connection","Edge","Field","GraphQLType","Mutation","NodeObject","NodeOutput","OutputField","Query","RootObjectField"]};

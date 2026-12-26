@@ -1,0 +1,86 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="`enter_*` is called before the children of a node, and `leave_*` after them."><title>QueryVisitor in cortenql_graphql::query_traverser - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="cortenql_graphql" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../../theme.css"><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc trait"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<rustdoc-topbar><h2><a href="#">QueryVisitor</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../cortenql_graphql/index.html">cortenql_<wbr>graphql</a><span class="version">0.2.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Query<wbr>Visitor</a></h2><h3><a href="#provided-methods">Provided Methods</a></h3><ul class="block"><li><a href="#method.enter_field" title="enter_field">enter_field</a></li><li><a href="#method.enter_fragment_definition" title="enter_fragment_definition">enter_fragment_definition</a></li><li><a href="#method.enter_fragment_spread" title="enter_fragment_spread">enter_fragment_spread</a></li><li><a href="#method.enter_inline_fragment" title="enter_inline_fragment">enter_inline_fragment</a></li><li><a href="#method.leave_field" title="leave_field">leave_field</a></li><li><a href="#method.leave_fragment_definition" title="leave_fragment_definition">leave_fragment_definition</a></li><li><a href="#method.leave_fragment_spread" title="leave_fragment_spread">leave_fragment_spread</a></li><li><a href="#method.leave_inline_fragment" title="leave_inline_fragment">leave_inline_fragment</a></li></ul><h3><a href="#implementors">Implementors</a></h3></section><div id="rustdoc-modnav"><h2><a href="index.html">In cortenql_<wbr>graphql::<wbr>query_<wbr>traverser</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">cortenql_graphql</a>::<wbr><a href="index.html">query_traverser</a></div><h1>Trait <span class="trait">Query<wbr>Visitor</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/cortenql_graphql/query_traverser.rs.html#34-67">Source</a> </span></div><pre class="rust item-decl"><code>pub trait QueryVisitor {
+    // Provided methods
+    fn <a href="#method.enter_field" class="fn">enter_field</a>(
+        &amp;mut self,
+        env: &amp;<a class="struct" href="struct.FieldEnvironment.html" title="struct cortenql_graphql::query_traverser::FieldEnvironment">FieldEnvironment</a>&lt;'_&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+<span class="item-spacer"></span>    fn <a href="#method.leave_field" class="fn">leave_field</a>(
+        &amp;mut self,
+        env: &amp;<a class="struct" href="struct.FieldEnvironment.html" title="struct cortenql_graphql::query_traverser::FieldEnvironment">FieldEnvironment</a>&lt;'_&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+<span class="item-spacer"></span>    fn <a href="#method.enter_inline_fragment" class="fn">enter_inline_fragment</a>(
+        &amp;mut self,
+        fragment: &amp;Node&lt;InlineFragment&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+<span class="item-spacer"></span>    fn <a href="#method.leave_inline_fragment" class="fn">leave_inline_fragment</a>(
+        &amp;mut self,
+        fragment: &amp;Node&lt;InlineFragment&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+<span class="item-spacer"></span>    fn <a href="#method.enter_fragment_spread" class="fn">enter_fragment_spread</a>(
+        &amp;mut self,
+        spread: &amp;Node&lt;FragmentSpread&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+<span class="item-spacer"></span>    fn <a href="#method.leave_fragment_spread" class="fn">leave_fragment_spread</a>(
+        &amp;mut self,
+        spread: &amp;Node&lt;FragmentSpread&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+<span class="item-spacer"></span>    fn <a href="#method.enter_fragment_definition" class="fn">enter_fragment_definition</a>(
+        &amp;mut self,
+        fragment: &amp;Node&lt;FragmentDefinition&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+<span class="item-spacer"></span>    fn <a href="#method.leave_fragment_definition" class="fn">leave_fragment_definition</a>(
+        &amp;mut self,
+        fragment: &amp;Node&lt;FragmentDefinition&gt;,
+    ) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt; { ... }
+}</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p><code>enter_*</code> is called before the children of a node, and <code>leave_*</code> after them.</p>
+<p>Every method does nothing by default. An <code>Err</code> from any of them stops the traversal and is returned by
+<a href="fn.traverse_query.html" title="fn cortenql_graphql::query_traverser::traverse_query"><code>traverse_query</code></a>.</p>
+</div></details><h2 id="provided-methods" class="section-header">Provided Methods<a href="#provided-methods" class="anchor">§</a></h2><div class="methods"><details class="toggle method-toggle" open><summary><section id="method.enter_field" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#36-38">Source</a><h4 class="code-header">fn <a href="#method.enter_field" class="fn">enter_field</a>(&amp;mut self, env: &amp;<a class="struct" href="struct.FieldEnvironment.html" title="struct cortenql_graphql::query_traverser::FieldEnvironment">FieldEnvironment</a>&lt;'_&gt;) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called for a field before its selections are visited.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="method.leave_field" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#40-42">Source</a><h4 class="code-header">fn <a href="#method.leave_field" class="fn">leave_field</a>(&amp;mut self, env: &amp;<a class="struct" href="struct.FieldEnvironment.html" title="struct cortenql_graphql::query_traverser::FieldEnvironment">FieldEnvironment</a>&lt;'_&gt;) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called for a field after its selections have been visited.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="method.enter_inline_fragment" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#44-46">Source</a><h4 class="code-header">fn <a href="#method.enter_inline_fragment" class="fn">enter_inline_fragment</a>(
+    &amp;mut self,
+    fragment: &amp;Node&lt;InlineFragment&gt;,
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called for an inline fragment before its selections.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="method.leave_inline_fragment" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#48-50">Source</a><h4 class="code-header">fn <a href="#method.leave_inline_fragment" class="fn">leave_inline_fragment</a>(
+    &amp;mut self,
+    fragment: &amp;Node&lt;InlineFragment&gt;,
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called for an inline fragment after its selections.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="method.enter_fragment_spread" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#52-54">Source</a><h4 class="code-header">fn <a href="#method.enter_fragment_spread" class="fn">enter_fragment_spread</a>(
+    &amp;mut self,
+    spread: &amp;Node&lt;FragmentSpread&gt;,
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called for every spread, before the fragment it names. The fragment itself is only entered the first time.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="method.leave_fragment_spread" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#56-58">Source</a><h4 class="code-header">fn <a href="#method.leave_fragment_spread" class="fn">leave_fragment_spread</a>(
+    &amp;mut self,
+    spread: &amp;Node&lt;FragmentSpread&gt;,
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called for every spread, after the fragment it names.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="method.enter_fragment_definition" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#60-62">Source</a><h4 class="code-header">fn <a href="#method.enter_fragment_definition" class="fn">enter_fragment_definition</a>(
+    &amp;mut self,
+    fragment: &amp;Node&lt;FragmentDefinition&gt;,
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called the first time a fragment is reached, before its selections.</p>
+</div></details><details class="toggle method-toggle" open><summary><section id="method.leave_fragment_definition" class="method"><a class="src rightside" href="../../src/cortenql_graphql/query_traverser.rs.html#64-66">Source</a><h4 class="code-header">fn <a href="#method.leave_fragment_definition" class="fn">leave_fragment_definition</a>(
+    &amp;mut self,
+    fragment: &amp;Node&lt;FragmentDefinition&gt;,
+) -&gt; <a class="enum" href="https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html" title="enum core::result::Result">Result</a>&lt;<a class="primitive" href="https://doc.rust-lang.org/1.100.1/std/primitive.unit.html">()</a>, Throwable&gt;</h4></section></summary><div class="docblock"><p>Called after the selections of a fragment, once per fragment.</p>
+</div></details></div><h2 id="dyn-compatibility" class="section-header">Dyn Compatibility<a href="#dyn-compatibility" class="anchor">§</a></h2><div class="dyn-compatibility-info"><p>This trait <b>is</b> <a href="https://doc.rust-lang.org/1.100.1/reference/items/traits.html#dyn-compatibility">dyn compatible</a>.</p><p><i>In older versions of Rust, dyn compatibility was called "object safety".</i></p></div><h2 id="implementors" class="section-header">Implementors<a href="#implementors" class="anchor">§</a></h2><div id="implementors-list"></div><script src="../../trait.impl/cortenql_graphql/query_traverser/trait.QueryVisitor.js" async></script></section></div></main></body></html>

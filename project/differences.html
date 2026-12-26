@@ -1,0 +1,356 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Differences from upstream - CortenQL</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="A GraphQL framework for Rust services that many teams contribute to. A port of Airbnb Viaduct.">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-f3d3a48f.svg">
+        <link rel="shortcut icon" href="../favicon-44fa5609.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="../theme/site-313269e1.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "coal";
+            window.path_to_searchindex_js = "../searchindex-e3b04a20.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-6e860a15.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">CortenQL</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/corten-ql/cortenql" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="differences-from-airbnb-viaduct"><a class="header" href="#differences-from-airbnb-viaduct">Differences from Airbnb Viaduct</a></h1>
+<p>The engine follows upstream at the commit in <code>NOTICE</code>: what a query returns, how errors look, batching and incremental delivery are the same, and upstream’s tests for them are ported. This lists what is different on purpose.</p>
+<h2 id="not-ported"><a class="header" href="#not-ported">Not ported</a></h2>
+<ul>
+<li>Engine 2 and the flags that choose between engines</li>
+<li>the hook that replaces resolvers at startup, for example to run them on another server</li>
+<li>the Java API, the Gradle plugins and the build logic</li>
+<li>the bytecode generators and the Kotlin compiler plugin; <code>cortenql_codegen</code> replaces them</li>
+<li>the binary schema format, the schema builder and the converters to graphql-java</li>
+<li>loading modules, schema files and <code>scopes.yaml</code> from class path resources</li>
+<li>shadow field execution, which runs a resolver twice to compare the results</li>
+<li>dependency injection through an injector of the service</li>
+<li>what only Airbnb’s own installation uses, such as the “Airbnb mode” of the builder with <code>@bypassPolicyCheck</code>, which turns off access checks from a query</li>
+<li>the generators of random schemas and values, and the JVM benchmarks</li>
+</ul>
+<h2 id="setting-up-a-service"><a class="header" href="#setting-up-a-service">Setting up a service</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Upstream</th><th>Here</th></tr>
+</thead>
+<tbody>
+<tr><td><code>BasicViaductFactory</code>, <code>ViaductBuilder</code> find everything on the class path</td><td><code>CortenQL::builder()</code> gets the schema and the modules as values</td></tr>
+<tr><td>a flag manager</td><td>plain builder methods</td></tr>
+<tr><td><code>build()</code></td><td><code>build().await</code></td></tr>
+<tr><td><code>registerSchema</code> (deprecated)</td><td>not there</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="writing-resolvers"><a class="header" href="#writing-resolvers">Writing resolvers</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Upstream</th><th>Here</th></tr>
+</thead>
+<tbody>
+<tr><td><code>@Resolver</code> on a class that extends a generated base class</td><td><code>#[resolver]</code> on an async function, whose context names a generated field marker</td></tr>
+<tr><td>the injector creates resolvers</td><td>what a resolver needs is a parameter, <code>database: &amp;Database</code>, found by its type in what the app gives or the module makes</td></tr>
+<tr><td><code>ctx.arguments.name</code></td><td><code>ctx.arguments().name()?</code></td></tr>
+<tr><td><code>getName()</code> and <code>getNameOrThrow()</code></td><td><code>name()</code> and <code>name_or_throw()</code>, both returning <code>Result</code></td></tr>
+<tr><td><code>FieldValue.ofValue</code> / <code>ofError</code></td><td><code>Ok</code> / <code>Err</code></td></tr>
+<tr><td>interfaces and unions</td><td>enums</td></tr>
+<tr><td><code>@GraphQLOperation</code> and <code>@GraphQLFragment</code> objects</td><td>strings, and <code>#[fragment]</code> on a constant for fragments that a module shares</td></tr>
+<tr><td>the resolver name in errors, logs and metrics is the class name</td><td>the path of the function, such as <code>books::price</code></td></tr>
+<tr><td>values of generated enums <code>NEW_HOPE</code></td><td><code>NewHope</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Subscriptions are not in upstream. Here a field of the subscription type has <code>@resolver</code>, and its function gets a <code>SubscriptionContext</code> and returns a stream. There is no batching and no selective resolver for them, they cannot require fields, and <code>ctx.query</code> only works before the resolver returns its stream.</p>
+<p>Builders of generated types collect the first error and report it from <code>build()</code>.</p>
+<h2 id="behaviour"><a class="header" href="#behaviour">Behaviour</a></h2>
+<ul>
+<li>Cursors start with <code>__cortenql:idx:</code> in place of <code>__viaduct:idx:</code> before they are encoded, and the rest of the format is the same. Cursors of this project and of upstream are not interchangeable: each refuses the other’s.</li>
+<li>The error codes are <code>CORTENQL_INTERNAL_ENGINE_EXCEPTION</code>, <code>CORTENQL_FIELD_FETCHING_EXCEPTION</code> and <code>CORTENQL_RESOLVER_OUTPUT_MISSING_FIELD</code>. Upstream’s start with <code>VIADUCT_</code>, so a client that matches on them has to know which service it talks to.</li>
+<li>Upstream’s directive <code>@tenantLocal</code> is <code>@inaccessible</code>, the name that Apollo Federation has for a field that clients cannot see. It does the same as upstream’s.</li>
+<li><code>@parent</code> can lead to an object from a selective resolver, which is told every field that is needed of it, and <code>@inaccessible</code> can hide a field of any type. Upstream refuses both.</li>
+<li>Upstream’s <code>TenantUsageException</code> and <code>TenantResolverException</code> are <code>UsageException</code> and <code>ResolverException</code>, because a tenant is called a module here. The message of an error starts with this name, as in <code>UsageException: Invalid GlobalID: "junk"</code>, and <code>fullyQualifiedErrorClass</code> in its extensions has it too.</li>
+<li>Syntax errors have other texts, because the parser is another one.</li>
+<li>An operation name <code>""</code> counts as no name when introspection is checked.</li>
+<li>A query that takes too much work to validate is refused with the error <code>MaxValidationStepsExceeded</code>. graphql-java can limit the size of queries, but upstream turns that off.</li>
+<li>An operation can select at most 10,000 fields, and at most 500 about the schema, with fragments written out. The lists of <code>__Type</code>, such as <code>fields</code>, cannot be selected below themselves. graphql-java has such rules as well, but upstream turns them off.</li>
+<li>The arguments of an operation can take at most 32 MiB together, where a variable counts wherever it is used. Upstream needs no limit, since on the JVM all uses share one value.</li>
+<li>A client without access to a field only gets the error of the access check, also if the field failed or is an object that is not there. Upstream shows why the field failed, or null without an error. The same holds for a resolver that requires the field.</li>
+<li>A null in a <code>@oneOf</code> input is also an error if the input is written as a single value for a list, or for a list of lists. graphql-java lets it past.</li>
+<li>The response to a request that was refused, because of its syntax, validation or variables, has no <code>data</code>, as the specification says. Upstream has <code>data: null</code>.</li>
+<li>The variables of a request have to fit the schema of the client, as the rest of the document does. The ported code checked them against the full schema.</li>
+<li>A variable has to be of the type that it is declared with, as the specification says: <code>"true"</code> is not a <code>Boolean</code>, <code>"5"</code> is not an <code>Int</code> and <code>5</code> is not a <code>String</code>. Upstream converts these with the <code>LegacyCoercingInputInterceptor</code> of graphql-java, which is there for clients from before graphql-java was strict. An <code>ID</code> can still be a number, and a <code>Long</code> or a <code>BigDecimal</code> can still be text, which JavaScript needs for large ones.</li>
+<li>A <code>BigInteger</code> with an exponent above 500, such as <code>1e10000</code>, is an error, because writing it out takes much more memory than the request. Upstream accepts it.</li>
+<li>No mutation runs after one that makes the data null, such as a failed field that is <code>Int!</code>, as the specification says. The same holds within the objects that group mutations. Upstream runs the others and then answers null.</li>
+<li>After each mutation field, nodes and required fields of the query type are loaded again, and <code>ctx.query</code> in the resolver of a mutation reads nodes again each time. Upstream loads them once for the whole request, so the second mutation of a request answers with the data from before it.</li>
+<li>A resolver that waits for a node that waits for this resolver gets an error. Upstream waits forever.</li>
+<li>A variable of required selections that comes from an argument has no value if the client leaves the argument out, so the default value of the required field applies. Upstream passes null.</li>
+<li>A variable that takes its value from a field and can be null does not fit an argument like <code>Int! = 5</code>, and a single value that can be null does not fit <code>[Int]!</code>. Upstream accepts both, and a request fails if the value is null.</li>
+<li>The declared type of a computed variable has to exist and to fit where the variable is used. Upstream only checks its form.</li>
+<li>The operations of <code>ctx.query</code> and <code>ctx.mutation</code> are validated against the full schema before they run. Upstream only looks up their fields, so it accepts a field with two different arguments, a variable that is not declared, and a mutation in <code>ctx.query</code>.</li>
+<li>A variable of <code>ctx.query</code> and <code>ctx.mutation</code> needs a value, unless its declared type is nullable or it has a default value. Upstream leaves out the argument, so a misspelled name can turn the list of one user into the list of all.</li>
+<li><code>ctx.query</code> and <code>ctx.mutation</code> give an empty object if <code>@skip</code> or <code>@include</code> leaves out all of their fields, as the specification says. Upstream fails.</li>
+<li>If a field fails because of a field with the same path, as a required field or in <code>ctx.query</code>, the error has the reason. Upstream has an internal error in its place.</li>
+<li>Operations that resolvers start can be at most 100 within each other. Upstream has no limit.</li>
+<li>A resolver can return an object that the engine gave it, such as one from <code>ctx.query</code>. Its fields are found by name and arguments, and one that was not selected is an error. Upstream finds them by alias, and gives null for the others.</li>
+<li>A wrong ID in <code>nodes(ids:)</code> is null with an error at its place, and the other nodes stay. Upstream fails the field, which makes the whole answer null.</li>
+<li>If a node resolver sets another ID than the requested one, that node is an error. Upstream answers with the requested ID and the data of the other object.</li>
+<li>The ID of a node of another type is refused for an argument or a field with <code>@idOf</code>. Upstream passes it to the resolver, whose <code>internalID</code> is then that of the other object.</li>
+<li>A scope that can see a field but not its required argument, or an input type but not its required field, is an error when the service starts. Upstream starts, and each request of such a client fails.</li>
+<li>An object or an enum value that the schema of the client does not have is an error in the response. Upstream answers with it, since it only checks the query against that schema.</li>
+<li><code>node(id:)</code> in the query of a client only knows the types of the schema of the client. Upstream calls the resolver of a hidden type.</li>
+<li>A fragment on an interface or a union only applies to the types that have it in the schema of the client. Upstream decides that with the full schema, so a client gets hidden fields if a type implements the interface in another scope.</li>
+<li><code>__schema</code> and <code>__type</code> answer from the schema of the client at any depth. The ported code used the full schema below a field that returns <code>Query</code>.</li>
+<li><code>defaultValue</code> in introspection has no input fields and enum values that the schema of the client does not have. Upstream shows the default as it is in the full schema.</li>
+<li>Cancelling a request means dropping its future. Nothing runs afterwards, so there is no cleanup phase.</li>
+<li>A result that is still pending is a future, which makes progress while something waits for it. Upstream has a <code>Deferred</code> with callbacks. Work that has to go on by itself is a task of the <code>RequestScope</code>.</li>
+<li>Every 16 levels of nested objects, fetching and completing go on in a task of their own, so that deep queries do not overflow the stack. On the JVM such a request fails with a <code>StackOverflowError</code>; here it would end the process.</li>
+<li>A reference to a node or a root field that is read after its request ended fails as cancelled. Upstream still gives the data.</li>
+<li>A variable can be used for a typed argument and inside of a <code>JSON</code> literal in the same request, as in <code>track(id: $id, properties: {id: $id})</code>. In upstream’s code the two types are combined, which fails, because <code>ID!</code> is not <code>JSON</code>.</li>
+<li>A field can be selected through several interfaces that give it different interfaces or unions as its type. Upstream only combines a type with an object type that belongs to it, and throws an exception for any other pair.</li>
+<li>A variable that is null counts as false in <code>@skip</code> and <code>@include</code>, as the specification says. Upstream gives no response at all for such a request, only an exception to the caller (finding 001).</li>
+<li>A field whose argument is non-null but gets a null from a variable fails on its own, and the other fields are answered, as the specification says. Upstream gives no response at all for such a request, only an exception to the caller (finding 002).</li>
+<li>If everything below an object is skipped, in a subquery of a resolver or below a reference to a root field, the object is still resolved, with <code>__typename</code> selected on it. In upstream the subquery never ends, and the reference is an error (findings 022 and 021).</li>
+<li>If an argument has a default in an interface and another one, or none, in the object type, a resolver can require the field through the interface. It gets the value for the default of the object type, which is the one that the engine uses. In upstream it waits forever for the other one (finding 032).</li>
+<li>An item of a list that does not fit its type, such as an object of an impossible type, is null with an error, and the other items stay, as the specification says. In upstream the whole list is null (finding 006).</li>
+<li>If one field of an object from a selective resolver fails, only that field is null, as with other resolvers. In upstream the whole object is null if the field has an object, an interface or a union as its type (finding 016).</li>
+<li>A selective resolver is called once and is told everything that is needed of its object, also by other resolvers and by access checks. In upstream it only sees what is selected on its field. If the flag for materialization is on, it runs again for what is missing, and otherwise that is missing for the others.</li>
+<li>An access check that requires a field that a resolver left out of its object gets an error, so access is denied. So it does for a null where the type does not allow one. In upstream it reads null, and can allow access because of that.</li>
+<li>A resolver that reads a field gets an error in the same cases, both in what it requires and in what it queries. In upstream it reads null (finding 038).</li>
+<li>A field that requires other fields of its object is answered directly below a field with the same name, as in <code>parent { parent { name } }</code>, also if the data is from a selective resolver. In upstream the inner field is null with an internal error (finding 018).</li>
+<li>The rules for schemas, such as that a field with arguments has <code>@resolver</code>, are also checked when a service starts, for the schema of all modules. The ported code checks them only when code is generated. So the engine never reads a field with arguments from the object of another resolver, except if the validation of resolvers is lenient (finding 033).</li>
+<li>A schema is refused if the default value of an input field leads back to itself, as in <code>input I { a: I = {} }</code>. The specification forbids it since September 2025. Here it would overflow the stack in a request, which ends the process.</li>
+<li><code>@resolver(isSelective: true)</code> is refused on a field whose type is a scalar or an enum, because it has no effect there. The ported rules accept it.</li>
+<li>A default value for an argument or an input field with <code>@idOf</code> has to be the ID of such a node, or the service does not start. The ported code failed in each request that used the default.</li>
+<li>SDL output keeps the <code>schema</code> definition and scalar extensions.</li>
+<li>Float literals in a schema keep the text they were written with.</li>
+</ul>
+<h2 id="instrumentation"><a class="header" href="#instrumentation">Instrumentation</a></h2>
+<p>One trait, <code>Instrumentation</code>, replaces the instrumentations of graphql-java and those of resolvers. It has three hooks: around the request, around its operation and around each call of a resolver. State for a request comes from <code>for_request</code>. An instrumentation cannot watch or change what is inside these steps, such as parsing, validation, a field without a resolver, a list or an access check.</p>
+<p>The engine writes fields that it only reads from memory straight into the response, without a result or parameters for each of them. The items of a list from a resolver only get theirs if somebody needs them, such as a resolver that requires the list. Upstream always creates these. The response is the same.</p>
+<p>It also completes the response after fetching, unless something fails or the operation has a <code>@defer</code>. Upstream always completes while it fetches.</p>
+<p>The histogram <code>cortenql.field</code> has the calls of the resolvers of fields, without the access checks and the fields that they wait for. Upstream times the fetch of every field.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../project/viaduct.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../project/correctness.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../project/viaduct.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../project/correctness.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../theme/site-004e2a5b.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ChildKey","SchemaChild"],"fn":["get_children_for_type","input_values"],"struct":["GraphQLSchema","SchemaProblem"]};

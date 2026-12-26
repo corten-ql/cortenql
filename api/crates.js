@@ -1,0 +1,2 @@
+window.ALL_CRATES = ["cortenql","cortenql_codegen","cortenql_engine","cortenql_errors","cortenql_graphql","cortenql_macros","cortenql_module","cortenql_service"];
+//{"start":21,"fragment_lengths":[10,19,18,18,19,18,18,19]}

@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Generates the Rust types of a schema, and its text as the constant `SDL`, in the module where it is called. `cortenql::module!()` calls it for you."><title>schema in cortenql - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="cortenql" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../theme.css"><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc macro"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<rustdoc-topbar><h2><a href="#">schema</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../cortenql/index.html">cortenql</a><span class="version">0.2.0</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="index.html">cortenql</a></div><h1>Macro <span class="macro">schema</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/cortenql_macros/lib.rs.html#52">Source</a> </span></div><pre class="rust item-decl"><code>schema!() { <span class="comment">/* proc-macro */</span> }</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Generates the Rust types of a schema, and its text as the constant <code>SDL</code>, in the module where it is called.
+<code>cortenql::module!()</code> calls it for you.</p>
+<p>Without arguments, the schema is in the folder <code>schema</code> next to the <code>Cargo.toml</code> of the package that calls the
+macro: all files that end with <code>.graphqls</code> or <code>.graphql</code>, also in the folders below, sorted by path. If
+the package is in a folder <code>modules</code>, the other packages there are modules of the same app. Then there are Rust
+types for the schemas of all of them and for the <code>schema</code> folder of the app, if it has one, so modules can refer
+to each other’s types without depending on each other. <code>SDL</code> has only the package’s own files. Fields with
+<code>@backingData</code> of other modules are left out, since their Rust types are private to those modules.</p>
+<p>With arguments, the schema is made of the listed files alone, in this order. They are string literals, and a
+comma at the end is allowed. Paths are relative to the <code>Cargo.toml</code> of the package, and they may lead out of it
+with <code>..</code>; absolute paths are refused.</p>
+<p>The files must be UTF-8, and they do not contain CortenQL’s own definitions. The code exists only in the
+compiler: nothing is written to the sources. Cargo builds the crate again when one of the files changes or is
+removed. It does not see a file that is new in a folder until a source file of the crate changes too; in a
+debug build, <code>compose</code> fails and says so. <code>SDL</code> is the text of the files in their order, each followed by a newline,
+and it is what a <code>Module</code> gives to the service.</p>
+<p>It is a compile error if a file cannot be read or the schema is not valid; the message names the file. Call
+the macro once in a module, since each call defines <code>SDL</code>.</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="kw">mod </span>schema {
+    <span class="macro">cortenql::schema!</span>();
+}
+
+<span class="kw">mod </span>listed {
+    <span class="macro">cortenql::schema!</span>(<span class="string">"schemas/query.graphqls"</span>, <span class="string">"schemas/film.graphqls"</span>);
+}</code></pre></div></div></details></section></div></main></body></html>

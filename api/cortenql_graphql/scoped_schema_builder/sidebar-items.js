@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SchemaScopingMode","SchemaView"],"struct":["ScopeSet","ScopedGraphQLSchema","ScopedSchemaBuilder"]};

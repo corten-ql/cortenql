@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["GRAPHQL_SPECIFICATION_SCALARS"],"struct":["TypeDefinitionRegistry"]};

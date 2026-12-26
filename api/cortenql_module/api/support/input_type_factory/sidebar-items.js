@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["arguments_input_type","input_object_type"]};

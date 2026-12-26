@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["global_id_type_input","id_of_directive"]};

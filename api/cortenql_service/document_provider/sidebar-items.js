@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MAXIMUM_BYTES"],"struct":["CachingPreparsedDocumentProvider"],"type":["DocumentProviderFactory"]};

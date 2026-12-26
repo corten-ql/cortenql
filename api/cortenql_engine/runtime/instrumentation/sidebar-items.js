@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["chained"],"struct":["NoInstrumentation","OperationCall","ResolverCall"],"trait":["Instrumentation"],"type":["Call","ExecuteRequest"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["builtin_resolvers","document_provider","engine_configuration","engine_factory","query_limits","schema_factory"]};

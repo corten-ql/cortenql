@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["coord","coordinates","covers","hash","project_owned_selections","relation","to_document","to_fragment_definition"],"struct":["EngineSelectionSetFactoryImpl","EngineSelectionSetImpl","ProjectedEngineSelectionSet"]};

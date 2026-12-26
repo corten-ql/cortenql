@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["batch_by_custom_grouping","batch_by_own_fields","batch_by_same_selection","selections"],"struct":["Group"]};

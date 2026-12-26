@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["ByCoordinate","CheckerDispatcherImpl","DispatcherRegistry"],"trait":["CheckerDispatcher","EngineObjectDataFactory","FieldResolverDispatcher","NodeResolverDispatcher","RequiredSelectionSetRegistry"]};

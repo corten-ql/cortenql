@@ -1,0 +1,77 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Makes a function a resolver, which `cortenql::module!` and `resolvers!` find. Goes on an `async fn`."><title>resolver in cortenql_macros - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../" data-static-root-path="../static.files/" data-current-crate="cortenql_macros" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../static.files/storage-41dd4d93.js"></script><script defer src="sidebar-items.js"></script><script defer src="../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../theme.css"><link rel="alternate icon" type="image/png" href="../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../static.files/favicon-044be391.svg"></head><body class="rustdoc attr"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<rustdoc-topbar><h2><a href="#">resolver</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../cortenql_macros/index.html">cortenql_<wbr>macros</a><span class="version">0.2.0</span></h2></div><div class="sidebar-elems"><div id="rustdoc-modnav"></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="index.html">cortenql_macros</a></div><h1>Attribute Macro <span class="attr">resolver</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../src/cortenql_macros/lib.rs.html#142-144">Source</a> </span></div><pre class="rust item-decl"><code>#[resolver]</code></pre><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Makes a function a resolver, which <code>cortenql::module!</code> and <code>resolvers!</code> find. Goes on an <code>async fn</code>.</p>
+<p>The first parameter says what the function resolves:</p>
+<div class="table"><table><thead><tr><th>First parameter</th><th>Resolves</th><th>Returns</th></tr></thead><tbody>
+<tr><td><code>FieldContext&lt;query::Book&gt;</code></td><td>a field with <code>@resolver</code></td><td><code>FieldResult&lt;query::Book&gt;</code></td></tr>
+<tr><td><code>BatchFieldContext&lt;query::Book&gt;</code></td><td>a field with <code>@resolver(isBatching: true)</code></td><td><code>BatchFieldResult&lt;query::Book&gt;</code></td></tr>
+<tr><td><code>NodeContext&lt;Book&gt;</code></td><td>a node of a type with <code>@resolver</code></td><td><code>NodeResult&lt;Book&gt;</code></td></tr>
+<tr><td><code>BatchNodeContext&lt;Book&gt;</code></td><td>nodes of a type with <code>@resolver(isBatching: true)</code></td><td><code>BatchNodeResult&lt;Book&gt;</code></td></tr>
+<tr><td><code>SubscriptionContext&lt;subscription::Sold&gt;</code></td><td>a field of the subscription type</td><td><code>SubscriptionResult&lt;subscription::Sold&gt;</code></td></tr>
+</tbody></table>
+</div>
+<p>The attribute reads these names, so do not rename them in an import. The results are other names for a <code>Result</code>, so
+<code>Result&lt;String&gt;</code> is also right for a field of type <code>String!</code>.</p>
+<p>Each further parameter is a service, such as a database: a <code>&amp;T</code>, or an <code>Arc&lt;T&gt;</code> if the function has to keep it. <code>T</code>
+can be a trait, as in <code>&amp;dyn Clock</code>. It gets the service of its type: one that the app gives with
+<code>compose(...)?.provide(...)</code>, or else one that the module makes with <a href="attr.provide.html" title="attr cortenql_macros::provide"><code>#[provide]</code></a>. The services are
+looked up once, when the service is built, and it does not start if one is missing.</p>
+<p>The resolver of a field, except for a mutation or a subscription, can require selections, which the engine resolves
+before it runs the resolver:</p>
+<ul>
+<li><code>object = "..."</code>: fields of the object that has the field. Read them with <code>ctx.object_value()</code>.</li>
+<li><code>query = "..."</code>: fields of the query type. Read them with <code>ctx.query_value()</code>.</li>
+<li><code>variables(name = argument("path"))</code>: variables of the two, such as <code>$name</code>. The value is an argument of the
+field, or with <code>object_field</code> or <code>query_field</code> a field that is required. Paths have dots between the names.</li>
+<li><code>provider = function</code>: an async function that computes variables from the arguments of the field. Their source is
+<code>computed</code>, with their type, as in <code>variables(first = computed("Int!"))</code>. <code>VariablesProvider</code> has an example.
+The field fails if the function does not return exactly these names, or a value that does not have its type.</li>
+</ul>
+<p><code>object</code> and <code>query</code> take a string literal with a list of fields or a document of fragments, as <code>Requirements</code>
+describes. The build of the service checks it against the schema, and the compiler does not.</p>
+<p>The function is not changed, so Rust code can call it as well. The attribute writes a struct with the services, whose
+<code>impl</code> of the trait calls the function, and adds an entry to a list that the linker collects, with the path of the
+Rust module, so that <code>resolvers!</code> can take the resolvers of its module.</p>
+
+<div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="attr">#[resolver]
+</span><span class="kw">async fn </span>greeting(<span class="kw">_</span>: FieldContext&lt;query::Greeting&gt;) -&gt; FieldResult&lt;query::Greeting&gt; {
+    <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(<span class="string">"Hello, World!"</span>.into()))
+}
+
+<span class="comment">// Needs two other fields of the user:
+</span><span class="attr">#[resolver(object = <span class="string">"firstname lastname"</span>)]
+</span><span class="kw">async fn </span>full_name(ctx: FieldContext&lt;user::FullName&gt;) -&gt; FieldResult&lt;user::FullName&gt; {
+    <span class="kw">let </span>user = ctx.object_value().<span class="kw">await</span><span class="question-mark">?</span>;
+    <span class="prelude-val">Ok</span>(<span class="macro">format!</span>(<span class="string">"{} {}"</span>, user.firstname_or_throw()<span class="question-mark">?</span>, user.lastname_or_throw()<span class="question-mark">?</span>))
+}
+
+<span class="comment">// Needs a service:
+</span><span class="attr">#[resolver]
+</span><span class="kw">async fn </span>create_user(ctx: FieldContext&lt;mutation::CreateUser&gt;, database: <span class="kw-2">&amp;</span>Database) -&gt; FieldResult&lt;mutation::CreateUser&gt; {
+    <span class="kw">let </span>input = ctx.arguments().input()<span class="question-mark">?</span>;
+    <span class="kw">let </span>id = database.add(<span class="kw-2">&amp;</span>input.firstname()<span class="question-mark">?</span>, <span class="kw-2">&amp;</span>input.lastname()<span class="question-mark">?</span>);
+    ctx.node_ref(<span class="kw-2">&amp;</span>GlobalID::new(id))
+}</code></pre></div>
+<p>A generic function is a compile error. For a generic resolver, implement one of the traits in
+<code>cortenql::module::api::resolver</code>, and add it with the methods of <code>Resolvers</code>.</p>
+</div></details></section></div></main></body></html>

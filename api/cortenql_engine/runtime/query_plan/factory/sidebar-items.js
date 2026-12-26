@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["DocumentKey"],"struct":["DefaultQueryPlanFactory","Parameters"],"trait":["QueryPlanFactory"]};

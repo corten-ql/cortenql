@@ -1,0 +1,451 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/engine/src/runtime/module_loading/variable_validators.rs`."><title>variable_validators.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="cortenql_engine" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../../../../theme.css"><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">cortenql_engine/runtime/module_loading/</div>variable_validators.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Validates the variables of required selections.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! A variable gets its value from an argument of the field (`FromArgument`) or from a selected field
+<a href=#4 id=4 data-nosnippet>4</a>//! (`FromField`). These rules check that the source exists, and that its type fits every place where the variable
+<a href=#5 id=5 data-nosnippet>5</a>//! is used, with `type_compatibility`.
+<a href=#6 id=6 data-nosnippet>6</a></span><span class="kw">use </span>std::any::Any;
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>std::collections::HashSet;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span>std::fmt;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span>std::sync::Arc;
+<a href=#10 id=10 data-nosnippet>10</a>
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span>apollo_compiler::ast::{Directive, FieldDefinition, Selection, Value};
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span>apollo_compiler::collections::{IndexMap, IndexSet};
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>apollo_compiler::{Name, Node};
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>cortenql_errors::throwable::{CortenQLException, IllegalArgumentException, IllegalStateException, Throwable};
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>cortenql_graphql::ast_node::AstNode;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>cortenql_graphql::parsed_selections::{FragmentDefinitions, ParsedSelections};
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>cortenql_graphql::type_relations::GraphQLTypeRelation;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span>cortenql_graphql::variable_usage_info_visitor::{collect_all_variable_usages, VariableUsageInfo, VariableUsages};
+<a href=#19 id=19 data-nosnippet>19</a>
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span><span class="kw">super</span>::executor_validator::RequiredSelectionsValidationCtx;
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">use </span><span class="kw">super</span>::type_compatibility::{are_types_compatible, TypeInfo};
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">use </span><span class="kw">super</span>::validator::Validator;
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">use </span><span class="kw">super</span>::TypeOrFieldCoordinate;
+<a href=#24 id=24 data-nosnippet>24</a><span class="kw">use </span><span class="kw">crate</span>::api::engine_schema::EngineSchema;
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">use </span><span class="kw">crate</span>::api::engine_selection_set::{EngineSelection, EngineSelectionSet, EngineSelectionSetFactory};
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">use </span><span class="kw">crate</span>::api::execution_attribution::ExecutionAttribution;
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">use </span><span class="kw">crate</span>::api::required_selection_set::RequiredSelectionSet;
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">use </span><span class="kw">crate</span>::api::variables_resolver::{FromArgument, FromField, VariablesResolver};
+<a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span><span class="kw">crate</span>::api::JsonMap;
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span><span class="kw">crate</span>::runtime::select::{relation, EngineSelectionSetFactoryImpl, SelectionDirectives};
+<a href=#31 id=31 data-nosnippet>31</a>
+<a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// A variable of required selections is declared in a way that cannot work.
+<a href=#33 id=33 data-nosnippet>33</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq)]
+<a href=#34 id=34 data-nosnippet>34</a></span><span class="kw">pub struct </span>InvalidVariableException {
+<a href=#35 id=35 data-nosnippet>35</a>    <span class="doccomment">/// The field or type whose resolver or checker declares the variable.
+<a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">pub </span>coordinate: TypeOrFieldCoordinate,
+<a href=#37 id=37 data-nosnippet>37</a>    <span class="doccomment">/// The name of the variable.
+<a href=#38 id=38 data-nosnippet>38</a>    </span><span class="kw">pub </span>variable_name: String,
+<a href=#39 id=39 data-nosnippet>39</a>    <span class="doccomment">/// What is wrong.
+<a href=#40 id=40 data-nosnippet>40</a>    </span><span class="kw">pub </span>reason: String,
+<a href=#41 id=41 data-nosnippet>41</a>}
+<a href=#42 id=42 data-nosnippet>42</a><span class="kw">impl </span>fmt::Display <span class="kw">for </span>InvalidVariableException {
+<a href=#43 id=43 data-nosnippet>43</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href=#44 id=44 data-nosnippet>44</a>        <span class="kw">let </span><span class="self">Self </span>{ coordinate, variable_name, reason } = <span class="self">self</span>;
+<a href=#45 id=45 data-nosnippet>45</a>        <span class="kw">let </span>kind = <span class="kw">if </span>coordinate.field_name.is_some() { <span class="string">"field" </span>} <span class="kw">else </span>{ <span class="string">"type" </span>};
+<a href=#46 id=46 data-nosnippet>46</a>        <span class="macro">write!</span>(f, <span class="string">"Invalid configuration for {kind} `{coordinate}` variable `{variable_name}`: {reason}"</span>)
+<a href=#47 id=47 data-nosnippet>47</a>    }
+<a href=#48 id=48 data-nosnippet>48</a>}
+<a href=#49 id=49 data-nosnippet>49</a><span class="kw">impl </span>std::error::Error <span class="kw">for </span>InvalidVariableException {}
+<a href=#50 id=50 data-nosnippet>50</a><span class="kw">impl </span>CortenQLException <span class="kw">for </span>InvalidVariableException {}
+<a href=#51 id=51 data-nosnippet>51</a>
+<a href=#52 id=52 data-nosnippet>52</a><span class="doccomment">/// One variable at one coordinate, for error messages.
+<a href=#53 id=53 data-nosnippet>53</a></span><span class="kw">struct </span>Subject&lt;<span class="lifetime">'a</span>&gt; {
+<a href=#54 id=54 data-nosnippet>54</a>    <span class="doccomment">/// The field or type whose resolver or checker declares the variable.
+<a href=#55 id=55 data-nosnippet>55</a>    </span>coordinate: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>TypeOrFieldCoordinate,
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="doccomment">/// The name of the variable.
+<a href=#57 id=57 data-nosnippet>57</a>    </span>variable: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str,
+<a href=#58 id=58 data-nosnippet>58</a>}
+<a href=#59 id=59 data-nosnippet>59</a><span class="kw">impl </span>Subject&lt;<span class="lifetime">'_</span>&gt; {
+<a href=#60 id=60 data-nosnippet>60</a>    <span class="doccomment">/// An `InvalidVariableException` for this variable.
+<a href=#61 id=61 data-nosnippet>61</a>    </span><span class="kw">fn </span>invalid(<span class="kw-2">&amp;</span><span class="self">self</span>, reason: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; Throwable {
+<a href=#62 id=62 data-nosnippet>62</a>        <span class="kw">let </span>(coordinate, variable_name) = (<span class="self">self</span>.coordinate.clone(), <span class="self">self</span>.variable.to_owned());
+<a href=#63 id=63 data-nosnippet>63</a>        InvalidVariableException { coordinate, variable_name, reason: reason.into() }.into()
+<a href=#64 id=64 data-nosnippet>64</a>    }
+<a href=#65 id=65 data-nosnippet>65</a>}
+<a href=#66 id=66 data-nosnippet>66</a>
+<a href=#67 id=67 data-nosnippet>67</a><span class="doccomment">/// The variables resolvers of `required` that are of the kind `T`.
+<a href=#68 id=68 data-nosnippet>68</a></span><span class="kw">fn </span>variables_of&lt;T: VariablesResolver&gt;(required: <span class="kw-2">&amp;</span>RequiredSelectionSet) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span>T&gt; {
+<a href=#69 id=69 data-nosnippet>69</a>    required.variables_resolvers().iter().filter_map(|resolver| (<span class="kw-2">&amp;**</span>resolver <span class="kw">as </span><span class="kw-2">&amp;</span><span class="kw">dyn </span>Any).downcast_ref())
+<a href=#70 id=70 data-nosnippet>70</a>}
+<a href=#71 id=71 data-nosnippet>71</a>
+<a href=#72 id=72 data-nosnippet>72</a><span class="doccomment">/// Where each variable is used in the selections, with the type that is expected there.
+<a href=#73 id=73 data-nosnippet>73</a>///
+<a href=#74 id=74 data-nosnippet>74</a>/// Fails with an illegal state if the usages cannot be collected.
+<a href=#75 id=75 data-nosnippet>75</a></span><span class="kw">fn </span>variable_usages(schema: <span class="kw-2">&amp;</span>EngineSchema, required: <span class="kw-2">&amp;</span>RequiredSelectionSet) -&gt; <span class="prelude-ty">Result</span>&lt;VariableUsages, Throwable&gt; {
+<a href=#76 id=76 data-nosnippet>76</a>    <span class="kw">let </span>ParsedSelections { type_name, selections, fragments } = required.selections();
+<a href=#77 id=77 data-nosnippet>77</a>    <span class="kw">let </span>usages = collect_all_variable_usages(AstNode::SelectionSet(selections), schema.schema(), type_name, fragments);
+<a href=#78 id=78 data-nosnippet>78</a>    usages.map_err(|cause| {
+<a href=#79 id=79 data-nosnippet>79</a>        <span class="kw">let </span>attribution = required.attribution().and_then(ExecutionAttribution::to_tag_string).unwrap_or_default();
+<a href=#80 id=80 data-nosnippet>80</a>        <span class="kw">let </span>message = <span class="macro">format!</span>(<span class="string">"Variable usage collection failed for RSS with attribution {attribution}: {cause}"</span>);
+<a href=#81 id=81 data-nosnippet>81</a>        IllegalStateException(message).into()
+<a href=#82 id=82 data-nosnippet>82</a>    })
+<a href=#83 id=83 data-nosnippet>83</a>}
+<a href=#84 id=84 data-nosnippet>84</a>
+<a href=#85 id=85 data-nosnippet>85</a><span class="doccomment">/// Validates that variables from arguments name an argument, or an input field in one, and that its
+<a href=#86 id=86 data-nosnippet>86</a>/// type fits everywhere the variable is used.
+<a href=#87 id=87 data-nosnippet>87</a></span><span class="kw">pub struct </span>FromArgumentVariablesHaveValidPaths {
+<a href=#88 id=88 data-nosnippet>88</a>    schema: EngineSchema,
+<a href=#89 id=89 data-nosnippet>89</a>}
+<a href=#90 id=90 data-nosnippet>90</a><span class="kw">impl </span>FromArgumentVariablesHaveValidPaths {
+<a href=#91 id=91 data-nosnippet>91</a>    <span class="doccomment">/// Creates the validator for `schema`.
+<a href=#92 id=92 data-nosnippet>92</a>    </span><span class="kw">pub fn </span>new(schema: EngineSchema) -&gt; <span class="self">Self </span>{
+<a href=#93 id=93 data-nosnippet>93</a>        <span class="self">Self </span>{ schema }
+<a href=#94 id=94 data-nosnippet>94</a>    }
+<a href=#95 id=95 data-nosnippet>95</a>
+<a href=#96 id=96 data-nosnippet>96</a>    <span class="doccomment">/// The type of the argument, or of the input field in it, at `path`.
+<a href=#97 id=97 data-nosnippet>97</a>    ///
+<a href=#98 id=98 data-nosnippet>98</a>    /// It counts as reached through a nullable path if the argument or an input field on the path is nullable. Fails if
+<a href=#99 id=99 data-nosnippet>99</a>    /// the argument or an input field does not exist, or if the path goes through a list or a type that is not an input
+<a href=#100 id=100 data-nosnippet>100</a>    /// object. Panics if the path is empty.
+<a href=#101 id=101 data-nosnippet>101</a>    </span><span class="kw">fn </span>source_type(<span class="kw-2">&amp;</span><span class="self">self</span>, subject: <span class="kw-2">&amp;</span>Subject, path: <span class="kw-2">&amp;</span>[String], field: <span class="kw-2">&amp;</span>FieldDefinition) -&gt; <span class="prelude-ty">Result</span>&lt;TypeInfo, Throwable&gt; {
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="kw">let </span>(first, rest) = path.split_first().expect(<span class="string">"FromArgument has no empty path"</span>);
+<a href=#103 id=103 data-nosnippet>103</a>        <span class="kw">let </span>argument = field.arguments.iter().find(|argument| argument.name == first.as_str());
+<a href=#104 id=104 data-nosnippet>104</a>        <span class="kw">let </span>argument = argument.ok_or_else(|| subject.invalid(<span class="macro">format!</span>(<span class="string">"Argument '{first}' does not exist."</span>)))<span class="question-mark">?</span>;
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="kw">let </span><span class="kw-2">mut </span>current = TypeInfo::new((<span class="kw-2">*</span>argument.ty).clone());
+<a href=#106 id=106 data-nosnippet>106</a>        current.nullable_traversal_path = !argument.ty.is_non_null();
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="kw">for </span>(index, segment) <span class="kw">in </span>rest.iter().enumerate() {
+<a href=#108 id=108 data-nosnippet>108</a>            <span class="kw">let </span>before = path[..=index].join(<span class="string">"."</span>);
+<a href=#109 id=109 data-nosnippet>109</a>            <span class="kw">if </span>current.ty.is_list() {
+<a href=#110 id=110 data-nosnippet>110</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(
+<a href=#111 id=111 data-nosnippet>111</a>                    <span class="string">"Cannot traverse through list type at path segment '{before}'. \
+<a href=#112 id=112 data-nosnippet>112</a>                     Path traversal through lists is not supported by InputValueReader."
+<a href=#113 id=113 data-nosnippet>113</a>                </span>)));
+<a href=#114 id=114 data-nosnippet>114</a>            }
+<a href=#115 id=115 data-nosnippet>115</a>            <span class="kw">let </span>type_name = current.ty.inner_named_type();
+<a href=#116 id=116 data-nosnippet>116</a>            <span class="kw">let </span>input = <span class="self">self</span>.schema.schema().get_input_object(type_name).ok_or_else(|| {
+<a href=#117 id=117 data-nosnippet>117</a>                subject.invalid(<span class="macro">format!</span>(
+<a href=#118 id=118 data-nosnippet>118</a>                    <span class="string">"Cannot traverse to field '{segment}' from non-object type '{type_name}' at path '{before}'"
+<a href=#119 id=119 data-nosnippet>119</a>                </span>))
+<a href=#120 id=120 data-nosnippet>120</a>            })<span class="question-mark">?</span>;
+<a href=#121 id=121 data-nosnippet>121</a>            <span class="kw">let </span>next = input.fields.get(segment.as_str()).ok_or_else(|| {
+<a href=#122 id=122 data-nosnippet>122</a>                subject.invalid(<span class="macro">format!</span>(
+<a href=#123 id=123 data-nosnippet>123</a>                    <span class="string">"Field '{segment}' does not exist in input type '{type_name}' at path '{before}'. "
+<a href=#124 id=124 data-nosnippet>124</a>                </span>))
+<a href=#125 id=125 data-nosnippet>125</a>            })<span class="question-mark">?</span>;
+<a href=#126 id=126 data-nosnippet>126</a>            current.nullable_traversal_path |= !next.ty.is_non_null();
+<a href=#127 id=127 data-nosnippet>127</a>            current.ty = (<span class="kw-2">*</span>next.ty).clone();
+<a href=#128 id=128 data-nosnippet>128</a>        }
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="prelude-val">Ok</span>(current)
+<a href=#130 id=130 data-nosnippet>130</a>    }
+<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#132 id=132 data-nosnippet>132</a><span class="kw">impl </span>Validator&lt;RequiredSelectionsValidationCtx&gt; <span class="kw">for </span>FromArgumentVariablesHaveValidPaths {
+<a href=#133 id=133 data-nosnippet>133</a>    <span class="kw">fn </span>validate(<span class="kw-2">&amp;</span><span class="self">self</span>, context: <span class="kw-2">&amp;</span>RequiredSelectionsValidationCtx) -&gt; <span class="prelude-ty">Result</span>&lt;(), Throwable&gt; {
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw">let </span>coordinate = <span class="kw-2">&amp;</span>context.coordinate;
+<a href=#135 id=135 data-nosnippet>135</a>        <span class="comment">// Types have no arguments, and fields that do not exist are for other validators.
+<a href=#136 id=136 data-nosnippet>136</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(field_name) = <span class="kw-2">&amp;</span>coordinate.field_name <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
+<a href=#137 id=137 data-nosnippet>137</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(field) = <span class="self">self</span>.schema.schema().type_field(<span class="kw-2">&amp;</span>coordinate.type_name, field_name) <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(()) };
+<a href=#138 id=138 data-nosnippet>138</a>        <span class="kw">for </span>required <span class="kw">in </span>context.required_selection_sets() {
+<a href=#139 id=139 data-nosnippet>139</a>            <span class="kw">let </span><span class="kw-2">mut </span>all_usages = <span class="prelude-val">None</span>;
+<a href=#140 id=140 data-nosnippet>140</a>            <span class="kw">for </span>variable <span class="kw">in </span>variables_of::&lt;FromArgument&gt;(<span class="kw-2">&amp;</span>required) {
+<a href=#141 id=141 data-nosnippet>141</a>                <span class="kw">let </span>subject = Subject { coordinate, variable: variable.name() };
+<a href=#142 id=142 data-nosnippet>142</a>                <span class="kw">let </span>source = <span class="self">self</span>.source_type(<span class="kw-2">&amp;</span>subject, variable.path(), field)<span class="question-mark">?</span>;
+<a href=#143 id=143 data-nosnippet>143</a>                <span class="kw">let </span>usages = <span class="kw">match </span><span class="kw-2">&amp;</span>all_usages {
+<a href=#144 id=144 data-nosnippet>144</a>                    <span class="prelude-val">Some</span>(usages) =&gt; usages,
+<a href=#145 id=145 data-nosnippet>145</a>                    <span class="prelude-val">None </span>=&gt; all_usages.insert(variable_usages(<span class="kw-2">&amp;</span><span class="self">self</span>.schema, <span class="kw-2">&amp;</span>required)<span class="question-mark">?</span>),
+<a href=#146 id=146 data-nosnippet>146</a>                };
+<a href=#147 id=147 data-nosnippet>147</a>                <span class="kw">for </span>usage <span class="kw">in </span>usages.get(variable.name()).into_iter().flatten() {
+<a href=#148 id=148 data-nosnippet>148</a>                    <span class="kw">if </span>!are_types_compatible(usage.into(), source.clone()) {
+<a href=#149 id=149 data-nosnippet>149</a>                        <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(
+<a href=#150 id=150 data-nosnippet>150</a>                            <span class="string">"Type mismatch: variable '{}' resolves to type '{}' but is used in {} expecting type '{}'"</span>,
+<a href=#151 id=151 data-nosnippet>151</a>                            subject.variable, source.ty, usage.context_string, usage.ty
+<a href=#152 id=152 data-nosnippet>152</a>                        )));
+<a href=#153 id=153 data-nosnippet>153</a>                    }
+<a href=#154 id=154 data-nosnippet>154</a>                }
+<a href=#155 id=155 data-nosnippet>155</a>            }
+<a href=#156 id=156 data-nosnippet>156</a>        }
+<a href=#157 id=157 data-nosnippet>157</a>        <span class="prelude-val">Ok</span>(())
+<a href=#158 id=158 data-nosnippet>158</a>    }
+<a href=#159 id=159 data-nosnippet>159</a>}
+<a href=#160 id=160 data-nosnippet>160</a>
+<a href=#161 id=161 data-nosnippet>161</a><span class="doccomment">/// Validates that variables from fields have a path to a scalar or an enum, and that its type fits
+<a href=#162 id=162 data-nosnippet>162</a>/// everywhere the variable is used.
+<a href=#163 id=163 data-nosnippet>163</a></span><span class="kw">pub struct </span>FromFieldVariablesHaveValidPaths {
+<a href=#164 id=164 data-nosnippet>164</a>    schema: EngineSchema,
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Resolves the fragments and type conditions of required selections.
+<a href=#166 id=166 data-nosnippet>166</a>    </span>selection_set_factory: EngineSelectionSetFactoryImpl,
+<a href=#167 id=167 data-nosnippet>167</a>}
+<a href=#168 id=168 data-nosnippet>168</a><span class="kw">impl </span>FromFieldVariablesHaveValidPaths {
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// Creates the validator for `schema`.
+<a href=#170 id=170 data-nosnippet>170</a>    </span><span class="kw">pub fn </span>new(schema: EngineSchema) -&gt; <span class="self">Self </span>{
+<a href=#171 id=171 data-nosnippet>171</a>        <span class="self">Self </span>{ selection_set_factory: EngineSelectionSetFactoryImpl::new(schema.clone()), schema }
+<a href=#172 id=172 data-nosnippet>172</a>    }
+<a href=#173 id=173 data-nosnippet>173</a>
+<a href=#174 id=174 data-nosnippet>174</a>    <span class="doccomment">/// The type of the value at `path` in `selections`. It is nullable if a selection on the path is.
+<a href=#175 id=175 data-nosnippet>175</a>    ///
+<a href=#176 id=176 data-nosnippet>176</a>    /// Fails if a segment is not selected, if the path goes through a list or through a type condition that may not
+<a href=#177 id=177 data-nosnippet>177</a>    /// hold at runtime, or if it does not end at a scalar or an enum. Panics if the path is empty.
+<a href=#178 id=178 data-nosnippet>178</a>    </span><span class="kw">fn </span>variable_type(
+<a href=#179 id=179 data-nosnippet>179</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#180 id=180 data-nosnippet>180</a>        subject: <span class="kw-2">&amp;</span>Subject,
+<a href=#181 id=181 data-nosnippet>181</a>        <span class="kw-2">mut </span>selections: Arc&lt;<span class="kw">dyn </span>EngineSelectionSet&gt;,
+<a href=#182 id=182 data-nosnippet>182</a>        path: <span class="kw-2">&amp;</span>[String],
+<a href=#183 id=183 data-nosnippet>183</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;TypeInfo, Throwable&gt; {
+<a href=#184 id=184 data-nosnippet>184</a>        <span class="kw">let </span>schema = <span class="self">self</span>.schema.schema();
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">let </span>whole = <span class="macro">format!</span>(<span class="string">"[{}]"</span>, path.join(<span class="string">", "</span>));
+<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>(last, parents) = path.split_last().expect(<span class="string">"FromField has no empty path"</span>);
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">let </span>find = |selections: <span class="kw-2">&amp;</span><span class="kw">dyn </span>EngineSelectionSet, segment: <span class="kw-2">&amp;</span>String| {
+<a href=#188 id=188 data-nosnippet>188</a>            <span class="kw">let </span>selection = selections.selections().into_iter().find(|selection| selection.selection_name == <span class="kw-2">*</span>segment);
+<a href=#189 id=189 data-nosnippet>189</a>            <span class="kw">let </span>selection = selection
+<a href=#190 id=190 data-nosnippet>190</a>                .ok_or_else(|| subject.invalid(<span class="macro">format!</span>(<span class="string">"No selection found for {segment} in path {whole}"</span>)))<span class="question-mark">?</span>;
+<a href=#191 id=191 data-nosnippet>191</a>            <span class="kw">let </span>(type_condition, field_name) = (<span class="kw-2">&amp;</span>selection.type_condition, <span class="kw-2">&amp;</span>selection.field_name);
+<a href=#192 id=192 data-nosnippet>192</a>            <span class="kw">let </span>field = schema.type_field(type_condition, field_name).map_err(|<span class="kw">_</span>| {
+<a href=#193 id=193 data-nosnippet>193</a>                Throwable::from(IllegalArgumentException(<span class="macro">format!</span>(<span class="string">"Unknown field: {type_condition}.{field_name}"</span>)))
+<a href=#194 id=194 data-nosnippet>194</a>            })<span class="question-mark">?</span>;
+<a href=#195 id=195 data-nosnippet>195</a>            <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Throwable&gt;((field.ty.clone(), selection))
+<a href=#196 id=196 data-nosnippet>196</a>        };
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="comment">// The value would be missing if the object had another type at runtime.
+<a href=#198 id=198 data-nosnippet>198</a>        </span><span class="kw">let </span>check_condition = |selections: <span class="kw-2">&amp;</span><span class="kw">dyn </span>EngineSelectionSet, selection: <span class="kw-2">&amp;</span>EngineSelection| {
+<a href=#199 id=199 data-nosnippet>199</a>            <span class="kw">let </span>relation = relation(selections, <span class="kw-2">&amp;</span><span class="self">self</span>.schema, selection)<span class="question-mark">?</span>;
+<a href=#200 id=200 data-nosnippet>200</a>            <span class="kw">if </span><span class="macro">matches!</span>(relation, GraphQLTypeRelation::Coparent | GraphQLTypeRelation::WiderThan) {
+<a href=#201 id=201 data-nosnippet>201</a>                <span class="kw">let </span>(from, to) = (selections.type_name(), <span class="kw-2">&amp;</span>selection.type_condition);
+<a href=#202 id=202 data-nosnippet>202</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(<span class="string">"Cannot traverse a lossy type condition: `{from}` to `{to}`"</span>)));
+<a href=#203 id=203 data-nosnippet>203</a>            }
+<a href=#204 id=204 data-nosnippet>204</a>            <span class="prelude-val">Ok</span>(())
+<a href=#205 id=205 data-nosnippet>205</a>        };
+<a href=#206 id=206 data-nosnippet>206</a>        <span class="comment">// The object that the path starts from always exists.
+<a href=#207 id=207 data-nosnippet>207</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>nullable = <span class="bool-val">false</span>;
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="kw">for </span>segment <span class="kw">in </span>parents {
+<a href=#209 id=209 data-nosnippet>209</a>            <span class="kw">let </span>(ty, selection) = find(<span class="kw-2">&amp;*</span>selections, segment)<span class="question-mark">?</span>;
+<a href=#210 id=210 data-nosnippet>210</a>            <span class="kw">if </span>ty.is_list() {
+<a href=#211 id=211 data-nosnippet>211</a>                <span class="kw">let </span>coordinate = <span class="macro">format!</span>(<span class="string">"{}.{}"</span>, selection.type_condition, selection.field_name);
+<a href=#212 id=212 data-nosnippet>212</a>                <span class="kw">let </span>message = <span class="macro">format!</span>(<span class="string">"Cannot traverse list type at coordinate {coordinate} for variable path {whole}"</span>);
+<a href=#213 id=213 data-nosnippet>213</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(message));
+<a href=#214 id=214 data-nosnippet>214</a>            }
+<a href=#215 id=215 data-nosnippet>215</a>            check_condition(<span class="kw-2">&amp;*</span>selections, <span class="kw-2">&amp;</span>selection)<span class="question-mark">?</span>;
+<a href=#216 id=216 data-nosnippet>216</a>            nullable |= !ty.is_non_null();
+<a href=#217 id=217 data-nosnippet>217</a>            selections = selections.selection_set_for_selection(<span class="kw-2">&amp;</span>selection.type_condition, segment)<span class="question-mark">?</span>;
+<a href=#218 id=218 data-nosnippet>218</a>        }
+<a href=#219 id=219 data-nosnippet>219</a>        <span class="kw">let </span>(ty, selection) = find(<span class="kw-2">&amp;*</span>selections, last)<span class="question-mark">?</span>;
+<a href=#220 id=220 data-nosnippet>220</a>        <span class="kw">if </span>!schema.types.get(ty.inner_named_type()).is_some_and(|ty| ty.is_scalar() || ty.is_enum()) {
+<a href=#221 id=221 data-nosnippet>221</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(<span class="string">"Path {whole} must terminate on a scalar or enum type"</span>)));
+<a href=#222 id=222 data-nosnippet>222</a>        }
+<a href=#223 id=223 data-nosnippet>223</a>        check_condition(<span class="kw-2">&amp;*</span>selections, <span class="kw-2">&amp;</span>selection)<span class="question-mark">?</span>;
+<a href=#224 id=224 data-nosnippet>224</a>        nullable |= !ty.is_non_null();
+<a href=#225 id=225 data-nosnippet>225</a>        <span class="prelude-val">Ok</span>(TypeInfo { nullable_traversal_path: nullable, ..TypeInfo::new(ty) })
+<a href=#226 id=226 data-nosnippet>226</a>    }
+<a href=#227 id=227 data-nosnippet>227</a>}
+<a href=#228 id=228 data-nosnippet>228</a><span class="kw">impl </span>Validator&lt;RequiredSelectionsValidationCtx&gt; <span class="kw">for </span>FromFieldVariablesHaveValidPaths {
+<a href=#229 id=229 data-nosnippet>229</a>    <span class="doccomment">/// Finds the one selection set that selects the value of each variable, then checks its type against all usages.
+<a href=#230 id=230 data-nosnippet>230</a>    ///
+<a href=#231 id=231 data-nosnippet>231</a>    /// A variable whose path is selected by no selection set, or by more than one, is an error.
+<a href=#232 id=232 data-nosnippet>232</a>    </span><span class="kw">fn </span>validate(<span class="kw-2">&amp;</span><span class="self">self</span>, context: <span class="kw-2">&amp;</span>RequiredSelectionsValidationCtx) -&gt; <span class="prelude-ty">Result</span>&lt;(), Throwable&gt; {
+<a href=#233 id=233 data-nosnippet>233</a>        <span class="comment">// The checker of a field does not see the variables and selections of the resolver.
+<a href=#234 id=234 data-nosnippet>234</a>        </span><span class="kw">let </span>all = context.required_selection_sets();
+<a href=#235 id=235 data-nosnippet>235</a>        <span class="kw">let </span>(of_checker, of_resolver): (Vec&lt;<span class="kw">_</span>&gt;, Vec&lt;<span class="kw">_</span>&gt;) = all.into_iter().partition(|required| required.for_checker());
+<a href=#236 id=236 data-nosnippet>236</a>        <span class="self">self</span>.validate_together(<span class="kw-2">&amp;</span>context.coordinate, <span class="kw-2">&amp;</span>of_resolver)<span class="question-mark">?</span>;
+<a href=#237 id=237 data-nosnippet>237</a>        <span class="self">self</span>.validate_together(<span class="kw-2">&amp;</span>context.coordinate, <span class="kw-2">&amp;</span>of_checker)
+<a href=#238 id=238 data-nosnippet>238</a>    }
+<a href=#239 id=239 data-nosnippet>239</a>}
+<a href=#240 id=240 data-nosnippet>240</a><span class="kw">impl </span>FromFieldVariablesHaveValidPaths {
+<a href=#241 id=241 data-nosnippet>241</a>    <span class="doccomment">/// Validates selection sets that share their variables: one can use a variable whose value another one selects.
+<a href=#242 id=242 data-nosnippet>242</a>    </span><span class="kw">fn </span>validate_together(
+<a href=#243 id=243 data-nosnippet>243</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#244 id=244 data-nosnippet>244</a>        coordinate: <span class="kw-2">&amp;</span>TypeOrFieldCoordinate,
+<a href=#245 id=245 data-nosnippet>245</a>        all: <span class="kw-2">&amp;</span>[Arc&lt;RequiredSelectionSet&gt;],
+<a href=#246 id=246 data-nosnippet>246</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Throwable&gt; {
+<a href=#247 id=247 data-nosnippet>247</a>        <span class="kw">let </span><span class="kw-2">mut </span>sources: IndexMap&lt;<span class="kw-2">&amp;</span>str, (<span class="kw-2">&amp;</span>FromField, <span class="kw-2">&amp;</span>RequiredSelectionSet)&gt; = IndexMap::default();
+<a href=#248 id=248 data-nosnippet>248</a>        <span class="kw">for </span>variable <span class="kw">in </span>all.iter().flat_map(|required| variables_of::&lt;FromField&gt;(required)) {
+<a href=#249 id=249 data-nosnippet>249</a>            <span class="kw">let </span>subject = Subject { coordinate, variable: variable.name() };
+<a href=#250 id=250 data-nosnippet>250</a>            <span class="comment">// The object and the query can have the same path. The variable says which one it is from.
+<a href=#251 id=251 data-nosnippet>251</a>            </span><span class="kw">let </span>type_name = <span class="kw-2">&amp;</span>variable.source().type_name;
+<a href=#252 id=252 data-nosnippet>252</a>            <span class="kw">let </span><span class="kw-2">mut </span>selecting = Vec::new();
+<a href=#253 id=253 data-nosnippet>253</a>            <span class="kw">for </span>required <span class="kw">in </span>all.iter().filter(|required| required.selections().type_name == <span class="kw-2">*</span>type_name) {
+<a href=#254 id=254 data-nosnippet>254</a>                <span class="kw">if </span>required.selections().filter_to_path(variable.path())<span class="question-mark">?</span>.is_some() {
+<a href=#255 id=255 data-nosnippet>255</a>                    selecting.push(<span class="kw-2">&amp;**</span>required);
+<a href=#256 id=256 data-nosnippet>256</a>                }
+<a href=#257 id=257 data-nosnippet>257</a>            }
+<a href=#258 id=258 data-nosnippet>258</a>            <span class="kw">let </span>path = variable.path().join(<span class="string">", "</span>);
+<a href=#259 id=259 data-nosnippet>259</a>            <span class="kw">match </span>selecting[..] {
+<a href=#260 id=260 data-nosnippet>260</a>                [source] =&gt; sources.insert(variable.name(), (variable, source)),
+<a href=#261 id=261 data-nosnippet>261</a>                [] =&gt; <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(<span class="string">"No source found for variable path [{path}]"</span>))),
+<a href=#262 id=262 data-nosnippet>262</a>                <span class="kw">_ </span>=&gt; {
+<a href=#263 id=263 data-nosnippet>263</a>                    <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(
+<a href=#264 id=264 data-nosnippet>264</a>                        <span class="string">"Ambiguous source: multiple selection sets provide value for variable path [{path}]"
+<a href=#265 id=265 data-nosnippet>265</a>                    </span>)))
+<a href=#266 id=266 data-nosnippet>266</a>                }
+<a href=#267 id=267 data-nosnippet>267</a>            };
+<a href=#268 id=268 data-nosnippet>268</a>        }
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span><span class="kw-2">mut </span>sinks: IndexMap&lt;<span class="kw-2">&amp;</span>str, Vec&lt;VariableUsageInfo&gt;&gt; = IndexMap::default();
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">for </span>required <span class="kw">in </span>all {
+<a href=#271 id=271 data-nosnippet>271</a>            <span class="kw">for </span>(name, usages) <span class="kw">in </span>variable_usages(<span class="kw-2">&amp;</span><span class="self">self</span>.schema, required)<span class="question-mark">? </span>{
+<a href=#272 id=272 data-nosnippet>272</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>((name, <span class="kw">_</span>)) = sources.get_key_value(name.as_str()) {
+<a href=#273 id=273 data-nosnippet>273</a>                    sinks.entry(name).or_default().extend(usages);
+<a href=#274 id=274 data-nosnippet>274</a>                }
+<a href=#275 id=275 data-nosnippet>275</a>            }
+<a href=#276 id=276 data-nosnippet>276</a>        }
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="kw">for </span>(name, usages) <span class="kw">in </span>sinks {
+<a href=#278 id=278 data-nosnippet>278</a>            <span class="kw">let </span>(variable, source) = sources[name];
+<a href=#279 id=279 data-nosnippet>279</a>            <span class="kw">let </span>subject = Subject { coordinate, variable: name };
+<a href=#280 id=280 data-nosnippet>280</a>            <span class="kw">let </span>selections = <span class="self">self</span>.selection_set_factory.from_parsed(source.selections().clone(), JsonMap::new())<span class="question-mark">?</span>;
+<a href=#281 id=281 data-nosnippet>281</a>            <span class="kw">let </span><span class="kw-2">mut </span>ty = <span class="self">self</span>.variable_type(<span class="kw-2">&amp;</span>subject, selections, variable.path())<span class="question-mark">?</span>;
+<a href=#282 id=282 data-nosnippet>282</a>            <span class="kw">let </span>ParsedSelections { selections, fragments, .. } = source.selections();
+<a href=#283 id=283 data-nosnippet>283</a>            <span class="comment">// A field that `@skip` or `@include` leaves out reads as null.
+<a href=#284 id=284 data-nosnippet>284</a>            </span><span class="kw">let </span>is_conditional = !is_always_selected(<span class="kw-2">&amp;</span>[selections], fragments, variable.path());
+<a href=#285 id=285 data-nosnippet>285</a>            ty.nullable_traversal_path |= is_conditional;
+<a href=#286 id=286 data-nosnippet>286</a>            <span class="kw">for </span>usage <span class="kw">in </span><span class="kw-2">&amp;</span>usages {
+<a href=#287 id=287 data-nosnippet>287</a>                <span class="comment">// A field always has a value, so a null of it never becomes the default.
+<a href=#288 id=288 data-nosnippet>288</a>                </span><span class="kw">let </span>location = TypeInfo { has_default: <span class="bool-val">false</span>, ..usage.into() };
+<a href=#289 id=289 data-nosnippet>289</a>                <span class="kw">if </span>!are_types_compatible(location.clone(), ty.clone()) {
+<a href=#290 id=290 data-nosnippet>290</a>                    <span class="kw">let </span>context = <span class="kw-2">&amp;</span>usage.context_string;
+<a href=#291 id=291 data-nosnippet>291</a>                    <span class="kw">let </span>path = variable.path().join(<span class="string">", "</span>);
+<a href=#292 id=292 data-nosnippet>292</a>                    <span class="kw">let </span>hint = <span class="kw">match </span>is_conditional {
+<a href=#293 id=293 data-nosnippet>293</a>                        <span class="bool-val">true </span>=&gt; <span class="string">". @skip or @include can leave the value out, so select it without a condition"</span>,
+<a href=#294 id=294 data-nosnippet>294</a>                        <span class="bool-val">false </span>=&gt; <span class="string">""</span>,
+<a href=#295 id=295 data-nosnippet>295</a>                    };
+<a href=#296 id=296 data-nosnippet>296</a>                    <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(
+<a href=#297 id=297 data-nosnippet>297</a>                        <span class="string">"Types not compatible resolvedType {ty} cannot be applied to location {location} of {context} \
+<a href=#298 id=298 data-nosnippet>298</a>                         at location [{path}]{hint}"
+<a href=#299 id=299 data-nosnippet>299</a>                    </span>)));
+<a href=#300 id=300 data-nosnippet>300</a>                }
+<a href=#301 id=301 data-nosnippet>301</a>            }
+<a href=#302 id=302 data-nosnippet>302</a>        }
+<a href=#303 id=303 data-nosnippet>303</a>        <span class="prelude-val">Ok</span>(())
+<a href=#304 id=304 data-nosnippet>304</a>    }
+<a href=#305 id=305 data-nosnippet>305</a>}
+<a href=#306 id=306 data-nosnippet>306</a>
+<a href=#307 id=307 data-nosnippet>307</a><span class="doccomment">/// Whether the selection at `path` is there whatever the variables are: neither it nor a fragment around it has a
+<a href=#308 id=308 data-nosnippet>308</a>/// `@skip` or `@include` that depends on one. `lists` are merged.
+<a href=#309 id=309 data-nosnippet>309</a></span><span class="kw">fn </span>is_always_selected(lists: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>[Selection]], fragments: <span class="kw-2">&amp;</span>FragmentDefinitions, path: <span class="kw-2">&amp;</span>[String]) -&gt; bool {
+<a href=#310 id=310 data-nosnippet>310</a>    <span class="kw">let </span><span class="prelude-val">Some</span>((name, below)) = path.split_first() <span class="kw">else </span>{ <span class="kw">return </span><span class="bool-val">true </span>};
+<a href=#311 id=311 data-nosnippet>311</a>    <span class="kw">let </span>(<span class="kw-2">mut </span>lists, <span class="kw-2">mut </span>found) = (lists.to_vec(), Vec::new());
+<a href=#312 id=312 data-nosnippet>312</a>    <span class="kw">while let </span><span class="prelude-val">Some</span>(selections) = lists.pop() {
+<a href=#313 id=313 data-nosnippet>313</a>        <span class="kw">for </span>selection <span class="kw">in </span>selections {
+<a href=#314 id=314 data-nosnippet>314</a>            <span class="kw">let </span>depends_on_variable = |directive: <span class="kw-2">&amp;</span>Node&lt;Directive&gt;| {
+<a href=#315 id=315 data-nosnippet>315</a>                [<span class="string">"skip"</span>, <span class="string">"include"</span>].contains(<span class="kw-2">&amp;</span>directive.name.as_str())
+<a href=#316 id=316 data-nosnippet>316</a>                    &amp;&amp; directive.specified_argument_by_name(<span class="string">"if"</span>).is_some_and(|value| value.as_variable().is_some())
+<a href=#317 id=317 data-nosnippet>317</a>            };
+<a href=#318 id=318 data-nosnippet>318</a>            <span class="kw">if </span>selection.directives().iter().any(depends_on_variable) {
+<a href=#319 id=319 data-nosnippet>319</a>                <span class="kw">continue</span>;
+<a href=#320 id=320 data-nosnippet>320</a>            }
+<a href=#321 id=321 data-nosnippet>321</a>            <span class="kw">match </span>selection {
+<a href=#322 id=322 data-nosnippet>322</a>                Selection::Field(field) <span class="kw">if </span>field.response_name().as_str() == name =&gt; {
+<a href=#323 id=323 data-nosnippet>323</a>                    found.push(<span class="kw-2">&amp;</span>field.selection_set[..])
+<a href=#324 id=324 data-nosnippet>324</a>                }
+<a href=#325 id=325 data-nosnippet>325</a>                Selection::Field(<span class="kw">_</span>) =&gt; {}
+<a href=#326 id=326 data-nosnippet>326</a>                Selection::InlineFragment(fragment) =&gt; lists.push(<span class="kw-2">&amp;</span>fragment.selection_set),
+<a href=#327 id=327 data-nosnippet>327</a>                Selection::FragmentSpread(spread) =&gt; {
+<a href=#328 id=328 data-nosnippet>328</a>                    lists.extend(fragments.get(<span class="kw-2">&amp;</span>spread.fragment_name).map(|fragment| <span class="kw-2">&amp;</span>fragment.selection_set[..]));
+<a href=#329 id=329 data-nosnippet>329</a>                }
+<a href=#330 id=330 data-nosnippet>330</a>            }
+<a href=#331 id=331 data-nosnippet>331</a>        }
+<a href=#332 id=332 data-nosnippet>332</a>    }
+<a href=#333 id=333 data-nosnippet>333</a>    !found.is_empty() &amp;&amp; is_always_selected(<span class="kw-2">&amp;</span>found, fragments, below)
+<a href=#334 id=334 data-nosnippet>334</a>}
+<a href=#335 id=335 data-nosnippet>335</a>
+<a href=#336 id=336 data-nosnippet>336</a><span class="doccomment">/// Validates that the type that a module declares for a computed variable fits everywhere the variable is used.
+<a href=#337 id=337 data-nosnippet>337</a></span><span class="kw">pub struct </span>DeclaredTypesFitTheirUsages {
+<a href=#338 id=338 data-nosnippet>338</a>    schema: EngineSchema,
+<a href=#339 id=339 data-nosnippet>339</a>}
+<a href=#340 id=340 data-nosnippet>340</a><span class="kw">impl </span>DeclaredTypesFitTheirUsages {
+<a href=#341 id=341 data-nosnippet>341</a>    <span class="doccomment">/// Creates the validator for `schema`.
+<a href=#342 id=342 data-nosnippet>342</a>    </span><span class="kw">pub fn </span>new(schema: EngineSchema) -&gt; <span class="self">Self </span>{
+<a href=#343 id=343 data-nosnippet>343</a>        <span class="self">Self </span>{ schema }
+<a href=#344 id=344 data-nosnippet>344</a>    }
+<a href=#345 id=345 data-nosnippet>345</a>}
+<a href=#346 id=346 data-nosnippet>346</a><span class="kw">impl </span>Validator&lt;RequiredSelectionsValidationCtx&gt; <span class="kw">for </span>DeclaredTypesFitTheirUsages {
+<a href=#347 id=347 data-nosnippet>347</a>    <span class="kw">fn </span>validate(<span class="kw-2">&amp;</span><span class="self">self</span>, context: <span class="kw-2">&amp;</span>RequiredSelectionsValidationCtx) -&gt; <span class="prelude-ty">Result</span>&lt;(), Throwable&gt; {
+<a href=#348 id=348 data-nosnippet>348</a>        <span class="kw">for </span>required <span class="kw">in </span>context.required_selection_sets() {
+<a href=#349 id=349 data-nosnippet>349</a>            <span class="kw">let </span>types: IndexMap&lt;<span class="kw">_</span>, <span class="kw">_</span>&gt; =
+<a href=#350 id=350 data-nosnippet>350</a>                required.variables_resolvers().iter().flat_map(|resolver| resolver.declared_types()).collect();
+<a href=#351 id=351 data-nosnippet>351</a>            <span class="kw">if </span>types.is_empty() {
+<a href=#352 id=352 data-nosnippet>352</a>                <span class="kw">continue</span>;
+<a href=#353 id=353 data-nosnippet>353</a>            }
+<a href=#354 id=354 data-nosnippet>354</a>            <span class="kw">for </span>(name, usages) <span class="kw">in </span>variable_usages(<span class="kw-2">&amp;</span><span class="self">self</span>.schema, <span class="kw-2">&amp;</span>required)<span class="question-mark">? </span>{
+<a href=#355 id=355 data-nosnippet>355</a>                <span class="kw">let </span><span class="prelude-val">Some</span>(ty) = types.get(name.as_str()) <span class="kw">else </span>{ <span class="kw">continue </span>};
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="comment">// A provider gives a value for each variable, so a null never becomes the default.
+<a href=#357 id=357 data-nosnippet>357</a>                </span><span class="kw">let </span>is_misfit = |usage: &amp;&amp;VariableUsageInfo| {
+<a href=#358 id=358 data-nosnippet>358</a>                    <span class="kw">let </span>location = TypeInfo { has_default: <span class="bool-val">false</span>, ..(<span class="kw-2">*</span>usage).into() };
+<a href=#359 id=359 data-nosnippet>359</a>                    !are_types_compatible(location, TypeInfo::new(ty.clone()))
+<a href=#360 id=360 data-nosnippet>360</a>                };
+<a href=#361 id=361 data-nosnippet>361</a>                <span class="kw">let </span>misfit = usages.iter().find(is_misfit);
+<a href=#362 id=362 data-nosnippet>362</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(usage) = misfit {
+<a href=#363 id=363 data-nosnippet>363</a>                    <span class="kw">let </span>subject = Subject { coordinate: <span class="kw-2">&amp;</span>context.coordinate, variable: <span class="kw-2">&amp;</span>name };
+<a href=#364 id=364 data-nosnippet>364</a>                    <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(
+<a href=#365 id=365 data-nosnippet>365</a>                        <span class="string">"Type mismatch: the variable is declared as '{ty}' but is used in {} expecting type '{}'"</span>,
+<a href=#366 id=366 data-nosnippet>366</a>                        usage.context_string, usage.ty
+<a href=#367 id=367 data-nosnippet>367</a>                    )));
+<a href=#368 id=368 data-nosnippet>368</a>                }
+<a href=#369 id=369 data-nosnippet>369</a>            }
+<a href=#370 id=370 data-nosnippet>370</a>        }
+<a href=#371 id=371 data-nosnippet>371</a>        <span class="prelude-val">Ok</span>(())
+<a href=#372 id=372 data-nosnippet>372</a>    }
+<a href=#373 id=373 data-nosnippet>373</a>}
+<a href=#374 id=374 data-nosnippet>374</a>
+<a href=#375 id=375 data-nosnippet>375</a><span class="doccomment">/// `@skip` and `@include` can not depend on a variable from a field.
+<a href=#376 id=376 data-nosnippet>376</a></span><span class="attr">#[derive(Debug, Clone, Copy, Default)]
+<a href=#377 id=377 data-nosnippet>377</a></span><span class="kw">pub struct </span>FromFieldVariablesAreNotConditions;
+<a href=#378 id=378 data-nosnippet>378</a><span class="kw">impl </span>Validator&lt;RequiredSelectionsValidationCtx&gt; <span class="kw">for </span>FromFieldVariablesAreNotConditions {
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="kw">fn </span>validate(<span class="kw-2">&amp;</span><span class="self">self</span>, context: <span class="kw-2">&amp;</span>RequiredSelectionsValidationCtx) -&gt; <span class="prelude-ty">Result</span>&lt;(), Throwable&gt; {
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">for </span>required <span class="kw">in </span>context.required_selection_sets() {
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="kw">let </span>names: HashSet&lt;<span class="kw-2">&amp;</span>str&gt; = variables_of::&lt;FromField&gt;(<span class="kw-2">&amp;</span>required).map(FromField::name).collect();
+<a href=#382 id=382 data-nosnippet>382</a>            <span class="kw">if </span>names.is_empty() {
+<a href=#383 id=383 data-nosnippet>383</a>                <span class="kw">continue</span>;
+<a href=#384 id=384 data-nosnippet>384</a>            }
+<a href=#385 id=385 data-nosnippet>385</a>            <span class="kw">let </span>conditions = condition_variables(required.selections());
+<a href=#386 id=386 data-nosnippet>386</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(name) = conditions.iter().find(|name| names.contains(name.as_str())) {
+<a href=#387 id=387 data-nosnippet>387</a>                <span class="kw">let </span>subject = Subject { coordinate: <span class="kw-2">&amp;</span>context.coordinate, variable: name };
+<a href=#388 id=388 data-nosnippet>388</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(subject.invalid(<span class="macro">format!</span>(
+<a href=#389 id=389 data-nosnippet>389</a>                    <span class="string">"From-field variables cannot be used in @skip or @include directives (found in {} required \
+<a href=#390 id=390 data-nosnippet>390</a>                     selections). Select the value instead and fetch the conditional data with ctx.query()."</span>,
+<a href=#391 id=391 data-nosnippet>391</a>                    <span class="kw">if </span>required.for_checker() { <span class="string">"checker" </span>} <span class="kw">else </span>{ <span class="string">"resolver" </span>}
+<a href=#392 id=392 data-nosnippet>392</a>                )));
+<a href=#393 id=393 data-nosnippet>393</a>            }
+<a href=#394 id=394 data-nosnippet>394</a>        }
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="prelude-val">Ok</span>(())
+<a href=#396 id=396 data-nosnippet>396</a>    }
+<a href=#397 id=397 data-nosnippet>397</a>}
+<a href=#398 id=398 data-nosnippet>398</a>
+<a href=#399 id=399 data-nosnippet>399</a><span class="doccomment">/// The variables that an `if` of `@skip` or `@include` uses, in the selections and the fragments that they spread.
+<a href=#400 id=400 data-nosnippet>400</a></span><span class="kw">fn </span>condition_variables(selections: <span class="kw-2">&amp;</span>ParsedSelections) -&gt; IndexSet&lt;Name&gt; {
+<a href=#401 id=401 data-nosnippet>401</a>    <span class="kw">fn </span>visit&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#402 id=402 data-nosnippet>402</a>        node: AstNode&lt;<span class="lifetime">'a</span>&gt;,
+<a href=#403 id=403 data-nosnippet>403</a>        fragments: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>FragmentDefinitions,
+<a href=#404 id=404 data-nosnippet>404</a>        visited: <span class="kw-2">&amp;mut </span>HashSet&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>Name&gt;,
+<a href=#405 id=405 data-nosnippet>405</a>        names: <span class="kw-2">&amp;mut </span>IndexSet&lt;Name&gt;,
+<a href=#406 id=406 data-nosnippet>406</a>    ) {
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">match </span>node {
+<a href=#408 id=408 data-nosnippet>408</a>            AstNode::Directive(directive) <span class="kw">if </span>directive.name == <span class="string">"skip" </span>|| directive.name == <span class="string">"include" </span>=&gt; {
+<a href=#409 id=409 data-nosnippet>409</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(Value::Variable(name)) = directive.specified_argument_by_name(<span class="string">"if"</span>).map(|value| <span class="kw-2">&amp;**</span>value) {
+<a href=#410 id=410 data-nosnippet>410</a>                    names.insert(name.clone());
+<a href=#411 id=411 data-nosnippet>411</a>                }
+<a href=#412 id=412 data-nosnippet>412</a>            }
+<a href=#413 id=413 data-nosnippet>413</a>            AstNode::FragmentSpread(spread) <span class="kw">if </span>visited.insert(<span class="kw-2">&amp;</span>spread.fragment_name) =&gt; {
+<a href=#414 id=414 data-nosnippet>414</a>                <span class="kw">if let </span><span class="prelude-val">Some</span>(fragment) = fragments.get(<span class="kw-2">&amp;</span>spread.fragment_name) {
+<a href=#415 id=415 data-nosnippet>415</a>                    visit(AstNode::Fragment(fragment), fragments, visited, names);
+<a href=#416 id=416 data-nosnippet>416</a>                }
+<a href=#417 id=417 data-nosnippet>417</a>            }
+<a href=#418 id=418 data-nosnippet>418</a>            <span class="kw">_ </span>=&gt; {}
+<a href=#419 id=419 data-nosnippet>419</a>        }
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">for </span>child <span class="kw">in </span>node.children() {
+<a href=#421 id=421 data-nosnippet>421</a>            visit(child, fragments, visited, names);
+<a href=#422 id=422 data-nosnippet>422</a>        }
+<a href=#423 id=423 data-nosnippet>423</a>    }
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">let </span><span class="kw-2">mut </span>names = IndexSet::default();
+<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">let </span>root = AstNode::SelectionSet(<span class="kw-2">&amp;</span>selections.selections);
+<a href=#426 id=426 data-nosnippet>426</a>    visit(root, <span class="kw-2">&amp;</span>selections.fragments, <span class="kw-2">&amp;mut </span>HashSet::new(), <span class="kw-2">&amp;mut </span>names);
+<a href=#427 id=427 data-nosnippet>427</a>    names
+<a href=#428 id=428 data-nosnippet>428</a>}
+</code></pre></div></section></main></body></html>

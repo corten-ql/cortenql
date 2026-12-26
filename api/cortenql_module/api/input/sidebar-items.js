@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Paging"],"struct":["InputBase","InputBuilder","NoArguments"],"trait":["Arguments","ConnectionArguments","InputObject"]};

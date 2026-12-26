@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["DeclaredTypesFitTheirUsages","FromArgumentVariablesHaveValidPaths","FromFieldVariablesAreNotConditions","FromFieldVariablesHaveValidPaths","InvalidVariableException"]};

@@ -1,0 +1,558 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>Changelog - CortenQL</title>
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="A GraphQL framework for Rust services that many teams contribute to. A port of Airbnb Viaduct.">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="../favicon-f3d3a48f.svg">
+        <link rel="shortcut icon" href="../favicon-44fa5609.png">
+        <link rel="stylesheet" href="../css/variables-8adf115d.css">
+        <link rel="stylesheet" href="../css/general-e96d0476.css">
+        <link rel="stylesheet" href="../css/chrome-d279d366.css">
+        <link rel="stylesheet" href="../css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="../fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="../highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="../tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="../ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="../theme/site-313269e1.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "../";
+            const default_light_theme = "light";
+            const default_dark_theme = "coal";
+            window.path_to_searchindex_js = "../searchindex-e3b04a20.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="../toc-6e860a15.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="../toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">CortenQL</h1>
+
+                    <div class="right-buttons">
+                        <a href="../print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/corten-ql/cortenql" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="changelog"><a class="header" href="#changelog">Changelog</a></h1>
+<h2 id="unreleased"><a class="header" href="#unreleased">Unreleased</a></h2>
+<h2 id="020---2026-12-26"><a class="header" href="#020---2026-12-26">0.2.0 - 2026-12-26</a></h2>
+<p>Subscriptions, partial results with <code>@defer</code>, one word for a module, and many fixes. If you use 0.1.0, update: the changes under Security are not in it. The API has breaking changes, which are under Changed. A service whose modules use <code>module!</code> and <code>#[resolver]</code> needs few changes.</p>
+<h3 id="security"><a class="header" href="#security">Security</a></h3>
+<ul>
+<li>A text with many syntax errors in <code>ctx.query</code> or in required selections only reports the first one. Before, 20 KB took 20 seconds and 800 MB, because each error showed the text around it.</li>
+<li>The errors about an invalid query are not much longer than the query. Before, each error could repeat all of a long name in it, and conflicting fields below a long name also took memory for each conflict before the first one was reported: a query of 1 MB could take several hundred megabytes. Now validation stops when its messages have 256 KB together. The places in the query that an error names count too.</li>
+<li>A small query for the same node twice, or below a resolver that calls <code>ctx.owned_selections()</code>, can no longer block a thread or use up all memory. Each level of an interface multiplied the work by the number of types that implement it. Now the node is loaded again if a comparison takes too long, and <code>owned_selections</code> fails above 50,000 fields.</li>
+<li>The arguments of an operation can take at most 32 MiB of memory, where a variable counts wherever it is used. <code>with_max_argument_bytes</code> on the builder changes that. A client that sends little is allowed less: 1 MiB, and 8 bytes for each byte of its query and variables, because each object of a list can need the arguments again. Before, a request of 130 KB that used one variable 10,000 times in a list took 3 GB. The default values of arguments and of the fields of input objects count too, also if the query leaves them out: 29 KB with many <code>{}</code> could take 4 GB. Variables are measured before their default values are filled in.</li>
+<li>A <code>@parent</code> field is null if the object above has another type than the field. Before, it gave that object whatever its type was, so the fields of another object were read as those of the parent, and the access checks of the parent looked at the wrong object.</li>
+<li>An object from <code>selected_object_from_json</code> knows which field each value belongs to, whatever the client calls it. Before, a query like <code>{ user { name: email } }</code> made the engine take the email for the <code>name</code>, without the access check of <code>email</code>, and fields with an alias were missing. <code>selected_object_to_json</code> writes the selected field under each alias, also if the object was built without knowing them. A resolver that reads <code>name()</code> of such an object gets an error, and not the email. Also, <code>put_alias</code> in <code>to_builder()</code> replaces the value of an object from <code>ctx.query</code>; it had no effect if a resolver returned the object.</li>
+<li>A resolver gets a node that it requires also if the client asks for the same one with <code>node</code> and sees its type, but not that the type is a node. Before, the resolver got the error of the client.</li>
+<li>A client without access to a field gets the error of the access check also if the value of the field cannot be used, such as an object of a wrong type. Before, it got the error about the value. That error also no longer names a type that the scope of the client hides.</li>
+<li><code>batch_by_same_selection</code> and <code>SelectionSet::structure</code> fail for selections with more than 10,000 fields that have selections of their own. With fragments, a query of a few hundred bytes could have millions of them. The structure of equal selections is also computed once for a batch, and not for each node.</li>
+<li>The objects of a list also share the arguments that a resolver or an access check passes on to the fields it requires, as in <code>variables(ids = argument("ids"))</code>. Before, each object had a copy of them, so a query of 15 KB took 3.8 GB for a list of 50 objects. Now it takes 85 MB.</li>
+<li>A query with a reference to another root field no longer stays in a cache that does not look at its size. The selections of the client below such a field were kept there, so many different large queries could fill the memory.</li>
+<li>The objects of a list share the arguments of a field. Before, each object had its own copy, so a query of 15 KB with a variable of 3 KB that it repeats in an argument took 2.3 GB for a list of 50 objects. Now it takes 24 MB. <code>Arguments::from_data</code> and <code>FieldSelector</code> have the arguments in an <code>Arc</code>, which only matters for code that calls them itself.</li>
+<li>A batch resolver that groups its items by what they select no longer hangs on a query that repeats a field under other names at several levels. Each level multiplied the work, so a query of a few hundred bytes could keep a processor busy for minutes.</li>
+<li>The validation of a query with fragments on thousands of types of the same interface takes milliseconds. Before, it looked up all types of the interface again for each fragment, which took more than a second for 5,000 types.</li>
+<li>The validation of a query takes little memory if the query selects many fields on an interface and also on the types that implement it. Before, it copied all these fields for each type before it counted its steps, so 150 KB took 1.4 GB in a schema with 300 types.</li>
+<li>A small query can no longer end the process of the server. If its fragments spread each other in several circles, 2.5 KB were enough to overflow the stack while the query was checked, before any resolver or access check. Now it only gets the errors about the circles.</li>
+<li>A client with a scope can no longer read a field that its scope hides through an interface. If a type implements an interface only in an extension for another scope, <code>... on</code> that interface gave the fields of the type to everybody, although asking for them directly was refused. Now such a fragment does not apply to the type for a client that does not see that it implements the interface.</li>
+<li><code>ctx.query</code> and <code>ctx.mutation</code> fail if a variable has no value. Before, the argument was left out without a word: after <code>ctx.query("posts(author: $author)", variables)</code> with a value for <code>auther</code>, the resolver got the posts of everybody. To leave a value out on purpose, declare the variable with a nullable type, as in <code>query ($author: String) { posts(author: $author) }</code>. Fields without <code>query { .. }</code> around them now also have the types of their values checked.</li>
+<li>A client with a scope can no longer send an input field or an enum value that its scope hides. Written in the query they were refused, but as a variable they reached the resolver.</li>
+<li>Introspection no longer shows what a scope hides in the default value of an argument or an input field. Hidden input fields are left out of it, and a default with a hidden enum value is <code>null</code>. Resolvers still get the whole default.</li>
+<li><code>node</code> and <code>nodes</code> treat the ID of a type that the scope of the client hides like the ID of a type that does not exist. Before, the client got no data either, but the resolver of the hidden type ran, and the error told that there is such a type. Resolvers can still load any node with <code>ctx.query</code>.</li>
+<li><code>__schema</code> and <code>__type</code> always answer from the schema of the client. Below a field that returns <code>Query</code>, they showed the types and fields that the scope of the client hides.</li>
+<li><code>AccessChecks::field</code> with a field of an interface, such as <code>character::Name</code>, guards the field in every type that implements the interface. Before, this compiled, but it had no effect.</li>
+<li>A service does not start if its own <code>CheckerExecutorFactory</code> has a check for an interface, a field of one, a union or a root type such as <code>Query</code>. The engine never runs such a check, so it had no effect either.</li>
+<li>A value that a data fetcher of the engine returns together with an error is guarded by the access check of its field. Before, the error let the value past the check. Resolvers with <code>#[resolver]</code> cannot return both.</li>
+<li>The caches of parsed queries and of query plans are limited by the memory that they take, about 192 MiB together, and no longer by the number of queries. Before, 30 different queries of 0.2 MB kept 2.7 GB. <code>with_query_cache_bytes</code> on the builder changes the limit. Queries with errors are not remembered anymore.</li>
+<li>The validation of a query stops after a million steps, which take a fraction of a second, and refuses the query with one error. Before, a query of 19 KB could keep a processor core busy for 27 seconds.</li>
+<li>An operation can select at most 10,000 fields, where a fragment counts wherever it is spread. <code>with_max_query_fields</code> on the builder changes that, and <code>with_max_query_depth</code> sets how many fields can be nested.</li>
+<li>A query about the schema can select at most 500 fields, and none of the lists of <code>__Type</code> below itself, as in <code>fields { type { fields { name } } }</code>. Before, 109 bytes could ask for 4.4 MB. The queries of GraphiQL and other tools fit.</li>
+<li><code>with_checker_executor_factory</code> on the builder adds access checks, as <code>with_modules</code> adds modules. Before, a second call replaced the checks of the first without a word, so its fields were open to everybody. If several have a check for the same field or type, all of them must allow access.</li>
+<li>If several access checks deny the same field or type, a resolver can only read it if all of them allow that. Before, only the first one was asked, so the order of <code>with_checker_executor_factory</code> decided. <code>AccessChecks</code> was not affected, since it always denies resolvers too.</li>
+<li>A client without access to a field no longer learns why the field failed, such as <code>row 5 not found</code>, or that the object behind it does not exist. It gets the error of the access check. The failure still goes to the error reporter.</li>
+<li>An argument or an input field with <code>@idOf(type: "Book")</code> only takes the ID of a book. Before, a client could send the ID of an author, and the resolver got its internal ID as a <code>GlobalID&lt;Book&gt;</code>, so it could load or change the book with the same number.</li>
+<li>A selective resolver of a root field that another field refers to is told what access checks and other resolvers need of its object. Before, it was told only what the client selected. An access check that requires another field through the reference read <code>null</code> in place of its value, and could allow what it should refuse.</li>
+<li>A selective resolver is told every field that an access check or another resolver needs of its object, also if their <code>@include(if: $x)</code> or <code>@skip(if: $x)</code> depends on an argument. Before, if a query used such a field twice with different arguments, the resolver was told what the first one needs. The access check of the second read <code>null</code> in place of the value, and could allow what it should refuse.</li>
+<li>An access check that cannot read a value that it requires denies access with an error. Before, a field that a resolver had left out of its object, or that the engine had not asked a selective resolver for, was <code>null</code> for the check, which could allow access because of that. A null where the schema does not allow one is an error for the check too. If a service has a check that relied on such a <code>null</code>, the resolver has to set the field, and it can set it to null.</li>
+<li>The answer to a client with a scope never has a type or an enum value that its scope hides. If a resolver returned one, through an interface, a union, <code>node</code> or an enum, the client got it, even with the name of the type. Now that place is null, with an error that names neither.</li>
+<li>A schema is refused if the default value of an input field leads back to itself, as in <code>input Filter { not: Filter = {} }</code>. It has no end, so a request that used it overflowed the stack, which ends the whole process. The error names the fields, both when the schema is compiled and when the service starts.</li>
+<li>A client does not learn the name of an input field that its scope hides. If such a field is required, an input object without it cannot be used, and the error named the field and its type.</li>
+<li>With <code>with_meter_registry</code>, only the first 500 names of operations have metrics of their own, and all others share the name <code>(other)</code>. Clients choose these names, so one that sent a new name with each request could fill the memory of the process.</li>
+<li>A query of a kilobyte can no longer keep the server busy for minutes. If it selected a field on an interface and on a type that implements it, the engine wrote everything below twice for a selective resolver, at each level again. Now it is written once, and a resolver that would be told about more than 50,000 fields gives an error.</li>
+<li>A resolver that reads a field gets an error if another resolver left the field out of its object, or set it to a null that the schema does not allow, both in what it requires and in what it queries with <code>ctx.query</code>. Before, it read <code>null</code>, so its answer could be wrong, and so could an access check that requires that answer. If a service has a resolver that relied on such a <code>null</code>, the other resolver has to set the field, and it can set it to null if its type allows that. The client still gets <code>null</code> for a field that it selects itself.</li>
+<li>A <code>BigInteger</code> with an exponent, such as <code>1e20</code>, can have at most 500 zeros added to it. Before, it was 10,000, so a list of 100,000 short numbers took 4.4 GB. Longer numbers can still be sent with all their digits.</li>
+<li>A service made with <code>cortenql new</code> answers only requests for <code>localhost</code> and <code>127.0.0.1</code>. A website could let its own name point to the computer of a developer, and then send queries to the service that runs there. <code>src/server.rs</code> has the list of names.</li>
+</ul>
+<h3 id="added"><a class="header" href="#added">Added</a></h3>
+<ul>
+<li><code>compose(modules)?.provide(database)</code> gives a service to all modules, before <code>build()</code>. It is used in place of what a module makes for the same type with <code>#[provide]</code>, so a test can give a fake.</li>
+<li><code>execute</code> can give a partial result. With <code>ExecutionInput::builder().partial_response(true)</code>, the parts with <code>@defer</code> come later: <code>is_partial()</code> says that some follow, and <code>into_payloads()</code> gives each one when it is ready. Without it, the result is complete as before.</li>
+<li><code>with_introspection(false)</code> on the builder refuses <code>__schema</code> and <code>__type</code> in the queries of clients.</li>
+<li>Subscriptions. A field of <code>extend type Subscription</code> has <code>@resolver</code>, and its resolver gets a <code>SubscriptionContext</code> and returns a stream, as in <code>Ok(news.changes(id).map(move |id| ctx.node_ref(&amp;id)).boxed())</code>. With <code>partial_response(true)</code> on the input, <code>execute</code> gives an <code>OperationResult</code> with <code>is_subscription()</code>, and its <code>into_payloads</code> has a result for each event. Each one sees new data, and the access checks run again.</li>
+<li><code>ctx.arguments().check_page_size(100)?</code> in the resolver of a connection refuses a request for a page with more than 100 items.</li>
+<li>The GraphiQL page runs subscriptions, if the server sends the events as server-sent events. It loads a fixed version of each package now, because the newest ones do not work together.</li>
+</ul>
+<h3 id="changed"><a class="header" href="#changed">Changed</a></h3>
+<ul>
+<li>A service does not start if its schema breaks a rule for schemas, such as that a field with arguments has <code>@resolver</code>. Before, only the generation of code checked them, so a schema that a service got as text could break them, and requests failed or got wrong values. The error names each mistake with its file. For a field with arguments, add <code>@resolver</code> and write its resolver.</li>
+<li>A service does not start if a variable from a field can be null where its use does not allow that: if <code>@skip</code> or <code>@include</code> can leave the field out, or if a computed variable is declared as nullable for an argument like <code>Int! = 5</code>. Before, the field failed with each such request. A variable from the object and a field of the query with the same name are no longer ambiguous.</li>
+<li>The error for <code>BackingData</code> as the type of an argument, and for a <code>@backingData</code> class that starts with <code>self::</code> or <code>super::</code>, names the field of the schema. Before, the generated code did not compile. Use the whole path, such as <code>crate::films::Cast</code>.</li>
+<li>A schema is refused if a connection has page info with a cursor that is not a text or a list in place of a boolean. Before, the service started and clients got an error for the field.</li>
+<li>A service does not start if a connection could never answer: if its <code>pageInfo</code> is a list or not an object, or if a field with pages in both directions has a default value for <code>first</code> or <code>last</code>, as in <code>posts(first: Int = 10, last: Int)</code>. Every request with <code>last: 5</code> failed there, because it also had <code>first: 10</code>. Leave out the default value, and give the size to <code>to_offset_limit</code>.</li>
+<li>A service does not start if a resolver passes a list that can contain null to an argument with a default value whose items cannot be null, such as <code>tags: [String!] = []</code>. It was accepted, but each request with such a null failed.</li>
+<li>A service does not start if a resolver passes a value that can be null to an argument that does not allow it, in two more cases: from a field to an argument with a default value, such as <code>b: Int! = 5</code>, and a single value to a list, such as <code>b: [Int]!</code>. Both were accepted, but each request in which the value was null failed. A value from an argument that the client can leave out still fits <code>b: Int! = 5</code>. A single value that can be null now fits <code>b: [Int!]</code>.</li>
+<li>A service does not start if a scope can see a field but not a required argument of it, or an input type but not a required field of it. Its clients could never use them: each request failed, with an error that named the hidden argument. Hide the field from the scope as well, or let the argument be null or have a default value.</li>
+<li>A variable has to be of the type that it is declared with, as the GraphQL specification says. A request with <code>"true"</code> for a <code>Boolean</code>, <code>"5"</code> for an <code>Int</code>, <code>"1.5"</code> for a <code>Float</code> or <code>5</code> for a <code>String</code> is now an error. Before, such values were converted, as old versions of graphql-java did. Variables that a resolver gives to its required selections follow the same rule. An <code>ID</code> can still be a number, and a <code>Long</code> or a <code>BigDecimal</code> text.</li>
+<li><code>cortenql_tenant_api</code> and <code>cortenql_tenant_runtime</code> are one package, <code>cortenql_module</code>. <code>cortenql::tenant_api</code> is now <code>cortenql::module::api</code>, and <code>cortenql::tenant_runtime</code> is <code>cortenql::module::runtime</code>. <code>cortenql::module::runtime::tenant_module</code> is <code>cortenql::module::runtime::resolvers</code>.</li>
+<li>A tenant is now called a module, the word that <code>module!</code> and <code>cortenql add module</code> had already. <code>Tenant</code> is <code>Module</code>, <code>TenantModule</code> is <code>Resolvers</code> and <code>tenant_module!</code> is <code>resolvers!</code>. A service whose modules use <code>module!</code> compiles without a change.</li>
+<li><code>TenantUsageException</code> is <code>UsageException</code>, and <code>TenantResolverException</code> is <code>ResolverException</code>. Clients see the first name in the message of an error, as in <code>UsageException: Invalid GlobalID: "junk"</code>, and in <code>fullyQualifiedErrorClass</code> of its extensions. A client that looks for the old name has to change. <code>TenantModuleException</code> of the engine is <code>ModuleException</code>.</li>
+<li>The engine and <code>cortenql_errors</code> say module too, for code that uses these packages directly. <code>TenantModuleMetadata</code> is <code>ModuleMetadata</code>, its field <code>tenant_metadata</code> is <code>module_metadata</code>, and <code>tenant_name</code> of a <code>Caller</code> is <code>module_name</code>. <code>is_tenant</code> and <code>is_tenant_usage</code> of an error are <code>is_module_error</code> and <code>is_usage_error</code>, and the <code>handle_tenant_errors</code> functions are <code>handle_module_errors</code>. <code>runtime::tenant_loading</code> is <code>runtime::module_loading</code>.</li>
+<li>The directive <code>@tenantLocal</code> is <code>@inaccessible</code>. It hides a field from every client, while the resolvers of all modules can still read it, so it was never local to one module. A service whose schema has the old name does not start, so no hidden field becomes visible by accident. A schema can no longer define an <code>@inaccessible</code> of its own.</li>
+<li><code>execute</code> returns an <code>OperationResult</code> in place of a <code>StandardResult</code>. It has the same methods, but cannot be cloned.</li>
+<li>The stream of <code>reactive_execute</code> borrows neither the service nor the schema ID, so a web server can send it as the body of a response.</li>
+<li><code>CachedQueryPlanFactory::new</code> takes the maximum in bytes instead of the number of plans, and <code>DEFAULT_MAXIMUM_SIZE</code> is now <code>DEFAULT_MAXIMUM_BYTES</code>. The metric <code>cortenql.query_plan.cache.eviction_weight</code> counts bytes.</li>
+<li><code>MatSettings</code> and <code>with_mat_settings</code> are gone. With them, a selective resolver ran again when something needed more fields of its object. Now each call is told everything up front, so remove the setting. Only <code>@resolver(isSelective: true)</code> in the schema says that a field is selective.</li>
+<li><code>Instrumentation</code> has three hooks: <code>around_request</code>, <code>around_operation</code> and <code>around_resolver</code>. Each gets the call that the engine is about to make as a future, and returns the one that is made instead. They replace <code>CortenQLResolverInstrumentation</code>, <code>with_resolver_instrumentation</code>, the <code>begin_*</code> and <code>instrument_*</code> methods with their observers, and <code>observes_fields</code>. Parsing, validation, access checks and fields without a resolver have no hook anymore, so large responses are always written the fast way.</li>
+<li>The metric <code>cortenql.field</code> is the time of the resolver itself, without the access checks and required fields that it waits for, and the label <code>field</code> is always like <code>Film.title</code>. <code>with_metrics_for_every_field</code> is gone, so fields without a resolver are not timed.</li>
+<li><code>CortenQLBuilder::allow_subscriptions</code> is gone. It turned off the check that refused a schema with subscriptions, and there is no such check anymore.</li>
+<li>A selective resolver sees all fields that are needed of its object, also those that other resolvers and access checks require. Before, it saw only what the client selected. If it left out a field that a resolver needed, that was an error, unless <code>MatSettings</code> let the resolver run again.</li>
+<li><code>Module::with_service</code> is gone. Give the service to the app instead, once for all modules: <code>compose([accounts::module(), posts::module()])?.provide(database)</code>. All modules get the same service of a type, so if two of them need different ones, each needs a type of its own, such as <code>struct PostsDatabase(SqlitePool)</code>.</li>
+<li>The resolvers of modules are made by <code>build()</code> and no longer by <code>compose()</code>. If a resolver needs a service that is not there, or a <code>#[provide]</code> function fails, <code>build()</code> gives the error.</li>
+<li>A service does not start with something that no module needs. The message names the services that it does need. Such a service is mostly there as the wrong type: with <code>Arc::new(FakeMailer)</code> in a test, a module that needs an <code>Arc&lt;dyn Mailer&gt;</code> used its own, real one.</li>
+<li>The type of a computed variable, as in <code>computed("String!")</code>, is compared with the places where the variable is used, when the service starts. Before, it could be anything, also a type that does not exist.</li>
+<li>A named fragment of a module cannot be called <code>Main</code>, and neither can one next to an operation in <code>ctx.query</code>. The engine gives this name to the selections that use the fragment, so the error was about a fragment that spreads itself.</li>
+<li>If two names of a schema become the same in Rust, such as the fields <code>fooBar</code> and <code>foo_bar</code>, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field <code>filmOrThrow</code> is always <code>film_or_throw</code>, and next to it that of <code>film</code> with the failure is <code>film_or_throw_</code>. The arguments of a field called <code>Self</code> or <code>self</code> are <code>QuerySelf_Arguments</code>.</li>
+<li>The same goes for the types for arguments. The arguments of <code>Film.setTitle</code> and of <code>FilmSet.title</code> both want <code>FilmSetTitleArguments</code>, and now the first in the alphabet gets it, here <code>Film</code>. Before, it was the first in the schema.</li>
+<li>The getter and setter of a field called <code>get</code>, <code>getAlias</code>, <code>isPresent</code>, <code>fromList</code>, <code>fromEdges</code>, <code>fromSlice</code> or <code>objectBuilder</code> end in an underscore, as in <code>get_()</code>. Before, they hid the function of the generated type with the same name.</li>
+<li><code>cortenql::graphql</code> no longer has functions that nothing in the framework called: <code>schema::to_document</code>, <code>schema::invariants</code>, <code>get_default_sdl</code>, <code>raw_value</code>, <code>is_global_id</code>, <code>external_to_internal_value</code>, <code>to_sdl_filtered</code>, <code>TypeExpr::parse</code> and <code>effective_default_value</code>. <code>AddDefaults::force_add_root_types</code>, <code>IncludeNodeSchema::Always</code> and the locations of <code>SchemaDefinitionException</code> are gone with them. Services that only use the prelude do not notice.</li>
+</ul>
+<h3 id="fixed"><a class="header" href="#fixed">Fixed</a></h3>
+<ul>
+<li>A connection from <code>from_edges</code> without edges says <code>hasNextPage: false</code>, also if the resolver said that there is a next page. There is no cursor to ask for that page with, so a client that trusted it was stuck.</li>
+<li>A service starts if the resolver and the access check of a field both take a variable from the same field. Before, it failed with <code>Ambiguous source</code>.</li>
+<li>An instrumentation that answers an operation with an error after it was executed also stops its parts with <code>@defer</code> and the events of its subscription. Before, the client got them although it was refused.</li>
+<li>A resolver or an access check that requires <code>node(id: ..)</code> of a type that the client does not see gets the node, also if the client asks for the same one in the same request. Before, it got the error that is meant for the client.</li>
+<li>The class of <code>@backingData</code> can contain <code>()</code>, as in <code>crate::Page&lt;()&gt;</code>.</li>
+<li>A query can select a field through several interfaces that give it different interfaces or unions as its type, as in <code>repo { ... on Ownable { owner { id } } owner { login } }</code>, where <code>owner</code> is a <code>Node</code> in <code>Ownable</code> and an <code>Actor</code> in <code>Repo</code>. Before, such a query gave no response at all, only the error <code>Cannot merge selection sets</code>.</li>
+<li>A variable inside a JSON value keeps its value. In <code>log(events: [{ kind: $kind }])</code> it got the type of the whole argument, so <code>"a"</code> became <code>["a"]</code> if the argument was a list, and null was refused if the argument could not be null. This happened to the variables that a resolver gives to its required selections, and to those of <code>ctx.query</code> and <code>ctx.mutation</code> without <code>query { .. }</code> around the fields.</li>
+<li><code>selected_object_from_json</code> and <code>selected_object_to_json</code> keep all fields if a client selects a field on an interface and on its type, as in <code>doc { author { name } ... on Post { author { email } } }</code>. Before, the email was lost without an error.</li>
+<li>A panic in the error reporter or the error builder of a service no longer loses the whole response. The other fields keep their values, so the client learns that a mutation of the same request has run. If the builder panics, the client gets an error that says so, without the original message, which it may have wanted to hide.</li>
+<li><code>ObjectBuilder::put_alias</code> refuses an alias that is the name of another field of the type. If a resolver returned such an object, a client that asked for that other field got the value.</li>
+<li>If one group of <code>batch_by_same_selection</code>, <code>batch_by_own_fields</code> or <code>batch_by_custom_grouping</code> panics, only the nodes of that group fail. Before, all nodes of the batch did.</li>
+<li>A page of a connection that has no items, such as the one before the first cursor, says that there is no next and no previous page. It has no cursors, so a client that trusted <code>hasNextPage: true</code> could not ask for that page.</li>
+<li>A number with the smallest possible exponent, <code>1e-9223372036854775808</code>, for an argument of another type such as <code>Int</code> gives the usual error in a debug build. Before, the request panicked. Release builds were not affected.</li>
+<li>A null in a <code>@oneOf</code> input is an error also if the client leaves out the brackets of the list, as in <code>find(by: { id: null })</code> for <code>by: [FindBy]</code>. Before, the resolver got the null.</li>
+<li>A subscription whose only field is left out by <code>@skip</code> or <code>@include</code> is refused with an error. Before, the client got an empty object, as if the subscription had started and ended.</li>
+<li>The response to a request that is refused before it runs, such as one with a syntax error, has no <code>data</code>. Before, <code>execute</code> gave <code>"data": null</code>, so a client could not tell it from a request that ran and failed. <code>is_data_present()</code> is false then, as it was for <code>reactive_execute</code>.</li>
+<li>No mutation runs after one that makes the answer null. With <code>mutation { pay ship }</code>, where <code>pay</code> is <code>Receipt!</code> and fails or is denied, <code>ship</code> still ran, and the client got <code>data: null</code> as if nothing had happened. If <code>pay</code> can be null, <code>ship</code> runs as before. The mutations after the failure also report no errors, not even for invalid arguments.</li>
+<li>Everything after a mutation sees what it changed. Nodes and required fields were loaded once in a request, so with <code>mutation { a: rename(name: "A") { name } b: rename(name: "B") { name } }</code>, <code>b</code> had the name <code>A</code>. A resolver that read a node with <code>ctx.query</code> before it changed it returned the old one too. What was saved was correct. An access check that reads fields also sees them as they are when its mutation starts.</li>
+<li>Nodes that wait for each other are an error. If the resolver of a node read its own node with <code>ctx.query</code>, or two nodes read each other, the request waited forever. Now the read fails and names the node.</li>
+<li>Resolvers can start at most 100 operations within each other, with <code>ctx.query</code>, <code>ctx.mutation</code> or references to fields, and one more is an error. Before, a resolver that led to itself overflowed the stack, which ends the whole process. That could happen at 50 operations already, and 100 always fit now.</li>
+<li>A reference to a root field that leads back to itself, as when the resolver of <code>latest</code> returns <code>ctx.root_field_ref(query::Latest, NoArguments)</code>, is an error of the fields below it. Before, it overflowed the stack, which ends the whole process. Two fields that refer to each other did the same.</li>
+<li>A resolver can return an object that it got from <code>ctx.query</code> or <code>ctx.object_value()</code>, whatever aliases it used. The engine looks up the fields by their names and arguments in the schema. Before, it used the aliases: after <code>viewer { name: email }</code>, the client got the email as the name. A field that the object does not have is an error that says so, and no longer a null without one.</li>
+<li><code>node</code> and <code>nodes</code> answer with the ID as the server writes it. The ID of a client can be spelled in another way, such as without the padding of Base64. Before, the answer repeated that, and one request loaded the same node once for each spelling.</li>
+<li>An ID in <code>nodes(ids:)</code> that is malformed or names no node type gives null and an error at its place in the list. Before, one such ID made the whole answer null, with all other fields of the query.</li>
+<li>The tool for global IDs in GraphiQL encodes an ID with a colon in it, such as <code>Post:2024:5</code>, and writes and reads all characters as the server does. Before, it left out everything after the second colon.</li>
+<li>A resolver that fails with an <code>ErroneousFieldException</code> without errors in it gives the client an error. Before, the field was null, and nothing said that it had failed.</li>
+<li><code>object_from_json</code> and <code>input_from_json</code> fail if the JSON has the <code>__typename</code> of another type. Before, they ignored it unless the type was an interface or a union.</li>
+<li>A resolver can read a <code>DateTime</code> or a <code>Time</code> with a dot and no digits after it, as in <code>10:15:30.Z</code>. The schema accepted it already, and the resolver failed when it read it.</li>
+<li>A resolver that passes on the failure of its own <code>ctx.query</code> keeps the reason, also if a field of that query has the same path as its own. Before, the error was <code>FieldFetchingException should not be recursively applied for the same field</code>.</li>
+<li>A function that gives the variables of required fields runs once for each field. It ran once to load the required fields and again to read them. If it gave something else the second time, or failed, such as one that reads the clock or a database, the request waited forever.</li>
+<li>A node resolver that gives an object with another ID than the requested one is an error for that node. Before, the client got the data of the other object with the ID that it asked for, for example if a batch mixed up two rows.</li>
+<li><code>input_from_json</code> checks nested inputs too: a missing required field or a wrong <code>@oneOf</code> was only found when the value was read.</li>
+<li><code>object_from_json</code> reads what <code>object_to_json</code> wrote if the type has a required field with backing data. It refused the <code>null</code> that stands for it.</li>
+<li><code>"10:15+01:99".parse::&lt;OffsetTime&gt;()</code> is an error, and a very large offset no longer panics in a debug build. The times of clients were always checked.</li>
+<li>A page that starts at the largest position that a cursor can have, 2147483647, no longer panics in a debug build.</li>
+<li>An error at startup says what is wrong. For many mistakes, such as a variable from an argument that does not exist, it was only <code>Invalid DispatcherRegistryFactory configuration</code>, and the reason was in the source of the error.</li>
+<li>An object that is copied with <code>to_builder()</code> tens of thousands of times in a row no longer overflows the stack, which stopped the process.</li>
+<li>A page whose items are all left out, for example because the user may not see them, has a start and an end cursor. Before, it said <code>hasNextPage: true</code> without a cursor, so the client could not reach the items after it.</li>
+<li><code>last: 3</code> with a <code>before</code> cursor beyond the end of the list gives the last three items. Items can be deleted after the client got its cursor, and then the page was empty.</li>
+<li>A batch goes on if the resolver that asked for its first item gives up, for example with a timeout around <code>ctx.query</code>. Before, a batch resolver that uses <code>ctx.query</code> itself failed for all of its items then, with “The request was cancelled”.</li>
+<li>Access checks that need each other through references to root fields are an error, for example when the check of a user reads the boss and somebody is their own boss, or when it reads a <code>viewer</code> who is that user. Before, such a request waited forever.</li>
+<li>What an access check reads is only checked itself if somebody else asks for it. The result of that check was never used, but it ran. If the check of <code>User</code> read another <code>User</code>, such as the manager, that one was checked too, and so on until the request was over, which loaded hundreds of objects.</li>
+<li>A batch resolver waits for an object from a reference before the object goes into a batch. Before, a request waited forever if the access check of that object, or the resolver of the node, needed another item of the same batch.</li>
+<li>A panic in an access check, such as <code>unwrap()</code> on a missing user, denies only what it guards. Before, the whole request failed with an <code>Err</code> in place of a result.</li>
+<li>A required field can be called <code>subscription</code>, <code>mutation</code>, <code>query</code> or <code>fragment</code>. <code>#[resolver(object = "subscription { plan }")]</code> was read as a GraphQL operation, so the resolver got the field <code>plan</code> of the object itself. Only on the query type, <code>query { .. }</code> still means an operation. An operation there cannot give its variables default values, which were ignored.</li>
+<li>If a required selection passes an argument on, as in <code>books(limit: $limit)</code> with <code>variables(limit = argument("limit"))</code>, and the client leaves it out, it is left out there as well. The default value of the required field applies then. Before, the field got <code>null</code>.</li>
+<li><code>ctx.query</code> and <code>ctx.mutation</code> use the default values of variables, as in <code>query ($count: Int = 5) { .. }</code>. They were ignored, so the field got its own default value, and <code>@skip(if: $flag)</code> failed.</li>
+<li>The values that a resolver gives to the variables of <code>ctx.query</code> and <code>ctx.mutation</code> are checked against their types, like those of a client. Before, a text for an <code>Int</code> or an unknown enum value reached the resolver of the other field, and an unknown field of an input object was left out without an error.</li>
+<li><code>ctx.query</code> and <code>ctx.mutation</code> check their operation like that of a client, and the error says what is wrong. Before, two fields with one name and different arguments ran with the first arguments, variables that were not declared or not used went unnoticed, <code>mutation { .. }</code> ran as a query, and an unknown field was only “Failed to build QueryPlan for subquery execution”. A value for a variable that the operation does not declare is an error as well.</li>
+<li>If <code>ctx.query</code> or <code>ctx.mutation</code> fails, the message has the reason. Before, it was only “Failed to build QueryPlan for subquery execution” or “Failed to resolve fields during subquery execution”.</li>
+<li><code>ctx.query</code> and <code>ctx.mutation</code> give an empty object if <code>@skip</code> or <code>@include</code> leaves out all of their fields, as for a client. Before, the resolver failed with “Failed to build QueryPlan for subquery execution”.</li>
+<li><code>ctx.query</code> and <code>ctx.mutation</code> with a fragment that spreads itself, directly or through another one, fail with an error that names the fragments. Before, they overflowed the stack, which stopped the whole server. The queries of clients were always checked for this.</li>
+<li>A module has only the resolvers, services and fragments of its own crate. Before, it also took those of another crate with the same name: of <code>src/main.rs</code> next to <code>src/lib.rs</code>, of a test file with the name of the package, and of the module itself if one of its test helpers depends on it. The service then did not start, with “more than one resolver”, or used a service of the wrong crate without a word. If <code>src/main.rs</code> has a <code>#[provide]</code> that the library needs, give the service with <code>compose(...)?.provide(...)</code>.</li>
+<li>A fragment with <code>#[fragment]</code> or <code>with_named_fragments</code> has to fit the schema, also if no resolver uses it. Before, a mistake in it was found by the first request that used it. Two fragments with one name in one constant are a compile error, where the last one replaced the others without a word. The errors name the module.</li>
+<li><code>#[resolver]</code> and <code>#[provide]</code> understand types that come from a <code>macro_rules!</code>, such as <code>$service:ty</code>. <code>#[provide]</code> took an <code>Arc&lt;T&gt;</code> from there for the service itself.</li>
+<li><code>&amp;Arc&lt;T&gt;</code> as a parameter of a resolver is a compile error that says to take <code>&amp;T</code>. Before, it looked for a service of the type <code>Arc&lt;T&gt;</code>, and the service did not start.</li>
+<li>The error for a missing service lists what the module provides and the services that it was given, and the error of a function with <code>#[provide]</code> says which function failed.</li>
+<li><code>#[resolver]</code> and <code>#[provide]</code> accept a function with lifetimes, a function called <code>context</code> or <code>injector</code>, and a module that imports a value called <code>Ok</code>. They give no warning of their own for a deprecated service.</li>
+<li><code>object</code> or <code>query</code> on the resolver of a mutation is a compile error. Before, the service did not start. Variables next to an empty <code>object</code> or <code>query</code> are a compile error too, where they were ignored.</li>
+<li>The compiler says which context a resolver needs, also for batches and nodes, and that <code>#[cfg]</code> belongs on the function and not on a parameter.</li>
+<li>A request no longer waits forever if a resolver requires a field through an interface, and an argument of that field has another default there than in the object type. Such a schema is valid, as in <code>interface Named { name(size: Int = 1): String }</code> with <code>type User implements Named { name(size: Int): String }</code>.</li>
+<li>A type with <code>@namespaceType</code> that contains itself, as in <code>type Films @namespaceType { films: Films }</code>, is an error that names the fields. Before, the compiler never finished.</li>
+<li>A schema without a query field compiles, as in an app whose first module only has types. The query type gets the field <code>_</code> then, for which the generated code was not valid. A schema can use the name <code>_</code> itself too: in Rust it is <code>__</code>.</li>
+<li>Types can be called <code>Ok</code>, <code>Err</code>, <code>Some</code>, <code>None</code>, <code>From</code> and <code>SDL</code>, as in <code>union Result = Ok | Err</code>. In Rust, <code>SDL</code> is <code>SDL_</code>, because the text of the schema has that name.</li>
+<li>A field called <code>clone</code> is <code>clone_</code> in Rust, so that the types still have the <code>clone</code> of Rust.</li>
+<li><code>cargo test</code> does not run code in the descriptions of a schema anymore if it is in <code>~~~</code>, in more than three backticks, in a quote or a list, or marked as <code>rust</code>. A description with a single <code>\r</code>, or with a character that changes the direction of text, compiles.</li>
+<li>The types of <code>module!</code> give no warnings, also if they are in the file of a <code>build.rs</code>. Some names of a schema, such as <code>a__b</code>, gave some.</li>
+<li>Mistakes with <code>@parent</code> are errors while compiling, such as <code>owner: Int @parent</code>, a list, or a parent type that does not contain the object. Before, they compiled, and each request that needed the field failed. <code>@inaccessible</code> on a field that is from an interface is an error with a clear message too. Before, the service did not start, and the message was about a missing field.</li>
+<li>A connection of the wrong shape is an error that names the field: <code>first</code> or <code>last</code> that is not an <code>Int</code>, <code>after</code> or <code>before</code> that is not a <code>String</code>, <code>edges</code> without a list, and an edge without a <code>cursor</code> of type <code>String</code>. Before, the error was in generated code, or every request failed.</li>
+<li><code>@idOf</code> on <code>after</code>, <code>before</code> or the <code>cursor</code> of an edge is an error, and so is an edge whose <code>node</code> is <code>BackingData</code>. Before, the first gave an error in generated code or an <code>Invalid GlobalID</code> in the resolver, and the second an error in every other module of the app.</li>
+<li><code>@idOf</code> on something other than an <code>ID</code> is an error, and so is one on the <code>id</code> of a node that names another type. Before, both had no effect. A field also needs the same <code>@idOf</code> as in the interfaces of its type, or one for a narrower type. Before, a resolver that read the field through the interface got an error or the encoded text.</li>
+<li>With <code>schema { query: Q }</code>, a type that happens to be called <code>Subscription</code> or <code>Mutation</code> is an ordinary type while compiling, as it is when the service starts.</li>
+<li>A type called <code>Int</code>, <code>Float</code>, <code>String</code>, <code>Boolean</code> or <code>ID</code> is an error. Before, it was left out without a message. A scalar whose name differs from a built-in one only in upper and lower case, such as <code>scalar date</code>, is an error while compiling and not only when the service starts.</li>
+<li>A <code>class</code> in <code>@backingData</code> that is not a Rust type, or that has no path, such as <code>"Cast"</code> instead of <code>"crate::films::Cast"</code>, is an error that names the field. Before, the error was in generated code or did not say where it was.</li>
+<li>The same goes for a <code>class</code> such as <code>"fn"</code>, <code>"crate::Cast&lt;&gt;"</code> or <code>"crate::Cast(i32)"</code>, which still gave an error in generated code.</li>
+<li>More mistakes in a schema name the file, the line and the column: two types with one name, a default value of the wrong type, which is shown as it is in the schema, <code>type Query</code> without <code>extend</code>, a type that CortenQL defines itself, and a query in a schema file. For two types with one name, the message has both places. The rules of CortenQL name at least the file, also for a <code>@namespaceType</code> type that no field returns.</li>
+<li>With <code>schema { query: Q }</code>, types can implement <code>Node</code>. The fields <code>node</code> and <code>nodes</code> are in <code>Q</code> then. Before, they were always added to a type called <code>Query</code>.</li>
+<li>The same goes for <code>extend schema { query: Q }</code>.</li>
+<li>A <code>@oneOf</code> input with a required field or a default value is an error, as the GraphQL specification says. Before, the service started, and then refused every request that chose another field.</li>
+<li>A schema file can have only comments.</li>
+<li>Links in a <code>schema</code> folder that go in a circle are left out. Before, a file was there 41 times, or the build did not end.</li>
+<li>A package in a folder called <code>modules</code> is a module of an app only if there is a <code>Cargo.toml</code> next to that folder. Before, an app in <code>~/modules/app</code> had the types of everything else in <code>~/modules</code>.</li>
+<li>With <code>cortenql::build()</code> in a <code>build.rs</code>, the types of a new <code>schema</code> folder are there as soon as the module is compiled again, as without a <code>build.rs</code>. Before, they were missing until something else made Cargo run the <code>build.rs</code>.</li>
+<li>A module with <code>cortenql::build()</code> compiles also if its app has thousands of schema files. Before, the paths of all of them went into one environment variable, and with about 2,900 files Linux refused to start the compiler.</li>
+<li><code>cortenql add module</code> refuses a name whose field exists already, such as <code>greeting</code> in a new service, or <code>node</code>. Before, it said that it added the module, and the service did not compile or start.</li>
+<li><code>cortenql add module</code> works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of <code>compose</code>.</li>
+<li><code>cortenql add module</code> leaves <code>src/main.rs</code> as it is if it has several calls of <code>compose</code>, and says what to add. Before, it added the module to the first one, which could be a service for something else.</li>
+<li><code>cortenql new</code> refuses names that Cargo or Windows cannot use, such as <code>build</code> and <code>con</code>.</li>
+<li>The install script names the file that the shell reads, which is <code>~/.zshrc</code> on a Mac. It fails if the program does not run, and says so if another <code>cortenql</code> comes first in the <code>PATH</code>.</li>
+<li>A service made with <code>cortenql new</code> says which port it cannot use, and why. The program <code>cortenql</code> for Windows needs no library of Visual C++ anymore.</li>
+<li><code>cortenql new</code> refuses a folder that a Cargo workspace above it takes for a member, also with a pattern such as <code>app?</code> or <code>**</code>. Several <code>cortenql add module</code> can run at the same time, and the list of modules keeps the format of <code>cargo fmt</code>.</li>
+<li>The server of <code>cortenql new</code> answers malformed requests with a GraphQL error and not with plain text.</li>
+<li>A mutation in a type with <code>@namespaceType</code> can call <code>ctx.mutation</code>, like one that is directly in <code>Mutation</code>. It did not compile there. <code>#[resolver(query = "...")]</code> and <code>ctx.query_value()</code> compiled instead, although such a service did not start or the call failed. Now they do not compile either.</li>
+<li>An example in a description of the schema that starts with <code>no_run</code>, <code>should_panic</code> or <code>edition2021</code> is not run by <code>cargo test</code>, like one that starts with <code>rust</code>.</li>
+<li><code>cargo test</code> runs no code at all in the descriptions of a schema. Before, it still ran some, such as a list item with five spaces before its text, or a block that starts with <code>{.rust}</code>. The documentation of <code>cargo doc</code> still shows all of it.</li>
+<li>A type of the schema can be called <code>Cortenql</code>, <code>Std</code>, <code>Vec</code> or <code>Box</code>. With the first two, <code>use schema::*</code> hid the crates <code>cortenql</code> and <code>std</code>, so their modules of fields are now <code>cortenql_</code> and <code>std_</code>. With the others, <code>@backingData(class: "Vec&lt;...&gt;")</code> meant the type of the schema.</li>
+<li><code>#[provide]</code> works in a file with a constant called <code>error</code> or <code>service</code>.</li>
+<li><code>#[provide]</code> and <code>#[resolver]</code> on a function with <code>impl Trait</code> say that the type of a service needs a name. Before, the errors were about generated code.</li>
+<li><code>@resolver(isSelective: true)</code> on a field whose type is a scalar or an enum is an error. It had no effect, since nothing can be selected there. Remove <code>isSelective</code> from such a field.</li>
+<li>A service does not start if a default value for <code>@idOf</code> is not the ID of such a node, as in <code>id: ID = "x" @idOf(type: "Film")</code>. Before, each request that used the default failed.</li>
+<li>If the fields that a resolver requires have a mistake, the error that stops the start names the resolver and its field. Before, a message such as <code>found declarations for unused variables: x</code> did not say where to look.</li>
+<li>A module that provides a service twice with <code>#[provide]</code> never starts. Before, it did if nothing needed the service or the app gave one, so a test with a fake passed and the real app failed.</li>
+<li><code>#[fragment]</code> gives no warning of its own for a deprecated constant, like <code>#[resolver]</code> and <code>#[provide]</code>.</li>
+<li><code>#[cfg_attr(condition, cfg(...))]</code> on a parameter of a resolver or a <code>#[provide]</code> function gets the same clear error as <code>#[cfg(...)]</code>.</li>
+<li><code>module!</code> works if there is an environment variable <code>CORTENQL_SCHEMA</code> that has nothing to do with it. It took it for a sign that a <code>build.rs</code> had made the types.</li>
+<li>A client with a scope can leave out an input field whose default is an enum value that the scope hides. If the input was sent as a variable, the whole request failed with an error of the engine, which most servers answer with the status 500.</li>
+<li><code>cortenql add module</code> refuses a name that would keep the service from building: that of another package in the workspace, and one that <code>main.rs</code> uses already, as in <code>mod films { .. }</code>. It also looks for fields in schema files that end with <code>.graphql</code>, leaves out files that start with a dot, and says so if the query type is not called <code>Query</code>.</li>
+<li>A module of a service can be called <code>resolvers</code>. The prelude had something with this name, which hid it.</li>
+<li>The install script gives no command for <code>PATH</code> if the folder has a character such as <code>'</code> or <code>$</code>, because the command did not work. It also no longer ends with an error after the installation if <code>HOME</code> is not set.</li>
+</ul>
+<h3 id="known-bugs"><a class="header" href="#known-bugs">Known bugs</a></h3>
+<ul>
+<li>A request can wait forever if two rare things come together: access checks of your own (<code>CheckerExecutorFactory</code>) that read objects whose checks lead back to each other, and a batch resolver of which one item needs another through such a check. <code>AccessChecks</code> reads no fields, so it is not affected. Most circles of this kind are an error already. A timeout for requests in the server ends the others. In a random test made for such circles, 2 of 30,000 setups waited forever.</li>
+</ul>
+<h2 id="010---2026-12-24"><a class="header" href="#010---2026-12-24">0.1.0 - 2026-12-24</a></h2>
+<p>The first release on crates.io. It is unstable: the API will change between 0.1 versions, and it has not been used in production. The changes are those since the pre-release below.</p>
+<h3 id="added-1"><a class="header" href="#added-1">Added</a></h3>
+<ul>
+<li>The command <code>cortenql</code>. <code>cortenql new my-app</code> creates a service that runs right away, and <code>cortenql add module films</code> adds a module to it. Install it with <code>cargo install cortenql-cli</code>. Releases have it as a program for Linux, macOS and Windows, with an install script and a Homebrew formula.</li>
+<li><code>cortenql::module!()</code>, which makes a crate a module of the service with one line. The schema is every file in its folder <code>schema</code>, and it finds the resolvers. It replaces <code>mod schema</code>, <code>tenant_module!</code> and <code>pub fn module()</code>.</li>
+<li><code>Tenant::with_service</code>, <code>Tenant::with_named_fragments</code> and <code>CortenQLBuilder::with_scopes</code>.</li>
+<li><code>schema!()</code> without files takes every file in the folder <code>schema</code> of the package. In a package in a folder <code>modules</code> it also has the types of the other modules there, so types of modules can refer to each other without a contract crate.</li>
+<li><code>FieldResult</code>, <code>NodeResult</code>, <code>BatchFieldContext</code>, <code>BatchFieldResult</code>, <code>BatchNodeContext</code> and <code>BatchNodeResult</code> name what resolvers get and return, so that no signature has a type such as <code>Result&lt;Vec&lt;Result&lt;Option&lt;Vec&lt;Option&lt;Film&gt;&gt;&gt;&gt;&gt;&gt;</code>. They are other names for the same types, so existing resolvers compile.</li>
+<li><code>resolve_each</code>, <code>resolve_with</code> and <code>object_values</code> on the contexts of a batch make its results and read the required objects.</li>
+<li><code>cortenql::build()</code>, for the <code>build.rs</code> of a module that wants its types in a file. This is optional. It generates what <code>schema!()</code> generates, but into the file <code>schema.rs</code> in <code>OUT_DIR</code>, which <code>module!</code> includes and an IDE can open. Cargo runs it again when a schema file is added, changed or removed.</li>
+<li><code>isOneOf</code> in introspection, as in <code>{ __type(name: "Filter") { isOneOf } }</code>. A tool that asked for it had its whole request refused.</li>
+<li><code>#[fragment]</code> on a constant, as in <code>#[fragment] const TITLE: &amp;str = "fragment Title on Film { title }";</code>, makes its fragments known to the module, so that resolvers can spread them by name. The module no longer has to list them with <code>with_named_fragments</code>. A syntax mistake in the text is a compile error.</li>
+<li><code>#[provide]</code> on a struct with <code>Default</code>, or on a function that returns the value, makes a service of the module that resolvers take as a parameter. The module no longer has to list it with <code>with_service</code>. A function can take other services as parameters. A service that the app gives with <code>with_service</code> is used in place of a provided one of the same type.</li>
+<li><code>#[resolver]</code> on an async function makes it a resolver, as in <code>#[resolver] async fn user(ctx: FieldContext&lt;query::User&gt;, database: &amp;Database) -&gt; FieldResult&lt;query::User&gt;</code>. The first parameter says which field or node it resolves, or which batch of them. Every other parameter is a service.</li>
+<li><code>#[resolver(object = "firstname lastname", query = "currentYear")]</code> declares the fields that a resolver needs before it runs. <code>variables(short = argument("short"))</code> next to them gives them variables.</li>
+<li><code>#[resolver(..., variables(first = computed("Int!")), provider = function)]</code>: an async function computes the variables that are <code>computed</code>, from the arguments of the field. It must return exactly these names. Their values are not checked against the declared types.</li>
+</ul>
+<h3 id="changed-1"><a class="header" href="#changed-1">Changed</a></h3>
+<ul>
+<li><code>module!</code> takes no argument anymore. It took a function that finished the setup of the module, as in <code>module!(with_data)</code>. A module now declares a service with <code>#[provide]</code> and a fragment with <code>#[fragment]</code> where they are defined, and the error message for an argument says so.</li>
+<li>The message for a service that is missing ends with “which is not in the services and which the module does not provide”.</li>
+<li>A module with two fragments of the same name does not start. Before, the one that was added last replaced the other.</li>
+<li><code>#[resolver]</code> goes only on an async function. It does not go on the <code>impl</code> of a struct anymore, and <code>#[resolver(database)]</code> for the services of the struct is gone too. Make the method <code>resolve</code> a function, and each field of the struct a parameter. What the method <code>requires</code> returned goes into the properties <code>object</code>, <code>query</code> and <code>variables</code>.</li>
+<li><code>FieldResolver</code>, <code>BatchFieldResolver</code>, <code>NodeResolver</code>, <code>BatchNodeResolver</code>, <code>Requirements</code>, <code>Variable</code> and <code>VariablesProvider</code> are not in the prelude anymore, because <code>#[resolver]</code> writes the code that uses them. For a resolver that is added by hand with <code>TenantModule::with_field</code>, they are in <code>cortenql::tenant_api::resolver</code>.</li>
+<li>The functions of <code>cortenql_errors::exceptions</code> that ended with <code>_suspend</code> end with <code>_async</code>.</li>
+<li>A schema is refused at the start if the default of an argument or input field does not fit its type, as graphql-java refuses it. Before, the mistake showed on the first request that needed the default.</li>
+<li><code>schema!</code>, <code>module!</code> and <code>cortenql::build()</code> check the rules that the Gradle plugin of Viaduct checks, such as that a field with arguments has <code>@resolver</code> and that <code>first</code> of a connection can be null. A schema that breaks one does not compile, and the message names the file and the field.</li>
+<li><code>cortenql_graphql::bit_vector</code> is removed. The crate <code>fixedbitset</code> does the same.</li>
+<li><code>with_proxy_resolver_factory</code> and <code>ResolverMetadata::is_remote</code> are removed. They were an extension point ported from Viaduct, for running resolvers on another server. The framework only had a placeholder that did nothing.</li>
+<li><code>DateTime</code> refuses an offset without a colon, such as <code>+0200</code>, as graphql-java does. <code>+02</code> and <code>+02:00</code> are still accepted.</li>
+<li>The results of an operation, such as <code>StandardResult</code> and <code>UpdateResult</code>, are plain types and no longer traits behind an <code>Arc</code>. Their methods are the same.</li>
+<li><code>execute</code>, <code>reactive_execute</code> and <code>get_applied_scopes</code> are methods of <code>CortenQL</code>, so a call needs no import. The trait <code>CortenQLService</code> that had them is gone: remove it from your imports.</li>
+<li>A cursor with incomplete Base64 padding is refused, as global IDs already were.</li>
+<li>Log messages of the engine have the path of their module as the target, without the name of a type behind it.</li>
+<li><code>cortenql_engine::api::tenant_name_context</code> is removed. Nothing read it.</li>
+<li><code>Instrumentation::request_shadow_field_execution</code> is removed. It ran a resolver a second time to compare the results. No part of the framework ever asked for it; it was an extension point ported from Viaduct.</li>
+<li>The fields that are only read from a node wait for it together, which makes lists of nodes about twice as fast. An <code>Instrumentation</code> therefore sees such a field begin when the node is loaded, and no longer before.</li>
+<li>Fields that are only read from an object that a resolver returned are written straight into the response. A page of 30 comment threads, about 750 fields, takes 0.6 ms instead of 2.7 ms. This is off if an <code>Instrumentation</code> observes fields: return false from the new method <code>observes_fields</code> if yours does not. <code>with_metrics_for_every_field</code> also turns this off.</li>
+<li>A list that a resolver returned is written into the response in one go, if everything selected in it is in memory. A list of 30 objects takes 120 µs instead of 190, and a server with 4 threads answers about twice as many of these requests. This is off when the point above is.</li>
+<li>The response is made when all its fields are there, and no longer next to fetching them, which makes requests with many nodes 10 to 25% faster. After a failure it is made at once, as before. This is off if an <code>Instrumentation</code> observes fields, or if the operation has a <code>@defer</code>.</li>
+<li>A server with several threads answers lists of nodes about 25% faster, because threads share less. On 4 threads that is 5,300 instead of 4,200 requests per second for 30 nodes. On one thread it is about 10%.</li>
+<li><code>with_meter_registry</code> times only the fields with a resolver in the histogram <code>cortenql.field</code>, and no longer every field. A list of 30 objects took about five times as long with metrics, and now takes about as long as without. If you need the other fields, add <code>with_metrics_for_every_field(true)</code>.</li>
+<li><code>reactive_execute</code> is as fast as <code>execute</code> if the operation has no <code>@defer</code>. Lists of objects in memory took about four times as long.</li>
+<li>Requests on several threads slow each other down less. They counted pointers to the same parts of the engine for each object of a response; now a request has its own. The fields that a query selects are also kept with its plan, unless <code>@defer</code>, or a variable in <code>@skip</code> or <code>@include</code>, decides about them.</li>
+<li>A request runs as one Tokio task, which serves more requests per second when many arrive at once. The resolvers of a request still wait at the same time, but they calculate one after another. A resolver that calculates for long should use <code>tokio::task::spawn_blocking</code>.</li>
+</ul>
+<h3 id="removed"><a class="header" href="#removed">Removed</a></h3>
+<ul>
+<li><code>enable_airbnb_bypass_do_not_use</code> and the directive <code>@bypassPolicyCheck</code>, with which a query could turn off access checks. A schema that defines the directive still can, but it has no effect and clients can see its definition.</li>
+<li><code>with_field_rss_origin_filtering_kill_switch</code>, which turned off the rule that a field runs only its own required selections.</li>
+</ul>
+<h3 id="fixed-1"><a class="header" href="#fixed-1">Fixed</a></h3>
+<ul>
+<li>A deeply nested query whose resolvers wait no longer overflows the stack, which ended the process. In a release build, lists nested 300 levels deep were enough.</li>
+<li>A mistake in a schema of several files no longer panics if it has text like emoji or Chinese. Errors about a schema are listed as message, file, line and column.</li>
+<li>The column in the location of an error counts characters, as in graphql-java. It counted bytes, so it was too high behind letters like <code>ü</code> or an emoji.</li>
+<li>An error about the name of the operation, such as <code>Unknown operation named 'C'.</code>, no longer has an empty list of locations.</li>
+<li>The literal <code>-0</code> for an <code>ID</code> is <code>"0"</code>, as in graphql-java.</li>
+<li>The messages about <code>BigInteger</code> and <code>BigDecimal</code> literals, and the error class of a null in a non-null variable, are those of graphql-java.</li>
+<li>A null variable in <code>@skip</code> or <code>@include</code>, as in <code>query($hide: Boolean = false) { name @skip(if: $hide) }</code> with <code>{"hide": null}</code>, counts as false. The whole request failed without a response.</li>
+<li>A null variable for a non-null argument, as in <code>query($id: ID = "1") { user(id: $id) { name } }</code> with <code>{"id": null}</code>, is an error of that field, and the other fields are answered. The whole request failed without a response.</li>
+<li>A subquery of a resolver, such as <code>ctx.query</code> with <code>user { name @include(if: $named) }</code>, no longer waits forever if everything below one of its objects is skipped.</li>
+<li>A reference to a root field gives the object, here <code>{}</code>, if everything that the client selects on it is skipped. It failed with a syntax error that showed internal text.</li>
+<li>If an item of a list does not fit its type, such as an object of a type that the interface does not have, only that item is null. The whole list was null.</li>
+<li>If a selective resolver returns an object with a field that fails, only that field is null. The whole object was null, if the field has an object, an interface or a union as its type.</li>
+<li>A field with an access check or a resolver that requires other fields, as in <code>parent { parent { name } }</code>, is answered below a field with the same name if the data is from a selective resolver. It was null with an internal error.</li>
+<li>The error for a wrong <code>Date</code>, <code>Time</code> or <code>DateTime</code> says what is wrong, such as <code>could not be parsed at index 10</code> or <code>Invalid value for MonthOfYear (valid values 1 - 12): 13</code>.</li>
+<li>A <code>DateTime</code> in a variable keeps all digits of its seconds, so a resolver gets <code>10:00:00.123456Z</code> and not <code>10:00:00.123Z</code>. A <code>DateTime</code> written into the query already kept them.</li>
+<li>If a resolver gives up on loading a node, for example after a timeout, others that wait for the same node load it again. They failed with a <code>CancellationException</code>.</li>
+</ul>
+<h2 id="pre-release-of-010---2026-12-20"><a class="header" href="#pre-release-of-010---2026-12-20">Pre-release of 0.1.0 - 2026-12-20</a></h2>
+<p>The first public release. It is unstable: the API will change between 0.1 versions, and it has not been used in production. It was only on GitHub, under the tag <code>v0.1.0</code> that the release above has now.</p>
+<p>The port of the current engine of Airbnb Viaduct: schema handling, planning, execution, batching, selective resolvers, incremental delivery, scopes, the tenant API and code generation, with the tests of upstream.</p>
+<h3 id="added-2"><a class="header" href="#added-2">Added</a></h3>
+<ul>
+<li>The <code>cortenql</code> package and library, for Rust 1.89 and newer.</li>
+<li><code>schema!</code>, <code>Tenant</code> and <code>compose</code> support independent tenants without consumer build scripts.</li>
+<li>The <code>cortenql</code> crate, which re-exports what a service needs and has a prelude.</li>
+<li><code>#[resolver]</code> and <code>tenant_module!</code>, which register resolvers without a list.</li>
+<li><code>ResolverContext</code> in the prelude, for helpers that make objects with references to nodes.</li>
+<li><code>AccessChecks</code>, which guards fields by the request context without the types of the engine.</li>
+<li><code>FieldError</code> and <code>ErroneousFieldException</code> at the root of <code>cortenql</code>, for errors that reach the client as they are.</li>
+<li><code>batching</code>, <code>CortenQLException</code>, <code>IllegalArgumentException</code>, <code>GlobalIDCodec</code> and <code>GlobalIDCodecDefault</code> at the root of <code>cortenql</code>.</li>
+<li>The examples <code>cli-starter</code>, <code>todo-app</code>, <code>blog-app</code>, <code>starwars</code> and <code>tutorials</code>.</li>
+<li>Benchmarks of the engine in <code>examples/tutorials/benches</code>.</li>
+<li>CI, <code>rustfmt</code> and <code>clippy</code> settings, and the documents in <code>docs/</code>.</li>
+<li>A documentation site in <code>site/</code>, with code that the tests run.</li>
+</ul>
+<h3 id="changed-2"><a class="header" href="#changed-2">Changed</a></h3>
+<ul>
+<li>The project is named CortenQL. The packages were <code>viaduct-rs</code> and <code>viaduct_*</code> and are now <code>cortenql</code> and <code>cortenql_*</code>, and services import <code>cortenql</code> in place of <code>viaduct</code>.</li>
+<li>The code has the new name too: <code>StandardViaduct</code> is <code>CortenQL</code> with a <code>CortenQLBuilder</code>, the trait <code>Viaduct</code> is <code>CortenQLService</code>, and other types named <code>Viaduct…</code> are <code>CortenQL…</code>. Metrics are named <code>cortenql.…</code>, canonical schema paths start with <code>cortenql/</code>, and the placeholder member in printed schemas is <code>CORTENQL_IGNORE</code>.</li>
+<li><strong>Breaking for clients:</strong> cursors have the prefix <code>__cortenql:idx:</code>, so cursors that clients hold from before are refused, and the error codes start with <code>CORTENQL_</code> in place of <code>VIADUCT_</code>.</li>
+<li>The workspace has nine crates in place of one for each module of upstream.</li>
+<li>The nine crates require exactly each other’s version, so that the generated code and the runtime always fit.</li>
+<li>Tenant modules are Rust values that a service passes to its builder. Loading modules, schema files and <code>scopes.yaml</code> from resources is gone.</li>
+<li>The modules of the engine are grouped by what they do, and most of them are private.</li>
+</ul>
+<h3 id="fixed-2"><a class="header" href="#fixed-2">Fixed</a></h3>
+<ul>
+<li>Linking multiple versions of the same tenant keeps their registrations separate.</li>
+<li>Required selections that define their own fragment can use the named fragments of their module.</li>
+<li>A request with a selective resolver is freed at its end.</li>
+<li>A request on several threads is freed at its end, also if a field failed or background work was cancelled.</li>
+<li>A denied access check on a node that cannot be loaded fails its field and not the whole response.</li>
+<li>A selective resolver finds its data again below an argument with a whole <code>BigDecimal</code> from a variable.</li>
+<li>A variable with a wrong <code>DateTime</code>, <code>@oneOf</code> input or unknown input field gives a response with an error.</li>
+</ul>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+                            <a rel="prev" href="../api-reference.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                            </a>
+
+                            <a rel="next prefetch" href="../project/viaduct.html" class="mobile-nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                                <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                            </a>
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+                    <a rel="prev" href="../api-reference.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
+                    </a>
+
+                    <a rel="next prefetch" href="../project/viaduct.html" class="nav-chapters next" title="Next chapter" aria-label="Next chapter" aria-keyshortcuts="Right">
+                        <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M278.6 233.4c12.5 12.5 12.5 32.8 0 45.3l-160 160c-12.5 12.5-32.8 12.5-45.3 0s-12.5-32.8 0-45.3L210.7 256 73.4 118.6c-12.5-12.5-12.5-32.8 0-45.3s32.8-12.5 45.3 0l160 160z"/></svg></span>
+                    </a>
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="../elasticlunr-ef4e11c1.min.js"></script>
+        <script src="../mark-09e88c2c.min.js"></script>
+        <script src="../searcher-09f2665d.js"></script>
+
+        <script src="../clipboard-1626706a.min.js"></script>
+        <script src="../highlight-abc7f01d.js"></script>
+        <script src="../book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+        <script src="../theme/site-004e2a5b.js"></script>
+
+
+
+    </div>
+    </body>
+</html>

@@ -1,0 +1,197 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/engine/src/api/resolved_engine_object_data.rs`."><title>resolved_engine_object_data.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="cortenql_engine" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../../../theme.css"><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">cortenql_engine/api/</div>resolved_engine_object_data.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! An object whose values are all known, and the builder for it.
+<a href=#2 id=2 data-nosnippet>2</a>//!
+<a href=#3 id=3 data-nosnippet>3</a>//! Used wherever all values of an object are at hand, such as for objects that resolvers build.
+<a href=#4 id=4 data-nosnippet>4</a></span><span class="kw">use </span>std::fmt;
+<a href=#5 id=5 data-nosnippet>5</a><span class="kw">use </span>std::sync::Arc;
+<a href=#6 id=6 data-nosnippet>6</a>
+<a href=#7 id=7 data-nosnippet>7</a><span class="kw">use </span>apollo_compiler::collections::IndexMap;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">use </span>cortenql_errors::throwable::Throwable;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span>cortenql_errors::unset_field_exception::{ObjectTypeInfo, UnsetFieldException};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span>futures_util::future::{ready, BoxFuture, FutureExt};
+<a href=#11 id=11 data-nosnippet>11</a>
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">crate</span>::api::engine_object_data::{EngineObject, EngineObjectData, GraphQLObjectType, SyncEngineObjectData};
+<a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span><span class="kw">crate</span>::api::engine_value::EngineValue;
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span><span class="kw">crate</span>::api::JsonMap;
+<a href=#15 id=15 data-nosnippet>15</a>
+<a href=#16 id=16 data-nosnippet>16</a><span class="doccomment">/// A selection of an object that is not just the name of a field.
+<a href=#17 id=17 data-nosnippet>17</a></span><span class="attr">#[derive(Clone)]
+<a href=#18 id=18 data-nosnippet>18</a></span><span class="kw">pub struct </span>RenamedSelection {
+<a href=#19 id=19 data-nosnippet>19</a>    <span class="doccomment">/// The response key.
+<a href=#20 id=20 data-nosnippet>20</a>    </span><span class="kw">pub </span>name: String,
+<a href=#21 id=21 data-nosnippet>21</a>    <span class="doccomment">/// The field that is selected.
+<a href=#22 id=22 data-nosnippet>22</a>    </span><span class="kw">pub </span>field_name: String,
+<a href=#23 id=23 data-nosnippet>23</a>    <span class="doccomment">/// All arguments of the field, with the defaults. `None` if they are not known: then the value is only for the
+<a href=#24 id=24 data-nosnippet>24</a>    /// selection with this name.
+<a href=#25 id=25 data-nosnippet>25</a>    </span><span class="kw">pub </span>arguments: <span class="prelude-ty">Option</span>&lt;Arc&lt;JsonMap&gt;&gt;,
+<a href=#26 id=26 data-nosnippet>26</a>}
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">impl </span>RenamedSelection {
+<a href=#28 id=28 data-nosnippet>28</a>    <span class="kw">fn </span>is_of(<span class="kw-2">&amp;</span><span class="self">self</span>, field_name: <span class="kw-2">&amp;</span>str, arguments: <span class="kw-2">&amp;</span>JsonMap) -&gt; bool {
+<a href=#29 id=29 data-nosnippet>29</a>        <span class="self">self</span>.field_name == field_name &amp;&amp; <span class="self">self</span>.arguments.as_ref().is_some_and(|own| <span class="kw-2">**</span>own == <span class="kw-2">*</span>arguments)
+<a href=#30 id=30 data-nosnippet>30</a>    }
+<a href=#31 id=31 data-nosnippet>31</a>    <span class="doccomment">/// Whether the selection with this name is the field with these arguments.
+<a href=#32 id=32 data-nosnippet>32</a>    </span><span class="kw">pub fn </span>any(selections: <span class="kw-2">&amp;</span>[<span class="self">Self</span>], name: <span class="kw-2">&amp;</span>str, field_name: <span class="kw-2">&amp;</span>str, arguments: <span class="kw-2">&amp;</span>JsonMap) -&gt; bool {
+<a href=#33 id=33 data-nosnippet>33</a>        selections.iter().any(|it| it.name == name &amp;&amp; it.is_of(field_name, arguments))
+<a href=#34 id=34 data-nosnippet>34</a>    }
+<a href=#35 id=35 data-nosnippet>35</a>    <span class="doccomment">/// The name of the selection that has the field with these arguments: the one that is called `key`, or else any.
+<a href=#36 id=36 data-nosnippet>36</a>    /// `has_plain` tells whether the selection without an alias has it.
+<a href=#37 id=37 data-nosnippet>37</a>    </span><span class="kw">pub fn </span>find&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#38 id=38 data-nosnippet>38</a>        selections: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>[<span class="self">Self</span>],
+<a href=#39 id=39 data-nosnippet>39</a>        (field_name, arguments): (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>str, <span class="kw-2">&amp;</span>JsonMap),
+<a href=#40 id=40 data-nosnippet>40</a>        key: <span class="kw-2">&amp;</span>str,
+<a href=#41 id=41 data-nosnippet>41</a>        has_plain: bool,
+<a href=#42 id=42 data-nosnippet>42</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'a </span>str&gt; {
+<a href=#43 id=43 data-nosnippet>43</a>        <span class="kw">let </span>is_key = |it: &amp;&amp;<span class="self">Self</span>| {
+<a href=#44 id=44 data-nosnippet>44</a>            it.name == key &amp;&amp; it.field_name == field_name &amp;&amp; it.arguments.as_ref().is_none_or(|own| <span class="kw-2">**</span>own == <span class="kw-2">*</span>arguments)
+<a href=#45 id=45 data-nosnippet>45</a>        };
+<a href=#46 id=46 data-nosnippet>46</a>        <span class="kw">let </span>of_key = selections.iter().find(is_key).map(|it| <span class="kw-2">&amp;*</span>it.name);
+<a href=#47 id=47 data-nosnippet>47</a>        <span class="kw">let </span>any = || selections.iter().find(|it| it.is_of(field_name, arguments)).map(|it| <span class="kw-2">&amp;*</span>it.name);
+<a href=#48 id=48 data-nosnippet>48</a>        of_key.or(has_plain.then_some(field_name)).or_else(any)
+<a href=#49 id=49 data-nosnippet>49</a>    }
+<a href=#50 id=50 data-nosnippet>50</a>}
+<a href=#51 id=51 data-nosnippet>51</a>
+<a href=#52 id=52 data-nosnippet>52</a><span class="doccomment">/// An object with known values. They are not checked against the type, so they must conform to it.
+<a href=#53 id=53 data-nosnippet>53</a></span><span class="kw">pub struct </span>ResolvedEngineObjectData {
+<a href=#54 id=54 data-nosnippet>54</a>    object_type: GraphQLObjectType,
+<a href=#55 id=55 data-nosnippet>55</a>    data: IndexMap&lt;String, EngineValue&gt;,
+<a href=#56 id=56 data-nosnippet>56</a>    <span class="doccomment">/// The values that are known to belong to another field than their name says, or to certain arguments.
+<a href=#57 id=57 data-nosnippet>57</a>    </span>renamed: Vec&lt;RenamedSelection&gt;,
+<a href=#58 id=58 data-nosnippet>58</a>}
+<a href=#59 id=59 data-nosnippet>59</a><span class="kw">impl </span>ResolvedEngineObjectData {
+<a href=#60 id=60 data-nosnippet>60</a>    <span class="doccomment">/// `data` is keyed by selection.
+<a href=#61 id=61 data-nosnippet>61</a>    </span><span class="kw">pub fn </span>new(object_type: GraphQLObjectType, data: IndexMap&lt;String, EngineValue&gt;) -&gt; <span class="self">Self </span>{
+<a href=#62 id=62 data-nosnippet>62</a>        <span class="self">Self </span>{ object_type, data, renamed: Vec::new() }
+<a href=#63 id=63 data-nosnippet>63</a>    }
+<a href=#64 id=64 data-nosnippet>64</a>    <span class="doccomment">/// A builder for an object of this type.
+<a href=#65 id=65 data-nosnippet>65</a>    </span><span class="kw">pub fn </span>builder(object_type: GraphQLObjectType) -&gt; EngineObjectDataBuilder {
+<a href=#66 id=66 data-nosnippet>66</a>        EngineObjectDataBuilder::from(object_type)
+<a href=#67 id=67 data-nosnippet>67</a>    }
+<a href=#68 id=68 data-nosnippet>68</a>}
+<a href=#69 id=69 data-nosnippet>69</a>
+<a href=#70 id=70 data-nosnippet>70</a><span class="kw">impl </span>EngineObject <span class="kw">for </span>ResolvedEngineObjectData {
+<a href=#71 id=71 data-nosnippet>71</a>    <span class="kw">fn </span>object_type(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>GraphQLObjectType {
+<a href=#72 id=72 data-nosnippet>72</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.object_type
+<a href=#73 id=73 data-nosnippet>73</a>    }
+<a href=#74 id=74 data-nosnippet>74</a>}
+<a href=#75 id=75 data-nosnippet>75</a><span class="kw">impl </span>EngineObjectData <span class="kw">for </span>ResolvedEngineObjectData {
+<a href=#76 id=76 data-nosnippet>76</a>    <span class="kw">fn </span>fetch&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str) -&gt; BoxFuture&lt;<span class="lifetime">'a</span>, <span class="prelude-ty">Result</span>&lt;EngineValue, Throwable&gt;&gt; {
+<a href=#77 id=77 data-nosnippet>77</a>        ready(<span class="self">self</span>.get(selection)).boxed()
+<a href=#78 id=78 data-nosnippet>78</a>    }
+<a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">fn </span>fetch_or_null&lt;<span class="lifetime">'a</span>&gt;(<span class="kw-2">&amp;</span><span class="lifetime">'a </span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>str) -&gt; BoxFuture&lt;<span class="lifetime">'a</span>, <span class="prelude-ty">Result</span>&lt;EngineValue, Throwable&gt;&gt; {
+<a href=#80 id=80 data-nosnippet>80</a>        ready(<span class="self">self</span>.get_or_null(selection)).boxed()
+<a href=#81 id=81 data-nosnippet>81</a>    }
+<a href=#82 id=82 data-nosnippet>82</a>    <span class="kw">fn </span>fetch_selections(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; BoxFuture&lt;<span class="lifetime">'_</span>, <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, Throwable&gt;&gt; {
+<a href=#83 id=83 data-nosnippet>83</a>        ready(<span class="self">self</span>.get_selections()).boxed()
+<a href=#84 id=84 data-nosnippet>84</a>    }
+<a href=#85 id=85 data-nosnippet>85</a>    <span class="kw">fn </span>as_sync(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">dyn </span>SyncEngineObjectData&gt; {
+<a href=#86 id=86 data-nosnippet>86</a>        <span class="prelude-val">Some</span>(<span class="self">self</span>)
+<a href=#87 id=87 data-nosnippet>87</a>    }
+<a href=#88 id=88 data-nosnippet>88</a>}
+<a href=#89 id=89 data-nosnippet>89</a><span class="kw">impl </span>SyncEngineObjectData <span class="kw">for </span>ResolvedEngineObjectData {
+<a href=#90 id=90 data-nosnippet>90</a>    <span class="kw">fn </span>get(<span class="kw-2">&amp;</span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;EngineValue, Throwable&gt; {
+<a href=#91 id=91 data-nosnippet>91</a>        <span class="self">self</span>.data.get(selection).cloned().ok_or_else(|| {
+<a href=#92 id=92 data-nosnippet>92</a>            <span class="kw">let </span>details = <span class="macro">format!</span>(<span class="string">"Please set a value for {selection} using the builder for {}"</span>, <span class="self">self</span>.object_type.name);
+<a href=#93 id=93 data-nosnippet>93</a>            UnsetFieldException::new(selection, <span class="kw-2">&amp;</span>TypeInfo(<span class="kw-2">&amp;</span><span class="self">self</span>.object_type), <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>details)).into()
+<a href=#94 id=94 data-nosnippet>94</a>        })
+<a href=#95 id=95 data-nosnippet>95</a>    }
+<a href=#96 id=96 data-nosnippet>96</a>    <span class="kw">fn </span>get_or_null(<span class="kw-2">&amp;</span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;EngineValue, Throwable&gt; {
+<a href=#97 id=97 data-nosnippet>97</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.data.get(selection).cloned().unwrap_or_default())
+<a href=#98 id=98 data-nosnippet>98</a>    }
+<a href=#99 id=99 data-nosnippet>99</a>    <span class="kw">fn </span>is_present(<span class="kw-2">&amp;</span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#100 id=100 data-nosnippet>100</a>        <span class="self">self</span>.data.contains_key(selection)
+<a href=#101 id=101 data-nosnippet>101</a>    }
+<a href=#102 id=102 data-nosnippet>102</a>    <span class="kw">fn </span>is_selection_of(<span class="kw-2">&amp;</span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span>str, field_name: <span class="kw-2">&amp;</span>str, arguments: <span class="kw-2">&amp;</span>JsonMap) -&gt; bool {
+<a href=#103 id=103 data-nosnippet>103</a>        <span class="kw">let </span>is_plain = selection == field_name &amp;&amp; !<span class="self">self</span>.renamed.iter().any(|it| it.name == selection);
+<a href=#104 id=104 data-nosnippet>104</a>        is_plain || RenamedSelection::any(<span class="kw-2">&amp;</span><span class="self">self</span>.renamed, selection, field_name, arguments)
+<a href=#105 id=105 data-nosnippet>105</a>    }
+<a href=#106 id=106 data-nosnippet>106</a>    <span class="kw">fn </span>is_other_field(<span class="kw-2">&amp;</span><span class="self">self</span>, selection: <span class="kw-2">&amp;</span>str, field_name: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="self">self</span>.renamed.iter().any(|it| it.name == selection &amp;&amp; it.field_name != field_name)
+<a href=#108 id=108 data-nosnippet>108</a>    }
+<a href=#109 id=109 data-nosnippet>109</a>    <span class="kw">fn </span>get_field(<span class="kw-2">&amp;</span><span class="self">self</span>, field_name: <span class="kw-2">&amp;</span>str, arguments: <span class="kw-2">&amp;</span>JsonMap, key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;EngineValue&gt;, Throwable&gt; {
+<a href=#110 id=110 data-nosnippet>110</a>        <span class="comment">// A client that names one field like another one must not get past the access check of that one.
+<a href=#111 id=111 data-nosnippet>111</a>        </span><span class="kw">let </span>is_plain = <span class="self">self</span>.data.contains_key(field_name) &amp;&amp; !<span class="self">self</span>.renamed.iter().any(|it| it.name == field_name);
+<a href=#112 id=112 data-nosnippet>112</a>        <span class="kw">let </span>selection = RenamedSelection::find(<span class="kw-2">&amp;</span><span class="self">self</span>.renamed, (field_name, arguments), key, is_plain);
+<a href=#113 id=113 data-nosnippet>113</a>        <span class="prelude-val">Ok</span>(selection.and_then(|selection| <span class="self">self</span>.data.get(selection)).cloned())
+<a href=#114 id=114 data-nosnippet>114</a>    }
+<a href=#115 id=115 data-nosnippet>115</a>    <span class="kw">fn </span>get_selections(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;String&gt;, Throwable&gt; {
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="prelude-val">Ok</span>(<span class="self">self</span>.data.keys().cloned().collect())
+<a href=#117 id=117 data-nosnippet>117</a>    }
+<a href=#118 id=118 data-nosnippet>118</a>}
+<a href=#119 id=119 data-nosnippet>119</a><span class="kw">impl </span>fmt::Debug <span class="kw">for </span>ResolvedEngineObjectData {
+<a href=#120 id=120 data-nosnippet>120</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, f: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="macro">write!</span>(f, <span class="string">"type={} data={:?}"</span>, <span class="self">self</span>.object_type.name, <span class="self">self</span>.data)
+<a href=#122 id=122 data-nosnippet>122</a>    }
+<a href=#123 id=123 data-nosnippet>123</a>}
+<a href=#124 id=124 data-nosnippet>124</a>
+<a href=#125 id=125 data-nosnippet>125</a><span class="doccomment">/// Lets an [`UnsetFieldException`] describe an object type.
+<a href=#126 id=126 data-nosnippet>126</a></span><span class="kw">pub struct </span>TypeInfo&lt;<span class="lifetime">'a</span>&gt;(<span class="kw">pub </span><span class="kw-2">&amp;</span><span class="lifetime">'a </span>GraphQLObjectType);
+<a href=#127 id=127 data-nosnippet>127</a><span class="kw">impl </span>ObjectTypeInfo <span class="kw">for </span>TypeInfo&lt;<span class="lifetime">'_</span>&gt; {
+<a href=#128 id=128 data-nosnippet>128</a>    <span class="kw">fn </span>name(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>str {
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.<span class="number">0</span>.name
+<a href=#130 id=130 data-nosnippet>130</a>    }
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="kw">fn </span>has_field(<span class="kw-2">&amp;</span><span class="self">self</span>, field_name: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#132 id=132 data-nosnippet>132</a>        <span class="self">self</span>.<span class="number">0</span>.fields.contains_key(field_name)
+<a href=#133 id=133 data-nosnippet>133</a>    }
+<a href=#134 id=134 data-nosnippet>134</a>}
+<a href=#135 id=135 data-nosnippet>135</a>
+<a href=#136 id=136 data-nosnippet>136</a><span class="doccomment">/// Collects the values of an object. Can be reused after [`build`](Self::build).
+<a href=#137 id=137 data-nosnippet>137</a></span><span class="attr">#[derive(Clone)]
+<a href=#138 id=138 data-nosnippet>138</a></span><span class="kw">pub struct </span>EngineObjectDataBuilder {
+<a href=#139 id=139 data-nosnippet>139</a>    object_type: GraphQLObjectType,
+<a href=#140 id=140 data-nosnippet>140</a>    data: IndexMap&lt;String, EngineValue&gt;,
+<a href=#141 id=141 data-nosnippet>141</a>    renamed: Vec&lt;RenamedSelection&gt;,
+<a href=#142 id=142 data-nosnippet>142</a>}
+<a href=#143 id=143 data-nosnippet>143</a><span class="kw">impl </span>EngineObjectDataBuilder {
+<a href=#144 id=144 data-nosnippet>144</a>    <span class="doccomment">/// A builder for an object of this type, without values.
+<a href=#145 id=145 data-nosnippet>145</a>    </span><span class="kw">pub fn </span>from(object_type: GraphQLObjectType) -&gt; <span class="self">Self </span>{
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="self">Self </span>{ object_type, data: IndexMap::default(), renamed: Vec::new() }
+<a href=#147 id=147 data-nosnippet>147</a>    }
+<a href=#148 id=148 data-nosnippet>148</a>    <span class="doccomment">/// The type of the object that is being built.
+<a href=#149 id=149 data-nosnippet>149</a>    </span><span class="kw">pub fn </span>object_type(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>GraphQLObjectType {
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.object_type
+<a href=#151 id=151 data-nosnippet>151</a>    }
+<a href=#152 id=152 data-nosnippet>152</a>    <span class="doccomment">/// `selection` is the alias, or the field name if there is none.
+<a href=#153 id=153 data-nosnippet>153</a>    </span><span class="kw">pub fn </span>put(<span class="kw-2">&amp;mut </span><span class="self">self</span>, selection: <span class="kw">impl </span>Into&lt;String&gt;, value: <span class="kw">impl </span>Into&lt;EngineValue&gt;) -&gt; <span class="kw-2">&amp;mut </span><span class="self">Self </span>{
+<a href=#154 id=154 data-nosnippet>154</a>        <span class="self">self</span>.data.insert(selection.into(), value.into());
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="self">self
+<a href=#156 id=156 data-nosnippet>156</a>    </span>}
+<a href=#157 id=157 data-nosnippet>157</a>    <span class="doccomment">/// Sets the value of a selection that has an alias or arguments. Whoever asks for the field with these arguments
+<a href=#158 id=158 data-nosnippet>158</a>    /// gets the value, and not who asks for a field that is called like the alias.
+<a href=#159 id=159 data-nosnippet>159</a>    </span><span class="kw">pub fn </span>put_selection(<span class="kw-2">&amp;mut </span><span class="self">self</span>, selection: RenamedSelection, value: <span class="kw">impl </span>Into&lt;EngineValue&gt;) -&gt; <span class="kw-2">&amp;mut </span><span class="self">Self </span>{
+<a href=#160 id=160 data-nosnippet>160</a>        <span class="self">self</span>.put(<span class="kw-2">&amp;</span>selection.name, value);
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="self">self</span>.renamed.retain(|it| it.name != selection.name);
+<a href=#162 id=162 data-nosnippet>162</a>        <span class="self">self</span>.renamed.push(selection);
+<a href=#163 id=163 data-nosnippet>163</a>        <span class="self">self
+<a href=#164 id=164 data-nosnippet>164</a>    </span>}
+<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// An object with the values set so far. Later changes to the builder do not affect it.
+<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">pub fn </span>build(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Arc&lt;<span class="kw">dyn </span>SyncEngineObjectData&gt; {
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="self">self</span>.clone().into_object()
+<a href=#168 id=168 data-nosnippet>168</a>    }
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// Like [`build`](Self::build), but ends the builder and so does not copy the values.
+<a href=#170 id=170 data-nosnippet>170</a>    </span><span class="kw">pub fn </span>into_object(<span class="self">self</span>) -&gt; Arc&lt;<span class="kw">dyn </span>SyncEngineObjectData&gt; {
+<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">let </span><span class="self">Self </span>{ object_type, data, renamed } = <span class="self">self</span>;
+<a href=#172 id=172 data-nosnippet>172</a>        Arc::new(ResolvedEngineObjectData { object_type, data, renamed })
+<a href=#173 id=173 data-nosnippet>173</a>    }
+<a href=#174 id=174 data-nosnippet>174</a>}
+</code></pre></div></section></main></body></html>

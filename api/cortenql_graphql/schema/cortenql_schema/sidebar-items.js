@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["CORTENQL_IGNORE_SYMBOL"],"enum":["ArgOwner","Def","TypeDefKind"],"struct":["AppliedDirective","Arg","ArgData","CortenQLSchema","Directive","DirectiveData","EnumValue","EnumValueData","Extension","ExtensionData","Field","FieldData","SchemaData","TypeData","TypeDef","TypeExpr"],"trait":["Definition"]};

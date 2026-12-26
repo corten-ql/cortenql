@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["MAX_SELECTION_DEPTH","MAX_VALIDATION_ERRORS","MAX_VALIDATION_STEPS"],"enum":["ValidationErrorType"],"fn":["validate_document"],"struct":["ValidationError"]};

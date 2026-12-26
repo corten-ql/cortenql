@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BatchSelector"],"fn":["invocation_context_for"],"trait":["BatchExecutionContext"]};

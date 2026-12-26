@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["CancellationException","IllegalArgumentException","IllegalStateException","MessageException","PanicException","Throwable"],"trait":["CortenQLException"]};

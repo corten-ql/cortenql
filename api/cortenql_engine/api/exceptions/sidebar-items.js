@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["GraphQLBuildError","ModuleException","SubqueryExecutionException"]};

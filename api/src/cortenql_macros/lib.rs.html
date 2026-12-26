@@ -1,0 +1,238 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/macros/src/lib.rs`."><title>lib.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="cortenql_macros" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../../static.files/src-script-813739b1.js"></script><script defer src="../../src-files.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="stylesheet" href="../../theme.css"><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><header class="cq-top">
+<a class="cq-top-brand" href="/index.html"><svg viewBox="0 0 200 200" aria-hidden="true"><g class="cq-bar"><rect x="26" y="76" width="16" height="96"/><rect x="58" y="58" width="16" height="51"/><rect x="58" y="133" width="16" height="39"/><rect x="90" y="40" width="16" height="132"/><rect x="122" y="58" width="16" height="51"/><rect x="122" y="133" width="16" height="39"/><rect x="154" y="76" width="16" height="96"/></g><g class="cq-tie"><rect x="14" y="112" width="9" height="18"/><rect x="45" y="112" width="42" height="18"/><rect x="109" y="112" width="42" height="18"/><rect x="173" y="112" width="13" height="18"/></g></svg>CortenQL</a>
+<nav aria-label="Parts of the documentation">
+<a href="/getting-started.html">Getting started</a>
+<a href="/concepts/index.html">Documentation</a>
+<a href="/examples/index.html">Examples</a>
+<a class="cq-current" href="/api-reference.html" aria-current="true">API reference</a>
+<a href="/project/viaduct.html">Project</a>
+</nav>
+<a class="cq-top-repo" href="https://github.com/corten-ql/cortenql">GitHub</a>
+</header>
+<script>
+// The theme that the reader chose on the pages of the site, if any. Otherwise rustdoc follows the system.
+(function () {
+  try {
+    var theme = (localStorage.getItem("mdbook-theme") || "").replace(/"/g, "");
+    if (theme === "light" || theme === "rust") document.documentElement.setAttribute("data-theme", "light");
+    if (theme === "coal" || theme === "navy" || theme === "ayu") document.documentElement.setAttribute("data-theme", "dark");
+  } catch (error) {}
+})();
+</script>
+
+<nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">cortenql_macros/</div>lib.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! The macros of CortenQL that run in the compiler: [`schema!`], [`#[resolver]`](macro@resolver),
+<a href=#2 id=2 data-nosnippet>2</a>//! [`#[provide]`](macro@provide) and [`#[fragment]`](macro@fragment).
+<a href=#3 id=3 data-nosnippet>3</a>//!
+<a href=#4 id=4 data-nosnippet>4</a>//! Use them from the `cortenql` crate: the code they generate refers to `::cortenql::module::api` and
+<a href=#5 id=5 data-nosnippet>5</a>//! `::cortenql::module::runtime`. The `cortenql` package provides this library name by default. If you rename
+<a href=#6 id=6 data-nosnippet>6</a>//! the dependency to `graph`, add `extern crate graph as cortenql;` at your crate root.
+<a href=#7 id=7 data-nosnippet>7</a></span><span class="kw">mod </span>fragment;
+<a href=#8 id=8 data-nosnippet>8</a><span class="kw">mod </span>function;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">mod </span>provide;
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">mod </span>resolver;
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">mod </span>schema;
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">mod </span>types;
+<a href=#13 id=13 data-nosnippet>13</a>
+<a href=#14 id=14 data-nosnippet>14</a><span class="kw">use </span>proc_macro::TokenStream;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span>quote::quote;
+<a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span>syn::punctuated::Punctuated;
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span>syn::{parse_macro_input, Error, LitStr, Token};
+<a href=#18 id=18 data-nosnippet>18</a>
+<a href=#19 id=19 data-nosnippet>19</a><span class="doccomment">/// Generates the Rust types of a schema, and its text as the constant `SDL`, in the module where it is called.
+<a href=#20 id=20 data-nosnippet>20</a>/// `cortenql::module!()` calls it for you.
+<a href=#21 id=21 data-nosnippet>21</a>///
+<a href=#22 id=22 data-nosnippet>22</a>/// Without arguments, the schema is in the folder `schema` next to the `Cargo.toml` of the package that calls the
+<a href=#23 id=23 data-nosnippet>23</a>/// macro: all files that end with `.graphqls` or `.graphql`, also in the folders below, sorted by path. If
+<a href=#24 id=24 data-nosnippet>24</a>/// the package is in a folder `modules`, the other packages there are modules of the same app. Then there are Rust
+<a href=#25 id=25 data-nosnippet>25</a>/// types for the schemas of all of them and for the `schema` folder of the app, if it has one, so modules can refer
+<a href=#26 id=26 data-nosnippet>26</a>/// to each other's types without depending on each other. `SDL` has only the package's own files. Fields with
+<a href=#27 id=27 data-nosnippet>27</a>/// `@backingData` of other modules are left out, since their Rust types are private to those modules.
+<a href=#28 id=28 data-nosnippet>28</a>///
+<a href=#29 id=29 data-nosnippet>29</a>/// With arguments, the schema is made of the listed files alone, in this order. They are string literals, and a
+<a href=#30 id=30 data-nosnippet>30</a>/// comma at the end is allowed. Paths are relative to the `Cargo.toml` of the package, and they may lead out of it
+<a href=#31 id=31 data-nosnippet>31</a>/// with `..`; absolute paths are refused.
+<a href=#32 id=32 data-nosnippet>32</a>///
+<a href=#33 id=33 data-nosnippet>33</a>/// The files must be UTF-8, and they do not contain CortenQL's own definitions. The code exists only in the
+<a href=#34 id=34 data-nosnippet>34</a>/// compiler: nothing is written to the sources. Cargo builds the crate again when one of the files changes or is
+<a href=#35 id=35 data-nosnippet>35</a>/// removed. It does not see a file that is new in a folder until a source file of the crate changes too; in a
+<a href=#36 id=36 data-nosnippet>36</a>/// debug build, `compose` fails and says so. `SDL` is the text of the files in their order, each followed by a newline,
+<a href=#37 id=37 data-nosnippet>37</a>/// and it is what a `Module` gives to the service.
+<a href=#38 id=38 data-nosnippet>38</a>///
+<a href=#39 id=39 data-nosnippet>39</a>/// It is a compile error if a file cannot be read or the schema is not valid; the message names the file. Call
+<a href=#40 id=40 data-nosnippet>40</a>/// the macro once in a module, since each call defines `SDL`.
+<a href=#41 id=41 data-nosnippet>41</a>///
+<a href=#42 id=42 data-nosnippet>42</a>/// ```ignore
+<a href=#43 id=43 data-nosnippet>43</a>/// mod schema {
+<a href=#44 id=44 data-nosnippet>44</a>///     cortenql::schema!();
+<a href=#45 id=45 data-nosnippet>45</a>/// }
+<a href=#46 id=46 data-nosnippet>46</a>///
+<a href=#47 id=47 data-nosnippet>47</a>/// mod listed {
+<a href=#48 id=48 data-nosnippet>48</a>///     cortenql::schema!("schemas/query.graphqls", "schemas/film.graphqls");
+<a href=#49 id=49 data-nosnippet>49</a>/// }
+<a href=#50 id=50 data-nosnippet>50</a>/// ```
+<a href=#51 id=51 data-nosnippet>51</a></span><span class="attr">#[proc_macro]
+<a href=#52 id=52 data-nosnippet>52</a></span><span class="kw">pub fn </span>schema(input: TokenStream) -&gt; TokenStream {
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="kw">let </span>paths = <span class="macro">parse_macro_input!</span>(input with Punctuated::&lt;LitStr, <span class="macro">Token!</span>[,]&gt;::parse_terminated);
+<a href=#54 id=54 data-nosnippet>54</a>    <span class="kw">let </span>expanded = <span class="kw">match </span>std::env::var_os(<span class="string">"CARGO_MANIFEST_DIR"</span>) {
+<a href=#55 id=55 data-nosnippet>55</a>        <span class="prelude-val">Some</span>(manifest_dir) =&gt; schema::expand(paths, std::path::Path::new(<span class="kw-2">&amp;</span>manifest_dir)),
+<a href=#56 id=56 data-nosnippet>56</a>        <span class="prelude-val">None </span>=&gt; <span class="prelude-val">Err</span>(Error::new(proc_macro2::Span::call_site(), <span class="string">"schema! needs Cargo: CARGO_MANIFEST_DIR is not set"</span>)),
+<a href=#57 id=57 data-nosnippet>57</a>    };
+<a href=#58 id=58 data-nosnippet>58</a>    expanded.unwrap_or_else(Error::into_compile_error).into()
+<a href=#59 id=59 data-nosnippet>59</a>}
+<a href=#60 id=60 data-nosnippet>60</a>
+<a href=#61 id=61 data-nosnippet>61</a><span class="doccomment">/// The types for `cortenql::module!`: the file that `cortenql::build` wrote in the build script, or the same as
+<a href=#62 id=62 data-nosnippet>62</a>/// `schema!()` if there is none, or if it was written before a new `schema` folder was there. `CORTENQL_SCHEMA` alone
+<a href=#63 id=63 data-nosnippet>63</a>/// can also be a variable of the user, so the others that Cargo sets with a build script have to be there too.
+<a href=#64 id=64 data-nosnippet>64</a></span><span class="attr">#[doc(hidden)]
+<a href=#65 id=65 data-nosnippet>65</a>#[proc_macro]
+<a href=#66 id=66 data-nosnippet>66</a></span><span class="kw">pub fn </span>__module_types(input: TokenStream) -&gt; TokenStream {
+<a href=#67 id=67 data-nosnippet>67</a>    <span class="kw">let </span>is_current = || {
+<a href=#68 id=68 data-nosnippet>68</a>        <span class="kw">let </span>manifest_dir = std::env::var_os(<span class="string">"CARGO_MANIFEST_DIR"</span>)<span class="question-mark">?</span>;
+<a href=#69 id=69 data-nosnippet>69</a>        <span class="kw">let </span>known = std::env::var(<span class="string">"CORTENQL_SCHEMA_SOURCES"</span>).ok()<span class="question-mark">?</span>;
+<a href=#70 id=70 data-nosnippet>70</a>        <span class="prelude-val">Some</span>(cortenql_codegen::source_fingerprint(std::path::Path::new(<span class="kw-2">&amp;</span>manifest_dir)).ok()<span class="question-mark">? </span>== known)
+<a href=#71 id=71 data-nosnippet>71</a>    };
+<a href=#72 id=72 data-nosnippet>72</a>    <span class="kw">let </span>built = [<span class="string">"CORTENQL_SCHEMA"</span>, <span class="string">"CORTENQL_SCHEMA_SOURCES"</span>, <span class="string">"OUT_DIR"</span>];
+<a href=#73 id=73 data-nosnippet>73</a>    <span class="kw">if </span>built.iter().any(|name| std::env::var_os(name).is_none()) || is_current() == <span class="prelude-val">Some</span>(<span class="bool-val">false</span>) {
+<a href=#74 id=74 data-nosnippet>74</a>        <span class="kw">return </span>schema(input);
+<a href=#75 id=75 data-nosnippet>75</a>    }
+<a href=#76 id=76 data-nosnippet>76</a>    <span class="macro">quote!</span>(<span class="macro">::core::include!</span>(<span class="macro">::core::concat!</span>(<span class="macro">::core::env!</span>(<span class="string">"OUT_DIR"</span>), <span class="string">"/schema.rs"</span>));).into()
+<a href=#77 id=77 data-nosnippet>77</a>}
+<a href=#78 id=78 data-nosnippet>78</a>
+<a href=#79 id=79 data-nosnippet>79</a><span class="doccomment">/// Makes a function a resolver, which `cortenql::module!` and `resolvers!` find. Goes on an `async fn`.
+<a href=#80 id=80 data-nosnippet>80</a>///
+<a href=#81 id=81 data-nosnippet>81</a>/// The first parameter says what the function resolves:
+<a href=#82 id=82 data-nosnippet>82</a>///
+<a href=#83 id=83 data-nosnippet>83</a>/// | First parameter                  | Resolves                                            | Returns                         |
+<a href=#84 id=84 data-nosnippet>84</a>/// |----------------------------------|-----------------------------------------------------|---------------------------------|
+<a href=#85 id=85 data-nosnippet>85</a>/// | `FieldContext&lt;query::Book&gt;`      | a field with `@resolver`                            | `FieldResult&lt;query::Book&gt;`      |
+<a href=#86 id=86 data-nosnippet>86</a>/// | `BatchFieldContext&lt;query::Book&gt;` | a field with `@resolver(isBatching: true)`          | `BatchFieldResult&lt;query::Book&gt;` |
+<a href=#87 id=87 data-nosnippet>87</a>/// | `NodeContext&lt;Book&gt;`              | a node of a type with `@resolver`                   | `NodeResult&lt;Book&gt;`              |
+<a href=#88 id=88 data-nosnippet>88</a>/// | `BatchNodeContext&lt;Book&gt;`         | nodes of a type with `@resolver(isBatching: true)`  | `BatchNodeResult&lt;Book&gt;`         |
+<a href=#89 id=89 data-nosnippet>89</a>/// | `SubscriptionContext&lt;subscription::Sold&gt;` | a field of the subscription type           | `SubscriptionResult&lt;subscription::Sold&gt;` |
+<a href=#90 id=90 data-nosnippet>90</a>///
+<a href=#91 id=91 data-nosnippet>91</a>/// The attribute reads these names, so do not rename them in an import. The results are other names for a `Result`, so
+<a href=#92 id=92 data-nosnippet>92</a>/// `Result&lt;String&gt;` is also right for a field of type `String!`.
+<a href=#93 id=93 data-nosnippet>93</a>///
+<a href=#94 id=94 data-nosnippet>94</a>/// Each further parameter is a service, such as a database: a `&amp;T`, or an `Arc&lt;T&gt;` if the function has to keep it. `T`
+<a href=#95 id=95 data-nosnippet>95</a>/// can be a trait, as in `&amp;dyn Clock`. It gets the service of its type: one that the app gives with
+<a href=#96 id=96 data-nosnippet>96</a>/// `compose(...)?.provide(...)`, or else one that the module makes with [`#[provide]`](macro@provide). The services are
+<a href=#97 id=97 data-nosnippet>97</a>/// looked up once, when the service is built, and it does not start if one is missing.
+<a href=#98 id=98 data-nosnippet>98</a>///
+<a href=#99 id=99 data-nosnippet>99</a>/// The resolver of a field, except for a mutation or a subscription, can require selections, which the engine resolves
+<a href=#100 id=100 data-nosnippet>100</a>/// before it runs the resolver:
+<a href=#101 id=101 data-nosnippet>101</a>///
+<a href=#102 id=102 data-nosnippet>102</a>/// - `object = "..."`: fields of the object that has the field. Read them with `ctx.object_value()`.
+<a href=#103 id=103 data-nosnippet>103</a>/// - `query = "..."`: fields of the query type. Read them with `ctx.query_value()`.
+<a href=#104 id=104 data-nosnippet>104</a>/// - `variables(name = argument("path"))`: variables of the two, such as `$name`. The value is an argument of the
+<a href=#105 id=105 data-nosnippet>105</a>///   field, or with `object_field` or `query_field` a field that is required. Paths have dots between the names.
+<a href=#106 id=106 data-nosnippet>106</a>/// - `provider = function`: an async function that computes variables from the arguments of the field. Their source is
+<a href=#107 id=107 data-nosnippet>107</a>///   `computed`, with their type, as in `variables(first = computed("Int!"))`. `VariablesProvider` has an example.
+<a href=#108 id=108 data-nosnippet>108</a>///   The field fails if the function does not return exactly these names, or a value that does not have its type.
+<a href=#109 id=109 data-nosnippet>109</a>///
+<a href=#110 id=110 data-nosnippet>110</a>/// `object` and `query` take a string literal with a list of fields or a document of fragments, as `Requirements`
+<a href=#111 id=111 data-nosnippet>111</a>/// describes. The build of the service checks it against the schema, and the compiler does not.
+<a href=#112 id=112 data-nosnippet>112</a>///
+<a href=#113 id=113 data-nosnippet>113</a>/// The function is not changed, so Rust code can call it as well. The attribute writes a struct with the services, whose
+<a href=#114 id=114 data-nosnippet>114</a>/// `impl` of the trait calls the function, and adds an entry to a list that the linker collects, with the path of the
+<a href=#115 id=115 data-nosnippet>115</a>/// Rust module, so that `resolvers!` can take the resolvers of its module.
+<a href=#116 id=116 data-nosnippet>116</a>///
+<a href=#117 id=117 data-nosnippet>117</a>/// ```ignore
+<a href=#118 id=118 data-nosnippet>118</a>/// #[resolver]
+<a href=#119 id=119 data-nosnippet>119</a>/// async fn greeting(_: FieldContext&lt;query::Greeting&gt;) -&gt; FieldResult&lt;query::Greeting&gt; {
+<a href=#120 id=120 data-nosnippet>120</a>///     Ok(Some("Hello, World!".into()))
+<a href=#121 id=121 data-nosnippet>121</a>/// }
+<a href=#122 id=122 data-nosnippet>122</a>///
+<a href=#123 id=123 data-nosnippet>123</a>/// // Needs two other fields of the user:
+<a href=#124 id=124 data-nosnippet>124</a>/// #[resolver(object = "firstname lastname")]
+<a href=#125 id=125 data-nosnippet>125</a>/// async fn full_name(ctx: FieldContext&lt;user::FullName&gt;) -&gt; FieldResult&lt;user::FullName&gt; {
+<a href=#126 id=126 data-nosnippet>126</a>///     let user = ctx.object_value().await?;
+<a href=#127 id=127 data-nosnippet>127</a>///     Ok(format!("{} {}", user.firstname_or_throw()?, user.lastname_or_throw()?))
+<a href=#128 id=128 data-nosnippet>128</a>/// }
+<a href=#129 id=129 data-nosnippet>129</a>///
+<a href=#130 id=130 data-nosnippet>130</a>/// // Needs a service:
+<a href=#131 id=131 data-nosnippet>131</a>/// #[resolver]
+<a href=#132 id=132 data-nosnippet>132</a>/// async fn create_user(ctx: FieldContext&lt;mutation::CreateUser&gt;, database: &amp;Database) -&gt; FieldResult&lt;mutation::CreateUser&gt; {
+<a href=#133 id=133 data-nosnippet>133</a>///     let input = ctx.arguments().input()?;
+<a href=#134 id=134 data-nosnippet>134</a>///     let id = database.add(&amp;input.firstname()?, &amp;input.lastname()?);
+<a href=#135 id=135 data-nosnippet>135</a>///     ctx.node_ref(&amp;GlobalID::new(id))
+<a href=#136 id=136 data-nosnippet>136</a>/// }
+<a href=#137 id=137 data-nosnippet>137</a>/// ```
+<a href=#138 id=138 data-nosnippet>138</a>///
+<a href=#139 id=139 data-nosnippet>139</a>/// A generic function is a compile error. For a generic resolver, implement one of the traits in
+<a href=#140 id=140 data-nosnippet>140</a>/// `cortenql::module::api::resolver`, and add it with the methods of `Resolvers`.
+<a href=#141 id=141 data-nosnippet>141</a></span><span class="attr">#[proc_macro_attribute]
+<a href=#142 id=142 data-nosnippet>142</a></span><span class="kw">pub fn </span>resolver(arguments: TokenStream, item: TokenStream) -&gt; TokenStream {
+<a href=#143 id=143 data-nosnippet>143</a>    function::expand(arguments.into(), item.into()).into()
+<a href=#144 id=144 data-nosnippet>144</a>}
+<a href=#145 id=145 data-nosnippet>145</a>
+<a href=#146 id=146 data-nosnippet>146</a><span class="doccomment">/// Makes the fragments in a constant known to the module, so that its resolvers can spread them by name in what
+<a href=#147 id=147 data-nosnippet>147</a>/// they require and in the queries they run. Goes on a `const` of type `&amp;str` that has one or more definitions
+<a href=#148 id=148 data-nosnippet>148</a>/// like `fragment Name on Type { field }`, in any file of the module.
+<a href=#149 id=149 data-nosnippet>149</a>///
+<a href=#150 id=150 data-nosnippet>150</a>/// The constant itself is not changed, so Rust code can use it as well. The attribute adds an entry to a list that
+<a href=#151 id=151 data-nosnippet>151</a>/// the linker collects, with the path of the Rust module, in the same way as [`#[resolver]`](macro@resolver).
+<a href=#152 id=152 data-nosnippet>152</a>/// `cortenql::module!` and `resolvers!` take the entries of their module, so a fragment is only known to the
+<a href=#153 id=153 data-nosnippet>153</a>/// module it is written in.
+<a href=#154 id=154 data-nosnippet>154</a>///
+<a href=#155 id=155 data-nosnippet>155</a>/// A syntax mistake in a string literal is a compile error, and so are two fragments with one name in it. A field that
+<a href=#156 id=156 data-nosnippet>156</a>/// the type does not have, and two fragments with one name in different constants of a module, are found when the
+<a href=#157 id=157 data-nosnippet>157</a>/// service starts, also if no resolver uses the fragment. So is a mistake in another value, such as `concat!`.
+<a href=#158 id=158 data-nosnippet>158</a>///
+<a href=#159 id=159 data-nosnippet>159</a>/// ```ignore
+<a href=#160 id=160 data-nosnippet>160</a>/// #[fragment]
+<a href=#161 id=161 data-nosnippet>161</a>/// const CHARACTER_IDENTITY_FIELDS: &amp;str = "fragment CharacterIdentityFields on Character { name birthYear }";
+<a href=#162 id=162 data-nosnippet>162</a>///
+<a href=#163 id=163 data-nosnippet>163</a>/// #[resolver(object = "fragment _ on Character { ...CharacterIdentityFields }")]
+<a href=#164 id=164 data-nosnippet>164</a>/// async fn display_name(ctx: FieldContext&lt;character::DisplayName&gt;) -&gt; FieldResult&lt;character::DisplayName&gt; {
+<a href=#165 id=165 data-nosnippet>165</a>///     ctx.object_value().await?.name_or_throw()
+<a href=#166 id=166 data-nosnippet>166</a>/// }
+<a href=#167 id=167 data-nosnippet>167</a>/// ```
+<a href=#168 id=168 data-nosnippet>168</a></span><span class="attr">#[proc_macro_attribute]
+<a href=#169 id=169 data-nosnippet>169</a></span><span class="kw">pub fn </span>fragment(arguments: TokenStream, item: TokenStream) -&gt; TokenStream {
+<a href=#170 id=170 data-nosnippet>170</a>    fragment::expand(arguments.into(), item.into()).into()
+<a href=#171 id=171 data-nosnippet>171</a>}
+<a href=#172 id=172 data-nosnippet>172</a>
+<a href=#173 id=173 data-nosnippet>173</a><span class="doccomment">/// Makes a service for the [resolvers](macro@resolver) of the module that have a parameter of its type, so that nobody
+<a href=#174 id=174 data-nosnippet>174</a>/// has to hand it to the module. Goes on a struct or on a function, in any file of the module.
+<a href=#175 id=175 data-nosnippet>175</a>///
+<a href=#176 id=176 data-nosnippet>176</a>/// - On a struct, the service is made with `Default`.
+<a href=#177 id=177 data-nosnippet>177</a>/// - On a function, the service is what the function returns: `T` or `Arc&lt;T&gt;`, also in a `Result`. Its parameters
+<a href=#178 id=178 data-nosnippet>178</a>///   are services too, each an `Arc`, so one service can be made of others. Write `Arc` and `Result` with these names:
+<a href=#179 id=179 data-nosnippet>179</a>///   the attribute does not know what another name for them stands for, and takes it for the service itself.
+<a href=#180 id=180 data-nosnippet>180</a>///
+<a href=#181 id=181 data-nosnippet>181</a>/// A resolver finds the service by its type `T`, as it finds one that the app gives with `compose(...)?.provide(...)`. A module
+<a href=#182 id=182 data-nosnippet>182</a>/// can provide each type once. The service is made when the first resolver needs it, and all resolvers of the
+<a href=#183 id=183 data-nosnippet>183</a>/// module share it. What the app gives is used in place of a provided service of the same type,
+<a href=#184 id=184 data-nosnippet>184</a>/// so a test can replace one.
+<a href=#185 id=185 data-nosnippet>185</a>///
+<a href=#186 id=186 data-nosnippet>186</a>/// The item itself is not changed. The attribute adds an entry to a list that the linker collects, with the
+<a href=#187 id=187 data-nosnippet>187</a>/// path of the Rust module, in the same way as [`#[resolver]`](macro@resolver).
+<a href=#188 id=188 data-nosnippet>188</a>///
+<a href=#189 id=189 data-nosnippet>189</a>/// The service does not start if a resolver needs a type that is neither given nor provided, if the module
+<a href=#190 id=190 data-nosnippet>190</a>/// provides a type twice, or if services that a resolver needs need each other in a circle. A function cannot be
+<a href=#191 id=191 data-nosnippet>191</a>/// `async`, because modules are put together before anything runs: what needs to wait, such as a database connection,
+<a href=#192 id=192 data-nosnippet>192</a>/// is made by the app and given with `provide`.
+<a href=#193 id=193 data-nosnippet>193</a>///
+<a href=#194 id=194 data-nosnippet>194</a>/// ```ignore
+<a href=#195 id=195 data-nosnippet>195</a>/// #[provide]
+<a href=#196 id=196 data-nosnippet>196</a>/// #[derive(Default)]
+<a href=#197 id=197 data-nosnippet>197</a>/// pub struct Characters(Mutex&lt;BTreeMap&lt;u32, Character&gt;&gt;);
+<a href=#198 id=198 data-nosnippet>198</a>///
+<a href=#199 id=199 data-nosnippet>199</a>/// #[provide]
+<a href=#200 id=200 data-nosnippet>200</a>/// fn films() -&gt; FilmsById {
+<a href=#201 id=201 data-nosnippet>201</a>///     BTreeMap::from([("1", Film { title: "A New Hope" })])
+<a href=#202 id=202 data-nosnippet>202</a>/// }
+<a href=#203 id=203 data-nosnippet>203</a>///
+<a href=#204 id=204 data-nosnippet>204</a>/// #[provide]
+<a href=#205 id=205 data-nosnippet>205</a>/// fn cast(characters: Arc&lt;Characters&gt;, films: Arc&lt;FilmsById&gt;) -&gt; Cast {
+<a href=#206 id=206 data-nosnippet>206</a>///     Cast::of(&amp;characters, &amp;films)
+<a href=#207 id=207 data-nosnippet>207</a>/// }
+<a href=#208 id=208 data-nosnippet>208</a>///
+<a href=#209 id=209 data-nosnippet>209</a>/// #[resolver]
+<a href=#210 id=210 data-nosnippet>210</a>/// async fn all_characters(ctx: FieldContext&lt;query::AllCharacters&gt;, characters: &amp;Characters) -&gt; FieldResult&lt;query::AllCharacters&gt; { ... }
+<a href=#211 id=211 data-nosnippet>211</a>/// ```
+<a href=#212 id=212 data-nosnippet>212</a></span><span class="attr">#[proc_macro_attribute]
+<a href=#213 id=213 data-nosnippet>213</a></span><span class="kw">pub fn </span>provide(arguments: TokenStream, item: TokenStream) -&gt; TokenStream {
+<a href=#214 id=214 data-nosnippet>214</a>    provide::expand(arguments.into(), item.into()).into()
+<a href=#215 id=215 data-nosnippet>215</a>}
+</code></pre></div></section></main></body></html>
