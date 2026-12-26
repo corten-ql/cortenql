@@ -4,6 +4,9 @@
 # crates.io accepts five new packages at once and then one every ten minutes, so the first release takes about an
 # hour. It leaves out what is already there, so it can be started again after a failure.
 # Needs a token of crates.io, from `cargo login` or in CARGO_REGISTRY_TOKEN.
+#
+# It does not compile the packages, because that runs code of the libraries that they use, which could read the token.
+# Check them first with `python3 .github/scripts/check_release.py`, as the release workflow does in a job of its own.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -31,7 +34,7 @@ for package in "${packages[@]}"; do
     echo "$package $version is already published"
     continue
   fi
-  until cargo publish --locked -p "$package" 2>&1 | tee "$log"; do
+  until cargo publish --locked --no-verify -p "$package" 2>&1 | tee "$log"; do
     grep -q "429 Too Many Requests" "$log" || { echo "error: cannot publish $package" >&2; exit 1; }
     echo "crates.io wants a pause before the next new package. Trying $package again in ten minutes."
     sleep 610

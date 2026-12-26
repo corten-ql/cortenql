@@ -55,11 +55,13 @@ Publishing cannot be undone, so the maintainer starts it, after the rehearsal ab
 2. Start the workflow [Release](https://github.com/corten-ql/cortenql/actions/workflows/release.yml) on `main` with "Run workflow".
 3. Copy the file `cortenql.rb` of the release to `Formula/cortenql.rb` in the public repository `corten-ql/homebrew-tap`. `brew install corten-ql/tap/cortenql` reads it from there.
 
-The workflow builds the command for Linux, macOS and Windows, and installs it with `tools/install.sh` and with Homebrew. Then it publishes the packages with `tools/publish-crates.sh`, and makes the tag and the release on GitHub from the same commit. It refuses a version whose tag exists. A pull request that changes the command runs all but the release.
+The workflow builds the command for Linux, macOS and Windows, and installs it with `tools/install.sh` and with Homebrew. It also runs the release check from above. Then it publishes the packages with `tools/publish-crates.sh`, and makes the tag and the release on GitHub from the same commit. It refuses a version whose tag exists. A pull request that changes the command runs all but the release and this check, which CI has for every pull request.
+
+The job that publishes has the tokens for crates.io and GitHub, and compiles nothing. Compiling runs build scripts and macros of the libraries that CortenQL uses, and they could read the tokens. So keep every step that builds something in the other jobs.
 
 crates.io accepts five new packages at once and then one every ten minutes, so the first release takes about an hour. If it stops halfway, use "Re-run failed jobs", which takes the same commit. That matters, because the archives record it. Packages that are already there are left out. If the code has to change, raise the version of all nine and start again. `cortenql` and `cortenql-cli` come last, so a release that stops halfway is not visible to users.
 
-`tools/publish-crates.sh` also works from a clean checkout of `main` after `cargo login`.
+`tools/publish-crates.sh` also works from a clean checkout of `main` after `cargo login`. It does not compile the packages, so run the release check before it.
 
 ## The examples
 
