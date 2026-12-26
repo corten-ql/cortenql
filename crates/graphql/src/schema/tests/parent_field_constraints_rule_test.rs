@@ -7,7 +7,7 @@ fn check(sdl: &str, expected: &[Expected<'_>]) {
          directive @resolver on FIELD_DEFINITION | OBJECT
          {sdl}"
     );
-    assert_errors(&validate(ParentFieldConstraintsRule::default(), &schema(&sdl)), expected, &sdl);
+    assert_errors(&validate(ParentFieldConstraintsRule, &schema(&sdl)), expected, &sdl);
 }
 
 #[test]

@@ -4,8 +4,7 @@ use crate::schema::validation::namespace_type_constraints_rule::NamespaceTypeCon
 fn check(rule: NamespaceTypeConstraintsRule, sdl: &str, expected: &[Expected<'_>]) {
     let sdl = format!(
         "directive @namespaceType on OBJECT  directive @connection on OBJECT  directive @edge on OBJECT
-         directive @resolver on FIELD_DEFINITION  directive @fakeA on FIELD_DEFINITION
-         directive @fakeB on FIELD_DEFINITION {sdl}"
+         directive @resolver on FIELD_DEFINITION  directive @other on FIELD_DEFINITION {sdl}"
     );
     assert_errors(&validate(rule, &schema(&sdl)), expected, &sdl);
 }
@@ -22,7 +21,7 @@ fn namespaces_nest_below_the_roots() {
         "type Query { listings: Listings }  type Listings @namespaceType { rooms: Rooms }
          type Rooms @connection { id: ID! }",
     ] {
-        check(NamespaceTypeConstraintsRule::default(), sdl, &[]);
+        check(NamespaceTypeConstraintsRule, sdl, &[]);
     }
 }
 
@@ -43,23 +42,11 @@ fn a_field_with_a_namespace_is_plain() {
             "listings: Listings @resolver",
             vec![("NAMESPACE_TYPE_FIELD_HAS_CONFLICTING_RESOLVER", &["Query.listings", "@resolver"])],
         ),
-        ("listings: Listings @fakeA", vec![]),
+        ("listings: Listings @other", vec![]),
     ] {
         let sdl = format!("type Query {{ {field} }}  type Listings @namespaceType {{ a: Int }}");
-        check(NamespaceTypeConstraintsRule::default(), &sdl, &expected);
+        check(NamespaceTypeConstraintsRule, &sdl, &expected);
     }
-}
-
-#[test]
-fn the_conflicting_directives_can_be_set() {
-    let rule = || NamespaceTypeConstraintsRule { conflicting_field_directives: vec!["fakeA".into(), "fakeB".into()] };
-    let sdl = |directives: &str| {
-        format!("type Query {{ listings: Listings {directives} }}  type Listings @namespaceType {{ a: Int }}")
-    };
-    let code = "NAMESPACE_TYPE_FIELD_HAS_CONFLICTING_RESOLVER";
-    check(rule(), &sdl("@fakeA"), &[(code, &["@fakeA"])]);
-    check(rule(), &sdl("@fakeA @fakeB"), &[(code, &["@fakeA", "@fakeB"])]);
-    check(rule(), &sdl("@resolver"), &[]);
 }
 
 #[test]
@@ -84,7 +71,7 @@ fn a_namespace_has_one_parent() {
         ),
     ] {
         let sdl = format!("{sdl} type Listings @namespaceType {{ a: Int }}");
-        check(NamespaceTypeConstraintsRule::default(), &sdl, &expected);
+        check(NamespaceTypeConstraintsRule, &sdl, &expected);
     }
 }
 
@@ -105,7 +92,7 @@ fn a_namespace_is_nothing_else() {
             ("NAMESPACE_TYPE_IN_UNION", &["Listings", "Result"]),
         ),
     ] {
-        check(NamespaceTypeConstraintsRule::default(), sdl, &[expected]);
+        check(NamespaceTypeConstraintsRule, sdl, &[expected]);
     }
 }
 
@@ -113,11 +100,11 @@ fn a_namespace_is_nothing_else() {
 fn a_namespace_does_not_contain_itself() {
     let code = "NAMESPACE_TYPE_CONTAINS_ITSELF";
     let to_itself = "type Query { a: Int }  type Films @namespaceType { films: Films }";
-    check(NamespaceTypeConstraintsRule::default(), to_itself, &[(code, &["Films", "Films.films"])]);
+    check(NamespaceTypeConstraintsRule, to_itself, &[(code, &["Films", "Films.films"])]);
     let circle = "type Query { a: Int }  type A @namespaceType { b: B }  type B @namespaceType { a: A }";
     let expected = [(code, &["'A'", "A.b, B.a"][..]), (code, &["'B'", "B.a, A.b"])];
-    check(NamespaceTypeConstraintsRule::default(), circle, &expected);
+    check(NamespaceTypeConstraintsRule, circle, &expected);
     // The third one is below a circle, and is not part of it.
     let below = format!("{circle}  extend type B {{ c: C }}  type C @namespaceType {{ d: Int }}");
-    check(NamespaceTypeConstraintsRule::default(), &below, &expected);
+    check(NamespaceTypeConstraintsRule, &below, &expected);
 }

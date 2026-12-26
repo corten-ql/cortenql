@@ -1,22 +1,13 @@
 //! Rules for fields with `@parent`, which return the object that the current one is below.
 use std::collections::BTreeMap;
 
-use super::namespace_type_constraints_rule::conflicting_directives;
 use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::cortenql_reverse_schema::CortenQLReverseSchema;
 use crate::schema::cortenql_schema::{Definition, Field, TypeDef};
 
 /// The field is in an object, not from an interface, and returns a composite type without a list. It
 /// has neither arguments nor a resolver. All fields that lead to the object have to be in types that fit.
-pub struct ParentFieldConstraintsRule {
-    /// The directives that would give the field another resolver than that of the engine.
-    pub conflicting_field_directives: Vec<String>,
-}
-impl Default for ParentFieldConstraintsRule {
-    fn default() -> Self {
-        Self { conflicting_field_directives: vec!["resolver".into()] }
-    }
-}
+pub struct ParentFieldConstraintsRule;
 impl ValidationRule for ParentFieldConstraintsRule {
     fn visit_field<'s>(&self, context: &mut ValidationContext<'s>, field: Field<'s>) {
         if !field.has_applied_directive("parent") {
@@ -56,12 +47,10 @@ impl ValidationRule for ParentFieldConstraintsRule {
         if field.ty().is_list() {
             report("PARENT_FIELD_IS_LIST", " but returns a list. @parent fields cannot return lists.");
         }
-        if let Some(names) = conflicting_directives(field, &self.conflicting_field_directives) {
-            let rest = format!(
-                " but also carries directive(s) that override field resolution: {names}. Remove the explicit \
-                 resolver directive — @parent fields are resolved by the engine."
-            );
-            report("PARENT_FIELD_HAS_CONFLICTING_RESOLVER", &rest);
+        if field.has_applied_directive("resolver") {
+            let rest = " but also carries directive(s) that override field resolution: @resolver. Remove the explicit \
+                 resolver directive — @parent fields are resolved by the engine.";
+            report("PARENT_FIELD_HAS_CONFLICTING_RESOLVER", rest);
         }
         if !child.kind().is_output_record() || !target.kind().is_composite() {
             return;
