@@ -128,21 +128,55 @@ impl ValidationRule for BackingDataFieldsRule {
 fn backing_class(field: Field<'_>) -> Option<&str> {
     field.applied_directive("backingData")?.arguments.get("class")?.as_str()
 }
-/// Whether the text can be a type in generated code: names with a path, which can have others in `<>`. The generated
-/// code is in a module of its own, so only the types of Rust itself need no path.
+/// The words that cannot be a name in a path. `crate`, `self` and `super` can start one.
+const RUST_KEYWORDS: [&str; 36] = [
+    "Self", "as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern", "false", "fn",
+    "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "static",
+    "struct", "trait", "true", "type", "unsafe", "use", "where", "while", "yield",
+];
+
+/// Whether the text can be a type in generated code: a name with its path, which can have others in `<>`, or several
+/// in `()`. The generated code is in a module of its own, so only the types of Rust itself need no path.
 fn is_rust_type(class: &str) -> bool {
-    let is_name = |name: &str| Name::is_valid_syntax(name.strip_prefix("r#").unwrap_or(name));
-    let is_path = |path: &str| {
-        let needs_no_path = path.starts_with(char::is_lowercase) || ["Box", "Option", "String", "Vec"].contains(&path);
-        path.trim_start_matches("::").split("::").all(is_name) && (path.contains("::") || needs_no_path)
+    after_type(class).is_some_and(str::is_empty)
+}
+/// What follows the type that the text starts with. `None` if it starts with something else.
+fn after_type(text: &str) -> Option<&str> {
+    let text = text.trim_start();
+    if let Some(types) = text.strip_prefix('(') {
+        return after_types(types, ')');
+    }
+    let mut rest = text.strip_prefix("::").unwrap_or(text);
+    let mut names = vec![];
+    loop {
+        let raw = rest.strip_prefix("r#");
+        rest = raw.unwrap_or(rest);
+        let (name, after) = rest.split_at(rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len()));
+        if !Name::is_valid_syntax(name) || raw.is_none() && RUST_KEYWORDS.contains(&name) {
+            return None;
+        }
+        names.push(name);
+        let after = after.trim_start();
+        rest = after.strip_prefix('<').map_or(Some(after), |types| after_types(types, '>'))?;
+        let Some(next) = rest.strip_prefix("::") else { break };
+        rest = next;
+    }
+    let is_of_rust = |name: &str| {
+        name.starts_with(char::is_lowercase) && !["crate", "self", "super"].contains(&name)
+            || ["Box", "Option", "String", "Vec"].contains(&name)
     };
-    let mut depth = 0;
-    let is_balanced = class.chars().all(|c| {
-        depth += i32::from(matches!(c, '<' | '(')) - i32::from(matches!(c, '>' | ')'));
-        depth >= 0
-    });
-    let mut paths = class.split(['<', '>', '(', ')', ',']).map(str::trim).filter(|path| !path.is_empty()).peekable();
-    is_balanced && depth == 0 && paths.peek().is_some() && paths.all(is_path)
+    (names.len() > 1 || is_of_rust(names[0])).then_some(rest)
+}
+/// Like [`after_type`], for one or more types with commas between them, up to the bracket that ends them.
+fn after_types(mut text: &str, end: char) -> Option<&str> {
+    loop {
+        text = after_type(text)?;
+        let after_comma = text.strip_prefix(',').map(str::trim_start);
+        if let Some(rest) = after_comma.unwrap_or(text).strip_prefix(end) {
+            return Some(rest.trim_start());
+        }
+        text = after_comma?;
+    }
 }
 
 /// The type that `@idOf` names, if the part has the directive.
