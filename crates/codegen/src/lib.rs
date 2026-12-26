@@ -34,7 +34,7 @@ pub use build_script::build;
 pub use cortenql_graphql::schema_files::schema_files;
 pub use generator::generate;
 use generator::{generate_with, ApiPath};
-pub use sources::{find_sources, source_list, Source};
+pub use sources::{find_sources, source_fingerprint, Source};
 
 /// Reads a schema that does not contain CortenQL's own definitions, and writes the code to `output`.
 ///

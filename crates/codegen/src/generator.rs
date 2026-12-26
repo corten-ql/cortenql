@@ -101,7 +101,9 @@ struct Generator<'a> {
     types: Vec<&'a ExtendedType>,
     /// The Rust name of each of these types.
     names: HashMap<Name, String>,
-    /// The Rust modules with the markers of these types, by the Rust name of the type.
+    /// The Rust names of the types for arguments, by the type and the field.
+    arguments: HashMap<(Name, Name), String>,
+    /// The Rust modules with the markers of all these types, by the Rust name of the type.
     modules: HashMap<String, String>,
     /// All names at the top level of the code.
     scope: Scope,
@@ -175,10 +177,11 @@ impl<'a> Generator<'a> {
         let taken: HashSet<_> = field_names.chain(names.values().cloned()).collect();
         let shadowed = STANDARD_NAMES.iter().map(|(name, _)| *name).filter(|name| taken.contains(*name)).collect();
         let code = "// Generated from the GraphQL schema. Do not edit.\n".to_owned();
-        Self {
+        let mut generator = Self {
             schema,
             types,
             names,
+            arguments: HashMap::new(),
             modules,
             scope,
             shadowed,
@@ -186,6 +189,29 @@ impl<'a> Generator<'a> {
             foreign,
             api,
             code,
+        };
+        generator.name_arguments();
+        generator
+    }
+
+    /// Names the types for arguments and their modules, before any code is written. They go by the alphabet, since two
+    /// can want the same name, and who gets it must not depend on the order in the schema.
+    fn name_arguments(&mut self) {
+        let schema = self.schema;
+        let mut wanted = vec![];
+        for object in schema.types.values().filter_map(ExtendedType::as_object) {
+            let Some(name) = self.names.get(&object.name) else { continue };
+            let fields: Vec<_> = object.fields.values().filter(|field| self.is_usable(field)).collect();
+            let markers = Scope::default().add_all(fields.iter().map(|field| field.name.as_str()), pascal_case);
+            for (field, marker) in fields.into_iter().zip(markers).filter(|(field, _)| !field.arguments.is_empty()) {
+                wanted.push(((object.name.clone(), field.name.clone()), format!("{name}{marker}Arguments")));
+            }
+        }
+        wanted.sort();
+        for (field, name) in wanted {
+            let name = self.scope.add(name);
+            self.modules.insert(name.clone(), self.scope.add(snake_case(&name)));
+            self.arguments.insert(field, name);
         }
     }
 
@@ -350,29 +376,31 @@ impl<'a> Generator<'a> {
 
     /// Writes the description of the schema as documentation, or `fallback` if there is none.
     fn docs(&mut self, indent: &str, description: Option<&str>, fallback: &str) {
-        let description = description.filter(|text| !text.trim().is_empty()).unwrap_or(fallback);
+        let Some(description) = description.filter(|text| !text.trim().is_empty()) else {
+            emit!(self, "{indent}/// {fallback}");
+            return;
+        };
         // Rust allows neither of them in a comment: a `\r` alone, and characters that change the direction of text.
         let description = description.replace("\r\n", "\n").replace('\r', "\n").replace(is_direction, "");
         // What the block of code that a line is in started with.
         let mut fence: Option<&str> = None;
         for line in description.lines() {
-            // Without this, indented lines and code would be run as tests of the documentation.
+            // `rustdoc` takes indented lines and code without a language for Rust, and warns that it is not valid.
             let line = line.trim();
             let (marks, language) = code_fence(line).unwrap_or_default();
-            let mut text = format!("{indent}/// {line}");
+            let mut text = line.to_owned();
             match fence {
                 Some(open) if marks.starts_with(open) && language.is_empty() => fence = None,
                 None if !marks.is_empty() => {
                     fence = Some(marks);
                     if language.is_empty() {
                         text += "text";
-                    } else if language.split([',', ' ', '\t']).any(marks_rust) {
-                        text += ",ignore";
                     }
                 }
                 _ => {}
             }
-            emit!(self, "{}", text.trim_end());
+            // `cargo test` runs the code in documentation. Descriptions are not written for that, so it does not see them.
+            emit!(self, "{indent}#[cfg_attr(not(doctest), doc = {text:?})]");
         }
     }
 
@@ -428,8 +456,7 @@ impl<'a> Generator<'a> {
     /// the markers.
     fn field_module(&mut self, parent: &str, accessors: &[Accessor], is_output: bool) -> (String, Vec<String>) {
         let api = self.api;
-        // The arguments of a field are not a type of the schema, so theirs is made here.
-        let module = self.modules.get(parent).cloned().unwrap_or_else(|| self.scope.add(snake_case(parent)));
+        let module = self.modules[parent].clone();
         emit!(
             self,
             "/// Markers for the fields of [`{parent}`], which name a field in resolvers and selections.\n\
@@ -510,7 +537,6 @@ impl<'a> Generator<'a> {
         let (module, markers) = self.field_module(&name, &accessors, true);
         let path = path_from_query_root(self.schema, object)?;
         for (field, marker) in fields.into_iter().zip(markers) {
-            let arguments_name = format!("{name}{marker}Arguments");
             let marker = format!("{module}::{marker}");
             let is_object = self.schema.get_object(field.ty.inner_named_type()).is_some();
             let root_path = path.as_ref().filter(|_| is_object && !field.ty.is_list());
@@ -518,7 +544,7 @@ impl<'a> Generator<'a> {
             let arguments = if field.arguments.is_empty() {
                 format!("{api}::input::NoArguments")
             } else {
-                self.arguments(object, arguments_name, field)?
+                self.arguments(object, field)?
             };
             if let Some(path) = root_path {
                 let path: Vec<_> = path.iter().chain([&field.name]).map(|name| format!("\"{name}\"")).collect();
@@ -682,8 +708,8 @@ impl<'a> Generator<'a> {
     }
 
     /// Generates the type for the arguments of a field, and gives its name.
-    fn arguments(&mut self, object: &ObjectType, name: String, field: &FieldDefinition) -> Result<String, Throwable> {
-        let name = self.scope.add(name);
+    fn arguments(&mut self, object: &ObjectType, field: &FieldDefinition) -> Result<String, Throwable> {
+        let name = self.arguments[&(object.name.clone(), field.name.clone())].clone();
         let accessors = self.input_accessors(field.arguments.iter().map(|argument: &Node<_>| &**argument))?;
         let description = format!("The arguments of `{}.{}`.", object.name, field.name);
         let schema_name = format!("\"{}_{}_Arguments\"", object.name, capitalized(&field.name));
@@ -730,13 +756,6 @@ fn code_fence(line: &str) -> Option<(&str, &str)> {
     let (marks, language) = line.split_at(line.len() - line.trim_start_matches(mark).len());
     // Marks of the same kind behind them make it code within a line.
     (marks.len() >= 3 && !language.contains('`')).then_some((marks, language.trim()))
-}
-
-/// Whether a word behind the marks of a block makes it Rust code for `rustdoc`, which would run it as a test.
-fn marks_rust(word: &str) -> bool {
-    matches!(word, "rust" | "no_run" | "should_panic" | "compile_fail" | "test_harness" | "standalone_crate")
-        || word.starts_with("edition")
-        || word.starts_with("ignore-")
 }
 
 /// Whether the character changes the direction in which the text around it is shown.

@@ -60,6 +60,8 @@
 - The type of a computed variable, as in `computed("String!")`, is compared with the places where the variable is used, when the service starts. Before, it could be anything, also a type that does not exist.
 - A named fragment of a module cannot be called `Main`, and neither can one next to an operation in `ctx.query`. The engine gives this name to the selections that use the fragment, so the error was about a fragment that spreads itself.
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
+- The same goes for the types for arguments. The arguments of `Film.setTitle` and of `FilmSet.title` both want `FilmSetTitleArguments`, and now the first in the alphabet gets it, here `Film`. Before, it was the first in the schema.
+- The getter and setter of a field called `get`, `getAlias`, `isPresent`, `fromList`, `fromEdges`, `fromSlice` or `objectBuilder` end in an underscore, as in `get_()`. Before, they hid the function of the generated type with the same name.
 
 ### Fixed
 - `selected_object_from_json` and `selected_object_to_json` keep all fields if a client selects a field on an interface and on its type, as in `doc { author { name } ... on Post { author { email } } }`. Before, the email was lost without an error.
@@ -133,6 +135,7 @@
 - Links in a `schema` folder that go in a circle are left out. Before, a file was there 41 times, or the build did not end.
 - A package in a folder called `modules` is a module of an app only if there is a `Cargo.toml` next to that folder. Before, an app in `~/modules/app` had the types of everything else in `~/modules`.
 - With `cortenql::build()` in a `build.rs`, the types of a new `schema` folder are there as soon as the module is compiled again, as without a `build.rs`. Before, they were missing until something else made Cargo run the `build.rs`.
+- A module with `cortenql::build()` compiles also if its app has thousands of schema files. Before, the paths of all of them went into one environment variable, and with about 2,900 files Linux refused to start the compiler.
 - `cortenql add module` refuses a name whose field exists already, such as `greeting` in a new service, or `node`. Before, it said that it added the module, and the service did not compile or start.
 - `cortenql add module` works in a service that is part of a larger Cargo workspace. If it fails halfway, it takes back what it wrote. It no longer changes a comment that has a call of `compose`.
 - `cortenql add module` leaves `src/main.rs` as it is if it has several calls of `compose`, and says what to add. Before, it added the module to the first one, which could be a service for something else.
@@ -143,6 +146,7 @@
 - The server of `cortenql new` answers malformed requests with a GraphQL error and not with plain text.
 - A mutation in a type with `@namespaceType` can call `ctx.mutation`, like one that is directly in `Mutation`. It did not compile there. `#[resolver(query = "...")]` and `ctx.query_value()` compiled instead, although such a service did not start or the call failed. Now they do not compile either.
 - An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.
+- `cargo test` runs no code at all in the descriptions of a schema. Before, it still ran some, such as a list item with five spaces before its text, or a block that starts with `{.rust}`. The documentation of `cargo doc` still shows all of it.
 - A type of the schema can be called `Cortenql`, `Std`, `Vec` or `Box`. With the first two, `use schema::*` hid the crates `cortenql` and `std`, so their modules of fields are now `cortenql_` and `std_`. With the others, `@backingData(class: "Vec<...>")` meant the type of the schema.
 - `#[provide]` works in a file with a constant called `error` or `service`.
 - `#[provide]` and `#[resolver]` on a function with `impl Trait` say that the type of a service needs a name. Before, the errors were about generated code.

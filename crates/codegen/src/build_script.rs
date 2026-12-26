@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::generate_package;
-use crate::sources::{source_list, watched_paths};
+use crate::sources::{source_fingerprint, watched_paths};
 
 /// Generates what `cortenql::schema!()` generates, but into a file, so that an IDE can open the types like any other
 /// code. Call it in the build script of a module, and `cortenql::module!` includes the file:
@@ -32,7 +32,7 @@ pub fn build() {
         let file = write_types(&manifest_dir, &directory("OUT_DIR")?)?;
         // How `module!` learns that there is a file.
         println!("cargo::rustc-env=CORTENQL_SCHEMA={}", file.display());
-        println!("cargo::rustc-env=CORTENQL_SCHEMA_SOURCES={}", source_list(&manifest_dir)?);
+        println!("cargo::rustc-env=CORTENQL_SCHEMA_SOURCES={}", source_fingerprint(&manifest_dir)?);
         Ok(())
     });
     if let Err(message) = result {
