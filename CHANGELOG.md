@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A query that reaches the same node through hundreds of required selections no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 21 KB took 44 seconds. After 3 million compared fields in a request, the node is loaded again instead.
 - A field of a list that has a very large argument no longer takes seconds. Before, the whole argument was read several times for each object: 100 KB for 1,000 objects with six such fields took 45 seconds, and now half a second.
 - The limit for the memory of arguments also counts the default value of an input field or an argument if the query gives it a variable that has no value. Before, such a query could take more memory than the limit allows.
 - A query that asks for the same node under many names no longer blocks a thread if the resolver of the node has `isSelective: true`. Before, 8 KB took more than 30 seconds, because all names were compared with each other. After 100,000 comparisons in a request, the node is loaded again instead.
