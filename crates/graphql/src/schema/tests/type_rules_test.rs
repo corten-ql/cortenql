@@ -89,6 +89,10 @@ fn backing_data_goes_with_its_directive_on_objects() {
                 ("BACKING_DATA_ON_INPUT_FIELD", &["In.more"]),
             ],
         ),
+        (
+            "type Query { field(arg: [BackingData]): Int }".to_owned(),
+            vec![("BACKING_DATA_ON_ARGUMENT", &["'arg'", "Query.field"])],
+        ),
         (format!("input In {{ field: String {directive} }}"), vec![]),
         (
             format!(
@@ -121,6 +125,8 @@ fn the_class_of_backing_data_is_a_rust_type() {
         ("crate.films.Cast", false),
         ("crate::Page<(i32, crate::Cast,)>::Item", true),
         ("fn", false),
+        ("super::Cast", false),
+        ("Vec<self::Cast>", false),
         ("crate", false),
         ("crate::type::Cast", false),
         ("<crate::Cast>", false),
