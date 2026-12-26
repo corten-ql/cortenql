@@ -8,6 +8,7 @@ A client decides what a query asks for, and a small query can ask for a lot. The
 | fields nested in each other | about 600 | `with_max_query_depth` |
 | memory for the arguments of an operation | 32 MiB | `with_max_argument_bytes` |
 | questions about the schema | allowed, up to 500 fields | `with_introspection(false)` refuses them |
+| fragments with `@defer` | 100 | none |
 | work to check a query | a fraction of a second | none |
 | memory for remembered queries | about 192 MiB | `with_query_cache_bytes` |
 
