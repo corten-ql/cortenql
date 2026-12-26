@@ -36,10 +36,6 @@ pub trait FieldResolverDispatcher: Send + Sync {
     fn query_selection_set(&self) -> Option<&Arc<RequiredSelectionSet>>;
     /// Whether the result depends on what is selected on the field.
     fn is_selective(&self) -> bool;
-    /// Whether the resolver requires selections on its parent object or on the query type.
-    fn has_required_selection_sets(&self) -> bool {
-        self.object_selection_set().is_some() || self.query_selection_set().is_some()
-    }
     /// Describes the resolver for instrumentation and error reports.
     fn resolver_metadata(&self) -> &ResolverMetadata;
     /// Runs the resolver for one field of one object and returns its value.
