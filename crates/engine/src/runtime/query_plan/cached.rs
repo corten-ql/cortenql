@@ -52,15 +52,18 @@ struct CacheKey {
     /// definition of the document that the plan is for. For a subquery, that is the type it is on.
     text: [u8; 32],
     schema: EngineSchema,
+    /// Clients with different schemas get different plans for the same text.
+    client_schema: EngineSchema,
 }
 impl CacheKey {
-    fn new(text: &str, document_key: &DocumentKey, schema: &EngineSchema) -> Self {
+    fn new(text: &str, document_key: &DocumentKey, parameters: &Parameters) -> Self {
         let (kind, name) = match document_key {
             DocumentKey::Operation(None) => ("operation", ""),
             DocumentKey::Operation(Some(name)) => ("named operation", name.as_str()),
             DocumentKey::Fragment(name) => ("fragment", name.as_str()),
         };
-        Self { text: text_key(&[kind, name, text]), schema: schema.clone() }
+        let Parameters { schema, client_schema, .. } = parameters;
+        Self { text: text_key(&[kind, name, text]), schema: schema.clone(), client_schema: client_schema.clone() }
     }
 }
 
@@ -135,7 +138,7 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
             let selections = operations.map(|operation| &*operation.selection_set);
             plan_weight(&parameters.query, selections, &FragmentDefinitions::of_document(document))
         };
-        self.get_or_build(CacheKey::new(&parameters.query, &document_key, &parameters.schema), weigh, build)
+        self.get_or_build(CacheKey::new(&parameters.query, &document_key, parameters), weigh, build)
     }
 
     fn build_from_parsed_selections(
@@ -146,7 +149,7 @@ impl QueryPlanFactory for CachedQueryPlanFactory {
     ) -> Result<Arc<QueryPlan>, Throwable> {
         let text = print_with_fragments(selections);
         let document_key = DocumentKey::Fragment(format!("subquery:{}", selections.type_name));
-        let key = CacheKey::new(&text, &document_key, &parameters.schema);
+        let key = CacheKey::new(&text, &document_key, parameters);
         // The attribution is not used to build the plan and not part of the key, so that callers can
         // share plans. Each caller gets its own.
         let weigh = || plan_weight(&text, [&*selections.selections], &selections.fragments);
