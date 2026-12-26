@@ -84,6 +84,18 @@ fn the_schema_files_are_those_that_cortenql_reads() {
 }
 
 #[test]
+fn a_service_with_another_query_type_gets_no_module() {
+    let (_folder, app) = service();
+    let file = app.join("modules/greetings/schema/schema.graphqls");
+    fs::write(&file, "schema { mutation: Change query: Root }").unwrap();
+    let error = add(&app, "films").unwrap_err().to_string();
+    assert!(error.contains("names the query type `Root`"), "{error}");
+    assert!(!app.join("modules/films").exists());
+    fs::write(&file, "schema { query: Query }").unwrap();
+    add(&app, "films").unwrap();
+}
+
+#[test]
 fn modules_that_are_added_at_the_same_time_are_all_there() {
     let (_folder, app) = service();
     let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
