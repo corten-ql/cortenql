@@ -145,9 +145,14 @@
 - An example in a description of the schema that starts with `no_run`, `should_panic` or `edition2021` is not run by `cargo test`, like one that starts with `rust`.
 - A type of the schema can be called `Cortenql`, `Std`, `Vec` or `Box`. With the first two, `use schema::*` hid the crates `cortenql` and `std`, so their modules of fields are now `cortenql_` and `std_`. With the others, `@backingData(class: "Vec<...>")` meant the type of the schema.
 - `#[provide]` works in a file with a constant called `error` or `service`.
-- `#[provide]` on a function with `impl Trait` says that the type of a service needs a name. Before, the errors were about generated code.
+- `#[provide]` and `#[resolver]` on a function with `impl Trait` say that the type of a service needs a name. Before, the errors were about generated code.
 - `@resolver(isSelective: true)` on a field whose type is a scalar or an enum is an error. It had no effect, since nothing can be selected there. Remove `isSelective` from such a field.
 - A service does not start if a default value for `@idOf` is not the ID of such a node, as in `id: ID = "x" @idOf(type: "Film")`. Before, each request that used the default failed.
+- If the fields that a resolver requires have a mistake, the error that stops the start names the resolver and its field. Before, a message such as `found declarations for unused variables: x` did not say where to look.
+- A module that provides a service twice with `#[provide]` never starts. Before, it did if nothing needed the service or the app gave one, so a test with a fake passed and the real app failed.
+- `#[fragment]` gives no warning of its own for a deprecated constant, like `#[resolver]` and `#[provide]`.
+- `#[cfg_attr(condition, cfg(...))]` on a parameter of a resolver or a `#[provide]` function gets the same clear error as `#[cfg(...)]`.
+- `module!` works if there is an environment variable `CORTENQL_SCHEMA` that has nothing to do with it. It took it for a sign that a `build.rs` had made the types.
 - A client with a scope can leave out an input field whose default is an enum value that the scope hides. If the input was sent as a variable, the whole request failed with an error of the engine, which most servers answer with the status 500.
 
 ### Known bugs

@@ -1,4 +1,5 @@
 //! What a resolver declares with `#[resolver(...)]`, and a fragment with `#[fragment]`, in a running service.
+#![deny(deprecated)]
 use std::sync::Arc;
 
 use cortenql::prelude::*;
@@ -29,8 +30,9 @@ async fn greeting(ctx: FieldContext<person::Greeting>, hello: &Hello) -> FieldRe
     Ok(format!("{}, {name}", hello.0))
 }
 
-/// What `Label` requires of its person.
+/// What `Label` requires of its person. Deprecated, which must not give a warning at the attribute.
 #[fragment]
+#[deprecated]
 const NAMES: &str = "fragment Names on Person { first last }";
 
 #[resolver(
