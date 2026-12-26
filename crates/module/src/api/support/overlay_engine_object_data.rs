@@ -75,13 +75,29 @@ impl SyncEngineObjectData for OverlayEngineObjectData {
     fn is_present(&self, selection: &str) -> bool {
         self.source(selection).is_present(selection)
     }
-    fn get_field(&self, field_name: &str, arguments: &JsonMap) -> Result<Option<EngineValue>, Throwable> {
+    fn is_selection_of(&self, selection: &str, field_name: &str, arguments: &JsonMap) -> bool {
+        self.source(selection).is_selection_of(selection, field_name, arguments)
+    }
+    fn is_other_field(&self, selection: &str, field_name: &str) -> bool {
+        self.source(selection).is_other_field(selection, field_name)
+    }
+    fn get_field(&self, field_name: &str, arguments: &JsonMap, key: &str) -> Result<Option<EngineValue>, Throwable> {
         for overlay in &self.overlays {
-            if let Some(value) = overlay.get_field(field_name, arguments)? {
+            // Only the base knows the arguments of an alias. The name of a field is not an alias here.
+            let is_alias = |name: &&String| {
+                !self.object_type().fields.contains_key(name.as_str())
+                    && self.base().is_selection_of(name, field_name, arguments)
+            };
+            let names = overlay.get_selections()?;
+            let alias = names.iter().filter(is_alias).max_by_key(|name| *name == key);
+            if let Some(alias) = alias {
+                return overlay.get(alias).map(Some);
+            }
+            if let Some(value) = overlay.get_field(field_name, arguments, key)? {
                 return Ok(Some(value));
             }
         }
-        self.base().get_field(field_name, arguments)
+        self.base().get_field(field_name, arguments, key)
     }
     fn get_selections(&self) -> Result<Vec<String>, Throwable> {
         let mut selections = IndexSet::default();

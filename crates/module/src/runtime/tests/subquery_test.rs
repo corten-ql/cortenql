@@ -1,4 +1,5 @@
 // Ported from KotlinSubqueryExecutionContractTest.kt and EngineExecutionContextWrapperImplTest.kt
+use crate::api::object_builder::ObjectBuilder;
 use crate::api::variables::Variables;
 
 use super::starwars::*;
@@ -245,6 +246,17 @@ async fn an_object_of_a_query_can_be_the_answer() {
     assert_eq!(expected, film(swapped, Ok).await.data);
     let changed = film(swapped, |film| film.to_builder().title("C").build()).await;
     assert_eq!(json!({ "film": { "title": "C", "type": "B" } }), changed.data);
+
+    // A value that takes the place of an aliased one is that of the field.
+    let replace = |film: Film| {
+        let mut builder = ObjectBuilder::from_object(&film);
+        builder.put_alias("title", "other", "D".to_owned());
+        builder.build()
+    };
+    let aliased = film("{ statistics { latestFilm { other: title kind: type } } }", replace).await;
+    assert_eq!(json!({ "film": { "title": "D", "type": "B" } }), aliased.data);
+    let twice = film("{ statistics { latestFilm { one: title other: title type } } }", replace).await;
+    assert_eq!(json!({ "film": { "title": "D", "type": "B" } }), twice.data);
 
     let result = film("{ statistics { latestFilm { type: title } } }", Ok).await;
     assert_eq!(json!({ "film": { "title": "A", "type": null } }), result.data);
