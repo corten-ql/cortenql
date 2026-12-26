@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- A batch resolver that groups its items by what they select no longer hangs on a query that repeats a field under other names at several levels. Each level multiplied the work, so a query of a few hundred bytes could keep a processor busy for minutes.
 - The validation of a query with fragments on thousands of types of the same interface takes milliseconds. Before, it looked up all types of the interface again for each fragment, which took more than a second for 5,000 types.
 - The validation of a query takes little memory if the query selects many fields on an interface and also on the types that implement it. Before, it copied all these fields for each type before it counted its steps, so 150 KB took 1.4 GB in a schema with 300 types.
 - A small query can no longer end the process of the server. If its fragments spread each other in several circles, 2.5 KB were enough to overflow the stack while the query was checked, before any resolver or access check. Now it only gets the errors about the circles.
