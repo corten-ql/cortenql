@@ -25,9 +25,8 @@ use std::path::Path;
 
 use cortenql_errors::throwable::Throwable;
 use cortenql_graphql::default_schema_factory::{add_defaults, AddDefaults};
-use cortenql_graphql::graphql_schema::{GraphQLSchema, SchemaProblem};
-use cortenql_graphql::schema::cortenql_schema::CortenQLSchema;
-use cortenql_graphql::schema::validation::default_schema_validator::validate_schema_extensions;
+use cortenql_graphql::graphql_schema::GraphQLSchema;
+use cortenql_graphql::schema::validation::default_schema_validator::check_schema;
 use cortenql_graphql::type_definition_registry::TypeDefinitionRegistry;
 
 pub use build_script::build;
@@ -130,13 +129,8 @@ fn with_defaults(mut registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, 
 /// as that the arguments of a connection can be left out.
 fn checked(registry: TypeDefinitionRegistry) -> Result<GraphQLSchema, Throwable> {
     let schema = with_defaults(registry)?;
-    let model = CortenQLSchema::from_type_definition_registry(schema.registry())?;
-    let problems = validate_schema_extensions(&model);
-    if problems.is_empty() {
-        return Ok(schema);
-    }
-    let problems: Vec<_> = problems.iter().map(|it| format!("{}: {}", it.location, it.message)).collect();
-    Err(SchemaProblem::new(problems.join("\n")).into())
+    check_schema(&schema)?;
+    Ok(schema)
 }
 
 #[cfg(test)]

@@ -27,7 +27,6 @@ use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
 use crate::runtime::execution::field_helpers::ResolvedVariables;
 use crate::runtime::execution::introspection;
-use crate::runtime::execution::needed_fields::ToldArguments;
 use crate::runtime::execution::parameters::ExecutionParameters;
 use crate::runtime::execution::subscription::{EventFetcher, StartFetcher, SubscriptionStep};
 use crate::runtime::object_data::lazy::{as_object_data, LazyEngineObjectData};
@@ -197,7 +196,8 @@ pub fn data_fetcher_for(parameters: &ExecutionParameters, field_name: &Name) -> 
     resolver().unwrap_or_else(|| PROPERTY.clone())
 }
 
-/// Reads the field from the source. Upstream: `ViaductWiringFactory.getDefaultDataFetcher`.
+/// Reads the field from the source. It has no arguments, because a service only starts if the fields with arguments have
+/// resolvers. Upstream: `ViaductWiringFactory.getDefaultDataFetcher`.
 struct PropertyDataFetcher;
 impl DataFetcher for PropertyDataFetcher {
     fn get(&self, environment: &Arc<DataFetchingEnvironment>) -> Outcome<Value<EngineValue>> {
@@ -205,30 +205,25 @@ impl DataFetcher for PropertyDataFetcher {
         let field_name = environment.field.field_name();
         if let EngineValue::Scalar(JsonValue::Object(properties)) = source {
             let value = properties.get(field_name.as_str()).cloned().map(EngineValue::from);
-            return Ok(Value::Ready(value.unwrap_or_else(|| missing_field(environment, ToldArguments::These))));
+            return Ok(Value::Ready(value.unwrap_or_else(|| missing_field(environment))));
         }
         let Some(mut data) = as_object_data(source) else {
-            return Ok(Value::Ready(missing_field(environment, ToldArguments::These)));
+            return Ok(Value::Ready(missing_field(environment)));
         };
         // The object that a resolver returned for a node does not need to have the id, but the reference has it.
         if field_name != "id" && LazyEngineObjectData::of(&data).is_some() {
             data = environment.parameters.current_object_engine_result.data().unwrap_or(data);
         }
-        let told = ToldArguments::of(&environment.parameters, environment.arguments())?;
-        if told == ToldArguments::Others {
-            let object_type = data.object_type().name.to_string();
-            return Err(DifferentArgumentsException { object_type, field_name: field_name.to_string() }.into());
-        }
         if let Some(sync) = data.as_sync() {
             let value = sync.get_field(field_name, environment.arguments(), environment.field.response_key());
-            return value_or_missing(environment, told, value).map(Value::Ready);
+            return value_or_missing(environment, value).map(Value::Ready);
         }
         let environment = environment.clone();
         let scope = environment.parameters.scope().clone();
         Ok(scope.start(async move {
             let field = &environment.field;
             let value = data.fetch_field(field.field_name(), environment.arguments(), field.response_key()).await;
-            value_or_missing(&environment, told, value)
+            value_or_missing(&environment, value)
         }))
     }
 }
@@ -240,8 +235,6 @@ pub struct ResolverOutputMissingFieldException {
     object_type: String,
     /// The selected field that the object did not have.
     field_name: String,
-    /// Whether the resolver could not be told about the field, because its arguments depend on data.
-    depends_on_data: bool,
 }
 impl ResolverOutputMissingFieldException {
     /// The `code` extension of the error that the client sees.
@@ -249,45 +242,19 @@ impl ResolverOutputMissingFieldException {
 }
 impl fmt::Display for ResolverOutputMissingFieldException {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Resolver output did not contain requested field `{}.{}`", self.object_type, self.field_name)?;
-        if self.depends_on_data {
-            f.write_str(". Its arguments depend on other fields, so give the field a resolver of its own")?;
-        }
-        Ok(())
+        write!(f, "Resolver output did not contain requested field `{}.{}`", self.object_type, self.field_name)
     }
 }
 impl std::error::Error for ResolverOutputMissingFieldException {}
 impl CortenQLException for ResolverOutputMissingFieldException {}
 
-/// A field without a resolver is needed with different arguments, and its object is from a selective resolver.
-#[derive(Debug)]
-pub struct DifferentArgumentsException {
-    /// The type of the object that the resolver returned.
-    object_type: String,
-    /// The field, which has one value in that object.
-    field_name: String,
-}
-impl fmt::Display for DifferentArgumentsException {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self { object_type, field_name } = self;
-        write!(
-            f,
-            "`{object_type}.{field_name}` is needed with different arguments, but the selective resolver that returned \
-             its object can only give one value. Give the field a resolver of its own"
-        )
-    }
-}
-impl std::error::Error for DifferentArgumentsException {}
-impl CortenQLException for DifferentArgumentsException {}
-
 /// The value that was read from an object, or what stands for a missing one.
 fn value_or_missing(
     environment: &DataFetchingEnvironment,
-    told: ToldArguments,
     value: Outcome<Option<EngineValue>>,
 ) -> Outcome<EngineValue> {
     match value {
-        Ok(value) => Ok(value.unwrap_or_else(|| missing_field(environment, told))),
+        Ok(value) => Ok(value.unwrap_or_else(|| missing_field(environment))),
         // The resolver returned an object that it had read itself, where the field was missing already.
         Err(failure) => match failure.downcast_ref::<UnreadableException>() {
             Some(UnreadableException { reason }) if reason.is::<ResolverOutputMissingFieldException>() => {
@@ -299,16 +266,12 @@ fn value_or_missing(
 }
 
 /// The result of a field that its object does not have. Reports it if a resolver is responsible for the object.
-fn missing_field(environment: &DataFetchingEnvironment, told: ToldArguments) -> EngineValue {
+fn missing_field(environment: &DataFetchingEnvironment) -> EngineValue {
     let request = &environment.parameters.request;
     let object_type = environment.parameters.current_object_engine_result.object_type().name.to_string();
     let field_name = environment.field.field_name().to_string();
-    let exception: Throwable = ResolverOutputMissingFieldException {
-        object_type: object_type.clone(),
-        field_name: field_name.clone(),
-        depends_on_data: told == ToldArguments::None,
-    }
-    .into();
+    let exception: Throwable =
+        ResolverOutputMissingFieldException { object_type: object_type.clone(), field_name: field_name.clone() }.into();
     if environment.parameters.is_from_resolver {
         let metadata = Metadata {
             field_name: Some(field_name),

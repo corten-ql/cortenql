@@ -55,7 +55,7 @@ Both modules add to the same `Query`, and a client sees one schema:
 
 Leave a module out of the list, and its fields are gone from the schema. Nothing else has to change.
 
-`build()` checks that the parts fit: every field with `@resolver` has exactly one resolver, no two modules define the same thing, and everything that resolvers [require](required-selections.md) exists. A service that starts has passed these checks.
+`build()` checks that the parts fit: the schema follows the [rules](schema.md), every field with `@resolver` has exactly one resolver, no two modules define the same thing, and everything that resolvers [require](required-selections.md) exists. A service that starts has passed these checks.
 
 ## When types refer to each other
 

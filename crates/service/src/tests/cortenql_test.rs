@@ -197,7 +197,7 @@ async fn variables_and_failures_of_resolvers() {
 
 #[tokio::test]
 async fn a_subscription_gives_a_result_for_each_event() {
-    let sdl = "extend type Query { field: String }  extend type Subscription { count: Int! }";
+    let sdl = "extend type Query { field: String }  extend type Subscription { count: Int! @resolver }";
     let module = Module::new("test/counts").field("Subscription.count", |_, _| async {
         let events = [json!(1), json!(null), json!(2)].map(|event| Ok(event.into()));
         Ok(EventSource::value(stream::iter(events).boxed()))

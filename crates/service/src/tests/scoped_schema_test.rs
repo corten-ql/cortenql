@@ -52,7 +52,9 @@ async fn introspection_shows_only_what_is_in_scope() {
 #[tokio::test]
 async fn variables_cannot_have_what_is_out_of_scope() {
     let sdl = r#"
-        extend type Query @scope(to: ["PUBLIC", "ADMIN"]) { search(filter: Filter, level: Level, order: Order): String }
+        extend type Query @scope(to: ["PUBLIC", "ADMIN"]) {
+            search(filter: Filter, level: Level, order: Order): String @resolver
+        }
         input Filter @scope(to: ["PUBLIC", "ADMIN"]) { text: String }
         extend input Filter @scope(to: ["ADMIN"]) { deleted: Boolean = false }
         enum Level @scope(to: ["PUBLIC", "ADMIN"]) { LOW }
@@ -272,7 +274,7 @@ async fn introspection_shows_no_hidden_parts_of_default_values() {
                 plain: Int = 1, low: Level = LOW, level: Level! = SECRET, levels: [Level] = [LOW, SECRET]
                 filter: Filter = { text: "a", list: "internal", next: [{ list: "b", any: { list: 1 } }] }
                 nested: Filter = { next: { level: SECRET } }
-            ): String
+            ): String @resolver
         }"#;
     let scopes = [scoped("PUBLIC"), scoped("ADMIN")];
     let [public, admin] = scopes.each_ref().map(ScopeConfig::schema_id);

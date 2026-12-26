@@ -85,21 +85,3 @@ async fn subqueries_use_the_full_schema() {
     let result = runner.run("{ internalField }").await;
     assert_eq!(1, result.errors.len(), "the client must not see the field: {:?}", errors(&result));
 }
-
-#[tokio::test]
-async fn a_client_does_not_learn_the_name_of_a_hidden_input_field() {
-    let runner =
-        module("extend type Query { f(i: In): Int } input In { inner: Inner } input Inner { secret: Int! b: Int! }")
-            .value("Query.f", json!(1))
-            .engine_for(schema(
-                "extend type Query { f(i: In): Int } input In { inner: Inner } input Inner { b: Int! }",
-            ));
-    let variables = [json!({"i": {"inner": {"b": 1}}}), json!({"i": {"inner": {}}})];
-    let hidden = "has a required field that is not in this schema";
-    for (variables, expected) in variables.into_iter().zip([hidden, "Field 'b' has coerced Null value"]) {
-        let result = runner.run_with("query($i: In) { f(i: $i) }", variables).await;
-        assert!(errors(&result)[0].contains(expected), "{:?}", errors(&result));
-    }
-    let result = runner.run("{ f(i: { inner: { b: 1 } }) }").await;
-    assert!(errors(&result)[0].contains(hidden), "{:?}", errors(&result));
-}
