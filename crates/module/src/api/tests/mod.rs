@@ -3,6 +3,7 @@ mod input_test;
 mod json_test;
 mod object_test;
 mod scalars_test;
+mod selection_set_test;
 
 use std::sync::{Arc, LazyLock};
 
