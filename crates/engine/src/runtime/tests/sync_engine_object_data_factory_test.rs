@@ -55,7 +55,7 @@ fn child(schema: &EngineSchema, name: &str) -> EngineResult {
     EngineResult::Object(object(schema, "Child", vec![(key("name"), leaf(json!(name)), allowed())]))
 }
 
-const READER: Reader<'static> = Reader { error_message: "error", skip_access_check: false, fails_without_value: false };
+const READER: Reader<'static> = Reader { error_message: "error", skip_access_check: false };
 
 async fn read(
     reader: &Reader<'_>,

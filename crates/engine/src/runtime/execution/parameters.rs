@@ -154,8 +154,6 @@ pub struct PlanParameters {
     pub needed_fields: Arc<OnceLock<Arc<NeededFields>>>,
     /// The call of a resolver that executes this and waits for it, if one does.
     pub for_call: Option<CallId>,
-    /// Whether an access check executes something with these.
-    pub is_for_check: bool,
     /// How many operations of resolvers this is within.
     pub operation_depth: usize,
 }
@@ -494,7 +492,6 @@ impl ExecutionParameters {
                 caller_override: self.plan.caller_override.clone(),
                 needed_fields: Arc::default(),
                 for_call: self.plan.for_call,
-                is_for_check: false,
                 operation_depth: self.plan.operation_depth,
             }),
             selection_set: plan.selection_set.clone(),

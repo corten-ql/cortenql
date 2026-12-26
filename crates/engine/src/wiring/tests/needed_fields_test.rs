@@ -169,7 +169,7 @@ async fn arguments_that_depend_on_data() {
     let result = engine.run("{ product { label } }").await;
     assert_eq!(json!({ "product": { "label": null } }), data(&result));
     let errors = errors(&result);
-    assert!(errors[0].contains("Its arguments depend on other fields"), "{errors:?}");
+    assert!(errors[0].contains("A required value could not be read"), "{errors:?}");
 }
 
 #[tokio::test]
