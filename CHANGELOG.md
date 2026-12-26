@@ -61,6 +61,7 @@
 - A named fragment of a module cannot be called `Main`, and neither can one next to an operation in `ctx.query`. The engine gives this name to the selections that use the fragment, so the error was about a fragment that spreads itself.
 - If two names of a schema become the same in Rust, such as the fields `fooBar` and `foo_bar`, the one that is already written like in Rust keeps it, and the other gets an underscore. Before, the first in the schema got it, so code could read the other field after a change of their order. The getter of a field `filmOrThrow` is always `film_or_throw`, and next to it that of `film` with the failure is `film_or_throw_`. The arguments of a field called `Self` or `self` are `QuerySelf_Arguments`.
 - The same goes for the types for arguments. The arguments of `Film.setTitle` and of `FilmSet.title` both want `FilmSetTitleArguments`, and now the first in the alphabet gets it, here `Film`. Before, it was the first in the schema.
+- The getter and setter of a field called `get`, `getAlias`, `isPresent`, `fromList`, `fromEdges`, `fromSlice` or `objectBuilder` end in an underscore, as in `get_()`. Before, they hid the function of the generated type with the same name.
 
 ### Fixed
 - A null in a `@oneOf` input is an error also if the client leaves out the brackets of the list, as in `find(by: { id: null })` for `by: [FindBy]`. Before, the resolver got the null.
