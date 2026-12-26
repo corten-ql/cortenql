@@ -250,7 +250,7 @@ async fn an_object_can_be_copied_with_changes() {
 #[tokio::test]
 async fn a_connection_can_have_fields_of_its_own() {
     let module = module().field::<query::Films, _>(|ctx| async move {
-        FilmConnection::builder(&ctx).from_edges(vec![], false, true).build().map(Some)
+        FilmConnection::builder(&ctx).from_edges(vec![], true, true).build().map(Some)
     });
     let query = "{ films { edges { cursor } pageInfo { hasNextPage hasPreviousPage startCursor } } }";
     let page_info = json!({ "hasNextPage": false, "hasPreviousPage": true, "startCursor": null });

@@ -86,6 +86,7 @@
 - `cortenql::graphql` no longer has functions that nothing in the framework called: `schema::to_document`, `schema::invariants`, `get_default_sdl`, `raw_value`, `is_global_id`, `external_to_internal_value`, `to_sdl_filtered`, `TypeExpr::parse` and `effective_default_value`. `AddDefaults::force_add_root_types`, `IncludeNodeSchema::Always` and the locations of `SchemaDefinitionException` are gone with them. Services that only use the prelude do not notice.
 
 ### Fixed
+- A connection from `from_edges` without edges says `hasNextPage: false`, also if the resolver said that there is a next page. There is no cursor to ask for that page with, so a client that trusted it was stuck.
 - A service starts if the resolver and the access check of a field both take a variable from the same field. Before, it failed with `Ambiguous source`.
 - An instrumentation that answers an operation with an error after it was executed also stops its parts with `@defer` and the events of its subscription. Before, the client got them although it was refused.
 - A resolver or an access check that requires `node(id: ..)` of a type that the client does not see gets the node, also if the client asks for the same one in the same request. Before, it got the error that is meant for the client.
