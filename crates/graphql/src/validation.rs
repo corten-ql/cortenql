@@ -11,6 +11,7 @@
 //! this module is the single traversal that applies all rules.
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::rc::Rc;
 
 use apollo_compiler::ast::{
     Argument, Definition, Directive, DirectiveList, DirectiveLocation, Document, Field, FragmentDefinition,
@@ -314,6 +315,8 @@ struct Validator<'a> {
     operation_names: HashSet<&'a Name>,
     fragment_names: HashSet<&'a Name>,
     implementers: Option<HashMap<Name, Vec<Name>>>,
+    /// The answers of `possible_types`. That of an interface can be large, and each fragment on it asks.
+    possible_types: HashMap<Name, Option<Rc<HashSet<Name>>>>,
     /// The answers of `never_overlap`.
     disjoint_types: HashMap<(Name, Name), bool>,
 }
@@ -351,6 +354,7 @@ impl<'a> Validator<'a> {
             operation_names: HashSet::new(),
             fragment_names: HashSet::new(),
             implementers: None,
+            possible_types: HashMap::new(),
             disjoint_types: HashMap::new(),
         };
         validator.find_circular_fragments();
@@ -1059,7 +1063,15 @@ impl<'a> Validator<'a> {
         is_disjoint
     }
     /// The object types that a value of the composite type `name` can have. `None` for other types.
-    fn possible_types(&mut self, name: &Name) -> Option<HashSet<Name>> {
+    fn possible_types(&mut self, name: &Name) -> Option<Rc<HashSet<Name>>> {
+        if let Some(known) = self.possible_types.get(name) {
+            return known.clone();
+        }
+        let types = self.find_possible_types(name).map(Rc::new);
+        self.possible_types.insert(name.clone(), types.clone());
+        types
+    }
+    fn find_possible_types(&mut self, name: &Name) -> Option<HashSet<Name>> {
         let schema = self.schema;
         match schema.types.get(name)? {
             ExtendedType::Object(_) => Some(HashSet::from([name.clone()])),
@@ -1151,12 +1163,16 @@ impl<'a> Validator<'a> {
         Ok(fields)
     }
 
+    /// Looks for conflicts in `fields` and in everything below them. `path` leads to them.
     fn find_shape_conflicts(
         &mut self,
         fields: FieldMap<'a>,
         path: &[&Name],
         conflicts: &mut Vec<Conflict<'a>>,
     ) -> Checked {
+        if is_in_circle(path) {
+            return Ok(());
+        }
         for (key, same_key) in fields {
             self.count_steps(same_key.len())?;
             if !self.checked_shapes.insert(addresses(&same_key)) {
@@ -1216,9 +1232,16 @@ impl<'a> Validator<'a> {
         path: &[&Name],
         conflicts: &mut Vec<Conflict<'a>>,
     ) -> Checked {
+        if is_in_circle(path) {
+            return Ok(());
+        }
         for (key, same_key) in fields {
             let path = [path, &[key]].concat();
-            for group in self.group_by_common_parents(same_key) {
+            let (groups, of_abstract) = self.group_by_common_parents(same_key);
+            for mut group in groups {
+                // One at a time, since the fields on an interface are in the group of each type.
+                self.count_steps(of_abstract.len())?;
+                group.extend(of_abstract.iter().map(|(address, field)| (*address, field.clone())));
                 self.count_steps(group.values().map(|field| steps_to_compare(field.field)).sum())?;
                 if !self.checked_parents.insert(addresses(&group)) {
                     continue;
@@ -1236,8 +1259,9 @@ impl<'a> Validator<'a> {
         }
         Ok(())
     }
+    /// The fields of each object type, and those of interfaces and unions, which belong to every one of these groups.
     /// Fields of different object types never meet in a response, so these need not be the same.
-    fn group_by_common_parents(&self, fields: FieldsOfKey<'a>) -> Vec<FieldsOfKey<'a>> {
+    fn group_by_common_parents(&self, fields: FieldsOfKey<'a>) -> (Vec<FieldsOfKey<'a>>, FieldsOfKey<'a>) {
         let mut of_abstract = FieldsOfKey::default();
         let mut of_objects: IndexMap<Name, FieldsOfKey<'a>> = IndexMap::default();
         for (address, field) in &fields {
@@ -1253,16 +1277,18 @@ impl<'a> Validator<'a> {
             }
         }
         if of_objects.is_empty() {
-            return vec![if of_abstract.is_empty() { fields } else { of_abstract }];
+            return (vec![if of_abstract.is_empty() { fields } else { of_abstract }], FieldsOfKey::default());
         }
-        let with_abstract = |mut group: FieldsOfKey<'a>| {
-            group.extend(of_abstract.iter().map(|(address, field)| (*address, field.clone())));
-            group
-        };
-        of_objects.into_values().map(with_abstract).collect()
+        (of_objects.into_values().collect(), of_abstract)
     }
 }
 
+/// Whether a path is longer than any document allows, so that it goes around in fragments that spread each other. Several
+/// circles of different lengths have so many combinations of fields that following them would overflow the stack. The
+/// document is refused because of the circles anyway.
+fn is_in_circle(path: &[&Name]) -> bool {
+    path.len() > MAX_SELECTION_DEPTH
+}
 fn address(field: &Node<Field>) -> usize {
     std::ptr::from_ref::<Field>(field).addr()
 }
