@@ -159,7 +159,7 @@ Rules the model must have, as currently understood from the tests and documents:
 5. A field checker runs with the field; a denied field is null with an error at its path, and its resolver result is hidden. A resolver that requires a denied field fails, unless the checker's error says it is not an error for resolvers (bypass). The selections a checker requires are read without checks. Type checkers apply wherever the type occurs, per list item, and combine with the field check with the type result first. A denied mutation field does not run its resolver.
 6. Selective resolvers never change the response. They only change what a resolver is asked for.
 7. Batching never changes the response. Items that start in the same tick are one batch; an item can fail alone; a failed batch fails all its items.
-8. `@scope`: a client schema shows a subset. An operation that is valid against a client schema gives the same response as against the full schema; an operation that uses a hidden element fails validation and names it.
+8. `@scope`: a client schema shows a subset. An operation that is valid against a client schema gives the same response as against the full schema, except that a fragment on an interface or a union only applies to the objects that the client sees in it; an operation that uses a hidden element fails validation and names it.
 9. `@defer`: the initial result merged with all updates equals the response without `@defer`, and every update is delivered once.
 
 ### C. Metamorphic relations
