@@ -156,7 +156,7 @@ impl EngineSelectionSet for StubSelections {
     fn is_transitively_empty(&self) -> Result<bool, Throwable> {
         unimplemented!()
     }
-    fn arguments_of_selection(&self, _: &str, _: &str) -> Result<Option<JsonMap>, Throwable> {
+    fn arguments_of_selection(&self, _: &str, _: &str) -> Result<Option<Arc<JsonMap>>, Throwable> {
         unimplemented!()
     }
     fn is_equal(&self, other: &dyn EngineSelectionSet) -> bool {

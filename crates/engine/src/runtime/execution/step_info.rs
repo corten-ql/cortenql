@@ -13,10 +13,13 @@ use cortenql_graphql::values_resolver::{argument_values, NonNullableValueCoerced
 
 use crate::api::engine_object_data::GraphQLObjectType;
 use crate::api::engine_schema::EngineSchema;
+use crate::api::engine_selection_set::EngineSelectionSet;
 use crate::api::result_path::ResultPath;
 use crate::api::JsonMap;
 use crate::runtime::execution::collect_fields::CollectedField;
 use crate::runtime::execution::parameters::ExecutionParameters;
+use crate::runtime::query_plan::QueryPlan;
+use crate::runtime::value::Outcome;
 
 /// Where an execution is: at a field, an item of its list, or the object of a field.
 ///
@@ -65,8 +68,51 @@ struct LazyArguments {
 /// The arguments of the fields that a plan selects. All objects of a type share those of a field: a list can have
 /// thousands of objects, and a request can have megabytes of arguments.
 #[derive(Default)]
-pub struct SharedArguments(Mutex<HashMap<(usize, Name), Arc<LazyArguments>>>);
+pub struct SharedArguments {
+    fields: Mutex<HashMap<(usize, Name), Arc<LazyArguments>>>,
+    /// What the resolvers and access checks of these fields require, by the address of its plan and of the arguments.
+    required: Mutex<HashMap<(usize, usize), Arc<SharedVariables>>>,
+}
+/// Variables of required selections that only depend on the arguments of the field, with what follows from them.
+pub struct SharedVariables {
+    /// Kept so that no others can get their address.
+    _of: Arc<JsonMap>,
+    /// The values of the variables, or the failure to coerce them.
+    pub variables: Outcome<Arc<JsonMap>>,
+    /// The required selections with these values.
+    pub selections: OnceLock<Outcome<Arc<dyn EngineSelectionSet>>>,
+    /// The arguments of the fields in the required selections.
+    arguments: Arc<SharedArguments>,
+}
 impl SharedArguments {
+    /// The variables of a plan that requires something for a field with these arguments. `compute` gives `None` if
+    /// they depend on more than the arguments, so that each object has its own.
+    pub fn variables_of(
+        &self,
+        plan: &QueryPlan,
+        arguments: &Arc<JsonMap>,
+        compute: impl FnOnce() -> Option<Outcome<JsonMap>>,
+    ) -> Option<Arc<SharedVariables>> {
+        let key = (std::ptr::from_ref(plan).addr(), Arc::as_ptr(arguments).addr());
+        let mut all = self.required.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(known) = all.get(&key) {
+            return Some(known.clone());
+        }
+        let shared = Arc::new(SharedVariables {
+            _of: arguments.clone(),
+            variables: compute()?.map(Arc::new),
+            selections: OnceLock::new(),
+            arguments: Arc::default(),
+        });
+        all.insert(key, shared.clone());
+        Some(shared)
+    }
+    /// The arguments in a child plan with these variables. New ones if the variables are not shared.
+    pub fn of_child(&self, plan: &QueryPlan, arguments: &Arc<JsonMap>, variables: &Arc<JsonMap>) -> Arc<Self> {
+        let shared = self.variables_of(plan, arguments, || None);
+        let shared = shared.filter(|it| it.variables.as_ref().is_ok_and(|known| Arc::ptr_eq(known, variables)));
+        shared.map(|shared| shared.arguments.clone()).unwrap_or_default()
+    }
     fn get_or_insert(
         &self,
         selected: &Node<Field>,
@@ -75,7 +121,7 @@ impl SharedArguments {
     ) -> Arc<LazyArguments> {
         // The arguments keep the selection, so no other one can get its address.
         let key = (std::ptr::from_ref::<Field>(selected).addr(), type_name.clone());
-        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.fields.lock().unwrap_or_else(PoisonError::into_inner);
         all.entry(key).or_insert_with(|| Arc::new(new())).clone()
     }
 }
