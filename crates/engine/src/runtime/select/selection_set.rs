@@ -8,7 +8,7 @@
 //! `ProjectedEngineSelectionSet` reuses the helpers of this file.
 use std::any::Any;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use apollo_compiler::ast::{
     Argument, DirectiveList, Field, FieldDefinition, FragmentDefinition, InlineFragment, Selection, Type,
@@ -182,6 +182,17 @@ struct Inner {
     excluded: Excluded,
     /// Shared with the selection sets that are made from this one.
     ctx: Arc<Context>,
+    positions: Positions,
+}
+
+/// Where the selections with a result key are, in order. Made when first asked for, because the objects of a list ask
+/// for each key again. A copy starts empty, because its selections can change.
+#[derive(Default)]
+struct Positions(OnceLock<HashMap<Name, Vec<usize>>>);
+impl Clone for Positions {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
 }
 
 impl EngineSelectionSetImpl {
@@ -209,6 +220,7 @@ impl EngineSelectionSetImpl {
             requested_types: IndexSet::default(),
             excluded: Excluded::default(),
             ctx,
+            positions: Positions::default(),
         };
         for list in lists {
             inner.add(list)?;
@@ -274,14 +286,32 @@ impl EngineSelectionSetImpl {
             && !selection.constraints.solve(self.0.ctx.constraints_ctx_for(type_name)?).is_drop())
     }
 
-    /// The first field that `matches` and is selected for every value of this type.
-    fn find_selection(
+    /// The selections with this alias or name, whatever type they are on.
+    pub(super) fn with_result_key(&self, key: &str) -> impl Iterator<Item = &FieldSelection> {
+        let selections = &self.0.selections;
+        let positions = self.0.positions.0.get_or_init(|| {
+            let mut positions = HashMap::<_, Vec<_>>::new();
+            for (position, selection) in selections.iter().enumerate() {
+                positions.entry(selection.field.response_name().clone()).or_default().push(position);
+            }
+            positions
+        });
+        positions.get(key).into_iter().flatten().map(|position| &selections[*position])
+    }
+
+    /// The selections of the field with this name, whatever type they are on.
+    fn of_field<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a FieldSelection> {
+        self.0.selections.iter().filter(move |selection| selection.field.name == name)
+    }
+
+    /// The first of these selections that is selected for every value of this type.
+    fn first_on<'a>(
         &self,
         type_name: &str,
-        matches: impl Fn(&Field) -> bool,
-    ) -> Result<Option<&FieldSelection>, Throwable> {
+        selections: impl Iterator<Item = &'a FieldSelection>,
+    ) -> Result<Option<&'a FieldSelection>, Throwable> {
         let type_name = self.0.ctx.composite_type(type_name)?;
-        for selection in self.0.selections.iter().filter(|selection| matches(&selection.field)) {
+        for selection in selections {
             if self.is_selectable_on(selection, type_name)? {
                 return Ok(Some(selection));
             }
@@ -291,22 +321,22 @@ impl EngineSelectionSetImpl {
 
     /// The first field with this alias or name that is selected for every value of this type.
     fn find_by_result_key(&self, type_name: &str, key: &str) -> Result<Option<&FieldSelection>, Throwable> {
-        self.find_selection(type_name, |field| *field.response_name() == key)
+        self.first_on(type_name, self.with_result_key(key))
     }
 
-    /// The selections below all fields that match and are selected on `type_name`, as one selection
-    /// set on `subselection_type`. Fails if `type_name` cannot be spread on the type of this set.
-    fn subselections(
+    /// What is below those of these selections that are selected on `type_name`, as one selection set
+    /// on `subselection_type`. Fails if `type_name` cannot be spread on the type of this set.
+    fn subselections<'a>(
         &self,
         type_name: &str,
         subselection_type: &Name,
-        matches: impl Fn(&Field) -> bool,
+        selections: impl Iterator<Item = &'a FieldSelection>,
     ) -> Result<Self, Throwable> {
         if !self.is_spreadable(&self.0.type_name, type_name)? {
             return Err(self.not_spreadable(type_name));
         }
         let mut lists: Vec<&[Selection]> = Vec::new();
-        for selection in self.0.selections.iter().filter(|selection| matches(&selection.field)) {
+        for selection in selections {
             if self.is_selectable_on(selection, type_name)? {
                 lists.push(&selection.field.selection_set);
             }
@@ -335,6 +365,7 @@ impl EngineSelectionSetImpl {
             constraints: self.0.constraints.narrow_to_impls(target, &ctx.schema)?,
             excluded: Excluded::default(),
             ctx: ctx.clone(),
+            positions: Positions::default(),
         };
         for selection in &self.0.selections {
             if self.is_spreadable_to(selection, target)? {
@@ -674,7 +705,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
     }
 
     fn contains_field(&self, type_name: &str, field: &str) -> Result<bool, Throwable> {
-        Ok(self.find_selection(type_name, |selected| selected.name == field)?.is_some())
+        Ok(self.first_on(type_name, self.of_field(field))?.is_some())
     }
 
     fn contains_selection(&self, type_name: &str, selection_name: &str) -> Result<bool, Throwable> {
@@ -701,7 +732,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
 
     fn selection_set_for_field(&self, type_name: &str, field: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
         let subselection_type = self.0.ctx.subselection_type(type_name, field)?;
-        Ok(Arc::new(self.subselections(type_name, subselection_type, |selected| selected.name == field)?))
+        Ok(Arc::new(self.subselections(type_name, subselection_type, self.of_field(field))?))
     }
 
     fn selection_set_for_selection(
@@ -711,8 +742,7 @@ impl EngineSelectionSet for EngineSelectionSetImpl {
     ) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {
         let field = self.resolve_selection(type_name, selection_name)?.field_name;
         let subselection_type = self.0.ctx.subselection_type(type_name, &field)?;
-        let selected = |field: &Field| *field.response_name() == selection_name;
-        Ok(Arc::new(self.subselections(type_name, subselection_type, selected)?))
+        Ok(Arc::new(self.subselections(type_name, subselection_type, self.with_result_key(selection_name))?))
     }
 
     fn selection_set_for_type(&self, type_name: &str) -> Result<Arc<dyn EngineSelectionSet>, Throwable> {

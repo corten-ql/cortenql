@@ -9,6 +9,8 @@
 - An operation can have at most 100 fragments with `@defer`, where a fragment counts wherever it is used. Before, a query of 90 KB with 480 of them inside each other took 28 seconds for five objects.
 
 ### Fixed
+- `selected_object_from_json` and `selected_object_to_json` stay fast if a client selects fields under thousands of names. Before, each name was looked for among all others, so 100 objects took more than 30 seconds for a query of 113 KB, and now about 2.
+- A query that selects a field of an interface many times no longer takes the memory of all required selections for each time. With 200 types, 104 KB took 770 MB, and now 86 MB.
 - `ctx.query` and `ctx.mutation` accept a text with one fragment that uses a `#[fragment]` of the module, as the required selections of a resolver do. Before, the fragment had to be called `Main`.
 - A schema file that starts with a comment and whose lines end with a single `\r` is read. Before, it was skipped as if it had only comments.
 
