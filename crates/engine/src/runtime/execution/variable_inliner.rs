@@ -7,7 +7,7 @@ use std::sync::Arc;
 use apollo_compiler::ast::{Argument, Directive, Field, InputValueDefinition, Type, Value};
 use apollo_compiler::schema::ExtendedType;
 use apollo_compiler::{Name, Node};
-use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
+use cortenql_errors::throwable::IllegalArgumentException;
 use cortenql_graphql::ast_node::AstNode;
 use cortenql_graphql::scalars::scalar_type;
 use cortenql_graphql::value_extensions::collect_variable_references;
@@ -17,6 +17,7 @@ use serde_json::Value as JsonValue;
 use crate::api::engine_schema::EngineSchema;
 use crate::api::JsonMap;
 use crate::runtime::constraints::conditional_directive_variable_name;
+use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::value::Outcome;
 
 /// Replaces the variables in the arguments and directives of a field with their values.
@@ -145,8 +146,4 @@ fn has_variables(value: &Node<Value>) -> bool {
 /// Whether an argument of the directive refers to a variable.
 fn uses_variables(directive: &Directive) -> bool {
     directive.arguments.iter().any(|argument| has_variables(&argument.value))
-}
-/// An `IllegalStateException` with this message.
-fn illegal_state(message: String) -> Throwable {
-    IllegalStateException(message).into()
 }

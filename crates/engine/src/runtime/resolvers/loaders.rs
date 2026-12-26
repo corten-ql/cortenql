@@ -11,7 +11,7 @@ use std::pin::pin;
 use std::sync::Arc;
 
 use apollo_compiler::collections::IndexMap;
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use futures_util::future::{select, BoxFuture, FutureExt};
 
 use crate::api::caller::Caller;
@@ -31,6 +31,7 @@ use crate::api::JsonMap;
 use crate::dataloader::loader::{BatchLoader, DataLoader, Loaded};
 use crate::dataloader::waits::{CallId, Waits};
 use crate::runtime::execution::context::{BatchContexts, EngineExecutionContextImpl};
+use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::instrumentation::ResolverCall;
 use crate::runtime::resolvers::dispatcher::{EngineObjectDataFactory, FieldResolverDispatcher, NodeResolverDispatcher};
 use crate::runtime::select::covers;
@@ -61,7 +62,7 @@ fn batch_context<K: Clone + Eq + Hash>(
         EngineExecutionContextImpl::of(context)?.set_call(call);
     }
     let first = batch.values().next().cloned();
-    let first = first.ok_or_else(|| illegal_state("A batch must have keys".into()))?;
+    let first = first.ok_or_else(|| illegal_state("A batch must have keys"))?;
     if keys.len() == 1 {
         return Ok((keys, first));
     }
@@ -264,9 +265,6 @@ impl FieldResolverDispatcher for FieldResolverDispatcherImpl {
     fn is_selective(&self) -> bool {
         self.resolver.is_selective()
     }
-    fn has_required_selection_sets(&self) -> bool {
-        self.resolver.has_required_selection_sets()
-    }
     fn resolver_metadata(&self) -> &ResolverMetadata {
         self.resolver.metadata()
     }
@@ -371,9 +369,4 @@ impl NodeResolverDispatcher for NodeResolverDispatcherImpl {
         }
         .boxed()
     }
-}
-
-/// An `IllegalStateException` with this message.
-fn illegal_state(message: String) -> Throwable {
-    IllegalStateException(message).into()
 }

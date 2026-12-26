@@ -1,6 +1,6 @@
 // Ported from CollectFieldsTest.kt and CollectSubfieldsTest.kt. Most tests compare the collected
 // fields as text, see `describe`.
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{IllegalArgumentException, IllegalStateException, Throwable};
@@ -12,8 +12,8 @@ use super::mock_registry::MockRegistry;
 use super::{failure, map, name, plain_schema};
 use crate::api::engine_schema::EngineSchema;
 use crate::runtime::execution::collect_fields::{
-    CachedCollectFields, CachedCollectSubfields, CollectContext, CollectFields, CollectSubfields, Collected,
-    CollectedField, DefaultCollectFields, DefaultCollectSubfields, FieldDetails, KnownFields,
+    collect_selections, collect_subfields, CachedCollectFields, CachedCollectSubfields, CollectContext, Collected,
+    CollectedField, FieldDetails, KnownFields,
 };
 use crate::runtime::incremental::defer::{DeferUsage, DeferUsageSet, ExecutionPlan};
 use crate::runtime::query_plan::factory::{DefaultQueryPlanFactory, Parameters, QueryPlanFactory};
@@ -48,20 +48,20 @@ impl Fixture {
         self.ctx.incremental_execution_enabled = false;
         self
     }
-    fn root(&self, collector: &dyn CollectFields, variables: JsonValue) -> Arc<Collected> {
+    fn root(&self, cache: Option<&CachedCollectFields>, variables: JsonValue) -> Arc<Collected> {
         let set = &self.plan.selection_set;
-        collector.collect(&self.variables(variables), set, &set.parent_type, None).unwrap()
+        collect(cache, &self.variables(variables), set, &set.parent_type, None).unwrap()
     }
     /// Collects the selections of the first field for an object of this type.
     fn below(
         &self,
-        collector: &dyn CollectFields,
+        cache: Option<&CachedCollectFields>,
         object_type: &str,
         variables: JsonValue,
         usage: Option<&Arc<DeferUsage>>,
     ) -> Arc<Collected> {
         let set = self.fields()[0].selection_set.clone().unwrap();
-        collector.collect(&self.variables(variables), &set, &name(object_type), usage).unwrap()
+        collect(cache, &self.variables(variables), &set, &name(object_type), usage).unwrap()
     }
     fn fields(&self) -> Vec<Arc<Field>> {
         fields(&self.plan.selection_set)
@@ -102,32 +102,25 @@ fn path(usage: Option<&Arc<DeferUsage>>) -> String {
 #[track_caller]
 fn check(sdl: &str, query: &str, variables: JsonValue, expected: &str) {
     let fixture = Fixture::new(sdl, query);
-    for collector in collectors() {
-        assert_eq!(describe(&fixture.root(&*collector, variables.clone())), expected, "{query}");
+    for cache in caches() {
+        assert_eq!(describe(&fixture.root(cache.as_ref(), variables.clone())), expected, "{query}");
     }
 }
-fn collectors() -> [Arc<dyn CollectFields>; 2] {
-    [Arc::new(DefaultCollectFields), Arc::new(CachedCollectFields::default())]
-}
-
-/// Remembers the usages it was called with.
-#[derive(Default)]
-struct Recording(Mutex<Vec<Option<Arc<DeferUsage>>>>);
-impl CollectFields for Recording {
-    fn collect(
-        &self,
-        ctx: &CollectContext,
-        selection_set: &Arc<SelectionSet>,
-        object_type: &Name,
-        defer_usage: Option<&Arc<DeferUsage>>,
-    ) -> Result<Arc<Collected>, Throwable> {
-        self.0.lock().unwrap().push(defer_usage.cloned());
-        DefaultCollectFields.collect(ctx, selection_set, object_type, defer_usage)
+/// Collects with this cache, or without one.
+fn collect(
+    cache: Option<&CachedCollectFields>,
+    ctx: &CollectContext,
+    set: &Arc<SelectionSet>,
+    object_type: &Name,
+    usage: Option<&Arc<DeferUsage>>,
+) -> Result<Arc<Collected>, Throwable> {
+    match cache {
+        Some(cache) => cache.collect(ctx, set, object_type, usage),
+        None => collect_selections(ctx, set, object_type, usage),
     }
 }
-fn recorded_cache() -> (Arc<Recording>, CachedCollectFields) {
-    let recording = Arc::new(Recording::default());
-    (recording.clone(), CachedCollectFields::new(recording))
+fn caches() -> [Option<CachedCollectFields>; 2] {
+    [None, Some(CachedCollectFields::default())]
 }
 
 const XY: &str = "type Query { x(id: ID): Int, y: Int, z: Int, obj: Query }";
@@ -144,7 +137,7 @@ fn order_and_conditions() {
     let fixture = Fixture::new(XY, query);
     let root = fixture.fields();
     let in_fragment = fields(&fixture.plan.fragments.get("F").unwrap().selection_set);
-    let collected = fixture.root(&DefaultCollectFields, json!({}));
+    let collected = fixture.root(None, json!({}));
     let occurrences = collected.fields["z"].occurrences();
     for (occurrence, expected) in occurrences.iter().zip([&root[0], &in_fragment[1], &root[3]]) {
         assert!(occurrence.field.field.ptr_eq(&expected.field));
@@ -158,13 +151,13 @@ fn order_and_conditions() {
 fn failures() {
     let fixture = Fixture::new(XY, "{ x @skip(if: $var) }");
     let set = &fixture.plan.selection_set;
-    let error = failure::<IllegalStateException>(DefaultCollectFields.collect(&fixture.ctx, set, &name("Query"), None));
+    let error = failure::<IllegalStateException>(collect_selections(&fixture.ctx, set, &name("Query"), None));
     assert_eq!((*error).to_string(), "Could not collect selection: x @skip(if: $var)");
 
     let mut fixture = Fixture::new(XY, "{ ...F } fragment F on Query { x }");
     fixture.ctx.fragments.map = Arc::default();
-    for collector in collectors() {
-        let result = collector.collect(&fixture.ctx, &fixture.plan.selection_set, &name("Query"), None);
+    for cache in caches() {
+        let result = collect(cache.as_ref(), &fixture.ctx, &fixture.plan.selection_set, &name("Query"), None);
         let error = failure::<IllegalArgumentException>(result);
         assert_eq!((*error).to_string(), "Fragment `F` is not defined");
     }
@@ -218,7 +211,7 @@ fn merges_an_interface_with_its_implementation() {
         ... on MediationSections { sectionMetadata: metadata { prefillValues } }
     } }";
     let fixture = Fixture::new(sdl, query);
-    let collected = fixture.below(&DefaultCollectFields, "MediationSections", json!({}), None);
+    let collected = fixture.below(None, "MediationSections", json!({}), None);
     let merged = collected.fields["sectionMetadata"].selection_set().unwrap().unwrap();
     assert_eq!(merged.parent_type, "MediationMetadata");
     let names: Vec<_> = fields(merged).iter().map(|field| field.field.name.clone()).collect();
@@ -243,7 +236,7 @@ fn child_plans() {
     };
     let fixture = Fixture::with(sdl, "{ node { id ... on HiveTable { urn } } }", registry());
     let ids = |fixture: &Fixture, object_type: &str| {
-        let mut ids = origins(&fixture.below(&DefaultCollectFields, object_type, json!({}), None), "id");
+        let mut ids = origins(&fixture.below(None, object_type, json!({}), None), "id");
         ids.sort();
         ids
     };
@@ -252,7 +245,7 @@ fn child_plans() {
 
     let registry = MockRegistry::default().field_checker("Query.x", "z", vec![]);
     let fixture = Fixture::with(XY, "{ x }", registry);
-    assert_eq!(origins(&fixture.root(&DefaultCollectFields, json!({})), "x"), ["Query.x:Query"]);
+    assert_eq!(origins(&fixture.root(None, json!({})), "x"), ["Query.x:Query"]);
 }
 
 #[test]
@@ -300,7 +293,7 @@ fn defer_usages() {
 
     // Two directives without a label are still different.
     let fixture = Fixture::new(XY, "{ ...F @defer ...F @defer } fragment F on Query { x }");
-    let usages = &fixture.root(&DefaultCollectFields, json!({})).new_defer_usages;
+    let usages = &fixture.root(None, json!({})).new_defer_usages;
     assert_ne!(usages[0].defer, usages[1].defer);
 }
 
@@ -310,8 +303,8 @@ fn defer_on_other_types() {
         type A implements Node { x: Int } type B implements Node { x: Int }";
     for query in ["{ node { ... on A @defer { x } } }", "{ node { ...F @defer } } fragment F on A { x }"] {
         let fixture = Fixture::new(sdl, query);
-        assert_eq!(describe(&fixture.below(&DefaultCollectFields, "B", json!({}), None)), "");
-        assert_eq!(describe(&fixture.below(&DefaultCollectFields, "A", json!({}), None)), "x(_) | _ !");
+        assert_eq!(describe(&fixture.below(None, "B", json!({}), None)), "");
+        assert_eq!(describe(&fixture.below(None, "A", json!({}), None)), "x(_) | _ !");
     }
 }
 
@@ -331,25 +324,25 @@ fn inherited_defer() {
             "x(-) y(-)",
         ),
     ] {
-        for collector in collectors() {
+        for cache in caches() {
             let fixture = Fixture::new(XY, query);
-            let collected = fixture.below(&*collector, "Query", json!({}), Some(&parent));
+            let collected = fixture.below(cache.as_ref(), "Query", json!({}), Some(&parent));
             assert_eq!(describe(&collected), expected);
             let fixture = fixture.not_incremental();
-            let collected = fixture.below(&*collector, "Query", json!({}), Some(&parent));
+            let collected = fixture.below(cache.as_ref(), "Query", json!({}), Some(&parent));
             assert_eq!(describe(&collected), not_incremental);
         }
     }
     let fixture = Fixture::new(XY, "{ ...F @defer ...F @defer } fragment F on Query { x }").not_incremental();
-    assert_eq!(describe(&fixture.root(&DefaultCollectFields, json!({}))), "x(-) !");
+    assert_eq!(describe(&fixture.root(None, json!({}))), "x(-) !");
 }
 
 #[test]
 fn defer_usages_are_equal_if_the_directive_and_label_are() {
     let fixture = Fixture::new(XY, "{ ... @defer(label: $label) { x y @include(if: $includeY) } }");
-    for collector in collectors() {
+    for cache in caches() {
         let collect = |label: JsonValue, include: bool| {
-            let collected = fixture.root(&*collector, json!({"label": label, "includeY": include}));
+            let collected = fixture.root(cache.as_ref(), json!({"label": label, "includeY": include}));
             (describe(&collected), collected.new_defer_usages[0].clone())
         };
         let first = collect(json!("first"), true);
@@ -363,7 +356,7 @@ fn defer_usages_are_equal_if_the_directive_and_label_are() {
         assert_eq!(first.1, collect(json!("first"), true).1);
     }
     let fixture = Fixture::new(XY, "{ ... @defer { x } }");
-    let [a, b] = collectors().map(|collector| fixture.root(&*collector, json!({})).new_defer_usages[0].clone());
+    let [a, b] = caches().map(|cache| fixture.root(cache.as_ref(), json!({})).new_defer_usages[0].clone());
     assert_eq!(a, b);
 }
 
@@ -374,8 +367,8 @@ fn check_cache(sdl: &str, query: &str, below: Option<&str>, variables: [(JsonVal
     let cache = CachedCollectFields::default();
     let results = variables.map(|(variables, expected)| {
         let collect = || match below {
-            Some(object_type) => fixture.below(&cache, object_type, variables.clone(), None),
-            None => fixture.root(&cache, variables.clone()),
+            Some(object_type) => fixture.below(Some(&cache), object_type, variables.clone(), None),
+            None => fixture.root(Some(&cache), variables.clone()),
         };
         let result = collect();
         assert_eq!(describe(&result), expected, "{query}");
@@ -463,48 +456,35 @@ fn cache_depends_on_the_variables_of_conditions() {
 
 #[test]
 fn cache_depends_on_the_context() {
-    let (recording, cache) = recorded_cache();
+    let cache = CachedCollectFields::default();
     let fixture = Fixture::new(XY, "{ obj { x ... @defer(label: \"nested\") { y } } }");
     let a = usage(Some("A"), None);
     // Equal, but not the same one.
     let b = DeferUsage::new(a.defer.clone(), None);
     assert_eq!(a, b);
-    let collect = |usage| fixture.below(&cache, "Query", json!({}), usage);
+    let collect = |usage| fixture.below(Some(&cache), "Query", json!({}), usage);
     let [none, in_a, in_b] = [None, Some(&a), Some(&b)].map(collect);
     assert_eq!(describe(&none), "x(-) y(nested) | nested !");
     assert_eq!(describe(&in_a), "x(A) y(A/nested) | A/nested !");
     assert!(Arc::ptr_eq(in_a.fields["x"].occurrences()[0].defer_usage.as_ref().unwrap(), &a));
     assert!(Arc::ptr_eq(in_b.fields["x"].occurrences()[0].defer_usage.as_ref().unwrap(), &b));
     assert!(Arc::ptr_eq(&in_a, &collect(Some(&a))) && Arc::ptr_eq(&in_b, &collect(Some(&b))));
-    assert_eq!(recording.0.lock().unwrap().len(), 3);
 
     // Without incremental execution, the usage does not matter.
     let fixture = fixture.not_incremental();
-    let collect = |usage| fixture.below(&cache, "Query", json!({}), usage);
+    let collect = |usage| fixture.below(Some(&cache), "Query", json!({}), usage);
     let results = [Some(&a), Some(&b), None].map(collect);
     assert_eq!(describe(&results[0]), "x(-) y(-) !");
     assert!(results.iter().all(|result| Arc::ptr_eq(result, &results[0])));
-    assert_eq!(recording.0.lock().unwrap().len(), 4);
 }
 
 /// Collects below these fields, as if they had the same response key.
-fn subfields(
-    fixture: &Fixture,
-    collector: &Arc<dyn CollectFields>,
-    occurrences: Vec<FieldDetails>,
-    variables: JsonValue,
-) -> Arc<Collected> {
+fn subfields(fixture: &Fixture, occurrences: Vec<FieldDetails>, variables: JsonValue) -> Arc<Collected> {
     let field = Arc::new(CollectedField::new(occurrences, fixture.ctx.schema.clone()));
-    subfields_of(fixture, collector, &field, variables)
+    subfields_of(fixture, &field, variables)
 }
-fn subfields_of(
-    fixture: &Fixture,
-    collector: &Arc<dyn CollectFields>,
-    field: &Arc<CollectedField>,
-    variables: JsonValue,
-) -> Arc<Collected> {
-    let collect = DefaultCollectSubfields(collector.clone());
-    collect.collect(&fixture.variables(variables), &name("Obj"), field).unwrap()
+fn subfields_of(fixture: &Fixture, field: &Arc<CollectedField>, variables: JsonValue) -> Arc<Collected> {
+    collect_subfields(&fixture.variables(variables), &name("Obj"), field).unwrap()
 }
 fn details(field: &Arc<Field>, defer_usage: Option<&Arc<DeferUsage>>) -> FieldDetails {
     FieldDetails { field: field.clone(), defer_usage: defer_usage.cloned() }
@@ -516,11 +496,11 @@ const OBJ: &str = "type Query { obj: Obj } type Obj { id(value: Int): ID, name: 
 #[track_caller]
 fn check_subfields(query: &str, path: &[&str], expected: &[&str], groups: &str) {
     let fixture = Fixture::new(OBJ, query);
-    for collector in collectors() {
-        let mut collected = fixture.root(&*collector, json!({}));
+    for cache in caches() {
+        let mut collected = fixture.root(cache.as_ref(), json!({}));
         let mut found = vec![describe(&collected)];
         for key in path {
-            collected = subfields_of(&fixture, &collector, &collected.fields[*key], json!({}));
+            collected = subfields_of(&fixture, &collected.fields[*key], json!({}));
             found.push(describe(&collected));
         }
         assert_eq!(found, expected);
@@ -593,26 +573,22 @@ fn subfields_in_their_defer() {
 fn subfields_of_repeated_fragments() {
     let query = "{ obj { ...F } obj { ...F } } fragment F on Obj { ... @defer(label: \"S\") { name } id }";
     let fixture = Fixture::new(OBJ, query);
-    for collector in collectors() {
-        let occurrences: Vec<_> = fixture.fields().iter().map(|field| details(field, None)).collect();
-        let collected = subfields(&fixture, &collector, occurrences, json!({}));
-        assert_eq!(describe(&collected), "name(S) id(-) | S S !");
-        assert_eq!(collected.new_defer_usages[0], collected.new_defer_usages[1]);
-    }
+    let occurrences: Vec<_> = fixture.fields().iter().map(|field| details(field, None)).collect();
+    let collected = subfields(&fixture, occurrences, json!({}));
+    assert_eq!(describe(&collected), "name(S) id(-) | S S !");
+    assert_eq!(collected.new_defer_usages[0], collected.new_defer_usages[1]);
     let fixture = fixture.not_incremental();
     let occurrences: Vec<_> = fixture.fields().iter().map(|field| details(field, None)).collect();
-    let collected = subfields(&fixture, &collectors()[0], occurrences, json!({}));
+    let collected = subfields(&fixture, occurrences, json!({}));
     assert_eq!(describe(&collected), "name(-) id(-) !");
 
     // The same selections for different usages
     let fixture = Fixture::new(OBJ, "{ obj { id ... @defer { name } } }");
     let field = &fixture.fields()[0];
     let (a, b) = (usage(Some("A"), None), usage(Some("B"), None));
-    for collector in collectors() {
-        let occurrences = vec![details(field, Some(&a)), details(field, None), details(field, Some(&b))];
-        let collected = subfields(&fixture, &collector, occurrences, json!({}));
-        assert_eq!(describe(&collected), "id(A,-,B) name(A/_,_,B/_) | A/_ _ B/_ !");
-    }
+    let occurrences = vec![details(field, Some(&a)), details(field, None), details(field, Some(&b))];
+    let collected = subfields(&fixture, occurrences, json!({}));
+    assert_eq!(describe(&collected), "id(A,-,B) name(A/_,_,B/_) | A/_ _ B/_ !");
 }
 
 #[test]
@@ -622,37 +598,17 @@ fn empty_subfields() {
     field.selection_set = None;
     let leaf = Arc::new(field.clone());
     field.selection_set = Some(Arc::new(SelectionSet::new(name("Obj"), Vec::new())));
-    let recording = Arc::new(Recording::default());
-    let collector: Arc<dyn CollectFields> = recording.clone();
     let a = usage(Some("A"), None);
     let occurrences = vec![details(&leaf, Some(&a)), details(&Arc::new(field), Some(&a))];
-    assert_eq!(describe(&subfields(&fixture, &collector, occurrences, json!({}))), "");
-    assert!(recording.0.lock().unwrap().is_empty());
-}
-
-#[test]
-fn subfields_use_the_cache_of_the_fields() {
-    let fixture = Fixture::new(OBJ, "{ obj { id } obj { name } }");
-    let (recording, cache) = recorded_cache();
-    let cache: Arc<dyn CollectFields> = Arc::new(cache);
-    let [id, name] = [0, 1].map(|index| details(&fixture.fields()[index], None));
-    for (occurrences, expected) in [
-        (vec![id.clone()], "id(-)"),
-        (vec![name.clone()], "name(-)"),
-        (vec![id.clone(), name.clone()], "id(-) name(-)"),
-        (vec![name, id], "name(-) id(-)"),
-    ] {
-        assert_eq!(describe(&subfields(&fixture, &cache, occurrences, json!({}))), expected);
-    }
-    assert_eq!(recording.0.lock().unwrap().len(), 2);
+    assert_eq!(describe(&subfields(&fixture, occurrences, json!({}))), "");
 }
 
 #[test]
 fn cached_subfields() {
     let query = "{ obj { id(value: $value) name @include(if: $show) ... @defer(if: $show, label: \"E\") { bio } } }";
     let fixture = Fixture::new(OBJ, query);
-    let cache = CachedCollectSubfields::new(Arc::new(DefaultCollectSubfields(Arc::new(DefaultCollectFields))));
-    let field = fixture.root(&DefaultCollectFields, json!({})).fields["obj"].clone();
+    let cache = CachedCollectSubfields::default();
+    let field = fixture.root(None, json!({})).fields["obj"].clone();
     let collect = |ctx: &CollectContext| cache.collect(ctx, &name("Obj"), &field).unwrap();
     let (show, hide) = (fixture.variables(json!({"show": true})), fixture.variables(json!({"show": false})));
     let shown = collect(&show);

@@ -8,7 +8,7 @@ use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use cortenql_errors::throwable::{IllegalStateException, Throwable};
+use cortenql_errors::throwable::Throwable;
 use cortenql_errors::unset_field_exception::UnsetFieldException;
 use futures_util::future::{ready, BoxFuture, FutureExt};
 use tokio::sync::SetOnce;
@@ -23,6 +23,7 @@ use crate::api::engine_value::EngineValue;
 use crate::api::JsonMap;
 use crate::runtime::execution::check_waits::Awaited;
 use crate::runtime::execution::context::EngineExecutionContextImpl;
+use crate::runtime::execution::field_helpers::illegal_state;
 use crate::runtime::resolvers::dispatcher::DispatcherRegistry;
 use crate::runtime::value::cancellation;
 
@@ -240,7 +241,7 @@ impl NodeEngineObjectDataImpl {
         match &*self.state.lock().unwrap_or_else(PoisonError::into_inner) {
             State::Available(data) => Ok(data.clone()),
             State::Failed(failure) => Err(failure.clone()),
-            State::Pending => Err(illegal_state("The node is not resolved".into())),
+            State::Pending => Err(illegal_state("The node is not resolved")),
         }
     }
     /// The first resolution that has the selection, if any, together with all resolutions. If there is only one, it
@@ -286,7 +287,7 @@ impl EngineObjectData for NodeEngineObjectDataImpl {
             let (source, all) = self.first_with(selection).await?;
             // The first one explains best what is missing.
             let source = source.or_else(|| all.first().cloned());
-            source.ok_or_else(|| illegal_state("The node is not resolved".into()))?.fetch(selection).await
+            source.ok_or_else(|| illegal_state("The node is not resolved"))?.fetch(selection).await
         }
         .boxed()
     }
@@ -397,7 +398,7 @@ impl ObjectRootFieldReference {
     async fn result(&self) -> RootFieldResult {
         self.ready.wait().await;
         let result = self.result.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        result.unwrap_or_else(|| Err(illegal_state("The root field is not resolved".into())))
+        result.unwrap_or_else(|| Err(illegal_state("The root field is not resolved")))
     }
     /// Waits for the object at the end, since a root field can be another reference. Fails if they lead in a circle:
     /// the request resolves a root field once for the same arguments, so the value of one can be itself.
@@ -518,8 +519,4 @@ impl<F: FnMut()> Drop for OnDrop<F> {
 /// The failure for reads of an object whose resolution was dropped.
 fn cancelled() -> Throwable {
     cancellation("The resolution of the object was cancelled")
-}
-
-fn illegal_state(message: String) -> Throwable {
-    IllegalStateException(message).into()
 }
