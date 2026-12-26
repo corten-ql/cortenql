@@ -123,6 +123,7 @@
 - A `class` in `@backingData` that is not a Rust type, or that has no path, such as `"Cast"` instead of `"crate::films::Cast"`, is an error that names the field. Before, the error was in generated code or did not say where it was.
 - More mistakes in a schema name the file, the line and the column: two types with one name, a default value of the wrong type, which is shown as it is in the schema, `type Query` without `extend`, a type that CortenQL defines itself, and a query in a schema file. For two types with one name, the message has both places. The rules of CortenQL name at least the file, also for a `@namespaceType` type that no field returns.
 - With `schema { query: Q }`, types can implement `Node`. The fields `node` and `nodes` are in `Q` then. Before, they were always added to a type called `Query`.
+- A `@oneOf` input with a required field or a default value is an error, as the GraphQL specification says. Before, the service started, and then refused every request that chose another field.
 - A schema file can have only comments.
 - Links in a `schema` folder that go in a circle are left out. Before, a file was there 41 times, or the build did not end.
 - A package in a folder called `modules` is a module of an app only if there is a `Cargo.toml` next to that folder. Before, an app in `~/modules/app` had the types of everything else in `~/modules`.
