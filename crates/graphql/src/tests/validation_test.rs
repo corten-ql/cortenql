@@ -104,6 +104,12 @@ fn errors_are_not_much_longer_than_the_query() {
         assert!(size < 500_000, "{size}");
         assert_eq!(ValidationErrorType::MaxValidationErrorsReached, errors.last().unwrap().error_type);
     }
+    // A conflict names the places of all its fields.
+    let selections: String = (0..98).map(|i| format!("a{i}: a {{ ...F b: c }} ")).collect();
+    let text = format!("{{ {selections} }} fragment F on Query {{ {} }}", "b ".repeat(1_000));
+    let errors = validate_document(&schema, &parse_document(&text).unwrap());
+    let locations: usize = errors.iter().map(|error| error.locations.len()).sum();
+    assert!((1_000..20_000).contains(&locations), "{locations}");
     // One error is there in any case.
     let unknown = "x".repeat(1_000_000);
     let errors = validate_document(&schema, &parse_document(&format!("{{ {unknown} }}")).unwrap());
