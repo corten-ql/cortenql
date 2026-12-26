@@ -1,6 +1,6 @@
 # Differences from Airbnb Viaduct
 
-The engine follows upstream at the commit in `NOTICE`: what a query returns, how errors look, batching, selective resolvers and incremental delivery are the same, and upstream's tests for them are ported. This lists what is different on purpose.
+The engine follows upstream at the commit in `NOTICE`: what a query returns, how errors look, batching and incremental delivery are the same, and upstream's tests for them are ported. This lists what is different on purpose.
 
 ## Not ported
 

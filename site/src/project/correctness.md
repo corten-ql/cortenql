@@ -19,7 +19,7 @@ A suite that finds nothing could be good news, or it could be blind. Two checks 
 - *Canaries* are patches that each add one plausible bug to the engine. Every one of them must be noticed by a test.
 - *Mutation testing* changes the code in small ways, such as `<` into `<=`, and counts how many changes the tests notice.
 
-The numbers, as [the README of the suite](repo:conformance/suite/README.md) has them. GitHub Actions runs the suite every night.
+The numbers, as [the page about the tests](../internals/test-system.md) has them. GitHub Actions runs the suite every night.
 
 {{#document conformance/suite/README.md#Coverage}}
 
@@ -29,4 +29,4 @@ The numbers, as [the README of the suite](repo:conformance/suite/README.md) has 
 
 Findings that are not fixed are listed in [`known.toml`](repo:conformance/suite/findings/known.toml), each with a description next to it and a case that shows it. Tests fail for every difference that is not on this list, and also report when an entry is no longer true.
 
-What the suite does not cover is at [the end of its README](repo:conformance/suite/README.md). [The design of the test system](../internals/test-system.md) has the details and the reasons.
+[The conformance tests](../internals/test-system.md) has the details, and at its end what the suite does not cover.

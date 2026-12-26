@@ -1,6 +1,6 @@
 # cortenql_conformance
 
-Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) has the whole plan; the end of this file says what was left out. The package is not published.
+Compares the engine with oracles on generated requests. [The design](../../docs/test-system-design.md) is the plan from before it was built; the end of this file says what was left out. The package is not published.
 
 A *case* is data: a schema, a world of objects, how resolvers behave, a document and its variables. `cortenql_conformance_model` generates cases, shrinks them, and has oracle A, an executor written from the GraphQL specification. It does not know the engine. This crate builds a real engine from a case, runs it, and compares data, errors, resolver calls and the order of mutations.
 
@@ -61,7 +61,7 @@ Each patch in `canaries/` adds one plausible bug. `run.py` applies them one by o
 
 ## Coverage
 
-Each property in `tests/spec.rs` names the features that its cases must have exercised, with a percentage. Run with `--nocapture` to see all counts. On 2026-12-20 the tests of this package alone ran 73% of the lines of `cortenql_engine` and 93%, 91% and 98% of `validation.rs`, `scalars.rs` and `values_resolver.rs`. What they never run in the engine is mostly instrumentation, the start with modules of tenants, and the builders of selections.
+Each property in `tests/spec.rs` names the features that its cases must have exercised, with a percentage. Run with `--nocapture` to see all counts. On 2026-12-20 the tests of this package alone ran 73% of the lines of `cortenql_engine` and 93%, 91% and 98% of `validation.rs`, `scalars.rs` and `values_resolver.rs`. What they never run in the engine is mostly instrumentation, the start with the modules of a service, and the builders of selections.
 
 ## Every night
 
