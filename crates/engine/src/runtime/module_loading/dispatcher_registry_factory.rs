@@ -19,7 +19,7 @@ use crate::api::engine_schema::EngineSchema;
 use crate::api::exceptions::ModuleException;
 use crate::api::field_resolver_executor::FieldResolverExecutor;
 use crate::api::node_resolver_executor::NodeResolverExecutor;
-use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, CheckerDispatcherImpl, DispatcherRegistry};
+use crate::runtime::resolvers::dispatcher::{CheckerDispatcher, DispatcherRegistry};
 use crate::runtime::resolvers::loaders::{FieldResolverDispatcherImpl, NodeResolverDispatcherImpl};
 
 /// Checker executors by the coordinate of their field.
@@ -73,9 +73,7 @@ impl DispatcherRegistryFactory {
             let dispatcher = NodeResolverDispatcherImpl::new(executor.clone());
             registry.node_resolvers.insert(type_name.clone(), Arc::new(dispatcher));
         }
-        let checker = |executor: &Arc<dyn CheckerExecutor>| -> Arc<dyn CheckerDispatcher> {
-            Arc::new(CheckerDispatcherImpl::new(executor.clone()))
-        };
+        let checker = |executor: &Arc<dyn CheckerExecutor>| Arc::new(CheckerDispatcher::new(executor.clone()));
         for (coordinate, executor) in &field_checkers {
             registry.field_checkers.insert(coordinate.clone(), checker(executor));
         }
