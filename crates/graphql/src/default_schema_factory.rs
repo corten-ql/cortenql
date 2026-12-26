@@ -399,10 +399,14 @@ impl RegistryBuilder<'_> {
     /// extension, is an error unless allowed.
     fn add_node_query_fields(&mut self) -> Result<(), Throwable> {
         let registries = [&*self.building, self.extant];
-        // The schema can have a definition that calls the query type something else.
-        let definition = registries.into_iter().find_map(TypeDefinitionRegistry::schema_definition);
-        let mut operations = definition.into_iter().flat_map(|it| &it.root_operations);
-        let query = operations.find(|it| it.0 == OperationType::Query).map_or(name!("Query"), |it| it.1.clone());
+        // The schema can have a definition, or an extension of it, that calls the query type something else.
+        let definitions = registries.into_iter().filter_map(TypeDefinitionRegistry::schema_definition);
+        let extensions = registries.into_iter().flat_map(TypeDefinitionRegistry::schema_extensions);
+        let operations = definitions.flat_map(|it| &it.root_operations);
+        let query = operations
+            .chain(extensions.flat_map(|it| &it.root_operations))
+            .find(|it| it.0 == OperationType::Query)
+            .map_or(name!("Query"), |it| it.1.clone());
         let definition = self.get_type(&query).and_then(Definition::as_object_type_definition);
         let extensions = registries.into_iter().flat_map(|registry| registry.object_type_extensions(&query));
         let mut fields = definition.into_iter().flat_map(|it| &it.fields).chain(extensions.flat_map(|it| &it.fields));

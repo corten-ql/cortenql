@@ -264,16 +264,45 @@ pub fn coerce_variable_values<'a>(
     definitions: impl IntoIterator<Item = &'a VariableDefinition>,
     raw: &JsonMap,
 ) -> Result<JsonMap, Throwable> {
+    variable_values(schema, definitions, raw, Defaults::FillIn)
+}
+
+/// Checks the values that a request gives to the defined variables, and fails as [`coerce_variable_values`] does.
+///
+/// It does not look at the default values of variables and input fields. The schema of a client can hide an enum value
+/// that is a default, and a request that leaves the field out is still a valid one.
+pub fn check_variable_values<'a>(
+    schema: &Schema,
+    definitions: impl IntoIterator<Item = &'a VariableDefinition>,
+    raw: &JsonMap,
+) -> Result<(), Throwable> {
+    variable_values(schema, definitions, raw, Defaults::LeaveOut).map(drop)
+}
+
+/// What to do with a variable or an input field that has no value but a default.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Defaults {
+    FillIn,
+    LeaveOut,
+}
+
+fn variable_values<'a>(
+    schema: &Schema,
+    definitions: impl IntoIterator<Item = &'a VariableDefinition>,
+    raw: &JsonMap,
+    defaults: Defaults,
+) -> Result<JsonMap, Throwable> {
     let mut coerced = JsonMap::new();
     for VariableDefinition { name, ty, default_value, .. } in definitions {
         let value = match (raw.get(name.as_str()), default_value) {
+            (None, Some(_)) if defaults == Defaults::LeaveOut => continue,
             (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new()),
             (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
                 let message = format!("Variable '{name}' has coerced Null value for NonNull type '{ty}'");
                 Err(NonNullableValueCoercedAsNullException(message).into())
             }
             (None, None) => continue,
-            (Some(value), _) => external_to_internal_value(schema, ty, value),
+            (Some(value), _) => external_value(schema, ty, value, defaults),
         };
         let value = value.map_err(|failure| {
             let is_parse_failure =
@@ -297,6 +326,10 @@ pub fn coerce_variable_values<'a>(
 /// [`InputMapDefinesTooManyFieldsException`] for an unknown input field, and with an `IllegalStateException`
 /// when the type is not an input type of the schema.
 pub fn external_to_internal_value(schema: &Schema, ty: &Type, value: &JsonValue) -> Result<JsonValue, Throwable> {
+    external_value(schema, ty, value, Defaults::FillIn)
+}
+
+fn external_value(schema: &Schema, ty: &Type, value: &JsonValue, defaults: Defaults) -> Result<JsonValue, Throwable> {
     if value.is_null() {
         if ty.is_non_null() {
             // graphql-java: `NonNullableValueCoercedAsNullException(GraphQLType)`
@@ -307,7 +340,7 @@ pub fn external_to_internal_value(schema: &Schema, ty: &Type, value: &JsonValue)
     }
     let name = match ty {
         Type::List(item) | Type::NonNullList(item) => {
-            let coerce = |value| external_to_internal_value(schema, item, value);
+            let coerce = |value| external_value(schema, item, value, defaults);
             return match value {
                 JsonValue::Array(values) => values.iter().map(coerce).collect(),
                 single => Ok(vec![coerce(single)?].into()),
@@ -326,7 +359,7 @@ pub fn external_to_internal_value(schema: &Schema, ty: &Type, value: &JsonValue)
                 );
                 return Err(CoercingException { stage: CoercionStage::ParseValue, message }.into());
             };
-            let value = external_input_object(schema, definition, fields)?.into();
+            let value = external_input_object(schema, definition, fields, defaults)?.into();
             validate_one_of(schema, ty, &value, None)?;
             Ok(value)
         }
@@ -334,11 +367,13 @@ pub fn external_to_internal_value(schema: &Schema, ty: &Type, value: &JsonValue)
     }
 }
 
-/// The internal value of an input object from outside: every defined field that has a value or a default.
+/// The internal value of an input object from outside: every defined field that has a value, or a
+/// default that is to be filled in.
 fn external_input_object(
     schema: &Schema,
     definition: &InputObjectType,
     values: &JsonMap,
+    defaults: Defaults,
 ) -> Result<JsonMap, Throwable> {
     if let Some(unknown) = values.keys().find(|name| !definition.fields.contains_key(name.as_str())) {
         // graphql-java has this space at the end.
@@ -352,13 +387,14 @@ fn external_input_object(
     for field in definition.fields.values() {
         let (name, ty) = (&field.name, &*field.ty);
         let value = match (values.get(name.as_str()), &field.default_value) {
+            (None, Some(_)) if defaults == Defaults::LeaveOut => continue,
             (None, Some(default)) => literal_to_internal_value(schema, ty, default, &JsonMap::new())?,
             (None | Some(JsonValue::Null), _) if ty.is_non_null() => {
                 let message = format!("Field '{name}' has coerced Null value for NonNull type '{ty}'");
                 return Err(NonNullableValueCoercedAsNullException(message).into());
             }
             (None, None) => continue,
-            (Some(value), _) => external_to_internal_value(schema, ty, value)?,
+            (Some(value), _) => external_value(schema, ty, value, defaults)?,
         };
         coerced.insert(name.to_string(), value);
     }
