@@ -69,6 +69,12 @@ fn the_order_of_the_schema_does_not_decide_who_gets_a_name() {
     assert_eq!(sorted, reversed);
     let (_, reversed) = lines(&fields, &types.iter().rev().copied().collect::<Vec<_>>());
     assert_eq!(sorted, reversed);
+    // The types for the arguments of fields of different types can want the same name too.
+    let types = ["type Film { setTitle(a: Int): Int }", "type FilmSet { title(b: Int): Int }"];
+    let (arguments, sorted) = lines(&["film: Film"], &types);
+    assert_eq!(sorted, lines(&["film: Film"], &[types[1], types[0]]).1);
+    assert!(arguments.contains("pub struct FilmSetTitleArguments = \"Film_SetTitle_Arguments\""), "{arguments}");
+    assert!(arguments.contains("pub struct FilmSetTitleArguments_ = \"FilmSet_Title_Arguments\""), "{arguments}");
     // A name that is the same in Rust stays as it is.
     let getter = |function: &str, field: &str| {
         code.contains(&format!("{function}(&self) -> ::cortenql_module::api::Result<Option<i32>> {{\n        self.0.read(\"{field}\", None)"))
