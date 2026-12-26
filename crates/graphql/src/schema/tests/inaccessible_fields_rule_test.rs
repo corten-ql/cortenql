@@ -1,9 +1,9 @@
 use super::validate;
-use crate::schema::validation::scope_directives_rule::ScopeDirectivesRule;
+use crate::schema::validation::inaccessible_fields_rule::InaccessibleFieldsRule;
 
 fn check(sdl: &str, expected: &[(&str, &str)]) {
     let schema = super::schema(&format!("directive @inaccessible on FIELD_DEFINITION {sdl}"));
-    let errors = validate(ScopeDirectivesRule, &schema);
+    let errors = validate(InaccessibleFieldsRule, &schema);
     let errors: Vec<_> = errors.iter().map(|error| (error.code, error.message.as_str())).collect();
     assert_eq!(errors, expected, "{sdl}");
 }

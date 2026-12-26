@@ -3,10 +3,10 @@ use super::{SchemaLocation, ValidationContext, ValidationRule};
 use crate::schema::cortenql_schema::{Definition, Field};
 
 /// A field with `@inaccessible` is in an object, and not from an interface.
-pub struct ScopeDirectivesRule;
-impl ValidationRule for ScopeDirectivesRule {
+pub struct InaccessibleFieldsRule;
+impl ValidationRule for InaccessibleFieldsRule {
     fn id(&self) -> &'static str {
-        "ScopeDirectives"
+        "InaccessibleFields"
     }
     fn description(&self) -> &'static str {
         "@inaccessible fields must be on objects and must not implement a field of an interface"
