@@ -126,9 +126,12 @@ fn structure(selections: &dyn EngineSelectionSet) -> Result<SelectionStructure, 
         }
     }
     let traversable = selections.traversable_selections();
+    // What is below a field is that of all its aliases, so each field is looked at once. Otherwise the work would be
+    // multiplied by the number of aliases at each level.
+    let selected = selections.selections();
+    let selected: BTreeSet<_> = selected.into_iter().map(|it| (it.type_condition, it.field_name)).collect();
     let mut fields = BTreeSet::new();
-    for selection in selections.selections() {
-        let (type_name, field_name) = (selection.type_condition, selection.field_name);
+    for (type_name, field_name) in selected {
         let is_traversable =
             traversable.iter().any(|it| (&it.type_condition, &it.field_name) == (&type_name, &field_name));
         let inner = if is_traversable {
