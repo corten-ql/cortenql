@@ -7,10 +7,12 @@
 //! raw value of a field, so the results of an operation form a graph below the root result.
 use std::collections::HashMap;
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use apollo_compiler::Name;
 use cortenql_errors::throwable::{CortenQLException, IllegalStateException, Throwable};
+use serde_json::Value as JsonValue;
 use tokio::sync::SetOnce;
 
 use crate::api::checker_result::{CheckerResult, CheckerResultContext};
@@ -24,7 +26,7 @@ use crate::runtime::value::{Outcome, Value};
 
 /// Identifies a field of an object: its name, alias and coerced arguments, and whether the value is refused to the client.
 /// Cheap to clone.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Key {
     name: Name,
     alias: Option<Name>,
@@ -58,6 +60,50 @@ impl Key {
     pub fn response_key(&self) -> &Name {
         self.alias.as_ref().unwrap_or(&self.name)
     }
+}
+
+/// How many bytes and values of the arguments are hashed. Thousands of objects can have a field with megabytes of them.
+const MAX_HASHED: usize = 1024;
+
+/// Hashes the start of large arguments, and how long they are. Keys with the same start are then compared.
+impl Hash for Key {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        (&self.name, &self.alias, self.is_hidden).hash(state);
+        hash_fields(&self.arguments, &mut MAX_HASHED.clone(), state);
+    }
+}
+fn hash_fields<H: Hasher>(fields: &JsonMap, left: &mut usize, state: &mut H) {
+    fields.len().hash(state);
+    // Equal objects can have their fields in another order. Too many are not sorted.
+    if fields.len() > *left {
+        return;
+    }
+    let mut fields: Vec<_> = fields.iter().collect();
+    fields.sort_unstable_by_key(|(name, _)| *name);
+    for (name, value) in fields {
+        hash_text(name, left, state);
+        hash_value(value, left, state);
+    }
+}
+fn hash_value<H: Hasher>(value: &JsonValue, left: &mut usize, state: &mut H) {
+    if *left == 0 {
+        return;
+    }
+    *left -= 1;
+    match value {
+        JsonValue::Array(items) => {
+            items.len().hash(state);
+            items.iter().take(*left).for_each(|item| hash_value(item, left, state));
+        }
+        JsonValue::Object(fields) => hash_fields(fields, left, state),
+        JsonValue::String(text) => hash_text(text, left, state),
+        JsonValue::Null | JsonValue::Bool(_) | JsonValue::Number(_) => value.hash(state),
+    }
+}
+fn hash_text<H: Hasher>(text: &str, left: &mut usize, state: &mut H) {
+    let start = &text.as_bytes()[..text.len().min(*left)];
+    (text.len(), start).hash(state);
+    *left -= start.len();
 }
 
 impl fmt::Display for Key {
