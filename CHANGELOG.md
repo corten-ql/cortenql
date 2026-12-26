@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Security
+- The validation of a query with fragments on thousands of types of the same interface takes milliseconds. Before, it looked up all types of the interface again for each fragment, which took more than a second for 5,000 types.
 - The validation of a query takes little memory if the query selects many fields on an interface and also on the types that implement it. Before, it copied all these fields for each type before it counted its steps, so 150 KB took 1.4 GB in a schema with 300 types.
 - A small query can no longer end the process of the server. If its fragments spread each other in several circles, 2.5 KB were enough to overflow the stack while the query was checked, before any resolver or access check. Now it only gets the errors about the circles.
 - A client with a scope can no longer read a field that its scope hides through an interface. If a type implements an interface only in an extension for another scope, `... on` that interface gave the fields of the type to everybody, although asking for them directly was refused. Now such a fragment does not apply to the type for a client that does not see that it implements the interface.

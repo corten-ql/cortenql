@@ -11,6 +11,7 @@
 //! this module is the single traversal that applies all rules.
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::rc::Rc;
 
 use apollo_compiler::ast::{
     Argument, Definition, Directive, DirectiveList, DirectiveLocation, Document, Field, FragmentDefinition,
@@ -314,6 +315,8 @@ struct Validator<'a> {
     operation_names: HashSet<&'a Name>,
     fragment_names: HashSet<&'a Name>,
     implementers: Option<HashMap<Name, Vec<Name>>>,
+    /// The answers of `possible_types`. That of an interface can be large, and each fragment on it asks.
+    possible_types: HashMap<Name, Option<Rc<HashSet<Name>>>>,
     /// The answers of `never_overlap`.
     disjoint_types: HashMap<(Name, Name), bool>,
 }
@@ -351,6 +354,7 @@ impl<'a> Validator<'a> {
             operation_names: HashSet::new(),
             fragment_names: HashSet::new(),
             implementers: None,
+            possible_types: HashMap::new(),
             disjoint_types: HashMap::new(),
         };
         validator.find_circular_fragments();
@@ -1059,7 +1063,15 @@ impl<'a> Validator<'a> {
         is_disjoint
     }
     /// The object types that a value of the composite type `name` can have. `None` for other types.
-    fn possible_types(&mut self, name: &Name) -> Option<HashSet<Name>> {
+    fn possible_types(&mut self, name: &Name) -> Option<Rc<HashSet<Name>>> {
+        if let Some(known) = self.possible_types.get(name) {
+            return known.clone();
+        }
+        let types = self.find_possible_types(name).map(Rc::new);
+        self.possible_types.insert(name.clone(), types.clone());
+        types
+    }
+    fn find_possible_types(&mut self, name: &Name) -> Option<HashSet<Name>> {
         let schema = self.schema;
         match schema.types.get(name)? {
             ExtendedType::Object(_) => Some(HashSet::from([name.clone()])),
