@@ -7,7 +7,7 @@ use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use apollo_compiler::ast::Document;
 use apollo_compiler::parser::Parser;
 use cortenql_errors::throwable::Throwable;
-use cortenql_graphql::ast_node::InvalidSyntaxException;
+use cortenql_graphql::ast_node::syntax_error;
 
 /// How deeply selections and values can be nested.
 ///
@@ -21,7 +21,7 @@ pub fn parse_document(text: &str) -> Result<Document, Throwable> {
     Parser::new()
         .recursion_limit(MAX_DEPTH)
         .parse_ast(text, "document.graphql")
-        .map_err(|e| InvalidSyntaxException(e.errors.to_string()).into())
+        .map_err(|failure| syntax_error(&failure.errors))
 }
 
 /// At most this many documents are kept.
